@@ -1,9 +1,14 @@
 // REAL POSTGRES, api-spec §4.15 (F2 §6): the Slack installation routes on C1's functions of
 // migrations 0087 and 0091 (`dbSlackInstallStore`) and the real session gate. Two tenants (A, B),
 // each with its own site, user, session and workspace (hard rule 16). Slack is a fake behind the
-// injected `fetch`; the seal is a fake that records its binding (C1's helper is not here yet).
-import { randomUUID } from "node:crypto";
-import type { SealedSecret } from "@levyrail/db";
+// injected `fetch`; the seal is C1's `sealSlackInstallationSecret`, and the stored token is opened
+// back with `openSlackInstallationSecret` to prove its binding.
+import { randomBytes, randomUUID } from "node:crypto";
+import {
+  type ConnectorKey,
+  openSlackInstallationSecret,
+  sealSlackInstallationSecret,
+} from "@levyrail/db";
 import type { FetchLike } from "@levyrail/oauth-core";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -32,6 +37,7 @@ import { type SlackSealBinding, registerSlackInstallRoutes } from "../src/routes
 const SECRET = "s".repeat(40);
 const ORIGIN = "https://app.levyrail.test";
 const TOKEN = "xoxb-111-222-tokenNeverShown";
+const KEY: ConnectorKey = { id: "k1", key: randomBytes(32) };
 
 interface Signed {
   t: DelegatedTenant;
@@ -76,9 +82,9 @@ describePg("Slack installation routes on the real store (api-spec §4.15, 0087, 
         apiKey: { pepper: "p".repeat(32) },
         session: { sessionSecret: SECRET },
       }),
-      sealInstallation: (binding): SealedSecret => {
+      sealInstallation: (binding, token) => {
         sealedFor.push(binding);
-        return { keyId: "k1", nonce: Buffer.alloc(12), ciphertext: Buffer.alloc(32, 7) };
+        return sealSlackInstallationSecret(KEY, binding, token);
       },
     });
   });
@@ -167,6 +173,18 @@ describePg("Slack installation routes on the real store (api-spec §4.15, 0087, 
       { orgId: a.t.org, installationId: ra?.id, teamId: a.team },
       { orgId: b.t.org, installationId: rb?.id, teamId: b.team },
     ]);
+    // The stored token opens for its own org, installation and team only.
+    const [sa] = await queryRows<{ key_id: string; nonce: Uint8Array; ciphertext: Uint8Array }>(
+      pgx.admin,
+      sql`select key_id, nonce, ciphertext from slack_installation_secrets
+          where installation_id = ${ra?.id ?? ""}::uuid`,
+    );
+    if (sa === undefined || ra === undefined) throw new Error("stored");
+    const sealed = { keyId: sa.key_id, nonce: sa.nonce, ciphertext: sa.ciphertext };
+    const bind = (orgId: string, teamId: string) => ({ orgId, installationId: ra.id, teamId });
+    expect(openSlackInstallationSecret(KEY, bind(a.t.org, a.team), sealed)).toBe(TOKEN);
+    expect(openSlackInstallationSecret(KEY, bind(b.t.org, a.team), sealed)).toBeNull();
+    expect(openSlackInstallationSecret(KEY, bind(a.t.org, b.team), sealed)).toBeNull();
     expect(await read(a)).toMatchObject({ id: ra?.id, team_id: a.team });
     expect(await read(b)).toMatchObject({ id: rb?.id, team_id: b.team });
     // A state works once.

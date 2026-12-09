@@ -1,7 +1,12 @@
 import { type TokenKeys, TokenKeyError, loadTokenKeys } from "@levyrail/actions-core";
 import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
-import { type Db, KILL_SWITCH_WAIT_MS, createPinnedPool } from "@levyrail/db";
+import {
+  type Db,
+  KILL_SWITCH_WAIT_MS,
+  createPinnedPool,
+  sealSlackInstallationSecret,
+} from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -24,19 +29,11 @@ import {
   boundedConnectFetch,
   connectClientsFromEnv,
 } from "./routes/connect-providers.js";
-import type { SlackSeal } from "./routes/slack-install.js";
 import { slackClientFromEnv } from "./routes/slack-install-provider.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
-
-/**
- * The seal of a Slack bot token, AAD `slack-installation:<org>:<installation>:<team>`: C1's
- * `sealSlackInstallationSecret` (packages/db), not on this branch yet. Until it is, the Slack
- * installation routes are not wired (404), whatever the environment says.
- */
-const SLACK_SEAL: SlackSeal | null = null;
 
 /** A configuration mistake. The message names the variable, never its value. */
 export class ApiConfigError extends Error {
@@ -371,8 +368,8 @@ export async function main(
           },
         }),
     // The Slack installation (spec §4.15) ends on the dashboard's settings page: without sign-in
-    // settings, the Slack app or the seal of a bot token, the four routes are not there.
-    ...(signIn === null || slackClient === null || SLACK_SEAL === null
+    // settings or the Slack app (or, in app.ts, the connector key) the four routes are not there.
+    ...(signIn === null || slackClient === null
       ? {}
       : {
           slackInstall: {
@@ -380,7 +377,8 @@ export async function main(
             store: dbSlackInstallStore(db),
             fetch: boundedConnectFetch,
             appOrigin: signIn.appOrigin,
-            seal: SLACK_SEAL,
+            // The connector key is the app's (spec §4.15); AAD slack-installation:<org>:<id>:<team>.
+            seal: sealSlackInstallationSecret,
           },
         }),
     // The Telegram webhook (F2 spec §6): the secret Telegram sends back; the route also needs `chat`.
