@@ -139,29 +139,65 @@ const cells = (type: string) =>
     .map((c) => c.textContent);
 
 describe("the client version of the report (F3 §2, §6)", () => {
-  it("shows org A's name, logo and numbers and nothing of org B; B sees its own", async () => {
+  // A rendering check: each org's fake answers with its own data (isolation itself is the API's,
+  // tested there); the page must print what it is given and nothing else.
+  it("prints org A's name, logo and numbers and nothing of org B; B's page prints B's", async () => {
+    const proposed = () =>
+      (screen.getByText("Proposed").closest("div") as HTMLElement).querySelector("dd")?.textContent;
     render(<ClientReport api={fake("a")} now={DEC_8} />);
     expect((await ready()).textContent).toBe("Agency A");
     const logo = screen.getByRole("img", { name: "Agency A logo" });
     expect(logo.getAttribute("src")).toBe("https://a.example/logo.png");
-    expect(text()).toContain("7");
+    expect(proposed()).toBe("7");
     expect(text()).toContain("2.50 EUR");
     expect(text()).not.toMatch(/Agency B|agent-b|31337|PLN|b\.example/);
     cleanup();
 
     render(<ClientReport api={fake("b")} now={DEC_8} />);
     expect((await ready()).textContent).toBe("Agency B");
-    expect(text()).toContain("31337");
+    expect(proposed()).toBe("31337");
     expect(text()).not.toMatch(/Agency A|agent-a|a\.example|EUR/);
   });
 
-  it("never names Levyrail: not in the page, the tab title or the legend", async () => {
+  it("never names Levyrail: not in the page, its attributes, the tab title or the legend", async () => {
     render(<ClientReport api={fake("a")} now={DEC_8} />);
     await ready();
     await screen.findByText(/Budget this month/);
-    expect(text()).not.toMatch(/levyrail/i);
+    expect(document.body.innerHTML).not.toMatch(/levyrail/i);
     expect(document.title).toBe("Agency A, report 2026-12");
     expect(document.title).not.toMatch(/levyrail/i);
+  });
+
+  it("the tab title is neutral while loading and when no branding can be shown", async () => {
+    const api = fake("a", { getReportBranding: () => new Promise(() => undefined) });
+    render(<ClientReport api={api} now={DEC_8} />);
+    await screen.findByText("Loading the client version…");
+    expect(document.title).toBe("Report 2026-12");
+    cleanup();
+    render(<ClientReport api={fake("a", {}, null)} now={DEC_8} />);
+    await screen.findByText(/No branding is saved yet/);
+    expect(document.title).toBe("Report 2026-12");
+  });
+
+  it("prints the generated time once, as a date and time in UTC", async () => {
+    render(<ClientReport api={fake("a")} now={DEC_8} />);
+    await ready();
+    expect(text()).toContain("Generated 2026-12-28 12:00 UTC.");
+    expect(text()).not.toMatch(/Z UTC/);
+  });
+
+  it("an amount beside pending actions says pending is still to come, so it never reads as a total", async () => {
+    render(<ClientReport api={fake("a")} now={DEC_8} />);
+    await ready();
+    const eur = within(screen.getByRole("table", { name: "Cost" }))
+      .getByRole("rowheader", { name: "EUR" })
+      .closest("tr") as HTMLElement;
+    const [checked, self, measured] = within(eur)
+      .getAllByRole("cell")
+      .map((c) => c.textContent);
+    expect(checked).toBe("1.00 EUR + 2 pending");
+    expect(self).toBe("0.000001 EUR + 2 pending");
+    expect(measured).toBe("2.50 EUR + 2 pending");
   });
 
   it("puts the tab title back when the page is left", async () => {
@@ -314,10 +350,33 @@ describe("the client version of the report (F3 §2, §6)", () => {
 });
 
 describe("the print stylesheet and the route", () => {
+  it("keeps the agency's name in ink: a pale accent cannot make it unreadable on paper", () => {
+    const css = readFileSync(join(import.meta.dirname, "..", "src", "styles.css"), "utf8");
+    const h1 = /\.client-head h1 \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(h1).not.toMatch(/accent/);
+  });
+
   it("hides the screen-only controls in print", () => {
     const css = readFileSync(join(import.meta.dirname, "..", "src", "styles.css"), "utf8");
-    const print = css.slice(css.indexOf("@media print"));
-    expect(print).toMatch(/\.screen-only\s*\{\s*display:\s*none/);
+    // Only what sits inside a print block counts: each block is read up to its closing brace.
+    const blocks: string[] = [];
+    for (
+      let at = css.indexOf("@media print {");
+      at !== -1;
+      at = css.indexOf("@media print {", at + 1)
+    ) {
+      let depth = 0;
+      let end = css.indexOf("{", at);
+      do {
+        if (css[end] === "{") depth++;
+        if (css[end] === "}") depth--;
+        end++;
+      } while (depth > 0 && end < css.length);
+      blocks.push(css.slice(at, end));
+    }
+    const print = blocks.join("\n");
+    expect(print).toMatch(/\.screen-only \{\s*display: none;/);
+    expect(print).toMatch(/\.client-report h2 \{\s*break-after: avoid;/);
   });
 
   it("is reached from the report page and is drawn without the app's header", async () => {
@@ -348,6 +407,6 @@ describe("the print stylesheet and the route", () => {
     expect(window.location.pathname).toBe(CLIENT_REPORT_PATH);
     expect((await ready()).textContent).toBe("Agency A");
     expect(screen.queryByRole("banner")).toBeNull();
-    expect(text()).not.toMatch(/levyrail|Sign out|anna@a\.example/i);
+    expect(document.body.innerHTML).not.toMatch(/levyrail|Sign out|anna@a\.example/i);
   });
 });

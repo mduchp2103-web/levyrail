@@ -329,9 +329,6 @@ label > select {
   max-height: 64px;
   max-width: 240px;
 }
-.client-head h1 {
-  color: var(--accent);
-}
 .client-footer-text {
   white-space: pre-line;
 }
@@ -349,5 +346,8 @@ label > select {
   }
   .client-report tr {
     break-inside: avoid;
+  }
+  .client-report h2 {
+    break-after: avoid;
   }
 }

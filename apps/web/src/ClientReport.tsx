@@ -21,6 +21,16 @@ type Read<T> =
 const EVIDENCE = { verified: "verified", observed: "observed", self_reported: "self-reported" };
 const ACCENT = /^#[0-9a-f]{6}$/;
 
+/** `2026-12-28T12:00:00Z` as `2026-12-28 12:00 UTC`; anything else is printed as the server sent it. */
+function when(iso: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?Z$/.exec(iso);
+  return m === null ? iso : `${m[1] ?? ""} ${m[2] ?? ""} UTC`;
+}
+
+/** An amount beside actions whose cost is not known yet never reads as the whole (hard rule 7). */
+const withPending = (amount: string, pending: number) =>
+  pending > 0 ? `${amount} + ${String(pending)} pending` : amount;
+
 /**
  * `/report/client`: the month's report under the agency's name, for the agency's own client
  * (F3 spec §2, §5). It is drawn without the app's header and names Levyrail nowhere, not even in
@@ -38,7 +48,10 @@ export function ClientReport({
   const months = lastMonths(now());
   const [month, setMonth] = useState(months[0] ?? "");
   const [brand, setBrand] = useState<Read<ReportBranding | null>>({ kind: "loading" });
-  const [report, setReport] = useState<Read<MonthlyReport>>({ kind: "loading" });
+  const [report, setReport] = useState<
+    | { readonly kind: "loading" | "failed" }
+    | { readonly kind: "ready"; readonly value: MonthlyReport }
+  >({ kind: "loading" });
   const latestBrand = useRef(0);
   const latestReport = useRef(0);
 
@@ -82,11 +95,10 @@ export function ClientReport({
   }, [readReport, month]);
 
   const name = brand.kind === "ready" ? (brand.value?.display_name ?? null) : null;
-  // The printed page carries the tab title: the agency's, never the app's.
+  // The printed page carries the tab title: the agency's, or a neutral one, never the app's.
   useLayoutEffect(() => {
-    if (name === null) return;
     const before = document.title;
-    document.title = `${name}, report ${month}`;
+    document.title = name === null ? `Report ${month}` : `${name}, report ${month}`;
     return () => {
       document.title = before;
     };
@@ -133,7 +145,7 @@ export function ClientReport({
         </p>
       </section>
     );
-  if (brand.kind === "failed" || report.kind === "failed" || report.kind === "unavailable")
+  if (brand.kind === "failed" || report.kind === "failed")
     return (
       <section>
         {controls}
@@ -204,7 +216,7 @@ function ClientBody({
         )}
         <h1>{branding.display_name}</h1>
         <p>
-          Report of agent actions, {report.month} (UTC). Generated {report.generated_at} UTC.
+          Report of agent actions, {report.month} (UTC). Generated {when(report.generated_at)}.
         </p>
       </div>
 
@@ -250,9 +262,9 @@ function ClientBody({
             {cost.map((c) => (
               <tr key={c.currency}>
                 <th scope="row">{c.currency}</th>
-                <td>{money(c.reconciled_micros, c.currency)}</td>
-                <td>{money(c.self_reported_micros, c.currency)}</td>
-                <td>{money(c.measured_micros, c.currency)}</td>
+                <td>{withPending(money(c.reconciled_micros, c.currency), c.pending_actions)}</td>
+                <td>{withPending(money(c.self_reported_micros, c.currency), c.pending_actions)}</td>
+                <td>{withPending(money(c.measured_micros, c.currency), c.pending_actions)}</td>
                 <td>{c.pending_actions}</td>
               </tr>
             ))}
