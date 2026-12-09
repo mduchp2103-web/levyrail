@@ -23,8 +23,12 @@ const services = (parse(text, { merge: true }) as { services: Service[] }).servi
 const webHosts = new Set(
   services.filter((s) => s.type === "web").map((s) => `${s.name}.onrender.com`),
 );
+// The whole dotted host, bounded on both sides: `evil.levyrail-api.onrender.com` and
+// `levyrail-api.onrender.com.evil.io` must not read as `levyrail-api.onrender.com`.
 const onrenderHosts = (s: string): string[] =>
-  [...s.matchAll(/([a-z0-9][a-z0-9-]*)\.onrender\.com/gi)].map((m) => m[0].toLowerCase());
+  [...s.matchAll(/(?<![a-z0-9.-])[a-z0-9][a-z0-9.-]*\.onrender\.com(?![a-z0-9.-])/gi)].map((m) =>
+    m[0].toLowerCase(),
+  );
 
 const web = services.find((s) => s.name === "levyrail-web");
 const proxied = (web?.routes ?? []).filter(
@@ -32,6 +36,17 @@ const proxied = (web?.routes ?? []).filter(
 );
 
 describe("render.yaml names only Render addresses of services it declares", () => {
+  it("reads the whole host, so a longer or lookalike host is not mistaken for a declared one", () => {
+    expect(onrenderHosts("https://evil.levyrail-api.onrender.com/x")).toEqual([
+      "evil.levyrail-api.onrender.com",
+    ]);
+    expect(onrenderHosts("levyrail-api.onrender.com.evil.io")).toEqual([]);
+    expect(onrenderHosts("evil-levyrail-api.onrender.com, a.onrender.com;")).toEqual([
+      "evil-levyrail-api.onrender.com",
+      "a.onrender.com",
+    ]);
+  });
+
   it("every *.onrender.com literal in the file, comments included, is the host of a declared web service", () => {
     const found = onrenderHosts(text);
     expect(found.length).toBeGreaterThan(0);
@@ -57,7 +72,8 @@ describe("render.yaml names only Render addresses of services it declares", () =
     expect(target, `no service in render.yaml is served at ${host}`).toBeDefined();
     expect(target?.type).toBe("web");
     expect(target?.runtime).not.toBe("static");
-    // Not the MCP server or any other Docker web service: the one service named as the API.
+    // Not the MCP server or any other Docker web service: the one service named as the API. Strict on
+    // purpose: a second `-api` web service must be added here knowingly, not by accident.
     const apis = services.filter((s) => s.type === "web" && s.name.endsWith("-api"));
     expect(apis.map((s) => s.name)).toEqual([target?.name]);
   });
