@@ -135,7 +135,7 @@ const publicCode = (v: unknown) => known<PublicError>(PUBLIC_URL_ERRORS, v);
 type ConnectorEvidence = Extract<Item, { check: "connector_read" }>["evidence"];
 type ConnectorFailed = Exclude<NonNullable<ConnectorEvidence["failed"]>, "unrecognised">;
 type ConnectorError = Exclude<NonNullable<ConnectorEvidence["error"]>, "unrecognised">;
-const CONNECTOR_READ_PROVIDERS = ["stripe", "shopify", "notion", "slack"] as const satisfies readonly ConnectorEvidence["provider"][]; // prettier-ignore
+const CONNECTOR_READ_PROVIDERS = ["stripe", "shopify", "notion", "slack", "webflow", "search_console"] as const satisfies readonly ConnectorEvidence["provider"][]; // prettier-ignore
 const CONNECTOR_VERDICTS = ["pass", "mismatch", "unknown"] as const satisfies readonly ConnectorEvidence["verdict"][]; // prettier-ignore
 const CONNECTOR_MATCHED_BY = ["reported", "search"] as const;
 const CONNECTOR_FAILED: readonly ConnectorFailed[] = [
@@ -163,6 +163,9 @@ const CONNECTOR_ERRORS: readonly ConnectorError[] = [
   "reported_not_in_payment",
   "reported_not_in_channel",
   "same_second_as_token",
+  "item_not_found",
+  "not_published",
+  "malformed",
 ];
 const oneOf = <C extends string>(codes: readonly C[], v: unknown): C | null =>
   typeof v === "string" && (codes as readonly string[]).includes(v) ? (v as C) : null;
@@ -358,6 +361,16 @@ export function verificationItem(
           created_at: at(e.created_at),
           last_edited_time: at(e.last_edited_time),
           posted_at: at(e.posted_at),
+          // Search Console's keys are written for its evidence only: every other receipt keeps the
+          // exact shape it had before they were added (F1b §3.2).
+          ...(provider === "search_console"
+            ? {
+                submitted_at: at(e.submitted_at),
+                downloaded_at: at(e.downloaded_at),
+                errors_count: pattern(e.errors_count, /^(0|[1-9][0-9]{0,18})$/),
+                warnings_count: pattern(e.warnings_count, /^(0|[1-9][0-9]{0,18})$/),
+              }
+            : {}),
           properties_checked: pattern(e.properties_checked, /^[0-9]{1,2}$/),
           failed: known<ConnectorFailed>(CONNECTOR_FAILED, e.failed),
           matched_by: oneOf(CONNECTOR_MATCHED_BY, e.matched_by),
