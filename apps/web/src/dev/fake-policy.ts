@@ -41,13 +41,16 @@ const BRANDING = ["display_name", "logo_url", "accent_color", "footer_text"] as 
 function isDocument(x: unknown): x is PolicyDocument {
   return (
     isObject(x) &&
+    x.schema === "levyrail.policy.v1" &&
+    (x.default === "REQUIRE_APPROVAL" || x.default === "DENY") &&
     Array.isArray(x.rules) &&
     x.rules.every(
       (r) =>
         isObject(r) &&
         typeof r.id === "string" &&
         typeof r.effect === "string" &&
-        EFFECTS.includes(r.effect),
+        EFFECTS.includes(r.effect) &&
+        (r.when === undefined || isObject(r.when)),
     )
   );
 }
@@ -56,7 +59,11 @@ function isDocument(x: unknown): x is PolicyDocument {
 function draft(body: unknown): PolicyDocument {
   const document = isObject(body) ? body.document : undefined;
   if (!isDocument(document))
-    throw problem(422, "invalid_policy", "rules must be a list of rules with an id and an effect");
+    throw problem(
+      422,
+      "invalid_policy",
+      "a policy needs its schema, a default, and rules with an id, an effect and an optional when",
+    );
   return document;
 }
 
@@ -105,7 +112,8 @@ export function fakePolicyRoutes(
       (_, body) =>
         later(() => {
           const o = org();
-          const document = draft(body);
+          // Stored as a copy: a caller changing the object it sent does not change the policy.
+          const document = structuredClone(draft(body));
           const version = (o.policy.version ?? 0) + 1;
           o.policy = {
             version,
@@ -126,6 +134,12 @@ export function fakePolicyRoutes(
       (_, body) =>
         later(() => {
           const { replayed } = org();
+          // The request is closed (api-spec §4.5a): only document and period_days.
+          const unknown = isObject(body)
+            ? Object.keys(body).filter((k) => k !== "document" && k !== "period_days")
+            : [];
+          if (unknown.length > 0)
+            throw invalid(unknown.map((k) => ({ path: `/${k}`, message: "unknown field" })));
           const days = isObject(body) ? body.period_days : undefined;
           if (days !== 7 && days !== 30)
             throw invalid([{ path: "/period_days", message: "must be 7 or 30" }]);

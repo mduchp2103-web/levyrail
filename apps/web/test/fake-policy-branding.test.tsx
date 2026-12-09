@@ -148,6 +148,35 @@ describe("the dev fake checks policy and branding requests as the spec does", ()
   );
 
   it.each([
+    { rules: [] },
+    { schema: "levyrail.policy.v1", rules: [] },
+    { schema: "other", default: "DENY", rules: [] },
+    { ...DRAFT, default: "ALLOW" },
+    { ...DRAFT, rules: [{ id: "r", effect: "DENY", when: "cms.*" }] },
+  ])("a policy document %j without a valid schema, default or when is a 422", async (document) => {
+    for (const path of ["/v1/policy/versions", "/v1/policy/preview"])
+      await expect(send(path, { document, period_days: 7 })).rejects.toMatchObject(
+        refused(422, "invalid_policy"),
+      );
+  });
+
+  it("a preview body with an unknown field is a 400 naming it", async () => {
+    await expect(
+      send("/v1/policy/preview", { document: DRAFT, period_days: 7, org_id: "x" }),
+    ).rejects.toMatchObject(
+      refused(400, "validation_failed", [{ path: "/org_id", message: "unknown field" }]),
+    );
+  });
+
+  it("a published document is stored as a copy of what the caller sent", async () => {
+    const client = createFakeClient(A);
+    const sent = structuredClone(DRAFT);
+    await client.request("POST", "/v1/policy/versions", { document: sent });
+    sent.rules.push({ id: "added-after", effect: "DENY", when: { action_type: ["x"] } });
+    expect(ruleIds(await createPolicyApi(client).getPolicy())).toEqual(["a-only-rule"]);
+  });
+
+  it.each([
     [{ ...BRAND, display_name: "   " }, "/display_name"],
     [{ ...BRAND, display_name: "" }, "/display_name"],
     [{ display_name: "X", logo_url: null, accent_color: null }, "/footer_text"],
