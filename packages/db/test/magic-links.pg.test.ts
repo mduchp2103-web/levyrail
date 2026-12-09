@@ -216,11 +216,14 @@ describePg("people and magic links (0027, real Postgres)", () => {
       )
     ).map((r) => r.sig);
     expect(callable).toEqual([
+      // ADR-005a §8 (migration 0089): the client add and the client switch.
+      "add_client_org(uuid,text,text,integer,text,numeric)",
       "consume_magic_link(text)",
       "create_magic_link(text,text,text,interval,integer)",
       "oauth_begin_login(text,text,text,interval)",
       "oauth_complete_login(text,text,text,text,text,text,text,interval)",
       "sign_in_with_magic_link(text,text,text,interval,integer,numeric,text,text)",
+      "switch_session_client(uuid,text,uuid,text,text)",
     ]);
     const role = await queryRows<{ s: boolean; b: boolean; l: boolean; member: string[] }>(
       pgx.admin,
