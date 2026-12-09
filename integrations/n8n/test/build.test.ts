@@ -39,20 +39,29 @@ describe("the n8n build", () => {
 
   it("every file the manifest names loads with require, as n8n loads it", () => {
     const req = createRequire(join(dir, "index.js"));
-    const node = req(join(dir, pkg.n8n.nodes[0] ?? "")) as Record<string, new () => unknown>;
-    const cred = req(join(dir, pkg.n8n.credentials[0] ?? "")) as Record<string, new () => unknown>;
-    const levyrail = new (node.Levyrail ?? Object)() as { description: { name: string } };
-    const api = new (cred.LevyrailApi ?? Object)() as { name: string };
+    const node = req(join(dir, pkg.n8n.nodes[0] ?? "")) as Record<string, unknown>;
+    const cred = req(join(dir, pkg.n8n.credentials[0] ?? "")) as Record<string, unknown>;
+    // n8n finds the class by the file's name: `Levyrail.node.js` exports `Levyrail`.
+    expect(typeof node.Levyrail).toBe("function");
+    expect(typeof cred.LevyrailApi).toBe("function");
+    const levyrail = new (node.Levyrail as new () => { description: { name: string } })();
+    const api = new (cred.LevyrailApi as new () => { name: string })();
     expect(levyrail.description.name).toBe("levyrail");
     expect(api.name).toBe("levyrailApi");
   });
 
   it("the SDK is inside the bundle; n8n-workflow is the one package left for n8n to provide", async () => {
-    const code = await readFile(join(dir, pkg.n8n.nodes[0] ?? ""), "utf8");
-    const required = [...code.matchAll(/require\("([^"]+)"\)/g)].map((m) => m[1] ?? "");
-    const packages = new Set(required.filter((r) => !r.startsWith("node:") && !r.startsWith(".")));
     const builtins = new Set((await import("node:module")).builtinModules);
-    expect([...packages].filter((p) => !builtins.has(p))).toEqual(["n8n-workflow"]);
-    expect(code).not.toContain("@levyrail/sdk");
+    const left = new Set<string>();
+    for (const file of [...pkg.n8n.nodes, ...pkg.n8n.credentials]) {
+      const code = await readFile(join(dir, file), "utf8");
+      for (const m of code.matchAll(/require\(\s*(["'`])([^"'`]+)\1\s*\)/g)) {
+        const name = m[2] ?? "";
+        if (!name.startsWith("node:") && !name.startsWith(".") && !builtins.has(name))
+          left.add(name);
+      }
+      expect(code, file).not.toContain("@levyrail/sdk");
+    }
+    expect([...left]).toEqual(["n8n-workflow"]);
   });
 });
