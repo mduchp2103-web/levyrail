@@ -185,7 +185,7 @@ describePg("Slack installation routes on the real store (api-spec §4.15, 0087, 
     expect(openSlackInstallationSecret(KEY, bind(a.t.org, a.team), sealed)).toBe(TOKEN);
     expect(openSlackInstallationSecret(KEY, bind(b.t.org, a.team), sealed)).toBeNull();
     expect(openSlackInstallationSecret(KEY, bind(a.t.org, b.team), sealed)).toBeNull();
-    expect(await read(a)).toMatchObject({ id: ra?.id, team_id: a.team });
+    expect(await read(a)).toMatchObject({ id: ra.id, team_id: a.team });
     expect(await read(b)).toMatchObject({ id: rb?.id, team_id: b.team });
     // A state works once.
     expect(await callback(fa, a.team)).toBe("?error=oauth_failed");
