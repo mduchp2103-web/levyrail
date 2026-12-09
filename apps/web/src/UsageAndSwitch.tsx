@@ -1,4 +1,11 @@
-import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { AnomalyAlerts, RULES } from "./AnomalyAlerts.js";
 import type { AnomalyApi } from "./anomaly.js";
 import { isDefiniteRefusal } from "./api.js";
@@ -11,6 +18,7 @@ import {
   type SwitchState,
   type Usage,
 } from "./planned-account.js";
+import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 
 type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch" | "listApiKeys">;
@@ -32,6 +40,23 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const latest = useRef(0);
+  // Keyboard focus (WCAG 2.4.3): the forms are hidden while a change is in flight, so the button
+  // that was pressed is gone. Once the state is read again, the line it changed takes the focus.
+  const switchSection = useRef<HTMLElement>(null);
+  const changed = useRef<KillSwitchRequest | null>(null);
+  useLayoutEffect(() => {
+    const request = changed.current;
+    if (request === null || status.kind === "loading") return;
+    changed.current = null;
+    const root = switchSection.current;
+    const line =
+      request.scope === "org"
+        ? root?.querySelector<HTMLElement>('[data-testid="org-switch"]')
+        : [...(root?.querySelectorAll<HTMLElement>("[data-key-switch]") ?? [])].find(
+            (li) => li.dataset.keySwitch === request.api_key_id,
+          );
+    refocus(line ?? root?.querySelector("h2"));
+  }, [status]);
 
   const readSwitch = useCallback(() => {
     const mine = ++latest.current;
@@ -74,6 +99,7 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
 
   async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
+    changed.current = request;
     setBusy(true);
     setMessage(null);
     setStatus({ kind: "loading" }); // no stale state on the screen while the change is in flight
@@ -133,8 +159,8 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
           </>
         )}
       </section>
-      <section aria-label="Kill switch">
-        <h2>Kill switch</h2>
+      <section aria-label="Kill switch" ref={switchSection}>
+        <h2 tabIndex={-1}>Kill switch</h2>
         {status.kind === "loading" && <Loading>Reading the switch…</Loading>}
         {status.kind === "failed" && (
           <LoadFailed onRetry={() => void readSwitch()}>
@@ -150,7 +176,7 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
                 for every workspace.
               </p>
             )}
-            <p data-testid="org-switch">
+            <p data-testid="org-switch" tabIndex={-1}>
               {org.state === "on"
                 ? `Workspace switch ON since ${org.since ?? "an unknown time"}: Levyrail refuses new proposals and execution tokens for this workspace.`
                 : othersOn
@@ -160,7 +186,7 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
             {org.state === "on" && setBy(org) !== "" && <p>{setBy(org).trim()}</p>}
             <ul>
               {status.value.api_keys.map((k) => (
-                <li key={k.api_key_id}>
+                <li key={k.api_key_id} data-key-switch={k.api_key_id} tabIndex={-1}>
                   Key {k.api_key_id}: switch {k.state} since {k.since}
                   {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
                 </li>
