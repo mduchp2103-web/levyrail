@@ -568,6 +568,13 @@
       "when": 1796821984249,
       "tag": "0080_x402_failed_with_transaction",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796822304647,
+      "tag": "0081_wallet_limit_version",
+      "breakpoints": true
     }
   ]
 }
