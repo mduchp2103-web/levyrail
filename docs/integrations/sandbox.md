@@ -18,7 +18,7 @@ A sandbox key is an agent key with a sandbox mark. You choose the mark when you 
 a signed-in session, and it never changes after that. A person's key cannot be a sandbox key.
 
 Every action proposed with a sandbox key is a sandbox action. The mark comes from the key, never
-from the request: a `sandbox` field in a body is an unknown field (`400`).
+from the request: a `sandbox` field in an action's body is an unknown field (`400`).
 
 A sandbox key is not an `lr_test_` key and not a trial key. A key can be both a trial key and a
 sandbox key. Its prefix says nothing about the sandbox. It counts toward your key limit.

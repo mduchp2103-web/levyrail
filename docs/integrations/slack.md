@@ -11,8 +11,8 @@
 >
 > Coming: the install routes of api-spec §4.15 (still `planned`, so **no workspace can install the
 > app yet**), linking a Slack account from Slack, sending the approval message to Slack, and the
-> dashboard's Slack screens. Until install and linking ship, every press is answered "not
-> allowed". The design is [docs/debut/f2-chat-approval-spec.md](../debut/f2-chat-approval-spec.md)
+> dashboard's Slack screens. Until install and linking ship, every press is answered "This
+> button cannot be used by you." The design is [docs/debut/f2-chat-approval-spec.md](../debut/f2-chat-approval-spec.md)
 > (F2).
 
 A person who approves agent actions will be able to do it from Slack instead of the dashboard.

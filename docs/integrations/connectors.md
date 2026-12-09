@@ -92,7 +92,8 @@ with the connect button below. Stripe and Notion keys are not affected.
 You can also connect Notion or Shopify by signing in to the provider, instead of pasting a key
 (api-spec [§6.6b](../api-spec-v1.md), ADR-011 §2.5). The two routes exist only on a server where
 sign-in is set up and the provider's app is configured (`LEVYRAIL_OAUTH_NOTION_CLIENT_ID` and
-`_SECRET`, or the Shopify pair); otherwise they answer `404`. The dashboard page the callback sends
+`LEVYRAIL_OAUTH_NOTION_CLIENT_SECRET`, or the Shopify pair); otherwise `start` answers `404` (with
+no provider configured, both routes do). The dashboard page the callback sends
 you back to, `/connectors`, is coming. Webflow and Google are **not served yet**: they depend on
 ADR-011b and on provider checks not done yet, so their details below can still change.
 
