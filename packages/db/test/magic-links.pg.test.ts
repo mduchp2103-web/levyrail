@@ -217,7 +217,7 @@ describePg("people and magic links (0027, real Postgres)", () => {
     ).map((r) => r.sig);
     expect(callable).toEqual([
       // ADR-005a §8 (migration 0089): the client add and the client switch.
-      "add_client_org(uuid,text,text,integer,text,numeric)",
+      "add_client_org(uuid,text,text,integer,text,numeric,text,text)",
       "consume_magic_link(text)",
       "create_magic_link(text,text,text,interval,integer)",
       "oauth_begin_login(text,text,text,interval)",

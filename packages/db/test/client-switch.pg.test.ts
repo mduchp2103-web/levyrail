@@ -26,6 +26,8 @@ interface Config {
   maxClients: number;
   budgetCurrency: string;
   budgetLimitMicros: bigint;
+  idempotencyKey?: string;
+  fingerprint?: string;
 }
 const CONFIG: Config = { maxClients: 3, budgetCurrency: "USD", budgetLimitMicros: 5_000_000n };
 const POLICY_HASH = hash('{"default":"REQUIRE_APPROVAL","rules":[],"schema":"levyrail.policy.v1"}');
@@ -85,8 +87,16 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
     if (got === null) throw new Error("no sign-in");
     return { ...got, s: { sessionId: got.sessionId, secretHash } };
   };
+  /** A new key each call unless one is given; the fingerprint is the body's (the name). */
   const add = (s: Session, name: string, over: Partial<Config> = {}) =>
-    addClientOrg(auth, { ...s, name, ...CONFIG, ...over });
+    addClientOrg(auth, {
+      ...s,
+      name,
+      ...CONFIG,
+      idempotencyKey: crypto.randomUUID(),
+      fingerprint: hash(name),
+      ...over,
+    });
   /** An account with two clients: the sample workspace and `Client 2 …`. */
   const account = async (tag: string): Promise<Account> => {
     const email = `${tag.toLowerCase()}-${String(++n)}@example.com`;
@@ -106,7 +116,7 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
     switchSessionClient(auth, { ...s, clientOrgId, newSecretHash, ipHmac: hash("ip-switch") });
   const count = async (table: string) =>
     Number((await admin<{ n: string }>(sql`select count(*)::text as n from ${sql.identifier(table)}`))[0]?.n); // prettier-ignore
-  const TABLES = ["people", "organizations", "users", "budgets", "policies", "action_agents", "sessions", "auth_events"]; // prettier-ignore
+  const TABLES = ["people", "organizations", "users", "budgets", "policies", "action_agents", "sessions", "auth_events", "idempotency_keys"]; // prettier-ignore
   const everything = () => Promise.all(TABLES.map(count));
   const revoked = async () =>
     Number((await admin<{ n: string }>(sql`select count(*)::text as n from sessions where revoked_at is not null`))[0]?.n); // prettier-ignore
@@ -206,8 +216,8 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
     if (got.kind !== "added") throw new Error("not added");
     expect(got.name).toBe("Nhà hàng Phở Số 1");
     const after = await everything();
-    // One org, user, budget, policy, agent and event; no person, no session.
-    expect(after.map((v, i) => v - (before[i] ?? 0))).toEqual([0, 1, 1, 1, 1, 1, 0, 1]);
+    // One org, user, budget, policy, agent, event and key row; no person, no session.
+    expect(after.map((v, i) => v - (before[i] ?? 0))).toEqual([0, 1, 1, 1, 1, 1, 0, 1, 1]);
     const [row] = await admin<Record<string, unknown>>(
       sql`select o.kind, o.parent_org_id as parent, o.name,
                  u.person_id as person, u.display_name = (select x.display_name from users x where x.org_id = ${a.c1}::uuid and x.person_id = u.person_id) as same_name,
@@ -268,6 +278,100 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
     expect(await add(a.s, "Fifth")).toEqual({ kind: "limit_reached" });
   });
 
+  it("one Idempotency-Key adds one client: a replay returns it and writes nothing, after a switch and at the limit too; another body is a conflict", async () => {
+    const [a, b] = await pair();
+    const key = `key ${fresh()}`;
+    const keyRows = (k: string) =>
+      admin<Record<string, unknown>>(
+        sql`select org_id, method, path, state, response_status, response_body, fingerprint,
+                   expires_at = created_at + interval '24 hours' as day
+              from idempotency_keys where key = ${k} order by org_id`,
+      );
+    const first = await add(a.s, "Third", { idempotencyKey: key });
+    if (first.kind !== "added") throw new Error("not added");
+    // The row is the account's, not the session's client's, and holds the id only.
+    const row = {
+      org_id: a.account,
+      method: "POST",
+      path: "/v1/clients",
+      state: "completed",
+      response_status: 201,
+      response_body: { id: first.orgId },
+      fingerprint: hash("Third"),
+      day: true,
+    };
+    expect(await keyRows(key)).toEqual([row]);
+
+    // The account is at its limit now: the replay is still the first answer, and writes nothing.
+    const replayed = { kind: "replayed", orgId: first.orgId, name: "Third" };
+    const before = await everything();
+    expect(await add(a.s, "Third", { idempotencyKey: key })).toEqual(replayed);
+    expect(await add(a.s, "Third", { idempotencyKey: key, maxClients: 1 })).toEqual(replayed);
+    // Another body under the key; a new key at the limit is no way round it.
+    expect(await add(a.s, "Other", { idempotencyKey: key })).toEqual({ kind: "idempotency_conflict" }); // prettier-ignore
+    expect(await add(a.s, "Third")).toEqual({ kind: "limit_reached" });
+    // A person of the account with no user in that client learns nothing from the key.
+    const stranger = await guest(a.c1);
+    const strangers = await everything();
+    expect(await add(stranger, "Third", { idempotencyKey: key })).toEqual({ kind: "idempotency_conflict" }); // prettier-ignore
+    expect(await everything()).toEqual(strangers);
+
+    // After a switch the session is another one in another client: the same key is a replay.
+    const secretHash = fresh();
+    const moved = await swap(a.s, a.c2, secretHash);
+    if (moved.kind !== "switched") throw new Error("not switched");
+    const s2 = { sessionId: moved.sessionId, secretHash };
+    const switched = await everything();
+    expect(await add(s2, "Third", { idempotencyKey: key })).toEqual(replayed);
+    expect(await add(s2, "Other", { idempotencyKey: key })).toEqual({ kind: "idempotency_conflict" }); // prettier-ignore
+    expect(await everything()).toEqual(switched);
+    // The switch itself made a session and an event; the replays made nothing.
+    expect(switched.map((v, i) => v - (strangers[i] ?? 0))).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 0]);
+    expect(strangers.map((v, i) => v - (before[i] ?? 0))).toEqual([1, 0, 1, 0, 0, 0, 1, 0, 0]);
+
+    // The key is scoped to the account: B's same key is B's own, and adds B's client.
+    const inB = await add(b.s, "Third", { idempotencyKey: key });
+    expect(inB.kind).toBe("added");
+    expect(await keyRows(key)).toHaveLength(2);
+    expect(await add(s2, "Third", { idempotencyKey: key })).toEqual(replayed);
+
+    // Two calls with one key at once wait on the account's row: one adds, the other replays it.
+    const twice = `key ${fresh()}`;
+    const two: Promise<Awaited<ReturnType<typeof add>>[]>[] = [];
+    const more = { idempotencyKey: twice, maxClients: 10 };
+    await held("select 1 from organizations where id = $1 for update", [a.account], async () => {
+      two.push(Promise.all([add(s2, "Fourth", more), add(s2, "Fourth", more)]));
+      expect(await settled(two[0], 400)).toBe(false);
+    });
+    const both = (await two[0]) ?? [];
+    expect(both.map((g) => g.kind).sort()).toEqual(["added", "replayed"]);
+    expect(new Set(both.map((g) => ("orgId" in g ? g.orgId : null))).size).toBe(1);
+
+    // A row that is not a finished add of this route is never replayed.
+    for (const tamper of [
+      sql`update idempotency_keys set path = '/v1/actions' where key = ${twice}`,
+      sql`update idempotency_keys set path = '/v1/clients', method = 'PUT' where key = ${twice}`,
+      sql`update idempotency_keys set method = 'POST', state = 'in_flight', response_status = null where key = ${twice}`,
+      sql`update idempotency_keys set state = 'completed', response_status = 201, response_body = jsonb_build_object('id', ${b.c1}::text) where key = ${twice}`,
+      sql`update idempotency_keys set response_body = jsonb_build_object('id', ${a.account}::text) where key = ${twice}`,
+      sql`update idempotency_keys set response_body = '{}' where key = ${twice}`,
+    ]) {
+      await admin(tamper);
+      expect(await add(s2, "Fourth", more)).toEqual({ kind: "idempotency_conflict" });
+    }
+
+    // An expired row is taken over: the key adds again, and its row is the new one.
+    await admin(
+      sql`update idempotency_keys set created_at = clock_timestamp() - interval '3 days',
+                 expires_at = clock_timestamp() - interval '1 second' where key = ${twice}`,
+    );
+    const again = await add(s2, "Fifth", more);
+    if (again.kind !== "added") throw new Error("not added again");
+    expect(await keyRows(twice)).toEqual([
+      { ...row, response_body: { id: again.orgId }, fingerprint: hash("Fifth") },
+    ]);
+  });
+
   it("a switch revokes the old session and creates the next one in the chosen client, with the old expiry and its event, together", async () => {
     const [a, b] = await pair();
     const old = await resolveSession(app, a.s.sessionId, a.s.secretHash);
@@ -281,7 +385,7 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
     expect(got.expiresAt.getTime()).toBe(old?.expiresAt.getTime());
     // One session and one event more, nothing else.
     expect((await everything()).map((v, i) => v - (before[i] ?? 0))).toEqual([
-      0, 0, 0, 0, 0, 0, 1, 1,
+      0, 0, 0, 0, 0, 0, 1, 1, 0,
     ]);
     // The old cookie is dead at once; the new session is the person's user of the client.
     expect(await resolveSession(app, a.s.sessionId, a.s.secretHash)).toMatchObject({ active: false }); // prettier-ignore
@@ -410,6 +514,8 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
       ]);
     const [a, b] = await pair();
     const [c] = await pair();
+    const used = { idempotencyKey: `key ${fresh()}` };
+    expect((await add(c.s, "Third of C", used)).kind).toBe("added");
     // Only the target is locked.
     await lock(a.c2);
     let before = await everything();
@@ -434,7 +540,9 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
     await unlock(c.c1);
     await unlock(c.c2);
     before = await everything();
-    expect(await add(c.s, "Third of C")).toEqual({ kind: "locked" });
+    expect(await add(c.s, "Fourth of C", { maxClients: 10 })).toEqual({ kind: "locked" });
+    // A replay is locked out as well: a locked account gets one answer.
+    expect(await add(c.s, "Third of C", used)).toEqual({ kind: "locked" });
     expect(await everything()).toEqual(before);
     expect((await swap(c.s, c.c2)).kind).toBe("switched");
   });
@@ -452,6 +560,10 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
     await expectDbError(add(a.s, "Ok", { maxClients: 0 }), bad);
     await expectDbError(add(a.s, "Ok", { budgetCurrency: "usd" }), bad);
     await expectDbError(add(a.s, "Ok", { budgetLimitMicros: -1n }), bad);
+    for (const idempotencyKey of ["", "k".repeat(256), "khóa", "line\nbreak"])
+      await expectDbError(add(a.s, "Ok", { idempotencyKey }), bad);
+    for (const fingerprint of ["", "abc", hash("x").toUpperCase(), `${hash("x")}0`])
+      await expectDbError(add(a.s, "Ok", { fingerprint }), bad);
     await expect(add(a.s, "Ok", { maxClients: 1.5 })).rejects.toBeInstanceOf(RangeError);
     expect(await everything()).toEqual(before);
     // 80 characters and an NFC name pass.
@@ -462,7 +574,16 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
     const [a] = await pair();
     const denied = /permission denied for function/;
     await expectDbError(switchSessionClient(app, { ...a.s, clientOrgId: a.c2, newSecretHash: fresh(), ipHmac: IP }), denied); // prettier-ignore
-    await expectDbError(addClientOrg(app, { ...a.s, name: "By the app role", ...CONFIG }), denied);
+    await expectDbError(
+      addClientOrg(app, {
+        ...a.s,
+        name: "By the app role",
+        ...CONFIG,
+        idempotencyKey: "k",
+        fingerprint: hash("k"),
+      }),
+      denied,
+    );
     await expectDbError(listSessionClients(auth, a.s), denied);
     await expectDbError(app.execute(sql`select * from session_client_targets(${a.person}::uuid, ${a.c1}::uuid)`), denied); // prettier-ignore
     await expectDbError(auth.execute(sql`select * from session_client_targets(${a.person}::uuid, ${a.c1}::uuid)`), denied); // prettier-ignore

@@ -128,6 +128,10 @@ export async function switchSessionClient(
 
 export type AddClientOrgResult =
   | { readonly kind: "added"; readonly orgId: string; readonly name: string }
+  /** The key already added this client: answer `200` with the same body; nothing was written. */
+  | { readonly kind: "replayed"; readonly orgId: string; readonly name: string }
+  /** The key is in use with another fingerprint: `409 idempotency_key_mismatch`. */
+  | { readonly kind: "idempotency_conflict" }
   | { readonly kind: "limit_reached" }
   | { readonly kind: "invalid_session" }
   | { readonly kind: "locked" };
@@ -140,6 +144,12 @@ export type AddClientOrgResult =
  * row lock on the account org. `locked`: the session's org or the account is locked.
  * Nothing is written unless `added`.
  *
+ * `idempotencyKey` (the header, 1 to 255 printable ASCII characters) and `fingerprint` (SHA-256
+ * hex of the stable input) are kept by the function itself, in the transaction that makes the
+ * org, scoped to the account and this route: the route keeps no idempotency row of its own. The
+ * same key again is `replayed` (also after a switch, also at the limit); with another
+ * fingerprint it is `idempotency_conflict`.
+ *
  * Auth pool only (`levyrail_auth`), as its own statement. `name` is the body's only field, after
  * the route's own checks (1 to 80 characters, one line, NFC); `maxClients`, `budgetCurrency` and
  * `budgetLimitMicros` are the server's configuration, never the request's.
@@ -151,6 +161,8 @@ export async function addClientOrg(
     readonly maxClients: number;
     readonly budgetCurrency: string;
     readonly budgetLimitMicros: bigint;
+    readonly idempotencyKey: string;
+    readonly fingerprint: string;
   },
 ): Promise<AddClientOrgResult> {
   if (!Number.isInteger(s.maxClients)) throw new RangeError("maxClients is an integer");
@@ -158,12 +170,18 @@ export async function addClientOrg(
     db,
     sql`select outcome, org_id, name
           from add_client_org(${s.sessionId}::uuid, ${s.secretHash}, ${s.name}, ${s.maxClients},
-            ${s.budgetCurrency}, ${s.budgetLimitMicros.toString()}::numeric)`,
+            ${s.budgetCurrency}, ${s.budgetLimitMicros.toString()}::numeric,
+            ${s.idempotencyKey}, ${s.fingerprint})`,
   );
   if (r === undefined) throw new Error("add_client_org returned no row");
-  if (r.outcome === "limit_reached" || r.outcome === "invalid_session" || r.outcome === "locked")
+  if (
+    r.outcome === "limit_reached" ||
+    r.outcome === "invalid_session" ||
+    r.outcome === "locked" ||
+    r.outcome === "idempotency_conflict"
+  )
     return { kind: r.outcome };
-  if (r.outcome !== "added" || r.org_id === null || r.name === null)
+  if ((r.outcome !== "added" && r.outcome !== "replayed") || r.org_id === null || r.name === null)
     throw new Error("add_client_org returned an unreadable row");
-  return { kind: "added", orgId: r.org_id, name: r.name };
+  return { kind: r.outcome, orgId: r.org_id, name: r.name };
 }

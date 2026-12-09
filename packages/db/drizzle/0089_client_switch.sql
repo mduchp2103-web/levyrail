@@ -116,12 +116,23 @@ $$;
 --   added            a client org of the session's account exists with exactly what sign-up
 --                    makes for one (0072): the org, the person's user, the budget, the default
 --                    policy, the agent, and `client_added`: one transaction. It does not switch.
+--                    The idempotency row is written in the SAME transaction, so a lost answer
+--                    can never leave an org without its key.
+--   replayed         p_idempotency_key already added a client with the same p_fingerprint: that
+--                    client's id and name come back and nothing is written, whatever the count
+--                    is now (api-spec §1.6: a replay is answered before any business check).
+--   idempotency_conflict  the key is in use with another fingerprint. Nothing is written.
 --   limit_reached    the account has p_max_clients client orgs already (counted under a row
 --                    lock on the account org, so two adds at once cannot both pass).
 --   invalid_session, locked (the session's org or the account org)   as above.
 -- Nothing is written unless `added`. The budget and the limit are the server's configuration.
+-- The key is scoped to the ACCOUNT org and this route (item 9), not to the session's client: a
+-- retry sent after a switch is a replay. Its row is idempotency_keys (org_id = the account,
+-- path '/v1/clients', completed at once, 24 hours); it stores the new org's id only, so no
+-- client name outlives an erasure there, and the replay reads the name from the org. The lock
+-- on the account org serialises two calls with one key: the second finds the row.
 CREATE FUNCTION add_client_org(p_session uuid, p_secret_hash text, p_name text, p_max_clients integer,
-  p_budget_currency text, p_budget_limit_micros numeric)
+  p_budget_currency text, p_budget_limit_micros numeric, p_idempotency_key text, p_fingerprint text)
 RETURNS TABLE (outcome text, org_id uuid, name text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
@@ -132,6 +143,9 @@ DECLARE
   v_display text;
   v_org uuid := gen_random_uuid();
   v_user uuid := gen_random_uuid();
+  k public.idempotency_keys%ROWTYPE;
+  v_prior uuid;
+  v_prior_name text;
   -- The default policy of ADR-005 §2.2, and its RFC 8785 form (keys sorted) for the hash.
   c_policy CONSTANT jsonb := '{"schema":"levyrail.policy.v1","default":"REQUIRE_APPROVAL","rules":[]}';
   c_policy_jcs CONSTANT text := '{"default":"REQUIRE_APPROVAL","rules":[],"schema":"levyrail.policy.v1"}';
@@ -142,7 +156,8 @@ BEGIN
       AND p_max_clients BETWEEN 1 AND 1000
       AND p_budget_limit_micros >= 0 AND p_budget_limit_micros = trunc(p_budget_limit_micros)
       AND p_budget_limit_micros <= 9223372036854775807
-      AND p_budget_currency ~ '^[A-Z]{3}$') IS NOT TRUE THEN
+      AND p_budget_currency ~ '^[A-Z]{3}$'
+      AND p_idempotency_key ~ '^[ -~]{1,255}$' AND p_fingerprint ~ '^[0-9a-f]{64}$') IS NOT TRUE THEN
     RAISE EXCEPTION 'add_client_org: invalid argument' USING ERRCODE = 'invalid_parameter_value';
   END IF;
   SELECT x.* INTO s FROM public.sessions x WHERE x.id = p_session AND x.secret_hash = p_secret_hash;
@@ -165,6 +180,22 @@ BEGIN
     RETURN QUERY SELECT 'locked'::text, NULL::uuid, NULL::text;
     RETURN;
   END IF;
+  -- The key, before the count: a replay is not a second org and not a refusal at the cap.
+  SELECT i.* INTO k FROM public.idempotency_keys i
+    WHERE i.org_id = v_account AND i.key = p_idempotency_key;
+  IF FOUND AND k.expires_at > t THEN
+    -- The client that key made, if it is one this person may see (the rule of the list).
+    SELECT c.org_id, c.name INTO v_prior, v_prior_name
+      FROM public.session_client_targets(s.person_id, s.org_id) c
+     WHERE k.method = 'POST' AND k.path = '/v1/clients' AND k.state = 'completed'
+       AND k.fingerprint = p_fingerprint AND c.org_id::text = k.response_body ->> 'id';
+    IF v_prior IS NULL THEN
+      RETURN QUERY SELECT 'idempotency_conflict'::text, NULL::uuid, NULL::text;
+    ELSE
+      RETURN QUERY SELECT 'replayed'::text, v_prior, v_prior_name;
+    END IF;
+    RETURN;
+  END IF;
   IF (SELECT count(*) FROM public.organizations o
        WHERE o.parent_org_id = v_account AND o.kind = 'seller') >= p_max_clients THEN
     RETURN QUERY SELECT 'limit_reached'::text, NULL::uuid, NULL::text;
@@ -184,15 +215,21 @@ BEGIN
     VALUES (gen_random_uuid(), v_org, 'sample-agent');
   INSERT INTO public.auth_events (id, org_id, kind, user_id, occurred_at)
     VALUES (gen_random_uuid(), v_org, 'client_added', v_user, t);
+  -- An expired row of the key is taken over, as the buffer does everywhere (0011).
+  DELETE FROM public.idempotency_keys i WHERE i.org_id = v_account AND i.key = p_idempotency_key;
+  INSERT INTO public.idempotency_keys (org_id, key, method, path, fingerprint, state,
+      response_status, response_body, created_at, expires_at)
+    VALUES (v_account, p_idempotency_key, 'POST', '/v1/clients', p_fingerprint, 'completed',
+      201, jsonb_build_object('id', v_org), t, t + interval '24 hours');
   RETURN QUERY SELECT 'added'::text, v_org, p_name;
 END
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION session_client_targets(uuid, uuid), list_session_clients(uuid, text),
   switch_session_client(uuid, text, uuid, text, text),
-  add_client_org(uuid, text, text, integer, text, numeric) FROM PUBLIC;
+  add_client_org(uuid, text, text, integer, text, numeric, text, text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION list_session_clients(uuid, text) TO levyrail_app;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION switch_session_client(uuid, text, uuid, text, text),
-  add_client_org(uuid, text, text, integer, text, numeric) TO levyrail_auth;
+  add_client_org(uuid, text, text, integer, text, numeric, text, text) TO levyrail_auth;
