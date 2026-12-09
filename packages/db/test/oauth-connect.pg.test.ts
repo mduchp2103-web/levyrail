@@ -219,7 +219,9 @@ describePg("OAuth connect flows at the database (0083, real Postgres)", () => {
     await admin(sql`select pg_sleep(1.1)`);
     await refused({ sessionId: old });
     const revoked = await session(a.org, a.owner, a.person, a.ip);
-    await admin(sql`update sessions set revoked_at = clock_timestamp() where id = ${revoked}::uuid`);
+    await admin(
+      sql`update sessions set revoked_at = clock_timestamp() where id = ${revoked}::uuid`,
+    );
     await refused({ sessionId: revoked });
     expect(Number((await admin<{ n: string }>(sql`select count(*)::text as n from oauth_flows`))[0]?.n)).toBe(before); // prettier-ignore
 
@@ -298,7 +300,9 @@ describePg("OAuth connect flows at the database (0083, real Postgres)", () => {
     expect(await stored()).toEqual(before);
     expect((await flow(f.stateHash))?.consumed).toBe(false);
     expect(await live(b, "shopify")).toBeNull();
-    expect(await oauthCompleteConnect(app, completion(a, f.stateHash, "shopify"))).toBe("connected");
+    expect(await oauthCompleteConnect(app, completion(a, f.stateHash, "shopify"))).toBe(
+      "connected",
+    );
   });
 
   it("complete: not_allowed when the flow's session ended, its person was deleted or the org was locked; the flow is used up", async () => {
@@ -319,13 +323,17 @@ describePg("OAuth connect flows at the database (0083, real Postgres)", () => {
     await ended(() => admin(sql`delete from sessions where id = ${s3}::uuid`), a, s3);
     // A's main session is untouched by all of that.
     const ok = await begin(a, "notion");
-    expect(await oauthCompleteConnect(app, completion(a, ok.stateHash, "notion"))).toBe("connected");
+    expect(await oauthCompleteConnect(app, completion(a, ok.stateHash, "notion"))).toBe(
+      "connected",
+    );
 
     await ended(() => admin(sql`select * from set_account_lock(${b.org}::uuid, 'on', 'ops', 'test')`), b); // prettier-ignore
     const [c, d] = await pair();
     await ended(() => admin(sql`update people set deleted_at = now() where id = ${c.person}::uuid`), c); // prettier-ignore
     const fd = await begin(d, "notion");
-    expect(await oauthCompleteConnect(app, completion(d, fd.stateHash, "notion"))).toBe("connected");
+    expect(await oauthCompleteConnect(app, completion(d, fd.stateHash, "notion"))).toBe(
+      "connected",
+    );
   });
 
   it("complete: connector_exists for a provider already connected, also under a race; a revoked account does not count", async () => {
@@ -341,11 +349,15 @@ describePg("OAuth connect flows at the database (0083, real Postgres)", () => {
     expect((await live(a, "webflow"))?.id).toBe(c1.accountId);
     expect(await stored()).toEqual([Number(a0) + 1, Number(s0) + 1]);
     // B's own connect of the same provider is its own.
-    expect(await oauthCompleteConnect(app, completion(b, fb.stateHash, "webflow"))).toBe("connected");
+    expect(await oauthCompleteConnect(app, completion(b, fb.stateHash, "webflow"))).toBe(
+      "connected",
+    );
 
     await revokeConnectorAccount(app, a.org, { userId: a.owner, accountId: c1.accountId });
     const f3 = await begin(a, "webflow");
-    expect(await oauthCompleteConnect(app, completion(a, f3.stateHash, "webflow"))).toBe("connected");
+    expect(await oauthCompleteConnect(app, completion(a, f3.stateHash, "webflow"))).toBe(
+      "connected",
+    );
 
     // Eight concurrent callbacks of eight flows of one org and provider: one account.
     const flows = await Promise.all(Array.from({ length: 8 }, () => begin(a, "notion")));
@@ -371,7 +383,9 @@ describePg("OAuth connect flows at the database (0083, real Postgres)", () => {
     const [a] = await pair();
     await expectDbError(app.execute(sql`select 1 from oauth_flows`), /permission denied/);
     await expectDbError(
-      app.execute(sql`select oauth_connect_allowed(${a.org}::uuid, ${a.owner}::uuid, ${a.session}::uuid)`),
+      app.execute(
+        sql`select oauth_connect_allowed(${a.org}::uuid, ${a.owner}::uuid, ${a.session}::uuid)`,
+      ),
       /permission denied/,
     );
     const granted = await admin<{ f: string; r: string }>(
