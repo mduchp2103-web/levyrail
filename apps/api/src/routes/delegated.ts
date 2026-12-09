@@ -15,6 +15,7 @@ import {
 import {
   gmailSendMessageAdapter,
   notionUpdatePageAdapter,
+  webflowPublishItemAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
@@ -43,6 +44,7 @@ const DEFAULT_REGISTRY = createRegistry([
   stripeRefundAdapter,
   shopifyRefundAdapter,
   notionUpdatePageAdapter,
+  webflowPublishItemAdapter,
   slackPostMessageAdapter,
   gmailSendMessageAdapter,
 ]);

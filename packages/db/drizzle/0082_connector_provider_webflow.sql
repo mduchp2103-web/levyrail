@@ -1,0 +1,4 @@
+ALTER TABLE "connector_accounts" DROP CONSTRAINT "connector_accounts_provider_known";--> statement-breakpoint
+ALTER TABLE "connector_evidence_keys" DROP CONSTRAINT "connector_evidence_keys_provider_known";--> statement-breakpoint
+ALTER TABLE "connector_accounts" ADD CONSTRAINT "connector_accounts_provider_known" CHECK ("connector_accounts"."provider" IN ('stripe', 'shopify', 'notion', 'gmail', 'slack', 'webflow'));--> statement-breakpoint
+ALTER TABLE "connector_evidence_keys" ADD CONSTRAINT "connector_evidence_keys_provider_known" CHECK ("connector_evidence_keys"."provider" IN ('stripe', 'shopify', 'notion', 'gmail', 'slack', 'webflow'));
