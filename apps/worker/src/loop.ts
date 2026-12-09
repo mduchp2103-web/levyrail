@@ -8,6 +8,7 @@ import {
   workerHeartbeat,
 } from "@levyrail/db";
 import { sql } from "drizzle-orm";
+import type { ChatSendReport } from "./chat-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 
@@ -63,6 +64,19 @@ export function scanForAnomalies(db: Db, timeoutMs: number): Promise<AnomalyScan
   return scanAnomalies(db, undefined, timeoutMs);
 }
 
+/** Chat deliveries are sent at start-up and then at most once per this interval, single flight. */
+export const CHAT_SEND_EVERY_MS = 2_000;
+/** On stop, the loop waits this long for a pass that is in flight to write its verdicts. */
+export const CHAT_SEND_STOP_WAIT_MS = 15_000;
+
+/** The sender of chat deliveries (docs/debut/f2-chat-approval-spec.md §3 and §5). */
+export interface ChatSendSettings {
+  /** One pass over the due deliveries (`sendChatDeliveries` with the process's bot). */
+  readonly run: (db: Db) => Promise<ChatSendReport>;
+  /** Replaced only in tests; default `CHAT_SEND_STOP_WAIT_MS`. */
+  readonly stopWaitMs?: number;
+}
+
 export interface LoopSettings {
   readonly leaseSeconds: number;
   readonly pollMs: number;
@@ -82,6 +96,11 @@ export interface LoopSettings {
    * per `ANOMALY_SCAN_EVERY_MS`: one attempt per interval, whether it worked or not.
    */
   readonly anomaly?: AnomalyScanSettings;
+  /**
+   * When set, the loop starts a pass of the chat sender before a claim, at most once per
+   * `CHAT_SEND_EVERY_MS` and never while one is running. The loop does not wait for it.
+   */
+  readonly chat?: ChatSendSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -103,7 +122,7 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
 function report(
-  what: "claim" | "job" | "housekeeping" | "anomaly scan",
+  what: "claim" | "job" | "housekeeping" | "anomaly scan" | "chat send",
   e: unknown,
   kind?: string,
 ): void {
@@ -146,7 +165,35 @@ export async function runLoop(
   let lastScan: number | undefined;
   // True while an anomaly scan has not settled: single flight, as for the heartbeat.
   let scanning = false;
+  let lastSend: number | undefined;
+  // The pass in flight, if any: single flight, so a slow provider costs one pass, never one per
+  // poll, and two passes never hold claims of the same queue at once.
+  let sending: Promise<void> | undefined;
   while (!stopped()) {
+    const ch = settings.chat;
+    if (ch !== undefined && sending === undefined) {
+      const at = deps.now().getTime();
+      if (lastSend === undefined || at - lastSend >= CHAT_SEND_EVERY_MS || at < lastSend) {
+        lastSend = at;
+        // Never a gate for the jobs: a provider call can take seconds, so the loop does not wait.
+        // The line holds counts only (never a chat id, a token or a tenant's text) and is
+        // written only when a delivery was handled. A failure is said once, by class.
+        sending = ch
+          .run(deps.db)
+          .then((r) => {
+            if (r.sent + r.retry + r.unknown + r.failed + r.unrecorded > 0)
+              console.log(
+                `worker chat send: sent=${String(r.sent)} retry=${String(r.retry)} unknown=${String(r.unknown)} failed=${String(r.failed)} unrecorded=${String(r.unrecorded)}`,
+              );
+          })
+          .catch((e: unknown) => {
+            report("chat send", e);
+          })
+          .finally(() => {
+            sending = undefined;
+          });
+      }
+    }
     const an = settings.anomaly;
     if (an !== undefined && !scanning) {
       const at = deps.now().getTime();
@@ -281,6 +328,19 @@ export async function runLoop(
       }
     }
     if (claimed.length === 0) await wait(settings.pollMs, signal);
+  }
+  // A pass in flight has claimed rows (recorded as `unknown`, hard rule 5) and may be between a
+  // provider's answer and its verdict. Give it a bounded time to write what it knows before the
+  // caller closes the pool; what it does not write stays `unknown` and is never sent again.
+  const inFlight = sending;
+  if (inFlight !== undefined) {
+    // Aborted once the race is over, so the timer does not keep the process alive.
+    const over = new AbortController();
+    await Promise.race([
+      inFlight,
+      pause(settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS, over.signal),
+    ]);
+    over.abort();
   }
   return { jobs };
 }
