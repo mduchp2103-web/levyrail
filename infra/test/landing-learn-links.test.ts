@@ -23,7 +23,7 @@ const learn = [
 ];
 
 const footer = (html: string) => /<footer[\s>][\s\S]*?<\/footer>/.exec(html)?.[0] ?? "";
-const columns = (f: string) => [...f.matchAll(/<div>([\s\S]*?)<\/div>/g)].map((m) => m[1]);
+const columns = (f: string) => [...f.matchAll(/<div>([\s\S]*?)<\/div>/g)].map((m) => m[1] ?? "");
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 
 const pages = readdirSync(dir)
@@ -39,8 +39,9 @@ describe("C5 pages link the C6 guides from the footer", () => {
   it.each(pages)("%s has a Learn column with the six entry pages, in order", (page) => {
     const col = columns(footer(read(page))).filter((c) => c.includes('href="/how-it-works"'));
     expect(col, page).toHaveLength(1);
-    expect(hrefs(col[0]), page).toEqual(learn);
-    if (/<h2>/.test(footer(read(page)))) expect(col[0]).toContain("<h2>Learn</h2>");
+    const learnCol = col[0] ?? "";
+    expect(hrefs(learnCol), page).toEqual(learn);
+    if (/<h2>/.test(footer(read(page)))) expect(learnCol).toContain("<h2>Learn</h2>");
   });
 
   it("each Learn link leads to a page that exists", () => {
@@ -55,7 +56,7 @@ describe("C5 pages link the C6 guides from the footer", () => {
 
   it("the footer grid has a track for every column, so Learn stays on the first row on desktop", () => {
     const rule = /\nfooter \.wrap \{([^}]*)\}/.exec(read("styles.css"))?.[1] ?? "";
-    const tracks = /grid-template-columns:\s*([^;]+);/.exec(rule)?.[1].trim().split(/\s+/) ?? [];
+    const tracks = /grid-template-columns:\s*([^;]+);/.exec(rule)?.[1]?.trim().split(/\s+/) ?? [];
     expect(tracks).toHaveLength(4);
   });
 });
