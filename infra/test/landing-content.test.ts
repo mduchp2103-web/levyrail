@@ -90,7 +90,7 @@ describe("landing content pages", () => {
       const t = text(main(read(`${slug}.html`)));
       expect(t, slug).not.toMatch(/read-only|Slack|Telegram|white-label/i);
       expect(t, slug).not.toMatch(
-        /customers? (say|love)|trusted by|testimonial|\b\d+[,.]?\d* (teams|companies|agencies|users)\b/i,
+        /customers? (say|love)|trusted by|testimonial|\d[\d,.]*\+? (teams|companies|agencies|users|customers)\b|\b\d+x (faster|safer|cheaper)/i,
       );
       expect(t, slug).not.toMatch(/\b(always|100) (safe|secure)\b|unhackable|bank-grade/i);
     }
@@ -100,12 +100,25 @@ describe("landing content pages", () => {
 
   it("the x402 page says the payment check is not live yet, and that Levyrail moves no money", () => {
     const t = text(main(read("ai-agent-spending-limits.html")));
+    const m = main(read("ai-agent-spending-limits.html"));
+    // the "not live yet" section comes before the flow it qualifies, and each step of the flow says when
+    expect(m.indexOf('id="status"')).toBeGreaterThan(0);
+    expect(m.indexOf('id="status"')).toBeLessThan(m.indexOf('id="what-levyrail-does"'));
+    const steps = /id="steps"[\s\S]*?<\/ol>/.exec(m)?.[0] ?? "";
+    expect(steps.match(/at launch/g)).toHaveLength(2);
+    expect(t).toMatch(/At launch, the agent asks Levyrail before it pays\./);
     expect(t).toContain("Checking each x402 payment against them is being built for launch.");
     expect(t).toContain(
       "Levyrail holds no keys and no funds, signs nothing and never sends a payment.",
     );
     expect(t).toMatch(/A payment is always self-reported, never verified\./);
     expect(t).toMatch(/A limit binds an agent that asks first\./);
+  });
+
+  it("the WordPress page names the Author role, as the security page does", () => {
+    expect(text(main(read("ai-agents-wordpress.html")))).toContain(
+      "a dedicated WordPress user with the Author role, which you can revoke at any time",
+    );
   });
 
   it("the verify page says verified needs Levyrail's own read, and that unknown is never resent", () => {
