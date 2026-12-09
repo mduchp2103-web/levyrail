@@ -92,6 +92,7 @@
         "wallet_limit_exceeded",
         "version_conflict",
         "sandbox_type_unsupported",
+        "sandbox_receipt_not_public",
         "internal"
       ]
     },

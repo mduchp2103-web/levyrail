@@ -667,13 +667,13 @@ The fingerprint of a proposal, for the `Idempotency-Key`, is the hash of
 `delegated`). `expires_at` is **not** in it: the same key with another `expires_at` is a `200`
 replay of the original action, never a `409`.
 
-| Status    | Code                                                                                                                                             |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                   |
-| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                    |
-| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again) |
-| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                           |
-| 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`                                    |
+| Status    | Code                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                    |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                     |
+| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again)  |
+| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                            |
+| 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`; `sandbox_type_unsupported` (§4.16) |
 
 ### 4.2 `POST /v1/actions/{id}/execution-token` — permission to execute
 
@@ -855,7 +855,8 @@ exactly as a publish checks it (§4.5), before anything is read: a bad draft is 
 `200`: `{ "data": [Row], "totals": [{ "then", "draft", "count" }], "require_approval_net", "more" }`.
 Each `Row` is `action_id`, `type`, `created_at`, `decision_then` (what the active policy decided at
 the time), `decision_draft` (`ALLOW`, `REQUIRE_APPROVAL`, `DENY`, or `unreadable` when the stored
-action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Newest
+action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Sandbox
+actions are listed too, and each row will carry `sandbox` (`planned`, §4.16). Newest
 first, at most 500; `more` says rows exist beyond them. `totals` holds only the pairs whose count is
 above 0. `require_approval_net` is the number of actions the draft would send to a person minus the
 number the active policy did, so it may be negative. The replay evaluates each action as of its own
@@ -984,6 +985,7 @@ first, ties by id; `next_cursor` is `null` on the last page. A filter value outs
 | `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                                                                                                                                                        |
 | `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                                                                                                  |
 | `vat`            | receipt              | VAT information of a settled action with facts (§4.13); `null`, `{ "status": "pending" }` or the block; additive, absent reads as `null`                                                                                                                                          |
+| `sandbox`        | receipt              | `planned` (§4.16, ADR-014 §2.6): `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present once served                                                                                                                      |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -1449,6 +1451,50 @@ in the callback's redirect, never as a problem body.
 this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked
 by the provider's vouching (F2 §4.1).
 
+### 4.16 Sandbox keys (ADR-014)
+
+ADR-014 (docs/adr/ADR-014-sandbox-key-and-sandbox-action.md) decides it; this section fixes the
+public shapes. A **sandbox key** is an agent key that runs the whole delegated flow (propose,
+approval, token, report, receipt) without touching the org's real budget. Its actions are marked,
+held on a separate sandbox budget and labelled SANDBOX. In delegated mode the customer executes,
+so `sandbox: true` never says that the customer's own call had no effect (ADR-014 §2.6).
+
+- **Made once, by a person.** `POST /v1/api-keys` takes an optional `"sandbox": true` on an
+  agent key (§6.4); a human key with it is `400 validation_failed`, and only `true` is accepted
+  (absent is a real key). The flag never changes. The key prefix is unchanged and says nothing
+  about the sandbox; `lr_test_` and a trial are not the sandbox. A sandbox key counts toward
+  `LEVYRAIL_FREE_MAX_KEYS` like any agent key.
+- **From the credential, never from a body** (hard rule 2). `sandbox` in a request body of
+  `POST /v1/actions` (or any other action route) stays an unknown field: `400 validation_failed`.
+- **Types.** A sandbox key proposes `http.request` and `custom.*` only. Any other type
+  (`cms.publish_post` and every managed type, `x402.payment`, the connector types) is
+  `422 sandbox_type_unsupported` and nothing is written.
+- **Kinds do not mix.** An agent key sees the actions of its own kind only: a sandbox key's request
+  for a real action, or a real key's for a sandbox action, gets the same generic `404` as a foreign
+  action, on every route that takes an action id (token, report, result, cancel, status, receipt,
+  replay). One `Idempotency-Key` under a real and a sandbox key of one agent makes two actions.
+- **The same rules otherwise.** Policy, kill switch, rate limit and the daily quota apply as for a
+  real key. Approval works in the dashboard only: no chat prompt (§4.15) is offered for a sandbox
+  action. The cost block has its normal shape and states (§4.9); its amounts are sandbox amounts.
+  `VERIFIED` still needs stored evidence. A used-up sandbox budget refuses the next sandbox
+  proposal with the budget errors of §4.10.
+- **Reads of the real budget skip it.** `GET /v1/budget`, `GET /v1/report` and the anomaly alerts
+  (§4.6a) count no sandbox action and no sandbox amount; a person's session sees both kinds, and
+  every row and receipt says which.
+- **Fields.** `sandbox: boolean`, always present, on `ApiKey` (§6.4); `planned` on the receipt
+  (§4.9) and on each row of the policy preview (§4.5a): each ships with the code that fills it, so
+  no answer before it carries the field.
+- **The public receipt** (`planned` until the publication route checks it). A sandbox receipt cannot be made public: `POST
+/v1/actions/{id}/publication` with `"public": true` is `409 sandbox_receipt_not_public` and
+  writes nothing, and `GET /public/receipts/{public_id}` never returns a sandbox action (the same
+  `404` as for an unpublished one). So `PublicReceiptV1` has no `sandbox` field: every public
+  receipt is of a real action (§6.6).
+
+| Code                         | Status | Retryable | Meaning                                                                                               |
+| ---------------------------- | ------ | --------- | ----------------------------------------------------------------------------------------------------- |
+| `sandbox_type_unsupported`   | 422    | no        | A sandbox key proposed a type other than `http.request` or `custom.*`; nothing is written.            |
+| `sandbox_receipt_not_public` | 409    | no        | The action was proposed with a sandbox key, so its receipt cannot be made public; nothing is written. |
+
 ## 5. Still open
 
 ### 5.1 From C1
@@ -1620,15 +1666,16 @@ is `409 client_limit_reached`, and nothing is written.
 
 ### 6.4 API keys (session only, every call needs CSRF)
 
-| Route                           | Answer                                                                                                                                          |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/api-keys`              | `{ "data": [ApiKey], "next_cursor" }` of the session's org, revoked keys included, paged as §4.8 (`limit`, `cursor`). Never a secret or a hash. |
-| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name" }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`.          |
-| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.        |
+| Route                           | Answer                                                                                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/api-keys`              | `{ "data": [ApiKey], "next_cursor" }` of the session's org, revoked keys included, paged as §4.8 (`limit`, `cursor`). Never a secret or a hash.    |
+| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name", "sandbox"? }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`. |
+| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.           |
 
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
-`revoked_at` (null while live). Scopes are fixed by kind, never chosen: agent `actions:write`,
+`revoked_at` (null while live), and `sandbox` (§4.16: a boolean, always present; `true` only on a
+sandbox agent key). Scopes are fixed by kind, never chosen: agent `actions:write`,
 `actions:read`, `receipts:read`; human `actions:read`, `receipts:read`, `approvals:decide`,
 `policies:write`, `kill_switch:write`. A Bearer key on these routes is `403 session_required`;
 more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
@@ -1639,6 +1686,9 @@ an org or a user is `400`. The secret `key` of a `201` is `lr_live_` or `lr_test
 of the key's `prefix` (lower-case letters and digits), `_`, and 43 base64url characters (the
 encoding of 32 bytes); it starts with that `prefix`, it comes with `revoked_at: null` (a new key is
 live), and it is in no other answer.
+
+`sandbox` (ADR-014 §2.1, §4.16): optional on an agent key, and only `true`; absent makes a real
+key. A human key with it, or any other value, is `400 validation_failed`.
 
 ### 6.5 Usage, daily quota and rate-limit headers
 
@@ -1664,11 +1714,12 @@ before (§1.8).
 while public and `null` after a withdrawal; publishing again
 mints a new id and the old one stays `404`. Eligible only when execution is `SUCCEEDED`,
 `evidence_level` is `verified` and every evidence row passed with `address_class = public`
-(`dev_allowed` is never public); otherwise `409 not_publishable`. Another org's action is the
-generic `404`.
+(`dev_allowed` is never public); otherwise `409 not_publishable`. An action proposed with a sandbox
+key is `409 sandbox_receipt_not_public` and nothing is written (ADR-014 §2.6, §4.16). Another org's
+action is the generic `404`.
 
 `GET /public/receipts/{public_id}` — no credential, `Cache-Control: no-store`. Unknown, withdrawn,
-never selected, ineligible, dev-allowed or another tenant's: the **same generic `404`**. The body
+never selected, ineligible, dev-allowed, a sandbox action's or another tenant's: the **same generic `404`**. The body
 is built by copying an allowlist, never by deleting from the private receipt (proposal for the
 generic shape):
 
