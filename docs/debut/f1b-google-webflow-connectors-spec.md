@@ -55,11 +55,11 @@ finds nothing never proves "not written"; 401 is `no_credential`; 403 is `no_cre
 Google 403 whose error reason is `rateLimitExceeded`, `userRateLimitExceeded` or `quotaExceeded`,
 which is `provider_unavailable` with 429, 5xx and a time-out (`inconclusive`, never `fail`).
 **Reasons and the receipt contract.** `pending`, `same_second_as_token` and `no_credential` exist in
-the closed `error` list of `ConnectorReadEvidence` (api-spec §4.9). Three are new and the first
-slice adds them to that list (contract, OpenAPI, both generated clients) in the same PR:
-`item_not_found` (a Webflow `404`), `not_published` (a null `lastPublished`) and `malformed` (a
-count that is not an integer string). Before that addition a receipt would show them as
-`unrecognised`, so no adapter emits them before it.
+the closed `error` list of `ConnectorReadEvidence` (api-spec §4.9). Three are new; each provider's
+slice adds its own to that list (contract, OpenAPI, all three generated clients: TypeScript SDK,
+web, Python) in the same PR: Webflow `item_not_found` (a `404`) and `not_published` (a null
+`lastPublished`); Search Console `malformed` (a count that is not an integer string). Before that
+addition a receipt would show them as `unrecognised`, so no adapter emits them before it.
 
 1. **Webflow** (every field name, path and format below: to check). The item body carries no
    collection id, so the parent rests on the path alone:
