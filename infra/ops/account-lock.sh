@@ -60,7 +60,17 @@ PGPASSWORD=$(unpct "${BASH_REMATCH[4]}")
 PGHOST=$host
 PGPORT=${BASH_REMATCH[7]:-5432}
 PGDATABASE=$(unpct "${BASH_REMATCH[8]}")
-if [[ -n ${BASH_REMATCH[10]} ]]; then PGSSLMODE=${BASH_REMATCH[10]}; else unset PGSSLMODE; fi
+# No ?sslmode= in the URL: a host on this machine keeps libpq's own default, any other host must
+# use TLS (libpq's default "prefer" falls back to plain text; the owner password travels here).
+# Same rule as erase-account.sh.
+if [[ -n ${BASH_REMATCH[10]} ]]; then
+  PGSSLMODE=${BASH_REMATCH[10]}
+else
+  case $PGHOST in
+    localhost | 127.0.0.1 | ::1) unset PGSSLMODE ;;
+    *) PGSSLMODE=require ;;
+  esac
+fi
 unset MIGRATION_DATABASE_URL
 
 # One transaction, READ COMMITTED (the functions refuse anything else). lock_timeout so an idle

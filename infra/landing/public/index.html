@@ -6,7 +6,7 @@
     <title>Levyrail: Trust your agents. Verify their work.</title>
     <meta
       name="description"
-      content="One place to control the AI agents you use: a person approves before an action runs, Levyrail checks the result at the source after, and every action ends in one receipt. No-code connection at launch."
+      content="A person approves what matters before an agent acts, Levyrail checks the result at the source, and each action ends in a receipt. No-code connection at launch."
     />
     <link rel="canonical" href="https://levyrail.com/" />
     <meta property="og:type" content="website" />
@@ -117,9 +117,9 @@
               <dt>Approved</dt>
               <dd>by an editor, before it ran</dd>
               <dt>Cost</dt>
-              <dd>within the cost cap</dd>
+              <dd>within the budget</dd>
               <dt>Checked</dt>
-              <dd>read back from the site: title and text match</dd>
+              <dd>read from the published page: expected text found</dd>
             </dl>
             <figcaption class="illus">Illustration · sample data, not a real receipt</figcaption>
           </figure>
@@ -156,7 +156,7 @@
             <div class="card">
               <h3>What did it cost?</h3>
               <p>
-                The cost is checked against your cost cap before the action runs, so a cap is a
+                The cost is checked against your budget before the action runs, so the budget is a
                 limit, not a report you read the next morning.
               </p>
             </div>
@@ -184,7 +184,7 @@
             </li>
             <li>
               <strong>Execution</strong
-              ><span>The action runs once, with its cost checked against your cap.</span>
+              ><span>The action runs once, with its cost checked against your budget.</span>
             </li>
             <li>
               <strong>Verification</strong
@@ -195,6 +195,11 @@
               ><span>Who asked, who approved, what happened, what was checked, what it cost.</span>
             </li>
           </ol>
+          <div class="actions">
+            <a class="btn btn-p" href="/how-it-works"
+              >How Levyrail works <span aria-hidden="true">→</span></a
+            >
+          </div>
         </div>
       </section>
 
@@ -216,7 +221,7 @@
               <p>
                 EuroVN runs its own content pipeline in Python, with a Telegram bot. Before it
                 publishes an article or calls a paid API, it asks Levyrail: the policy decides, an
-                editor approves, and a cost cap holds.
+                editor approves, and the budget holds.
               </p>
               <div class="receipt">
                 <div class="receipt-head">
@@ -227,7 +232,7 @@
                   <dt>Approved</dt>
                   <dd>by an editor, before it ran</dd>
                   <dt>Cost</dt>
-                  <dd>within the cost cap</dd>
+                  <dd>within the budget</dd>
                   <dt>Result</dt>
                   <dd>reported by the pipeline; Levyrail did not read it back</dd>
                 </dl>
@@ -238,9 +243,10 @@
               <p class="tag">Part 2 · Verify after</p>
               <h3>A demo WordPress site</h3>
               <p>
-                An agent publishes a post on a WordPress site. Levyrail then reads the post back
-                from the site itself and stores what it read, so the receipt can say verified, with
-                the evidence.
+                In our demo, an agent publishes a post on a WordPress site. Levyrail then reads the
+                post back from the site's API and stores what it read, so the receipt can say
+                verified, with the evidence. On your own site, Levyrail reads a public HTTPS page
+                you name, such as the published post.
               </p>
               <div class="receipt">
                 <div class="receipt-head">
@@ -271,11 +277,11 @@
           <div class="g3">
             <article class="card feature">
               <p class="tag">Agencies and no-code teams</p>
-              <h3>Run agents for clients, and prove what they did</h3>
+              <h3>Run agents for clients, with a receipt for each action</h3>
               <p>
                 At launch you connect the agent tools you already use without writing code. Your
-                editor approves the sensitive posts, and you can share the receipt of each action
-                with the client.
+                editor approves the sensitive posts, and a person can open the receipt of each
+                action in the dashboard.
               </p>
               <p class="chips">approval · read-back · receipts</p>
             </article>
@@ -283,10 +289,10 @@
               <p class="tag">Businesses</p>
               <h3>Let agents act, inside limits you set</h3>
               <p>
-                Refunds, emails, paid API calls: each one passes your rules and your cost cap first,
+                Refunds, emails, paid API calls: each one passes your rules and your budget first,
                 and a kill switch stops everything at once.
               </p>
-              <p class="chips">policy · cost cap · kill switch</p>
+              <p class="chips">policy · budget · kill switch</p>
             </article>
             <article class="card">
               <p class="tag">Developers</p>
@@ -331,14 +337,14 @@
               tool; it adds the approval, the check and the receipt.
             </p>
           </div>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0" role="group" aria-labelledby="compare-h">
             <table>
               <caption>
                 What each type of tool usually does
               </caption>
               <thead>
                 <tr>
-                  <th scope="col"></th>
+                  <td></td>
                   <th scope="col">Logs and tracing</th>
                   <th scope="col">Workflow automation</th>
                   <th scope="col">Approval add-ons</th>
@@ -357,14 +363,14 @@
                   <th scope="row">Checks the result at the source</th>
                   <td>No, it keeps what the agent said</td>
                   <td>Rarely</td>
-                  <td>No</td>
+                  <td>Rarely</td>
                   <td class="us">Yes, or says self-reported</td>
                 </tr>
                 <tr>
-                  <th scope="row">Stops spending before the cap</th>
+                  <th scope="row">Stops spending at the budget</th>
                   <td>No, it reports afterwards</td>
                   <td>Rarely</td>
-                  <td>No</td>
+                  <td>Rarely</td>
                   <td class="us">Yes, checked before the action</td>
                 </tr>
                 <tr>
@@ -392,7 +398,7 @@
           <div class="card price">
             <p class="eyebrow">Pricing</p>
             <h2 id="pricing-h">Free during launch</h2>
-            <p class="big">100 actions per day per account</p>
+            <p class="big">A daily limit on new actions</p>
             <ul>
               <li>Approvals in the dashboard</li>
               <li>A receipt for every action</li>
@@ -430,9 +436,9 @@
           <details>
             <summary>What does "verified" mean?</summary>
             <p>
-              Levyrail made its own independent read of the result at the source, for example read
-              the post back from the website, and stored what it read. A success reply from the
-              agent does not count. When Levyrail cannot check, the receipt says self-reported.
+              Levyrail made its own independent read of the result at the source, for example a
+              public page you named, and stored what it read. A success reply from the agent does
+              not count. When Levyrail cannot check, the receipt says self-reported.
             </p>
           </details>
           <details>
@@ -445,8 +451,8 @@
           <details>
             <summary>When can I use it?</summary>
             <p>
-              Levyrail launches in January 2027, free during launch with 100 actions per day per
-              account. Join the early access list and we will write to you when your account is
+              Levyrail launches in January 2027, free during launch with a daily limit on new
+              actions. Join the early access list and we will write to you when your account is
               ready.
             </p>
           </details>
@@ -495,6 +501,17 @@
             <li><a href="/terms">Terms</a></li>
             <li><a href="/status">Status</a></li>
             <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Learn</h2>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
           </ul>
         </div>
         <p class="fine">

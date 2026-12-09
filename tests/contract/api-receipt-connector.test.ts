@@ -4,10 +4,15 @@
 // provider. Whole valid receipts, then one change per rule.
 import {
   gmailSendMessageAdapter,
+  notionCreatePageAdapter,
   notionUpdatePageAdapter,
+  searchConsoleSubmitSitemapAdapter,
+  shopifyPublishArticleAdapter,
+  shopifyPublishProductAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
+  webflowPublishItemAdapter,
 } from "../../packages/connectors-verified/src/index.js";
 import {
   ActionReceiptV1,
@@ -62,6 +67,12 @@ const TYPES = {
   "notion.update_page": ["notion", "api.notion.com", "https://api.notion.com/v1/pages"],
   "slack.post_message": ["slack", "slack.com", "https://slack.com/api/chat.postMessage"],
   "gmail.send_message": ["gmail", "gmail.googleapis.com", "https://gmail.googleapis.com/gmail/v1"],
+  "webflow.publish_item": ["webflow", "api.webflow.com", "https://api.webflow.com/v2/collections"],
+  "search_console.submit_sitemap": [
+    "search_console",
+    "searchconsole.googleapis.com",
+    "https://searchconsole.googleapis.com/webmasters/v3/sites",
+  ],
 } as const;
 type ConnectorType = keyof typeof TYPES;
 
@@ -180,6 +191,11 @@ describe("the contract and the adapters name the same types", () => {
       [shopifyRefundAdapter, "shopify"],
       [notionUpdatePageAdapter, "notion"],
       [slackPostMessageAdapter, "slack"],
+      [webflowPublishItemAdapter, "webflow"],
+      [searchConsoleSubmitSitemapAdapter, "search_console"],
+      [notionCreatePageAdapter, "notion"],
+      [shopifyPublishProductAdapter, "shopify"],
+      [shopifyPublishArticleAdapter, "shopify"],
     ] as const;
     const typesOf = (a: { types: readonly string[] | { domain: string } }): string[] =>
       "domain" in a.types ? [] : a.types.map(String);
@@ -234,6 +250,87 @@ describe("a verified connector receipt", () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it("a Webflow publish: verified with its publish time, or unknown item_not_found / not_published (F1b §3.1)", () => {
+    const live = {
+      provider: "webflow",
+      object_id: "6512a3f4b5c6d7e8f9a0b1d3@2026-12-10T10:00:00.123Z",
+      object_status: "live",
+      amount_minor: null,
+      currency: null,
+      created_at: null,
+      last_edited_time: T,
+      properties_checked: "3",
+      matched_by: null,
+    };
+    expect(ActionReceiptV1.safeParse(verified("webflow.publish_item", live)).error?.issues).toBe(
+      undefined,
+    );
+    for (const error of ["item_not_found", "not_published"])
+      expect(
+        parses(
+          receipt(
+            "webflow.publish_item",
+            {
+              status: "UNKNOWN",
+              planned_checks: ["connector_read"],
+              results: [
+                READ(
+                  { ...live, verdict: "unknown", object_id: null, last_edited_time: null, error },
+                  "unknown",
+                ),
+              ],
+            },
+            "self_reported",
+          ),
+        ),
+        error,
+      ).toBe(true);
+    // A Webflow read is evidence of a Webflow action only.
+    expect(parses(verified("notion.update_page", live))).toBe(false);
+  });
+
+  it("a Search Console sitemap: verified with its times and counts, or unknown pending / malformed (F1b §3.2)", () => {
+    const downloaded = {
+      provider: "search_console",
+      object_id: `${"a".repeat(64)}@2026-12-10T10:00:00.000Z`,
+      object_status: "downloaded",
+      amount_minor: null,
+      currency: null,
+      created_at: null,
+      submitted_at: T,
+      downloaded_at: T,
+      errors_count: "0",
+      warnings_count: "12",
+      matched_by: null,
+    };
+    expect(
+      ActionReceiptV1.safeParse(verified("search_console.submit_sitemap", downloaded)).error
+        ?.issues,
+    ).toBe(undefined);
+    const unknown = (over: object) =>
+      receipt(
+        "search_console.submit_sitemap",
+        {
+          status: "UNKNOWN",
+          planned_checks: ["connector_read"],
+          results: [READ({ ...downloaded, verdict: "unknown", ...over }, "unknown")],
+        },
+        "self_reported",
+      );
+    expect(parses(unknown({ error: "pending", object_status: "pending" }))).toBe(true);
+    expect(parses(unknown({ error: "malformed", errors_count: null }))).toBe(true);
+    // A count is a whole number as text, never signed, decimal or padded.
+    for (const bad of ["-1", "1.5", "007", "", "1".repeat(20)])
+      expect(
+        parses(verified("search_console.submit_sitemap", { ...downloaded, errors_count: bad })),
+        bad,
+      ).toBe(false);
+    // The fields came after the shape was published: evidence without them still parses.
+    expect(parses(verified("stripe.refund", {}))).toBe(true);
+    // A Search Console read is evidence of a Search Console action only.
+    expect(parses(verified("webflow.publish_item", downloaded))).toBe(false);
   });
 
   it("is a mismatch with the failing check named (FAILED), or unknown with the reason (UNKNOWN)", () => {

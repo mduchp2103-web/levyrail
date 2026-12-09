@@ -3223,6 +3223,378 @@
         }
       }
     },
+    "/v1/report/branding": {
+      "get": {
+        "operationId": "getReportBranding",
+        "summary": "The org's report branding (name, logo, accent, footer), or null before it was saved (session; spec §4.12a)",
+        "x-levyrail-status": "implemented",
+        "x-levyrail-kind": "session",
+        "x-levyrail-audience": "dashboard",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The branding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportBrandingResponse"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ambiguous_credentials (a cookie and an Authorization header)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "session_required or account_locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setReportBranding",
+        "summary": "Replace the org's report branding, the whole object; recorded as an event (session, a person of the org; spec §4.12a)",
+        "x-levyrail-status": "implemented",
+        "x-levyrail-kind": "session",
+        "x-levyrail-audience": "dashboard",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Levyrail-Expected-Session",
+            "in": "header",
+            "required": false,
+            "description": "The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutReportBrandingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored branding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportBranding"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed, ambiguous_credentials (a cookie and an Authorization header)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "csrf_failed, session_required or account_locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any other problem, for example 500 internal or 503 service_unavailable, or 409 session_changed (Levyrail-Expected-Session is not the session's tag): always application/problem+json, with the `code` and `retryable` that say what to do",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/wallets/limits": {
       "get": {
         "operationId": "listWalletLimits",
@@ -4831,7 +5203,7 @@
       "post": {
         "operationId": "requestMagicLink",
         "summary": "Ask for a sign-in link; the same answer for every address (spec §6.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "x-levyrail-audience": "dashboard",
         "security": [],
@@ -5007,7 +5379,7 @@
       "post": {
         "operationId": "startOAuthSignIn",
         "summary": "Start sign-in with a provider: an HTML form with the human check; redirects to the provider (ADR-011 §2.2, §2.6)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "x-levyrail-audience": "dashboard",
         "security": [],
@@ -5139,7 +5511,7 @@
       "get": {
         "operationId": "completeOAuthSignIn",
         "summary": "Where the provider sends the browser back; every case is a 303, to the web's callback page with a one-time token in the fragment or to the sign-in page with an error code (ADR-011 §2.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "x-levyrail-audience": "dashboard",
         "security": [],
@@ -5689,7 +6061,7 @@
       "post": {
         "operationId": "verifyMagicLink",
         "summary": "Exchange the token of the link for a session (spec §6.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "x-levyrail-audience": "dashboard",
         "security": [],
@@ -5805,7 +6177,7 @@
       "get": {
         "operationId": "getSession",
         "summary": "The signed-in person and org (spec §6.3)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -5975,7 +6347,7 @@
       "delete": {
         "operationId": "endSession",
         "summary": "Sign out; also for an ended session (spec §6.3)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -6160,7 +6532,7 @@
       "get": {
         "operationId": "listApiKeys",
         "summary": "The org's API keys, never a secret (spec §6.4)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -6361,7 +6733,7 @@
       "post": {
         "operationId": "createApiKey",
         "summary": "Make an API key; the secret is shown once (spec §6.4)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -6585,7 +6957,7 @@
       "post": {
         "operationId": "revokeApiKey",
         "summary": "Revoke a key at once; already revoked is the same answer (spec §6.4)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -7478,7 +7850,7 @@
       "post": {
         "operationId": "createChatLink",
         "summary": "A one-time code, valid 10 minutes, that the caller sends to Levyrail's bot to link a chat identity (spec §4.15; F2 §2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -7702,7 +8074,7 @@
       "get": {
         "operationId": "listChatIdentities",
         "summary": "The caller's own chat identities, newest first, at most 20 (spec §4.15; F2 §2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -7874,7 +8246,7 @@
       "post": {
         "operationId": "confirmChatIdentity",
         "summary": "Confirm a pending identity of the caller; it becomes live (spec §4.15; F2 §2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -8120,7 +8492,7 @@
       "delete": {
         "operationId": "revokeChatIdentity",
         "summary": "Revoke an identity of the caller; a revoked identity answers the same body again (spec §4.15; F2 §2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -8716,7 +9088,7 @@
       "post": {
         "operationId": "createEmailCheck",
         "summary": "Send a link to an address so a person can confirm it receives alerts (spec §4.15; F2 §5)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -8940,7 +9312,7 @@
       "post": {
         "operationId": "confirmEmailCheck",
         "summary": "Confirm an address with the single-use token of its link, sent in the body; opening the link verifies nothing (spec §4.15; F2 §5)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -11362,6 +11734,50 @@
         "required": ["chat_enabled", "chat_ceiling", "destinations"],
         "additionalProperties": false
       },
+      "PutReportBrandingRequest": {
+        "type": "object",
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "At most 80 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
+          },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accent_color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-f]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "footer_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "At most 300 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["display_name", "logo_url", "accent_color", "footer_text"],
+        "additionalProperties": false
+      },
       "CreateEmailCheckRequest": {
         "type": "object",
         "properties": {
@@ -12160,6 +12576,121 @@
           "rows",
           "more"
         ]
+      },
+      "ReportBrandingResponse": {
+        "type": "object",
+        "properties": {
+          "branding": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": "string",
+                    "description": "At most 80 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
+                  },
+                  "logo_url": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "accent_color": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^#[0-9a-f]{6}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "footer_text": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "At most 300 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "display_name",
+                  "logo_url",
+                  "accent_color",
+                  "footer_text",
+                  "updated_at"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["branding"]
+      },
+      "ReportBranding": {
+        "type": "object",
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "At most 80 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
+          },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accent_color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-f]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "footer_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "At most 300 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": ["display_name", "logo_url", "accent_color", "footer_text", "updated_at"]
       },
       "KillSwitchRecord": {
         "type": "object",
@@ -13524,7 +14055,14 @@
                             },
                             "provider": {
                               "type": "string",
-                              "enum": ["stripe", "shopify", "notion", "slack"]
+                              "enum": [
+                                "stripe",
+                                "shopify",
+                                "notion",
+                                "slack",
+                                "webflow",
+                                "search_console"
+                              ]
                             },
                             "verdict": {
                               "type": "string",
@@ -13610,6 +14148,52 @@
                                 }
                               ]
                             },
+                            "submitted_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "downloaded_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "errors_count": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^(0|[1-9][0-9]{0,18})$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "warnings_count": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^(0|[1-9][0-9]{0,18})$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "properties_checked": {
                               "anyOf": [
                                 {
@@ -13634,6 +14218,7 @@
                                     "object_reused",
                                     "text",
                                     "properties",
+                                    "title",
                                     "unrecognised"
                                   ]
                                 },
@@ -13672,6 +14257,11 @@
                                     "reported_not_in_payment",
                                     "reported_not_in_channel",
                                     "same_second_as_token",
+                                    "item_not_found",
+                                    "not_published",
+                                    "malformed",
+                                    "reported_missing",
+                                    "scope_missing",
                                     "unrecognised"
                                   ]
                                 },

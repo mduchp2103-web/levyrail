@@ -100,7 +100,9 @@ describe("landing pages: structure", () => {
         expect(scripts, page).toEqual(['<script type="application/ld+json">']);
         expect(forms, page).toEqual([]);
       } else {
-        expect(scripts, page).toEqual([]);
+        // at most one structured data block (C4, #278 7544694144); any other script stays forbidden
+        expect(scripts.length, page).toBeLessThanOrEqual(1);
+        for (const s of scripts) expect(s, page).toBe('<script type="application/ld+json">');
         expect(forms, page).toEqual([]);
       }
     }
@@ -131,6 +133,20 @@ describe("landing pages: structure", () => {
         expect(file, `${page}: ${url} has no file`).toBeDefined();
         if (anchor !== undefined && file !== undefined)
           expect(read(file), `${page}: ${url}`).toContain(`id="${anchor}"`);
+      }
+    }
+  });
+
+  it("every structured data block parses, carries no markup and no sameAs or offers (C4, #278 7544694144)", () => {
+    for (const page of pages) {
+      const blocks = [
+        ...read(page).matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi),
+      ].map((m) => m[1] ?? "");
+      expect(blocks.length, page).toBeLessThanOrEqual(1);
+      for (const raw of blocks) {
+        expect(raw, page).not.toMatch(/<\/script|<!--|<script/i);
+        const json = JSON.stringify(JSON.parse(raw));
+        expect(json, page).not.toMatch(/"(sameAs|offers)"/);
       }
     }
   });

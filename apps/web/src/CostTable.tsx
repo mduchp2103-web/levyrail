@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ReceiptCost } from "./levyrail-api.js";
 import { formatMicros } from "./money.js";
 import type { Exact, ReceiptAmount } from "./planned.js";
@@ -57,10 +58,11 @@ function Amount({ value, currency }: { value: ReceiptAmount | undefined; currenc
  */
 export function CostTable({ cost }: { cost: ReceiptCost }) {
   const { total } = cost;
+  const title = useId();
   return (
     <section aria-label="Cost">
-      <h2>Cost</h2>
-      <table>
+      <h2 id={title}>Cost</h2>
+      <table tabIndex={0} aria-labelledby={title}>
         <thead>
           <tr>
             <th>Line</th>

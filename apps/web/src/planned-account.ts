@@ -1,8 +1,8 @@
 /**
  * Account-side operations of the dashboard: API keys (api-spec §6.4, ADR-005 §2.9), usage (§6.5,
  * ADR-005 §2.10) and the kill switch (§4.6, ADR-008 §2.5). Shapes come from `generated/openapi.ts`
- * (the operations are `x-levyrail-status: planned` there until C1 builds the routes: until then
- * the API answers the generic 404). A path that leaves the OpenAPI document stops this file
+ * (the operations are `x-levyrail-status: implemented` there; a route exists only where the API
+ * has its dependency wired, ADR-005a). A path that leaves the OpenAPI document stops this file
  * compiling. Which org is never a parameter: the API takes it from the session (hard rule 2).
  */
 import type { ApiClient } from "./api.js";

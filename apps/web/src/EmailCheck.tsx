@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem, type ApiClient, isDefiniteRefusal } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
+import { Loading } from "./PageState.js";
+import { refocus } from "./focus.js";
 
 /** `POST /v1/notifications/email-checks/confirm` (docs/api-spec-v1.md §4.15). */
 export type EmailCheckResult = components["schemas"]["EmailCheckResult"];
@@ -74,10 +76,11 @@ export function EmailCheck({ api }: { api: EmailCheckApi }) {
     setPhase(token === null ? { kind: "no-token" } : { kind: "ready", token });
   }, []);
 
-  // The answer takes the focus when the button goes, so a screen reader reads it.
+  // The answer takes the focus when the button goes, so a screen reader reads it. A layout
+  // effect: the focus moves in the same commit that shows the answer, never a moment later.
   const answer = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    if (phase.kind === "verified" || phase.kind === "refused") answer.current?.focus();
+  useLayoutEffect(() => {
+    if (phase.kind === "verified" || phase.kind === "refused") refocus(answer.current);
   }, [phase.kind]);
 
   async function confirm(token: string) {
@@ -111,7 +114,7 @@ export function EmailCheck({ api }: { api: EmailCheckApi }) {
   return (
     <section aria-labelledby="email-check-title">
       <h1 id="email-check-title">Confirm an address for alerts</h1>
-      {phase.kind === "reading" && <p role="status">Reading the link…</p>}
+      {phase.kind === "reading" && <Loading>Reading the link…</Loading>}
       {phase.kind === "no-token" && (
         <p role="alert">
           This page opens from the link in the e-mail we sent. Open that link again, or ask the

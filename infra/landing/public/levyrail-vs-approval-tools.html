@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Levyrail vs approval-only tools for AI agents · Levyrail</title>
+    <meta
+      name="description"
+      content="Approval-only tools ask a person before an agent acts. Levyrail also checks the result after, holds a budget and ends each action in one receipt."
+    />
+    <link rel="canonical" href="https://levyrail.com/levyrail-vs-approval-tools" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Levyrail vs approval-only tools for AI agents · Levyrail" />
+    <meta
+      property="og:description"
+      content="Approval-only tools ask a person before an agent acts. Levyrail also checks the result after, holds a budget and ends each action in one receipt."
+    />
+    <meta property="og:url" content="https://levyrail.com/levyrail-vs-approval-tools" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/levyrail-vs-approval-tools",
+            "url": "https://levyrail.com/levyrail-vs-approval-tools",
+            "name": "Levyrail vs approval-only tools for AI agents · Levyrail",
+            "description": "Approval-only tools ask a person before an agent acts. Levyrail also checks the result after, holds a budget and ends each action in one receipt.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Can I use Levyrail with an approval tool I already have?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Levyrail asks for approval itself, by your policy. You can keep other tools for the steps Levyrail does not cover."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is Levyrail only for approvals?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Approval is one step. Levyrail also applies your policy and budget, checks the result after, and writes one receipt per action."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What does Levyrail verify at launch?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "A public page the agent names when it proposes, such as the published post. Levyrail reads it over HTTPS and compares it with what the agent declared. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Levyrail vs approval-only tools</h1>
+        <p class="lead">
+          Approval tools ask a person before an agent acts. Levyrail does that too, then checks what
+          actually happened. Here is where each one fits.
+        </p>
+        <h2 id="approval-only">What approval-only tools do</h2>
+        <p>
+          An approval tool pauses the agent before a sensitive step and asks a person to say yes or
+          no. Some send the question to a chat app or by email, and keep a log of the answers.
+        </p>
+        <p>That is a real step forward. It stops the worst mistakes before they happen.</p>
+        <h2 id="gap">Where they stop</h2>
+        <p>
+          An approval-only tool stops at the yes. After that, it takes the agent's word for what
+          happened.
+        </p>
+        <p>
+          They usually do not check that the result exists, that it matches what was approved, or
+          that the action stayed inside a budget.
+        </p>
+        <h2 id="compare">Side by side</h2>
+        <div class="table-wrap narrow">
+          <table>
+            <caption>
+              What each type of tool usually does. Approval-only tools vary; check the one you use.
+            </caption>
+            <thead>
+              <tr>
+                <td></td>
+                <th scope="col">Approval-only tools</th>
+                <th scope="col">Levyrail</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">A person approves before it runs</th>
+                <td>Yes</td>
+                <td>Yes, when your policy asks</td>
+              </tr>
+              <tr>
+                <th scope="row">The approval covers one exact version</th>
+                <td>Varies</td>
+                <td>Yes. A change needs a new approval</td>
+              </tr>
+              <tr>
+                <th scope="row">Checks the result at the source</th>
+                <td>Rarely</td>
+                <td>Yes where it can read it back, otherwise marked self-reported</td>
+              </tr>
+              <tr>
+                <th scope="row">Says when the outcome is unknown</th>
+                <td>Rarely</td>
+                <td>Yes. A person reviews it; Levyrail never guesses</td>
+              </tr>
+              <tr>
+                <th scope="row">Cost checked against a budget before it runs</th>
+                <td>Rarely</td>
+                <td>Yes</td>
+              </tr>
+              <tr>
+                <th scope="row">One switch stops all agents of an organisation</th>
+                <td>Varies</td>
+                <td>Yes</td>
+              </tr>
+              <tr>
+                <th scope="row">One receipt per action</th>
+                <td>An approval log</td>
+                <td>Yes</td>
+              </tr>
+              <tr>
+                <th scope="row">Approve from a chat app</th>
+                <td>Often</td>
+                <td>Not at launch; approvals are in the dashboard</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h2 id="when-enough">When an approval-only tool is enough</h2>
+        <ul>
+          <li>
+            You only need a quick yes or no before a step, and nobody asks you for proof afterwards.
+          </li>
+          <li>Your team already approves everything in a chat app and wants to stay there.</li>
+          <li>The agent spends no money and changes nothing public.</li>
+        </ul>
+        <h2 id="when-levyrail">When you need Levyrail</h2>
+        <ul>
+          <li>
+            You must show a client or a manager what the agent did, not just what it said it did.
+          </li>
+          <li>An approved post or message must go out exactly as approved.</li>
+          <li>Agents call paid APIs and you want a budget that holds before the money is spent.</li>
+        </ul>
+        <h2 id="questions">Questions</h2>
+        <h3>Can I use Levyrail with an approval tool I already have?</h3>
+        <p>
+          Levyrail asks for approval itself, by your policy. You can keep other tools for the steps
+          Levyrail does not cover.
+        </p>
+        <h3>Is Levyrail only for approvals?</h3>
+        <p>
+          No. Approval is one step. Levyrail also applies your policy and budget, checks the result
+          after, and writes one receipt per action.
+        </p>
+        <h3>What does Levyrail verify at launch?</h3>
+        <p>
+          A public page the agent names when it proposes, such as the published post. Levyrail reads
+          it over HTTPS and compares it with what the agent declared. Everything else is marked
+          SELF-REPORTED, or UNKNOWN when the outcome is unclear.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+          <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+          <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+          <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
+          <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
+          <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          <li>
+            <a href="/when-should-ai-agent-ask-approval"
+              >Guide: when should an AI agent ask for approval?</a
+            >
+          </li>
+          <li>
+            <a href="/human-in-the-loop-ai-agents">Guide: human-in-the-loop approval patterns</a>
+          </li>
+          <li><a href="/levyrail-vs-agent-observability">Levyrail vs observability tools</a></li>
+          <li>
+            <a href="/levyrail-vs-workflow-automation">Levyrail vs workflow automation tools</a>
+          </li>
+          <li><a href="/levyrail-vs-building-it-yourself">Levyrail vs building it yourself</a></li>
+          <li><a href="/levyrail-vs-api-gateways">Levyrail vs API gateways</a></li>
+          <li><a href="/levyrail-vs-agent-frameworks">Levyrail vs agent frameworks</a></li>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/glossary">Glossary of AI agent terms</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

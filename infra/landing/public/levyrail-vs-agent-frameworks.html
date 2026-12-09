@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Levyrail vs human-in-the-loop in agent frameworks · Levyrail</title>
+    <meta
+      name="description"
+      content="Agent frameworks can pause a run and ask a person in code. Levyrail adds approval of the exact content, an independent check and one receipt per action."
+    />
+    <link rel="canonical" href="https://levyrail.com/levyrail-vs-agent-frameworks" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta
+      property="og:title"
+      content="Levyrail vs human-in-the-loop in agent frameworks · Levyrail"
+    />
+    <meta
+      property="og:description"
+      content="Agent frameworks can pause a run and ask a person in code. Levyrail adds approval of the exact content, an independent check and one receipt per action."
+    />
+    <meta property="og:url" content="https://levyrail.com/levyrail-vs-agent-frameworks" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/levyrail-vs-agent-frameworks",
+            "url": "https://levyrail.com/levyrail-vs-agent-frameworks",
+            "name": "Levyrail vs human-in-the-loop in agent frameworks · Levyrail",
+            "description": "Agent frameworks can pause a run and ask a person in code. Levyrail adds approval of the exact content, an independent check and one receipt per action.",
+            "inLanguage": "en",
+            "isPartOf": { "@type": "WebSite", "name": "Levyrail", "url": "https://levyrail.com" },
+            "publisher": { "@id": "https://levyrail.com/#org" }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is a pause in my agent framework enough?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Often, for a few simple actions. A pause in code asks a person, but you still decide what the approval covers, how the result is checked and what record is kept."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I use Levyrail with my agent framework?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. You can use both. Your agent connects through the REST API, the MCP server or the Python SDK, keeps its own tools and access, and proposes each action to Levyrail first."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Levyrail do the work for my agent?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Levyrail never executes the action. Your agent does the work with its own access and reports the result. Levyrail checks it where it can and keeps one receipt."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What does Levyrail verify at launch?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "A public page the agent names when it proposes, such as the published post. Levyrail reads it over HTTPS and compares it with what the agent declared. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What if my agent never asks Levyrail?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Then Levyrail cannot stop it. Levyrail only sees the actions your agent proposes. The kill switch refuses new actions and revokes issued tokens, but an agent that never asks is outside it."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Levyrail vs human-in-the-loop in agent frameworks</h1>
+        <p class="lead">
+          Agent frameworks often let a developer pause a run and ask a person inside the code,
+          usually as an interrupt or a confirm step. Levyrail is a separate layer around each action
+          your agent proposes. This page compares the two by type of tool, so you can choose, or use
+          both.
+        </p>
+        <h2 id="frameworks">What a pause in your framework gives you</h2>
+        <p>
+          The pause sits right next to your agent's logic. You decide when it stops, what the person
+          sees and what happens after a yes or a no. It usually needs no extra service.
+        </p>
+        <p>If your agent does a few simple things, a pause in code may be all you need.</p>
+        <h2 id="gap">What sits around the pause</h2>
+        <p>
+          A pause asks a person. Around it, how the rest works is usually up to you, for example:
+        </p>
+        <ul>
+          <li>a policy that decides which actions need a person, and which a rule may allow;</li>
+          <li>
+            an approval that covers the exact content and target, so a change after approval ends
+            it;
+          </li>
+          <li>one execution token per action, so an approval cannot be used twice;</li>
+          <li>
+            an independent check that reads the result back, instead of trusting a success reply;
+          </li>
+          <li>a clear UNKNOWN state when the outcome is unclear;</li>
+          <li>a budget check before approval, and pending cost that is never shown as zero;</li>
+          <li>a kill switch, and one receipt per action that ties all of this together.</li>
+        </ul>
+        <p>
+          Each part is possible in code. Levyrail offers them as one layer, the same for every
+          agent.
+        </p>
+        <h2 id="compare">Side by side</h2>
+        <div class="table-wrap narrow" tabindex="0" role="group" aria-labelledby="compare">
+          <table>
+            <caption>
+              What each usually gives. Frameworks differ, and a pause in code can do more with work;
+              it depends on what you build around it.
+            </caption>
+            <thead>
+              <tr>
+                <td></td>
+                <th scope="col">Pause in an agent framework</th>
+                <th scope="col">Levyrail</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Pause a run and ask a person</th>
+                <td>Often, in your code</td>
+                <td>Yes, when your policy asks</td>
+              </tr>
+              <tr>
+                <th scope="row">Where the rules live</th>
+                <td>In your agent's code</td>
+                <td>
+                  In a policy outside the agent, checked before every action your agent proposes
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Who approves</th>
+                <td>Up to you</td>
+                <td>A person in the Levyrail dashboard; agent keys cannot approve</td>
+              </tr>
+              <tr>
+                <th scope="row">The approval covers the exact content and target</th>
+                <td>Possible, with work</td>
+                <td>Yes. A change after approval ends it; the agent must propose it again</td>
+              </tr>
+              <tr>
+                <th scope="row">One execution token per action</th>
+                <td>Possible, with work</td>
+                <td>
+                  Yes. Issued once a rule allows it or a person approves; valid at most 10 minutes
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Independent check of the result</th>
+                <td>Varies</td>
+                <td>
+                  Yes, by reading a public page the agent names; otherwise marked SELF-REPORTED
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Says when the outcome is unknown</th>
+                <td>Up to you</td>
+                <td>Yes. Marked UNKNOWN for a person to review</td>
+              </tr>
+              <tr>
+                <th scope="row">Budget checked before approval</th>
+                <td>Possible, with work</td>
+                <td>Yes. An action over budget is refused when the agent proposes it</td>
+              </tr>
+              <tr>
+                <th scope="row">Kill switch for the organisation or one API key</th>
+                <td>Up to you</td>
+                <td>
+                  Yes. New actions refused and issued tokens revoked; only a person turns it off
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Record of each action</th>
+                <td>Varies, often your own logs</td>
+                <td>One receipt per action</td>
+              </tr>
+              <tr>
+                <th scope="row">Works the same across agents</th>
+                <td>Often tied to one framework</td>
+                <td>Yes. Connects through the REST API, the MCP server or the Python SDK</td>
+              </tr>
+              <tr>
+                <th scope="row">Who runs the action</th>
+                <td>Your agent</td>
+                <td>Your agent, with its own access; Levyrail never executes it</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h2 id="when-enough">When a pause in code is enough</h2>
+        <ul>
+          <li>
+            Your agent does a few simple things, and nothing goes public or has a cost without a
+            person already in the loop.
+          </li>
+          <li>You have time to build the checks around the pause and keep them working.</li>
+          <li>Your own logs are all the proof anyone asks you for.</li>
+        </ul>
+        <h2 id="when-levyrail">When you need Levyrail</h2>
+        <ul>
+          <li>
+            Agents can publish, change or spend, and a person must approve the exact content first.
+          </li>
+          <li>You must show what was done and checked, not just what the agent reported.</li>
+          <li>You want cost checked against a budget before approval, not after.</li>
+          <li>You want one switch that stops new actions for an organisation, or one API key.</li>
+          <li>You run more than one agent, and want the same steps for all of them.</li>
+        </ul>
+        <h2 id="both">You can use both</h2>
+        <p>
+          They work well together. Your framework runs the agent, and its pause can stay where it
+          is. Before an action that matters, the agent proposes it to Levyrail and waits for the
+          answer.
+        </p>
+        <p>
+          Every action goes the same way: policy, approval by a person when your policy asks,
+          execution by the agent, an independent check where one is possible, and one receipt.
+          Levyrail does not do the work. Your agent does it with its own access, using one execution
+          token per action, and reports the result.
+        </p>
+        <h2 id="questions">Questions</h2>
+        <h3>Is a pause in my agent framework enough?</h3>
+        <p>
+          Often, for a few simple actions. A pause in code asks a person, but you still decide what
+          the approval covers, how the result is checked and what record is kept.
+        </p>
+        <h3>Can I use Levyrail with my agent framework?</h3>
+        <p>
+          Yes. You can use both. Your agent connects through the REST API, the MCP server or the
+          Python SDK, keeps its own tools and access, and proposes each action to Levyrail first.
+        </p>
+        <h3>Does Levyrail do the work for my agent?</h3>
+        <p>
+          No. Levyrail never executes the action. Your agent does the work with its own access and
+          reports the result. Levyrail checks it where it can and keeps one receipt.
+        </p>
+        <h3>What does Levyrail verify at launch?</h3>
+        <p>
+          A public page the agent names when it proposes, such as the published post. Levyrail reads
+          it over HTTPS and compares it with what the agent declared. Everything else is marked
+          SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent
+          never counts as verified.
+        </p>
+        <h3>What if my agent never asks Levyrail?</h3>
+        <p>
+          Then Levyrail cannot stop it. Levyrail only sees the actions your agent proposes. The kill
+          switch refuses new actions and revokes issued tokens, but an agent that never asks is
+          outside it.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/docs-receipts">What a receipt holds</a></li>
+          <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+          <li><a href="/levyrail-vs-agent-observability">Levyrail vs observability tools</a></li>
+          <li>
+            <a href="/levyrail-vs-workflow-automation">Levyrail vs workflow automation tools</a>
+          </li>
+          <li><a href="/levyrail-vs-api-gateways">Levyrail vs API gateways</a></li>
+          <li>
+            <a href="/levyrail-vs-building-it-yourself"
+              >Levyrail vs building agent approvals yourself</a
+            >
+          </li>
+          <li><a href="/glossary">Glossary of AI agent terms</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

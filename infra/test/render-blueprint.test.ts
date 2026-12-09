@@ -496,6 +496,29 @@ describe("the static sites: one origin for the dashboard, security headers, no t
     expect(landing).not.toContain("script-src");
   });
 
+  it("the dashboard may show an agency's https logo (F3 §3), and nothing else is widened", () => {
+    const [web] = header("levyrail-web", "Content-Security-Policy") ?? [];
+    const directives = Object.fromEntries(
+      (web ?? "").split(";").map((d) => {
+        const [name = "", ...sources] = d.trim().split(/\s+/);
+        return [name, sources.join(" ")];
+      }),
+    );
+    // Images only: any https address (the agency's own host), no http, no wildcard host.
+    expect(directives["img-src"]).toBe("'self' data: https:");
+    // The rest stays exactly as it was: no script, frame or connection beyond what Turnstile needs.
+    expect(directives["script-src"]).toBe("'self' https://challenges.cloudflare.com");
+    expect(directives["frame-src"]).toBe("https://challenges.cloudflare.com");
+    expect(directives["connect-src"]).toBe("'self'");
+    expect(directives["default-src"]).toBe("'self'");
+    // Styles come from our own file only: React sets `style` props through the CSSOM, which a CSP does
+    // not block, so no inline <style> or style="" attribute is needed (and none could be injected).
+    expect(directives["style-src"]).toBe("'self'");
+    // The landing site has no logo to show: its images stay as they are (it sends no img-src).
+    const [landing] = header("levyrail-landing", "Content-Security-Policy") ?? [];
+    expect(landing).not.toContain("img-src");
+  });
+
   it("the address in the rewrites is the one Render gives a service with the API's name", () => {
     const api = service("levyrail-api").name;
     for (const r of service("levyrail-web").routes ?? [])

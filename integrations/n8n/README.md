@@ -8,9 +8,12 @@ the SDK's retry rule applies unchanged.
 
 ## Status
 
-- Not published to npm, and `private` in this repository. There is no build yet: the package and
-  the SDK are TypeScript sources, and n8n loads a community node from built JavaScript. Installing
-  it into an n8n instance needs a build step that this package does not have yet.
+- Not published to npm, and `private` in this repository.
+- `pnpm --filter @levyrail/n8n-nodes-levyrail build` writes the files n8n loads: CommonJS, at the
+  paths the `n8n` field of `package.json` names. The SDK is bundled inside them, and `n8n-workflow`
+  is left for n8n to provide.
+- The test loads each built file with `require`, as n8n does. Loading it inside a running n8n has
+  not been checked; that waits for the package to be published.
 - Its tests run the node's code with a stand-in for n8n's execute context against the mock API of
   `tests/contract/mock`. They do not run n8n.
 

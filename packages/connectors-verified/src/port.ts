@@ -10,6 +10,9 @@ export const CONNECTOR_READ_ERRORS = [
   "provider_unavailable",
   "read_failed",
   "account_mismatch",
+  // F1c §5 (D-c1): the account was not granted the scope this type needs (Shopify
+  // `read_products` or `read_content`), so the port does not read; never a pass
+  "scope_missing",
 ] as const;
 export type ConnectorReadError = (typeof CONNECTOR_READ_ERRORS)[number];
 
@@ -91,6 +94,59 @@ export interface NotionPageReadParams {
 }
 
 /**
+ * A page the agent created (F1c §4), as the port normalises it from `GET /v1/pages/{reported id}`:
+ * its parent, its creation time, its trash state, its title (the text of the property whose type
+ * is `title`, whatever its name) and **only the other properties the plan named**.
+ */
+export interface NotionCreatedPageObject {
+  readonly id: string;
+  readonly parent: { readonly kind: "page" | "database"; readonly id: string };
+  /** RFC 3339; Notion rounds it to the minute. */
+  readonly created_time: string;
+  readonly archived: boolean;
+  readonly in_trash: boolean;
+  readonly title: string;
+  readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
+/** The plan of `notion.create_page`: the port reads the page id the agent reported, nothing else. */
+export interface NotionCreatedPageReadParams {
+  readonly provider: "notion";
+  readonly parent: { readonly kind: "page" | "database"; readonly id: string };
+  readonly title: string;
+  readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
+/**
+ * A Shopify product or blog article (F1c §4), as the port normalises it from
+ * `products.json?handle=` or `blogs/{blog_id}/articles.json?handle=`: ids as digit strings, no
+ * body, no image, no vendor. A `published_at` later than the read (a scheduled publication) is
+ * given as `null` by the port: it is not live yet.
+ */
+export interface ShopifyContentObject {
+  readonly id: string;
+  readonly handle: string;
+  readonly title: string;
+  /** Product: `active`, `draft` or `archived`; article: `null` (an article has no status). */
+  readonly status: string | null;
+  /** Article: its blog's id; product: `null`. */
+  readonly blog_id: string | null;
+  /** RFC 3339, or `null` when not published. */
+  readonly published_at: string | null;
+}
+
+export interface ShopifyContentReadParams {
+  readonly provider: "shopify";
+  /** As `ShopifyRefundReadParams.shop`: the port reads only the connected account's shop. */
+  readonly shop: string;
+  readonly kind: "product" | "article";
+  /** Article only; `null` for a product. */
+  readonly blog_id: string | null;
+  readonly handle: string;
+  readonly title: string;
+}
+
+/**
  * A Slack message as the port normalises it: the SHA-256 of its text, never the text, and no user,
  * no attachment, no thread. `id` is `<channel>:<ts>`, unique in the workspace.
  */
@@ -108,6 +164,51 @@ export interface SlackReadParams {
   readonly channel: string;
   /** The hash of the text the proposal says was posted. */
   readonly text_sha256: string;
+}
+
+/**
+ * A Webflow CMS item as the port normalises it from the **live** read of the payload's collection
+ * and item (F1b §3.1): only the fields the plan named, as plain kinds and strings, never another
+ * field of the item. `last_published` is null when the item was never published.
+ */
+export interface WebflowItemObject {
+  readonly id: string;
+  /** RFC 3339 with milliseconds, as Webflow stamps it (to check); null when never published. */
+  readonly last_published: string | null;
+  readonly is_draft: boolean;
+  readonly is_archived: boolean;
+  readonly fields: { readonly [name: string]: NotionPropertyValue };
+}
+
+export interface WebflowItemReadParams {
+  readonly provider: "webflow";
+  readonly collection: { readonly id: string };
+  readonly item: { readonly id: string };
+  /** What the proposal says each named field must hold; the port returns only these names. */
+  readonly fields: { readonly [name: string]: NotionPropertyValue };
+}
+
+/**
+ * A Search Console sitemap as the port normalises it from
+ * `GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}` (F1b §3.2). The times are RFC 3339 as
+ * Google writes them, or null when Google gives none. `errors` and `warnings` are Google's int64
+ * counts, still as the text Google sent: the judge parses them strictly.
+ */
+export interface SearchConsoleSitemapObject {
+  readonly path: string;
+  readonly last_submitted: string | null;
+  readonly last_downloaded: string | null;
+  readonly is_pending: boolean;
+  readonly errors: string;
+  readonly warnings: string;
+}
+
+export interface SearchConsoleSitemapReadParams {
+  readonly provider: "search_console";
+  /** The canonical `site_url` (ADR-011b §2.1a): the port resolves the account by it. */
+  readonly site: { readonly url: string };
+  /** The sitemap's URL, canonical (WHATWG `href`), under the site. */
+  readonly feedpath: string;
 }
 
 export interface StripeReadRequest {
@@ -129,6 +230,20 @@ export interface NotionReadRequest {
   readonly params: NotionPageReadParams;
   readonly action_id: string;
 }
+/** F1c: joins `ConnectorReadRequest` when C1 wires the port (as Webflow and Search Console). */
+export interface NotionCreatedPageReadRequest {
+  readonly provider: "notion";
+  readonly operation: "created_page";
+  readonly params: NotionCreatedPageReadParams;
+  readonly action_id: string;
+}
+/** F1c: joins `ConnectorReadRequest` when C1 wires the port (as Webflow and Search Console). */
+export interface ShopifyContentReadRequest {
+  readonly provider: "shopify";
+  readonly operation: "content";
+  readonly params: ShopifyContentReadParams;
+  readonly action_id: string;
+}
 /** The recent history of the channel after the token was issued (a mock until a Slack app exists). */
 export interface SlackReadRequest {
   readonly provider: "slack";
@@ -136,8 +251,36 @@ export interface SlackReadRequest {
   readonly params: SlackReadParams;
   readonly action_id: string;
 }
+/**
+ * `GET /v2/collections/{collection}/items/{item}/live` of `api.webflow.com` (F1b §2): one item, or
+ * none when Webflow answers `404` (the item is not live in that collection).
+ */
+export interface WebflowReadRequest {
+  readonly provider: "webflow";
+  readonly operation: "live_item";
+  readonly params: WebflowItemReadParams;
+  readonly action_id: string;
+}
+/**
+ * `GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}` of `searchconsole.googleapis.com`
+ * (F1b §2), after the port's one token exchange (ADR-011b §2.2): one sitemap, or none on a `404`.
+ * The port canonicalises `site.url` again and refuses the plan, with no call, if that changes it
+ * (ADR-011b §2.1a).
+ */
+export interface SearchConsoleReadRequest {
+  readonly provider: "search_console";
+  readonly operation: "sitemap";
+  readonly params: SearchConsoleSitemapReadParams;
+  readonly action_id: string;
+}
+// `SearchConsoleReadRequest` joins this union and `ConnectorPort` in the PR where C1 wires the
+// worker's port for it (issue #953): until then the worker's exhaustive switch would not compile.
 export type ConnectorReadRequest =
-  StripeReadRequest | ShopifyReadRequest | NotionReadRequest | SlackReadRequest;
+  | StripeReadRequest
+  | ShopifyReadRequest
+  | NotionReadRequest
+  | SlackReadRequest
+  | WebflowReadRequest;
 
 export type ConnectorRead<O = StripeRefundObject> =
   | {
@@ -165,6 +308,7 @@ export interface ConnectorPort {
   (req: ShopifyReadRequest): Promise<ConnectorRead<ShopifyRefundObject>>;
   (req: NotionReadRequest): Promise<ConnectorRead<NotionPageObject>>;
   (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
+  (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
 }
 
 /** What a check stores and returns, in the shape of `http_check` (the verifier treats both alike). */

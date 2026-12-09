@@ -1,7 +1,8 @@
 /**
  * Session and list operations (docs/api-spec-v1.md §4.8 and §6.3). Their paths are in
- * `apps/api/openapi.json` (`x-levyrail-status: planned`: until C1 builds the routes the API
- * answers the generic 404), and `route` stops this file compiling when one leaves the document.
+ * `apps/api/openapi.json` (`GET /v1/session` is `implemented`; `GET /v1/actions` is `planned`: until
+ * C1 builds that route the API answers the generic 404), and `route` stops this file compiling when
+ * one leaves the document.
  * `Session` is the generated schema; `ActionList` stays looser than `ListActionsResponse` on
  * purpose (it carries the screens' `ActionStatus`, which also accepts the managed demo's shape),
  * and `GeneratedListFits` fails to compile if the generated list stops fitting it.
