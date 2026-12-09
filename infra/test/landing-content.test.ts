@@ -166,11 +166,14 @@ describe("landing content pages", () => {
     ])
       expect(svg, step).toMatch(new RegExp(`>\\s*${step}\\s*</text>`));
     // drawn here: nothing loaded, nothing run
-    expect(svg).not.toMatch(/<script|<image|<use|<foreignObject|href="http|<style/i);
+    expect(svg).not.toMatch(/<script|<image|<use|<foreignObject|<a[\s>]|href=|\son[a-z]+=|<style/i);
     const t = text(m);
     expect(t).toContain("Agent keys cannot approve.");
-    expect(t).toMatch(/expires within ten minutes/);
-    expect(t).toMatch(/never sends the action again on its own/);
+    expect(t).toMatch(/valid for ten minutes at most/);
+    expect(t).toMatch(/If the token expires before a report, the action is UNKNOWN\./);
+    expect(t).toMatch(/tokens already issued are revoked/);
+    for (const slug of useCases)
+      expect(main(read(`${slug}.html`)), slug).toContain('href="/how-it-works"');
     expect(t).toMatch(/Your agent runs the approved action itself/);
     expect(t).not.toMatch(/Levyrail publishes/);
   });

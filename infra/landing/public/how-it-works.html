@@ -6,7 +6,7 @@
     <title>How Levyrail works: approve, run, verify, receipt · Levyrail</title>
     <meta
       name="description"
-      content="How an AI agent action moves through Levyrail: propose, policy, approval, one-time token, independent verification and one receipt. Plus a kill switch."
+      content="How an AI agent action moves through Levyrail: propose, policy, approval, execution token, independent verification and one receipt. Plus a kill switch."
     />
     <link rel="canonical" href="https://levyrail.com/how-it-works" />
     <meta property="og:type" content="article" />
@@ -17,7 +17,7 @@
     />
     <meta
       property="og:description"
-      content="How an AI agent action moves through Levyrail: propose, policy, approval, one-time token, independent verification and one receipt. Plus a kill switch."
+      content="How an AI agent action moves through Levyrail: propose, policy, approval, execution token, independent verification and one receipt. Plus a kill switch."
     />
     <meta property="og:url" content="https://levyrail.com/how-it-works" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
@@ -57,9 +57,9 @@
             <title id="flow-title">How an action moves through Levyrail</title>
             <desc id="flow-desc">
               Six steps in order: the agent proposes, the policy decides, a person approves the
-              exact version, the agent gets a one-time token and runs the action, Levyrail verifies
-              the result at the source, and one receipt records it all. A kill switch stops all
-              agents of an organisation at once.
+              exact version, the agent gets its execution token, does the work itself and reports,
+              Levyrail verifies the result at the source, and one receipt records it all. A kill
+              switch blocks new actions and revokes issued tokens, for an organisation or one key.
             </desc>
             <defs>
               <marker
@@ -108,7 +108,7 @@
               x="38"
               y="112"
               font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-              font-size="14"
+              font-size="15"
               fill="#4a4944"
             >
               the agent asks first
@@ -147,7 +147,7 @@
               x="278"
               y="112"
               font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-              font-size="14"
+              font-size="15"
               fill="#4a4944"
             >
               allow, refuse or ask
@@ -186,7 +186,7 @@
               x="518"
               y="112"
               font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-              font-size="14"
+              font-size="15"
               fill="#4a4944"
             >
               a person, exact version
@@ -225,7 +225,7 @@
               x="518"
               y="262"
               font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-              font-size="14"
+              font-size="15"
               fill="#4a4944"
             >
               one-time, short-lived
@@ -264,7 +264,7 @@
               x="278"
               y="262"
               font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-              font-size="14"
+              font-size="15"
               fill="#4a4944"
             >
               read back at the source
@@ -303,7 +303,7 @@
               x="38"
               y="262"
               font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-              font-size="14"
+              font-size="15"
               fill="#4a4944"
             >
               one record per action
@@ -361,7 +361,7 @@
               font-size="15"
               fill="#f5f4f0"
             >
-              One switch stops all agents of an organisation at once.
+              Blocks new actions and revokes issued tokens, for an organisation or one key.
             </text>
           </svg>
         </div>
@@ -384,12 +384,13 @@
         <p>Agent keys cannot approve. Only a person can.</p>
         <h2 id="token">4. Token</h2>
         <p>
-          After approval, the agent asks for an execution token. It is used once and expires within
-          ten minutes. The action runs once, with that token.
+          After approval, the agent asks for its execution token: one per action, valid for ten
+          minutes at most. The agent does the work itself, with its own access, then reports the
+          result with that token.
         </p>
         <p>
-          Levyrail records each attempt before the call. If the outcome is unclear, it never sends
-          the action again on its own.
+          If the token expires before a report, the action is UNKNOWN. Levyrail never guesses that
+          it failed. Trying again means a new proposal and a new approval.
         </p>
         <h2 id="verify">5. Verify</h2>
         <p>
@@ -407,8 +408,9 @@
         </p>
         <h2 id="kill-switch">Kill switch</h2>
         <p>
-          A person can switch off a whole organisation, or one agent key, at once. While it is off,
-          those agents cannot get a token to act.
+          A person can switch off a whole organisation, or one agent key, at once. While it is on,
+          new proposals and tokens are refused, and tokens already issued are revoked. Reports are
+          still accepted, so the record stays complete.
         </p>
         <h2 id="questions">Questions</h2>
         <h3>Do I need to change my agent?</h3>
@@ -418,8 +420,8 @@
         </p>
         <h3>Does Levyrail run the action for my agent?</h3>
         <p>
-          No. Your agent runs the approved action itself, with its one-time token, and reports the
-          result.
+          No. Your agent runs the approved action itself, with its own access, and reports the
+          result with its execution token.
         </p>
         <h3>Does every action wait for a person?</h3>
         <p>
