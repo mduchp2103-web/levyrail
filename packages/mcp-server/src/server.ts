@@ -234,7 +234,7 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
     };
   }
 
-  const server = new McpServer({ name: "levyrail", version: "0.0.0" });
+  const server = new McpServer({ name: "levyrail", version: "0.1.0" });
   server.registerTool(
     "propose_action",
     {

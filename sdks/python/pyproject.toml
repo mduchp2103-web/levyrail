@@ -4,13 +4,21 @@ build-backend = "hatchling.build"
 
 [project]
 name = "levyrail"
-version = "0.0.0"
+version = "0.1.0"
 description = "Levyrail Python SDK: typed calls of the public v1 API, with the retry rule of docs/api-spec-v1.md section 1.8."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
-# Private: not published to PyPI.
-classifiers = ["Private :: Do Not Upload"]
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Source = "https://github.com/mduchp2103-web/levyrail/tree/main/sdks/python"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/levyrail"]
