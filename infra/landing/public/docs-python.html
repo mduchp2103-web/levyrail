@@ -55,7 +55,8 @@
             <code>levyrail</code> at launch.
           </p>
           <h2 id="propose">Propose an action</h2>
-          <pre><code>import os
+          <div class="code" tabindex="0" role="group" aria-labelledby="propose">
+            <pre><code>import os
 from datetime import datetime, timedelta, timezone
 
 from levyrail import Client, LevyrailError, LevyrailNetworkError
@@ -81,6 +82,7 @@ except LevyrailError as e:  # an answer: branch on e.code
     print(e.code, e.retryable, e.outcome_unknown)
 except LevyrailNetworkError as e:  # no answer: the outcome is unknown
     print(e.timed_out, e.idempotency_key)</code></pre>
+          </div>
           <h2 id="flow">The rest of the flow</h2>
           <ol class="doc-steps">
             <li>
