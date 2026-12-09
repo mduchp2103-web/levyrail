@@ -32,6 +32,8 @@ import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
+import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
+import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { Link, navigate, usePath } from "./router.js";
 import { OAuthSignIn } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
@@ -116,6 +118,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createBudgetApi(api),
       ...createResolutionApi(api),
       ...createPolicyApi(api),
+      ...createPolicyPreviewApi(api),
       ...createEmailCheckApi(api),
       ...createNotificationsApi(api),
       ...createChatApi(api),
@@ -353,6 +356,7 @@ function route(
     ResolutionApi &
     PolicyApi &
     PolicyPublishApi &
+    PolicyPreviewApi &
     EmailCheckApi &
     NotificationsApi &
     ChatApi &
@@ -374,6 +378,7 @@ function route(
   if (path === "/usage") return <UsageAndSwitch api={api} />;
   if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
+  if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
   if (path === REPORT_PATH) return <Report api={api} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
