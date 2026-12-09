@@ -67,11 +67,23 @@ const screens = (readdirSync(SRC, { recursive: true }) as string[])
   .map((f) => [f, readFileSync(join(SRC, f), "utf8")] as const);
 
 describe("every page shows loading and a failed read the same way", () => {
+  it("the scan sees other elements and attributes", () => {
+    const hit = (t: string) =>
+      /<\w+\b[^>]*\brole="status"[^>]*>\s*(?:Loading|Reading)\b/.test(t) ||
+      /<\w+\b[^>]*\brole="alert"[^>]*>\s*Could not (?:load|read|list|fetch|get)\b/.test(t);
+    expect(hit('<div role="status" id="x">\n  Loading the keys…')).toBe(true);
+    expect(hit('<p className="a" role="alert">Could not fetch the keys.')).toBe(true);
+    expect(hit('<p role="alert">Could not save the keys.')).toBe(false);
+  });
+
   it("no page writes its own loading line or failed-read alert", () => {
     const own = screens.flatMap(([f, s]) =>
       [
-        ...s.matchAll(/<p role="status">\s*(?:Loading|Reading)\b/g),
-        ...s.matchAll(/<p role="alert">\s*Could not (?:load|read|list)\b/g),
+        // Any element, any other attributes, text on the next line: <div role="status" id=…>Loading
+        ...s.matchAll(/<\w+\b[^>]*\brole="status"[^>]*>\s*(?:Loading|Reading)\b/g),
+        ...s.matchAll(
+          /<\w+\b[^>]*\brole="alert"[^>]*>\s*Could not (?:load|read|list|fetch|get)\b/g,
+        ),
       ].map((m) => `${f}: ${m[0]}`),
     );
     expect(own).toEqual([]);
