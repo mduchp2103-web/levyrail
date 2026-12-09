@@ -1009,7 +1009,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/auth/oauth/{provider}/start",
     id: "startOAuthSignIn",
-    status: "planned",
+    status: "implemented",
     summary:
       "Start sign-in with a provider: an HTML form with the human check; redirects to the provider (ADR-011 §2.2, §2.6)",
     credential: "none",
@@ -1034,7 +1034,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/auth/oauth/{provider}/callback",
     id: "completeOAuthSignIn",
-    status: "planned",
+    status: "implemented",
     summary:
       "Where the provider sends the browser back; every case is a 303, to the web's callback page with a one-time token in the fragment or to the sign-in page with an error code (ADR-011 §2.2)",
     credential: "none",
@@ -1218,7 +1218,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/chat/links",
     id: "createChatLink",
-    status: "planned",
+    status: "implemented",
     summary:
       "A one-time code, valid 10 minutes, that the caller sends to Levyrail's bot to link a chat identity (spec §4.15; F2 §2)",
     credential: "session",
@@ -1231,7 +1231,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/chat/identities",
     id: "listChatIdentities",
-    status: "planned",
+    status: "implemented",
     summary: "The caller's own chat identities, newest first, at most 20 (spec §4.15; F2 §2)",
     credential: "session",
     audience: "dashboard",
@@ -1241,7 +1241,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/chat/identities/{id}/confirm",
     id: "confirmChatIdentity",
-    status: "planned",
+    status: "implemented",
     summary: "Confirm a pending identity of the caller; it becomes live (spec §4.15; F2 §2)",
     credential: "session",
     audience: "dashboard",
@@ -1256,7 +1256,7 @@ const DEFS: readonly Def[] = [
     method: "delete",
     path: "/v1/chat/identities/{id}",
     id: "revokeChatIdentity",
-    status: "planned",
+    status: "implemented",
     summary:
       "Revoke an identity of the caller; a revoked identity answers the same body again (spec §4.15; F2 §2)",
     credential: "session",
@@ -1293,7 +1293,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/notifications/email-checks",
     id: "createEmailCheck",
-    status: "planned",
+    status: "implemented",
     summary:
       "Send a link to an address so a person can confirm it receives alerts (spec §4.15; F2 §5)",
     credential: "session",
@@ -1309,7 +1309,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/notifications/email-checks/confirm",
     id: "confirmEmailCheck",
-    status: "planned",
+    status: "implemented",
     summary:
       "Confirm an address with the single-use token of its link, sent in the body; opening the link verifies nothing (spec §4.15; F2 §5)",
     credential: "session",
