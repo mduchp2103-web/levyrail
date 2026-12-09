@@ -20,10 +20,11 @@ Every row is reachable from the internet on staging. "Generic 404" means that a 
 
 **Middleware order is in `apps/api/src/app.ts`:**
 
-1. the request deadline (the kill-switch POST gets its own budget);
-2. the `closed` gate;
-3. the per-IP rate limit on `/v1/*`;
-4. the session tag.
+1. the error counter (`*`);
+2. the session tag (`/v1/*`);
+3. the request deadline (the kill-switch POST gets its own budget);
+4. the `closed` gate (`/v1/*` and `/public/*`);
+5. the per-IP rate limit: bucket `ip` on `/v1/*`, bucket `ip_public` on `/public/*`.
 
 **Auth classes**
 
@@ -32,23 +33,24 @@ Every row is reachable from the internet on staging. "Generic 404" means that a 
 - **human:** a human key or a session cookie.
 - **secret:** a shared secret in a header.
 
-| Area                  | Routes                                                                                                     | Auth                              | Main files                                                                       | Existing tests                                                          |
-| --------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Liveness              | `GET /health`, `GET /ready`                                                                                | none                              | `app.ts`, `ready.ts`, `startup.ts`                                               | `apps/api/test`                                                         |
-| Sign-in by magic link | `POST /v1/auth/magic-link`, `POST /v1/auth/magic-link/verify`                                              | none + human check (Turnstile)    | `auth/magic-link*.ts`, `auth/human-check.ts`, `auth/rate-limit.ts`               | `tests/adversarial/api-sign-in-keys`, `api-session-csrf`                |
-| OAuth sign-in         | `GET /v1/auth/providers`, `POST /v1/auth/oauth/:provider/start`, `GET …/callback`                          | none, then state + PKCE           | `auth/oauth-login.ts`, `packages/oauth-core/**`                                  | ADR-011 tests in `apps/api/test`                                        |
-| Session               | `GET`/`DELETE /v1/session`                                                                                 | cookie                            | `auth/session.ts`, `auth/session-cookie.ts`, `role-guard.ts`                     | `api-session-csrf`                                                      |
-| API keys              | `GET`/`POST /v1/api-keys`, `POST /v1/api-keys/:id/revoke`                                                  | human                             | `auth/api-keys.ts`, `duplicate-keys.ts`                                          | `key-mode`, `api-sign-in-keys`                                          |
-| Propose               | `POST /v1/actions`, `POST /v1/workflows`                                                                   | agent                             | `routes/actions.ts`, `packages/actions-core/**`                                  | `api-proposal-normalization`, `api-idempotency`, `api-tenant-isolation` |
-| Read                  | `GET /v1/actions/:id`, `GET /v1/actions/:id/receipt`                                                       | agent (own actions) / human (org) | `routes/actions-read.ts`, `receipt-json.ts`                                      | `approval-receipt`, `erased-receipt-api`                                |
-| Decide                | `POST /v1/approvals/:action_id/decision`, `POST /v1/actions/:id/cancel`, `POST /v1/actions/:id/resolution` | human                             | `routes/actions.ts`, `routes/resolution.ts`                                      | `api-approval-binding`, `api-cancel-race`                               |
-| Delegated execution   | `POST /v1/actions/:id/execution-token`, `POST /v1/actions/:id/result`                                      | agent + `lrx1.` token             | `routes/execution-token.ts`, `routes/execution-result.ts`, `routes/delegated.ts` | `execution-token-rotation`, `delegated-edge`, `delegated-after-merge`   |
-| Policy, kill switch   | `GET /v1/policy`, `POST /v1/policy/versions`, `POST /v1/policy/preview`, `GET`/`POST /v1/kill-switch`      | human                             | `routes/policy*.ts`, `routes/kill-switch.ts`                                     | `anomaly-kill-switch`                                                   |
-| Budget, usage, report | `GET /v1/budget`, `GET /v1/usage`, `GET /v1/report`, anomaly routes                                        | agent / human                     | `routes/budget.ts`, `usage.ts`, `report.ts`, `anomaly.ts`                        | `period-budget`, `monthly-report`                                       |
-| Wallet limits (x402)  | `GET`/`PUT /v1/wallets/limits`                                                                             | human                             | `routes/wallets.ts`, `packages/x402-payment/**`                                  | `x402-wallet`, `x402-payment`                                           |
-| Connectors            | `GET`/`POST /v1/connectors/accounts`, `DELETE …/:id`                                                       | human                             | `routes/connectors.ts`, `packages/connectors*/**`                                | `connector-accounts`                                                    |
-| Chat linking          | `POST /v1/chat/links`, `GET /v1/chat/identities`, `POST …/:id/confirm`, `DELETE …/:id`                     | human                             | `routes/chat.ts`, `routes/chat-code.ts`                                          | `telegram-lifecycle`, `notify`                                          |
-| Notifications         | `GET`/`PUT /v1/notifications/settings`, `POST /v1/notifications/email-checks[/confirm]`                    | human                             | `routes/notification-settings.ts`, `routes/email-checks.ts`                      | `notify`                                                                |
+| Area                                         | Routes                                                                                                          | Auth                                                                                | Main files                                                                                       | Existing tests                                                          |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Liveness                                     | `GET /health`, `GET /ready`                                                                                     | none                                                                                | `app.ts`, `ready.ts`, `startup.ts`                                                               | `apps/api/test`                                                         |
+| Sign-in by magic link                        | `POST /v1/auth/magic-link`, `POST /v1/auth/magic-link/verify`                                                   | none + human check (Turnstile)                                                      | `auth/magic-link*.ts`, `auth/human-check.ts`, `auth/rate-limit.ts`                               | `tests/adversarial/api-sign-in-keys`, `api-session-csrf`                |
+| OAuth sign-in                                | `GET /v1/auth/providers`, `POST /v1/auth/oauth/:provider/start`, `GET …/callback`                               | none, then state + PKCE                                                             | `auth/oauth-login.ts`, `packages/oauth-core/**`                                                  | ADR-011 tests in `apps/api/test`                                        |
+| Session                                      | `GET`/`DELETE /v1/session`                                                                                      | cookie                                                                              | `auth/session.ts`, `auth/session-cookie.ts`, `role-guard.ts`                                     | `api-session-csrf`                                                      |
+| API keys                                     | `GET`/`POST /v1/api-keys`, `POST /v1/api-keys/:id/revoke`                                                       | human                                                                               | `auth/api-keys.ts`, `apps/api/src/duplicate-keys.ts`                                             | `key-mode`, `api-sign-in-keys`                                          |
+| Propose                                      | `POST /v1/actions`, `POST /v1/workflows`                                                                        | agent                                                                               | `routes/actions.ts`, `packages/actions-core/**`                                                  | `api-proposal-normalization`, `api-idempotency`, `api-tenant-isolation` |
+| Read                                         | `GET /v1/actions/:id`, `GET /v1/actions/:id/receipt`                                                            | agent (own actions) / human (org)                                                   | `routes/actions-read.ts`, `receipt-json.ts`                                                      | `approval-receipt`, `erased-receipt-api`                                |
+| Decide                                       | `POST /v1/approvals/:action_id/decision`, `POST /v1/actions/:id/resolution`; `POST /v1/actions/:id/cancel`      | decision, resolution: human; cancel: human, or agent (`actions:write`, own actions) | `routes/actions.ts`, `routes/resolution.ts`                                                      | `api-approval-binding`, `api-cancel-race`                               |
+| Delegated execution                          | `POST /v1/actions/:id/execution-token`, `POST /v1/actions/:id/result`                                           | agent + `lrx1.` token                                                               | `routes/execution-token.ts`, `routes/execution-result.ts`, `routes/delegated.ts`                 | `execution-token-rotation`, `delegated-edge`, `delegated-after-merge`   |
+| Policy, kill switch                          | `GET /v1/policy`, `POST /v1/policy/versions`, `POST /v1/policy/preview`, `GET`/`POST /v1/kill-switch`           | GETs: any key with `actions:read`, agent included; POSTs: human                     | `routes/policy*.ts`, `routes/kill-switch.ts`                                                     | `anomaly-kill-switch`                                                   |
+| Budget, usage, report, anomaly               | `GET /v1/budget`, `GET /v1/usage`, `GET /v1/report`, `GET /v1/anomaly/alerts`, `GET`/`PUT /v1/anomaly/settings` | GETs: agent / human (`actions:read`); `PUT /v1/anomaly/settings`: human             | `routes/budget.ts`, `usage.ts`, `report.ts`, `anomaly.ts`                                        | `period-budget`, `monthly-report`                                       |
+| Wallet limits (x402)                         | `GET`/`PUT /v1/wallets/limits`                                                                                  | human                                                                               | `routes/wallets.ts`, `packages/x402-payment/**`                                                  | `x402-wallet`, `x402-payment`                                           |
+| Connectors                                   | `GET`/`POST /v1/connectors/accounts`, `DELETE …/:id`                                                            | human                                                                               | `routes/connectors.ts`, `packages/connectors*/**`                                                | `connector-accounts`                                                    |
+| Chat linking                                 | `POST /v1/chat/links`, `GET /v1/chat/identities`, `POST …/:id/confirm`, `DELETE …/:id`                          | human                                                                               | `routes/chat.ts`, `routes/chat-code.ts`                                                          | `telegram-lifecycle`, `notify`                                          |
+| Public receipt (**planned, not yet routed**) | `GET /public/receipts/{public_id}`, `POST /v1/actions/:id/publication`                                          | none (read) / human (publish)                                                       | `openapi-v1.ts` (status `planned`); the `/public/*` middleware and the web rewrite already exist | none yet                                                                |
+| Notifications                                | `GET`/`PUT /v1/notifications/settings`, `POST /v1/notifications/email-checks[/confirm]`                         | human                                                                               | `routes/notification-settings.ts`, `routes/email-checks.ts`                                      | `notify`                                                                |
 
 ### 1.2 Webhooks and internal routes
 
@@ -64,6 +66,10 @@ Every row is reachable from the internet on staging. "Generic 404" means that a 
 
 ### 1.3 Other entry points
 
+- **Web front door** (`levyrail-web`, a static Vite SPA with no server code)
+  - `render.yaml` rewrites `/v1/*` and `/public/*` to the API and sets the CSP headers.
+  - A request through the web site has one more proxy hop than a direct API request, which is the background of question 9.
+
 - **MCP server** (`packages/mcp-server`, HTTP transport in `http.ts`)
   - Stateless. Forwards `Bearer lr_…` to the API and never echoes the key.
   - Checks `Origin` against `LEVYRAIL_MCP_ALLOWED_ORIGINS`.
@@ -77,12 +83,13 @@ Every row is reachable from the internet on staging. "Generic 404" means that a 
 - **Outbound calls** (SSRF surface)
   - The verifier's `http_check` and the `public_url` check use `packages/bounded-http`: every hop's address is checked, no credentials, size and redirect caps.
   - Connector and OAuth token exchanges use `packages/oauth-core`.
+  - Model calls go through `packages/model-gateway`.
   - The WordPress adapter is `packages/cms-wordpress`.
 - **Email**
   - The magic link and email checks go through `auth/email-sender.ts` and `auth/resend-sender.ts`.
   - Audit points: the link's token is single-use and bound to the address, and the per-IP and per-address ceilings hold.
 - **Database (RLS)**
-  - Runtime roles `levyrail_app` and `levyrail_auth` (ADR-005a), both NOINHERIT with `SET ROLE`.
+  - Login roles are created by the migrate job (`apps/migrate`) as NOINHERIT (`apps/migrate/src/main.ts:53`) and take `levyrail_app` or `levyrail_auth` (ADR-005a) with `SET ROLE`.
   - RLS on every tenant table; migrations are in `packages/db/drizzle/` (0000–0078 at the time of writing).
   - Tests: `rls-catalog`, `rls-write-catalog`, `tenant-isolation`.
 - **Worker** (`apps/worker`)
@@ -138,7 +145,7 @@ The order is by risk.
 6. **Erased receipts.** What does the authorized HTTP projection of an erased receipt show (outside the LEV-010 run)?
 7. **CSP hardening.** `apps/web` allows `unsafe-inline` styles and `img-src https:`. Is there an HTML or CSS injection path that turns this into a data leak? (This came from the #967 review.)
 8. **Receipt `object_id`.** The receipt formatter accepts a plain SHA as `object_id`, and percent-encoding of ids is an open nit from #959. Can a crafted `object_id` mislead a reader of the printed receipt?
-9. **Auth limits.** Do the per-IP ceilings on magic link, verify and sign-up hold behind the proxy (`LEVYRAIL_TRUSTED_PROXY_HOPS=2` on staging), and can the client address be spoofed with `X-Forwarded-For`?
+9. **Auth limits.** Do the per-IP ceilings on magic link, verify and sign-up hold behind the proxy (`LEVYRAIL_TRUSTED_PROXY_HOPS=2` on staging), and can the client address be spoofed with `X-Forwarded-For`? See `docs/lev-005/runbook-staging.md`, check W: a `0` setting weakens the IP limit, and the web and direct paths have different hop counts.
 
 ## 5. Links
 
