@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem, type ApiClient, isDefiniteRefusal } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
 
@@ -74,9 +74,10 @@ export function EmailCheck({ api }: { api: EmailCheckApi }) {
     setPhase(token === null ? { kind: "no-token" } : { kind: "ready", token });
   }, []);
 
-  // The answer takes the focus when the button goes, so a screen reader reads it.
+  // The answer takes the focus when the button goes, so a screen reader reads it. A layout
+  // effect: the focus moves in the same commit that shows the answer, never a moment later.
   const answer = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (phase.kind === "verified" || phase.kind === "refused") answer.current?.focus();
   }, [phase.kind]);
 
