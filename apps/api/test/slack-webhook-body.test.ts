@@ -55,6 +55,21 @@ describe("Slack webhook: the HMAC is over the body exactly as received", () => {
     expect((await post(bytes, sig, ts)).status).toBe(401);
   });
 
+  it("the decoder itself refuses bytes that are not UTF-8: signed over their lossy decoding, still 401", async () => {
+    // 0xff inside the challenge. A lossy decoder would read it as U+FFFD and, with this signature
+    // over that reading, answer the challenge; only `fatal` stands between these bytes and a 200.
+    const ts = now();
+    const bytes = Buffer.concat([
+      Buffer.from('{"type":"url_verification","challenge":"abc'),
+      Buffer.from([0xff]),
+      Buffer.from('"}'),
+    ]);
+    const lossy = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+    expect(lossy).toContain("\ufffd");
+    const r = await post(bytes, signSlackBody(SIGN, ts, lossy), ts);
+    expect(r.status).toBe(401);
+    expect(await r.text()).not.toContain("abc");
+  });
 });
 
 describe("Slack webhook: the signing secret differs from every other secret", () => {
