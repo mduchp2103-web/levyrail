@@ -31,7 +31,9 @@ describe("C5 docs pages match the beta scope", () => {
     const article = /<article>([\s\S]*?)<\/article>/.exec(html("docs-receipts"))?.[1] ?? "";
     expect(t).not.toMatch(/\bcap\b/i);
     expect(t).toContain("The estimate is checked against your budget before the action runs.");
-    expect(article).not.toMatch(/read-only link|\bpublish(ed|es)? (a |the )?(receipts?|links?)|auditor/i);
+    expect(article).not.toMatch(
+      /read-only link|\bpublish(ed|es)? (a |the )?(receipts?|links?)|auditor/i,
+    );
     expect(t).toContain("Public links to receipts are not available yet.");
     const spec = readFileSync(resolve(root, "docs/api-spec-v1.md"), "utf8");
     expect(spec).toMatch(/\| `GET \/public\/receipts\/\{public_id\}`\s*\|[^\n]*`planned`/);
@@ -80,5 +82,17 @@ describe("C5 docs pages match the beta scope", () => {
     const early = text("early-access");
     expect(early).not.toMatch(/\d+ actions per day/);
     expect(early).toContain("Free during launch, with a daily limit on new actions.");
+  });
+
+  it("WordPress read-back is described as the demo; on a customer site Levyrail reads a page they name (#278 7553464172)", () => {
+    for (const slug of ["index", "integrations"]) {
+      expect(text(slug)).not.toMatch(/reads the post back|read back from the site/i);
+    }
+    expect(text("index")).toContain(
+      "On your own site, Levyrail reads a public HTTPS page you name, such as the published post.",
+    );
+    expect(text("integrations")).toContain(
+      "Levyrail reads a public HTTPS page you name, such as the published post, and records what it found.",
+    );
   });
 });
