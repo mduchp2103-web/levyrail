@@ -326,14 +326,21 @@ Status: **proposed, for C1's agreement** (hard rule 8). The founder decided D-c1
      no migration, one more `GET` per verification, always current.
    - Proposed: (a). A scope removed later in Shopify then shows as the provider's `403`, which is
      `read_failed` (`unknown`), never a pass, so (a) stays safe without re-reading.
+   - **Accounts stored before (a)** (C4 on #1043): the migration backfills each existing Shopify
+     row with `{read_orders}`, which §5b guaranteed at connect, and nothing more. A NULL or empty
+     value means **no scope**: `scope_missing` (`unknown`), never an implied grant. The column holds
+     only the three known handles, filtered at connect; it never stores any other handle, `write_*`
+     included.
 4. **Code that changes.** `checkPastedKey` (`packages/connectors-verified/src/key-check.ts`, C3):
    the scope rule of point 1, and it returns the granted read handles for (a). The route
-   (`apps/api/src/routes/connectors.ts`) and the port (`apps/worker`) are C1's, or C3's if C1
-   hands them over.
+   (`apps/api/src/routes/connectors.ts`), the port (`apps/worker`) and the migration are C1's;
+   the owner of each code PR is named here when C1 agrees (rule 15).
 5. **Tests first.** `checkPastedKey`: each of the three scopes alone is `ok`; none of them is
    `refused`; any `write_` handle is `can_write` whatever else is listed; an unknown read scope
    alone is `refused`. Port: a content type without its scope is `unknown` / `scope_missing` with
-   no request to the content endpoint; two tenants, each sees only its own account's scopes.
+   no request to the content endpoint; two tenants, each sees only its own account's scopes; an
+   account connected before the migration gives `unknown` / `scope_missing` for
+   `shopify.publish_product` while its refund still reads.
 
 ## 6. What the receipt says
 
