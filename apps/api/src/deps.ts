@@ -7,6 +7,7 @@ import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
+import type { BrandingStore } from "./routes/report-branding.js";
 import type { OAuthLoginDeps } from "./auth/oauth-login.js";
 import type { TelegramWebhookDeps } from "./routes/telegram-webhook.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
@@ -117,6 +118,11 @@ export interface ApiDeps {
    */
   readonly emailChecks?: EmailCheckRouteDeps;
   /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
+  /**
+   * The report branding of the org (F3 §3, api-spec §4.12a). Absent → the two routes are not
+   * registered (they stay `planned`).
+   */
+  readonly branding?: BrandingStore;
   readonly maxLiveKeys?: number;
 }
 
