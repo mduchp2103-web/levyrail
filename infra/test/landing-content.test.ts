@@ -119,13 +119,20 @@ describe("landing content pages", () => {
     const t = text(main(read("ai-agents-wordpress.html")));
     expect(t).toContain("Levyrail does not publish for you.");
     expect(t).not.toMatch(/Levyrail publishes|Author/);
+    // delegated mode: Levyrail makes no call, so it neither runs, sends again nor holds a "one-time" execution
+    for (const slug of content)
+      expect(text(main(read(`${slug}.html`))), slug).not.toMatch(
+        /one-time token|runs once|resends?|sends? (it|the action) again|Levyrail (runs|executes|sends) /i,
+      );
     expect(t).toMatch(/reads the post back from WordPress itself/);
   });
 
   it("the verify page says verified needs Levyrail's own read, and that unknown is never resent", () => {
     const t = text(main(read("verify-ai-agent-actions.html")));
     expect(t).toMatch(/A success reply from the agent does not count\./);
-    expect(t).toMatch(/Levyrail never resends an action whose outcome it does not know/);
+    expect(t).toMatch(
+      /Levyrail never guesses that it failed\. Trying again needs a new proposal and a new approval/,
+    );
   });
 
   it("How it works: six steps in order, a kill switch, and a drawn diagram with a text equivalent", () => {

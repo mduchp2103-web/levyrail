@@ -71,11 +71,13 @@
             actions. Only a person can approve.
           </li>
           <li>
-            <strong>Run once, with a short-lived token.</strong> After approval, the agent gets a
-            one-time token that expires within ten minutes.
+            <strong>One token per approved action.</strong> After approval, the agent gets one
+            execution token for that action, valid for ten minutes at most. Trying again means a new
+            proposal and a new approval.
           </li>
           <li>
-            <strong>A kill switch.</strong> One switch stops all agents of an organisation at once.
+            <strong>A kill switch.</strong> Switch off an organisation or one agent key at once: new
+            actions are refused and tokens already issued are revoked.
           </li>
         </ul>
         <h2 id="steps">Three steps</h2>
@@ -89,8 +91,8 @@
             approve, they do it in the dashboard.
           </li>
           <li>
-            <strong>Run and record.</strong> The agent runs the approved action with its token. The
-            receipt records the rule that matched, who approved and when.
+            <strong>Run and record.</strong> The agent does the approved work itself and reports the
+            result with its token. The receipt records the rule that matched, who approved and when.
           </li>
         </ol>
         <h2 id="questions">Questions</h2>
