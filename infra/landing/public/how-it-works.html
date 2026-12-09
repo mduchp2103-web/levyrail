@@ -27,6 +27,58 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/how-it-works",
+            "url": "https://levyrail.com/how-it-works",
+            "name": "How Levyrail works: approve, run, verify, receipt · Levyrail",
+            "description": "How an AI agent action moves through Levyrail: propose, policy, approval, execution token, independent verification and one receipt. Plus a kill switch.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Do I need to change my agent?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Your agent calls Levyrail before it acts and reports after. With MCP or the Python SDK, that is a few calls. See the docs."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Levyrail run the action for my agent?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Your agent runs the approved action itself, with its own access, and reports the result with its execution token."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does every action wait for a person?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Your policy decides which actions need a person. The rest run inside your rules and cost cap."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
