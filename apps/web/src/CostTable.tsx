@@ -60,7 +60,7 @@ export function CostTable({ cost }: { cost: ReceiptCost }) {
   return (
     <section aria-label="Cost">
       <h2>Cost</h2>
-      <table>
+      <table tabIndex={0} aria-label="Cost">
         <thead>
           <tr>
             <th>Line</th>

@@ -248,7 +248,7 @@ function ClientBody({
       {cost.length === 0 ? (
         <p>No cost this month.</p>
       ) : (
-        <table aria-labelledby="client-cost">
+        <table tabIndex={0} aria-labelledby="client-cost">
           <thead>
             <tr>
               <th scope="col">Currency</th>
@@ -281,7 +281,7 @@ function ClientBody({
       {x402.length > 0 && (
         <>
           <h2 id="client-x402">Payments made by the agent (x402)</h2>
-          <table aria-labelledby="client-x402">
+          <table tabIndex={0} aria-labelledby="client-x402">
             <thead>
               <tr>
                 <th scope="col">Network</th>
@@ -328,7 +328,7 @@ function ClientBody({
       ) : (
         <>
           {report.more && <p>Showing the newest actions only: more exist this month.</p>}
-          <table aria-labelledby="client-rows">
+          <table tabIndex={0} aria-labelledby="client-rows">
             <thead>
               <tr>
                 <th scope="col">Time (UTC)</th>
