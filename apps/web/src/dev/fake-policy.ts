@@ -62,7 +62,7 @@ function draft(body: unknown): PolicyDocument {
     throw problem(
       422,
       "invalid_policy",
-      "a policy needs its schema, a default, and rules with an id, an effect and an optional when",
+      "rules must be a list of rules with an id, an effect and an optional when; the document also needs its schema and a default",
     );
   return document;
 }
