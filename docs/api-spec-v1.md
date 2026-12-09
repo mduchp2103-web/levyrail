@@ -1201,7 +1201,7 @@ never parses it), `vies` (`result`, `checked_at`, `consultation_number`, or `nul
 absent `vat` as `null`. `reason`, `vies.result` and `note` are open sets: a client shows a value it
 does not know as "see the dashboard".
 
-### 4.14 x402 payments and wallet limits (`planned`; the two limit routes are `implemented`)
+### 4.14 x402 payments and wallet limits (`implemented`; the receipt's `x402` block is `planned`)
 
 ADR-009 and docs/debut/f6-x402-wallet-limit-spec.md. An agent that pays for a resource with x402
 asks first: it proposes an action of type `x402.payment`, then pays only with the execution token,
@@ -1249,7 +1249,7 @@ The limit is checked again at the approval and at the token, against the row as 
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
 action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
 issued the agent may pay, and a limit lowered after that moment cannot recall it.** What each
-caller gets (proposal: C1 confirms it on the route PR, a different answer changes this file first):
+caller gets:
 
 - _At the token_ (`POST /v1/actions/{id}/execution-token`, §4.2): `409 action_not_executable` with
   `detail` `wallet_limit_changed`. The `INVALIDATED` status and the `RELEASED` hold are **committed**

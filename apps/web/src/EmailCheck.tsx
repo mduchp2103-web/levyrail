@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem, type ApiClient, isDefiniteRefusal } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
 import { Loading } from "./PageState.js";
+import { refocus } from "./focus.js";
 
 /** `POST /v1/notifications/email-checks/confirm` (docs/api-spec-v1.md §4.15). */
 export type EmailCheckResult = components["schemas"]["EmailCheckResult"];
@@ -79,7 +80,7 @@ export function EmailCheck({ api }: { api: EmailCheckApi }) {
   // effect: the focus moves in the same commit that shows the answer, never a moment later.
   const answer = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
-    if (phase.kind === "verified" || phase.kind === "refused") answer.current?.focus();
+    if (phase.kind === "verified" || phase.kind === "refused") refocus(answer.current);
   }, [phase.kind]);
 
   async function confirm(token: string) {

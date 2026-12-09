@@ -23,12 +23,14 @@ import {
 import {
   ActionError,
   KillSwitchActive,
+  WalletRefused,
   actions,
   proposeGenericAction,
   secondsToQuotaReset,
   withOrg,
 } from "@levyrail/db";
 import { buildApprovalMessage } from "@levyrail/notify";
+import { x402PaymentAdapter } from "@levyrail/x402-payment";
 import { and, eq } from "drizzle-orm";
 import type { Context } from "hono";
 import type { Env } from "../auth.js";
@@ -36,7 +38,7 @@ import type { ApiDeps } from "../deps.js";
 import { hasDuplicateKeys } from "../duplicate-keys.js";
 import { problemResponse } from "../problems.js";
 
-/** ADR-006 §2.1: the same built-in adapters as the worker's `DEFAULT_REGISTRY`. */
+/** ADR-006 §2.1: the worker's built-in adapters, plus `x402.payment`, which is delegated only. */
 const DEFAULT_REGISTRY = createRegistry([
   cmsPublishAdapter,
   httpRequestAdapter,
@@ -47,6 +49,8 @@ const DEFAULT_REGISTRY = createRegistry([
   webflowPublishItemAdapter,
   slackPostMessageAdapter,
   gmailSendMessageAdapter,
+  // api-spec §4.14, ADR-009: the proposal takes the wallet hold in the database (`wallet_hold()`).
+  x402PaymentAdapter,
 ]);
 const MAX_OFFER_MS = 7 * 24 * 3_600_000;
 
@@ -149,6 +153,12 @@ export async function proposeDelegated(
   } catch (e) {
     if (e instanceof KillSwitchActive)
       return problemResponse(c, "kill_switch_active", { scope: e.scope });
+    // ADR-009 §2.4: `wallet_hold()` refused; nothing was written. `held` only for a day or month.
+    if (e instanceof WalletRefused)
+      return problemResponse(c, e.code as ProblemCode, {
+        ...(e.limit === null ? {} : { limit: e.limit }),
+        ...(e.held === null ? {} : { held: e.held.toString() }),
+      });
     if (!(e instanceof ActionError)) throw e;
     switch (e.code) {
       case "idempotency_conflict":

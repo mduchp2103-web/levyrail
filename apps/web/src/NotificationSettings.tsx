@@ -182,7 +182,7 @@ export function NotificationSettings({
       } else {
         await reload();
         setMessage({ alert: true, text: UNKNOWN_SAVE, unknown: true });
-        title.current?.focus(); // the form was replaced while it reloaded
+        refocus(title.current); // the form was replaced while it reloaded
       }
     }
     setBusy(false);
@@ -557,7 +557,9 @@ export function NotificationSettings({
             onClick={() => {
               setMessage(null);
               setChatNote(null);
-              void reload().then(() => title.current?.focus());
+              void reload().then(() => {
+                refocus(title.current);
+              });
             }}
           >
             Discard changes
