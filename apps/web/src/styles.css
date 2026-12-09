@@ -83,6 +83,35 @@ pre {
   overflow-x: auto;
 }
 
+/* "Skip to content": out of sight until it has the focus, then a 44px target above the header. */
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.skip-link:not(:focus) {
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The target of the skip link and of a page change: focused by script, not a control to mark. */
+main:focus {
+  outline: none;
+}
+
 /* The bar above every signed-in screen: name, navigation, who is signed in. */
 header {
   display: flex;
