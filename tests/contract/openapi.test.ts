@@ -142,11 +142,17 @@ describe("the OpenAPI document", () => {
 
   it("names no principal in any request body (tenant scope comes from the key)", () => {
     const PRINCIPAL = ["org_id", "client_id", "agent_id", "user_id"];
+    // The one exception of spec §1.4 (ADR-005 §12 item 15): the switch names the client it asks
+    // for, and the server accepts only one the session's credential already allows. Exactly this
+    // field of exactly this body, and the body names nothing else.
+    const EXCEPTION = "SwitchClientRequest.client_id";
+    expect(properties(schemaOf("SwitchClientRequest")).map(([p]) => p)).toEqual(["client_id"]);
     for (const name of reachableSchemas(
       doc,
       v1.map((o) => o.op.requestBody),
     ))
       for (const [prop] of properties(schemaOf(name)))
-        expect(PRINCIPAL, `request body schema ${name}.${prop}`).not.toContain(prop);
+        if (`${name}.${prop}` !== EXCEPTION)
+          expect(PRINCIPAL, `request body schema ${name}.${prop}`).not.toContain(prop);
   });
 });

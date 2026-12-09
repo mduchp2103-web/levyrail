@@ -203,8 +203,9 @@ describe("who may call (blocking 3): the Kind column of §2 as security", () => 
       const cookie = security.some((a) => "sessionCookie" in a);
       const csrf = ((op.parameters ?? []) as Obj[]).find((p) => p.name === "X-CSRF-Token");
       const write = method !== "GET";
-      // (`GET /v1/api-keys` is the one read that asks for it: ADR-005 §2.9, round 3 B2)
-      if (!((cookie && write) || path === "/v1/api-keys")) {
+      // (`GET /v1/api-keys` and `GET /v1/clients` are the reads that ask for it: ADR-005 §2.9,
+      // round 3 B2; ADR-005 §12 item 8)
+      if (!((cookie && write) || path === "/v1/api-keys" || path === "/v1/clients")) {
         expect(csrf, `${method} ${path} needs none`).toBeUndefined();
         continue;
       }
@@ -292,7 +293,14 @@ describe("the Idempotency-Key header (should-fix 5): an RFC 9651 string", () => 
 
   it("is on the routes that create, and nowhere else", () => {
     expect(keyed.map((o) => o.op.operationId).sort()).toEqual(
-      ["issueExecutionToken", "openWorkflow", "proposeAction", "reportActionResult"].sort(),
+      [
+        "issueExecutionToken",
+        "openWorkflow",
+        "proposeAction",
+        "reportActionResult",
+        // ADR-005 §12 item 9: adding a client is a replay after a retry, never a second org
+        "createClient",
+      ].sort(),
     );
   });
 
@@ -528,8 +536,9 @@ describe("what a 403 and a 503 say, per operation (second review, findings 7 and
       if (forbidden === undefined) continue;
       const writes = o.method.toLowerCase() !== "get";
       const takesCookie = !["agent", "none"].includes(String((o.op as Obj)["x-levyrail-kind"]));
-      // (the one read that asks for the token: ADR-005 §2.9, `GET /v1/api-keys`)
-      const reads = id === "listApiKeys";
+      // (the reads that ask for the token: ADR-005 §2.9, `GET /v1/api-keys`; ADR-005 §12 item 8,
+      // `GET /v1/clients`)
+      const reads = id === "listApiKeys" || id === "listClients";
       expect(String(forbidden.description).includes("csrf_failed"), id).toBe(
         (writes && takesCookie) || reads,
       );
