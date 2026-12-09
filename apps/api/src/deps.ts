@@ -8,6 +8,7 @@ import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
 import type { BrandingStore } from "./routes/report-branding.js";
+import type { ClientsStore } from "./routes/clients.js";
 import type { OAuthLoginDeps } from "./auth/oauth-login.js";
 import type { TelegramWebhookDeps } from "./routes/telegram-webhook.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
@@ -131,6 +132,15 @@ export interface ApiDeps {
   readonly connectOAuth?: Pick<ConnectOAuthDeps, "providers" | "flows" | "fetch" | "appOrigin">;
   /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
   readonly maxLiveKeys?: number;
+  /**
+   * The clients of an account (ADR-005 §12): list, add, switch. Absent → the three routes are not
+   * registered. Present → the session secret and the rate-limit settings must be too.
+   */
+  readonly clients?: ClientsStore;
+  /** `LEVYRAIL_FREE_MAX_CLIENTS` (ADR-005 §12 item 10): client orgs per account; default 3. */
+  readonly maxClients?: number;
+  /** `LEVYRAIL_RL_CLIENTS_PER_HOUR` (ADR-005 §12 item 11): adds and switches per person; default 30. */
+  readonly clientsPerHour?: number;
 }
 
 /** The setter answers `kill_switch_busy` this long before its request budget ends. */

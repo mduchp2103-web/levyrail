@@ -369,6 +369,9 @@ export async function main(
     // The report branding (F3 §3, api-spec §4.12a): two session routes over migration 0079.
     branding: dbBrandingStore(db),
     maxLiveKeys: auth.limits.maxLiveKeys,
+    // The client routes (ADR-005 §12) are wired with their store once C1's functions land (0089).
+    maxClients: auth.limits.maxClients,
+    clientsPerHour: auth.limits.clientsPerHour,
     dailyActionLimit: auth.limits.freeDailyActions,
     auth:
       signIn === null || authPool === null || mailSender === null
