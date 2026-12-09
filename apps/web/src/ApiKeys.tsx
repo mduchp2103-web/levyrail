@@ -20,6 +20,7 @@ export function ApiKeys({ api }: { api: Api }) {
   const [load, setLoad] = useState<Load>("loading");
   const [kind, setKind] = useState<"agent" | "human">("agent");
   const [agentName, setAgentName] = useState("sample-agent");
+  const [sandbox, setSandbox] = useState(false);
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -57,7 +58,11 @@ export function ApiKeys({ api }: { api: Api }) {
 
   async function create(e: SyntheticEvent) {
     e.preventDefault();
-    const body: NewApiKey = kind === "agent" ? { kind, agent_name: agentName.trim() } : { kind };
+    // `sandbox` is sent only when ticked: absent is a real key (ADR-014 §2.1).
+    const body: NewApiKey =
+      kind === "agent"
+        ? { kind, agent_name: agentName.trim(), ...(sandbox ? { sandbox: true as const } : {}) }
+        : { kind };
     setBusy(true);
     setMessage(null);
     setCreated(null);
@@ -120,6 +125,7 @@ export function ApiKeys({ api }: { api: Api }) {
             Copy this key now. It is shown once and cannot be shown again; if you lose it, revoke it
             and create another.
           </p>
+          {created.sandbox === true && <p>This is a sandbox key.</p>}
           <code data-testid="new-key">{created.key}</code>
           <button
             type="button"
@@ -159,6 +165,25 @@ export function ApiKeys({ api }: { api: Api }) {
               }}
             />
           </label>
+        )}
+        {kind === "agent" && (
+          <>
+            <label>
+              <input
+                type="checkbox"
+                checked={sandbox}
+                aria-describedby="sandbox-hint"
+                onChange={(e) => {
+                  setSandbox(e.target.checked);
+                }}
+              />
+              Sandbox key
+            </label>
+            <p id="sandbox-hint">
+              Its actions hold on a separate sandbox budget, may only be http.request or custom.*
+              types, and get no chat prompt. It cannot be changed later.
+            </p>
+          </>
         )}
         {/* A new create would replace the secret on the screen, which cannot be shown again. */}
         <button type="submit" disabled={busy || created !== null}>
@@ -228,7 +253,15 @@ export function ApiKeys({ api }: { api: Api }) {
             {(load === "failed" ? [] : keys).map((k) => (
               <tr key={k.id}>
                 <td>{k.prefix}…</td>
-                <td>{k.kind}</td>
+                <td>
+                  {k.kind}
+                  {k.sandbox === true && (
+                    <>
+                      {" · "}
+                      <strong>SANDBOX</strong>
+                    </>
+                  )}
+                </td>
                 <td>{k.kind === "agent" ? k.agent_name : k.user?.display_name}</td>
                 <td>{k.scopes.join(", ")}</td>
                 <td>{k.created_at}</td>

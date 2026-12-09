@@ -104,6 +104,11 @@ export function createFakeAccountApi(
         const a = account();
         if (body.kind === "agent" && !AGENT_NAME.test(body.agent_name))
           throw problem(400, "validation_failed");
+        // ADR-014 §2.1, as C2's route: the flag is on agent keys only and is only ever `true`.
+        // Read untyped: the body is what a caller sent, not what the type promises.
+        const sent: Record<string, unknown> = body;
+        if ("sandbox" in sent && (sent.kind !== "agent" || sent.sandbox !== true))
+          throw problem(400, "validation_failed");
         if (a.keys.filter((k) => k.revoked_at === null).length >= maxKeys)
           throw problem(409, "key_limit_reached");
         serial += 1;
@@ -112,7 +117,9 @@ export function createFakeAccountApi(
           id: `00000000-0000-4000-8000-${serial.toString(16).padStart(12, "0")}`,
           prefix: `lr_test_${tag}`,
           kind: body.kind,
-          ...(body.kind === "agent" ? { agent_name: body.agent_name } : { user: a.user }),
+          ...(body.kind === "agent"
+            ? { agent_name: body.agent_name, sandbox: body.sandbox === true }
+            : { user: a.user }),
           scopes: body.kind === "agent" ? AGENT_SCOPES : HUMAN_SCOPES,
           created_at: now().toISOString(),
           revoked_at: null,
