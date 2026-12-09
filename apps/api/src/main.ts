@@ -15,6 +15,7 @@ import {
 import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
 import { resendEmailSender } from "./auth/resend-sender.js";
+import { dbBrandingStore } from "./db-branding-store.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
@@ -344,6 +345,8 @@ export async function main(
       ? {}
       : { emailChecks: { emailSender: mailSender, appOrigin: signIn.appOrigin } }),
     ...(e2eOutbox === null ? {} : { e2eOutbox }),
+    // The report branding (F3 §3, api-spec §4.12a): two session routes over migration 0079.
+    branding: dbBrandingStore(db),
     maxLiveKeys: auth.limits.maxLiveKeys,
     dailyActionLimit: auth.limits.freeDailyActions,
     auth:
