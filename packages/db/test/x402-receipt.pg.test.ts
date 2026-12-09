@@ -286,6 +286,30 @@ describePg("the x402 block of a receipt (real Postgres)", () => {
     const failed = await start(a, 30n);
     const rejected = (await propose(a, 20n, W2)).actionId;
     await report(failed, "failed", paid({ amount: 30n }));
+    // ADR-009 §2.5 as amended on 8/12/2026 (0080): the block names a transaction, so this
+    // report holds the amount until a person says nothing was written. Before the amendment the
+    // report alone released it; what this case checks (a released payment keeps its report and
+    // counts nothing) is unchanged.
+    expect(await read(a, failed.action)).toMatchObject({
+      state: "held",
+      countedAmount: null,
+      reported: { amount: 30n },
+    });
+    await withOrg(app, a.org, (tx) =>
+      transition(
+        tx,
+        a.org,
+        failed.action,
+        "execution",
+        "UNKNOWN",
+        "FAILED",
+        { kind: "user", id: a.user },
+        "operator",
+        new Date(),
+        "confirmed_not_written",
+        { note: "checked", evidence: "checked" },
+      ),
+    );
     await withOrg(app, a.org, async (tx) => {
       const [row] = await tx
         .select({ h: actions.snapshotHash })
