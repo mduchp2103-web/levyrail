@@ -122,7 +122,7 @@ describe("Levyrail vs building agent approvals yourself", () => {
       [
         "Fits your own stack",
         "Yes, you build it for your stack",
-        "Connects through API, MCP server, Python or TypeScript SDK, or n8n",
+        "Connects through API, MCP server, Python or TypeScript SDK",
       ],
       ["Who builds and maintains it", "Your team", "Levyrail; you keep your rules up to date"],
       ["A person approves before the agent acts", "Up to you", "Yes, when your policy asks"],
@@ -189,7 +189,9 @@ describe("Levyrail vs building agent approvals yourself", () => {
     expect(t).toContain(
       "Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified.",
     );
-    expect(t).toContain("Through the API, the MCP server, the Python or TypeScript SDK, or n8n.");
+    expect(t).toContain("Through the API, the MCP server, or the Python or TypeScript SDK.");
+    // n8n is not available at launch (#278 7551702136).
+    expect(html).not.toMatch(/\bn8n\b/i);
     // The content rules of landing.test.ts and of the brief, on the whole file.
     const all = plain(html.replace(/<script[\s\S]*?<\/script>/, " ")) + " " + html;
     expect(all).not.toMatch(
