@@ -8,6 +8,12 @@ ALTER TABLE "actions" ADD COLUMN "sandbox" boolean DEFAULT false NOT NULL;--> st
 ALTER TABLE "api_keys" ADD COLUMN "sandbox" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "budgets" ADD COLUMN "sandbox" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "actions" ADD CONSTRAINT "actions_org_id_agent_id_idempotency_key_key" UNIQUE("org_id","agent_id","sandbox","idempotency_key");--> statement-breakpoint
+-- Hand-written. Postgres checks the unique indexes of a table in the order they were made, and
+-- the route of a managed proposal tells a replay from "this post already has an open action" by
+-- which one speaks (actions_one_open_per_post → 409 action_already_open). The key above was
+-- made first in 0013 and must stay first, so the other index is made again after it, unchanged.
+DROP INDEX "actions_one_open_per_post";--> statement-breakpoint
+CREATE UNIQUE INDEX "actions_one_open_per_post" ON "actions" USING btree ("site_id","post_id") WHERE "actions"."closed_at" IS NULL;--> statement-breakpoint
 ALTER TABLE "budgets" ADD CONSTRAINT "budgets_org_currency_period_key" UNIQUE("org_id","currency","period","sandbox");--> statement-breakpoint
 ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_sandbox_agent" CHECK (NOT "api_keys"."sandbox" OR "api_keys"."agent_id" IS NOT NULL);
 --> statement-breakpoint

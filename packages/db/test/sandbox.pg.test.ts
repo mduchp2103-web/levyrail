@@ -14,7 +14,7 @@ import {
   proposeGenericAction,
   withOrg,
 } from "../src/index.js";
-import { T0, type Tenant, hex, tenant, workflow } from "./action-fixtures.js";
+import { T0, type Tenant, action, hex, tenant, workflow } from "./action-fixtures.js";
 import { delegatedTenant } from "./delegated-fixtures.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
@@ -93,7 +93,13 @@ describePg("the sandbox key, action and budget (0090, real Postgres)", () => {
     withOrg(app, ten[k].org, async (tx) => {
       const [a] = await tx
         .insert(actions)
-        .values(values(k, { key: ten[k].keys[kind], sandbox: kind === "sandbox", idem }))
+        .values(
+          values(k, {
+            key: ten[k].keys[kind],
+            sandbox: kind === "sandbox",
+            ...(idem === undefined ? {} : { idem }),
+          }),
+        )
         .returning();
       if (a === undefined) throw new Error("no action");
       return a;
@@ -181,6 +187,14 @@ describePg("the sandbox key, action and budget (0090, real Postgres)", () => {
     );
     // The other tenant's same key is its own.
     await act("B", "sandbox", "same-key");
+    // A managed replay on one post breaks two unique indexes; the key speaks first, as before
+    // 0090 (the route reads "this post already has an open action" from the other one).
+    const w = { id: ten.A.wf, postId: "100" };
+    await withOrg(app, ten.A.org, (tx) => action(tx, ten.A, w, "managed"));
+    await expectDbError(
+      withOrg(app, ten.A.org, (tx) => action(tx, ten.A, w, "managed")),
+      /"actions_org_id_agent_id_idempotency_key_key"/,
+    );
   });
 
   it("the flags never change: key, action, budget", async () => {
