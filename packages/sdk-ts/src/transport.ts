@@ -87,6 +87,8 @@ const MAX_TIMER_MS = 86_400_000;
 /** 5xx problem codes of the spec that say nothing was written (§1.7 `cms_unavailable`, §1.8). */
 const NOTHING_WRITTEN = new Set(["cms_unavailable", "kill_switch_busy"]);
 const PROBLEM_JSON = /^application\/problem\+json(?:\s*;|$)/i;
+/** An amount in atomic units of an asset: a decimal string, never a number (spec §4.14). */
+const ATOMIC = /^(0|[1-9][0-9]{0,77})$/;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -329,6 +331,9 @@ export function createTransport(options: TransportOptions) {
           ...(typeof json.detail === "string" ? { detail: json.detail } : {}),
           ...(typeof json.remediation === "string" ? { remediation: json.remediation } : {}),
           ...(errors === undefined ? {} : { errors }),
+          ...(typeof json.scope === "string" ? { scope: json.scope } : {}),
+          ...(typeof json.limit === "string" ? { limit: json.limit } : {}),
+          ...(typeof json.held === "string" && ATOMIC.test(json.held) ? { held: json.held } : {}),
           ...after,
         }),
       );
