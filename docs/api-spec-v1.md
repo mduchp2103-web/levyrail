@@ -33,10 +33,10 @@ breaking change), so it is marked a dashboard route from the start.
 `POST /v1/actions` is `implemented` since A5a (the delegated body of §4.1 is served; the managed
 body of the demo stays `internal`). The dashboard routes that have a route on `main` are
 `implemented` too: magic link request and verify, session read and end, API keys list, create and
-revoke, chat links and identities (§4.15), e-mail checks (§4.15), and sign-in with a provider
-(§6.2a). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
+revoke, chat links and identities (§4.15), e-mail checks (§4.15), sign-in with a provider
+(§6.2a), and the connect buttons (§6.6b). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
 own route test (`apps/api/test/openapi-routes.test.ts`) wires all of them. A dashboard route with no
-route on `main` yet (connector OAuth, branding, publication) stays `planned`. `planned` →
+route on `main` yet (publication) stays `planned`. `planned` →
 `implemented` is the one change of status the freeze allows.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
@@ -108,6 +108,10 @@ agent of the same org (agent keys), or that does not exist answers the **same ge
 
 No `instance`, no id, no route-specific text. Agency (parent-org) keys see no client resource
 through these routes.
+
+One exception (ADR-005 §12): A session chooses its client only through
+`POST /v1/session/client`, among those its credential allows; no other route takes a tenant id. A
+client the credential does not allow is the same generic 404 (§6.3a).
 
 ### 1.5 Data formats
 
@@ -264,8 +268,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
-| `GET /v1/report/branding`                       | session | –                   | `planned`     | C3 contract, C1 · F3 §3 (§4.12a)     |
-| `PUT /v1/report/branding`                       | session | CSRF                | `planned`     | C3 contract, C1 · F3 §3 (§4.12a)     |
+| `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
+| `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `PUT /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `POST /v1/chat/links`                           | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
@@ -284,14 +288,17 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/auth/oauth/{provider}/callback`        | none    | –                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
 | `GET /v1/session`                               | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
 | `DELETE /v1/session`                            | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
+| `GET /v1/clients`                               | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/clients`                              | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/session/client`                       | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                             | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `GET /v1/connectors/accounts`                   | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/accounts`                  | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
-| `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `planned`     | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
-| `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `planned`     | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
+| `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
+| `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal)  |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)            |
 
@@ -479,7 +486,13 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     never published) are added to the closed list; for Search Console `object_id` is a SHA-256 of
     the site and the sitemap with the submission time, `object_status` is `pending` or
     `downloaded`, the times and the counts of errors and warnings are Google's, `item_not_found`
-    is a sitemap Google does not list and `malformed` a count that is not a whole number): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    is a sitemap Google does not list and `malformed` a count that is not a whole number; the
+    receipt contract also already carries the values of the F1c types
+    (docs/debut/f1c-notion-shopify-content-spec.md), which `POST /v1/actions` does **not** accept
+    yet: the check `title` (the created page, product or article does not have the approved title)
+    is added to the `failed` list, and the errors `reported_missing` (the agent reported no id of
+    the page it created) and `scope_missing` (the account's read-only key lacks the scope the type
+    needs, F1c §5) are added to the closed list): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
@@ -1097,7 +1110,8 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 ### 4.12 `GET /v1/report` — the month, counted by the database
 
 `GET /v1/report?month=YYYY-MM` (a **session** of a person of the org; a key is `403 session_required`)
-returns one calendar month in UTC, counted by the database in **one snapshot**: the page adds
+returns one calendar month in UTC of the session's client (the client the session is bound to,
+chosen with `POST /v1/session/client`, §6.3a), counted by the database in **one snapshot**: the page adds
 nothing (docs/debut/f3-whitelabel-report-spec.md §2, §4). The query is closed: `month` only, and a
 month that is not `YYYY-MM` is `400 validation_failed`.
 
@@ -1137,10 +1151,10 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
 session route, with CSRF (§4.12a).
 
-### 4.12a `GET` and `PUT /v1/report/branding` — the report's branding (`planned`)
+### 4.12a `GET` and `PUT /v1/report/branding` — the report's branding (`implemented`)
 
 The branding of the white-label report (docs/debut/f3-whitelabel-report-spec.md §3): **one row per
-org**, the org of the session. The body never names an org or a client (hard rule 2).
+client org**, the session's client (§6.3a). The body never names an org or a client (hard rule 2).
 
 - **Who:** a session of a person of the org; `PUT` also needs the CSRF header (§6.3).
   - An agent key is `403 wrong_principal_kind`; a human key is `403 session_required`.
@@ -1195,7 +1209,7 @@ never parses it), `vies` (`result`, `checked_at`, `consultation_number`, or `nul
 absent `vat` as `null`. `reason`, `vies.result` and `note` are open sets: a client shows a value it
 does not know as "see the dashboard".
 
-### 4.14 x402 payments and wallet limits (`planned`; the two limit routes are `implemented`)
+### 4.14 x402 payments and wallet limits (`implemented`; the receipt's `x402` block is `planned`)
 
 ADR-009 and docs/debut/f6-x402-wallet-limit-spec.md. An agent that pays for a resource with x402
 asks first: it proposes an action of type `x402.payment`, then pays only with the execution token,
@@ -1243,7 +1257,7 @@ The limit is checked again at the approval and at the token, against the row as 
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
 action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
 issued the agent may pay, and a limit lowered after that moment cannot recall it.** What each
-caller gets (proposal: C1 confirms it on the route PR, a different answer changes this file first):
+caller gets:
 
 - _At the token_ (`POST /v1/actions/{id}/execution-token`, §4.2): `409 action_not_executable` with
   `detail` `wallet_limit_changed`. The `INVALIDATED` status and the `RELEASED` hold are **committed**
@@ -1422,6 +1436,7 @@ those operations carry `x-levyrail-audience: dashboard` (§0) and SDKs do not ex
 | --------------------------------------------------------------------------- | --------------------------- |
 | `POST /v1/auth/magic-link`, `POST /v1/auth/magic-link/verify`               | none (Turnstile on request) |
 | `GET /v1/session`, `DELETE /v1/session`, `/v1/api-keys/**`, `…/publication` | session only                |
+| `/v1/clients`, `POST /v1/session/client`                                    | session only                |
 | `GET /v1/usage`                                                             | session or any API key      |
 | every route a human key may call (§3.4, §4.5–§4.8)                          | session or human key        |
 | agent routes: propose, token, result                                        | agent key only              |
@@ -1431,7 +1446,7 @@ A **session** is a cookie `__Host-levyrail_session` (`HttpOnly`, `Secure`, `Same
 hours, no renewal). It acts as a human key of its user's org with the scopes `actions:read`,
 `receipts:read`, `approvals:decide`, `policies:write`, `kill_switch:write`, plus the session-only
 routes below; the approver recorded is the session's user. Every request with a session cookie and
-a method other than `GET` or `HEAD` sends `X-CSRF-Token` (and `GET /v1/api-keys` too, §6.4) (the `csrf_token` of sign-in); missing or
+a method other than `GET` or `HEAD` sends `X-CSRF-Token` (and `GET /v1/api-keys` and `GET /v1/clients` too, §6.4, §6.3a) (the `csrf_token` of sign-in); missing or
 wrong is `403 csrf_failed`. A request with a cookie **and** an `Authorization` header is
 `400 ambiguous_credentials`. A locked org (ADR-005 §2.4) answers `403 account_locked` to every key
 and session.
@@ -1494,7 +1509,8 @@ browser, so a tab can send a request as a session it is not showing. Every answe
 whose cookie named a **live** session (active or locked), whatever its status, carries
 `Levyrail-Session: <tag>`: 43 characters of base64url, the same for the life of one session,
 different between two sessions, with no org or user id in it. The answer of
-`POST /v1/auth/magic-link/verify` that sets the cookies carries the tag of the new session;
+`POST /v1/auth/magic-link/verify` that sets the cookies carries the tag of the new session, and so
+does the `200` of `POST /v1/session/client` (§6.3a);
 `DELETE /v1/session` carries the tag of the session it ended. An answer to a request with no
 cookie, an invalid cookie or an API key has none. A client that shows one session remembers its tag
 and drops an answer with another one (or none, on a `2xx`) and asks `GET /v1/session` again.
@@ -1507,6 +1523,48 @@ with an API key, and can only make a request fail: the tenant still comes from t
 templates use API keys and never see either header. OpenAPI: the response header on every answer of
 an operation that takes the cookie, the optional request header on its writes, and the code in the
 open set of problems (not a new response status).
+
+### 6.3a Clients of an account (ADR-005 §12; `planned`)
+
+An agency has one account org and up to `LEVYRAIL_FREE_MAX_CLIENTS` client orgs (default 3, the
+sample workspace of sign-up counted). A session is bound to **one** client org, which every session
+route (report, budget, approvals, branding, policy) reads as "the session's client". The person
+chooses another client by **replacing the session**; nothing lets one session act in two orgs, and
+`GET /v1/session` is unchanged (its `org` is the session's client). All three routes are session
+only and need the CSRF header, the read too (it lists tenants): an agent key is
+`403 wrong_principal_kind`, a person's key `403 session_required`. Each takes the per-session and
+per-IP buckets of §6.5; the add and the switch also share one bucket of 30 per person per hour, so
+over it is `429 rate_limited` (a failed write of the bucket is `503`, fail closed).
+
+| Route                     | Answer                                                                                                                                                                                                                             |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/clients`         | `{ "clients": [{ "id", "name", "current" }] }`: the account's clients where the session's person has a user, ordered by name then id; `current` is `true` for the session's own client only. The only route that lists client ids. |
+| `POST /v1/session/client` | Body `{ "client_id" }`. `200`: the body of `GET /v1/session` for the **new** session plus its `csrf_token`, both cookies set, `Levyrail-Session` with the new tag. The old session is revoked at once (its cookie is `401`).       |
+| `POST /v1/clients`        | Body `{ "name" }`, `Idempotency-Key` required. `201 { "id", "name" }`; a replay is `200` with the same body (§1.6) and adds no second client. It does **not** switch: the dashboard sends `POST /v1/session/client` next.          |
+
+**The switch.** A client the session may choose is a client org of the same account where the
+session's person has a user; nothing else. Another account's client, a client of the same account
+without a user of this person, and an id that does not exist are all the generic `404 not_found` of
+§1.4, the same body; never a `403`, which would say the client exists. A malformed `client_id` is
+`400 validation_failed`. The body is closed (an unknown field is `400 validation_failed`). Switching
+to the session's own client is allowed and also makes a new session. The new session has a new id,
+so a new CSRF token and a new tag (§6.3): another tab sees the tag change, and its write with
+`Levyrail-Expected-Session` is `409 session_changed`. Its `expires_at` is the **old** session's: a
+switch is not a renewal. A connect flow started before the switch is bound to the old session, so
+its callback is refused (§6.6b). The current or the chosen client's org locked (ADR-005 §2.4) is
+`403 account_locked`, and nothing is written.
+
+**The add.** The body is closed: `name` only, by the rules of `display_name` (§4.12a: 1–80
+characters after NFC, one line); a `budget`, `currency` or org field is `400 validation_failed`. The
+new client is provisioned as sign-up provisions one (§6.2): its user for the same person, its budget
+from the server's configuration, the default policy and an agent. The `Idempotency-Key` is scoped
+to the **account** and the route, not to the session's current client, so a retry sent after a
+switch is still a replay. A locked account is `403 account_locked`. One client more than the limit
+is `409 client_limit_reached`, and nothing is written.
+
+| Code                   | Status | Retryable | Meaning                                                                                    |
+| ---------------------- | ------ | --------- | ------------------------------------------------------------------------------------------ |
+| `client_limit_reached` | 409    | no        | The account already has `LEVYRAIL_FREE_MAX_CLIENTS` clients, the sample workspace counted. |
 
 ### 6.4 API keys (session only, every call needs CSRF)
 
@@ -1610,7 +1668,7 @@ Problem answers (all but the shape are added to `PROBLEMS` by C1 with the routes
 | `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.                                                                              |
 | `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds).                                                                           |
 
-### 6.6b Connect buttons (ADR-011 §2.5, §2.6; `planned`)
+### 6.6b Connect buttons (ADR-011 §2.5, §2.6; `implemented`)
 
 `POST /v1/connectors/oauth/{provider}/start` (session, CSRF; `notion` or `shopify`, any other
 `404`) takes `{ "shop" }` for Shopify only (`^[a-z0-9][a-z0-9-]{0,59}\.myshopify\.com$`) or no

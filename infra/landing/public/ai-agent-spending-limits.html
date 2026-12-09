@@ -68,7 +68,7 @@
                 "name": "Which networks and assets?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The first version covers one stablecoin on the Base network. Other assets are refused."
+                  "text": "Only one stablecoin on Base, and its test token on Base Sepolia. Any other network or asset is refused."
                 }
               }
             ]
@@ -92,7 +92,7 @@
         <h1>AI agent spending limits for x402 payments</h1>
         <p class="lead">
           Agents can now pay for APIs on their own with x402. A person sets the limits of each
-          wallet. At launch, the agent asks Levyrail before it pays.
+          wallet. The agent asks Levyrail before it pays.
         </p>
         <h2 id="problem">The problem</h2>
         <p>
@@ -100,48 +100,64 @@
           and risky: an agent in a loop can pay again and again.
         </p>
         <p>A budget you read the next morning is a report, not a limit.</p>
-        <h2 id="status">What is ready</h2>
+        <h2 id="status">What works today</h2>
         <p>
-          Wallet limits are built. Checking each x402 payment against them is being built for
-          launch. Until then, nothing on this page moves money.
+          Wallet limits work today. Each x402 payment the agent proposes is checked against them.
+          Showing the wallet's limits on the receipt is coming.
         </p>
         <h2 id="what-levyrail-does">What Levyrail does</h2>
         <ul>
           <li>
-            <strong>Limits a person sets.</strong> For each wallet: a per-payment, daily and monthly
-            limit, and an optional list of allowed recipients. Set in the dashboard, by a person.
+            <strong>Limits a person sets.</strong> For each wallet: a per-payment, per-day and
+            per-month limit, and an optional list of allowed recipients. A person sets them on the
+            Wallets page of the dashboard. Days and months are counted in UTC.
+          </li>
+          <li>
+            <strong>Closed assets.</strong> Only one stablecoin on Base, and its test token on Base
+            Sepolia. Any other network or asset is refused.
           </li>
           <li>
             <strong>Default deny.</strong> A wallet with no limits set is refused. An agent key can
-            never raise its own limit.
+            never set or raise a limit.
           </li>
           <li>
-            <strong>At launch: checked before the money moves.</strong> The agent asks Levyrail
-            before each payment. A payment over a limit is refused before anyone is asked to approve
-            it. The limit is checked again at approval and before the agent gets its token.
+            <strong>Checked before the money moves.</strong> The agent asks Levyrail before each
+            payment. A payment that would go over its per-payment, per-day or per-month limit is
+            refused when the agent proposes it. That is before anyone is asked to approve it.
+          </li>
+          <li>
+            <strong>Checked again.</strong> The limit is checked again at approval and before the
+            agent gets its token. If, before the token, a person lowers the per-payment limit below
+            the amount, removes the recipient or sets a limit to zero, the payment is invalidated.
+            Once the agent has its token, a lower limit cannot stop that payment.
+          </li>
+          <li>
+            <strong>Unclear outcomes stay held.</strong> A payment reported as failed with a
+            transaction becomes UNKNOWN, and its amount stays held until a person resolves it.
+            Nothing is released by itself.
           </li>
           <li>
             <strong>Your wallet, your keys.</strong> Levyrail holds no keys and no funds, signs
             nothing and never sends a payment. The agent pays with its own wallet, then reports.
           </li>
           <li>
-            <strong>Honest receipts.</strong> The receipt shows what was asked, the limits at that
-            moment and what the agent reported. A payment is always self-reported, never verified.
+            <strong>Honest receipts.</strong> The receipt shows what was approved and what the agent
+            reported. A payment is always self-reported, never verified.
           </li>
         </ul>
         <h2 id="steps">Three steps</h2>
         <ol>
           <li>
-            <strong>Set limits.</strong> A person sets the wallet's limits and allowed recipients in
-            the dashboard.
+            <strong>Set limits.</strong> A person sets the wallet's limits and allowed recipients on
+            the Wallets page of the dashboard.
           </li>
           <li>
-            <strong>Ask first, at launch.</strong> Before it pays, the agent proposes the payment.
-            Levyrail checks the limits; a person approves if your policy asks.
+            <strong>Ask first.</strong> Before it pays, the agent proposes the payment. Levyrail
+            checks the limits; a person approves if your policy asks.
           </li>
           <li>
-            <strong>Pay and report, at launch.</strong> The agent pays with its own wallet and
-            reports the transaction with its token. The receipt records it.
+            <strong>Pay and report.</strong> The agent pays with its own wallet and reports the
+            transaction with its token. The receipt records the report.
           </li>
         </ol>
         <h2 id="questions">Questions</h2>
@@ -157,7 +173,8 @@
         </p>
         <h3>Which networks and assets?</h3>
         <p>
-          The first version covers one stablecoin on the Base network. Other assets are refused.
+          Only one stablecoin on Base, and its test token on Base Sepolia. Any other network or
+          asset is refused.
         </p>
         <h2 id="more">Read more</h2>
         <ul>
@@ -168,6 +185,7 @@
           <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
           <li><a href="/what-is-x402">Guide: what x402 is and how to cap agent spending</a></li>
           <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/glossary">Glossary of AI agent terms</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>
         </ul>

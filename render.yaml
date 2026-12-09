@@ -56,7 +56,8 @@ services:
         generateValue: true
       # Sign in with Google / GitHub (ADR-011 §2.7, docs/runbook/oauth-apps.md): typed from the apps the
       # founder creates; a provider is on only when both of its variables are set (half a pair stops the
-      # start-up). The client ids are not secret, the secrets are. Notion and Shopify come with their routes.
+      # start-up). The client ids are not secret, the secrets are. Notion and Shopify (read-only connect,
+      # ADR-011 §2.5) follow the same rule with their own apps.
       - key: LEVYRAIL_OAUTH_GOOGLE_CLIENT_ID
         sync: false
       - key: LEVYRAIL_OAUTH_GOOGLE_CLIENT_SECRET
@@ -64,6 +65,14 @@ services:
       - key: LEVYRAIL_OAUTH_GITHUB_CLIENT_ID
         sync: false
       - key: LEVYRAIL_OAUTH_GITHUB_CLIENT_SECRET
+        sync: false
+      - key: LEVYRAIL_OAUTH_NOTION_CLIENT_ID
+        sync: false
+      - key: LEVYRAIL_OAUTH_NOTION_CLIENT_SECRET
+        sync: false
+      - key: LEVYRAIL_OAUTH_SHOPIFY_CLIENT_ID
+        sync: false
+      - key: LEVYRAIL_OAUTH_SHOPIFY_CLIENT_SECRET
         sync: false
       # The secret_token that Telegram's setWebhook is given and sends back on every call (F2 spec §6,
       # docs/runbook/telegram-bot.md). Typed, not generated: Telegram allows only A-Z a-z 0-9 _ -

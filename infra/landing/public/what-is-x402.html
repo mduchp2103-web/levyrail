@@ -60,7 +60,7 @@
                 "name": "Which network does the first version support?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "One stablecoin on the Base network. A payment proposed in another asset is refused."
+                  "text": "Only one stablecoin on Base, and its test token on Base Sepolia. A payment in any other network or asset is refused."
                 }
               },
               {
@@ -145,9 +145,14 @@
         </ul>
         <h2 id="where-levyrail-fits">Where Levyrail fits</h2>
         <p>
-          Wallet limits are built. A person sets per-payment, daily and monthly limits and allowed
-          recipients for each wallet in the dashboard. Checking each x402 payment against them is
-          being built for launch. Levyrail never moves money.
+          A person sets per-payment, per-day and per-month limits and allowed recipients for each
+          wallet in the dashboard. The agent proposes each x402 payment first. A payment that would
+          go over its per-payment, per-day or per-month limit is refused when the agent proposes it.
+          Levyrail never moves money.
+        </p>
+        <p>
+          A payment reported as failed with a transaction becomes UNKNOWN, and its amount stays held
+          until a person resolves it.
         </p>
         <p>
           Levyrail holds no keys and no funds, and signs nothing. The agent pays with its own
@@ -160,7 +165,10 @@
           token on a blockchain network.
         </p>
         <h3>Which network does the first version support?</h3>
-        <p>One stablecoin on the Base network. A payment proposed in another asset is refused.</p>
+        <p>
+          Only one stablecoin on Base, and its test token on Base Sepolia. A payment in any other
+          network or asset is refused.
+        </p>
         <h3>Does Levyrail hold my funds?</h3>
         <p>
           No. Levyrail does not hold customer funds, holds no wallet keys and makes no tax, invoice
@@ -190,6 +198,7 @@
           <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
           <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
           <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/glossary">Glossary of AI agent terms</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>
         </ul>

@@ -19,6 +19,7 @@ import {
   setKillSwitch,
   setWalletLimit,
   withOrg,
+  setReportBranding,
   writeNotificationSettings,
 } from "../src/index.js";
 import { hex } from "./action-fixtures.js";
@@ -55,11 +56,14 @@ const HANDLED = [
   "email_checks",
   "notification_destinations",
   "oauth_flows",
+  "report_branding",
   "sessions",
   // mutable tenant content
   "connector_accounts",
   "connector_secrets",
   "idempotency_keys",
+  "slack_installation_secrets",
+  "slack_installations",
   "wallet_limits",
   "webhook_endpoints",
   // vault
@@ -106,6 +110,9 @@ const KEPT = [
   "publish_attempts",
   "quote_bindings",
   "quote_events",
+  "report_branding_events",
+  // 0086: a kind, a closed reason and a time of a connector account; no text.
+  "connector_account_events",
   "settlements",
   "supplies",
   "supply_events",
@@ -184,6 +191,16 @@ describePg("erase_account (0068, real Postgres)", () => {
           insert into chat_identities (id, org_id, user_id, provider, external_id, destination, destination_label, state, linked_at)
           values (gen_random_uuid(), ${t.org}::uuid, ${row.user_id}::uuid, 'telegram', ${`tg-${word}`}, ${`chat-${word}`},
                   ${`@${word}_owner`}, 'pending', now())`,
+    );
+    // F3 §3 (0079): the agency's report branding (free text); its event (no text) is kept.
+    await withOrg(app, t.org, (tx) =>
+      setReportBranding(tx, {
+        userId: row.user_id,
+        displayName: `${word} agency`,
+        logoUrl: `https://cdn.${word}.example/logo.png`,
+        accentColor: null,
+        footerText: `Write to owner@${word}.example`,
+      }),
     );
     // f2 §5 (0075): an address the org verified and the destination made of it; the settings
     // row and its event (ids, hashes and switches only) are kept.
@@ -485,6 +502,7 @@ describePg("erase_account (0068, real Postgres)", () => {
       chat_identities_deleted: 1,
       notification_destinations_deleted: 1,
       email_checks_deleted: 1,
+      report_branding_deleted: 1,
       webhook_endpoints_closed: 1,
       connector_accounts_closed: 1,
       connector_secrets_deleted: 1,
@@ -558,6 +576,10 @@ describePg("erase_account (0068, real Postgres)", () => {
               where org_id in (${A.org}::uuid, ${B.org}::uuid)
             union all select 'notification_settings_events', org_id::text from notification_settings_events
               where org_id in (${A.org}::uuid, ${B.org}::uuid)
+            union all select 'report_branding', org_id::text from report_branding
+              where org_id in (${A.org}::uuid, ${B.org}::uuid)
+            union all select 'report_branding_events', org_id::text from report_branding_events
+              where org_id in (${A.org}::uuid, ${B.org}::uuid)
             union all select 'magic_link_tokens', identity_subject from magic_link_tokens
               where identity_subject in ('gh-alpha', 'gh-bravo')
             order by 1`,
@@ -573,6 +595,9 @@ describePg("erase_account (0068, real Postgres)", () => {
       { t: "notification_settings_events", who: A.org },
       { t: "notification_settings_events", who: B.org },
       { t: "oauth_flows", who: B.org },
+      { t: "report_branding", who: B.org },
+      { t: "report_branding_events", who: A.org },
+      { t: "report_branding_events", who: B.org },
       { t: "user_identities", who: B.person },
     ]);
     expect(await sums([B.org, B.child])).toEqual(bBefore);

@@ -1694,7 +1694,7 @@ export const oauthFlows = pgTable(
     hexSha256Check("oauth_flows", t.ipHmac, "ip_hmac"),
     check(
       "oauth_flows_purpose",
-      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' ELSE ${t.host} IS NULL END)`,
+      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow', 'google') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' WHEN 'google' THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$' ELSE ${t.host} IS NULL END)`,
     ),
     check(
       "oauth_flows_times",
@@ -1754,6 +1754,10 @@ export const AUTH_EVENT_KINDS = [
   "account_unlocked",
   "receipt_published",
   "receipt_withdrawn",
+  // ADR-005 §12: a client org was added to an account; a session was replaced by one of
+  // another client of the same account.
+  "client_added",
+  "session_client_switched",
 ] as const;
 
 /**
@@ -1784,7 +1788,7 @@ export const authEvents = pgTable(
     // An event can be attributed: a sign-in or sign-out names its user, a key event its key.
     check(
       "auth_events_kind_refs",
-      sql`(${t.kind} NOT IN ('signed_in', 'signed_out') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
+      sql`(${t.kind} NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
     ),
     index("auth_events_org_idx").on(t.orgId, t.occurredAt),
   ],
@@ -3113,8 +3117,20 @@ export const anomalyLocks = pgTable("anomaly_locks", {
 });
 
 // F1 connectors (docs/debut/f1-connectors-spec.md §5, §5a; issue #789): migration 0059.
-export const CONNECTOR_PROVIDERS = ["stripe", "shopify", "notion", "gmail", "slack"] as const;
+export const CONNECTOR_PROVIDERS = [
+  "stripe",
+  "shopify",
+  "notion",
+  "gmail",
+  "slack",
+  "webflow",
+  "search_console",
+] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
+
+/** The Shopify read handles an account may hold (F1 §5c point 1). */
+export const SHOPIFY_READ_SCOPES = ["read_orders", "read_products", "read_content"] as const;
+export type ShopifyReadScope = (typeof SHOPIFY_READ_SCOPES)[number];
 
 /**
  * A customer's read-only account at a provider (spec §5). Written only by
@@ -3140,11 +3156,26 @@ export const connectorAccounts = pgTable(
     createdAt: createdAt(),
     revokedAt: tstz("revoked_at"),
     revokedByUserId: uuid("revoked_by_user_id").references(() => users.id),
+    /**
+     * Shopify only (F1 §5c): the read handles granted at connect, of `SHOPIFY_READ_SCOPES`. Null
+     * or empty means no scope. Null for every other provider.
+     */
+    readScopes: text("read_scopes").array(),
+    /**
+     * Search Console only (ADR-011b §2.5): when Google refused the stored grant. Set once by
+     * `mark_connector_needs_reconnect()`; a marked account is not read again, the person revokes it
+     * and connects anew.
+     */
+    needsReconnectAt: tstz("needs_reconnect_at"),
   },
   (t) => [
+    // One live account per org and provider; for Search Console one per site (ADR-011b §2.5).
     uniqueIndex("connector_accounts_live_unique")
       .on(t.orgId, t.provider)
-      .where(sql`${t.revokedAt} IS NULL`),
+      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} <> 'search_console'`),
+    uniqueIndex("connector_accounts_live_site_unique")
+      .on(t.orgId, t.provider, t.host)
+      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} = 'search_console'`),
     unique("connector_accounts_credential_ref_unique").on(t.credentialRef),
     oneOf("connector_accounts", t.provider, "provider", CONNECTOR_PROVIDERS),
     check(
@@ -3155,9 +3186,19 @@ export const connectorAccounts = pgTable(
       "connector_accounts_host",
       sql`CASE ${t.provider} WHEN 'shopify'
         THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$'
+        WHEN 'search_console'
+        THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$'
         ELSE ${t.host} IS NULL END`,
     ),
     check("connector_accounts_ref", sql`${t.credentialRef} = 'connector/' || ${t.id}::text`),
+    check(
+      "connector_accounts_needs_reconnect",
+      sql`${t.needsReconnectAt} IS NULL OR ${t.provider} = 'search_console'`,
+    ),
+    check(
+      "connector_accounts_read_scopes",
+      sql`${t.readScopes} IS NULL OR (${t.provider} = 'shopify' AND ${t.readScopes} <@ ARRAY['read_orders', 'read_products', 'read_content']::text[] AND cardinality(${t.readScopes}) <= 3)`,
+    ),
     check(
       "connector_accounts_revoked",
       sql`(${t.revokedAt} IS NULL) = (${t.revokedByUserId} IS NULL)`,
@@ -3263,9 +3304,12 @@ export const walletLimits = pgTable(
     updatedByUserId: uuid("updated_by_user_id")
       .notNull()
       .references(() => users.id),
+    /** The row's own counter (ADR-009a §2.1): 1 when created, +1 on every save. */
+    version: integer("version").notNull().default(1),
   },
   (t) => [
     primaryKey({ name: "wallet_limits_pk", columns: [t.orgId, t.network, t.asset, t.wallet] }),
+    check("wallet_limits_version", sql`${t.version} >= 1`),
     ...walletKeyChecks("wallet_limits", t),
     check(
       "wallet_limits_not_negative",
@@ -3829,6 +3873,171 @@ export const notificationSettingsEvents = pgTable(
       sql`jsonb_typeof(${t.before}) = 'object' AND jsonb_typeof(${t.after}) = 'object'`,
     ),
   ],
+);
+
+/**
+ * The branding of the white-label report (F3 spec §3, api-spec §4.12a, issue #963): one row per
+ * org. The CHECKs are the database's floor; the contract is stricter (NFC, canonical URL). The
+ * logo is an address the page shows; the server never fetches it. Written only by
+ * `set_report_branding`; deleted by the erasure of the account (free text of the agency).
+ */
+export const reportBranding = pgTable(
+  "report_branding",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    displayName: text("display_name").notNull(),
+    logoUrl: text("logo_url"),
+    accentColor: text("accent_color"),
+    footerText: text("footer_text"),
+    updatedAt: tstz("updated_at").notNull(),
+    /** A user of exactly `org_id`. */
+    updatedBy: uuid("updated_by")
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    check(
+      "report_branding_display_name",
+      sql`char_length(${t.displayName}) BETWEEN 1 AND 80 AND ${t.displayName} !~ '[\\n\\r\\t]'`,
+    ),
+    check(
+      "report_branding_logo_url",
+      sql`${t.logoUrl} IS NULL OR (${t.logoUrl} ~ '^https://[\x21-\x7e]+$' AND char_length(${t.logoUrl}) <= 500)`,
+    ),
+    check(
+      "report_branding_accent_color",
+      sql`${t.accentColor} IS NULL OR ${t.accentColor} ~ '^#[0-9a-f]{6}$'`,
+    ),
+    check(
+      "report_branding_footer_text",
+      sql`${t.footerText} IS NULL OR (char_length(${t.footerText}) <= 300 AND ${t.footerText} !~ '[\\r\\t]')`,
+    ),
+  ],
+);
+
+/** What can happen to a connector account besides connect and revoke, and why. */
+export const CONNECTOR_ACCOUNT_EVENT_KINDS = ["connector.needs_reconnect"] as const;
+export const CONNECTOR_RECONNECT_REASONS = ["invalid_grant"] as const;
+export type ConnectorReconnectReason = (typeof CONNECTOR_RECONNECT_REASONS)[number];
+
+/**
+ * Events of a connector account, append-only (hard rule 3; ADR-011b §2.5): written by
+ * `mark_connector_needs_reconnect()` in the transaction that marks the account. A kind, a closed
+ * reason and a time, never a text, so the erasure of the account keeps these rows.
+ */
+export const connectorAccountEvents = pgTable(
+  "connector_account_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => connectorAccounts.id),
+    kind: text("kind").notNull(),
+    reason: text("reason").notNull(),
+    occurredAt: tstz("occurred_at").notNull(),
+  },
+  (t) => [
+    index("connector_account_events_org_idx").on(t.orgId, t.occurredAt),
+    oneOf("connector_account_events", t.kind, "kind", CONNECTOR_ACCOUNT_EVENT_KINDS),
+    oneOf("connector_account_events", t.reason, "reason", CONNECTOR_RECONNECT_REASONS),
+  ],
+);
+
+/**
+ * A Slack workspace an org installed the Levyrail app into (f2 spec §6): one live row per org and
+ * one per `team_id` over all orgs. The only change is the revoke; a row is never deleted.
+ * `credential_ref` is a name, never a secret: the bot token is in `slack_installation_secrets`.
+ */
+export const slackInstallations = pgTable(
+  "slack_installations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** Slack's id of the workspace, from Slack's OAuth answer (never from a request body). */
+    teamId: text("team_id").notNull(),
+    credentialRef: text("credential_ref").notNull(),
+    installedByUserId: uuid("installed_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    installedAt: tstz("installed_at").notNull(),
+    revokedAt: tstz("revoked_at"),
+    revokedByUserId: uuid("revoked_by_user_id").references(() => users.id),
+  },
+  (t) => [
+    uniqueIndex("slack_installations_live_team_unique")
+      .on(t.teamId)
+      .where(sql`${t.revokedAt} IS NULL`),
+    uniqueIndex("slack_installations_live_org_unique")
+      .on(t.orgId)
+      .where(sql`${t.revokedAt} IS NULL`),
+    unique("slack_installations_credential_ref_unique").on(t.credentialRef),
+    check("slack_installations_team_id", sql`${t.teamId} ~ '^T[A-Z0-9]{2,20}$'`),
+    check(
+      "slack_installations_ref",
+      sql`${t.credentialRef} = 'slack-installation/' || ${t.id}::text`,
+    ),
+    check(
+      "slack_installations_revoked",
+      sql`(${t.revokedAt} IS NULL) = (${t.revokedByUserId} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * The sealed bot token of a live installation: AES-256-GCM, tag appended. The row is deleted at
+ * revoke. The tenant role has no SELECT: `slack_installation_secret_for()` is the only read.
+ */
+export const slackInstallationSecrets = pgTable(
+  "slack_installation_secrets",
+  {
+    installationId: uuid("installation_id")
+      .primaryKey()
+      .references(() => slackInstallations.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    keyId: text("key_id").notNull(),
+    nonce: bytea("nonce").notNull(),
+    ciphertext: bytea("ciphertext").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("slack_installation_secrets_key_id", sql`${t.keyId} ~ '^[a-z0-9_-]{1,32}$'`),
+    check(
+      "slack_installation_secrets_sizes",
+      sql`octet_length(${t.nonce}) = 12 AND octet_length(${t.ciphertext}) BETWEEN 17 AND 4112`,
+    ),
+  ],
+);
+
+/**
+ * Every save of the report branding, append-only (hard rule 3): who and when, and which optional
+ * fields were set. Never the text itself, so the erasure of the account keeps these rows.
+ */
+export const reportBrandingEvents = pgTable(
+  "report_branding_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** A user of exactly `org_id`. */
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    hasLogo: boolean("has_logo").notNull(),
+    hasAccentColor: boolean("has_accent_color").notNull(),
+    hasFooter: boolean("has_footer").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [index("report_branding_events_org_idx").on(t.orgId, t.recordedAt)],
 );
 
 /**

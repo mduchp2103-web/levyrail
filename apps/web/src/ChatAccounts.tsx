@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import type { ChatApi, ChatIdentity, ChatLink } from "./notifications.js";
+import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { EmptyState } from "./EmptyState.js";
 
 type Load = "loading" | "ready" | "failed" | "unavailable";
 
@@ -40,6 +42,9 @@ export function ChatAccounts({
   const title = useRef<HTMLHeadingElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const codeTitle = useRef<HTMLHeadingElement>(null);
+  /** Set by "Refresh the list"; cleared by the effect that runs once the answer is drawn. Every
+   * answer sets a new identities array or a new load, so that effect always runs and clears it. */
+  const refreshed = useRef(false);
   const botName = bot !== undefined && BOT.test(bot) ? bot : null;
   const told = useRef(onList);
   useEffect(() => {
@@ -68,6 +73,14 @@ export function ChatAccounts({
     void reload();
   }, [reload]);
 
+  // After the refresh's answer is drawn (a failure removes the button), the title takes the focus
+  // if it was lost; running this before React commits would see the button still focused.
+  useEffect(() => {
+    if (!refreshed.current || load === "loading") return;
+    refreshed.current = false;
+    refocus(title.current);
+  }, [load, identities]);
+
   const toRevoke = identities.find((i) => i.id === revoking && i.state !== "revoked");
   // The account was revoked or went away while the question was open: the question goes too.
   useEffect(() => {
@@ -78,7 +91,7 @@ export function ChatAccounts({
   }, [toRevoke]);
   // The Link button is disabled while a code is shown: the focus goes to the code.
   useEffect(() => {
-    if (code !== null) codeTitle.current?.focus();
+    if (code !== null) refocus(codeTitle.current);
   }, [code]);
 
   /** One request; the list is reloaded after it, whatever the answer. */
@@ -100,7 +113,7 @@ export function ChatAccounts({
     }
     await reload();
     setBusy(false);
-    title.current?.focus(); // the button that was pressed may be gone
+    refocus(title.current); // the button that was pressed may be gone
   }
 
   async function newCode() {
@@ -147,13 +160,10 @@ export function ChatAccounts({
     <button
       type="button"
       disabled={busy}
-      onClick={(e) => {
-        const button = e.currentTarget;
-        // Only move the focus if it was lost (the button went away or got disabled and blurred).
-        void reload().then(() => {
-          if (!button.isConnected || document.activeElement === document.body)
-            title.current?.focus();
-        });
+      onClick={() => {
+        // The effect above places the focus once the answer is drawn, and only if it was lost.
+        refreshed.current = true;
+        void reload();
       }}
     >
       Refresh the list
@@ -212,7 +222,9 @@ export function ChatAccounts({
             type="button"
             onClick={() => {
               setCode(null);
-              void reload().then(() => title.current?.focus());
+              void reload().then(() => {
+                refocus(title.current);
+              });
             }}
           >
             I have sent it
@@ -274,7 +286,9 @@ export function ChatAccounts({
             </p>
           )}
           {identities.length === 0 ? (
-            <p>No chat accounts linked.</p>
+            <EmptyState>
+              <p>No chat accounts linked.</p>
+            </EmptyState>
           ) : (
             <table tabIndex={0} aria-labelledby="chat-accounts-title">
               <thead>

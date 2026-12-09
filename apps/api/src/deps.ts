@@ -7,9 +7,11 @@ import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
+import type { BrandingStore } from "./routes/report-branding.js";
 import type { OAuthLoginDeps } from "./auth/oauth-login.js";
 import type { TelegramWebhookDeps } from "./routes/telegram-webhook.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
+import type { ConnectOAuthDeps } from "./routes/connect-oauth.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
 
 export interface ApiDeps {
@@ -116,6 +118,17 @@ export interface ApiDeps {
    * link (the same as the sign-in link's). Absent → the e-mail check routes are not registered.
    */
   readonly emailChecks?: EmailCheckRouteDeps;
+  /**
+   * The report branding of the org (F3 §3, api-spec §4.12a). Absent → the two routes are not
+   * registered.
+   */
+  readonly branding?: BrandingStore;
+  /**
+   * The connect buttons (ADR-011 §2.5, §2.7): the providers that are on, the flow store, the calls
+   * to the providers and the web's origin. The session gate, the sealing key and the reader are
+   * the connector routes' own. Absent → the two routes are not registered (404, as before).
+   */
+  readonly connectOAuth?: Pick<ConnectOAuthDeps, "providers" | "flows" | "fetch" | "appOrigin">;
   /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
   readonly maxLiveKeys?: number;
 }

@@ -11,8 +11,10 @@ import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
-import { runLoop } from "./loop.js";
+import { sendChatDeliveries, telegramSender } from "./chat-send.js";
+import { type ChatSendSettings, runLoop } from "./loop.js";
 import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
+import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
 import { wordPressFactory } from "./wordpress.js";
 
 /**
@@ -27,7 +29,8 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof CredentialError ||
     e instanceof RoleGuardError ||
     // Its messages name the variable and the rule, never a value (connector-seal.ts).
-    e instanceof ConnectorKeyError
+    e instanceof ConnectorKeyError ||
+    e instanceof GoogleConnectClientError
   )
     return `${e.name}: ${e.message}`;
   return "worker stopped: unexpected error (details withheld)";
@@ -108,13 +111,15 @@ export async function main(
         now: () => new Date(),
         publicCheck: publicCheckSettings(config, env),
         // Absent key: nothing is decrypted and a connector check ends `no_credential`.
-        connector: { key: connectorKeyFromEnv(env) },
+        // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).
+        connector: { key: connectorKeyFromEnv(env), google: googleConnectClientFromEnv(env) },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
       },
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
       // and so are the anomaly rules, once a minute (LEV-019 spec §6).
-      { ...config, housekeeping: {}, anomaly: {} },
+      // and the chat deliveries are sent by it (F2 spec §5).
+      { ...config, housekeeping: {}, anomaly: {}, chat: chatSendSettings(config) },
       stop.signal,
     );
   } finally {
@@ -122,6 +127,24 @@ export async function main(
     process.off("SIGINT", onSignal);
     await pool.end();
   }
+}
+
+/**
+ * The chat sender of this process. With no bot token it still runs: an approval prompt for a
+ * Telegram chat then ends `channel_not_available` instead of waiting for a token that may be set
+ * days later, when the action it asks about is long decided.
+ */
+export function chatSendSettings(
+  config: Pick<WorkerConfig, "chatSender">,
+  fetchFn?: typeof fetch,
+): ChatSendSettings {
+  const c = config.chatSender;
+  const telegram =
+    c === null
+      ? undefined
+      : telegramSender(c.telegramBotToken, fetchFn === undefined ? {} : { fetch: fetchFn });
+  const dashboardOrigin = c?.appOrigin ?? "";
+  return { run: (db) => sendChatDeliveries({ db, telegram, dashboardOrigin }) };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */

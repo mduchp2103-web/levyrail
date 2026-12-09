@@ -4,18 +4,30 @@
  * imports this file only when `import.meta.env.DEV` is true; the production bundle never
  * contains it (test/bundle-fakes.test.ts). Everything shown comes from the sample data below.
  */
-import type { ReportBranding, SetReportBranding } from "../branding.js";
+import type { SetAnomalySettings } from "../anomaly.js";
 import { ApiProblem, type ApiClient } from "../api.js";
 import { createFakeAccountApi } from "../fake-account.js";
 import { createFakeApi, type FakeAction } from "../fake-api.js";
-import { sampleReport } from "./sample-report.js";
+import { sampleReport, sampleReportB } from "./sample-report.js";
+import { fakePolicyRoutes } from "./fake-policy.js";
+import { fakeScreenRoutes } from "./fake-screens.js";
+import {
+  ALERTS_A,
+  ALERTS_B,
+  KEY_B,
+  ORG,
+  ORG_B,
+  SAMPLE_POLICY,
+  SAMPLE_SCREENS,
+} from "./sample-orgs.js";
 import type { ActionStatus } from "../levyrail-api.js";
 import type { ResolveRequest } from "../resolution.js";
 import type { NewApiKey, KillSwitchRequest } from "../planned-account.js";
-import type { PolicyDocument, PolicyVersion } from "../policy.js";
 
-const ORG = "00000000-0000-4000-8000-00000000000a";
 const USER = { id: "00000000-0000-4000-8000-0000000000aa", display_name: "dev" };
+const USER_B = { id: "00000000-0000-4000-8000-0000000000bb", display_name: "dev-b" };
+/** The two sample workspaces; the first is signed in unless a test asks for the other. */
+export const FAKE_ORGS = [ORG, ORG_B] as const;
 const SITE = "00000000-0000-4000-8000-0000000000a1";
 
 function sample(n: number, authorization: string, execution: string, more: Partial<FakeAction>) {
@@ -64,7 +76,7 @@ type Route = [
   answer: (id: string, body: unknown) => Promise<unknown>,
 ];
 
-export function createFakeClient(): ApiClient {
+export function createFakeClient(orgId: (typeof FAKE_ORGS)[number] = ORG): ApiClient {
   const actions = createFakeApi(
     [
       {
@@ -94,29 +106,43 @@ export function createFakeClient(): ApiClient {
           }),
         ],
       },
+      {
+        session: {
+          user: { ...USER_B, email: "dev-b@example.test" },
+          org: { id: ORG_B, name: "Second workspace (fake data)" },
+          expires_at: "2099-01-01T00:00:00Z",
+          locked: false,
+        },
+        actions: [],
+      },
     ],
     { now: () => new Date() },
   );
   const account = createFakeAccountApi(
-    [{ orgId: ORG, user: USER, keys: [], dailyLimit: 100, usedToday: 3 }],
+    [
+      {
+        orgId: ORG,
+        user: USER,
+        keys: [],
+        dailyLimit: 100,
+        usedToday: 3,
+        alerts: ALERTS_A,
+      },
+      {
+        orgId: ORG_B,
+        user: USER_B,
+        keys: [KEY_B],
+        dailyLimit: 20,
+        usedToday: 17,
+        alerts: ALERTS_B,
+      },
+    ],
     { now: () => new Date() },
   );
-  actions.signInAs(ORG);
-  account.signInAs(ORG);
+  let signedIn: string | null = orgId;
+  actions.signInAs(orgId);
+  account.signInAs(orgId);
 
-  let policy: PolicyVersion = {
-    version: 1,
-    document_hash: "0".repeat(64),
-    created_at: "2026-12-01T10:00:00.000Z",
-    document: {
-      schema: "levyrail.policy.v1",
-      default: "REQUIRE_APPROVAL",
-      rules: [{ id: "no-payments", effect: "DENY", when: { action_type: ["payment.*"] } }],
-    },
-  };
-
-  // The report branding of the one fake org (api-spec §4.12a): none until it is saved.
-  let branding: ReportBranding | null = null;
   const routes: Route[] = [
     ["GET", /^\/v1\/session$/, () => actions.getSession()],
     [
@@ -125,9 +151,12 @@ export function createFakeClient(): ApiClient {
       async () => {
         await actions.deleteSession();
         account.signInAs(null);
+        signedIn = null;
       },
     ],
     ["POST", /^\/v1\/auth\/magic-link$/, () => Promise.resolve({ status: "sent" })],
+    // The providers the real API switches on by configuration (ADR-011 §2.6): both, in the fake.
+    ["GET", /^\/v1\/auth\/providers$/, () => Promise.resolve({ providers: ["google", "github"] })],
     ["GET", /^\/v1\/actions$/, (query) => actions.listActions(listQuery(query))],
     ["GET", /^\/v1\/actions\/([^/]+)$/, (id) => actions.getAction(id)],
     ["GET", /^\/v1\/actions\/([^/]+)\/receipt$/, (id) => actions.getActionReceipt(id)],
@@ -151,101 +180,37 @@ export function createFakeClient(): ApiClient {
     ["POST", /^\/v1\/api-keys$/, (_, body) => account.createApiKey(body as NewApiKey)],
     ["POST", /^\/v1\/api-keys\/([^/]+)\/revoke$/, (id) => account.revokeApiKey(id)],
     ["GET", /^\/v1\/usage$/, () => account.getUsage()],
-    [
-      "GET",
-      /^\/v1\/budget$/,
-      () =>
-        Promise.resolve({
-          budget_id: "00000000-0000-4000-8000-0000000000b1",
-          currency: "USD",
-          period: { start: "2026-12-01T00:00:00Z", end: "2027-01-01T00:00:00Z" },
-          limit_micros: "50000000",
-          spent_micros: "1234567",
-          held_micros: "250000",
-          available_micros: "48515433",
-          blocked: false,
-          blocked_reason: null,
-        }),
-    ],
-    ["GET", /^\/v1\/policy$/, () => Promise.resolve(policy)],
-    [
-      "POST",
-      /^\/v1\/policy\/versions$/,
-      (_, body) => {
-        const document = (body as { document?: PolicyDocument } | undefined)?.document;
-        // The real server validates (ADR-008 §2.3); the fake only refuses what it cannot store.
-        if (document === undefined || !Array.isArray(document.rules))
-          return Promise.reject(
-            new ApiProblem({ status: 422, code: "invalid_policy", detail: "rules must be a list" }),
-          );
-        const version = (policy.version ?? 0) + 1;
-        policy = {
-          version,
-          document_hash: String(version).repeat(64).slice(0, 64),
-          created_at: new Date().toISOString(),
-          document,
-        };
-        return Promise.resolve({
-          version,
-          document_hash: policy.document_hash,
-          created_at: policy.created_at,
-        });
-      },
-    ],
-    [
-      "POST",
-      /^\/v1\/policy\/preview$/,
-      (_, body) => {
-        const document = (body as { document?: PolicyDocument } | undefined)?.document;
-        if (document === undefined || !Array.isArray(document.rules))
-          return Promise.reject(
-            new ApiProblem({ status: 422, code: "invalid_policy", detail: "rules must be a list" }),
-          );
-        // Two fixed sample actions: the fake does not decide anything, it only shows the shapes.
-        const denied = document.rules.some((r) => r.effect === "DENY");
-        return Promise.resolve({
-          data: [
-            {
-              action_id: "00000000-0000-4000-8000-0000000000a1",
-              type: "payment.send",
-              created_at: "2026-12-08T09:00:00.000Z",
-              decision_then: "REQUIRE_APPROVAL",
-              decision_draft: denied ? "DENY" : "REQUIRE_APPROVAL",
-              matched_rule_ids: denied ? ["fake-rule"] : [],
-            },
-          ],
-          totals: [
-            { then: "REQUIRE_APPROVAL", draft: denied ? "DENY" : "REQUIRE_APPROVAL", count: 1 },
-          ],
-          require_approval_net: denied ? -1 : 0,
-          more: false,
-        });
-      },
-    ],
+    ...fakePolicyRoutes(
+      SAMPLE_POLICY,
+      () => signedIn,
+      () => new Date(),
+    ),
     ["GET", /^\/v1\/kill-switch$/, () => account.getKillSwitch()],
+    ["GET", /^\/v1\/anomaly\/alerts$/, () => account.listAnomalyAlerts()],
+    ["GET", /^\/v1\/anomaly\/settings$/, () => account.getAnomalySettings()],
+    [
+      "PUT",
+      /^\/v1\/anomaly\/settings$/,
+      (_, body) => account.setAnomalySettings(body as SetAnomalySettings),
+    ],
+    ...fakeScreenRoutes(
+      SAMPLE_SCREENS,
+      () => signedIn,
+      () => new Date(),
+    ),
     ["POST", /^\/v1\/kill-switch$/, (_, body) => account.setKillSwitch(body as KillSwitchRequest)],
     [
       "GET",
       /^\/v1\/report$/,
-      (query) =>
-        Promise.resolve(
-          sampleReport(
-            new URLSearchParams(query).get("month") ?? new Date().toISOString().slice(0, 7),
-            new Date(),
-          ),
-        ),
-    ],
-    [
-      "GET",
-      /^\/v1\/report\/branding$/,
-      () => Promise.resolve({ branding: structuredClone(branding) }),
-    ],
-    [
-      "PUT",
-      /^\/v1\/report\/branding$/,
-      (_, body) => {
-        branding = { ...(body as SetReportBranding), updated_at: new Date().toISOString() };
-        return Promise.resolve(structuredClone(branding));
+      (query) => {
+        // The workspace comes from the session only; signed out, the API answers 401.
+        if (signedIn === null)
+          return Promise.reject(new ApiProblem({ status: 401, code: "unauthorized" }));
+        const month =
+          new URLSearchParams(query).get("month") ?? new Date().toISOString().slice(0, 7);
+        return Promise.resolve(
+          (signedIn === ORG_B ? sampleReportB : sampleReport)(month, new Date()),
+        );
       },
     ],
   ];
