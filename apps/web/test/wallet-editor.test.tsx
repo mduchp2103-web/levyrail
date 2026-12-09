@@ -442,7 +442,7 @@ describe("setting a wallet's limits on /wallets", () => {
     const scope = await editor();
     expect(
       within(scope).getByText(
-        "Saving replaces all of this wallet's limits. Another person's save made at the same time can be replaced by yours (#958).",
+        "Saving replaces all of this wallet's limits. Another person's save made since you opened this form will be replaced by yours.",
       ),
     ).toBeTruthy();
   });
