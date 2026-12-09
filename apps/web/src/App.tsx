@@ -269,10 +269,18 @@ export function App({ client, humanCheck }: AppProps) {
     announce();
   }
 
-  if (state.kind === "loading") return <Loading />;
+  // Every page outside the signed-in screens still has one landmark and one heading (axe).
+  if (state.kind === "loading")
+    return (
+      <main>
+        <h1>Levyrail</h1>
+        <Loading />
+      </main>
+    );
   if (state.kind === "unreachable")
     return (
       <main>
+        <h1>Levyrail</h1>
         <p role="alert">Could not reach Levyrail.</p>
         <button
           type="button"
@@ -287,11 +295,18 @@ export function App({ client, humanCheck }: AppProps) {
   if (state.kind === "locked")
     return (
       <main>
+        <h1>Levyrail</h1>
         <p role="alert">This account is locked. Contact support.</p>
       </main>
     );
   if (state.kind === "signed-out") {
-    if (path === "/auth/callback") return <Callback api={api} onSignedIn={signedIn} />;
+    if (path === "/auth/callback")
+      return (
+        <main>
+          <h1>Sign in to Levyrail</h1>
+          <Callback api={api} onSignedIn={signedIn} />
+        </main>
+      );
     const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
     const check =
       humanCheck ??
@@ -302,7 +317,8 @@ export function App({ client, humanCheck }: AppProps) {
         siteKey,
       );
     return (
-      <>
+      <main>
+        <h1>Sign in to Levyrail</h1>
         <SignIn
           api={api}
           humanCheck={check}
@@ -316,7 +332,7 @@ export function App({ client, humanCheck }: AppProps) {
           humanCheck={check}
           oauthError={oauthErrorPassed ? null : oauthError}
         />
-      </>
+      </main>
     );
   }
   const { session } = state;
@@ -418,11 +434,13 @@ function route(
     }
   }
   return (
-    <p>
-      Page not found.{" "}
-      <Link className="go" to="/">
-        Back to approvals
-      </Link>
-    </p>
+    <>
+      <h1>Page not found</h1>
+      <p>
+        <Link className="go" to="/">
+          Back to approvals
+        </Link>
+      </p>
+    </>
   );
 }
