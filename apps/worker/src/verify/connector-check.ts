@@ -58,10 +58,7 @@ export function judgeConnectorRead(
     case "slack":
       return judgeSlackMessage(params, read as Parameters<typeof judgeSlackMessage>[1]);
     case "webflow":
-      return judgeWebflowItem(
-        params as Parameters<typeof judgeWebflowItem>[0],
-        read as Parameters<typeof judgeWebflowItem>[1],
-      );
+      return judgeWebflowItem(params, read as Parameters<typeof judgeWebflowItem>[1]);
     default:
       return { result: "unknown", evidence: { provider: null, verdict: "unknown", error: "invalid_plan" } }; // prettier-ignore
   }
