@@ -31,6 +31,7 @@ import { boundedKeyCheckGet, registerConnectorRoutes } from "./routes/connectors
 import { registerConnectOAuthRoutes } from "./routes/connect-oauth.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerChatRoutes } from "./routes/chat.js";
+import { registerSlackInstallRoutes } from "./routes/slack-install.js";
 import { registerTelegramWebhook } from "./routes/telegram-webhook.js";
 import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
@@ -199,6 +200,18 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerWalletRoutes(app, deps);
   // Chat linking exists only with its code key (spec §4.15), as the session routes with theirs.
   if (deps.chat !== undefined) registerChatRoutes(app, deps, deps.chat);
+  // The Slack installation (spec §4.15): only with the connector routes' sealing key.
+  const slackKey =
+    deps.slackInstall === undefined ? null : (deps.connectors?.key ?? connectorKeyFromEnv());
+  if (deps.slackInstall !== undefined && slackKey !== null) {
+    const { seal, ...slack } = deps.slackInstall;
+    registerSlackInstallRoutes(app, {
+      ...slack,
+      signedIn: { deps },
+      sealInstallation: (binding, token) => seal(slackKey, binding, token),
+      ...(deps.logger === undefined ? {} : { logger: deps.logger }),
+    });
+  }
   if (deps.chat !== undefined && deps.telegram !== undefined)
     registerTelegramWebhook(app, deps, deps.chat, deps.telegram);
   registerNotificationSettingsRoutes(app, deps);

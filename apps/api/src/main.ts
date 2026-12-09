@@ -18,15 +18,25 @@ import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
+import { dbSlackInstallStore } from "./db-slack-install-store.js";
 import {
   ConnectConfigError,
   boundedConnectFetch,
   connectClientsFromEnv,
 } from "./routes/connect-providers.js";
+import type { SlackSeal } from "./routes/slack-install.js";
+import { slackClientFromEnv } from "./routes/slack-install-provider.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
+
+/**
+ * The seal of a Slack bot token, AAD `slack-installation:<org>:<installation>:<team>`: C1's
+ * `sealSlackInstallationSecret` (packages/db), not on this branch yet. Until it is, the Slack
+ * installation routes are not wired (404), whatever the environment says.
+ */
+const SLACK_SEAL: SlackSeal | null = null;
 
 /** A configuration mistake. The message names the variable, never its value. */
 export class ApiConfigError extends Error {
@@ -272,6 +282,8 @@ export async function main(
   const auth = loadAuthConfig(env, runtimeEnv, config.databaseUrl);
   // The connect buttons (ADR-011 §2.5, §2.7): checked before anything is opened, as sign-in's.
   const connectClients = connectClientsFromEnv(env);
+  // The Slack app (api-spec §4.15), by the same rule: half a pair stops the start-up here.
+  const slackClient = slackClientFromEnv(env);
   const pool = createPool(config);
   const signIn = auth.signIn;
   const authPool = signIn === null ? null : createAuthPool(config, signIn);
@@ -356,6 +368,19 @@ export async function main(
             flows: dbConnectFlowStore(db),
             fetch: boundedConnectFetch,
             appOrigin: signIn.appOrigin,
+          },
+        }),
+    // The Slack installation (spec §4.15) ends on the dashboard's settings page: without sign-in
+    // settings, the Slack app or the seal of a bot token, the four routes are not there.
+    ...(signIn === null || slackClient === null || SLACK_SEAL === null
+      ? {}
+      : {
+          slackInstall: {
+            client: slackClient,
+            store: dbSlackInstallStore(db),
+            fetch: boundedConnectFetch,
+            appOrigin: signIn.appOrigin,
+            seal: SLACK_SEAL,
           },
         }),
     // The Telegram webhook (F2 spec §6): the secret Telegram sends back; the route also needs `chat`.

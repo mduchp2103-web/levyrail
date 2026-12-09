@@ -4,7 +4,7 @@
 // browser binding cookie, and the store's `complete` checks the flow's session again (hard rule
 // 2). The bot token lives only in the callback, then sealed; it is never logged or answered.
 import { OAuthCallbackQuery } from "@levyrail/contracts/api";
-import { type SealedSecret, uuidv7 } from "@levyrail/db";
+import { type ConnectorKey, type SealedSecret, uuidv7 } from "@levyrail/db";
 import { type FetchLike, OAuthError, newState, sameToken, sha256Hex } from "@levyrail/oauth-core";
 import type { Context, Hono } from "hono";
 import type { Env } from "../auth.js";
@@ -76,6 +76,13 @@ export interface SlackSealBinding {
   readonly installationId: string;
   readonly teamId: string;
 }
+
+/** C1's seal of a bot token with the connector key (packages/db), as the app wires it. */
+export type SlackSeal = (
+  key: ConnectorKey,
+  binding: SlackSealBinding,
+  token: string,
+) => SealedSecret;
 
 /** What the routes need. Absent from the app (404) unless Slack, the key and sign-in are wired. */
 export interface SlackInstallDeps {
