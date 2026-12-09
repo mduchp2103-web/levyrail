@@ -1,7 +1,12 @@
 // The check of a pasted read-only key (docs/debut/f1-connectors-spec.md §5b points 2 to 4).
 // Pure: the caller supplies the one bounded GET; these tests count what it is asked for.
 import { describe, expect, it } from "vitest";
-import { type KeyCheckAnswer, type KeyCheckGet, checkPastedKey } from "../src/index.js";
+import {
+  type KeyCheckAnswer,
+  type KeyCheckGet,
+  checkPastedKey,
+  checkPastedKeyGrants,
+} from "../src/index.js";
 
 interface Asked {
   host: string;
@@ -148,5 +153,85 @@ describe("checkPastedKey", () => {
       "refused",
     );
     expect(f.asked).toEqual([]);
+  });
+});
+
+// §5c (proposed, for C1's agreement): a Shopify key may hold any of read_orders, read_products
+// and read_content, and no other handle; the granted read handles are returned for option (a).
+describe("checkPastedKey: Shopify content scopes (spec §5c point 5)", () => {
+  it.each(["read_orders", "read_products", "read_content"])(
+    "each of the three scopes alone is ok: %s",
+    async (handle) => {
+      expect(await checkPastedKey(shop, fake(scopes(handle)).get)).toBe("ok");
+    },
+  );
+
+  it.each([
+    ["an empty list", scopes()],
+    ["only an unknown read scope", scopes("read_customers")],
+    ["only read_all_orders", scopes("read_all_orders")],
+  ])("none of the three is refused: %s", async (_n, answer) => {
+    expect(await checkPastedKey(shop, fake(answer).get)).toBe("refused");
+  });
+
+  it.each([
+    [["write_orders"]],
+    [["read_content", "write_content"]],
+    [["read_products", "read_customers", "write_products"]],
+    [["read_customers", "write_themes"]],
+    [["read_orders", "read_products", "read_content", "unauthenticated_write_checkouts"]],
+  ])("any write_ handle is can_write whatever else is listed: %j", async (handles) => {
+    expect(await checkPastedKey(shop, fake(scopes(...handles)).get)).toBe("can_write");
+  });
+
+  it.each(["read_orders", "read_products", "read_content"])(
+    "%s plus another read handle (read_customers) is refused",
+    async (handle) => {
+      expect(await checkPastedKey(shop, fake(scopes(handle, "read_customers")).get)).toBe(
+        "refused",
+      );
+      expect(await checkPastedKey(shop, fake(scopes("read_customers", handle)).get)).toBe(
+        "refused",
+      );
+    },
+  );
+
+  it("option (a): the granted read handles are returned, only the three known ones", async () => {
+    expect(await checkPastedKeyGrants(shop, fake(scopes("read_content")).get)).toEqual({
+      result: "ok",
+      readScopes: ["read_content"],
+    });
+    expect(
+      await checkPastedKeyGrants(
+        shop,
+        fake(scopes("read_content", "read_orders", "read_products")).get,
+      ),
+    ).toEqual({ result: "ok", readScopes: ["read_orders", "read_products", "read_content"] });
+  });
+
+  it("option (a): nothing is granted unless the key is ok", async () => {
+    for (const handles of [
+      ["read_orders", "read_customers"],
+      ["read_orders", "write_orders"],
+      ["read_customers"],
+      [],
+    ]) {
+      const got = await checkPastedKeyGrants(shop, fake(scopes(...handles)).get);
+      expect(got.result).not.toBe("ok");
+      expect(got.readScopes).toEqual([]);
+    }
+    expect(await checkPastedKeyGrants(shop, fake({ status: 401, body: null }).get)).toEqual({
+      result: "refused",
+      readScopes: [],
+    });
+  });
+
+  it("option (a): Stripe and Notion grant no Shopify scope", async () => {
+    expect(
+      await checkPastedKeyGrants(stripe("rk_live_abc"), fake({ status: 200, body: {} }).get),
+    ).toEqual({ result: "ok", readScopes: [] });
+    expect(
+      await checkPastedKeyGrants(notion, fake({ status: 200, body: { type: "bot" } }).get),
+    ).toEqual({ result: "ok", readScopes: [] });
   });
 });
