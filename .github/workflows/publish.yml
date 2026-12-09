@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
@@ -57,6 +57,22 @@ jobs:
             tar -xzOf "$t" package/package.json | grep -q '/src/' && { echo "src path in $t"; exit 1; }
           done
           true
+      - name: What was packed installs and loads, and the MCP command refuses an empty configuration
+        run: |
+          sdk=$(ls "$RUNNER_TEMP"/npm/levyrail-sdk-*.tgz)
+          for t in "$RUNNER_TEMP"/npm/*.tgz; do
+            d=$(mktemp -d)
+            # A fresh project installs the tarball as a user would; the SDK tarball stands in for
+            # the registry copy the MCP server depends on (not published yet).
+            (cd "$d" && npm init -y >/dev/null && npm install --no-audit --no-fund --ignore-scripts "$sdk" "$t" >/dev/null)
+            name=$(tar -xzOf "$t" package/package.json | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>console.log(JSON.parse(s).name))')
+            (cd "$d" && node --input-type=module -e "await import('$name'); console.log('loaded $name')")
+            if [ -x "$d/node_modules/.bin/levyrail-mcp" ]; then
+              set +e; out=$(cd "$d" && env -i PATH="$PATH" node_modules/.bin/levyrail-mcp 2>&1); code=$?; set -e
+              [ "$code" = 2 ] || { echo "levyrail-mcp exit $code: $out"; exit 1; }
+              echo "levyrail-mcp refused an empty configuration (exit 2): $out"
+            fi
+          done
       - name: npm dry run
         run: |
           for t in "$RUNNER_TEMP"/npm/*.tgz; do npm publish "$t" --access public --dry-run; done
@@ -68,6 +84,9 @@ jobs:
           python -m pip install --disable-pip-version-check build==1.3.0 twine==6.2.0
           python -m build --outdir "$RUNNER_TEMP/pypi" sdks/python
           python -m twine check --strict "$RUNNER_TEMP"/pypi/*
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check "$RUNNER_TEMP"/pypi/*.whl
+          "$RUNNER_TEMP/venv/bin/python" -I -c "import levyrail; print('imported levyrail')"
       - uses: actions/upload-artifact@v4
         with:
           name: packages
@@ -85,11 +104,12 @@ jobs:
       contents: read
       id-token: write # OIDC for npm and PyPI trusted publishing; no stored token
     steps:
-      - uses: actions/download-artifact@v4
+      # Pinned to full commit SHAs: this job can mint the OIDC token npm and PyPI trust (C4, #956).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: packages
           path: dist
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "24"
           registry-url: https://registry.npmjs.org
@@ -99,6 +119,6 @@ jobs:
           npm install -g npm@11.6.2
           npm publish ./dist/npm/levyrail-sdk-*.tgz --access public --provenance
           npm publish ./dist/npm/levyrail-mcp-server-*.tgz --access public --provenance
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/pypi
