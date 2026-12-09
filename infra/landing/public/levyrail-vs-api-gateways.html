@@ -68,7 +68,7 @@
                 "name": "What does Levyrail verify at launch?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified."
+                  "text": "A public page the agent names when it proposes, such as the published post. Levyrail reads it over HTTPS and compares it with what the agent declared. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified."
                 }
               },
               {
@@ -191,8 +191,7 @@
                 <th scope="row">Checks the result at the source</th>
                 <td>Rarely; it sees the reply, not the result</td>
                 <td>
-                  Yes for WordPress, a public URL and a generic HTTP check; otherwise marked
-                  SELF-REPORTED
+                  Yes, by reading a public page the agent names; otherwise marked SELF-REPORTED
                 </td>
               </tr>
               <tr>
@@ -248,7 +247,8 @@
         </p>
         <h3>What does Levyrail verify at launch?</h3>
         <p>
-          Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked
+          A public page the agent names when it proposes, such as the published post. Levyrail reads
+          it over HTTPS and compares it with what the agent declared. Everything else is marked
           SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent
           never counts as verified.
         </p>
