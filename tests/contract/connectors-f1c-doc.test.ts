@@ -116,11 +116,12 @@ describe("the section's examples", () => {
     expect(tables).toHaveLength(2);
   });
   it("each example is accepted by its adapter, as written, with the estimate the doc says (0)", () => {
+    expect(examples).toHaveLength(2);
+    expect(SECTION).toMatch(/The\s+estimate\s+is\s+`0`\./);
     for (const e of examples) {
       expect(Object.keys(ADAPTERS)).toContain(e.type);
       expect(refusal(e.type as Type, e.payload), e.type).toBeNull();
       expect((e as { estimate?: { amount_micros?: string } }).estimate?.amount_micros).toBe("0");
-      expect(SECTION).toContain("The estimate is `0`.");
     }
   });
   it("the Shopify example is also a product once blog_id (article only) is taken out", () => {
@@ -355,9 +356,11 @@ describe("codes: the doc's lists and the code's closed lists", () => {
     const reachable = new Set([
       ...JUDGES.flatMap((j) => [...j.error, ...j.failed]),
       ...CONNECTOR_READ_ERRORS,
-      // the verifier's, across actions (one object verifies one action), not a judge's
+      // Not a judge's: one object verifies one action is enforced across actions in
+      // packages/db/src/actions/connectors.ts (it rewrites the evidence to failed object_reused).
       "object_reused",
     ]);
+    expect(documented.length).toBeGreaterThan(0);
     for (const c of documented) {
       expect([...RECEIPT_ERRORS, ...RECEIPT_FAILED], c).toContain(c);
       expect(reachable, c).toContain(c);
@@ -406,8 +409,13 @@ describe("Shopify verification, as the doc states it", () => {
     expect(r.result).toBe("pass");
   });
   it("no publication time: unknown (not_published), and no object id in the evidence", () => {
-    expect(SECTION).toMatch(/is `unknown` \(`not_published`\)/);
-    expect(SECTION).toContain("A Shopify object that is not yet published has no id");
+    // A scheduled publication (published_at after the read) is also `not_published` in the doc:
+    // that rests on the port giving it as null (port.ts, ShopifyContentObject), not on the judge,
+    // and is to be pinned with the worker's reads once they exist.
+    expect(SECTION).toMatch(/is\s+`unknown`\s+\(`not_published`\)/);
+    expect(SECTION).toMatch(
+      /A\s+Shopify\s+object\s+that\s+is\s+not\s+yet\s+published\s+has\s+no\s+id/,
+    );
     for (const kind of ["product", "article"] as const) {
       const r = judgeShopifyContent(
         shopifyPlan(kind),
@@ -426,7 +434,7 @@ describe("Shopify verification, as the doc states it", () => {
   });
   it("a product published but not active (draft or archived): mismatch with failed status", () => {
     expect(SECTION).toMatch(
-      /published\s+but not `active` \(draft or archived\) is a `mismatch` \(`status`\)/,
+      /published\s+but\s+not\s+`active`\s+\(draft\s+or\s+archived\)\s+is\s+a\s+`mismatch`\s+\(`status`\)/,
     );
     for (const status of ["draft", "archived"]) {
       const r = judgeShopifyContent(shopifyPlan("product"), ok([shopifyObject({ status })]));
@@ -459,6 +467,33 @@ describe("Shopify verification, as the doc states it", () => {
     });
     expect(r.result).toBe("unknown");
     expect(r.evidence.error).toBe("scope_missing");
+  });
+  it("another title: mismatch (title)", () => {
+    const r = judgeShopifyContent(
+      shopifyPlan("product"),
+      ok([shopifyObject({ title: "Summer sale" })]),
+    );
+    expect(r.result).toBe("fail");
+    expect(r.evidence.verdict).toBe("mismatch");
+    expect(r.evidence.failed).toBe("title");
+  });
+  it("not exactly one object with the handle (two): unknown (malformed), never a pass", () => {
+    expect(SECTION).toMatch(/exactly\s+one\s+product\s+\(or\s+article\s+in\s+that\s+blog\)/);
+    const r = judgeShopifyContent(
+      shopifyPlan("product"),
+      ok([shopifyObject({}), shopifyObject({ id: "632910393" })]),
+    );
+    expect(r.result).toBe("unknown");
+    expect(r.evidence.error).toBe("malformed");
+  });
+  it("an article in another blog: mismatch (wrong_parent)", () => {
+    const r = judgeShopifyContent(
+      shopifyPlan("article"),
+      ok([shopifyObject({ status: null, blog_id: "841564296" })]),
+    );
+    expect(r.result).toBe("fail");
+    expect(r.evidence.verdict).toBe("mismatch");
+    expect(r.evidence.failed).toBe("wrong_parent");
   });
   it("the evidence never holds the title or the handle", () => {
     const r = judgeShopifyContent(shopifyPlan("product"), ok([shopifyObject({})]));
@@ -496,6 +531,35 @@ describe("Notion verification, as the doc states it", () => {
       "reported_missing",
     );
     expect(judgeNotionCreatedPage(notionPlan, ok([], PAGE)).evidence.error).toBe("item_not_found");
+  });
+  const mismatchOf = (o: Partial<NotionCreatedPageObject>) => {
+    const r = judgeNotionCreatedPage(notionPlan, ok([page(o)], PAGE));
+    expect(r.result).toBe("fail");
+    expect(r.evidence.verdict).toBe("mismatch");
+    return r.evidence.failed;
+  };
+  it("under another parent: mismatch (wrong_parent)", () => {
+    expect(mismatchOf({ parent: { kind: "page", id: notionPlan.parent.id } })).toBe("wrong_parent");
+    expect(
+      mismatchOf({ parent: { kind: "database", id: "59833787-2cf9-4fdf-8782-e53db20768a6" } }),
+    ).toBe("wrong_parent");
+  });
+  it("another title: mismatch (title)", () => {
+    expect(mismatchOf({ title: "Brief: summer campaign" })).toBe("title");
+  });
+  it("other properties: mismatch (properties)", () => {
+    expect(mismatchOf({ properties: { Status: { kind: "string", value: "Done" } } })).toBe(
+      "properties",
+    );
+    expect(mismatchOf({ properties: {} })).toBe("properties");
+  });
+  it("created in a minute before the token's: mismatch (object_older_than_token)", () => {
+    expect(SECTION).toMatch(
+      /created\s+at\s+or\s+after\s+the\s+minute\s+your\s+token\s+was\s+issued/,
+    );
+    expect(mismatchOf({ created_time: "2026-12-10T09:59:00.000Z" })).toBe(
+      "object_older_than_token",
+    );
   });
   it("archived or in the trash: mismatch (status)", () => {
     for (const o of [{ archived: true }, { in_trash: true }]) {
