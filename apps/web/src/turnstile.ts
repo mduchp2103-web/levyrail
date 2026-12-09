@@ -14,6 +14,8 @@ interface TurnstileApi {
       action: string;
       callback: (t: string) => void;
       "error-callback": () => void;
+      "timeout-callback": () => void;
+      "expired-callback": () => void;
     },
   ): string;
   remove(id: string): void;
@@ -46,6 +48,10 @@ export function turnstileCheck(el: () => HTMLElement | null, siteKey: string): H
     const target = el();
     if (target === null) throw new Error("no element for turnstile");
     return new Promise<string>((resolve, reject) => {
+      const fail = () => {
+        t.remove(id);
+        reject(new Error("turnstile failed"));
+      };
       const id = t.render(target, {
         sitekey: siteKey,
         action,
@@ -53,10 +59,12 @@ export function turnstileCheck(el: () => HTMLElement | null, siteKey: string): H
           t.remove(id);
           resolve(token);
         },
-        "error-callback": () => {
-          t.remove(id);
-          reject(new Error("turnstile failed"));
-        },
+        "error-callback": fail,
+        // The visitor left an interactive challenge open until it timed out, or the token ran out
+        // before it was used: neither calls `callback`, so without these the promise never settles
+        // and the sign-in form stays on "sending".
+        "timeout-callback": fail,
+        "expired-callback": fail,
       });
     });
   };
