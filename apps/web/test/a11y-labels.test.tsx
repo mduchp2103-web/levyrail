@@ -1,11 +1,13 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { ActionDetail } from "../src/ActionDetail.js";
 import { ApiKeys } from "../src/ApiKeys.js";
 import { CostTable } from "../src/CostTable.js";
 import { createFakeAccountApi } from "../src/fake-account.js";
+import { createFakeApi } from "../src/fake-api.js";
 import type { ActionReceipt } from "../src/levyrail-api.js";
 import { twoAccounts } from "./fixtures-account.js";
-import { ORG_B } from "./fixtures.js";
+import { ACTION_A1, ORG_A, ORG_B, twoOrgs } from "./fixtures.js";
 
 afterEach(cleanup);
 
@@ -47,5 +49,18 @@ describe("tables are named by their visible heading", () => {
     expect(namer(screen.getByRole("table", { name: "API keys" }))).toBe(
       screen.getByRole("heading", { level: 1, name: "API keys" }),
     );
+  });
+
+  it("each block of proposed content by its own field name", async () => {
+    const orgs = twoOrgs();
+    Object.assign(orgs[0]?.actions[0] ?? {}, { content: { title: "T", content: "C" } });
+    const api = createFakeApi(orgs);
+    api.signInAs(ORG_A);
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    await screen.findByText("T");
+    for (const field of ["title", "content"]) {
+      const block = screen.getByRole("region", { name: field });
+      expect(namer(block)).toBe(screen.getByText(field, { selector: "dt" }));
+    }
   });
 });
