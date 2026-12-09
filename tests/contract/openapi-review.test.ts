@@ -204,8 +204,14 @@ describe("who may call (blocking 3): the Kind column of §2 as security", () => 
       const csrf = ((op.parameters ?? []) as Obj[]).find((p) => p.name === "X-CSRF-Token");
       const write = method !== "GET";
       // (`GET /v1/api-keys` and `GET /v1/clients` are the reads that ask for it: ADR-005 §2.9,
-      // round 3 B2; ADR-005 §12 item 8)
-      if (!((cookie && write) || path === "/v1/api-keys" || path === "/v1/clients")) {
+      // round 3 B2; ADR-005 §12 item 8; and `GET /v1/chat/slack/installation`, as it names a
+      // workspace: spec §4.15, F2 §6)
+      if (!(
+        (cookie && write) ||
+        path === "/v1/api-keys" ||
+        path === "/v1/clients" ||
+        path === "/v1/chat/slack/installation"
+      )) {
         expect(csrf, `${method} ${path} needs none`).toBeUndefined();
         continue;
       }
@@ -537,8 +543,8 @@ describe("what a 403 and a 503 say, per operation (second review, findings 7 and
       const writes = o.method.toLowerCase() !== "get";
       const takesCookie = !["agent", "none"].includes(String((o.op as Obj)["x-levyrail-kind"]));
       // (the reads that ask for the token: ADR-005 §2.9, `GET /v1/api-keys`; ADR-005 §12 item 8,
-      // `GET /v1/clients`)
-      const reads = id === "listApiKeys" || id === "listClients";
+      // `GET /v1/clients`; spec §4.15, F2 §6, `GET /v1/chat/slack/installation`)
+      const reads = id === "listApiKeys" || id === "listClients" || id === "getSlackInstallation";
       expect(String(forbidden.description).includes("csrf_failed"), id).toBe(
         (writes && takesCookie) || reads,
       );
