@@ -88,25 +88,11 @@ describe("the routes of the app, every dependency wired", () => {
   it("have no route for a planned operation, except those listed with their reason (review, finding 3)", () => {
     // `POST /v1/actions` left this list with A5a (#755): its delegated body is served, so the
     // operation is `implemented` (planned → implemented is the one change the freeze allows).
-    const EXCEPTIONS = new Map([
-      // The magic link, session and API key routes left this list when the app of the API's own
-      // route test (apps/api/test/openapi-routes.test.ts) began to wire them: they are `implemented`.
-      // the chat link routes (§4.15) exist only with LEVYRAIL_CHAT_CODE_KEY wired
-      ...[
-        "POST /v1/chat/links",
-        "GET /v1/chat/identities",
-        "POST /v1/chat/identities/{id}/confirm",
-        "DELETE /v1/chat/identities/{id}",
-      ].map((r): [string, string] => [r, "the route needs a wired dependency"]),
-      // the e-mail check routes (§4.15) exist only with an e-mail sender wired
-      ...["POST /v1/notifications/email-checks", "POST /v1/notifications/email-checks/confirm"].map(
-        (r): [string, string] => [r, "the route needs a wired dependency"],
-      ),
-      // sign-in with a provider (§6.2a) exists only with sign-in and a provider's app wired
-      ...["POST /v1/auth/oauth/{provider}/start", "GET /v1/auth/oauth/{provider}/callback"].map(
-        (r): [string, string] => [r, "the route needs a wired dependency"],
-      ),
-    ]);
+    // Empty since the app of the API's own route test (apps/api/test/openapi-routes.test.ts) wires
+    // every optional dependency (sign-in, session, API keys, chat links, e-mail checks, sign-in with
+    // a provider): a route that needs a wired dependency is `implemented`, not an exception. A
+    // `planned` operation that gets a route before its status changes is reported here.
+    const EXCEPTIONS = new Map<string, string>();
     const planned = documented
       .filter((o) => (o.op as { "x-levyrail-status"?: string })["x-levyrail-status"] === "planned")
       .map(key);
