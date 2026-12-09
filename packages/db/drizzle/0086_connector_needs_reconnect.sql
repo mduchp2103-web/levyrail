@@ -139,3 +139,72 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
      AND (a.provider <> 'search_console' OR a.host = p_host)
      AND a.needs_reconnect_at IS NULL;
 $$;
+--> statement-breakpoint
+-- As in 0085, plus: a Google flow is completed in READ COMMITTED only.
+CREATE OR REPLACE FUNCTION oauth_complete_connect(p_state_hash text, p_provider text, p_id uuid, p_org uuid,
+  p_label text, p_host text, p_key_id text, p_nonce bytea, p_ciphertext bytea, p_read_scopes text[])
+RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  f public.oauth_flows%ROWTYPE;
+  v_created timestamptz;
+  v_provider text;
+BEGIN
+  IF (p_state_hash ~ '^[0-9a-f]{64}$' AND p_provider IN ('notion', 'shopify', 'webflow', 'google')
+      AND num_nulls(p_id, p_org, p_label, p_key_id, p_nonce, p_ciphertext) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION 'oauth_complete_connect: invalid argument' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  UPDATE public.oauth_flows x SET consumed_at = clock_timestamp()
+    WHERE x.state_hash = p_state_hash AND x.purpose = 'connect' AND x.provider = p_provider
+      AND x.consumed_at IS NULL AND x.expires_at > clock_timestamp()
+    RETURNING x.* INTO f;
+  IF f.id IS NULL THEN
+    RETURN 'flow_invalid';
+  END IF;
+  IF p_org <> f.org_id OR p_host IS DISTINCT FROM f.host THEN
+    RAISE EXCEPTION 'oauth_complete_connect: the account is not for the org and host of the flow'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT public.oauth_connect_allowed(f.org_id, f.user_id, f.session_id) THEN
+    RETURN 'not_allowed';
+  END IF;
+  -- A Google flow stores a search_console account of the flow's site: one per site, at most 50
+  -- live per org (ADR-011b §2.1), counted under the org's lock so that two callbacks at once
+  -- cannot store a 51st.
+  v_provider := CASE p_provider WHEN 'google' THEN 'search_console' ELSE p_provider END;
+  IF v_provider = 'search_console' THEN
+    -- The count below must see what the holder of the lock before us stored: only a statement
+    -- of READ COMMITTED takes its snapshot after the lock (C4 on the 0085 review).
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+      RAISE EXCEPTION 'oauth_complete_connect: run it in READ COMMITTED'
+        USING ERRCODE = 'feature_not_supported';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('search_console_accounts:' || f.org_id::text, 0));
+    IF EXISTS (SELECT 1 FROM public.connector_accounts a
+                WHERE a.org_id = f.org_id AND a.provider = v_provider AND a.host = f.host
+                  AND a.revoked_at IS NULL) THEN
+      RETURN 'connector_exists';
+    END IF;
+    IF (SELECT count(*) FROM public.connector_accounts a
+         WHERE a.org_id = f.org_id AND a.provider = v_provider AND a.revoked_at IS NULL) >= 50 THEN
+      RETURN 'connector_limit';
+    END IF;
+  ELSIF EXISTS (SELECT 1 FROM public.connector_accounts a
+                 WHERE a.org_id = f.org_id AND a.provider = v_provider AND a.revoked_at IS NULL) THEN
+    RETURN 'connector_exists';
+  END IF;
+  BEGIN
+    INSERT INTO public.connector_accounts AS a (id, org_id, provider, label, host, credential_ref, created_by_user_id, read_scopes)
+      VALUES (p_id, f.org_id, v_provider, p_label, f.host, 'connector/' || p_id::text, f.user_id,
+              public.connector_read_scopes(p_read_scopes))
+      RETURNING a.created_at INTO v_created;
+    INSERT INTO public.connector_secrets (account_id, org_id, key_id, nonce, ciphertext, created_at)
+      VALUES (p_id, f.org_id, p_key_id, p_nonce, p_ciphertext, v_created);
+  EXCEPTION WHEN unique_violation THEN
+    -- A concurrent connect of the same provider won (connector_accounts_live_unique), or the id
+    -- is taken: either way nothing of this account is stored.
+    RETURN 'connector_exists';
+  END;
+  RETURN 'connected';
+END
+$$;

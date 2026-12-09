@@ -325,6 +325,52 @@ describePg("needs_reconnect on a Search Console account (0086, real Postgres)", 
     expect((await account(b, SITE_1))?.needsReconnectAt).toBeInstanceOf(Date);
   });
 
+  it("a Google flow is completed in READ COMMITTED only (the 50-account count needs a fresh snapshot)", async () => {
+    const [a, b] = await pair();
+    const f = await begin(a, SITE_1);
+    const input = {
+      stateHash: f.stateHash,
+      provider: "google" as const,
+      accountId: crypto.randomUUID(),
+      orgId: a.org,
+      label: "site",
+      host: SITE_1,
+      sealed: sealed(7),
+    };
+    for (const isolationLevel of ["repeatable read", "serializable"] as const)
+      await expectDbError(
+        app.transaction((tx) => oauthCompleteConnect(tx, input), { isolationLevel }),
+        /run it in READ COMMITTED/,
+      );
+    // Nothing was stored and the flow is still good; the other providers are not concerned.
+    expect(await account(a, SITE_1)).toBeNull();
+    expect(await app.transaction((tx) => oauthCompleteConnect(tx, input), { isolationLevel: "read committed" })).toBe("connected"); // prettier-ignore
+    const notion = fresh();
+    await oauthBeginConnect(app, b.org, {
+      userId: b.owner,
+      sessionId: b.session,
+      provider: "notion",
+      stateHash: notion,
+      host: null,
+      ttlSeconds: 600,
+    });
+    expect(
+      await app.transaction(
+        (tx) =>
+          oauthCompleteConnect(tx, {
+            stateHash: notion,
+            provider: "notion",
+            accountId: crypto.randomUUID(),
+            orgId: b.org,
+            label: "Notion",
+            host: null,
+            sealed: sealed(7),
+          }),
+        { isolationLevel: "repeatable read" },
+      ),
+    ).toBe("connected");
+  });
+
   it("privileges: the tenant role executes the mark and reads the events; nothing else", async () => {
     const granted = await admin<{ f: string; r: string }>(
       sql`select p.oid::regprocedure::text as f, r.rolname as r from pg_proc p
