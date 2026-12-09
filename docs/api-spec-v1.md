@@ -33,7 +33,7 @@ breaking change), so it is marked a dashboard route from the start.
 `POST /v1/actions` is `implemented` since A5a (the delegated body of §4.1 is served; the managed
 body of the demo stays `internal`). The dashboard routes that have a route on `main` are
 `implemented` too: magic link request and verify, session read and end, API keys list, create and
-revoke, chat links and identities (§4.15), e-mail checks (§4.15), sign-in with a provider
+revoke, chat links and identities (§4.15), the Slack installation (§4.15), e-mail checks (§4.15), sign-in with a provider
 (§6.2a), and the connect buttons (§6.6b). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
 own route test (`apps/api/test/openapi-routes.test.ts`) wires all of them. A dashboard route with no
 route on `main` yet (publication) stays `planned`. `planned` →
@@ -276,10 +276,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/chat/identities`                       | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
 | `POST /v1/chat/identities/{id}/confirm`         | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
 | `DELETE /v1/chat/identities/{id}`               | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
-| `POST /v1/chat/slack/install`                   | session | –                   | `planned`     | C3 · F2 §6 (§4.15, dashboard)        |
-| `GET /v1/chat/slack/install/callback`           | none    | –                   | `planned`     | C3 · F2 §6 (§4.15, dashboard)        |
-| `GET /v1/chat/slack/installation`               | session | –                   | `planned`     | C3 · F2 §6 (§4.15, dashboard)        |
-| `DELETE /v1/chat/slack/installation`            | session | –                   | `planned`     | C3 · F2 §6 (§4.15, dashboard)        |
+| `POST /v1/chat/slack/install`                   | session | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/chat/slack/install/callback`           | none    | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/chat/slack/installation`               | session | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `DELETE /v1/chat/slack/installation`            | session | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
 | `GET /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `PUT /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `POST /v1/notifications/email-checks`           | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
@@ -1397,7 +1397,7 @@ logged. Because the first route sends mail to any address, it is limited before 
 check of the same user is `409 too_many_open_checks`. Both routes exist only when an e-mail sender and the
 dashboard origin are wired; they are absent (404) until they are.
 
-**Slack installation (§6, `planned`).** Slack is installed once per org, per workspace (OAuth v2,
+**Slack installation (§6, `implemented`).** Slack is installed once per org, per workspace (OAuth v2,
 one Levyrail app). These routes exist only when `LEVYRAIL_SLACK_CLIENT_ID` and
 `LEVYRAIL_SLACK_CLIENT_SECRET` are set (the rule of ADR-011 §2.7: both or neither, a half pair
 stops the start-up, 8 to 512 printable characters, the secret is not the id), the connector sealing

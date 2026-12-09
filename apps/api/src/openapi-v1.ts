@@ -1358,7 +1358,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/chat/slack/install",
     id: "startSlackInstall",
-    status: "planned",
+    status: "implemented",
     summary:
       "Start installing Slack: stores the flow for this session's org and user and answers Slack's consent page (spec §4.15; F2 §6)",
     credential: "session",
@@ -1373,7 +1373,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/chat/slack/install/callback",
     id: "completeSlackInstall",
-    status: "planned",
+    status: "implemented",
     summary:
       "Where Slack sends the browser back; identified by the flow and its binding cookie, never by a cookie of the session; every case is a 303 to the notification settings (spec §4.15; F2 §6)",
     credential: "none",
@@ -1392,7 +1392,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/chat/slack/installation",
     id: "getSlackInstallation",
-    status: "planned",
+    status: "implemented",
     summary: "The org's live Slack installation, or null (spec §4.15; F2 §6)",
     credential: "session",
     audience: "dashboard",
@@ -1405,7 +1405,7 @@ const DEFS: readonly Def[] = [
     method: "delete",
     path: "/v1/chat/slack/installation",
     id: "revokeSlackInstallation",
-    status: "planned",
+    status: "implemented",
     summary:
       "Revoke the org's live Slack installation, its sealed token and the org's Slack identities of that workspace; a second call answers the same (spec §4.15; F2 §6)",
     credential: "session",
