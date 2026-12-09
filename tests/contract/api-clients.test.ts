@@ -1,5 +1,5 @@
 // ADR-005 §12 (docs/debut/f3b-f5-db-interfaces-spec.md Part A): an agency chooses its client by
-// switching the session. The three session routes are `planned` until C2 serves them. Every
+// switching the session. The three session routes are served by C2 (#1118, #1121). Every
 // negative case changes one part of a valid example.
 import { PROBLEMS } from "../../packages/contracts/src/problem.js";
 import {
@@ -153,12 +153,12 @@ describe("the OpenAPI document", () => {
   const param = (path: string, method: string, name: string) =>
     op(path, method)?.parameters?.find((p) => p.name === name);
 
-  it("has the three routes, session only, for the dashboard, planned until C2 serves them", () => {
+  it("has the three routes, session only, for the dashboard, implemented", () => {
     for (const [path, method, id] of ROUTES) {
       const o = op(path, method);
       expect(o, `${method} ${path}`).toBeDefined();
       expect(o?.operationId).toBe(id);
-      expect(o?.["x-levyrail-status"]).toBe("planned");
+      expect(o?.["x-levyrail-status"]).toBe("implemented");
       expect(o?.["x-levyrail-kind"]).toBe("session");
       expect(o?.["x-levyrail-audience"]).toBe("dashboard");
       expect(o?.security).toEqual([{ sessionCookie: [] }]);
