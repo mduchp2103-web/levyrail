@@ -16,6 +16,7 @@ const app = createApp({
     emailSender: {} as never,
     ipHashKey: "k".repeat(32),
     appOrigin: "https://app.example.test",
+    verify: { signupsPerIpDay: 5, freeBudgetMicros: 5_000_000n },
   },
   chat: { codeKey: new Uint8Array(32) },
   emailChecks: { emailSender: {} as never, appOrigin: "https://app.example.test" },
@@ -50,6 +51,7 @@ describe("the routes of the app, every dependency wired", () => {
     // if these two are missing the test would not see what it exists to see
     for (const route of [
       "POST /v1/auth/magic-link",
+      "POST /v1/auth/magic-link/verify",
       "GET /v1/session",
       "DELETE /v1/session",
       "POST /v1/chat/links",
@@ -87,17 +89,8 @@ describe("the routes of the app, every dependency wired", () => {
     // `POST /v1/actions` left this list with A5a (#755): its delegated body is served, so the
     // operation is `implemented` (planned → implemented is the one change the freeze allows).
     const EXCEPTIONS = new Map([
-      // a route that exists only when its dependency is wired (ADR-005a): the app of the API's own
-      // test, which holds the founder-approved rule "a documented path that is not planned is a
-      // route", wires none; planned → implemented is free after the freeze
-      ...[
-        "POST /v1/auth/magic-link",
-        "GET /v1/session",
-        "DELETE /v1/session",
-        "GET /v1/api-keys",
-        "POST /v1/api-keys",
-        "POST /v1/api-keys/{id}/revoke",
-      ].map((r): [string, string] => [r, "the route needs a wired dependency"]),
+      // The magic link, session and API key routes left this list when the app of the API's own
+      // route test (apps/api/test/openapi-routes.test.ts) began to wire them: they are `implemented`.
       // the chat link routes (§4.15) exist only with LEVYRAIL_CHAT_CODE_KEY wired
       ...[
         "POST /v1/chat/links",
