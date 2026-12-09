@@ -85,7 +85,8 @@ describe("C5 docs pages match the beta scope", () => {
   });
 
   it("WordPress read-back is described as the demo; on a customer site Levyrail reads a page they name (#278 7553464172)", () => {
-    const readBack = /reads? (the post |it )?back (from|on) (the |your |its )?(site|website|own)/gi;
+    const readBack =
+      /\breads? (the \w+ |it )?back (from|on) (the |your |its )?(\w+ )?(site|website|own)\b/gi;
     for (const slug of ["integrations", "docs-receipts"]) {
       expect(text(slug).match(readBack)).toBeNull();
     }
