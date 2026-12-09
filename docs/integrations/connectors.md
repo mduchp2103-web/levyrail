@@ -398,12 +398,12 @@ decided in F1c §5, pending the F1 §5b amendment). Until then the API refuses t
 }
 ```
 
-| Field        | Rule (`notion.create_page`)                                                                                      |
-| ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `parent`     | `{ "page_id": … }` or `{ "database_id": … }`: a lower-case UUID with hyphens.                                    |
-| `title`      | 1 to 2000 characters; a line break is allowed, no other control character.                                       |
-| `properties` | Optional; if present, 1 to 49 properties with the rules of `notion.update_page`; the page title goes in `title`. |
-| `account`    | Optional. Your connected Notion account (UUID); the only one if absent.                                          |
+| Field        | Rule (`notion.create_page`)                                                                                                |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `parent`     | `{ "page_id": … }` or `{ "database_id": … }`: a lower-case UUID with hyphens.                                              |
+| `title`      | 1 to 2000 characters; a line break is allowed, no other control character.                                                 |
+| `properties` | Optional; if present, 1 to 49 properties with the rules of `notion.update_page`; the page title goes in `title`, not here. |
+| `account`    | Optional. Your connected Notion account (UUID); the only one if absent.                                                    |
 
 ```json
 {
