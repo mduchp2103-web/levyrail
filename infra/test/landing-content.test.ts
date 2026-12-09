@@ -232,5 +232,7 @@ describe("landing content pages", () => {
       /An agent that holds other credentials and acts without asking is outside it\./,
     );
     expect(t).not.toMatch(/\d+\s?%|percent/i);
+    expect(t).toContain("failed or unknown executions from one key");
+    expect(t).not.toMatch(/Every action is counted|tokens not yet used/);
   });
 });
