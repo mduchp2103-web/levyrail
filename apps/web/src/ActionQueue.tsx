@@ -73,7 +73,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
 
   return (
     <section>
-      <h1>Approvals</h1>
+      <h1 id="approvals-title">Approvals</h1>
       <label>
         State
         <select
@@ -102,7 +102,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           ))}
         </select>
       </label>
-      <table tabIndex={0} aria-label="Approvals">
+      <table tabIndex={0} aria-labelledby="approvals-title">
         <thead>
           <tr>
             <th>Action</th>

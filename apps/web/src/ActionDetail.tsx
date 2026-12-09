@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import {
   approverLabel,
@@ -31,6 +31,7 @@ const CHANGED = new Set(["snapshot_mismatch", "not_pending", "action_expired"]);
 
 /** Proposal content is shown as text, never as markup (dashboard-screens.md). */
 function Content({ value }: { value: unknown }) {
+  const base = useId();
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return (
       <pre role="region" tabIndex={0} aria-label="Proposed content">
@@ -39,11 +40,11 @@ function Content({ value }: { value: unknown }) {
     );
   return (
     <dl>
-      {Object.entries(value).map(([name, v]) => (
+      {Object.entries(value).map(([name, v], i) => (
         <div key={name}>
-          <dt>{name}</dt>
+          <dt id={`${base}-${String(i)}`}>{name}</dt>
           <dd>
-            <pre role="region" tabIndex={0} aria-label={name}>
+            <pre role="region" tabIndex={0} aria-labelledby={`${base}-${String(i)}`}>
               {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
             </pre>
           </dd>
