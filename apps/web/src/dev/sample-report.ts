@@ -107,3 +107,67 @@ export function sampleReport(month: string, now: Date): MonthlyReport {
     more: false,
   };
 }
+
+/**
+ * The second sample workspace's month: smaller, in USD, a different agent and site, one action
+ * still running. Nothing in it appears in the first workspace's month, so a screen that showed the
+ * wrong workspace's report would be visible at a glance.
+ */
+export function sampleReportB(month: string, now: Date): MonthlyReport {
+  if (!MONTH.test(month))
+    throw new ApiProblem({ status: 400, code: "validation_failed", detail: "month is YYYY-MM" });
+  const at = (day: string, time: string) => `${month}-${day}T${time}Z`;
+  const b = (n: number, more: Partial<ReportRow>): ReportRow =>
+    row(n, {
+      action_id: `00000000-0000-4000-8000-0000000004${String(n).padStart(2, "0")}`,
+      type: "cms.create_draft",
+      target: "news.second.example.test",
+      agent_name: "newsletter-agent",
+      policy_decision: "ALLOW",
+      approval: null,
+      ...more,
+    });
+  return {
+    month,
+    generated_at: now.toISOString().replace(/\.[0-9]+Z$/, "Z"),
+    totals: {
+      proposed: 2,
+      approved_by_person: 0,
+      refused_by_person: 0,
+      refused_by_policy: 0,
+      succeeded: 1,
+      failed: 0,
+      unknown: 0,
+      in_progress: 1,
+      succeeded_by_evidence: { verified: 1, observed: 0, self_reported: 0 },
+    },
+    cost: [
+      {
+        currency: "USD",
+        metered_micros: "80000",
+        self_reported_micros: "0",
+        measured_micros: "80000",
+        reconciled_micros: "80000",
+        pending_actions: 1,
+      },
+    ],
+    x402_payments: [],
+    budget: null,
+    rows: [
+      b(1, {
+        created_at: at("04", "07:30:00"),
+        cost: {
+          state: "reconciled",
+          amount: { amount_micros: "80000", currency: "USD", self_reported_micros: "0" },
+        },
+      }),
+      b(2, {
+        created_at: at("06", "15:45:00"),
+        outcome: null,
+        evidence_level: null,
+        cost: { state: "pending", amount: null },
+      }),
+    ].reverse(),
+    more: false,
+  };
+}
