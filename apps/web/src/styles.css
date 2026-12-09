@@ -288,8 +288,10 @@ dd {
 [role="note"] {
   color: var(--muted);
 }
-/* The page's own notice above the header (not a note inside a section). */
-#root > [role="note"] {
+/* The page's own notice above the header (not a note inside a section); the dev notice sits in
+   an <aside> so that it is inside a landmark. */
+#root > [role="note"],
+#root > aside > [role="note"] {
   margin: 0;
   padding: 8px 20px;
   background: var(--warn);
