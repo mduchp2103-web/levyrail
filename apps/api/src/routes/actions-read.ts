@@ -6,13 +6,14 @@ import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { buildReceipt, statusOf } from "../receipt-json.js";
 import { notFound } from "./actions.js";
+import { agentPrincipal } from "./agent-principal.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Agent keys see their own actions, human keys every action of their org (§1.4). */
 const principalOf = (key: VerifiedApiKey) =>
   key.agentId !== undefined
-    ? { orgId: key.orgId, agentId: key.agentId }
+    ? agentPrincipal(key, key.agentId)
     : key.userId !== undefined
       ? { orgId: key.orgId, userId: key.userId }
       : null;
