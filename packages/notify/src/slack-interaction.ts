@@ -37,8 +37,12 @@ const obj = (v: unknown): Record<string, unknown> | undefined =>
  * Reads one press from the raw body of Slack's interactivity request:
  * `application/x-www-form-urlencoded` with a single `payload` field holding JSON of
  * `type: "block_actions"`, with exactly one action. The team and the user come from the payload's
- * `team.id` and `user.id`; a `user.team_id` that differs from `team.id` is refused (a person of
- * another workspace pressing in a shared channel).
+ * `team.id` and `user.id`; `user.team_id` (the presser's home workspace, always sent by Slack) must
+ * equal `team.id`: a Slack Connect guest or a Grid user homed elsewhere is refused, and the linking
+ * of §2 must read the team the same way. An org-wide Grid install (`team: null` with an
+ * `enterprise`) is refused on purpose: the installation is per workspace (spec §6).
+ * The route posts to `responseUrl` with redirects refused (`redirect: "error"`): the regex checks
+ * the address, not where Slack's host might send it.
  */
 export function parseSlackInteraction(rawBody: string): SlackPress | null {
   const form = new URLSearchParams(rawBody);
@@ -57,8 +61,7 @@ export function parseSlackInteraction(rawBody: string): SlackPress | null {
   const userId = user?.["id"];
   if (typeof teamId !== "string" || !TEAM_ID.test(teamId)) return null;
   if (typeof userId !== "string" || !USER_ID.test(userId)) return null;
-  const userTeam = user?.["team_id"];
-  if (userTeam !== undefined && userTeam !== teamId) return null;
+  if (user?.["team_id"] !== teamId) return null;
   const actions = p["actions"];
   if (!Array.isArray(actions) || actions.length !== 1) return null;
   const action = obj(actions[0]);
