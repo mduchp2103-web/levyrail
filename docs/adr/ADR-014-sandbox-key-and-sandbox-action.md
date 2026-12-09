@@ -49,6 +49,8 @@ only means "not production" (ADR-005 §2.9). Neither is the sandbox.
   agent principal carries it). `sandbox` in a request body stays an unknown field (`400`).
 - A key may be a trial key and a sandbox key; the two are independent (B-Q4). The key prefix is
   not changed and says nothing about the sandbox.
+- A sandbox key counts toward the same key limits as any agent key (`LEVYRAIL_FREE_MAX_KEYS`,
+  ADR-005 §2.9).
 
 ### 2.2 The hold: a sandbox budget, not "no hold"
 
@@ -64,17 +66,21 @@ only means "not production" (ADR-005 §2.9). Neither is the sandbox.
   budget, and a real key cannot spend the sandbox one, whatever the caller code does.
 - Everything after the hold runs unchanged: token, report, metered and reconciled cost, release.
   A sandbox budget that is used up refuses the next sandbox proposal with the same error as a
-  real one, and follows the same period rule.
+  real one, and follows the same period rule. That the limit comes back each period is intended:
+  the trial is bounded per month, not for ever.
 - **Reads of the real budget skip the sandbox row:** `readBudget` and `GET /v1/budget`, the
   monthly report (`readMonthlyReport`), and every anomaly rule (`scan_org_anomalies`). No sandbox
-  amount is ever added to a real amount, and no alert is raised for a sandbox action.
+  amount is ever added to a real amount. No alert, e-mail or chat message about a budget or an
+  anomaly is ever sent for the sandbox budget or a sandbox action.
 
 ### 2.3 Isolation is per key kind
 
 A key sees the actions of its own kind only. Besides the agent match, each of these also requires
 `key.sandbox = action.sandbox`, and answers the same generic `404` as for a foreign action when it
-does not hold: the execution token, the report, the result read, `findOwnedAction`, and the
-idempotency replay. The unique key of a proposal becomes
+does not hold: the execution token, the report, the result read, cancel, `findOwnedAction`, the
+idempotency replay, and **every other route an agent key can call with an action id**, now or
+later. The rule is the property, not this list: a sweep test (§5) calls each such route with an
+action of the other kind, so a route added without the check fails it. The unique key of a proposal becomes
 `(org_id, agent_id, sandbox, idempotency_key)`, so the same `Idempotency-Key` under a real and a
 sandbox key of one agent makes two actions and never replays one for the other.
 
@@ -106,10 +112,13 @@ the new columns live on tables that already have it, and tenant scope is untouch
 
 ### 2.6 The receipt
 
-- `sandbox: boolean`, **always present**, on the receipt (`ReceiptV1`) and on the public redacted
-  receipt (`PublicReceiptV1`, ADR-010). `true` means: proposed with a sandbox key; the cost block
-  is counted against the sandbox budget; Levyrail itself made no managed call. It does **not**
-  say the customer's own call had no effect.
+- `sandbox: boolean`, **always present**, on the receipt (`ReceiptV1`). `true` means: proposed
+  with a sandbox key; the cost block is counted against the sandbox budget; Levyrail itself made
+  no managed call. It does **not** say the customer's own call had no effect.
+- **A sandbox receipt cannot be made public** (ADR-010): publishing it is
+  `409 sandbox_receipt_not_public` and writes nothing, and the public read never returns a
+  sandbox action. A third party who reads `VERIFIED` and a cost block on a public page would not
+  notice a flag. So `PublicReceiptV1` is unchanged, and every public receipt is of a real action.
 - Every other field keeps its meaning. The cost block has its normal shape and states (ADR-006);
   its amounts are sandbox amounts. `VERIFIED` still needs stored evidence (hard rule 6).
 - Every list that returns actions (dashboard, preview) carries the flag, and the web labels it.
@@ -119,9 +128,9 @@ the new columns live on tables that already have it, and tenant scope is untouch
 1. This ADR (C4 reviews it).
 2. C1: one migration (columns, guards, triggers, the changed functions) and the db wrappers;
    interfaces posted on #278 first.
-3. C3: contract and api-spec (`sandbox` on the key, the receipt, the preview row; the problem code
-   `sandbox_type_unsupported`). C2: `sandbox: true` on `POST /v1/api-keys` and the SANDBOX label
-   in the web.
+3. C3: contract and api-spec (`sandbox` on the key, the receipt, the preview row; the problem codes
+   `sandbox_type_unsupported` and `sandbox_receipt_not_public`). C2: `sandbox: true` on
+   `POST /v1/api-keys` and the SANDBOX label in the web.
 
 ## 3. Rejected
 
@@ -153,8 +162,11 @@ the new columns live on tables that already have it, and tenant scope is untouch
 - A reservation of a sandbox action on a real budget, and of a real action on a sandbox budget, is
   refused by the database when inserted directly.
 - The sandbox budget is made once under concurrent first proposals, with the configured limit.
-- A's sandbox key gets `404` for a token, a report and a result of A's real action, and of B's
-  sandbox action; A's real key the same for A's sandbox action. The three `404`s are identical.
+- A's sandbox key gets `404` for a token, a report, a result and a cancel of A's real action, and
+  of B's sandbox action; A's real key the same for A's sandbox action. The `404`s are identical.
+- **Sweep** (like `tenant-leak`): every route of the OpenAPI document that an agent key may call
+  and that takes an action id is called with an action of the other kind and gives that same
+  `404`; the list of routes is read from the document, not written in the test.
 - One `Idempotency-Key` under the real and the sandbox key of one agent gives two actions.
 - `sandbox` in a body is `400`. Neither column can be updated. A human key cannot be a sandbox
   key.
@@ -162,5 +174,8 @@ the new columns live on tables that already have it, and tenant scope is untouch
   `422 sandbox_type_unsupported`; row counts are unchanged.
 - No chat prompt is offered for a sandbox action that needs approval; the dashboard approval works.
 - The monthly report and the anomaly scan count no sandbox action; the preview lists it, marked.
-- The receipt and the public receipt say `sandbox: true` for a sandbox action and `false` for
-  every other, old rows included.
+- The receipt says `sandbox: true` for a sandbox action and `false` for every other, old rows
+  included. Publishing a sandbox receipt is `409 sandbox_receipt_not_public` and writes nothing;
+  the public read of a sandbox action is the same `404` as for an unpublished one.
+- No budget alert and no anomaly alert is written or sent after sandbox actions that would raise
+  one on a real budget.
