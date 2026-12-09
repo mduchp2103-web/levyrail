@@ -277,57 +277,96 @@ describe("a sandbox key on the action routes", () => {
     const document = JSON.parse(
       readFileSync(new URL("../openapi.json", import.meta.url), "utf8"),
     ) as { paths: Record<string, Record<string, Operation>> };
-    const agentScopes = new Set<string>(AGENT_KEY_SCOPES);
-    // Read from the document: implemented, an action id in the path, and open to an agent's scope.
+    // What an agent key may hold: what the API issues and what the keys of this file hold.
+    const agentScopes = new Set<string>([...AGENT_KEY_SCOPES, "workflows:write"]);
+    // Read from the document: not planned, an action id in the path, open to an agent's scope.
     const routes = Object.entries(document.paths).flatMap(([path, operations]) =>
-      /^\/v1\/actions\/\{[a-z_]+\}|\{action_id\}/.test(path)
+      /^\/v1\/actions\/\{id\}|\{action_id\}/.test(path)
         ? Object.entries(operations)
             .filter(
               ([, o]) =>
-                o["x-levyrail-status"] === "implemented" &&
+                o["x-levyrail-status"] !== "planned" &&
                 (o.security ?? []).some((s) => (s.apiKey ?? []).some((x) => agentScopes.has(x))),
             )
-            .map(([method]) => ({ method: method.toUpperCase(), path }))
+            .map(([method]) => `${method.toUpperCase()} ${path}`)
         : [],
     );
-    // The five of ADR-014 §2.3 at least; a route added to the document later is swept unasked.
-    expect(routes.length).toBeGreaterThanOrEqual(5);
-    // A body that passes the route's own validation, so the answer comes from the lookup.
-    const bodies: Record<string, unknown> = {
-      "/v1/actions/{id}/result": {
-        execution_token: "x".repeat(60),
+    // The five of ADR-014 §2.3 are among them; a route added to the document later is swept unasked.
+    expect(routes).toEqual(
+      expect.arrayContaining([
+        "GET /v1/actions/{id}",
+        "GET /v1/actions/{id}/receipt",
+        "POST /v1/actions/{id}/cancel",
+        "POST /v1/actions/{id}/execution-token",
+        "POST /v1/actions/{id}/result",
+      ]),
+    );
+    // A body that passes the route's own checks for this action, so that only the lookup can refuse.
+    const bodies: Record<string, (token: string) => unknown> = {
+      "/v1/actions/{id}/result": (token) => ({
+        execution_token: token,
         outcome: "succeeded",
         cost: { state: "unknown" },
-      },
+      }),
     };
-    const real = await proposed(keys.A.real, "r");
-    const sand = await proposed(keys.A.sandbox, "s");
     const missing = "00000000-0000-4000-8000-00000000dead";
     const snapshot = async () =>
       JSON.stringify(await t.db.select().from(actions).orderBy(actions.id), (_k, v: unknown) =>
         typeof v === "bigint" ? v.toString() : v,
       );
-    const before = await snapshot();
-    for (const { method, path } of routes) {
-      const ask = (key: string, id: string) =>
-        call(
-          app,
-          method,
-          path.replace(/\{[a-z_]+\}/, id),
-          key,
-          method === "GET" ? undefined : (bodies[path] ?? {}),
-          "sweep",
-        );
-      // A 400 here means the route validates a body this test does not know: add it to `bodies`.
-      const want = await notFoundOf(await ask(keys.A.real, missing));
-      expect(await notFoundOf(await ask(keys.A.sandbox, missing)), `${method} ${path}`).toBe(want);
-      expect(await notFoundOf(await ask(keys.A.real, sand)), `${method} ${path}`).toBe(want);
-      expect(await notFoundOf(await ask(keys.A.sandbox, real)), `${method} ${path}`).toBe(want);
-      for (const id of [real, sand])
+    let n = 0;
+    for (const route of routes) {
+      const [method = "", path = ""] = route.split(" ");
+      // Fresh actions per route and tenant, each with a token minted by its own key.
+      const tokens = new Map<string, string>();
+      const made = async (key: string) => {
+        // A small hold, so that the sandbox budget of this file covers every route's actions.
+        const p = await propose(key, `sw-${String(++n)}`, {
+          estimate: { amount_micros: "1000", currency: "USD" },
+        });
+        expect(p.status).toBe(201);
+        const id = String((await json(p)).action_id);
+        const r = await call(app, "POST", `/v1/actions/${id}/execution-token`, key, {}, "mint");
+        expect(r.status).toBe(201);
+        tokens.set(id, String((await json(r)).execution_token));
+        return id;
+      };
+      const of = {
+        A: { real: await made(keys.A.real), sandbox: await made(keys.A.sandbox) },
+        B: { real: await made(keys.B.real), sandbox: await made(keys.B.sandbox) },
+      };
+      const ask = (key: string, id: string, token = tokens.get(id) ?? "") => {
+        const filled = path.replace(/\{(id|action_id)\}/, id);
+        expect(filled, route).not.toMatch(/[{}]/);
+        const body = method === "GET" ? undefined : (bodies[path]?.(token) ?? {});
+        return call(app, method, filled, key, body, `sweep-${String(++n)}`);
+      };
+      const before = await snapshot();
+      for (const [own, other] of [
+        ["A", "B"],
+        ["B", "A"],
+      ] as const) {
+        // A missing action, with a token that is valid for another one.
+        const want = await notFoundOf(await ask(keys[own].real, missing, tokens.get(of[own].real)));
+        const same = async (key: string, id: string) => {
+          expect(await notFoundOf(await ask(key, id)), route).toBe(want);
+        };
+        // The other kind, both ways, each call carrying the action's own valid token.
+        await same(keys[own].real, of[own].sandbox);
+        await same(keys[own].sandbox, of[own].real);
+        // The other tenant, with either kind of key.
+        for (const kind of ["real", "sandbox"] as const) {
+          await same(keys[other][kind], of[own].real);
+          await same(keys[other][kind], of[own].sandbox);
+        }
+      }
+      expect(await snapshot(), route).toBe(before);
+      // The control: the same request from the action's own key is not that 404, so the refusals
+      // above came from the lookup by kind and tenant and from nothing else.
+      for (const o of ["A", "B"] as const)
         for (const kind of ["real", "sandbox"] as const)
-          expect(await notFoundOf(await ask(keys.B[kind], id)), `${method} ${path}`).toBe(want);
+          expect((await ask(keys[o][kind], of[o][kind])).status, route).not.toBe(404);
     }
-    expect(await snapshot()).toBe(before);
   });
 
   it("without the server's limit a sandbox proposal fails closed: 500, nothing written, the real key still works", async () => {
