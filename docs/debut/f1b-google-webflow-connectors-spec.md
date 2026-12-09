@@ -1,7 +1,6 @@
 # Debut feature 1b: Webflow, Search Console and Business Profile read-backs, and the connect buttons
 
-Status: **proposal, for review (C4), C1's database and ADR answers (§7) and five founder decisions
-(§8).** Owner: C3 (assigned on #278, 7533170019, which moves the connect routes of ADR-011 §6
+Status: **agreed by the founder (§8); C4 pre-reads §3 and §4.2; C1 confirms §7 (database).** Owner: C3 (assigned on #278, 7533170019, which moves the connect routes of ADR-011 §6
 slice 6 from C1 to C3; C1 keeps the database functions and the worker port, §7). Extends `docs/debut/f1-connectors-spec.md` (F1)
 and ADR-011 §2.5; everything F1 says about the port, the evidence key, the receipt and the sealed
 secret holds here unchanged unless a section below says otherwise. No code before this spec is
@@ -205,19 +204,16 @@ client from sign-in, so the sign-in consent screen never asks for Search Console
 4. **C2:** the variables of §5 in `render.yaml` (the Google connect pair on the worker too), the Google and Webflow apps in
    `docs/runbook/oauth-apps.md`, and the connect screen's buttons.
 
-## 8. Founder decisions asked
+## 8. Founder decisions (#278 7535917813, 9 Dec 2026, 01:30 Warsaw: all as proposed)
 
-- **D6: order.** Proposed: Webflow (paste) → connect buttons (Notion, Shopify, Webflow) → Search
-  Console (after ADR-011b) → Business Profile.
-- **D7: Search Console at the debut on an unverified Google app** (warning screen, ≤ 100 users,
-  §4.3) until Google verifies it? Proposed: yes, production mode, not testing.
-- **D8: Business Profile.** Its only scope, `business.manage`, can write (to check). F1 D1/D2 say
-  Levyrail holds no credential that can write. Proposed: **(b)** `business_profile.create_post`
-  ends `self_reported` at the debut, as Gmail (F1 §4b), with no account; (a) — store a token that
-  can write and rely on the port sending `GET` only — would reverse D1 for one provider. Google
-  also grants the Business Profile API per project on request (to check), which may not arrive
-  before the end of December.
-- **D9: URL inspection** (is a page indexed) is a `POST` in Search Console's API (to check), which
-  the port refuses (F1 §4). Proposed: not at the debut.
-- **D10: Search Console sites per org.** Proposed: several (one live account per org and site),
-  because an agency manages many; every other provider keeps one per org in the beta.
+- **D6: order.** Webflow (paste) → connect buttons (Notion, Shopify, Webflow) → Search Console
+  (after ADR-011b) → Business Profile.
+- **D7: Search Console at the debut on an unverified Google app** (production mode, warning screen,
+  ≤ 100 users, §4.3); the founder applies for Google's verification.
+- **D8: Business Profile (b).** `business_profile.create_post` ends `self_reported` at the debut,
+  as Gmail (F1 §4b), with no account and no token that can write; the founder applies for the
+  Business Profile API access.
+- **D9: URL inspection** (a `POST`, F1 §4) is after the debut.
+- **D10: Search Console sites per org.** Several (one live account per org and site); every other
+  provider keeps one per org in the beta.
+- **ADR-011b** (§4.2) is written by C3 and reviewed by C4; C1 confirms the database part.
