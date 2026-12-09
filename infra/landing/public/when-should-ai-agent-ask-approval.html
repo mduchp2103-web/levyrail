@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>When should an AI agent ask for approval? · Levyrail</title>
+    <meta
+      name="description"
+      content="A simple test for which AI agent actions need a person first: can it be undone, who sees it, what it costs, and how sure the agent is."
+    />
+    <link rel="canonical" href="https://levyrail.com/when-should-ai-agent-ask-approval" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="When should an AI agent ask for approval? · Levyrail" />
+    <meta
+      property="og:description"
+      content="A simple test for which AI agent actions need a person first: can it be undone, who sees it, what it costs, and how sure the agent is."
+    />
+    <meta property="og:url" content="https://levyrail.com/when-should-ai-agent-ask-approval" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/when-should-ai-agent-ask-approval",
+            "url": "https://levyrail.com/when-should-ai-agent-ask-approval",
+            "name": "When should an AI agent ask for approval? · Levyrail",
+            "description": "A simple test for which AI agent actions need a person first: can it be undone, who sees it, what it costs, and how sure the agent is.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Should I start by approving everything?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "For a new agent, yes, for a short time. Then move routine actions to rules, so people keep reading the approvals that matter."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What if the agent is not sure?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Treat it like a new action and ask a person. An agent that is unsure should propose, not act."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does an action allowed by a rule still get checked?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "With Levyrail, yes. The result is read back where Levyrail can, and the receipt says VERIFIED, SELF-REPORTED or UNKNOWN. See verify what your agent did."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>When should an AI agent ask for approval?</h1>
+        <p class="lead">
+          Asking about everything wastes people's time. Asking about nothing is how mistakes go
+          live. Four questions sort one from the other.
+        </p>
+        <h2 id="short-answer">The short answer</h2>
+        <p>
+          Ask a person when the action is hard to undo, when other people will see it, when it
+          spends money, or when it is new. Let a rule allow the rest, and check the result of
+          everything.
+        </p>
+        <h2 id="four-questions">Four questions</h2>
+        <ol>
+          <li>
+            <strong>Can it be undone?.</strong> A draft can be deleted. A sent email, a refund or a
+            payment cannot. The harder an action is to undo, the more it needs a person first.
+          </li>
+          <li>
+            <strong>Who will see it?.</strong> A note in your own system is private. A post on a
+            client's site or a reply to a customer is public. Public actions need more care.
+          </li>
+          <li>
+            <strong>What does it cost?.</strong> Set a cap. Below it, a rule can allow the action.
+            Above it, a person decides, or the action is refused.
+          </li>
+          <li>
+            <strong>Is it new?.</strong> The first time an agent does something, a person should
+            look. Once the pattern is known, a rule can take over.
+          </li>
+        </ol>
+        <h2 id="examples">Examples</h2>
+        <ul>
+          <li>
+            <strong>Usually allowed by a rule:</strong> saving a draft, reading data, a small paid
+            API call under the cap.
+          </li>
+          <li>
+            <strong>Usually needs a person:</strong> publishing a post, sending an email to a
+            customer, a refund, a payment above the cap.
+          </li>
+          <li>
+            <strong>Usually refused:</strong> anything outside the agent's job, or above a hard
+            limit.
+          </li>
+        </ul>
+        <h2 id="where-levyrail-fits">Where Levyrail fits</h2>
+        <ul>
+          <li>
+            <strong>Your policy decides.</strong> For each action, the policy allows it, refuses it,
+            or asks a person.
+          </li>
+          <li>
+            <strong>Cost is checked first.</strong> An action over its cap is refused before anyone
+            is asked.
+          </li>
+          <li>
+            <strong>The person approves the exact version.</strong> A change needs a new approval.
+          </li>
+          <li>
+            <strong>Every action gets a receipt,</strong> whether a rule allowed it or a person did.
+          </li>
+        </ul>
+        <h2 id="questions">Questions</h2>
+        <h3>Should I start by approving everything?</h3>
+        <p>
+          For a new agent, yes, for a short time. Then move routine actions to rules, so people keep
+          reading the approvals that matter.
+        </p>
+        <h3>What if the agent is not sure?</h3>
+        <p>
+          Treat it like a new action and ask a person. An agent that is unsure should propose, not
+          act.
+        </p>
+        <h3>Does an action allowed by a rule still get checked?</h3>
+        <p>
+          With Levyrail, yes. The result is read back where Levyrail can, and the receipt says
+          VERIFIED, SELF-REPORTED or UNKNOWN. See
+          <a href="/verify-ai-agent-actions">verify what your agent did</a>.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li>
+            <a href="/guide-ai-agent-wordpress"
+              >How to let an AI agent publish to WordPress safely</a
+            >
+          </li>
+          <li><a href="/what-is-x402">What is x402 and how to cap agent spending</a></li>
+          <li>
+            <a href="/human-in-the-loop-ai-agents"
+              >Human-in-the-loop approval patterns for AI agents</a
+            >
+          </li>
+          <li>
+            <a href="/ai-agent-audit-trail">How to keep an audit trail of what AI agents do</a>
+          </li>
+          <li><a href="/ai-agent-api-keys">How to give an AI agent API keys safely</a></li>
+          <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+          <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
