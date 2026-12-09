@@ -22,7 +22,11 @@ type FieldError = { readonly path: string; readonly message: string };
 
 const problem = (status: number, code: string, detail?: string) =>
   new ApiProblem({ status, code, ...(detail === undefined ? {} : { detail }) });
-/** A `validation_failed` always names its fields (api-spec §1.7, `Problem.errors`). */
+/**
+ * A `validation_failed` always names its fields (api-spec §1.7, `Problem.errors`). The entries are
+ * approximate: one per field here, where the real API lists zod's issues (an unknown key is one
+ * `unrecognized_keys` entry at "$"). No screen reads `errors[].path`.
+ */
 function invalid(errors: readonly FieldError[]): ApiProblem {
   const answer: Problem & { errors: readonly FieldError[] } = {
     status: 400,

@@ -47,6 +47,11 @@ describe("the dev fake answers the monthly report per workspace", () => {
           .toString();
       expect(r.cost[0]?.metered_micros).toBe(sum("metered"));
       expect(r.cost[0]?.reconciled_micros).toBe(sum("reconciled"));
+      // measured = metered − self-reported, as the API derives it.
+      const c = r.cost[0];
+      expect(BigInt(c?.measured_micros ?? "x")).toBe(
+        BigInt(c?.metered_micros ?? "0") - BigInt(c?.self_reported_micros ?? "0"),
+      );
     },
   );
 
