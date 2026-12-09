@@ -304,8 +304,8 @@ provider; for Notion it is the only check, D2).
 
 ### 5c. Amendment for F1c: Shopify content scopes (D-c1)
 
-Status: **proposed, for C1's agreement** (hard rule 8). The founder decided D-c1 yes on 9/12
-(#278 7548160521, F1c `f1c-notion-shopify-content-spec.md` §5). No code before C1 agrees.
+Status: **agreed** by C1 on 9/12 (#1043 7553705189), option (a) of point 3. The founder decided
+D-c1 yes on 9/12 (#278 7548160521, F1c `f1c-notion-shopify-content-spec.md` §5).
 
 1. **What a Shopify key may hold.** §5b point 2 requires `read_orders`. From this amendment a
    Shopify token is accepted when `access_scopes.json` lists **at least one** of `read_orders`,
@@ -326,7 +326,7 @@ Status: **proposed, for C1's agreement** (hard rule 8). The founder decided D-c1
      dashboard can show beside each type whether the account covers it (F1c §5).
    - (b) **Read at verification.** The port reads `access_scopes.json` before the content read:
      no migration, one more `GET` per verification, always current.
-   - Proposed: (a). A scope removed later in Shopify then shows as the provider's `403`, which is
+   - Chosen: (a) (C1, 9/12). A scope removed later in Shopify then shows as the provider's `403`, which is
      `read_failed` (`unknown`), never a pass, so (a) stays safe without re-reading.
    - **Accounts stored before (a)** (C4 on #1043): the migration backfills each existing Shopify
      row with `{read_orders}`, which §5b guaranteed at connect, and nothing more. A NULL or empty
@@ -334,9 +334,12 @@ Status: **proposed, for C1's agreement** (hard rule 8). The founder decided D-c1
      only the three known handles, filtered at connect; it never stores any other handle, `write_*`
      included.
 4. **Code that changes.** `checkPastedKey` (`packages/connectors-verified/src/key-check.ts`, C3):
-   the scope rule of point 1, and it returns the granted read handles for (a). The route
-   (`apps/api/src/routes/connectors.ts`), the port (`apps/worker`) and the migration are C1's;
-   the owner of each code PR is named here when C1 agrees (rule 15).
+   the scope rule of point 1, and it returns the granted read handles for (a). Owners (C1 on
+   #1043): C3 writes `checkPastedKey` and passes its handles from the two connect routes
+   (`apps/api/src/routes/connectors.ts`, with C1's OK, and `connect-oauth.ts`); C1 writes the
+   migration, `connect_connector_account` / `oauth_complete_connect`, the `@levyrail/db` wrappers
+   and the worker port. `shopify.publish_product` and `shopify.publish_article` also join
+   `PER_CUSTOMER_HOST` (#1046).
 5. **Tests first.** `checkPastedKey`: each of the three scopes alone is `ok`; none of them is
    `refused`; any `write_` handle is `can_write` whatever else is listed; an unknown read scope
    alone is `refused`, and so is one of the three plus another read handle (`read_customers`). Port: a content type without its scope is `unknown` / `scope_missing` with
