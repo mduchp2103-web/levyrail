@@ -239,6 +239,45 @@ describe("a verified connector receipt", () => {
     ).toBe(true);
   });
 
+  it("a Webflow publish: verified with its publish time, or unknown item_not_found / not_published (F1b §3.1)", () => {
+    const live = {
+      provider: "webflow",
+      object_id: "6512a3f4b5c6d7e8f9a0b1d3@2026-12-10T10:00:00.123Z",
+      object_status: "live",
+      amount_minor: null,
+      currency: null,
+      created_at: null,
+      last_edited_time: T,
+      properties_checked: "3",
+      matched_by: null,
+    };
+    expect(ActionReceiptV1.safeParse(verified("webflow.publish_item", live)).error?.issues).toBe(
+      undefined,
+    );
+    for (const error of ["item_not_found", "not_published"])
+      expect(
+        parses(
+          receipt(
+            "webflow.publish_item",
+            {
+              status: "UNKNOWN",
+              planned_checks: ["connector_read"],
+              results: [
+                READ(
+                  { ...live, verdict: "unknown", object_id: null, last_edited_time: null, error },
+                  "unknown",
+                ),
+              ],
+            },
+            "self_reported",
+          ),
+        ),
+        error,
+      ).toBe(true);
+    // A Webflow read is evidence of a Webflow action only.
+    expect(parses(verified("notion.update_page", live))).toBe(false);
+  });
+
   it("is a mismatch with the failing check named (FAILED), or unknown with the reason (UNKNOWN)", () => {
     for (const failed of [
       "wrong_parent",
