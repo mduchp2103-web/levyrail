@@ -165,8 +165,8 @@ C3 writes the contract, the OpenAPI and the api-spec text; C2 implements the ses
 (`apps/api/src/auth/**`).
 
 1. api-spec §6.3: `GET /v1/session` gains `clients: [{ id, name, current }]` (additive; the route
-   is C2's), **or** a new `GET /v1/clients` (session). Proposed: the new route, so the session body
-   stays small.
+   is C2's), **or** a new `GET /v1/clients` (session). **Decided: the new route**, so the session
+   body stays small (C2's CSRF answer, item 5, assumes it).
 2. New `POST /v1/session/client { client_id }` (session, CSRF, closed body): `200` with the new
    session and its new `csrf_token`, the new cookie set in the same response (new secret, new
    CSRF token); `404 not_found`; `403 account_locked`. The web client replaces its token; other
@@ -180,8 +180,8 @@ C3 writes the contract, the OpenAPI and the api-spec text; C2 implements the ses
 4. §1.4 gains one exception: "A session chooses its client only through
    `POST /v1/session/client`, among those its credential allows; no other route takes a tenant id."
    §4.12 and §4.12a: "the session's client" instead of "the org".
-5. Every route of A.5: an API key or agent principal is `403 wrong_principal_kind` (as on
-   `/v1/report/branding`); `GET /v1/clients` is a read that lists tenants, so it needs the CSRF
+5. Every route of A.5: an agent key is `403 wrong_principal_kind`, a human key `403 session_required`
+   (as on `/v1/report/branding`, api-spec §4.12a); `GET /v1/clients` is a read that lists tenants, so it needs the CSRF
    header too (like `/v1/report`; C2 adds the path to `CSRF_READ` and
    `apps/web/test/csrf-read-drift.test.ts`); switch and add use the existing per-session/IP rate
    limiter. A foreign, a same-account-without-user and an unknown id get the same `404` body with
@@ -202,7 +202,8 @@ the month. A's person has users in A1 and A2. A second person with a user in A1 
 - Switch to B1, to A2 by the second person, and to a random uuid: the same `404` body, byte for
   byte; nothing written (session row, events counts unchanged).
 - After a switch the old cookie is `401`; the new session has a different tag.
-- A key or agent principal cannot list, add or switch (`403 wrong_principal_kind`).
+- An agent key cannot list, add or switch (`403 wrong_principal_kind`); a human key cannot either
+  (`403 session_required`).
 - The switched session keeps the old absolute expiry; its `csrf_token` differs from the old one and
   the old token is refused.
 - `GET /v1/clients` without the CSRF header is refused.
