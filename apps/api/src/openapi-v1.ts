@@ -1158,7 +1158,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/clients",
     id: "listClients",
-    status: "planned",
+    status: "implemented",
     summary:
       "The clients of the account the session may switch to, and which one is the session's (spec §6.3a)",
     credential: "session",
@@ -1173,7 +1173,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/clients",
     id: "createClient",
-    status: "planned",
+    status: "implemented",
     summary:
       "Add a client to the account, provisioned as sign-up provisions one; it does not switch (spec §6.3a)",
     credential: "session",
@@ -1196,7 +1196,7 @@ const DEFS: readonly Def[] = [
     path: "/v1/session/client",
     id: "switchSessionClient",
     setsSession: true,
-    status: "planned",
+    status: "implemented",
     summary:
       "Replace the session with a new one bound to another client of the account; the new session keeps the old one's expiry (spec §6.3a)",
     credential: "session",
