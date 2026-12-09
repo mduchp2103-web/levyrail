@@ -33,14 +33,20 @@ const CHANGED = new Set(["snapshot_mismatch", "not_pending", "action_expired"]);
 /** Proposal content is shown as text, never as markup (dashboard-screens.md). */
 function Content({ value }: { value: unknown }) {
   if (typeof value !== "object" || value === null || Array.isArray(value))
-    return <pre>{JSON.stringify(value, null, 2)}</pre>;
+    return (
+      <pre role="region" tabIndex={0} aria-label="Proposed content">
+        {JSON.stringify(value, null, 2)}
+      </pre>
+    );
   return (
     <dl>
       {Object.entries(value).map(([name, v]) => (
         <div key={name}>
           <dt>{name}</dt>
           <dd>
-            <pre>{typeof v === "string" ? v : JSON.stringify(v, null, 2)}</pre>
+            <pre role="region" tabIndex={0} aria-label={name}>
+              {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
+            </pre>
           </dd>
         </div>
       ))}

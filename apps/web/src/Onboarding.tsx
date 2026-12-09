@@ -206,7 +206,9 @@ export function Onboarding({
                 In your terminal run the line below, paste the key at the empty prompt and press
                 Enter. This keeps the key out of your shell history. The key is shown once.
               </p>
-              <pre>read -rs LEVYRAIL_API_KEY &amp;&amp; export LEVYRAIL_API_KEY</pre>
+              <pre role="region" tabIndex={0} aria-label="Command that reads the key">
+                read -rs LEVYRAIL_API_KEY &amp;&amp; export LEVYRAIL_API_KEY
+              </pre>
               <code data-testid="new-key">{key.key}</code>
               <button
                 type="button"
@@ -231,7 +233,14 @@ export function Onboarding({
           <p>
             Run this in the same terminal. Your agent proposes; Levyrail decides by your policy.
           </p>
-          <pre data-testid="script">{script.propose}</pre>
+          <pre
+            role="region"
+            tabIndex={0}
+            aria-label="Script that proposes an action"
+            data-testid="script"
+          >
+            {script.propose}
+          </pre>
         </li>
         <li>
           <h2>Approve it</h2>
@@ -256,7 +265,14 @@ export function Onboarding({
             After the approval your agent asks for an execution token, does its own work, and
             reports the result. Levyrail records what your agent reports as self-reported.
           </p>
-          <pre data-testid="script-execute">{script.execute}</pre>
+          <pre
+            role="region"
+            tabIndex={0}
+            aria-label="Script that executes and reports"
+            data-testid="script-execute"
+          >
+            {script.execute}
+          </pre>
         </li>
       </ol>
       <QuickstartTs

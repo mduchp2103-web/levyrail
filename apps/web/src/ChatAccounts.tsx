@@ -276,7 +276,7 @@ export function ChatAccounts({
           {identities.length === 0 ? (
             <p>No chat accounts linked.</p>
           ) : (
-            <table aria-labelledby="chat-accounts-title">
+            <table tabIndex={0} aria-labelledby="chat-accounts-title">
               <thead>
                 <tr>
                   <th scope="col">Account</th>

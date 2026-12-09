@@ -358,7 +358,7 @@ export function NotificationSettings({
               </h2>
               {draft.destinations.length === 0 && <p>No destinations yet.</p>}
               {draft.destinations.length > 0 && (
-                <table aria-labelledby="alerts-title">
+                <table tabIndex={0} aria-labelledby="alerts-title">
                   <thead>
                     <tr>
                       <th scope="col">Destination</th>

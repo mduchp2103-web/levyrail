@@ -175,7 +175,7 @@ export function ApiKeys({ api }: { api: Api }) {
         </LoadFailed>
       )}
       {load === "ready" && keys.length === 0 && <p>No keys yet.</p>}
-      <table>
+      <table tabIndex={0} aria-label="API keys">
         <thead>
           <tr>
             <th>Key</th>
