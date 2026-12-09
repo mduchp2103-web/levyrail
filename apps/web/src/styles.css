@@ -443,6 +443,50 @@ dd {
   padding-inline: 20px; /* an alert keeps its own vertical padding */
 }
 
+/* An empty list or empty state (EmptyState): the landing's mark as an outline, a title line, a
+   line of guidance in the muted ink, then the page's own link or button. */
+.empty-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 12px 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  max-width: 640px;
+}
+.empty-art {
+  flex: none;
+  margin-top: 2px;
+}
+.empty-art-disc {
+  fill: var(--bg);
+  stroke: var(--line);
+}
+.empty-art-rail {
+  stroke: var(--muted);
+}
+.empty-art-tie {
+  stroke: var(--muted);
+  opacity: 0.45;
+}
+.empty-state-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.empty-state-text > * {
+  margin: 0;
+}
+.empty-state-text > :first-child {
+  font-weight: 600;
+}
+.empty-state-text > * + * {
+  margin-top: 4px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
 @media (max-width: 640px) {
   main {
     padding: 12px 14px 48px;
@@ -478,6 +522,16 @@ label > select {
   header {
     position: static;
     height: auto;
+  }
+  /* An empty state prints as its words only (EmptyState). */
+  .empty-art {
+    display: none;
+  }
+  .empty-state {
+    border: 0;
+    padding: 0;
+    background: none;
+    max-width: none;
   }
 }
 /* The client version of the report (F3 §5): the agency's accent, and a clean printed page. */
