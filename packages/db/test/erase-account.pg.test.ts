@@ -109,6 +109,8 @@ const KEPT = [
   "quote_bindings",
   "quote_events",
   "report_branding_events",
+  // 0086: a kind, a closed reason and a time of a connector account; no text.
+  "connector_account_events",
   "settlements",
   "supplies",
   "supply_events",
