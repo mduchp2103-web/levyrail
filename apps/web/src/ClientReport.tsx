@@ -1,0 +1,363 @@
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { ApiProblem } from "./api.js";
+import type { BrandingApi, ReportBranding } from "./branding.js";
+import type { MonthlyReport, ReportApi } from "./report.js";
+import { CLIENT_REPORT_PATH, COUNTS, lastMonths, money, REPORT_PATH, rowCost } from "./Report.js";
+import { Link } from "./router.js";
+
+export { CLIENT_REPORT_PATH };
+
+type Read<T> =
+  | { readonly kind: "loading" | "failed" | "unavailable" }
+  | { readonly kind: "ready"; readonly value: T };
+
+const EVIDENCE = { verified: "verified", observed: "observed", self_reported: "self-reported" };
+const ACCENT = /^#[0-9a-f]{6}$/;
+
+/**
+ * `/report/client`: the month's report under the agency's name, for the agency's own client
+ * (F3 spec §2, §5). It is drawn without the app's header and names Levyrail nowhere, not even in
+ * the tab title a browser prints. Every figure is the server's (api-spec §4.12); the page adds
+ * nothing up. Stored text is rendered as React text, and the logo is the only thing loaded from
+ * another origin.
+ */
+export function ClientReport({
+  api,
+  now = () => new Date(),
+}: {
+  api: ReportApi & BrandingApi;
+  now?: () => Date;
+}) {
+  const months = lastMonths(now());
+  const [month, setMonth] = useState(months[0] ?? "");
+  const [brand, setBrand] = useState<Read<ReportBranding | null>>({ kind: "loading" });
+  const [report, setReport] = useState<Read<MonthlyReport>>({ kind: "loading" });
+  const latestBrand = useRef(0);
+  const latestReport = useRef(0);
+
+  const readBrand = useCallback(() => {
+    const mine = ++latestBrand.current;
+    setBrand({ kind: "loading" });
+    api.getReportBranding().then(
+      (value) => {
+        if (mine === latestBrand.current) setBrand({ kind: "ready", value });
+      },
+      (err: unknown) => {
+        if (mine !== latestBrand.current) return;
+        const apis404 =
+          err instanceof ApiProblem &&
+          err.problem.status === 404 &&
+          err.problem.code === "not_found";
+        setBrand({ kind: apis404 ? "unavailable" : "failed" });
+      },
+    );
+  }, [api]);
+
+  const readReport = useCallback(
+    (m: string) => {
+      const mine = ++latestReport.current;
+      setReport({ kind: "loading" }); // no figures of another month while this one is in flight
+      api.getReport(m).then(
+        (value) => {
+          if (mine === latestReport.current) setReport({ kind: "ready", value });
+        },
+        () => {
+          if (mine === latestReport.current) setReport({ kind: "failed" });
+        },
+      );
+    },
+    [api],
+  );
+
+  useEffect(readBrand, [readBrand]);
+  useEffect(() => {
+    readReport(month);
+  }, [readReport, month]);
+
+  const name = brand.kind === "ready" ? (brand.value?.display_name ?? null) : null;
+  // The printed page carries the tab title: the agency's, never the app's.
+  useLayoutEffect(() => {
+    if (name === null) return;
+    const before = document.title;
+    document.title = `${name}, report ${month}`;
+    return () => {
+      document.title = before;
+    };
+  }, [name, month]);
+
+  const controls = (
+    <div className="screen-only">
+      <p>
+        <Link to={REPORT_PATH}>Back to the report</Link> · Print this page, or save it as a PDF from
+        the browser&apos;s print dialog.
+      </p>
+      <label>
+        Month (UTC){" "}
+        <select
+          value={month}
+          onChange={(e) => {
+            setMonth(e.target.value);
+          }}
+        >
+          {(months.includes(month) ? months : [...months, month]).map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+
+  if (brand.kind === "unavailable")
+    return (
+      <section>
+        {controls}
+        <p>The client version is not available on this server yet.</p>
+      </section>
+    );
+  if (brand.kind === "ready" && brand.value === null)
+    return (
+      <section>
+        {controls}
+        <p>
+          No branding is saved yet. Save your name for the client version on{" "}
+          <Link to={REPORT_PATH}>the report page</Link> first.
+        </p>
+      </section>
+    );
+  if (brand.kind === "failed" || report.kind === "failed" || report.kind === "unavailable")
+    return (
+      <section>
+        {controls}
+        <p role="alert">
+          Could not load the client version.{" "}
+          <button
+            type="button"
+            onClick={() => {
+              if (brand.kind === "failed") readBrand();
+              if (report.kind !== "ready") readReport(month);
+            }}
+          >
+            Try again
+          </button>
+        </p>
+      </section>
+    );
+  if (brand.kind !== "ready" || brand.value === null || report.kind !== "ready")
+    return (
+      <section>
+        {controls}
+        <p role="status">Loading the client version…</p>
+      </section>
+    );
+
+  return (
+    <>
+      {controls}
+      <ClientBody
+        branding={brand.value}
+        report={report.value}
+        current={report.value.month === months[0]}
+      />
+    </>
+  );
+}
+
+function ClientBody({
+  branding,
+  report,
+  current,
+}: {
+  branding: ReportBranding;
+  report: MonthlyReport;
+  current: boolean;
+}) {
+  const { totals, cost, x402_payments: x402, budget, rows } = report;
+  const accent =
+    branding.accent_color !== null && ACCENT.test(branding.accent_color)
+      ? ({ "--accent": branding.accent_color } as CSSProperties)
+      : undefined;
+  const [logoFailed, setLogoFailed] = useState(false);
+  const evidence = totals.succeeded_by_evidence;
+  return (
+    <article className="client-report" data-testid="client-report" style={accent}>
+      <div className="client-head">
+        {branding.logo_url !== null && !logoFailed && (
+          // A logo that cannot be loaded (gone, or not allowed by the page's CSP) is left out,
+          // not shown as a broken image on the client's copy.
+          <img
+            src={branding.logo_url}
+            alt={`${branding.display_name} logo`}
+            referrerPolicy="no-referrer"
+            onError={() => {
+              setLogoFailed(true);
+            }}
+          />
+        )}
+        <h1>{branding.display_name}</h1>
+        <p>
+          Report of agent actions, {report.month} (UTC). Generated {report.generated_at} UTC.
+        </p>
+      </div>
+
+      <h2>Actions</h2>
+      <dl>
+        {COUNTS.map(([key, label]) => (
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd>{totals[key]}</dd>
+          </div>
+        ))}
+        <div>
+          <dt>Succeeded, by evidence</dt>
+          <dd>
+            {evidence.verified} verified, {evidence.observed} observed, {evidence.self_reported}{" "}
+            self-reported
+          </dd>
+        </div>
+      </dl>
+      <p data-testid="evidence-legend">
+        <em>Verified:</em> the outcome was checked with an independent read of the target, and the
+        evidence is kept in the action records. <em>Observed:</em> the outcome was seen through a
+        read-only check. <em>Self-reported:</em> the agent or the account holder said so, and it was
+        not checked. These words describe the action records; they are not an audit by{" "}
+        {branding.display_name}.
+      </p>
+
+      <h2 id="client-cost">Cost</h2>
+      {cost.length === 0 ? (
+        <p>No cost this month.</p>
+      ) : (
+        <table aria-labelledby="client-cost">
+          <thead>
+            <tr>
+              <th scope="col">Currency</th>
+              <th scope="col">Checked against a provider&apos;s bill</th>
+              <th scope="col">Self-reported</th>
+              <th scope="col">Measured</th>
+              <th scope="col">Actions with cost still pending</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cost.map((c) => (
+              <tr key={c.currency}>
+                <th scope="row">{c.currency}</th>
+                <td>{money(c.reconciled_micros, c.currency)}</td>
+                <td>{money(c.self_reported_micros, c.currency)}</td>
+                <td>{money(c.measured_micros, c.currency)}</td>
+                <td>{c.pending_actions}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p>
+        Checked: read from a provider&apos;s bill. Self-reported: what the agent reported, or a
+        person who settled an unknown outcome; not checked. Measured: counted when the work was
+        done, not yet checked against a bill. A cost still pending is counted as an action, not as
+        zero.
+      </p>
+
+      {x402.length > 0 && (
+        <>
+          <h2 id="client-x402">Payments made by the agent (x402)</h2>
+          <table aria-labelledby="client-x402">
+            <thead>
+              <tr>
+                <th scope="col">Network</th>
+                <th scope="col">Token contract</th>
+                <th scope="col">Amount, in the token&apos;s smallest unit</th>
+                <th scope="col">Payments</th>
+              </tr>
+            </thead>
+            <tbody>
+              {x402.map((p) => (
+                <tr key={`${p.network} ${p.asset}`}>
+                  <td>{p.network}</td>
+                  <td>
+                    <code>{p.asset}</code>
+                  </td>
+                  <td>{p.amount}</td>
+                  <td>{p.payments}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>
+            Self-reported: the agent paid and said so; no chain was checked. Not part of the cost
+            above.
+          </p>
+        </>
+      )}
+
+      {budget !== null && current && (
+        <>
+          <h2>Budget this month</h2>
+          <p>
+            Limit {money(budget.limit_micros, budget.currency)}; spent{" "}
+            {money(budget.spent_micros, budget.currency)}; held for actions in flight{" "}
+            {money(budget.held_micros, budget.currency)}; available{" "}
+            {money(budget.available_micros, budget.currency)}.
+          </p>
+        </>
+      )}
+
+      <h2 id="client-rows">Each action</h2>
+      {rows.length === 0 ? (
+        <p>No actions this month.</p>
+      ) : (
+        <>
+          {report.more && <p>Showing the newest actions only: more exist this month.</p>}
+          <table aria-labelledby="client-rows">
+            <thead>
+              <tr>
+                <th scope="col">Time (UTC)</th>
+                <th scope="col">Action</th>
+                <th scope="col">Target</th>
+                <th scope="col">Agent</th>
+                <th scope="col">Decision</th>
+                <th scope="col">Outcome</th>
+                <th scope="col">Evidence</th>
+                <th scope="col">Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.action_id}>
+                  <td>{r.created_at}</td>
+                  <td>{r.type}</td>
+                  <td>{r.target ?? "none"}</td>
+                  <td>{r.agent_name}</td>
+                  <td>
+                    {r.policy_decision}, {r.approval ?? "no approval needed"}
+                  </td>
+                  <td>
+                    {r.outcome ?? "not ended"}
+                    {r.settled_by_customer && " (settled by the customer, self-reported)"}
+                  </td>
+                  <td>{r.evidence_level === null ? "none" : EVIDENCE[r.evidence_level]}</td>
+                  <td>{rowCost(r.cost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      <div className="client-foot" data-testid="client-footer">
+        {branding.footer_text !== null && (
+          <p className="client-footer-text">{branding.footer_text}</p>
+        )}
+        <p>Generated from the action records of this account. Not an invoice or a tax document.</p>
+      </div>
+    </article>
+  );
+}
