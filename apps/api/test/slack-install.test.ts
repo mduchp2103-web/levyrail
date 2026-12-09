@@ -36,11 +36,13 @@ let slackStatus = 200;
 let logged: unknown[] = [];
 let completeThrows = false;
 let finds = 0;
+let begins = 0;
 
 const liveOf = (orgId: string) => rows.find((r) => r.orgId === orgId && !r.revoked);
 /** A fake of C1's functions with their stated meaning (packages/db/src/chat/slack.ts, 0091). */
 const store: SlackInstallStore = {
   begin: (orgId, f) => {
+    begins++;
     if (ended.has(f.sessionId)) return Promise.resolve("not_allowed");
     if (liveOf(orgId) !== undefined) return Promise.resolve("org_has_installation");
     flows.set(f.stateHash, { ...f, orgId, consumed: false });
@@ -141,11 +143,19 @@ beforeEach(() => {
   logged = [];
   completeThrows = false;
   finds = 0;
+  begins = 0;
 });
 
 const session = (t: Tenant | null, method: string, path: string) =>
   app.request(path, { method, headers: t === null ? {} : { Cookie: `sid=${t.session}` } });
 const start = (t: Tenant | null) => session(t, "POST", "/v1/chat/slack/install");
+/** `start` with a body: the route takes none (api-spec §4.15), an empty one or `{}` only. */
+const startWith = (t: Tenant, body: string) =>
+  app.request("/v1/chat/slack/install", {
+    method: "POST",
+    headers: { Cookie: `sid=${t.session}`, "Content-Type": "application/json" },
+    body,
+  });
 /** Starts a flow; answers its state, the binding cookie and the consent page. */
 const begun = async (t: Tenant) => {
   const r = await start(t);
@@ -153,8 +163,12 @@ const begun = async (t: Tenant) => {
   expect(r.headers.get("Cache-Control")).toBe("no-store");
   const { authorize_url } = (await r.json()) as { authorize_url: string };
   const state = new URL(authorize_url).searchParams.get("state") ?? "";
-  const cookie = (r.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
-  expect(cookie).toBe(`__Host-levyrail_oauth=${state}`);
+  const header = r.headers.get("Set-Cookie") ?? "";
+  // The whole binding cookie: host-only, script-proof, HTTPS only, sent on Slack's top-level GET.
+  expect(header).toBe(
+    `__Host-levyrail_oauth=${state}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`,
+  );
+  const cookie = header.split(";")[0] ?? "";
   return { state, cookie, authorize_url };
 };
 const callback = async (query: Record<string, string>, cookie: string | null) => {
@@ -210,6 +224,26 @@ describe("Slack installation (api-spec §4.15, fake store)", () => {
     expect(flows.size).toBe(1);
   });
 
+  it("start: no body; anything but an empty body or {} is 400 validation_failed, nothing begun", async () => {
+    for (const body of [
+      `{"org_id":"${B.org}"}`,
+      `{"user_id":"${B.user}"}`,
+      "[]",
+      "null",
+      "not json",
+      `{"pad":"${"x".repeat(2048)}"}`,
+    ]) {
+      const r = await startWith(A, body);
+      expect(r.status).toBe(400);
+      expect(((await r.json()) as { code: string }).code).toBe("validation_failed");
+      expect(r.headers.get("Set-Cookie")).toBeNull();
+    }
+    expect(begins).toBe(0);
+    expect(flows.size).toBe(0);
+    for (const body of ["", "{}", " { } "]) expect((await startWith(A, body)).status).toBe(200);
+    expect([...flows.values()].map((f) => f.orgId)).toEqual([A.org, A.org, A.org]);
+  });
+
   it("callback: one exchange; the token is sealed for the flow's org, installation and team", async () => {
     const b = await begun(B); // B's flow is untouched by A's install
     expect(await install(A)).toBe("?slack=installed");
@@ -240,6 +274,9 @@ describe("Slack installation (api-spec §4.15, fake store)", () => {
     const other = await begun(B);
     expect(await callback({ code: "c", state }, other.cookie)).toBe("?error=oauth_failed");
     expect(await callback({ error: "access_denied", state }, cookie)).toBe("?error=oauth_failed");
+    expect(await callback({ code: "c", error: "access_denied", state }, cookie)).toBe(
+      "?error=oauth_failed",
+    );
     expect(await callback({ state }, cookie)).toBe("?error=oauth_failed");
     expect(await callback({ code: "c".repeat(2049), state }, cookie)).toBe("?error=oauth_failed");
     // The binding cookie and the query are checked before the flow is read.
