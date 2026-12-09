@@ -21,7 +21,7 @@ Ra 64 ký tự chữ và số. **Không dùng nút Generate của Render**: giá
 
 ## 3. Đặt biến trên Render
 
-`levyrail-api` → Environment → Add → tên `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET`, giá trị ở bước 2 → Save → **Restart**. (Render bỏ qua biến `sync: false` mới của một service đã tồn tại, nên phải nhập tay cả ở staging lẫn production; Blueprint mới tạo sẽ hỏi giá trị.) Không dùng Blueprint "Manual Sync" trên staging. Triển khai vẫn chỉ qua "Deploy a specific commit".
+`levyrail-api` → Environment → Add → tên `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET`, giá trị ở bước 2 → Save → **Restart**. (Nếu biến đã có từ bước E5 của `founder-staging-checklist.md`, thì sửa giá trị của nó thành đúng giá trị ở bước 2, đừng thêm biến thứ hai.) (Render bỏ qua biến `sync: false` mới của một service đã tồn tại, nên phải nhập tay cả ở staging lẫn production; Blueprint mới tạo sẽ hỏi giá trị.) Không dùng Blueprint "Manual Sync" trên staging. Triển khai vẫn chỉ qua "Deploy a specific commit".
 
 Kiểm tra: `GET /ready` vẫn 200. Gọi thử không có header bí mật phải bị từ chối:
 

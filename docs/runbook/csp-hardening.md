@@ -48,7 +48,7 @@ defence in depth, not a bug.
    `infra/test/render-blueprint.test.ts` pins it exactly. What this test did not cover: the signed-in
    screens with real data and the Turnstile widget (Cloudflare lists only `script-src` and
    `frame-src` for it, and it runs in its own iframe). Check the browser console once on staging after
-   the next Blueprint sync, and revert the one line if something is refused.
+   the next Blueprint sync, and if something is refused, put `'unsafe-inline'` back in `render.yaml` and the pinned `style-src` assertion in `infra/test/render-blueprint.test.ts` together (they fail together by design), then replace the offending `style` prop.
    - Do not reach for a nonce or a hash: a static site has no per-response nonce, and hashes change
      on every build.
 2. **Narrow `img-src` only after step 1.** Browsers enforce every CSP header they receive, so a
