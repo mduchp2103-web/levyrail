@@ -14218,6 +14218,7 @@
                                     "object_reused",
                                     "text",
                                     "properties",
+                                    "title",
                                     "unrecognised"
                                   ]
                                 },
@@ -14259,6 +14260,8 @@
                                     "item_not_found",
                                     "not_published",
                                     "malformed",
+                                    "reported_missing",
+                                    "scope_missing",
                                     "unrecognised"
                                   ]
                                 },
