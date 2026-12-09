@@ -27,8 +27,8 @@ spec is agreed (hard rule 8). Every claim about the code names a file on `main`.
   `client_id` is the same value" as `org_id`.
 - **What an account has.** Sign-up creates an account org (`platform`, no parent), **one** client
   org (`seller`, "Sample workspace") and one `users` row in the client org
-  (`packages/db/drizzle/0072_oauth_identities.sql`, `oauth_complete_login`; the same in 0035, 0043).
-  No other function inserts into `organizations`. A session is bound to that user's org
+  (`sign_in_with_magic_link`, `packages/db/drizzle/0072_oauth_identities.sql` l.151–316; earlier
+  versions in 0035, 0043). No other function inserts into `organizations`. A session is bound to that user's org
   (`sessions.org_id`, `packages/db/src/schema.ts`; `ResolvedSession`, `packages/db/src/api/sessions.ts`).
   ADR-005 §2.2: "In the beta a person has exactly one `users` row (one client org)."
 - **Budgets** are per client org: `budgets` unique on `(org_id, currency, period)`
@@ -46,7 +46,8 @@ for one person to move between them. Without (1) there is nothing to choose from
 The person picks a client in the dashboard. The API checks the choice against the credential and
 **replaces the session** with one bound to that client org. Every session route (report, budget,
 approvals, branding, policy) then works for that client unchanged, and the tenant still comes from
-the credential only (hard rule 2, api-spec §1.4 unchanged).
+the credential only (hard rule 2). api-spec §1.4 gains **one** exception, the switch route's body
+(A.5 item 4): it names a client, but the server only accepts one the credential already allows.
 
 - **Which clients a session may choose:** the `seller` orgs whose parent is the parent of the
   session's org (same account) **and** where the session's person has a `users` row. Nothing else.
@@ -54,12 +55,24 @@ the credential only (hard rule 2, api-spec §1.4 unchanged).
 - **Switch:** one transaction: revoke the old session, insert a new one for the person's user in the
   chosen org, append an `auth_events` row `session_client_switched` (hard rule 3). The new session
   has a new id, so a new session tag (ADR-005 §9): other tabs see the change and reload.
+- **Lock:** a switch is refused (`403 account_locked`) when the current **or** the target org is
+  locked (`org_locked()`, `packages/db/drizzle/0042_account_lock.sql`). `lock_account()` locks every
+  org of the account at that time, so adding a client is refused too while the account is locked.
+- **Sign-in lands on** the oldest user of the person: `sign_in_with_magic_link` takes
+  `ORDER BY u.created_at, u.id LIMIT 1` (0072 l.274–276), so the first client. Proposed: keep it;
+  the dashboard offers the switch.
+- **Erasure:** `erase_account` (`packages/db/drizzle/0068_erasure_account.sql`) erases every org
+  where the person has a user, plus their children. With A.2 it erases all the person's clients.
+  That is right while one person owns the account; once a second person can share a client
+  (invitations, after the beta) it would erase that person's client too. The amendment states the
+  scope; v1 keeps today's rule.
 - **Not visible** is `404 not_found`, the generic body of §1.4, for another account's client, a
   client of the same account without a user of this person, and an id that does not exist (no
   `403`: a `403` would say the client exists).
 - **Adding a client** (the prerequisite): a session creates a child org of its account, a user for
   the same person in it, a budget, the default policy and an agent, exactly as sign-up does in
-  `oauth_complete_login`. Then it switches to it.
+  `sign_in_with_magic_link` (0072). It does **not** switch: the dashboard then calls the switch as
+  a second request (A.5 items 2 and 3).
 - **`GET /v1/report`:** no change. Same closed query, same answer, for the session's client.
 - **Branding:** stays **per org** = per client org in v1 (the table is already per org). The agency
   types its name once per client. A fallback to the account org needs a SECURITY DEFINER read (a
@@ -67,8 +80,10 @@ the credential only (hard rule 2, api-spec §1.4 unchanged).
 - **Totals and cost:** per client, exactly today's numbers. Amounts stay integer strings of micros;
   pending stays a count. The budget is that client's budget. No account-wide total in v1.
 
-This changes auth and the meaning of a session, so it needs an **amendment of ADR-005 first**
-(C2 owns ADR-005; C1 and C3 sign off), before any code (hard rule 8).
+This changes auth and the meaning of a session, so it needs an **amendment of ADR-005 and
+ADR-005a first** (C2 owns both; C1 and C3 sign off), before any code (hard rule 8). The amendment
+decides: the switch and the §1.4 exception; the lock rule; where sign-in lands; the erasure scope;
+the free limits per client or per account (A-Q2); the two new `levyrail_auth` functions (A.4).
 
 ### A.3 Alternative Q (only if A-Q1 is answered "yes")
 
@@ -82,8 +97,8 @@ A.2 is still needed for an agency to work, which is why A.2 is proposed first.
 ### A.4 Interfaces C1 posts
 
 ```ts
-// packages/db/src/api/clients.ts — SECURITY DEFINER functions; the runtime role cannot read
-// users, sessions or a sibling org itself.
+// packages/db/src/api/clients.ts — SECURITY DEFINER functions. levyrail_app reads `users`
+// only under RLS (0013 l.205: its own org), never a sibling org's users or any `sessions` row.
 export interface SessionClient {
   readonly orgId: string;
   readonly name: string;
@@ -93,6 +108,9 @@ export function listSessionClients(
   db: Db,
   s: { sessionId: string; secretHash: string },
 ): Promise<readonly SessionClient[] | "invalid_session" | "locked">; // ordered by name, id
+// The two below create a credential or provision an org: auth pool only (levyrail_auth,
+// DATABASE_URL_AUTH; ADR-005a §2 items 1–3). listSessionClients creates nothing: app pool,
+// like resolve_session.
 export function switchSessionClient(
   db: Db,
   s: {
@@ -113,9 +131,10 @@ export function addClientOrg(
   s: {
     sessionId: string;
     secretHash: string;
-    name: string;
-    budgetCurrency: string;
-    budgetLimitMicros: bigint;
+    name: string; // the body's only field
+    maxClients: number; // server config, like createdBy.maxLiveKeys (packages/db/src/api/keys.ts)
+    budgetCurrency: string; // server config, as sign-up's p_budget_currency; never the body
+    budgetLimitMicros: bigint; // server config (LEVYRAIL_FREE_BUDGET_MICROS); never the body
   },
 ): Promise<
   | { kind: "added"; orgId: string }
@@ -129,10 +148,19 @@ export function addClientOrg(
 ```
 
 Migration (C1): the three SQL functions, `auth_events.kind` values `client_added` and
-`session_client_switched`, and an index on `users (person_id)` if the plan needs it. No new table.
+`session_client_switched`. No new table and no new index: `users_person_id_org_id_key`
+`UNIQUE (person_id, org_id)` (0027) already serves a lookup by person. `switch_session_client` and
+`add_client_org` are granted to `levyrail_auth` only; `AUTH_ROLE_FUNCTIONS`
+(`packages/db/src/auth/auth-role-functions.ts`) and its sweep test
+(`packages/db/test/auth-role-functions.pg.test.ts`, ADR-005a §6 item 3) gain them. The user row
+with `person_id` is inserted inside the SECURITY DEFINER function, as `guard_users_person` (0027)
+requires.
 `name`: the checks of `display_name` in api-spec §4.12a (1–80 characters, one line, NFC).
 
-### A.5 Contract and route changes C3 makes
+### A.5 Contract and route changes
+
+C3 writes the contract, the OpenAPI and the api-spec text; C2 implements the session routes
+(`apps/api/src/auth/**`).
 
 1. api-spec §6.3: `GET /v1/session` gains `clients: [{ id, name, current }]` (additive; the route
    is C2's), **or** a new `GET /v1/clients` (session). Proposed: the new route, so the session body
@@ -140,16 +168,21 @@ Migration (C1): the three SQL functions, `auth_events.kind` values `client_added
 2. New `POST /v1/session/client { client_id }` (session, CSRF, closed body): `200` with the new
    session (cookies set as at verify); `404 not_found`; `403 account_locked`.
 3. New `POST /v1/clients { name }` (session, CSRF, `Idempotency-Key`): `201 { id, name }`;
-   `409 client_limit_reached`.
-4. §1.4: one sentence: "A session chooses its client only through `POST /v1/session/client`; no
-   other route takes a tenant id." §4.12 and §4.12a: "the session's client" instead of "the org".
+   `409 client_limit_reached`. It does not switch; the dashboard sends item 2 next. The
+   `Idempotency-Key` is scoped to the session's current org (`org_id`) and the route, as §1.6
+   scopes keys per org: a replay answers the same `201` body and adds no second org.
+4. §1.4 gains one exception: "A session chooses its client only through
+   `POST /v1/session/client`, among those its credential allows; no other route takes a tenant id."
+   §4.12 and §4.12a: "the session's client" instead of "the org".
 5. Contracts in `packages/contracts/src/api/auth.ts` (or a new `clients.ts`), OpenAPI, the problem
    code `client_limit_reached`.
 
 ### A.6 Tests written first
 
 Two accounts A and B; each has two clients (A1, A2; B1, B2), each client two sites and actions in
-the month. A's person has users in A1 and A2; a second person of A has a user in A1 only.
+the month. A's person has users in A1 and A2. A second person with a user in A1 only is an
+**owner-role fixture**: there is no product path for it (invitations are after the beta, and
+`guard_users_person` lets only provisioning set `person_id`).
 
 - `listSessionClients`: A's session lists A1 and A2, never B1 or B2; the second person lists A1 only.
 - Switch A → A2, then `GET /v1/report` counts only A2's actions and shows A2's budget; switching
@@ -157,16 +190,25 @@ the month. A's person has users in A1 and A2; a second person of A has a user in
 - Switch to B1, to A2 by the second person, and to a random uuid: the same `404` body, byte for
   byte; nothing written (session row, events counts unchanged).
 - After a switch the old cookie is `401`; the new session has a different tag.
-- A key cannot list, add or switch (`403 session_required`); a locked account cannot switch.
-- `addClientOrg` creates exactly what sign-up creates for a client org, all in the account; the
-  limit refuses one more and writes nothing.
+- A key cannot list, add or switch (`403 session_required`).
+- Lock: switching from a locked org, or to a locked org, is `403 account_locked` and writes
+  nothing; adding a client to a locked account is refused.
+- Sign-in after A2 was added lands in A1 (the oldest user).
+- `erase_account` of A's person erases A1 and A2 and nothing of B.
+- `addClientOrg` creates exactly what sign-up creates for a client org, all in the account, with
+  the budget of the server's configuration; at `maxClients` it refuses one more and writes nothing.
 - Branding saved in A1 is not shown in A2 (per org).
 
 ### A.7 Open questions (each with a proposed default)
 
 - **A-Q1.** Switch (A.2) or `client_id` query (A.3)? **Default: switch.**
-- **A-Q2.** How many clients may a free account add? **Default: 3**, an environment variable like
-  `LEVYRAIL_FREE_MAX_KEYS`.
+- **A-Q2.** How many clients, and do the free limits multiply? Every free limit is **per org**:
+  the daily action quota (`org_daily_usage`, ADR-005 §2.10), `LEVYRAIL_FREE_MAX_KEYS` (§2.9), the
+  budget `LEVYRAIL_FREE_BUDGET_MICROS` (one per client org), the preview's 120 per org per hour
+  (`apps/api/src/routes/policy-preview.ts`). Each client multiplies them. Options: (a) accept it,
+  bounded by the client limit; (b) count per account org (a change of `take_action_quota` and the
+  key count). **Default: (a) with at most 3 clients per free account** (a new environment variable,
+  like `LEVYRAIL_FREE_MAX_KEYS`); the ADR-005 amendment decides.
 - **A-Q3.** Branding per client or one per agency with a fallback? **Default: per client org in v1**,
   fallback to the account after the debut.
 - **A-Q4.** Who writes the ADR-005 amendment? **Default: C2**, C1 and C3 sign off on #278.
@@ -211,18 +253,26 @@ sandbox may move to after the debut. The receipt's `sandbox` field changes a rec
 execution meaning, C3 the contract). Proposal for that ADR:
 
 1. **Columns (one migration, C1):** `api_keys.sandbox boolean NOT NULL DEFAULT false` (agent keys
-   only: `CHECK (NOT sandbox OR user_id IS NULL)`) and `actions.sandbox boolean NOT NULL DEFAULT
+   only: `CHECK (NOT sandbox OR agent_id IS NOT NULL)`; `api_keys_one_principal` in
+   `packages/db/src/schema.ts` also allows a key with neither principal, and `check_api_key_expiry`
+   (0070) tests `agent_id` the same way) and `actions.sandbox boolean NOT NULL DEFAULT
 false`. Both immutable after insert (trigger, like `api_keys.expires_at`, ADR-005 §10).
 2. **Set from the key only:** the propose functions copy `sandbox` from the proposing key; never a
    body field (`sandbox` in a body is an unknown field, `400`).
-3. **Isolation:** a trigger refuses an action whose `sandbox` differs from its key's. The token,
+3. **Isolation:** a trigger refuses an action whose `sandbox` differs from its key's.
+   `actions.api_key_id` is nullable (older rows, `packages/db/src/schema.ts`): when it is null the
+   trigger requires `sandbox = false`. The token,
    result and resolution paths treat a key and an action of different `sandbox` as not visible
    (generic `404`). RLS is unchanged: the columns live on tables that already have it.
-4. **Budget guard:** a sandbox action reserves nothing: `cost_reservations` and
-   `model_operations` refuse a row for a sandbox action (trigger), so `readBudget` cannot move.
-   Its receipt cost is `not_applicable` with reason `sandbox`.
-5. **Managed mode:** v1 sandbox is **delegated only** (`http.request`); a sandbox key proposing
-   `cms.publish_post` is `422`. Managed sandbox against `packages/wordpress-fake` comes later.
+4. **Budget guard:** a sandbox action reserves nothing. A trigger on `model_operations` refuses a
+   row whose `action_id` is a sandbox action; `cost_reservations` links to an action only through
+   `operation_id` → `model_operations`, so no hold can exist and `readBudget` cannot move. Its
+   receipt cost is `{ state: "not_applicable", note: "sandbox" }` (`note`,
+   `packages/contracts/src/api/cost.ts`).
+5. **Managed mode (a deviation from merged F5 §1, B-Q5):** F5 §1 says managed mode uses the
+   WordPress fake. This proposal makes v1 sandbox **delegated only** (`http.request`); a sandbox
+   key proposing `cms.publish_post` is `422`. Managed sandbox against `packages/wordpress-fake`
+   comes later.
 6. **Reads:** `readMonthlyReport` and the anomaly counters leave sandbox actions out; the policy
    preview keeps them and marks each row `sandbox` (B-Q3).
 7. **Receipt:** `sandbox: boolean`, always present (additive), C3 contract after the ADR.
@@ -230,14 +280,16 @@ false`. Both immutable after insert (trigger, like `api_keys.expires_at`, ADR-00
 **Interfaces C1 posts (after the ADR):**
 
 ```ts
-// actions-core: the principal carries it; propose reads it, never the body.
+// packages/db/src/actions/principals.ts: the principal carries it; propose reads it, never the
+// body. Today it has orgId and agentId only.
 interface AgentPrincipal {
   orgId: string;
   agentId: string;
-  apiKeyId: string;
-  sandbox: boolean;
+  apiKeyId: string; // new
+  sandbox: boolean; // new
 }
-// db: createApiKey(..., { kind: "agent"; trial?: boolean; sandbox?: boolean })
+// db: createApiKey(db, orgId, scopes, options?: ApiKeyOptions) is unchanged;
+//     ApiKeyOptions gains `sandbox?: boolean` (agent keys only, like `trial`).
 // db: readActionsForPreview rows gain `sandbox: boolean`
 // db: errors: "sandbox_mismatch" (mapped to 404), "sandbox_managed_unsupported" (422)
 ```
@@ -262,3 +314,7 @@ updated; the monthly report counts no sandbox action; the receipt says `sandbox:
 - **B-Q3.** Does the preview include sandbox actions? **Default: yes, marked**, so a new customer
   with only sandbox actions sees something.
 - **B-Q4.** May a key be both `trial` and `sandbox`? **Default: yes**; the two are independent.
+- **B-Q5.** Managed sandbox in v1, as F5 §1 says, or delegated only? **Default: delegated only.**
+  Reason: managed sandbox also needs a sandbox mark on `cms_sites` and a worker guard that a
+  sandbox action never dispatches to a real site: a second migration and a `core` worker change,
+  for a sandbox that may already move after the debut (B-Q1).
