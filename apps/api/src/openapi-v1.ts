@@ -1054,7 +1054,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/connectors/oauth/{provider}/start",
     id: "startConnectorOAuth",
-    status: "planned",
+    status: "implemented",
     summary:
       "Start a read-only connect: stores the flow for this session's org and answers the provider's consent page (ADR-011 §2.5, §2.6)",
     credential: "session",
@@ -1072,7 +1072,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/connectors/oauth/{provider}/callback",
     id: "completeConnectorOAuth",
-    status: "planned",
+    status: "implemented",
     summary:
       "Where the provider sends the browser back; identified by the flow, never by a cookie of the session; every case is a 303 to the connectors page (ADR-011 §2.5)",
     credential: "none",
