@@ -353,9 +353,10 @@ export function WalletEditor({
             </label>
           </p>
         )}
+        {/* No precondition on the PUT yet: #958. */}
         <p>
-          Saving replaces all of this wallet&apos;s limits. Another person&apos;s save made at the
-          same time can be replaced by yours (#958).
+          Saving replaces all of this wallet&apos;s limits. Another person&apos;s save made since
+          you opened this form will be replaced by yours.
         </p>
         {error !== null && <p role="alert">{error}</p>}
         <button type="submit">Save these limits</button>
