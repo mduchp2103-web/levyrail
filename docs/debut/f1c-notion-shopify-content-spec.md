@@ -1,6 +1,8 @@
 # Debut feature 1c: verified content writes in Notion and Shopify (create a page; publish a product or an article)
 
-- Status: **Draft**, for agreement (hard rule 8). No code before the founder's decisions of §7.
+- Status: **Accepted** for the pure adapters (founder, 9/12 11:33 Warsaw, #278 7548160521: D-c1 yes,
+  D-c2 yes in the debut, D-c3 agreed). The Shopify scope change of §5 still needs the F1 §5b
+  amendment agreed by C1 before C1's code (hard rule 8).
 - Owner: C3 (adapters in `packages/connectors-verified`, contract, docs). C1: the worker's port
   union and the reads of §4 (`apps/worker`), and the scope change of §5 if D-c1 is yes.
 - Builds on F1 (`f1-connectors-spec.md` §2–§4a, §5b) and F1b (`f1b-google-webflow-connectors-spec.md`
@@ -99,7 +101,7 @@ Both are the "self-reported id" limit of F1, recorded in the receipt's `matched_
   tick). The person must share the parent page or database with it; otherwise every read is
   `item_not_found`, and the dashboard says so beside the type.
 - Shopify: F1 stores a custom-app token with **only `read_orders`** and refuses any other scope
-  (F1 §5b). These types need `read_products` and `read_content`. **D-c1** decides. Proposed:
+  (F1 §5b). These types need `read_products` and `read_content`. **D-c1: yes.** Decided:
   allow any subset of `read_orders`, `read_products`, `read_content` (still no `write_` scope, still
   refused otherwise), and a type whose scope the account lacks ends `unknown` / `scope_missing` at
   the read, never a pass. That changes F1 §5b's check (C1's code) and what an account means, so it
@@ -109,18 +111,19 @@ Both are the "self-reported id" limit of F1, recorded in the receipt's `matched_
 
 ## 6. What the receipt says
 
-Provider `notion` or `shopify`, check `connector_read`, the evidence of §4, and the line "The body of
-the page or article was not checked: only its title, place and state." (closed text, in the receipt
-JSON's `notes`). No new receipt field: the four F1b optional fields stay Search Console's.
+Provider `notion` or `shopify`, check `connector_read`, and the evidence of §4. No new receipt
+field: the four F1b optional fields stay Search Console's. **D-c3:** the receipt view states, for
+these three types, the closed line "The body of the page or article was not checked: only its title,
+place and state." The line follows from the action type, so nothing is stored for it (the receipt
+has no free-text field); showing it is the receipt view's work (C2, `apps/web`).
 
-## 7. Founder decisions (open)
+## 7. Founder decisions (decided 9/12)
 
-- **D-c1.** Widen a Shopify account to `read_products` and `read_content` as §5? (No means Shopify
-  content stays `http.request`.)
-- **D-c2.** Are these three types in the debut, or after? (The adapters are pure and can wait
+- **D-c1: yes.** Widen a Shopify account to `read_products` and `read_content` as §5 (still no
+  `write_` scope); a type whose scope the account lacks ends `unknown` / `scope_missing`.
+- **D-c2: yes, in the debut.** Are these three types in the debut, or after? (The adapters are pure and can wait
   behind the type list; the worker wiring and the port reads are C1's work, on C1's time.)
-- **D-c3.** The body unchecked (§1): acceptable, stated in the receipt, or should the page body be
-  hashed as plain text (more reads, a fragile match)? Proposed: unchecked.
+- **D-c3: agreed.** The body stays unchecked (§1), stated on the receipt (§6).
 
 ## 8. Tests (written first)
 
