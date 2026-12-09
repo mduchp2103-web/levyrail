@@ -143,7 +143,12 @@ export function ApiKeys({ api }: { api: Api }) {
           Revoke {toConfirm.prefix}… (
           {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
           are refused at once.{" "}
-          <button type="button" disabled={busy} onClick={() => void revoke(toConfirm.id)}>
+          <button
+            type="button"
+            data-variant="danger"
+            disabled={busy}
+            onClick={() => void revoke(toConfirm.id)}
+          >
             Confirm: revoke {toConfirm.prefix}
           </button>{" "}
           <button

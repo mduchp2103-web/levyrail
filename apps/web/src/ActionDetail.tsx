@@ -336,7 +336,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <span id="cancel-question">
             Cancel this action? It will not run. This cannot be undone.
           </span>{" "}
-          <button type="button" onClick={() => void cancel()}>
+          <button type="button" data-variant="danger" onClick={() => void cancel()}>
             Confirm: cancel
           </button>{" "}
           <button

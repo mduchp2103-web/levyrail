@@ -249,7 +249,12 @@ export function ChatAccounts({
           {toRevoke.state === "live"
             ? "It gets no more requests and can no longer approve."
             : "It will not be linked."}{" "}
-          <button type="button" disabled={busy} onClick={() => void revoke(toRevoke.id)}>
+          <button
+            type="button"
+            data-variant="danger"
+            disabled={busy}
+            onClick={() => void revoke(toRevoke.id)}
+          >
             Confirm: revoke {toRevoke.destination_label}
           </button>{" "}
           <button

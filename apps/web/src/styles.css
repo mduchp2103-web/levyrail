@@ -12,6 +12,7 @@
   --ok: #166534;
   --warn: #92400e;
   --info: #1e40af;
+  --danger: #991b1b; /* 7.6:1 on white, 7:1 on --bg */
   --sans:
     system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
@@ -79,6 +80,9 @@ header {
   border-bottom: 1px solid var(--line);
 }
 header > a:first-child {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-weight: 700;
   font-size: 18px;
   text-decoration: none;
@@ -90,6 +94,9 @@ header nav {
   flex: 1 1 auto;
 }
 header nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px; /* a touch target, like the buttons */
   text-decoration: none;
   padding: 2px 0;
   color: var(--muted);
@@ -138,6 +145,16 @@ button[type="submit"]:hover:not(:disabled) {
   border-color: var(--accent);
   color: #fff;
 }
+/* A button whose effect cannot be undone (revoke, cancel). */
+button[data-variant="danger"] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+button[data-variant="danger"]:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -153,6 +170,11 @@ textarea {
   color: var(--ink);
   font: 400 16px/1.3 var(--sans); /* 16px: no zoom on focus in mobile Safari */
   max-width: 100%;
+}
+/* A field shown for reference only: no typing box look. */
+input[readonly] {
+  background: var(--bg);
+  border-style: dashed;
 }
 input[type="checkbox"],
 input[type="radio"] {
@@ -205,6 +227,7 @@ td {
   vertical-align: top;
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere; /* a long amount or address wraps instead of widening the page */
 }
 thead th {
   font-size: 13px;
