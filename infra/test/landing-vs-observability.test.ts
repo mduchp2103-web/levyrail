@@ -75,7 +75,7 @@ describe("Levyrail vs observability tools", () => {
       /Levyrail (will |can )?(publish|run|execute|send|pay)|read-only|Slack|Telegram|white-label/i,
     );
     expect(t).toMatch(
-      /Posts on WordPress, a public web page, and a simple web check you declare\./,
+      /A public page the agent names when it proposes, such as the published post\. Levyrail reads it over HTTPS and compares it with what the agent declared\./,
     );
   });
 
