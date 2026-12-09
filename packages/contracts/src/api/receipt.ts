@@ -223,7 +223,14 @@ const publicUrlResult = resultOf("public_url", PublicUrl).superRefine((r, ctx) =
  * message text or a hash. One flat shape for every provider; a key that does not apply is null. A
  * stored value this contract does not know is shown as `unrecognised`, never copied.
  */
-export const CONNECTOR_PROVIDERS = ["stripe", "shopify", "notion", "slack", "webflow"] as const;
+export const CONNECTOR_PROVIDERS = [
+  "stripe",
+  "shopify",
+  "notion",
+  "slack",
+  "webflow",
+  "search_console",
+] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
   "stripe.refund": "stripe",
@@ -231,6 +238,7 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "notion.update_page": "notion",
   "slack.post_message": "slack",
   "webflow.publish_item": "webflow",
+  "search_console.submit_sitemap": "search_console",
 };
 const ConnectorReadEvidence = z
   .object({
@@ -261,6 +269,24 @@ const ConnectorReadEvidence = z
     last_edited_time: OutRfc3339.nullable(),
     /** Slack: when the message was posted. */
     posted_at: OutRfc3339.nullable(),
+    // Added with Search Console (F1b §3.2), after the shape above was published: optional, so a
+    // receipt or a client written against the earlier shape still parses. The server always
+    // writes them (null when they do not apply).
+    /** Search Console: when the sitemap was last submitted. */
+    submitted_at: OutRfc3339.nullable().optional(),
+    /** Search Console: when Google last downloaded the sitemap. */
+    downloaded_at: OutRfc3339.nullable().optional(),
+    /** Search Console: the errors and warnings Google found on that download, a count as text. */
+    errors_count: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .nullable()
+      .optional(),
+    warnings_count: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .nullable()
+      .optional(),
     /** Notion: how many properties were compared, a count and nothing of their names or values. */
     properties_checked: z
       .string()
@@ -301,6 +327,7 @@ const ConnectorReadEvidence = z
         "same_second_as_token",
         "item_not_found",
         "not_published",
+        "malformed",
         "unrecognised",
       ])
       .nullable(),
