@@ -71,14 +71,14 @@ function draft(body: unknown): PolicyDocument {
   return document;
 }
 
-/** Requests are closed (api-spec §1.6): a top-level field not in `known` is a 400. */
+/** Requests are closed (api-spec §1.5): a top-level field not in `known` is a 400. */
 function closed(body: unknown, known: readonly string[]): void {
   const unknown = isObject(body) ? Object.keys(body).filter((k) => !known.includes(k)) : [];
   if (unknown.length > 0)
     throw invalid(unknown.map((k) => ({ path: `/${k}`, message: "unknown field" })));
 }
 
-/** Requests are strict (api-spec §1.6): an unknown or missing field is refused. */
+/** Requests are strict (api-spec §1.5): an unknown or missing field is refused. */
 function brandingBody(body: unknown): Omit<ReportBranding, "updated_at"> {
   if (!isObject(body)) throw invalid([{ path: "", message: "must be an object" }]);
   const errors: FieldError[] = Object.keys(body)
