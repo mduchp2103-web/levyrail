@@ -11,9 +11,11 @@ import {
   withOrg,
   workflows,
 } from "@levyrail/db";
+import { readFileSync } from "node:fs";
 import { loadTokenKeys } from "@levyrail/actions-core";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AGENT_KEY_SCOPES } from "../src/auth/api-keys.js";
 import { createApp } from "../src/index.js";
 import { HOUR, PEPPER, T0, call, setupActions } from "./actions-harness.js";
 
@@ -265,6 +267,67 @@ describe("a sandbox key on the action routes", () => {
       expect(
         (await call(app, "POST", `/v1/actions/${id}/execution-token`, key, {}, "tok")).status,
       ).toBe(201);
+  });
+
+  it("sweep: every agent route of the OpenAPI document that takes an action id gives the other kind the 404 of a missing action", async () => {
+    interface Operation {
+      security?: Record<string, string[]>[];
+      "x-levyrail-status"?: string;
+    }
+    const document = JSON.parse(
+      readFileSync(new URL("../openapi.json", import.meta.url), "utf8"),
+    ) as { paths: Record<string, Record<string, Operation>> };
+    const agentScopes = new Set<string>(AGENT_KEY_SCOPES);
+    // Read from the document: implemented, an action id in the path, and open to an agent's scope.
+    const routes = Object.entries(document.paths).flatMap(([path, operations]) =>
+      /^\/v1\/actions\/\{[a-z_]+\}|\{action_id\}/.test(path)
+        ? Object.entries(operations)
+            .filter(
+              ([, o]) =>
+                o["x-levyrail-status"] === "implemented" &&
+                (o.security ?? []).some((s) => (s.apiKey ?? []).some((x) => agentScopes.has(x))),
+            )
+            .map(([method]) => ({ method: method.toUpperCase(), path }))
+        : [],
+    );
+    // The five of ADR-014 §2.3 at least; a route added to the document later is swept unasked.
+    expect(routes.length).toBeGreaterThanOrEqual(5);
+    // A body that passes the route's own validation, so the answer comes from the lookup.
+    const bodies: Record<string, unknown> = {
+      "/v1/actions/{id}/result": {
+        execution_token: "x".repeat(60),
+        outcome: "succeeded",
+        cost: { state: "unknown" },
+      },
+    };
+    const real = await proposed(keys.A.real, "r");
+    const sand = await proposed(keys.A.sandbox, "s");
+    const missing = "00000000-0000-4000-8000-00000000dead";
+    const snapshot = async () =>
+      JSON.stringify(await t.db.select().from(actions).orderBy(actions.id), (_k, v: unknown) =>
+        typeof v === "bigint" ? v.toString() : v,
+      );
+    const before = await snapshot();
+    for (const { method, path } of routes) {
+      const ask = (key: string, id: string) =>
+        call(
+          app,
+          method,
+          path.replace(/\{[a-z_]+\}/, id),
+          key,
+          method === "GET" ? undefined : (bodies[path] ?? {}),
+          "sweep",
+        );
+      // A 400 here means the route validates a body this test does not know: add it to `bodies`.
+      const want = await notFoundOf(await ask(keys.A.real, missing));
+      expect(await notFoundOf(await ask(keys.A.sandbox, missing)), `${method} ${path}`).toBe(want);
+      expect(await notFoundOf(await ask(keys.A.real, sand)), `${method} ${path}`).toBe(want);
+      expect(await notFoundOf(await ask(keys.A.sandbox, real)), `${method} ${path}`).toBe(want);
+      for (const id of [real, sand])
+        for (const kind of ["real", "sandbox"] as const)
+          expect(await notFoundOf(await ask(keys.B[kind], id)), `${method} ${path}`).toBe(want);
+    }
+    expect(await snapshot()).toBe(before);
   });
 
   it("without the server's limit a sandbox proposal fails closed: 500, nothing written, the real key still works", async () => {
