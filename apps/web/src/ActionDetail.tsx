@@ -176,7 +176,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     return (
       <p role="alert">
         Not found. The action does not exist or is not visible to you.{" "}
-        <Link to="/">Back to approvals</Link>
+        <Link className="go" to="/">
+          Back to approvals
+        </Link>
       </p>
     );
   if (state.kind === "failed")
@@ -276,7 +278,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       <h2>Proposed content</h2>
       <Content value={snapshot.content} />
       <p>
-        <Link to={`/actions/${encodeURIComponent(id)}/receipt`}>Receipt</Link>
+        <Link className="go" to={`/actions/${encodeURIComponent(id)}/receipt`}>
+          Receipt
+        </Link>
       </p>
       {!consistent && (
         <p role="alert">

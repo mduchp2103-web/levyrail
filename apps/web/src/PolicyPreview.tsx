@@ -163,7 +163,10 @@ export function PolicyPreview({
         A preview. It changes nothing and does not predict what agents will propose next. It decides
         your recent actions again under the draft; the actions, approvals and budget stay as they
         are. Each action is decided again as of the time it was created; a rule with a time window
-        can differ by a few milliseconds at its edge. <Link to="/policy">Back to the policy</Link>
+        can differ by a few milliseconds at its edge.{" "}
+        <Link className="go" to="/policy">
+          Back to the policy
+        </Link>
       </p>
       <label>
         Draft policy (JSON, the same document you publish)

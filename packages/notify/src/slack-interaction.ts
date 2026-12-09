@@ -1,3 +1,4 @@
+import { obj, slackPayloadOf, slackWhoOf } from "./slack-payload.js";
 import {
   PRESS_ANSWERS,
   type PressDecision,
@@ -9,10 +10,6 @@ import {
 // is checked first, on the raw body (`verifySlackSignature`); only then is the body read here.
 // Pure: no database, no network. Anything that is not exactly one press of our Approve or Reject
 // button answers `null`, and the route acknowledges it and does nothing.
-
-/** Slack ids: a workspace `T…`, a user `U…` or `W…` (Enterprise Grid). Upper case, no space. */
-const TEAM_ID = /^T[A-Z0-9]{2,20}$/;
-const USER_ID = /^[UW][A-Z0-9]{2,20}$/;
 
 /** Slack's own host for `response_url`: an answer is never posted anywhere else. */
 const RESPONSE_URL = /^https:\/\/hooks\.slack\.com\/actions\/[A-Za-z0-9/_-]{1,400}$/;
@@ -28,11 +25,6 @@ export interface SlackPress {
   responseUrl: string | null;
 }
 
-const obj = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === "object" && v !== null && !Array.isArray(v)
-    ? (v as Record<string, unknown>)
-    : undefined;
-
 /**
  * Reads one press from the raw body of Slack's interactivity request:
  * `application/x-www-form-urlencoded` with a single `payload` field holding JSON of
@@ -45,23 +37,10 @@ const obj = (v: unknown): Record<string, unknown> | undefined =>
  * the address, not where Slack's host might send it.
  */
 export function parseSlackInteraction(rawBody: string): SlackPress | null {
-  const form = new URLSearchParams(rawBody);
-  const all = form.getAll("payload");
-  if (all.length !== 1 || [...form.keys()].length !== 1) return null;
-  let payload: unknown;
-  try {
-    payload = JSON.parse(all[0] ?? "");
-  } catch {
-    return null;
-  }
-  const p = obj(payload);
+  const p = slackPayloadOf(rawBody);
   if (p === undefined || p["type"] !== "block_actions") return null;
-  const teamId = obj(p["team"])?.["id"];
-  const user = obj(p["user"]);
-  const userId = user?.["id"];
-  if (typeof teamId !== "string" || !TEAM_ID.test(teamId)) return null;
-  if (typeof userId !== "string" || !USER_ID.test(userId)) return null;
-  if (user?.["team_id"] !== teamId) return null;
+  const who = slackWhoOf(p);
+  if (who === null) return null;
   const actions = p["actions"];
   if (!Array.isArray(actions) || actions.length !== 1) return null;
   const action = obj(actions[0]);
@@ -70,7 +49,7 @@ export function parseSlackInteraction(rawBody: string): SlackPress | null {
   if (button === null) return null;
   const url = p["response_url"];
   const responseUrl = typeof url === "string" && RESPONSE_URL.test(url) ? url : null;
-  return { teamId, userId, decision: button.decision, promptId: button.promptId, responseUrl };
+  return { ...who, decision: button.decision, promptId: button.promptId, responseUrl };
 }
 
 /** The body posted to `response_url`: only the presser sees it; the prompt itself is not replaced. */
