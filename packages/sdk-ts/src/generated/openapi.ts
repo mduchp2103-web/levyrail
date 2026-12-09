@@ -1400,6 +1400,7 @@ export interface components {
                 type: string;
                 /** Format: date-time */
                 created_at: string;
+                sandbox: boolean;
                 /** @enum {string} */
                 decision_then: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
                 decision_draft: ("ALLOW" | "DENY" | "REQUIRE_APPROVAL") | "unreadable";
@@ -1612,6 +1613,7 @@ export interface components {
             type: string;
             /** @enum {string} */
             execution_mode: "managed" | "delegated";
+            sandbox: boolean;
             evidence_level: ("self_reported" | "observed" | "verified") | null;
             target: {
                 /** @constant */

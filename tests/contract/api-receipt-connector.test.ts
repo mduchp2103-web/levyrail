@@ -136,6 +136,7 @@ function receipt(
     workflow_id: null,
     type,
     execution_mode: "delegated",
+    sandbox: false,
     evidence_level,
     target: { kind: "generic", host, url },
     snapshot: snapshot(type, host, url),
