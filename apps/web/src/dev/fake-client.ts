@@ -8,6 +8,7 @@ import type { ReportBranding, SetReportBranding } from "../branding.js";
 import { ApiProblem, type ApiClient } from "../api.js";
 import { createFakeAccountApi } from "../fake-account.js";
 import { createFakeApi, type FakeAction } from "../fake-api.js";
+import { sampleReport } from "./sample-report.js";
 import type { ActionStatus } from "../levyrail-api.js";
 import type { ResolveRequest } from "../resolution.js";
 import type { NewApiKey, KillSwitchRequest } from "../planned-account.js";
@@ -223,6 +224,17 @@ export function createFakeClient(): ApiClient {
     ],
     ["GET", /^\/v1\/kill-switch$/, () => account.getKillSwitch()],
     ["POST", /^\/v1\/kill-switch$/, (_, body) => account.setKillSwitch(body as KillSwitchRequest)],
+    [
+      "GET",
+      /^\/v1\/report$/,
+      (query) =>
+        Promise.resolve(
+          sampleReport(
+            new URLSearchParams(query).get("month") ?? new Date().toISOString().slice(0, 7),
+            new Date(),
+          ),
+        ),
+    ],
     [
       "GET",
       /^\/v1\/report\/branding$/,
