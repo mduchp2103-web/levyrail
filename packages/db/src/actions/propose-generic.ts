@@ -344,6 +344,8 @@ async function takeHold(
         eq(budgets.orgId, orgId),
         eq(budgets.currency, estimate.currency),
         eq(budgets.period, "month"),
+        // The real budget (ADR-014 §2.2): the sandbox row of 0090 is never a real hold's.
+        eq(budgets.sandbox, false),
       ),
     );
   if (budget === undefined)

@@ -286,6 +286,28 @@ describe("what a read proves (spec §4a)", () => {
     expect(edge.evidence).toMatchObject({ failed: "object_older_than_token" });
   });
 
+  it("an edit time that is not an RFC 3339 string is unknown malformed, never a verdict (#1053)", async () => {
+    for (const bad of [
+      [PAGE_OBJ.last_edited_time],
+      2027,
+      Date.parse("2026-12-05T10:01:00Z"),
+      "2027",
+    ]) {
+      const r = await read(fakeNotion([{ ...PAGE_OBJ, last_edited_time: bad as never }]));
+      expect(r.result, JSON.stringify(bad)).toBe("unknown");
+      expect(r.evidence).toMatchObject({ verdict: "unknown", error: "malformed", object_id: null });
+      expect(r.evidence.last_edited_time).toBeNull();
+    }
+  });
+
+  it("an unreadable token time is unknown invalid_plan, never a verdict (#1053)", async () => {
+    for (const bad of ["not a time", 2026, [T0], "2026"]) {
+      const r = await read(fakeNotion([PAGE_OBJ]), bad as never);
+      expect(r.result, JSON.stringify(bad)).toBe("unknown");
+      expect(r.evidence).toMatchObject({ verdict: "unknown", error: "invalid_plan" });
+    }
+  });
+
   it("values that were already equal, on a page not edited since the token, are not proof", async () => {
     const r = await read(
       fakeNotion([{ ...PAGE_OBJ, last_edited_time: "2026-12-05T08:00:00.000Z" }]),

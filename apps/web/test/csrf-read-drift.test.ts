@@ -280,6 +280,10 @@ describe("CSRF on reads: web client and API agree (no drift)", () => {
     expect(guarded("POST", "/v1/api-keys")).toBe(true);
     expect(guarded("GET", "/v1/report")).toBe(true);
     expect(guarded("GET", "/v1/connectors/accounts")).toBe(true);
+    // The client list names tenants: CSRF on the read too (ADR-005 §12 item 8).
+    expect(guarded("GET", "/v1/clients")).toBe(true);
+    expect(guarded("POST", "/v1/clients")).toBe(true);
+    expect(guarded("POST", "/v1/session/client")).toBe(true);
     expect(guarded("POST", "/v1/policy/preview")).toBe(true);
     expect(guarded("DELETE", "/v1/session")).toBe(true);
     // Reads of `signedInPerson(..., { csrf: false })` and `GET /v1/session` are unguarded.

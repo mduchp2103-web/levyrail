@@ -6,7 +6,7 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, isObj, length, type Obj, zeroCostEstimate } from "./common.js";
+import { UUID, isObj, isTime, length, type Obj, parseTime, zeroCostEstimate } from "./common.js";
 import {
   CONNECTOR_CHECK,
   CONNECTOR_READ_PORT,
@@ -162,14 +162,14 @@ const evidence = (
   // a later, honest update of the same page is a new object, never `object_reused` (spec §4a.3).
   object_id: o === null ? null : `${o.id}@${o.last_edited_time}`,
   object_status: o === null ? null : o.archived ? "archived" : "active",
-  last_edited_time: o?.last_edited_time ?? null,
+  last_edited_time: isTime(o?.last_edited_time) ? o.last_edited_time : null,
   // A count only: never a property name or value (customer content, spec §4).
   properties_checked: extra.checked === undefined ? null : String(extra.checked),
   failed: extra.failed ?? null,
   error: extra.error ?? null,
 });
 
-const minute = (iso: string): number => Math.floor(Date.parse(iso) / 60_000);
+const minute = (iso: unknown): number => Math.floor(parseTime(iso) / 60_000);
 
 const KINDS = ["string", "number", "boolean"] as const;
 
@@ -210,6 +210,12 @@ export function judgeNotionPage(
   if (read.objects.length === 0) return unknown("page_not_found");
   const [o] = read.objects;
   if (o === undefined || read.objects.length > 1) return unknown("ambiguous");
+  // Before any verdict (#1053, hard rule 6): a mismatch names its object, whose key carries the
+  // edit time, so the stamp must be a time; and an unreadable token time proves nothing.
+  const edited = minute(o.last_edited_time);
+  if (!Number.isFinite(edited)) return unknown("malformed");
+  const issued = minute(read.context.token_issued_at);
+  if (!Number.isFinite(issued)) return unknown("invalid_plan");
   const names = Object.entries(p.properties);
   const checked = names.length;
   const mismatch = (failed: string): ConnectorCheckRead => ({
@@ -223,7 +229,6 @@ export function judgeNotionPage(
     if (got === undefined || got.kind !== want.kind || got.value !== want.value)
       return mismatch("properties");
   }
-  if (!(minute(o.last_edited_time) >= minute(read.context.token_issued_at)))
-    return mismatch("object_older_than_token");
+  if (edited < issued) return mismatch("object_older_than_token");
   return { result: "pass", evidence: evidence("pass", o, { checked }) };
 }
