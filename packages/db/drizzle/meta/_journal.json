@@ -624,6 +624,13 @@
       "when": 1796832760781,
       "tag": "0088_slack_link_press",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796834532630,
+      "tag": "0089_client_switch",
+      "breakpoints": true
     }
   ]
 }
