@@ -460,15 +460,21 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     value), and a `public_url` read is of the site's address, which a `cms_post` target names only
     by `site_id`. Both are the verifier's duty and are tested there.
     A **connector** action (`stripe.refund`, `shopify.refund_order`, `notion.update_page`,
-    `slack.post_message`, `webflow.publish_item`; docs/debut/f1-connectors-spec.md and
+    `slack.post_message`, `webflow.publish_item`, `search_console.submit_sitemap`;
+    docs/debut/f1-connectors-spec.md and
     docs/debut/f1b-google-webflow-connectors-spec.md) plans exactly `["connector_read"]`: one
     read of the provider with the customer's read-only key, never an `http_check`. Its evidence is one
     closed shape for every provider (`fetched_at`, `provider`, `verdict` `pass` / `mismatch` / `unknown`,
     `object_id`, `object_status`, `amount_minor` and `currency`, `created_at`, `last_edited_time`,
-    `posted_at`, `properties_checked`, `failed`, `matched_by`, `error`; a key that does not apply is
+    `posted_at`, `submitted_at`, `downloaded_at`, `errors_count`, `warnings_count` (these four
+    optional, and present for Search Console evidence only),
+    `properties_checked`, `failed`, `matched_by`, `error`; a key that does not apply is
     null; for Webflow `last_edited_time` is when the item was last published, and the errors
     `item_not_found` (the live item is not in the payload's collection) and `not_published` (it was
-    never published) are added to the closed list): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    never published) are added to the closed list; for Search Console `object_id` is a SHA-256 of
+    the site and the sitemap with the submission time, `object_status` is `pending` or
+    `downloaded`, the times and the counts of errors and warnings are Google's, `item_not_found`
+    is a sitemap Google does not list and `malformed` a count that is not a whole number): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a

@@ -267,6 +267,57 @@ holds the item id, the publish time, `live`, `draft` or `archived`, and how many
 never a field name or value. One publish verifies one action (`object_reused` for a second). As
 with Notion, if every field already held your values, any publish after your token shows `verified`.
 
+## `search_console.submit_sitemap`
+
+Status: the payload and its read-back are defined; connecting a Search Console property comes in a
+later release, and until then such an action ends `self_reported` / `no_credential`.
+
+```json
+{
+  "type": "search_console.submit_sitemap",
+  "payload": {
+    "site_url": "sc-domain:example.com",
+    "feedpath": "https://www.example.com/sitemap.xml"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-10T00:00:00Z"
+}
+```
+
+| Field      | Rule                                                                                                                                                                                                                        |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `site_url` | The Search Console property: `sc-domain:<domain>` or an `https://` URL prefix. Levyrail keeps one form of it: lower-case host, no default port, a `/` at the end. No userinfo, query, fragment or IP address; ≤ 2048 bytes. |
+| `feedpath` | The sitemap's `https` URL, under the property (on the domain or a subdomain of it, or starting with the URL prefix). No userinfo or fragment; ≤ 2048 bytes.                                                                 |
+| `account`  | Optional. Your connected Search Console property (UUID). If absent, the property whose `site_url` this is.                                                                                                                  |
+
+A refused payload is `422 invalid_payload` with one of: `unknown_field`, `missing_field`,
+`invalid_site_url`, `invalid_feedpath`, `invalid_account`. The estimate is `0`.
+
+Your agent submits the sitemap with its own Google access. Levyrail then reads the sitemap's record
+(`GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}`) with your read-only grant, and shows
+`verified` only if:
+
+- the record is of that sitemap;
+- it was submitted at or after the moment your token was issued;
+- Google has downloaded it since that submission;
+- and Google found no error.
+
+Other outcomes:
+
+- A submission earlier in the token's own second is `unknown` (`same_second_as_token`). An earlier
+  submission is a `mismatch`.
+- While Google has not downloaded it yet, the action stays `unknown` (`pending`), and Levyrail reads
+  again.
+- Errors on that download are a `mismatch` (`status`).
+- A sitemap Google does not list is `unknown` (`item_not_found`).
+- A count that is not a whole number is `unknown` (`malformed`).
+
+The evidence holds the submission and download times, `pending` or `downloaded`, and the number of
+errors and warnings. It never holds the site or the sitemap URL: its id is a SHA-256 of the two
+with the submission time. One submission verifies one action (`object_reused` for a second).
+Google keeps one record per sitemap, so a person who resubmits the same sitemap after your token
+also shows `verified`.
+
 ## `gmail.send_message`
 
 ```json
