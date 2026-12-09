@@ -85,23 +85,6 @@ Pages chỉ gắn được tên miền gốc (`levyrail.com`, không có `www`) 
 7. Dự án → **Metrics → Web Analytics → Enable**. Đây là Cloudflare Web Analytics, không dùng cookie;
    Pages tự chèn đoạn đo vào trang, CSP trong `public/_headers` đã cho phép.
 
-### D2. Giới hạn số lần gửi form (chống gửi thư xác nhận cho người lạ)
-
-Form gửi thư xác nhận tới **bất kỳ email nào** người điền nhập. Turnstile chặn bot, nhưng một người thật
-có thể giải Turnstile nhiều lần để làm phiền một địa chỉ. Hàm `/api/early-access` không lưu gì nên tự nó
-không đếm được; hãy để Cloudflare đếm:
-
-1. Cloudflare dashboard → `levyrail.com` → **Security → WAF → Rate limiting rules → Create rule**.
-2. Điều kiện: **URI Path** bằng `/api/early-access` **và** **Request Method** bằng `POST`.
-3. Đếm theo **IP**; ngưỡng thấp nhất gói của Đức cho phép (ví dụ 5 yêu cầu trong khoảng đếm ngắn nhất),
-   hành động **Block**. Bản `levyrail-landing.pages.dev` chưa gắn tên miền thì quy tắc này chưa áp dụng:
-   làm sau bước F.
-4. Giới hạn còn lại: kẻ dùng nhiều IP vẫn gửi được vài thư; thư xác nhận ngắn và có dòng "reply to this
-   email to be removed". Nếu bị lạm dụng, xem **Real-time logs** (bước E.6) rồi hạ ngưỡng hoặc tắt hàm.
-
-Tên miền (hostname) của Turnstile đã bị khoá ở bước C (Hostnames của widget): token chỉ cấp cho ba tên
-đó, nên hàm không cần tự so lại `hostname`.
-
 ## E. Kiểm trên `https://levyrail-landing.pages.dev` (trước khi gắn tên miền)
 
 Mở trên điện thoại và máy tính:
@@ -149,6 +132,22 @@ Xong thì C5 gửi link `levyrail-landing.pages.dev` lên #278. **Đức duyệt
 
    Phải là `301` với `location: https://levyrail.com/privacy`. Trên `levyrail.com` **không** còn
    `x-robots-tag: noindex`.
+
+7. Giới hạn số lần gửi form. Form gửi thư xác nhận tới **bất kỳ email nào** người điền nhập. Turnstile
+   chặn bot, nhưng một người thật có thể giải Turnstile nhiều lần để làm phiền một địa chỉ. Hàm
+   `/api/early-access` không lưu gì nên tự nó không đếm được; hãy để Cloudflare đếm: `levyrail.com` →
+   **Security → WAF → Rate limiting rules** (menu mới có thể tên **Security rules**) → **Create rule**.
+   - Điều kiện: **URI Path** bằng `/api/early-access`, thêm **Request Method** bằng `POST` nếu gói của
+     Đức có ô đó (gói Free có thể chỉ cho URI Path; khi đó chỉ dùng URI Path, form `GET` không gọi hàm này).
+   - Đếm theo **IP**, ngưỡng và khoảng đếm thấp nhất gói cho phép (ví dụ 5 yêu cầu), hành động **Block**.
+     Gói Free có thể cố định khoảng đếm rất ngắn (vài giây), nên quy tắc chỉ làm chậm kẻ gửi dồn dập
+     từ một IP, không chặn hẳn.
+   - Giới hạn còn lại: kẻ dùng nhiều IP vẫn gửi được vài thư. Thư xác nhận ngắn và nói "If you did not
+     ask for this, or want to be removed, reply to this email". Nếu bị lạm dụng, xem **Real-time logs**
+     (bước E.6), hạ ngưỡng, hoặc gỡ tạm form khỏi trang (nhờ C5/C2 một PR bỏ form).
+   - Hostname: widget Turnstile đã giới hạn tên miền ở bước C và token gắn với đúng cặp Site Key và
+     Secret Key của widget đó, nên hàm không cần tự so lại `hostname`; việc đó cũng không ngăn được một
+     người thật giải widget thật.
 
 ## G. Dọn Render
 
