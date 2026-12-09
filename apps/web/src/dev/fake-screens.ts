@@ -40,14 +40,14 @@ export const FAKE_ASSETS: readonly [mainnet: WalletAsset, testnet: WalletAsset] 
   {
     network: "eip155:8453",
     asset: "0x00000000000000000000000000000000000a55e1",
-    symbol: "USDC (fake)",
+    symbol: "USDC",
     decimals: FAKE_TOKEN_PRECISION,
     testnet: false,
   },
   {
     network: "eip155:84532",
     asset: "0x00000000000000000000000000000000000a55e2",
-    symbol: "USDC (fake)",
+    symbol: "USDC",
     decimals: FAKE_TOKEN_PRECISION,
     testnet: true,
   },
