@@ -726,8 +726,8 @@ for every look). A public route (it would tell anyone the proxy layout). Returni
 person has exactly one `users` row"). An agency cannot yet have a second client in its account, and
 no way exists to move between clients. The per-client report (F3b), the budget, approvals,
 branding and the policy are all "the session's org" (§2.3); the missing piece is how a person
-picks which client org the session is bound to. Part A of the spec (C3, merged in #1094) proposes
-the switch; this section decides it, before any code (hard rule 8). C1 and C3 sign off on #278.
+picks which client org the session is bound to. Part A of the spec (C3, `docs/debut/f3b-f5-db-interfaces-spec.md`,
+merged in #1094, corrected in #1095) proposes the switch; this section decides it, before any code (hard rule 8). C1 and C3 sign off on #278.
 
 **Decision.**
 
@@ -752,10 +752,13 @@ the switch; this section decides it, before any code (hard rule 8). C1 and C3 si
 5. **New secret, new tokens.** The new session has a new id and a new secret, so a new CSRF token
    (§2.3: `HMAC("csrf:" || session id)`) and a new tag (§9). The old cookie is `401` at once. Another
    tab sees a tag that is not its own on its next answer and asks `GET /v1/session` again (§9
-   item 3); a write from it with `Levyrail-Expected-Session` is `409 session_changed` (§9 item 4).
+   item 3); a write from it with `Levyrail-Expected-Session` is `409 session_changed` (§9 item 4). A connect
+   flow started before the switch is bound to the old session, so its callback is refused
+   (`oauth_connect_allowed`, 0083): that is right, and the dashboard (C5) must not offer the switch
+   while a connect is in flight, or must say why the connect failed.
 6. **Not visible is one answer.** Another account's client, a client of the same account where the
    person has no user, and an id that does not exist all give the generic `404 not_found` (api-spec
-   §1.4), byte for byte the same body. The function does **one** lookup of "allowed target", so
+   §1.4), the same body apart from the per-request id. The function does **one** lookup of "allowed target", so
    there is no second query that only runs for an existing client (no timing branch). Never `403`:
    a `403` would say the client exists. A malformed id is `400 validation_failed` before the
    function (a uuid is not a secret).
@@ -767,17 +770,22 @@ the switch; this section decides it, before any code (hard rule 8). C1 and C3 si
    by name then id. It is the only route that returns client ids to a session; `GET /v1/session` is
    unchanged.
 9. **`POST /v1/clients { name }`** (session only, CSRF, closed body, `Idempotency-Key` required,
-   scoped to the session's current org and the route as api-spec §1.6 scopes keys per org). It
+   scoped to the **account org** (the parent of the session's org) and the route, not to the session's
+   current client: adding a client is an act of the account, so a retry sent after a switch is a
+   replay, not a second org). It
    creates, in one `levyrail_auth` transaction, exactly what sign-up creates for a client org
    (§2.2): a child org of the account, a `users` row for the same person with `person_id` set (the
    function sets it, as `guard_users_person` requires), the budget, the default policy and the
    agent; and appends `client_added`. Answer `201 { id, name }`. It does **not** switch: the
    dashboard sends item 3 next. `name` follows the checks of `display_name` (api-spec §4.12a: 1–80
-   characters, one line, NFC). A replay answers the same `201` and adds no second org.
+   characters, one line, NFC). A replay answers `200` with the same body as the `201` (api-spec §1.6) and adds no second org.
 10. **Free limit.** At most `LEVYRAIL_FREE_MAX_CLIENTS` client orgs per account, **counting the
     sample workspace of §2.2**; default **3**; read once at start-up, an integer ≥ 1, anything else
     stops the start-up (fail closed, like `LEVYRAIL_FREE_MAX_KEYS`). One more is
-    `409 client_limit_reached` and nothing is written. The budget amount and currency come from the
+    `409 client_limit_reached` and nothing is written. `add_client_org` counts the account's client
+    orgs **under a lock on the account org** (`SELECT … FROM organizations WHERE id = <account>
+FOR UPDATE`), in the same transaction that inserts the new org, so two concurrent adds with
+    different `Idempotency-Key` values at cap − 1 cannot both succeed. The budget amount and currency come from the
     server configuration (`LEVYRAIL_FREE_BUDGET_MICROS`), never from the body. The other free limits
     stay **per client org** (§2.9, §2.10, the preview's 120 per hour): each client multiplies
     them, bounded by this cap of 3 (spec question A-Q2: option (a), accepted for the
@@ -825,8 +833,8 @@ otherwise. 3: the revoke, the new session and the event commit together. 4–7: 
    and A2 and never B1 or B2; the second person lists A1 only.
 2. Switch A1 → A2: `GET /v1/report` counts only A2's actions and its budget; back to A1 and the
    totals add up to both clients' receipts.
-3. Switch to B1, to A2 by the second person, and to a random uuid: the same `404` body byte for
-   byte; the session row count and the event count are unchanged.
+3. Switch to B1, to A2 by the second person, and to a random uuid: the same `404` body (apart from the
+   per-request id); the session row count and the event count are unchanged.
 4. After a switch the old cookie is `401`; the new session has another tag and another CSRF token;
    the old CSRF token is `403 csrf_failed` on the new session; **`expires_at` of the new session
    equals the old one's** (a switch made 7 hours into a session does not give 8 more).
@@ -834,8 +842,10 @@ otherwise. 3: the revoke, the new session and the event commit together. 4–7: 
 6. Lock: switch from a locked org, to a locked org, and add on a locked account are `403
 account_locked` and write nothing.
 7. Add: creates exactly what sign-up creates for a client, with the configured budget; at the cap
-   `409 client_limit_reached` and nothing written; an `Idempotency-Key` replay adds no second org; a
-   body field `budget`, `currency` or `org_id` is `400`.
+   `409 client_limit_reached` and nothing written; an `Idempotency-Key` replay answers `200` and adds
+   no second org, **also when the retry is sent after a switch to the new client**; 8 concurrent adds
+   with different keys at cap − 1 give exactly one `201`, the rest `409 client_limit_reached`; a body
+   field `budget`, `currency` or `org_id` is `400`.
 8. `GET /v1/clients` without the CSRF header is `403 csrf_failed`; the web drift test fails if the
    client does not send it.
 9. The rate-limit bucket `clients:<person id>` answers `429` after 30 and `503` when its write

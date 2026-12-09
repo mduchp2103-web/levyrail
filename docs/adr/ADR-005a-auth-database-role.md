@@ -111,7 +111,8 @@ Each later sign-in function follows the same rule in its own migration.
    `switch_session_client` (revokes the session, creates the next one for the person's user in the
    allowed target org with the **old** `expires_at`, appends `session_client_switched`) and
    `add_client_org` (provisions a child org, its user with `person_id`, budget, default policy and
-   agent, appends `client_added`). Both take the **session** (id and secret hash) and resolve the
+   agent, appends `client_added`; it counts the account's clients under `FOR UPDATE` on the account
+   org, ADR-005 §12 item 10). Both take the **session** (id and secret hash) and resolve the
    person from it inside the function: no function takes a person id, an org id of the caller or
    a bare e-mail address.
 2. `listSessionClients` creates nothing and stays on the app pool, like `resolve_session`; it is a
