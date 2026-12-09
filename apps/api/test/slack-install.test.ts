@@ -153,8 +153,12 @@ const begun = async (t: Tenant) => {
   expect(r.headers.get("Cache-Control")).toBe("no-store");
   const { authorize_url } = (await r.json()) as { authorize_url: string };
   const state = new URL(authorize_url).searchParams.get("state") ?? "";
-  const cookie = (r.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
-  expect(cookie).toBe(`__Host-levyrail_oauth=${state}`);
+  const header = r.headers.get("Set-Cookie") ?? "";
+  // The whole binding cookie: host-only, script-proof, HTTPS only, sent on Slack's top-level GET.
+  expect(header).toBe(
+    `__Host-levyrail_oauth=${state}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`,
+  );
+  const cookie = header.split(";")[0] ?? "";
   return { state, cookie, authorize_url };
 };
 const callback = async (query: Record<string, string>, cookie: string | null) => {
