@@ -89,6 +89,7 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
     if (o.currency !== want.currency) return mismatch("currency");
     if (o.amount_minor !== want.amount_minor) return mismatch("amount");
     const made = second(o.created_at);
+    if (!Number.isFinite(made)) return unknown("malformed", o, matched_by);
     if (made < issued) return mismatch("object_older_than_token");
     if (made === issued) return unknown("same_second_as_token", o, matched_by);
     return { result: "pass", evidence: evidence(provider, "pass", o, { matched_by }) };
