@@ -719,3 +719,133 @@ tenant data).
 **Rejected.** A log line of the headers (it prints client addresses into logs, and needs a deploy
 for every look). A public route (it would tell anyone the proxy layout). Returning the entries of
 `X-Forwarded-For` (the caller's own text is not worth echoing; tags answer the only question).
+
+## 12. Amendment of 9/12/2026: an agency chooses its client by switching the session (spec `docs/debut/f3b-f5-db-interfaces-spec.md` Part A)
+
+**Problem.** A person has one `users` row, so one session org, so one client (§2.2: "In the beta a
+person has exactly one `users` row"). An agency cannot yet have a second client in its account, and
+no way exists to move between clients. The per-client report (F3b), the budget, approvals,
+branding and the policy are all "the session's org" (§2.3); the missing piece is how a person
+picks which client org the session is bound to. Part A of the spec (C3, merged in #1094) proposes
+the switch; this section decides it, before any code (hard rule 8). C1 and C3 sign off on #278.
+
+**Decision.**
+
+1. **A session stays bound to exactly one org.** The client is chosen by **replacing the session**
+   with a new one bound to the chosen client org (same account, same person). Nothing in the API
+   lets one session act in two orgs, and `app.org_id` is still set from the session row only (hard
+   rule 2). `GET /v1/report` and every other session route are unchanged.
+2. **Which clients a session may choose.** The orgs of `kind = 'seller'` whose parent is the parent
+   of the session's org (same account) **and** where the session's person has a `users` row
+   (`UNIQUE (person_id, org_id)`, 0027). Nothing else: not another account, not the account org,
+   not a client where the person has no user. An API key never lists, adds or switches.
+3. **`POST /v1/session/client { client_id }`** (session only, CSRF, closed body). One transaction
+   in `levyrail_auth` (ADR-005a §8): the old session gets `revoked_at`; a new session row is
+   inserted for the person's user in the chosen org; an `auth_events` row `session_client_switched`
+   is appended (hard rule 3; the IP only as the HMAC of §2.5). Answer `200` as at verify: the body
+   of `GET /v1/session` for the **new** session plus `csrf_token`, both cookies set, header
+   `Levyrail-Session` with the **new** tag (§9). Switching to the session's own client is allowed
+   and behaves the same (a new session).
+4. **The new session does not live longer than the old one.** Its `expires_at` is the **old**
+   session's `expires_at` (§2.3: +8 hours absolute, no sliding renewal). A switch is not a renewal
+   and must not be a way to stay signed in for ever. The function returns that value.
+5. **New secret, new tokens.** The new session has a new id and a new secret, so a new CSRF token
+   (§2.3: `HMAC("csrf:" || session id)`) and a new tag (§9). The old cookie is `401` at once. Another
+   tab sees a tag that is not its own on its next answer and asks `GET /v1/session` again (§9
+   item 3); a write from it with `Levyrail-Expected-Session` is `409 session_changed` (§9 item 4).
+6. **Not visible is one answer.** Another account's client, a client of the same account where the
+   person has no user, and an id that does not exist all give the generic `404 not_found` (api-spec
+   §1.4), byte for byte the same body. The function does **one** lookup of "allowed target", so
+   there is no second query that only runs for an existing client (no timing branch). Never `403`:
+   a `403` would say the client exists. A malformed id is `400 validation_failed` before the
+   function (a uuid is not a secret).
+7. **Lock (§2.4).** A switch is refused with `403 account_locked` when the current **or** the target
+   org is locked (`org_locked()`); nothing is written. `lock_account()` locks every org of the
+   account, so in practice both. Adding a client to a locked account is refused the same way.
+8. **`GET /v1/clients`** (session only; **CSRF header required on this read**, as `/v1/report` and
+   `/v1/api-keys`, because it lists tenants) answers `{ clients: [{ id, name, current }] }`, ordered
+   by name then id. It is the only route that returns client ids to a session; `GET /v1/session` is
+   unchanged.
+9. **`POST /v1/clients { name }`** (session only, CSRF, closed body, `Idempotency-Key` required,
+   scoped to the session's current org and the route as api-spec §1.6 scopes keys per org). It
+   creates, in one `levyrail_auth` transaction, exactly what sign-up creates for a client org
+   (§2.2): a child org of the account, a `users` row for the same person with `person_id` set (the
+   function sets it, as `guard_users_person` requires), the budget, the default policy and the
+   agent; and appends `client_added`. Answer `201 { id, name }`. It does **not** switch: the
+   dashboard sends item 3 next. `name` follows the checks of `display_name` (api-spec §4.12a: 1–80
+   characters, one line, NFC). A replay answers the same `201` and adds no second org.
+10. **Free limit.** At most `LEVYRAIL_FREE_MAX_CLIENTS` client orgs per account, **counting the
+    sample workspace of §2.2**; default **3**; read once at start-up, an integer ≥ 1, anything else
+    stops the start-up (fail closed, like `LEVYRAIL_FREE_MAX_KEYS`). One more is
+    `409 client_limit_reached` and nothing is written. The budget amount and currency come from the
+    server configuration (`LEVYRAIL_FREE_BUDGET_MICROS`), never from the body. The other free limits
+    stay **per client org** (§2.9, §2.10, the preview's 120 per hour): each client multiplies
+    them, bounded by this cap of 3 (spec question A-Q2: option (a), accepted for the
+    debut; a per-account count is a later ADR if abuse shows).
+11. **Rate limits (§2.5).** Both routes take the per-session bucket and the per-IP bucket like any
+    session route. In addition `POST /v1/session/client` and `POST /v1/clients` share one bucket
+    `clients:<person id>` of `LEVYRAIL_RL_CLIENTS_PER_HOUR` = 30 per hour (each switch writes a
+    session row and an event; the bucket bounds that churn). Over the limit: `429 rate_limited`;
+    a failed rate-limit write is `503` (fail closed).
+12. **Sign-in lands on the oldest user of the person** (`ORDER BY u.created_at, u.id LIMIT 1`, 0072):
+    the first client. Kept; the dashboard offers the switch. The session of a new client is only
+    created by the switch.
+13. **Erasure.** `erase_account` erases every org where the person has a user, plus their children
+    (0068). With this section that is every client of the account. Right while one person owns the
+    account; the day a second person can share a client (invitations, after the beta) it would
+    erase that client too, so that day needs its own ADR. v1 keeps today's rule.
+14. **Branding** stays per client org (A-Q3: per org in v1; a fallback to the account org after
+    the debut needs a SECURITY DEFINER read, because a child cannot see its parent).
+15. **api-spec §1.4** gains one exception, in these words: "A session chooses its client only
+    through `POST /v1/session/client`, among those its credential allows; no other route takes a
+    tenant id." Reports, budget, approvals, branding and policy read "the session's client".
+16. **Credentials of each route (§2.12):** `GET /v1/clients`, `POST /v1/clients`,
+    `POST /v1/session/client`: session only. An agent key is `403 wrong_principal_kind`, a person's
+    key `403 session_required`, as on the other session-only routes.
+17. **New variables (amends §2.13):** `LEVYRAIL_FREE_MAX_CLIENTS` (default 3) and
+    `LEVYRAIL_RL_CLIENTS_PER_HOUR` (default 30), both optional with a default, so a deploy needs no
+    `render.yaml` change.
+
+**Order of work.** C3: contracts, OpenAPI, api-spec text (§1.4, §4.12, §4.12a, §6.3, the three
+routes, `client_limit_reached`), with the status `planned` until the routes are served (hard rule:
+the flip rides with the route). C1: the migration (three SQL functions, two `auth_events.kind`
+values, grants to `levyrail_auth`, ADR-005a §8) and the db wrappers. C2: the routes, the auth pool
+use, the web client's `CSRF_READ` list and its drift test (`apps/web/test/csrf-read-drift.test.ts`
+fails closed until `/v1/clients` is on it). C5: the client picker in the dashboard.
+
+**Effect on the hard rules.** 2, 16: the tenant is still only the session row; the switch accepts a
+client id from the body but only one the credential already allows, and answers one generic `404`
+otherwise. 3: the revoke, the new session and the event commit together. 4–7: not touched.
+10: no new secret. 16: two optional variables from the environment, no single-org assumption.
+
+**Acceptance tests.** As spec Part A.6, in `levyrail_auth` and API form, plus:
+
+1. Two accounts × two clients × two sites each, actions in the month; A's person has users in A1 and
+   A2, a second person (owner-role fixture) in A1 only. `listSessionClients`: A's session lists A1
+   and A2 and never B1 or B2; the second person lists A1 only.
+2. Switch A1 → A2: `GET /v1/report` counts only A2's actions and its budget; back to A1 and the
+   totals add up to both clients' receipts.
+3. Switch to B1, to A2 by the second person, and to a random uuid: the same `404` body byte for
+   byte; the session row count and the event count are unchanged.
+4. After a switch the old cookie is `401`; the new session has another tag and another CSRF token;
+   the old CSRF token is `403 csrf_failed` on the new session; **`expires_at` of the new session
+   equals the old one's** (a switch made 7 hours into a session does not give 8 more).
+5. A key (agent: `wrong_principal_kind`; person's: `session_required`) cannot list, add or switch.
+6. Lock: switch from a locked org, to a locked org, and add on a locked account are `403
+account_locked` and write nothing.
+7. Add: creates exactly what sign-up creates for a client, with the configured budget; at the cap
+   `409 client_limit_reached` and nothing written; an `Idempotency-Key` replay adds no second org; a
+   body field `budget`, `currency` or `org_id` is `400`.
+8. `GET /v1/clients` without the CSRF header is `403 csrf_failed`; the web drift test fails if the
+   client does not send it.
+9. The rate-limit bucket `clients:<person id>` answers `429` after 30 and `503` when its write
+   fails.
+10. A client added in A is invisible to B (RLS and the allowed-target rule); `erase_account` of A's
+    person erases A1 and A2 and nothing of B.
+
+**Rejected.** A `client_id` query on `GET /v1/report` (spec A.3): it changes §1.4 for one route
+only, covers the report but not approvals or the budget, and puts a tenant id in a query. A session
+that acts in several orgs (a parent-org session): it breaks "one org per request" under RLS. A new
+session with a fresh +8 hours on every switch: a way to keep a session alive for ever. A `403` for
+a client that is not yours: it confirms the id exists. An account-wide total in v1: a second report
+meaning that needs its own spec.

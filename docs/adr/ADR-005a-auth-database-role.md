@@ -102,3 +102,26 @@ Real PostgreSQL; the role tests run from fresh connections.
 In `0027_people_magic_links` (PR #226, not merged yet): create `levyrail_auth`, grant it `USAGE`
 on schema `public` and `EXECUTE` on the two functions, and grant `levyrail_app` nothing on them.
 Each later sign-in function follows the same rule in its own migration.
+
+## 8. Amendment of 9/12/2026: the client switch and the client add (ADR-005 §12)
+
+**Decision.**
+
+1. Two more functions run as `levyrail_auth` on the auth pool, with `EXECUTE` for no other role:
+   `switch_session_client` (revokes the session, creates the next one for the person's user in the
+   allowed target org with the **old** `expires_at`, appends `session_client_switched`) and
+   `add_client_org` (provisions a child org, its user with `person_id`, budget, default policy and
+   agent, appends `client_added`). Both take the **session** (id and secret hash) and resolve the
+   person from it inside the function: no function takes a person id, an org id of the caller or
+   a bare e-mail address.
+2. `listSessionClients` creates nothing and stays on the app pool, like `resolve_session`; it is a
+   `SECURITY DEFINER` read because `levyrail_app` cannot read a sibling org's `users` (RLS) or any
+   `sessions` row.
+3. The list of functions executable by `levyrail_auth` (`AUTH_ROLE_FUNCTIONS`,
+   `packages/db/src/auth/auth-role-functions.ts`) gains exactly these two; the sweep test of §6
+   item 3 (`packages/db/test/auth-role-functions.pg.test.ts`) is updated in the same migration PR
+   as C1's functions. `levyrail_app` keeps no `EXECUTE` on either.
+4. Tests (C1, real PostgreSQL, fresh connections): as `levyrail_app` both functions are permission
+   denied; as `levyrail_auth` they work and the role still has no table privilege; two accounts with
+   two clients each, a function called with a session of account A and a target of account B changes
+   nothing and returns the same result as an unknown id.
