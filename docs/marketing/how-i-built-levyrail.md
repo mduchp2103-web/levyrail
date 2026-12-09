@@ -13,10 +13,13 @@ Conditional sentences (each is marked in the text with
   Keep these worded as "not live yet" until each one really runs on production.
   When one goes live, rewrite its sentence in the present tense.
 
-Do NOT add the sentence "EuroVN is also Levyrail's first user." Add it only
-once EuroVN's pipeline really runs through Levyrail.
+Do NOT add a sentence saying EuroVN is a Levyrail user until EuroVN's
+pipeline really runs through Levyrail.
 
-Also check before publishing: that each bug story below is fixed on main
+Also check before publishing: the role list and "six to seven" (approved
+text; the working agreement lists seven Claude sessions plus Codex at the
+peak), "most capable model" for core database work, and "dedicated security
+audit" (planned as an AI-model audit). Also: that each bug story below is fixed on main
 (an open weakness is never described in public), the number of active agents ("six to seven" at
 the peak) and that every bug story below is still described accurately.
 -->
@@ -27,7 +30,7 @@ the peak) and that every bug story below is still described accurately.
 
 I am Duc Do (Đỗ Minh Đức). I live in Warsaw. I came to Poland from Vietnam as a student, paid my own way with work, and I am now studying at the University of Warsaw. I also run EuroVN, an AI-run economic news and data service for Vietnamese people in the EU.
 
-Levyrail is a control layer for AI agents. Before an agent acts, a person approves the exact thing it will do. After it acts, Levyrail checks what really happened. Every action ends in one receipt you can audit.
+Levyrail is a control layer for AI agents. Before an agent acts, a policy decides whether it may act, may not, or must ask a person. A person who approves approves the exact thing it will do. After it acts, Levyrail checks what really happened. Every action ends in one receipt you can audit.
 
 This post is about how I build it: one founder, a team of AI coding agents, and a lot of rules.
 
@@ -37,7 +40,7 @@ Levyrail grew out of EuroVN. There, AI agents collect, score and rewrite economi
 
 Running agents on live systems made one gap obvious. Someone has to approve what an agent does before it acts. And someone has to check what it actually did after. An agent saying "done" is not proof. An HTTP 200 from the system it called is not proof either.
 
-So every action in Levyrail goes through the same path: policy, human approval, execution, independent verification, cost. Then one receipt.
+So every action in Levyrail goes through the same path: policy, human approval when the policy asks for it, execution, independent verification, cost. Then one receipt.
 
 ## One founder, a parallel team of AI agents
 
@@ -67,29 +70,29 @@ The project has sixteen hard rules. A few of them shape the whole system.
 
 **Never resend a mutating call whose outcome is unknown.** If a request to publish a post times out, Levyrail does not "just retry". It records the attempt before the call. Afterwards it tries to find out what happened by reading, never by writing again. If it still cannot tell, the action stays UNKNOWN for a person to review.
 
-**VERIFIED needs stored evidence from an independent read.** For a WordPress post, Levyrail reads the public page the agent named and checks it itself. Anything it cannot check that way is marked SELF-REPORTED: the agent says so, and the receipt says that only the agent says so. Unclear outcomes are UNKNOWN. Pending cost is never shown as zero.
+**VERIFIED needs stored evidence from an independent read.** For a WordPress post, Levyrail reads the post back from WordPress itself, then opens its public page and checks it. When the agent does the work itself and only reports the result, the receipt says so: self-reported, only the agent says it happened. Unclear outcomes are UNKNOWN. Pending cost is never shown as zero.
 
 **Events are append-only.** A state change, its event and its job row commit in one database transaction, or not at all.
 
 **Tenant scope comes from the credential, never from the request body.** The default is deny. Every new table gets PostgreSQL row-level security, and every test that touches tenant data uses at least two tenants and two sites.
 
-And one rule about the process itself: **never edit a test to make it pass.** If a test looks wrong, the agent stops and asks. When I do allow an edit to a merged test, the reviewer checks it line by line and it is written down.
+And one rule about the process itself: **never edit a test to make it pass.** If a test looks wrong, the agent stops and asks. When an edit to a merged test is allowed, the reviewer checks it line by line and it is written down.
 
 ## How the rules are enforced
 
 Rules in a file are only words. Here is what makes them real.
 
-Every merge needs the full CI suite to pass on the exact commit being merged. CI runs on GitHub Actions with a real PostgreSQL 17 database, not a mock. Changes to the CI workflows themselves need my approval.
+Every merge needs the full CI suite to pass on the exact commit that was reviewed. CI runs on GitHub Actions with a real PostgreSQL 17 database, not a mock. Changes to the CI workflows themselves need my approval.
 
-Tenant isolation is checked by adversarial tests that actively try to read and write across tenants. One of them, for example, prepares two tenants and checks that tenant A cannot read B's receipts, approve B's actions or claim B's worker jobs. Other adversarial tests go after approval binding, races between cancel and execution, idempotency, and recovery after a worker dies. A separate critical suite covers double execution, approval bypass, budget limits and tenant leaks.
+Tenant isolation is checked by adversarial tests that actively try to read and write across tenants. One of them, for example, prepares two tenants and checks that tenant A cannot read B's receipts, approve B's actions or reuse A's worker claim. Other adversarial tests go after approval binding, races between cancel and dispatch, idempotency, and recovery after a worker dies. A separate critical suite covers double execution, approval bypass, budget limits and tenant leaks.
 
-Load is tested with k6. Every design decision is recorded as an architecture decision record. There are more than twenty so far, from the hosting choice to how cost is estimated, reserved and reconciled, to what a receipt shows when data has been erased.
+Load tests are written for k6 and must pass on staging before launch. Every design decision is recorded as an architecture decision record. There are more than twenty so far, counting amendments, from the hosting choice to how cost is estimated, reserved and reconciled, to what a receipt shows when data has been erased.
 
-Pull requests stay small: one concern each, under about 400 hand-written lines, split by layer (schema first, then database functions, then API routes, then wiring).
+Pull requests started small: one concern each, under about 400 hand-written lines, split by layer (schema first, then database functions, then API routes, then wiring). Later I moved to fewer, larger pull requests, each one a complete slice with its code, tests and docs.
 
 ## What went wrong
 
-AI agents write bugs, like people do. The difference is that I make every bug leave a trace. Every bug found after merge gets a file in an "escapes" log: what broke, why, the new test that was red before and green after, and the new item for the review checklist. Bugs caught in review become named patterns that every later review checks against.
+AI agents write bugs, like people do. The difference is that I make every bug leave a trace. Every bug found after merge gets a file in an "escapes" log: what broke, why, the new test that was red before and green after, and, where it applies, a new review-checklist item. Bugs caught in review become named patterns that every later review checks against.
 
 Some honest examples.
 
@@ -105,21 +108,11 @@ The hardest part was not any single bug. It was coordination. Many agents touchi
 
 ## Production stack
 
-The API, the workers, the MCP server and the database run on Render in Frankfurt. The public site runs on Cloudflare Pages, with Cloudflare Turnstile against bots. Transactional email goes through Resend.
+The API, the worker, the MCP server and the database run on Render in Frankfurt. The public site runs on Cloudflare Pages, with Cloudflare Turnstile against bots. Transactional email goes through Resend.
 
 Today, approvals are given in the dashboard, and agents connect over MCP or the SDKs.
 
-<!-- switch on when live in production -->
-
-Approvals in Telegram are planned and not live yet.
-
-<!-- switch on when live in production -->
-
-Google and GitHub sign-in are planned and not live yet.
-
-<!-- switch on when live in production -->
-
-Publishing the SDKs on npm and PyPI, with keyless OIDC trusted publishing, is planned and not live yet.
+Some things are planned and not live yet: approvals in Telegram, Google and GitHub sign-in, and publishing the SDKs on npm and PyPI with keyless OIDC trusted publishing. <!-- switch on when live in production: rewrite each item in the present tense once it runs on production -->
 
 ## Coordination in the open
 
