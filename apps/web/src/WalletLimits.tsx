@@ -41,6 +41,9 @@ function recipients(list: WalletLimit["allowed_recipients"]): string {
  * this workspace, and what it has held and spent. The org comes from the session (hard rule 2);
  * amounts are atomic strings shown exactly in the token's decimals (hard rule 1).
  */
+/** What became of one load of the list. */
+type Load = "loaded" | "failed" | "superseded";
+
 export function WalletLimits({ api }: { api: WalletsApi }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [message, setMessage] = useState<{ alert: boolean; text: string } | null>(null);
@@ -51,15 +54,15 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
   const reload = useCallback(() => {
     const mine = ++latest.current;
     setState({ kind: "loading" });
-    // Resolves to whether the list loaded.
+    // Resolves to what became of this load: a newer one may have overtaken it.
     return api.listWalletLimits().then(
-      (list) => {
-        if (mine !== latest.current) return false;
+      (list): Load => {
+        if (mine !== latest.current) return "superseded";
         setState({ kind: "ready", list });
-        return true;
+        return "loaded";
       },
-      (err: unknown) => {
-        if (mine !== latest.current) return false;
+      (err: unknown): Load => {
+        if (mine !== latest.current) return "superseded";
         // Only the API's own word means the route is not served; a 404 from anything in between
         // (a proxy, the static site) can be tried again.
         const apis404 =
@@ -67,7 +70,7 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
           err.problem.status === 404 &&
           err.problem.code === "not_found";
         setState({ kind: apis404 ? "unavailable" : "failed" });
-        return false;
+        return "failed";
       },
     );
   }, [api]);
@@ -119,16 +122,23 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
               const more = state.list.more;
               // Saved or unknown: show what the server has now. An unknown save is not sent again
               // (hard rule 5).
-              void reload().then((loaded) => {
+              void reload().then((load) => {
                 const unknown = "No clear answer arrived, so the limits may or may not be saved.";
                 setMessage(
                   outcome.kind === "saved"
-                    ? { alert: false, text: "Saved." }
+                    ? {
+                        alert: false,
+                        text:
+                          load === "failed" ? "Saved. The table could not be refreshed." : "Saved.",
+                      }
                     : {
                         alert: true,
-                        text: loaded
-                          ? `${unknown} The table shows what the server has now: check the wallet before you save again${more ? " (a wallet beyond the 100 shown cannot be checked here)" : ""}.`
-                          : `${unknown} The limits could not be reloaded: load them again and check the wallet before you save again.`,
+                        text:
+                          load === "loaded"
+                            ? `${unknown} The table shows what the server has now: check the wallet before you save again${more ? " (a wallet beyond the 100 shown cannot be checked here)" : ""}.`
+                            : load === "failed"
+                              ? `${unknown} The limits could not be reloaded: load them again and check the wallet before you save again.`
+                              : `${unknown} Check the wallet before you save again.`,
                       },
                 );
               });

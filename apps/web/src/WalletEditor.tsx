@@ -45,6 +45,17 @@ function formOf(w: WalletLimit | undefined, assets: readonly WalletAsset[]): Wal
   };
 }
 
+/** What a refusal means, in plain words; the code is kept for anything else. */
+function refusalText(code: string): string {
+  if (code === "validation_failed")
+    return "Not saved: the server did not accept these limits (a token or an address it does not take, or a recipient listed twice). Nothing was changed.";
+  if (code === "session_changed")
+    return "Not saved: another session is signed in on this browser now. Reload the page. Nothing was changed.";
+  if (code === "rate_limited")
+    return "Not saved: too many requests in a short time. Wait a moment and save again. Nothing was changed.";
+  return `Not saved (${code}). Nothing was changed.`;
+}
+
 /**
  * The whole PUT body from the form, or the first reason it cannot be sent. Amounts become atomic
  * strings exactly (hard rule 1); an empty amount is "no limit". The server checks everything again.
@@ -134,8 +145,20 @@ export function WalletEditor({
   /** Called once per save that was sent, whatever its outcome; the page reloads on it. */
   onDone: (outcome: SaveOutcome) => void;
 }) {
-  // Only a wallet whose token is on the list can be edited here: its decimals are known.
-  const editable = wallets.filter((w) => findAsset(assets, w.network, w.asset) !== undefined);
+  // Only a wallet whose token is on the list and whose every limit reads back exactly can be
+  // edited here: a limit the form could not show would be sent back as "no limit" (rule 2).
+  const editable = wallets.filter((w) => {
+    const asset = findAsset(assets, w.network, w.asset);
+    return (
+      asset !== undefined &&
+      [w.max_per_payment, w.max_per_day, w.max_per_month].every(
+        (a) => a === null || atomicToDecimal(a, asset.decimals) !== null,
+      )
+    );
+  });
+  const unreadable = wallets.filter(
+    (w) => findAsset(assets, w.network, w.asset) !== undefined && !editable.includes(w),
+  ).length;
   const [choice, setChoice] = useState(NEW);
   const [form, setForm] = useState<WalletForm>(() => formOf(undefined, assets));
   const [error, setError] = useState<string | null>(null);
@@ -173,25 +196,18 @@ export function WalletEditor({
     }
     sending.current = true;
     setBusy(true);
+    let outcome: SaveOutcome;
     try {
       await api.setWalletLimit(request.body);
-      onDone({ kind: "saved" });
+      outcome = { kind: "saved" };
     } catch (err) {
-      onDone(
-        isDefiniteRefusal(err)
-          ? {
-              kind: "refused",
-              text:
-                err.problem.code === "validation_failed"
-                  ? "Not saved: the server did not accept these limits (a token or an address it does not take, or a recipient listed twice). Nothing was changed."
-                  : `Not saved (${err.problem.code}). Nothing was changed.`,
-            }
-          : { kind: "unknown" },
-      );
-    } finally {
-      sending.current = false;
+      outcome = isDefiniteRefusal(err)
+        ? { kind: "refused", text: refusalText(err.problem.code) }
+        : { kind: "unknown" };
     }
+    sending.current = false;
     setBusy(false);
+    onDone(outcome);
   }
 
   const fixed = choice !== NEW;
@@ -199,6 +215,12 @@ export function WalletEditor({
     <form noValidate onSubmit={(e) => void save(e)}>
       <fieldset disabled={busy}>
         <legend>Set a wallet&apos;s limits</legend>
+        {unreadable > 0 && (
+          <p>
+            {unreadable === 1 ? "One wallet has" : `${String(unreadable)} wallets have`} limits that
+            cannot be read exactly, so they cannot be changed here.
+          </p>
+        )}
         <label>
           Wallet{" "}
           <select

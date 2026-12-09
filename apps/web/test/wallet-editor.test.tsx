@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { ApiProblem } from "../src/api.js";
+import { ApiProblem, RequestTimeout } from "../src/api.js";
 import { type WalletForm, toRequest } from "../src/WalletEditor.js";
 import { WalletLimits } from "../src/WalletLimits.js";
 import type {
@@ -247,7 +247,7 @@ describe("setting a wallet's limits on /wallets", () => {
     expect(puts).toHaveLength(1);
   });
 
-  it("each org's form offers only its own wallets", async () => {
+  it("a page shows only the wallets its own list answer holds", async () => {
     render(<WalletLimits api={fake([row(addr("b"))]).api} />);
     let scope = await editor();
     expect(
@@ -369,14 +369,14 @@ describe("setting a wallet's limits on /wallets", () => {
   });
 
   it("other refusals show their code; a server error is an unknown outcome", async () => {
-    let next: Error = new ApiProblem({ status: 409, code: "session_changed" });
+    let next: Error = new ApiProblem({ status: 403, code: "forbidden_scope" });
     const { api, gets } = fake([], () => Promise.reject(next));
     render(<WalletLimits api={api} />);
     let scope = await editor();
     type(scope, "Wallet address", addr("a"));
     type(scope, "Per payment, in TUSD", "1");
     fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
-    await screen.findByText("Not saved (session_changed). Nothing was changed.");
+    await screen.findByText("Not saved (forbidden_scope). Nothing was changed.");
     next = new ApiProblem({ status: 503, code: "service_unavailable" });
     scope = await editor();
     fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
@@ -445,5 +445,168 @@ describe("setting a wallet's limits on /wallets", () => {
         "Saving replaces all of this wallet's limits. Another person's save made since you opened this form will be replaced by yours.",
       ),
     ).toBeTruthy();
+  });
+
+  it("a wallet whose limits cannot be read exactly is not offered, so a limit never turns into none", async () => {
+    const BAD: WalletAsset = {
+      ...TOKEN,
+      asset: `0x${"9".repeat(40)}`,
+      symbol: "BAD",
+      decimals: 99,
+    };
+    const { api, puts } = fake([
+      row(addr("c"), { asset: BAD.asset, max_per_payment: null, max_per_month: "0" }),
+      row(addr("d"), { max_per_payment: "007" }),
+      row(addr("e")),
+    ]);
+    const withBad: WalletsApi = {
+      ...api,
+      listWalletLimits: () =>
+        api.listWalletLimits().then((l) => ({ ...l, assets: [...(l.assets ?? []), BAD] })),
+    };
+    render(<WalletLimits api={withBad} />);
+    const scope = await editor();
+    const options = within(scope)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(options.some((o) => o.startsWith(addr("c")))).toBe(false);
+    expect(options.some((o) => o.startsWith(addr("d")))).toBe(false);
+    expect(options.some((o) => o.startsWith(addr("e")))).toBe(true);
+    expect(scope.textContent).toContain("cannot be read exactly, so they cannot be changed here");
+    expect(puts).toEqual([]);
+  });
+
+  it("an existing wallet saves without the replace tick when more is true; with more false there is no tick", async () => {
+    const { api, puts } = fake([row(addr("b"))], undefined, { more: true });
+    render(<WalletLimits api={api} />);
+    let scope = await editor();
+    fireEvent.change(within(scope).getByLabelText("Wallet"), {
+      target: { value: `${TOKEN.network} ${TOKEN.asset} ${addr("b")}` },
+    });
+    expect(within(scope).queryByLabelText("Replace its limits if it has some")).toBeNull();
+    type(scope, "Per payment, in TUSD", "2");
+    fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
+    await screen.findByText("Saved.");
+    expect(puts).toHaveLength(1);
+    cleanup();
+    const plain = fake([], undefined, { more: false });
+    render(<WalletLimits api={plain.api} />);
+    scope = await editor();
+    expect(within(scope).queryByLabelText("Replace its limits if it has some")).toBeNull();
+    type(scope, "Wallet address", addr("a"));
+    type(scope, "Per payment, in TUSD", "1");
+    fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
+    await screen.findByText("Saved.");
+    expect(plain.puts).toHaveLength(1);
+  });
+
+  it("the replace tick stays through a change of the typed address", async () => {
+    const { api, puts } = fake([], undefined, { more: true });
+    render(<WalletLimits api={api} />);
+    const scope = await editor();
+    type(scope, "Wallet address", addr("a"));
+    fireEvent.click(within(scope).getByLabelText("Replace its limits if it has some"));
+    type(scope, "Wallet address", addr("f"));
+    type(scope, "Per payment, in TUSD", "1");
+    fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
+    await screen.findByText("Saved.");
+    expect(puts[0]?.wallet).toBe(addr("f"));
+  });
+
+  it("the 'No limit of any kind' save sends no limit at all; an empty recipient list needs no tick", async () => {
+    const { api, puts } = fake([]);
+    render(<WalletLimits api={api} />);
+    let scope = await editor();
+    type(scope, "Wallet address", addr("a"));
+    fireEvent.click(within(scope).getByLabelText("No limit of any kind"));
+    fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
+    await screen.findByText("Saved.");
+    expect(puts[0]).toMatchObject({
+      max_per_payment: null,
+      max_per_day: null,
+      max_per_month: null,
+      allowed_recipients: null,
+    });
+    expect(toRequest(form({ recipients: "only", recipientList: "" }), [TOKEN])).toMatchObject({
+      body: { allowed_recipients: [] },
+    });
+    cleanup();
+    const existing = fake([row(addr("b"), { max_per_payment: "1", max_per_month: null })]);
+    render(<WalletLimits api={existing.api} />);
+    scope = await editor();
+    fireEvent.change(within(scope).getByLabelText("Wallet"), {
+      target: { value: `${TOKEN.network} ${TOKEN.asset} ${addr("b")}` },
+    });
+    type(scope, "Per payment, in TUSD", "");
+    fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
+    await within(scope).findByText(/no limit of any kind/);
+    expect(existing.puts).toEqual([]);
+  });
+
+  it.each([
+    [new ApiProblem({ status: 400, code: "invalid_response" })],
+    [new RequestTimeout("slow")],
+  ])("%s is an unknown outcome, never 'Nothing was changed'", async (err) => {
+    const { api } = fake([], () => Promise.reject(err));
+    render(<WalletLimits api={api} />);
+    const scope = await editor();
+    type(scope, "Wallet address", addr("a"));
+    type(scope, "Per payment, in TUSD", "1");
+    fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
+    await screen.findByText(/may or may not be saved/);
+    expect(screen.queryByText(/Nothing was changed/)).toBeNull();
+  });
+
+  it("a refused save explains a changed session and a rate limit in plain words", async () => {
+    const cases: [string, number, RegExp][] = [
+      ["session_changed", 409, /another session is signed in/],
+      ["rate_limited", 429, /too many requests/],
+    ];
+    for (const [code, status, text] of cases) {
+      const { api } = fake([], () => Promise.reject(new ApiProblem({ status, code })));
+      render(<WalletLimits api={api} />);
+      const scope = await editor();
+      type(scope, "Wallet address", addr("a"));
+      type(scope, "Per payment, in TUSD", "1");
+      fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
+      expect((await screen.findByText(text)).textContent).toContain("Nothing was changed.");
+      cleanup();
+    }
+  });
+
+  it("an unknown save whose reload was overtaken by a newer load claims neither outcome of the reload", async () => {
+    let gets = 0;
+    let release: (() => void) | null = null;
+    const base = fake([], () => Promise.reject(new TypeError("network")));
+    const api: WalletsApi = {
+      ...base.api,
+      listWalletLimits: () => {
+        gets += 1;
+        if (gets === 2)
+          return new Promise<never>((_, reject) => {
+            release = () => {
+              reject(new TypeError("late"));
+            };
+          });
+        return base.api.listWalletLimits();
+      },
+    };
+    const { rerender } = render(<WalletLimits api={api} />);
+    const scope = await editor();
+    type(scope, "Wallet address", addr("a"));
+    type(scope, "Per payment, in TUSD", "1");
+    fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
+    await waitFor(() => {
+      expect(gets).toBe(2);
+    });
+    rerender(<WalletLimits api={{ ...api }} />);
+    await editor();
+    await act(async () => {
+      release?.();
+      await Promise.resolve();
+    });
+    const said = await screen.findByText(/may or may not be saved/);
+    expect(said.textContent).not.toContain("could not be reloaded");
+    expect(said.textContent).toMatch(/check the wallet before you save again/i);
   });
 });
