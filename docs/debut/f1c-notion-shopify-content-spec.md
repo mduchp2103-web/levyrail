@@ -79,9 +79,12 @@ is legacy for new public apps but serves custom-app tokens (to check before laun
 6. **Used once.** The evidence key is `(org_id, provider, object_id)` (F1 §4a.3) with a value that
    never moves after the write: Notion `<page id>@<created_time>`, Shopify `<id>@<published_at>`.
    Another action naming the same write is `mismatch` / `object_reused`.
+   A Shopify object that is not published has no stable key yet, so its `unknown` /
+   `not_published` evidence names no `object_id` (null); Notion always names the page.
 7. **A broken answer.** A field missing or of the wrong type, a time that is not RFC 3339, an id of
    the wrong form: `unknown` / `malformed`. The port's own failures (time-out, 429, 5xx, `401`,
    cut answer) keep their codes (F1 §4).
+   A token time that cannot be read is `unknown` / `invalid_plan`, never a pass (hard rule 6).
 
 `item_not_found`, `not_published`, `reported_missing` and `scope_missing` join the closed codes of
 the receipt evidence; the contract, OpenAPI and both SDKs change in the same PR (as F1b §3).

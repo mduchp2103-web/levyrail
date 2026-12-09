@@ -235,6 +235,9 @@ export function judgeShopifyContent(
   // The strongest verdict first: an object live before the token is not this action's write.
   const published = second(o.published_at);
   const token = second(read.context.token_issued_at);
+  // An unreadable token time proves nothing about when the object was made (hard rule 6).
+  if (!Number.isFinite(token)) return unknown("invalid_plan", o);
+  if (!Number.isFinite(published)) return unknown("malformed", o);
   if (published < token) return mismatch("object_older_than_token");
   if (published === token) return unknown("same_second_as_token", o);
   if (o.title !== p.title) return mismatch("title");
