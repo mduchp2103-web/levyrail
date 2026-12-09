@@ -63,8 +63,10 @@ With `REQUIRE_APPROVAL`, a person opens the dashboard, reads the summary, the ta
 estimate, and approves **the exact `snapshot_hash`** they were shown. If the action changes before
 it runs, the approval no longer matches and the action becomes `INVALIDATED`.
 
-Read `GET $LEVYRAIL/actions/{action_id}` for `status.authorization`, or list your own actions with
-`GET $LEVYRAIL/actions?authorization_status=PENDING`. A `429` carries `Retry-After`; wait that long.
+Read `GET $LEVYRAIL/actions/{action_id}` for `status.authorization`. Listing your own actions with
+`GET $LEVYRAIL/actions?authorization_status=PENDING` is `planned`: until it ships it answers
+`404 not_found`, so keep the `action_id` you got at proposal. A `429` carries `Retry-After`; wait that
+long.
 
 ## 3. Ask for permission to execute
 

@@ -29,7 +29,7 @@ const useCases = [
   "ai-agents-wordpress",
   "ai-agent-spending-limits",
 ];
-const content = [...useCases];
+const content = [...useCases, "levyrail-vs-approval-tools", "how-it-works"];
 
 describe("landing content pages", () => {
   it.each(content)("%s: its own title, description and canonical address", (slug) => {
@@ -134,4 +134,90 @@ describe("landing content pages", () => {
       /Levyrail never guesses that it failed\. Trying again needs a new proposal and a new approval/,
     );
   });
+
+  it("How it works: six steps in order, a kill switch, and a drawn diagram with a text equivalent", () => {
+    const html = read("how-it-works.html");
+    const m = main(html);
+    const heads = [...m.matchAll(/<h2 id="([a-z-]+)">/g)].map((x) => x[1]);
+    expect(heads.slice(0, 9)).toEqual([
+      "overview",
+      "propose",
+      "policy",
+      "approve",
+      "token",
+      "verify",
+      "receipt",
+      "kill-switch",
+      "questions",
+    ]);
+    const svg = /<svg[\s\S]*?<\/svg>/.exec(m)?.[0] ?? "";
+    expect(svg).toMatch(/role="img"/);
+    expect(svg).toMatch(/aria-labelledby="flow-title flow-desc"/);
+    expect(svg).toContain('<title id="flow-title">');
+    expect(svg).toContain('<desc id="flow-desc">');
+    for (const step of [
+      "Propose",
+      "Policy",
+      "Approve",
+      "Token",
+      "Verify",
+      "Receipt",
+      "Kill switch",
+    ])
+      expect(svg, step).toMatch(new RegExp(`>\\s*${step}\\s*</text>`));
+    // drawn here: nothing loaded, nothing run
+    expect(svg).not.toMatch(/<script|<image|<use|<foreignObject|<a[\s>]|href=|\son[a-z]+=|<style/i);
+    const t = text(m);
+    expect(t).toContain("Agent keys cannot approve.");
+    expect(t).toMatch(/valid for ten minutes at most/);
+    expect(t).toMatch(/If the token expires before a report, the action is UNKNOWN\./);
+    expect(t).toMatch(/tokens already issued are revoked/);
+    for (const slug of [...useCases, "levyrail-vs-approval-tools"])
+      expect(main(read(`${slug}.html`)), slug).toContain('href="/how-it-works"');
+    expect(t).toMatch(/Your agent runs the approved action itself/);
+    expect(t).not.toMatch(/Levyrail publishes/);
+  });
+
+  it("the comparison names a type of tool, never a product, and says where Levyrail falls short", () => {
+    const html = read("levyrail-vs-approval-tools.html");
+    const t = text(main(html));
+    expect(t).toContain("When an approval-only tool is enough");
+    expect(t).toMatch(/Approve from a chat app Often Not at launch/);
+    expect(t).toMatch(
+      /Checks the result at the source Rarely Yes where it can read it back, otherwise marked self-reported/,
+    );
+    expect(t).toMatch(/One switch stops all agents of an organisation/);
+    expect(html).toMatch(/<caption>[^<]+<\/caption>/);
+    expect(html.match(/<th scope="row">/g)).toHaveLength(8);
+    expect(t).not.toMatch(
+      /\b(HumanLayer|gotoHuman|Permit\.io|Orkes|LangGraph|CrewAI|Zapier|n8n|Make\.com)\b/i,
+    );
+  });
+
+  it.each(content)(
+    "%s: one JSON-LD block that repeats the page's own title, description and questions",
+    (slug) => {
+      const html = read(`${slug}.html`);
+      const raw = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+      expect(raw).toHaveLength(1);
+      const ld = JSON.parse(raw[0]?.[1] ?? "") as { "@graph": Record<string, unknown>[] };
+      const page = ld["@graph"].find((n) => n["@type"] === "WebPage");
+      expect(page).toMatchObject({
+        "@id": `https://levyrail.com/${slug}`,
+        url: `https://levyrail.com/${slug}`,
+        name: /<title>([^<]+)<\/title>/.exec(html)?.[1],
+        description: (meta(html, "name", "description") ?? "").replace(/&#x27;/g, "'"),
+        inLanguage: "en",
+      });
+      const faq = ld["@graph"].find((n) => n["@type"] === "FAQPage") as {
+        mainEntity: { name: string; acceptedAnswer: { text: string } }[];
+      };
+      const asked = [...main(html).matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
+      expect(faq.mainEntity.map((q) => q.name)).toEqual(asked);
+      // the answer as written on the page (spaces aside: a link's tags leave a space in text())
+      const flat = (x: string) => x.replace(/\s+/g, "");
+      for (const q of faq.mainEntity)
+        expect(flat(text(main(html))), q.name).toContain(flat(q.acceptedAnswer.text));
+    },
+  );
 });
