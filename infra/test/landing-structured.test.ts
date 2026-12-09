@@ -54,6 +54,10 @@ describe("/about structured data", () => {
   });
 
   it("names the founder as the page does, in Warsaw, Poland", () => {
+    // only what the page says: no title, no profile links
+    expect(Object.keys(person).sort()).toEqual(
+      ["@id", "@type", "address", "alternateName", "name", "worksFor"].sort(),
+    );
     expect(person.name).toBe("Duc Do");
     expect(person.alternateName).toBe("Đỗ Minh Đức");
     expect(person.worksFor).toEqual({ "@id": org["@id"] });
@@ -100,6 +104,7 @@ describe("/faq structured data", () => {
 
   it("points to the page and its publisher", () => {
     expect(faq.url).toBe("https://levyrail.com/faq");
+    expect(html).toContain(`<h1>${String(faq.name)}</h1>`);
     expect(faq.publisher).toEqual({ "@id": "https://levyrail.com/#org" });
   });
 });
