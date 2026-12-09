@@ -74,6 +74,13 @@ services:
         sync: false
       - key: LEVYRAIL_OAUTH_SHOPIFY_CLIENT_SECRET
         sync: false
+      # The Google client of the Search Console connect button (ADR-011b §2.2): a SEPARATE client from the
+      # sign-in one above, so the sign-in consent screen never asks for Search Console. The same pair is
+      # on levyrail-worker, which exchanges the sealed refresh token on each read. Both empty = off.
+      - key: LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_ID
+        sync: false
+      - key: LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_SECRET
+        sync: false
       # The secret_token that Telegram's setWebhook is given and sends back on every call (F2 spec §6,
       # docs/runbook/telegram-bot.md). Typed, not generated: Telegram allows only A-Z a-z 0-9 _ -
       # (32 to 256 here), and Render's generator makes base64. Unset: the webhook route is off.
@@ -156,6 +163,13 @@ services:
       # approval invitations to linked Telegram chats with it (F2 spec §6). Typed, a different value
       # from LEVYRAIL_TELEGRAM_WEBHOOK_SECRET. Unset: the sender is off and the worker starts anyway.
       - key: LEVYRAIL_TELEGRAM_BOT_TOKEN
+        sync: false
+      # The Google client of the Search Console connect button, the same pair as on levyrail-api (ADR-011b
+      # §2.2: the one OAuth pair that also reaches the worker). Unset: every Search Console read ends
+      # `no_credential`; one without the other stops the worker's start-up.
+      - key: LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_ID
+        sync: false
+      - key: LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_SECRET
         sync: false
       # Where the dashboard is (https://app.<domain>, no trailing slash): the link in the invitation.
       # The same value as on levyrail-api. Required when the token is set (the worker refuses to start

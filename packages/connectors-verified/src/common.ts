@@ -28,3 +28,39 @@ export function zeroCostEstimate(declared: Estimate | null): Estimate {
     throw new SnapshotError("invalid_estimate", "estimate.amount_micros");
   return { ...e, basis: "customer_estimate" };
 }
+
+/** RFC 3339 with a four-digit year, a `T`, and `Z` or a numeric offset (the providers' spelling). */
+const RFC3339 =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+/**
+ * The one way a judge reads a time (#1053, pattern 26, hard rule 6): the milliseconds of an RFC 3339
+ * string naming a real instant, else `NaN`. Only a string is a time: `Date.parse` would turn a
+ * number or an array into one (`2027`, `[t]`), and accepts spellings (`"2027"`, `"Dec 25 2027"`,
+ * `"2026-02-30T…"` rolled into March) that no provider sends. Every caller checks
+ * `Number.isFinite` and ends a non-time `unknown`, never a pass.
+ */
+export function parseTime(v: unknown): number {
+  if (typeof v !== "string") return Number.NaN;
+  const m = RFC3339.exec(v);
+  if (m === null) return Number.NaN;
+  // Every group is two or four digits; the offset's are NaN after a `Z` (no offset to check).
+  const [y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0, oh = 0, om = 0] = m.slice(1).map(Number);
+  // The last day of the month: `Date.parse` would roll 2026-02-30 into March.
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const lastDay = mo === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(mo) ? 30 : 31;
+  const ok =
+    mo >= 1 &&
+    mo <= 12 &&
+    d >= 1 &&
+    d <= lastDay &&
+    h <= 23 &&
+    mi <= 59 &&
+    s <= 59 &&
+    !(oh > 23) &&
+    !(om > 59);
+  return ok ? Date.parse(v) : Number.NaN;
+}
+
+/** True when `v` is a time `parseTime` reads. */
+export const isTime = (v: unknown): v is string => Number.isFinite(parseTime(v));

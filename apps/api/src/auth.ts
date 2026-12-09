@@ -68,6 +68,23 @@ function credentialCounter(deps: ApiDeps): ((bucket: string) => Promise<Counted>
 }
 
 /**
+ * The per-credential limit (`session:<id>`) for a session-only route that reads its credential
+ * itself (`signedInPerson`): the same counter and answers as `requireScopeFor`. Null: counted and
+ * allowed, or no limit is wired. Otherwise `429`, or `503` when the counter cannot be written
+ * (fail closed).
+ */
+export async function credentialLimit(deps: ApiDeps, bucket: string): Promise<Response | null> {
+  const count = credentialCounter(deps);
+  if (count === null) return null;
+  const counted = await count(bucket);
+  if (counted === "error" || counted === "late") {
+    deps.logger?.error(`rate limit: credential counter ${counted}`);
+    return refusal("service_unavailable", { "Retry-After": "5" });
+  }
+  return counted.allowed ? null : tooMany(counted, (deps.rateLimit?.clock ?? (() => new Date()))());
+}
+
+/**
  * Authenticates a request and checks its scope (ADR-005 §2.3, §2.5, §2.12). `scopeOf` lets the
  * scope depend on the principal (cancel: `actions:write` for an agent key, `approvals:decide`
  * for a person); `null` → 403 for this principal.
