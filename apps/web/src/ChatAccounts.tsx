@@ -41,6 +41,8 @@ export function ChatAccounts({
   const title = useRef<HTMLHeadingElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const codeTitle = useRef<HTMLHeadingElement>(null);
+  /** Set by "Refresh the list": the focus is placed once the answer is on the page. */
+  const refreshed = useRef(false);
   const botName = bot !== undefined && BOT.test(bot) ? bot : null;
   const told = useRef(onList);
   useEffect(() => {
@@ -68,6 +70,14 @@ export function ChatAccounts({
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // After the refresh's answer is drawn (a failure removes the button), the title takes the focus
+  // if it was lost; running this before React commits would see the button still focused.
+  useEffect(() => {
+    if (!refreshed.current || load === "loading") return;
+    refreshed.current = false;
+    refocus(title.current);
+  }, [load, identities]);
 
   const toRevoke = identities.find((i) => i.id === revoking && i.state !== "revoked");
   // The account was revoked or went away while the question was open: the question goes too.
@@ -150,9 +160,8 @@ export function ChatAccounts({
       disabled={busy}
       onClick={() => {
         // Only move the focus if it was lost (the button went away, or got disabled and blurred).
-        void reload().then(() => {
-          refocus(title.current);
-        });
+        refreshed.current = true;
+        void reload();
       }}
     >
       Refresh the list

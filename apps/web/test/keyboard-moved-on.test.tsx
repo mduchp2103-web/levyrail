@@ -138,4 +138,23 @@ describe.each(["a", "b"])("workspace %s", (ws) => {
     await screen.findByText(/^The address is confirmed/);
     expect(focused()).toBe(elsewhere);
   });
+
+  it("a keyboard refresh that fails puts the focus on the title, not on the page body", async () => {
+    let down = false;
+    const chat: ChatApi = {
+      createChatLink: () => Promise.reject(new Error("unused")),
+      listChatIdentities: () =>
+        down ? Promise.reject(new TypeError(`network ${ws}`)) : Promise.resolve({ identities: [] }),
+      confirmChatIdentity: () => Promise.reject(new Error("unused")),
+      revokeChatIdentity: () => Promise.reject(new Error("unused")),
+    };
+    render(<ChatAccounts api={chat} />);
+    await screen.findByText("No chat accounts linked.");
+    down = true;
+    const refresh = button("Refresh the list");
+    refresh.focus();
+    fireEvent.click(refresh);
+    await screen.findByText(/Could not load your chat accounts/);
+    expect(focused()?.textContent).toBe("Your chat accounts");
+  });
 });
