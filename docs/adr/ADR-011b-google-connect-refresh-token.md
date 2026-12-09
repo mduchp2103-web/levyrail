@@ -7,7 +7,9 @@
 - Amends: ADR-011 §2.5 ("only an access token that does not expire is stored": Google is the one
   exception, decided here), ADR-011 §2.7 ("API only": one pair also reaches the worker), F1
   `docs/debut/f1-connectors-spec.md` §4 ("the port refuses any method but `GET`": one fixed
-  exception).
+  exception), ADR-011 §2.5 and F1 §5a ("one live account per org and provider": for
+  `search_console` the live account is unique on `(org_id, provider, host)`, §2.1a, §2.5, F1b
+  D10). ADR-011 is itself still Proposed; this amends it as proposed.
 - Read with: ADR-011 §2.1 to §2.5, F1 §4, §5a, F1b §3.2, §4.2, §5.
 - No code before this ADR is accepted (hard rule 8).
 
@@ -62,7 +64,8 @@ Two more facts shape it:
 The `site_url` is the account's `host`. It is part of the AAD, of the uniqueness
 `(org_id, provider, host)` and of the `connector_secret_for(provider, host)` lookup. So it has
 exactly one form, computed by one pure function, `canonicalSearchConsoleSite`, in
-`packages/connectors-verified`. It is the same code at every place below.
+`packages/connectors-verified/src/search-console-submit-sitemap.ts`. It is the same code at every
+place below.
 
 - **Domain property:** `sc-domain:` followed by the domain. The domain is lower-case ASCII
   (punycode for IDN) with no trailing dot. `SC-Domain:Example.COM.` becomes
@@ -73,9 +76,9 @@ exactly one form, computed by one pure function, `canonicalSearchConsoleSite`, i
   - The path is kept as written, and a `/` is added at the end if it is missing.
   - `https://Example.com:443` becomes `https://example.com/`.
 - **Refused** (`invalid_site_url`): userinfo, a query, a fragment, another scheme, an IP literal,
-  an empty host, or anything over 2048 bytes. `invalid_site_url` is F1b §2's payload code; `start`
-  answers it too (`422`). `connector_limit` (§2.1, `409`) is new. C3 adds both route answers to the
-  contract and the API spec.
+  an empty host, whitespace or a control character, or anything over 2048 bytes.
+  `invalid_site_url` is F1b §2's payload code; `start` answers it too (`422`). `connector_limit`
+  (§2.1, `409`) is new. C3 adds both route answers to the contract and the API spec.
 - **Where it is applied:**
   - At `start`, on the person's input, before the uniqueness check, the ownership read and
     `begin`. The flow row and the account keep only the canonical form.
