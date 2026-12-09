@@ -36,15 +36,37 @@ export const KEY_CHECK_NOTION_VERSION = "2022-06-28";
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-function shopifyScopes(body: unknown): KeyCheckResult {
-  if (!isObj(body) || !Array.isArray(body.access_scopes)) return "refused";
+/**
+ * The Shopify read handles a key may hold (spec §5c point 1), in this fixed order: `read_orders`
+ * serves `shopify.refund_order`, `read_products` `shopify.publish_product`, `read_content`
+ * `shopify.publish_article`.
+ */
+export const SHOPIFY_READ_SCOPES = ["read_orders", "read_products", "read_content"] as const;
+export type ShopifyReadScope = (typeof SHOPIFY_READ_SCOPES)[number];
+
+const isShopifyReadScope = (h: string): h is ShopifyReadScope =>
+  (SHOPIFY_READ_SCOPES as readonly string[]).includes(h);
+
+/** The result and, for an `ok` Shopify key only, the granted read handles (§5c option (a)). */
+export interface KeyCheckGrants {
+  readonly result: KeyCheckResult;
+  readonly readScopes: readonly ShopifyReadScope[];
+}
+
+const NONE: readonly ShopifyReadScope[] = [];
+
+function shopifyScopes(body: unknown): KeyCheckGrants {
+  const refused = { result: "refused", readScopes: NONE } as const;
+  if (!isObj(body) || !Array.isArray(body.access_scopes)) return refused;
   const handles: string[] = [];
   for (const s of body.access_scopes as unknown[]) {
-    if (!isObj(s) || typeof s.handle !== "string") return "refused";
+    if (!isObj(s) || typeof s.handle !== "string") return refused;
     handles.push(s.handle);
   }
-  if (handles.some((h) => h.includes("write_"))) return "can_write";
-  return handles.includes("read_orders") ? "ok" : "refused";
+  if (handles.some((h) => h.includes("write_"))) return { result: "can_write", readScopes: NONE };
+  // At least one of the three and no other handle (§5c point 1).
+  if (handles.length === 0 || !handles.every(isShopifyReadScope)) return refused;
+  return { result: "ok", readScopes: SHOPIFY_READ_SCOPES.filter((h) => handles.includes(h)) };
 }
 
 /**
@@ -56,25 +78,34 @@ export async function checkPastedKey(
   input: KeyCheckInput,
   get: KeyCheckGet,
 ): Promise<KeyCheckResult> {
+  return (await checkPastedKeyGrants(input, get)).result;
+}
+
+/** As `checkPastedKey`, with the granted Shopify read handles for an `ok` key (§5c option (a)). */
+export async function checkPastedKeyGrants(
+  input: KeyCheckInput,
+  get: KeyCheckGet,
+): Promise<KeyCheckGrants> {
+  const no = (result: KeyCheckResult): KeyCheckGrants => ({ result, readScopes: NONE });
   let host: string;
   let path: string;
   let headers: Record<string, string>;
-  let read: (body: unknown) => KeyCheckResult;
+  let read: (body: unknown) => KeyCheckGrants;
   if (input.provider === "shopify") {
-    if (input.host === null || !SHOPIFY_HOST.test(input.host)) return "refused";
+    if (input.host === null || !SHOPIFY_HOST.test(input.host)) return no("refused");
     host = input.host;
     path = "/admin/oauth/access_scopes.json";
     headers = { "x-shopify-access-token": input.secret };
     read = shopifyScopes;
   } else {
-    if (input.host !== null) return "refused";
+    if (input.host !== null) return no("refused");
     if (input.provider === "stripe") {
       // Only a restricted key (`rk_`) can be read-only; a secret key is refused without a call.
-      if (!input.secret.startsWith("rk_")) return "can_write";
+      if (!input.secret.startsWith("rk_")) return no("can_write");
       host = "api.stripe.com";
       path = "/v1/refunds?limit=1";
       headers = { authorization: `Bearer ${input.secret}` };
-      read = () => "ok";
+      read = () => no("ok");
     } else {
       host = "api.notion.com";
       path = "/v1/users/me";
@@ -82,7 +113,7 @@ export async function checkPastedKey(
         authorization: `Bearer ${input.secret}`,
         "notion-version": KEY_CHECK_NOTION_VERSION,
       };
-      read = (body) => (isObj(body) && body.type === "bot" ? "ok" : "refused");
+      read = (body) => no(isObj(body) && body.type === "bot" ? "ok" : "refused");
     }
   }
   let answer: KeyCheckAnswer;
@@ -90,10 +121,10 @@ export async function checkPastedKey(
     answer = await get(host, path, headers);
   } catch {
     // Never the cause: an error text could hold a header.
-    return "unavailable";
+    return no("unavailable");
   }
-  if (answer === "unavailable") return "unavailable";
+  if (answer === "unavailable") return no("unavailable");
   if (answer.status === 200) return read(answer.body);
-  if (answer.status >= 400 && answer.status < 500 && answer.status !== 429) return "refused";
-  return "unavailable";
+  if (answer.status >= 400 && answer.status < 500 && answer.status !== 429) return no("refused");
+  return no("unavailable");
 }
