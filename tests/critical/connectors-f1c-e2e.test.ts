@@ -378,7 +378,12 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
     expectNoLeak(o);
   };
 
-  const expectVerified = (o: Awaited<ReturnType<typeof outcome>>, provider: string) => {
+  /** `objectId`: the object the independent read must have found, as the verifier keys it. */
+  const expectVerified = (
+    o: Awaited<ReturnType<typeof outcome>>,
+    provider: string,
+    objectId: string,
+  ) => {
     expect(o.status).toBe("VERIFIED");
     expect(o.level).toBe("verified");
     expect(o.stored.map((r) => [r.check, r.result])).toEqual([["connector_read", "pass"]]);
@@ -387,7 +392,7 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
       result: "pass",
       evidence: { provider, verdict: "pass", failed: null, error: null },
     });
-    expect(o.item?.evidence.object_id).toEqual(expect.any(String));
+    expect(o.item?.evidence.object_id).toBe(objectId);
     expectNoLeak(o);
   };
 
@@ -436,6 +441,7 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
       status: 200,
       json: article ? { articles: [object] } : { products: [object] },
     });
+    return object.id;
   };
 
   const sitemap = (
@@ -480,7 +486,7 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
       await reportOf(f, side, s, id);
       await verify(f, s.id);
       const o = await outcome(f, side, s.id);
-      expectVerified(o, "notion");
+      expectVerified(o, "notion", `${id}@${s.issued.toISOString()}`);
       expect(o.item?.evidence.properties_checked).toBe("2");
       expect(notionSeen()).toEqual([`Bearer ${side === "A" ? SECRET.notionA : SECRET.notionB}`]);
       expectNoLeak(o, [side === "A" ? f.B.org : f.A.org]);
@@ -570,12 +576,12 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
         const handle = `ok-${side.toLowerCase()}`;
         const s = await started(f, side, type, { handle });
         const at = nextSecond(s.issued);
-        serveShopify(side, type, handle, { published_at: at.toISOString() });
+        const objectId = serveShopify(side, type, handle, { published_at: at.toISOString() });
         await until(at);
         await reportOf(f, side, s);
         await verify(f, s.id);
         const o = await outcome(f, side, s.id);
-        expectVerified(o, provider);
+        expectVerified(o, provider, `${String(objectId)}@${at.toISOString()}`);
         expect(shopSeen()).toEqual([`${SHOP[side]} ${side === "A" ? SECRET.shopA : SECRET.shopB}`]);
         expectNoLeak(o, [handle]);
       }
@@ -632,7 +638,7 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
       }
     });
 
-    it(`${type}: no scope is scope_missing; B with no account naming A's shop is no_credential, and A's token is never sent`, async () => {
+    it(`${type}: no scope is scope_missing, with no provider call; B's live account naming A's shop is refused at propose (account_mismatch)`, async () => {
       const f = fixture();
       await world(f, ["shopB"]);
       // B holds read_orders only: neither products nor articles.
@@ -664,9 +670,8 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
       await reportOf(f, "B", s);
       await verify(f, s.id);
       const o = await outcome(f, "B", s.id);
-      expect(o.status).not.toBe("VERIFIED");
-      expect(o.item?.result).toBe("unknown");
-      expect(["no_credential", "account_mismatch"]).toContain(o.item?.evidence.error);
+      // B has no Shopify account, so there is no credential to read with: never A's.
+      expectNotVerified(o, { result: "unknown", error: "no_credential" });
       expect(site.seen).toEqual([]);
       expectNoLeak(o, [handle, f.A.org]);
     });
@@ -684,11 +689,14 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
           site_url: SITES[i].url,
           feedpath: SITES[i].feed,
         });
-        serveSitemap(SITES[i], sitemap(SITES[i], new Date(s.issued.getTime() + 1000)));
+        const submitted = new Date(s.issued.getTime() + 1000);
+        serveSitemap(SITES[i], sitemap(SITES[i], submitted));
         await reportOf(f, side, s);
         await verify(f, s.id);
         const o = await outcome(f, side, s.id);
-        expectVerified(o, "search_console");
+        // The verifier keys a sitemap by a hash of site and feed path, never the URL itself.
+        const key = createHash("sha256").update(`${SITES[i].url}\u0000${SITES[i].feed}`, "utf8");
+        expectVerified(o, "search_console", `${key.digest("hex")}@${submitted.toISOString()}`);
         expect(o.item?.evidence).toMatchObject({ errors_count: "0", warnings_count: "1" });
         const own = { A: [SECRET.scA1, SECRET.scA2], B: [SECRET.scB1, SECRET.scB2] }[side][i];
         expect(refreshSeen()).toEqual([own]);
