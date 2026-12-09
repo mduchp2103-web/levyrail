@@ -247,7 +247,7 @@ export function Onboarding({
           {phase.kind === "done" ? (
             <p>
               Your first action arrived.{" "}
-              <Link to={`/actions/${encodeURIComponent(phase.actionId)}`}>
+              <Link className="go" to={`/actions/${encodeURIComponent(phase.actionId)}`}>
                 Review and approve it
               </Link>
             </p>

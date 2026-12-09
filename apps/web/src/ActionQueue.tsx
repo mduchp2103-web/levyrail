@@ -118,7 +118,9 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           {shown.map((a) => (
             <tr key={a.action_id}>
               <td>
-                <Link to={`/actions/${encodeURIComponent(a.action_id)}`}>{a.type}</Link>
+                <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
+                  {a.type}
+                </Link>
               </td>
               <td>{a.site_id ?? "none"}</td>
               <td>{a.post_id ?? "none"}</td>
