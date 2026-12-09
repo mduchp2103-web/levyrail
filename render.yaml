@@ -103,6 +103,11 @@ services:
         value: "20"
       - key: LEVYRAIL_FREE_MAX_KEYS
         value: "3"
+      # The sandbox budget (ADR-014 §2.2): the limit, in micro-units of the currency, of the budget a
+      # sandbox key's actions are held on. 1 000 000 is the API's default; the API reads it, the worker
+      # does not. Never a request field; nobody edits it through the API in version 1.
+      - key: LEVYRAIL_SANDBOX_BUDGET_MICROS
+        value: "1000000"
       - key: LEVYRAIL_SIGNUPS_PER_IP_DAY
         value: "3"
       # Sign-up needs a real e-mail provider and a human check (ADR-005 §2.13, §8 item 6). Off: the
