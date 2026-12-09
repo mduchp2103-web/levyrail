@@ -1192,7 +1192,7 @@ never parses it), `vies` (`result`, `checked_at`, `consultation_number`, or `nul
 absent `vat` as `null`. `reason`, `vies.result` and `note` are open sets: a client shows a value it
 does not know as "see the dashboard".
 
-### 4.14 x402 payments and wallet limits (`implemented`)
+### 4.14 x402 payments and wallet limits (`implemented`; the receipt's `x402` block is `planned`)
 
 ADR-009 and docs/debut/f6-x402-wallet-limit-spec.md. An agent that pays for a resource with x402
 asks first: it proposes an action of type `x402.payment`, then pays only with the execution token,

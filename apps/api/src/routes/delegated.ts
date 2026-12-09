@@ -37,7 +37,7 @@ import type { ApiDeps } from "../deps.js";
 import { hasDuplicateKeys } from "../duplicate-keys.js";
 import { problemResponse } from "../problems.js";
 
-/** ADR-006 §2.1: the same built-in adapters as the worker's `DEFAULT_REGISTRY`. */
+/** ADR-006 §2.1: the worker's built-in adapters, plus `x402.payment`, which is delegated only. */
 const DEFAULT_REGISTRY = createRegistry([
   cmsPublishAdapter,
   httpRequestAdapter,
