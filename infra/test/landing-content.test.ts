@@ -29,7 +29,7 @@ const useCases = [
   "ai-agents-wordpress",
   "ai-agent-spending-limits",
 ];
-const content = [...useCases];
+const content = [...useCases, "levyrail-vs-approval-tools"];
 
 describe("landing content pages", () => {
   it.each(content)("%s: its own title, description and canonical address", (slug) => {
@@ -117,7 +117,7 @@ describe("landing content pages", () => {
 
   it("the WordPress page names the Author role, as the security page does", () => {
     expect(text(main(read("ai-agents-wordpress.html")))).toContain(
-      "a dedicated WordPress user with the Author role, which you can revoke at any time",
+      "a dedicated WordPress user with the Author role. You can revoke it at any time.",
     );
   });
 
@@ -125,5 +125,21 @@ describe("landing content pages", () => {
     const t = text(main(read("verify-ai-agent-actions.html")));
     expect(t).toMatch(/A success reply from the agent does not count\./);
     expect(t).toMatch(/Levyrail never resends an action whose outcome it does not know/);
+  });
+
+  it("the comparison names a type of tool, never a product, and says where Levyrail falls short", () => {
+    const html = read("levyrail-vs-approval-tools.html");
+    const t = text(main(html));
+    expect(t).toContain("When an approval-only tool is enough");
+    expect(t).toMatch(/Approve from a chat app Often Not at launch/);
+    expect(t).toMatch(
+      /Checks the result at the source No Yes where it can read it back, otherwise marked self-reported/,
+    );
+    expect(html).toMatch(/<caption>[^<]+<\/caption>/);
+    expect(html.match(/<th scope="row">/g)?.length).toBeGreaterThanOrEqual(6);
+    // no product names: only the words of the table and page, checked against a list of known names
+    expect(t).not.toMatch(
+      /\b(HumanLayer|gotoHuman|Permit\.io|Orkes|LangGraph|CrewAI|Zapier|n8n|Make\.com)\b/i,
+    );
   });
 });
