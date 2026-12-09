@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Levyrail vs API gateways for AI agents · Levyrail</title>
+    <meta
+      name="description"
+      content="API gateways handle calls: auth, rate limits, routing, usage. Levyrail decides on the action, asks a person, checks the result and keeps one receipt."
+    />
+    <link rel="canonical" href="https://levyrail.com/levyrail-vs-api-gateways" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Levyrail vs API gateways for AI agents · Levyrail" />
+    <meta
+      property="og:description"
+      content="API gateways handle calls: auth, rate limits, routing, usage. Levyrail decides on the action, asks a person, checks the result and keeps one receipt."
+    />
+    <meta property="og:url" content="https://levyrail.com/levyrail-vs-api-gateways" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/levyrail-vs-api-gateways",
+            "url": "https://levyrail.com/levyrail-vs-api-gateways",
+            "name": "Levyrail vs API gateways for AI agents · Levyrail",
+            "description": "API gateways handle calls: auth, rate limits, routing, usage. Levyrail decides on the action, asks a person, checks the result and keeps one receipt.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is Levyrail an API gateway?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Levyrail is not in the network path of your agent's calls. Your agent asks Levyrail before an action, does the work with its own access and reports the result. Levyrail checks it where it can and keeps one receipt."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I use an API gateway and Levyrail together?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. You can use both. The gateway handles the calls: authentication, rate limits, routing and usage. Levyrail handles the action: the policy, the approval by a person, the check of the result and the receipt."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What does Levyrail verify at launch?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does my agent connect to Levyrail?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Through the REST API, the MCP server, or the Python or TypeScript SDK. Your agent keeps its own tools and access."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Levyrail vs API gateways for AI agents</h1>
+        <p class="lead">
+          An API gateway or AI proxy handles the calls your agent makes. Levyrail handles the
+          actions your agent wants to take. This page compares the two by type of tool, so you can
+          see where each one fits.
+        </p>
+        <h2 id="gateway">What a gateway gives you</h2>
+        <p>
+          A gateway sits on the network path between your agent and the services it calls. It is
+          good at the work of the call itself:
+        </p>
+        <ul>
+          <li>authentication and API keys for each call;</li>
+          <li>rate limits, routing and often retries;</li>
+          <li>often usage and token metering, per request;</li>
+          <li>a log of requests and replies.</li>
+        </ul>
+        <p>If your concern is traffic, keys and usage, a gateway may be all you need.</p>
+        <h2 id="gap">What a gateway does not see</h2>
+        <p>
+          A gateway usually sees one request at a time. It rarely knows that a few requests together
+          mean "publish this post" or "spend this budget", and it usually sees the reply, not the
+          result. So it is usually not built to:
+        </p>
+        <ul>
+          <li>decide on the action itself, by your policy;</li>
+          <li>ask a person to approve the exact content and target first;</li>
+          <li>refuse an action over budget before anyone approves it;</li>
+          <li>check the result at the source, instead of trusting a success reply;</li>
+          <li>keep one receipt that ties the action together.</li>
+        </ul>
+        <h2 id="compare">Side by side</h2>
+        <div class="table-wrap narrow" tabindex="0" role="group" aria-labelledby="compare">
+          <table>
+            <caption>
+              What each type of tool usually gives. Gateways vary; check the one you use.
+            </caption>
+            <thead>
+              <tr>
+                <td></td>
+                <th scope="col">API gateway or AI proxy</th>
+                <th scope="col">Levyrail</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Where it sits</th>
+                <td>On the network path of each call</td>
+                <td>Beside the agent, not in the network path of its calls</td>
+              </tr>
+              <tr>
+                <th scope="row">What it works on</th>
+                <td>Per request, not per action</td>
+                <td>One action, from proposal to receipt</td>
+              </tr>
+              <tr>
+                <th scope="row">Authentication and rate limits for calls</th>
+                <td>Yes, a core job</td>
+                <td>Not its job; the agent keeps its own access</td>
+              </tr>
+              <tr>
+                <th scope="row">Routing and retries of calls</th>
+                <td>Often</td>
+                <td>Not its job</td>
+              </tr>
+              <tr>
+                <th scope="row">Usage and token metering</th>
+                <td>Often, per request</td>
+                <td>Cost per action, reported by the agent; pending cost is never shown as zero</td>
+              </tr>
+              <tr>
+                <th scope="row">A log of what happened</th>
+                <td>Often, a log of requests</td>
+                <td>One receipt per action</td>
+              </tr>
+              <tr>
+                <th scope="row">Decides on the action itself</th>
+                <td>Rarely; it sees requests, not what they are for</td>
+                <td>Yes. Your policy decides for each action</td>
+              </tr>
+              <tr>
+                <th scope="row">A person approves the exact content and target</th>
+                <td>Rarely</td>
+                <td>Yes, when your policy asks. Any change after approval ends it</td>
+              </tr>
+              <tr>
+                <th scope="row">Budget checked before approval</th>
+                <td>Varies; limits are often per key, not per action</td>
+                <td>Yes. An action over budget is refused when the agent proposes it</td>
+              </tr>
+              <tr>
+                <th scope="row">Checks the result at the source</th>
+                <td>Rarely; it sees the reply, not the result</td>
+                <td>
+                  Yes for WordPress, a public URL and a generic HTTP check; otherwise marked
+                  SELF-REPORTED
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Kill switch for all agents or one API key</th>
+                <td>Varies; often by turning off a key</td>
+                <td>
+                  Yes. New actions are refused and issued tokens revoked; only a person turns it off
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h2 id="both">You can use both</h2>
+        <p>
+          A gateway and Levyrail do different jobs, so you can use both. The gateway keeps handling
+          the calls. Levyrail adds a step around each action: your agent proposes it, your policy
+          decides, a person approves when your policy asks, and the agent then asks for an execution
+          token. There is one token per action, valid at most 10 minutes.
+        </p>
+        <p>
+          An approval covers the exact content and target. If either changes after approval, the
+          approval ends and the agent must propose the action again.
+        </p>
+        <h2 id="when-levyrail">When you need Levyrail</h2>
+        <ul>
+          <li>
+            Agents can publish, change or spend, and a person must approve the exact content first.
+          </li>
+          <li>You must show what was done and checked, not just which requests were sent.</li>
+          <li>You want cost checked against a budget for each action, before approval.</li>
+          <li>
+            You want one switch that stops every agent of an organisation, or one API key, at once.
+          </li>
+        </ul>
+        <p>
+          Every action goes the same way: policy, approval by a person when your policy asks,
+          execution by the agent, an independent check where one is possible, and one receipt.
+          Levyrail does not do the work. Your agent does it with its own access and reports the
+          result.
+        </p>
+        <h2 id="questions">Questions</h2>
+        <h3>Is Levyrail an API gateway?</h3>
+        <p>
+          No. Levyrail is not in the network path of your agent's calls. Your agent asks Levyrail
+          before an action, does the work with its own access and reports the result. Levyrail
+          checks it where it can and keeps one receipt.
+        </p>
+        <h3>Can I use an API gateway and Levyrail together?</h3>
+        <p>
+          Yes. You can use both. The gateway handles the calls: authentication, rate limits, routing
+          and usage. Levyrail handles the action: the policy, the approval by a person, the check of
+          the result and the receipt.
+        </p>
+        <h3>What does Levyrail verify at launch?</h3>
+        <p>
+          Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked
+          SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent
+          never counts as verified.
+        </p>
+        <h3>How does my agent connect to Levyrail?</h3>
+        <p>
+          Through the REST API, the MCP server, or the Python or TypeScript SDK. Your agent keeps
+          its own tools and access.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/docs-receipts">What a receipt holds</a></li>
+          <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+          <li>
+            <a href="/levyrail-vs-building-it-yourself"
+              >Levyrail vs building agent approvals yourself</a
+            >
+          </li>
+          <li><a href="/glossary">Glossary</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
