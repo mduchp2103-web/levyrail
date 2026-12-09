@@ -49,7 +49,7 @@ describe.each([A, B])("dev fake input checks (%s)", (org) => {
     const base = {
       network: "eip155:84532",
       wallet: "0x1111111111111111111111111111111111111111",
-      asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+      asset: "0x00000000000000000000000000000000000a55e2",
       max_per_payment: null,
       max_per_day: null,
       max_per_month: null,

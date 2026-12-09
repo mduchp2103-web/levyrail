@@ -29,20 +29,26 @@ export interface FakeScreensOrg {
 }
 type Answer = (id: string, body: unknown) => Promise<unknown>;
 
-/** The tokens the fake accepts (ADR-009 §2.3): USDC on Base and on its test network. */
+/**
+ * Made-up tokens the fake accepts, shaped like ADR-009 §2.3 assets. Not registry data: the real
+ * contract addresses and decimals live only in packages/assets/registry/assets.yaml (the source
+ * scan of packages/assets enforces that), so these addresses are invented and the precision is
+ * the fake's own.
+ */
+const FAKE_TOKEN_PRECISION = 6;
 export const FAKE_ASSETS: readonly WalletAsset[] = [
   {
     network: "eip155:8453",
-    asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    asset: "0x00000000000000000000000000000000000a55e1",
     symbol: "USDC",
-    decimals: 6,
+    decimals: FAKE_TOKEN_PRECISION,
     testnet: false,
   },
   {
     network: "eip155:84532",
-    asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+    asset: "0x00000000000000000000000000000000000a55e2",
     symbol: "USDC",
-    decimals: 6,
+    decimals: FAKE_TOKEN_PRECISION,
     testnet: true,
   },
 ];
