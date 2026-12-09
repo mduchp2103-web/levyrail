@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import type { SealedSecret } from "../actions/connectors.js";
+import { type SealedSecret, scopesParam } from "../actions/connectors.js";
+import type { ShopifyReadScope } from "../schema.js";
 import type { Db } from "../db.js";
 import { withOrg } from "../tenancy.js";
 
@@ -85,6 +86,8 @@ export interface OauthCompleteConnect {
   readonly label: string;
   readonly host: string | null;
   readonly sealed: SealedSecret;
+  /** Shopify only (F1 §5c): the granted read handles. Omitted or null stores none. */
+  readonly readScopes?: readonly ShopifyReadScope[] | null;
 }
 
 /**
@@ -109,7 +112,8 @@ export async function oauthCompleteConnect(
     db,
     sql`select oauth_complete_connect(${c.stateHash}, ${c.provider}, ${c.accountId}::uuid,
           ${c.orgId}::uuid, ${c.label}, ${c.host}, ${c.sealed.keyId},
-          ${bytes(c.sealed.nonce)}::bytea, ${bytes(c.sealed.ciphertext)}::bytea) as outcome`,
+          ${bytes(c.sealed.nonce)}::bytea, ${bytes(c.sealed.ciphertext)}::bytea,
+          ${scopesParam(c.readScopes)}::text[]) as outcome`,
   );
   const outcome = r?.outcome;
   if (
