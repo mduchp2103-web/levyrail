@@ -113,4 +113,40 @@ describe("sandbox keys in the web (ADR-014 §2.1)", () => {
     const made = await fake.createApiKey({ kind: "agent", agent_name: "real" });
     expect(made.sandbox).toBe(false);
   });
+
+  it("the box is unticked again after switching to a person's key and back", async () => {
+    const { api } = setup();
+    render(<ApiKeys api={api} />);
+    await screen.findByText("No keys yet.");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Sandbox key" }));
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "human" } });
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "agent" } });
+    expect(screen.getByRole("checkbox", { name: "Sandbox key" })).toHaveProperty("checked", false);
+  });
+
+  it("the box is unticked again after a sandbox key is made and its secret dismissed", async () => {
+    const { api } = setup();
+    render(<ApiKeys api={api} />);
+    await screen.findByText("No keys yet.");
+    await createAgent("trial", true);
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
+    expect(screen.getByRole("checkbox", { name: "Sandbox key" })).toHaveProperty("checked", false);
+  });
+
+  it("the fake treats sandbox: undefined as absent, and lists seeded agent keys as real", async () => {
+    const { fake } = setup();
+    const made = await fake.createApiKey({
+      kind: "agent",
+      agent_name: "u",
+      sandbox: undefined,
+    } as unknown as NewApiKey);
+    expect(made.sandbox).toBe(false);
+    const person = await fake.createApiKey({
+      kind: "human",
+      sandbox: undefined,
+    } as unknown as NewApiKey);
+    expect(person.kind).toBe("human");
+    fake.signInAs(ORG_B);
+    expect((await fake.listApiKeys()).data.map((k) => [k.id, k.sandbox])).toEqual([[KEY_B, false]]);
+  });
 });

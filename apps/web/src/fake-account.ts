@@ -46,6 +46,11 @@ export function createFakeAccountApi(
   }: { now?: () => Date; maxKeys?: number; pageSize?: number } = {},
 ): FakeAccountApi {
   const accounts = structuredClone(seed);
+  // The server lists every agent key with its flag (ADR-014 §2.1); a seed may leave it out.
+  for (const a of accounts)
+    a.keys.forEach((k, i) => {
+      if (k.kind === "agent" && k.sandbox === undefined) a.keys[i] = { ...k, sandbox: false };
+    });
   const switches = new Map<string, KillSwitchRecord[]>(accounts.map((a) => [a.orgId, []]));
   let globalState: "on" | "off" = "off";
   let current: FakeAccount | null = null;
@@ -106,8 +111,9 @@ export function createFakeAccountApi(
           throw problem(400, "validation_failed");
         // ADR-014 §2.1, as C2's route: the flag is on agent keys only and is only ever `true`.
         // Read untyped: the body is what a caller sent, not what the type promises.
+        // `undefined` is absent, as it is once the body is serialised to JSON.
         const sent: Record<string, unknown> = body;
-        if ("sandbox" in sent && (sent.kind !== "agent" || sent.sandbox !== true))
+        if (sent.sandbox !== undefined && (sent.kind !== "agent" || sent.sandbox !== true))
           throw problem(400, "validation_failed");
         if (a.keys.filter((k) => k.revoked_at === null).length >= maxKeys)
           throw problem(409, "key_limit_reached");

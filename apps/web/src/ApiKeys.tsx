@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
@@ -21,6 +21,7 @@ export function ApiKeys({ api }: { api: Api }) {
   const [kind, setKind] = useState<"agent" | "human">("agent");
   const [agentName, setAgentName] = useState("sample-agent");
   const [sandbox, setSandbox] = useState(false);
+  const sandboxHint = useId();
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -68,6 +69,7 @@ export function ApiKeys({ api }: { api: Api }) {
     setCreated(null);
     try {
       setCreated(await api.createApiKey(body));
+      setSandbox(false); // the next key starts as a real key
     } catch (err) {
       const code = isDefiniteRefusal(err) ? err.problem.code : null;
       setMessage(
@@ -145,6 +147,7 @@ export function ApiKeys({ api }: { api: Api }) {
             value={kind}
             onChange={(e) => {
               setKind(e.target.value === "human" ? "human" : "agent");
+              setSandbox(false);
             }}
           >
             <option value="agent">Agent key (propose and execute)</option>
@@ -172,16 +175,17 @@ export function ApiKeys({ api }: { api: Api }) {
               <input
                 type="checkbox"
                 checked={sandbox}
-                aria-describedby="sandbox-hint"
+                aria-describedby={sandboxHint}
                 onChange={(e) => {
                   setSandbox(e.target.checked);
                 }}
               />
               Sandbox key
             </label>
-            <p id="sandbox-hint">
-              Its actions hold on a separate sandbox budget, may only be http.request or custom.*
-              types, and get no chat prompt. It cannot be changed later.
+            <p id={sandboxHint}>
+              Its actions are charged to a separate sandbox budget, may only be http.request or
+              custom.* types, get no chat prompt, and cannot see the agent&apos;s real actions. Its
+              receipts cannot be made public. It cannot be changed later.
             </p>
           </>
         )}
