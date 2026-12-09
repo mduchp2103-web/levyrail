@@ -218,18 +218,19 @@ const publicUrlResult = resultOf("public_url", PublicUrl).superRefine((r, ctx) =
 
 /**
  * `connector_read` (docs/debut/f1-connectors-spec.md §4a, §6): the one read of a connector action
- * (Stripe, Shopify, Notion, Slack), made with the customer's read-only key. What is stored is ids,
+ * (Stripe, Shopify, Notion, Slack, Webflow), made with the customer's read-only key. What is stored is ids,
  * statuses, amounts and times, and the verdict of the judge: never a name, a property value, a
  * message text or a hash. One flat shape for every provider; a key that does not apply is null. A
  * stored value this contract does not know is shown as `unrecognised`, never copied.
  */
-export const CONNECTOR_PROVIDERS = ["stripe", "shopify", "notion", "slack"] as const;
+export const CONNECTOR_PROVIDERS = ["stripe", "shopify", "notion", "slack", "webflow"] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
   "stripe.refund": "stripe",
   "shopify.refund_order": "shopify",
   "notion.update_page": "notion",
   "slack.post_message": "slack",
+  "webflow.publish_item": "webflow",
 };
 const ConnectorReadEvidence = z
   .object({
@@ -256,7 +257,7 @@ const ConnectorReadEvidence = z
       .regex(/^[A-Z]{3}$/)
       .nullable(),
     created_at: OutRfc3339.nullable(),
-    /** Notion: when the page was last edited (to the minute). */
+    /** Notion: when the page was last edited (to the minute); Webflow: when the item was last published. */
     last_edited_time: OutRfc3339.nullable(),
     /** Slack: when the message was posted. */
     posted_at: OutRfc3339.nullable(),
@@ -298,6 +299,8 @@ const ConnectorReadEvidence = z
         "reported_not_in_payment",
         "reported_not_in_channel",
         "same_second_as_token",
+        "item_not_found",
+        "not_published",
         "unrecognised",
       ])
       .nullable(),

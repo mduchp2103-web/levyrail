@@ -57,6 +57,12 @@ function expected(v: Json | undefined): NotionPropertyValue | null {
   return null;
 }
 
+/** The same rule for a Webflow field (F1b §2): both providers compare by one definition. */
+export const plainFieldValue = (v: Json | undefined): NotionPropertyValue | null => expected(v);
+/** A property or field name: 1 to 100 characters, no control character (spec §4a.4). */
+export const validFieldName = (name: string): boolean =>
+  name !== "" && length(name) <= MAX_NAME && !NAME_CONTROL.test(name);
+
 /**
  * `notion.update_page` (spec §2): the agent updates the page with its own Notion token; Levyrail
  * reads the page back with the customer's read-only integration and stores the evidence. Values are
