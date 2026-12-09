@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Glossary of AI agent control terms · Levyrail</title>
+    <meta
+      name="description"
+      content="Plain definitions of the words Levyrail uses: action, policy, approval, execution token, receipt, verified, self-reported, budget and kill switch."
+    />
+    <link rel="canonical" href="https://levyrail.com/glossary" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Glossary of AI agent control terms · Levyrail" />
+    <meta
+      property="og:description"
+      content="Plain definitions of the words Levyrail uses: action, policy, approval, execution token, receipt, verified, self-reported, budget and kill switch."
+    />
+    <meta property="og:url" content="https://levyrail.com/glossary" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/glossary",
+            "url": "https://levyrail.com/glossary",
+            "name": "Glossary of AI agent control terms · Levyrail",
+            "description": "Plain definitions of the words Levyrail uses: action, policy, approval, execution token, receipt, verified, self-reported, budget and kill switch.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "DefinedTermSet",
+            "@id": "https://levyrail.com/glossary#terms",
+            "name": "Glossary of AI agent control terms",
+            "url": "https://levyrail.com/glossary",
+            "hasDefinedTerm": [
+              {
+                "@type": "DefinedTerm",
+                "name": "Action",
+                "description": "One thing an agent wants to do in a real system, such as publishing a post or sending a request. Levyrail handles one action at a time.",
+                "url": "https://levyrail.com/glossary#action",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Policy",
+                "description": "Your rules for actions. For each action a rule allows it, refuses it, or asks a person first.",
+                "url": "https://levyrail.com/glossary#policy",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Approval",
+                "description": "A person's yes or no to one action. The person sees the exact content and target. An agent key can never approve.",
+                "url": "https://levyrail.com/glossary#approval",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Invalidated approval",
+                "description": "An approval that no longer counts because the content, the target or the draft changed after the person said yes. The action needs a new approval.",
+                "url": "https://levyrail.com/glossary#invalidated-approval",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Budget",
+                "description": "A spending limit for agents. An action whose estimated cost would go over the budget is refused when the agent proposes it, before anyone approves it.",
+                "url": "https://levyrail.com/glossary#budget",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Delegated mode",
+                "description": "How Levyrail works at launch: your agent does the work itself. Levyrail decides, checks and records, but never carries out the action for you.",
+                "url": "https://levyrail.com/glossary#delegated-mode",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Execution token",
+                "description": "A short-lived pass for one action. It is issued once the action is allowed by a rule or approved, and it is valid for at most 10 minutes.",
+                "url": "https://levyrail.com/glossary#execution-token",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Kill switch",
+                "description": "A stop for agents. A person of your organisation can stop all agents, or one API key. New actions are refused. Levyrail never turns it back on by itself.",
+                "url": "https://levyrail.com/glossary#kill-switch",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Agent key",
+                "description": "The API key an agent uses to talk to Levyrail. You create it in the dashboard. It can propose actions and report results, but it cannot approve.",
+                "url": "https://levyrail.com/glossary#agent-key",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Receipt",
+                "description": "The record of one action. It answers four questions separately: which rule decided and who approved, what the agent reported, what Levyrail checked, and what it cost.",
+                "url": "https://levyrail.com/glossary#receipt",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Verified",
+                "description": "Every planned check passed on Levyrail's own independent read of the result, such as the post read back from the website. The evidence is kept with the receipt.",
+                "url": "https://levyrail.com/glossary#verified",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Observed",
+                "description": "Levyrail saw the outcome itself, but this is not a full verification. It is more than the agent's word.",
+                "url": "https://levyrail.com/glossary#observed",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Self-reported",
+                "description": "The agent, or a person, said what happened, and nothing checked it. A success reply from the agent never counts as verified.",
+                "url": "https://levyrail.com/glossary#self-reported",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Unknown",
+                "description": "The outcome is not clear. The action stays unknown until a person or a read-back settles it. Levyrail never guesses.",
+                "url": "https://levyrail.com/glossary#unknown",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              },
+              {
+                "@type": "DefinedTerm",
+                "name": "Pending cost",
+                "description": "A cost the provider has not reported yet. Levyrail shows it as pending, never as zero, and counts each provider request once.",
+                "url": "https://levyrail.com/glossary#pending-cost",
+                "inDefinedTermSet": "https://levyrail.com/glossary#terms"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Glossary of AI agent control terms</h1>
+        <p class="lead">
+          Levyrail puts every agent action through the same steps: policy, approval, execution, an
+          independent check and cost. These are the words we use for each step.
+        </p>
+        <h2 id="before">Before the action</h2>
+        <h3 id="action">Action</h3>
+        <p>
+          One thing an agent wants to do in a real system, such as publishing a post or sending a
+          request. Levyrail handles one action at a time.
+        </p>
+        <h3 id="policy">Policy</h3>
+        <p>
+          Your rules for actions. For each action a rule allows it, refuses it, or asks a person
+          first.
+        </p>
+        <h3 id="approval">Approval</h3>
+        <p>
+          A person's yes or no to one action. The person sees the exact content and target. An agent
+          key can never approve.
+        </p>
+        <h3 id="invalidated-approval">Invalidated approval</h3>
+        <p>
+          An approval that no longer counts because the content, the target or the draft changed
+          after the person said yes. The action needs a new approval.
+        </p>
+        <h3 id="budget">Budget</h3>
+        <p>
+          A spending limit for agents. An action whose estimated cost would go over the budget is
+          refused when the agent proposes it, before anyone approves it.
+        </p>
+        <h2 id="during">During the action</h2>
+        <h3 id="delegated-mode">Delegated mode</h3>
+        <p>
+          How Levyrail works at launch: your agent does the work itself. Levyrail decides, checks
+          and records, but never carries out the action for you.
+        </p>
+        <h3 id="execution-token">Execution token</h3>
+        <p>
+          A short-lived pass for one action. It is issued once the action is allowed by a rule or
+          approved, and it is valid for at most 10 minutes.
+        </p>
+        <h3 id="kill-switch">Kill switch</h3>
+        <p>
+          A stop for agents. A person of your organisation can stop all agents, or one API key. New
+          actions are refused. Levyrail never turns it back on by itself.
+        </p>
+        <h3 id="agent-key">Agent key</h3>
+        <p>
+          The API key an agent uses to talk to Levyrail. You create it in the dashboard. It can
+          propose actions and report results, but it cannot approve.
+        </p>
+        <h2 id="after">After the action</h2>
+        <h3 id="receipt">Receipt</h3>
+        <p>
+          The record of one action. It answers four questions separately: which rule decided and who
+          approved, what the agent reported, what Levyrail checked, and what it cost.
+        </p>
+        <h3 id="verified">Verified</h3>
+        <p>
+          Every planned check passed on Levyrail's own independent read of the result, such as the
+          post read back from the website. The evidence is kept with the receipt.
+        </p>
+        <h3 id="observed">Observed</h3>
+        <p>
+          Levyrail saw the outcome itself, but this is not a full verification. It is more than the
+          agent's word.
+        </p>
+        <h3 id="self-reported">Self-reported</h3>
+        <p>
+          The agent, or a person, said what happened, and nothing checked it. A success reply from
+          the agent never counts as verified.
+        </p>
+        <h3 id="unknown">Unknown</h3>
+        <p>
+          The outcome is not clear. The action stays unknown until a person or a read-back settles
+          it. Levyrail never guesses.
+        </p>
+        <h3 id="pending-cost">Pending cost</h3>
+        <p>
+          A cost the provider has not reported yet. Levyrail shows it as pending, never as zero, and
+          counts each provider request once.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/how-it-works">How Levyrail works, step by step</a></li>
+          <li><a href="/docs-receipts">Receipts and verification in the docs</a></li>
+          <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+          <a class="btn btn-s" href="/about">About Levyrail</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
