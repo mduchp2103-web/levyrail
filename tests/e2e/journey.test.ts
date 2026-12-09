@@ -453,9 +453,9 @@ describeStack("4. approval bound to the snapshot (ADR-007 §2.2 step 2, rule 4)"
     const me = json(
       await stack().request("/v1/session", { session: need(signedIn.A, "the session of A") }),
     ) as { user: { id: string } };
-    const receipt = json(await stack().request(`/v1/actions/${id}/receipt`, { bearer: key })) as {
-      authorization: { approval: unknown };
-    };
+    const reply = await stack().request(`/v1/actions/${id}/receipt`, { bearer: key });
+    expect(reply.status).toBe(200);
+    const receipt = json(reply) as { authorization: { approval: unknown } };
     expect(receipt.authorization.approval).toMatchObject({
       decision: "approve",
       approver: { user_id: me.user.id },
