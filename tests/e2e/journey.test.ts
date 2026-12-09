@@ -331,7 +331,8 @@ describeStack("3. sample workflow: propose a delegated action (ADR-007 §2.2 ste
         verification: "NOT_CHECKED",
       });
       expect(state.evidence_level).toBeNull();
-      // The hold is the estimate, reserved by the proposal itself.
+      // The hold is the estimate, reserved by the proposal itself. Exact, not `>=`: A's org was
+      // signed up by this run (step 1) and only this run's key proposes in it.
       const after = json(await stack().request("/v1/budget", { bearer: key })) as {
         held_micros: string;
       };
@@ -586,7 +587,12 @@ async function verified(id: string, key: string): Promise<ActionState> {
   const until = Date.now() + 30_000;
   for (;;) {
     const state = await action(id, key);
-    if (state.status.verification !== "NOT_CHECKED" || Date.now() > until) return state;
+    if (state.status.verification !== "NOT_CHECKED") return state;
+    if (Date.now() > until) {
+      throw new Error(
+        `action ${id}: verification still NOT_CHECKED after 30 s; is the worker running?`,
+      );
+    }
     await new Promise((r) => setTimeout(r, 500));
   }
 }
@@ -598,6 +604,12 @@ const verifyText = process.env.E2E_VERIFY_TEXT ?? "";
 if (target !== null && verifyUrl === "")
   console.warn("e2e: E2E_VERIFY_URL is not set; the VERIFIED step of the journey is SKIPPED");
 const itVerify = it.skipIf(target === null || outboxSecret === "" || verifyUrl === "");
+
+async function checkResults(id: string, key: string): Promise<unknown[]> {
+  const reply = await stack().request(`/v1/actions/${id}/receipt`, { bearer: key });
+  expect(reply.status).toBe(200);
+  return (json(reply) as { verification: { results: unknown[] } }).verification.results;
+}
 
 describeStack("7. independent verification (LEV-013, ADR-006 §2.6, rule 6)", () => {
   itVerify(
@@ -651,13 +663,20 @@ describeStack("7. independent verification (LEV-013, ADR-006 §2.6, rule 6)", ()
       const state = await verified(id, key);
       expect(state.status.verification).toBe("VERIFIED");
       expect(state.evidence_level).toBe("verified");
-      const receipt = json(await stack().request(`/v1/actions/${id}/receipt`, { bearer: key })) as {
-        verification: { results: { check: string; result: string; evidence: unknown }[] };
-      };
-      expect(receipt.verification.results).toEqual([
-        expect.objectContaining({ check: "http_check", result: "pass" }),
-      ]);
-      expect(receipt.verification.results[0]?.evidence).not.toBeNull();
+      // The evidence is of the read the approved snapshot declared, not of another page
+      // (api-spec §3.2, docs/lev-013/spec.md §5).
+      const results = await checkResults(id, key);
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({
+        check: "http_check",
+        result: "pass",
+        evidence: {
+          url: verifyUrl,
+          error: null,
+          expected: { status: 200, body_contains: verifyText !== "" },
+          checks: { status: true, body_contains: verifyText === "" ? null : true },
+        },
+      });
     },
   );
 
@@ -674,6 +693,15 @@ describeStack("7. independent verification (LEV-013, ADR-006 §2.6, rule 6)", ()
         verification: "UNKNOWN",
       });
       expect(state.evidence_level).toBe("self_reported");
+      // UNKNOWN is a stored read that could not decide, not a missing result (rule 6).
+      const results = await checkResults(id, key);
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({
+        check: "http_check",
+        result: "unknown",
+        evidence: { url: UNREADABLE, checks: { status: null } },
+      });
+      expect(typeof (results[0] as { evidence: { error: unknown } }).evidence.error).toBe("string");
     },
   );
 });
@@ -691,7 +719,7 @@ describeStack("8. receipt (ADR-007 §2.1, §2.2 step 7, ADR-004b)", () => {
       const reply = await stack().request(`/v1/actions/${id}/receipt`, { bearer: key });
       expect(reply.status).toBe(200);
       const receipt = json(reply) as Record<string, unknown> & {
-        cost: { total: Record<string, unknown> };
+        cost: { total: Record<string, unknown>; lines: unknown[] };
       };
       expect(receipt).toMatchObject({
         schema: "levyrail.receipt.v1",
@@ -712,6 +740,20 @@ describeStack("8. receipt (ADR-007 §2.1, §2.2 step 7, ADR-004b)", () => {
       });
       // The metered cost is the reported amount, a micro-unit string (rules 1 and 7).
       expect(receipt.cost.total).toMatchObject({ state: "known", amount_micros: REPORTED });
+      // Estimated and metered stay two values on the line (rule 7): the report does not overwrite
+      // the estimate, and the settled hold is not shown as a reserved 0.
+      expect(receipt.cost.lines).toHaveLength(1);
+      expect(receipt.cost.lines[0]).toMatchObject({
+        kind: "action",
+        cost_status: "METERED",
+        estimated: { state: "known", amount_micros: ESTIMATE },
+        metered: { state: "known", amount_micros: REPORTED },
+        reserved: { state: "not_applicable" },
+      });
+      // Not reconciled yet: pending, or not applicable without a billing source; never a known 0.
+      expect(["pending", "not_applicable"]).toContain(
+        (receipt.cost.lines[0] as { reconciled: { state: string } }).reconciled.state,
+      );
     },
   );
 
