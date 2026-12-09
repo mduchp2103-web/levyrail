@@ -1715,11 +1715,11 @@ while public and `null` after a withdrawal; publishing again
 mints a new id and the old one stays `404`. Eligible only when execution is `SUCCEEDED`,
 `evidence_level` is `verified` and every evidence row passed with `address_class = public`
 (`dev_allowed` is never public); otherwise `409 not_publishable`. An action proposed with a sandbox
-key is `409 sandbox_receipt_not_public` and nothing is written (ADR-014 §2.6, §4.16). Another org's
+key is `409 sandbox_receipt_not_public` and nothing is written (planned, §4.16; ADR-014 §2.6). Another org's
 action is the generic `404`.
 
 `GET /public/receipts/{public_id}` — no credential, `Cache-Control: no-store`. Unknown, withdrawn,
-never selected, ineligible, dev-allowed, a sandbox action's or another tenant's: the **same generic `404`**. The body
+never selected, ineligible, dev-allowed, a sandbox action's (planned, §4.16) or another tenant's: the **same generic `404`**. The body
 is built by copying an allowlist, never by deleting from the private receipt (proposal for the
 generic shape):
 
