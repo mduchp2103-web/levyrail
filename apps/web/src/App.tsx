@@ -29,6 +29,7 @@ import { REPORT_PATH, Report } from "./Report.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
+import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
@@ -121,6 +122,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createChatApi(api),
       ...createReportApi(api),
       ...createWalletsApi(api),
+      ...createAnomalyApi(api),
     }),
     [api, planned],
   );
@@ -357,7 +359,8 @@ function route(
     NotificationsApi &
     ChatApi &
     ReportApi &
-    WalletsApi,
+    WalletsApi &
+    AnomalyApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -371,7 +374,7 @@ function route(
     return <Onboarding api={api} userId={session.user.id} workspace={session.org.name} />;
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
-  if (path === "/usage") return <UsageAndSwitch api={api} />;
+  if (path === "/usage") return <UsageAndSwitch api={api} alerts={api} />;
   if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
