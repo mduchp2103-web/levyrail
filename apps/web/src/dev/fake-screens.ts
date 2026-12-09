@@ -143,7 +143,11 @@ const WALLET_KEYS = [
   "max_per_day",
   "max_per_month",
   "allowed_recipients",
+  "if_version",
 ] as const;
+/** A stored limit's version (ADR-009a §2.1): 1 when created, +1 on every save, a 32-bit integer. */
+const isVersion = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 2147483647;
 const isAddress = (v: unknown): v is string => typeof v === "string" && ADDRESS.test(v);
 
 function walletIssues(b: Body): Issue[] {
@@ -165,6 +169,9 @@ function walletIssues(b: Body): Issue[] {
     else if (new Set(r.map((x) => x.toLowerCase())).size !== r.length)
       bad("$.allowed_recipients", "a recipient is listed once");
   }
+  // Required (ADR-009a §2.2): null creates the row only, a version replaces only that version.
+  if (b["if_version"] !== null && !isVersion(b["if_version"]))
+    bad("$.if_version", "null or a version: an integer from 1");
   return out;
 }
 const order = (w: WalletLimit) => [w.network, w.asset, w.wallet].join(" ");
@@ -308,6 +315,10 @@ export function fakeScreenRoutes(
           const same = (w: WalletLimit) =>
             w.network === key.network && w.asset === key.asset && w.wallet === key.wallet;
           const old = o.wallets.find(same);
+          // ADR-009a §2.2: checked after the body, before anything is written; the problem names
+          // no value of the stored row.
+          if (b.if_version === null ? old !== undefined : old?.version !== b.if_version)
+            throw problem(409, "version_conflict");
           const saved: WalletLimit = {
             ...key,
             max_per_payment: b.max_per_payment,
@@ -321,6 +332,7 @@ export function fakeScreenRoutes(
               spent_this_month: "0",
             },
             updated_at: now().toISOString(),
+            version: old === undefined ? 1 : old.version + 1,
           };
           if (old === undefined) o.wallets.push(saved);
           else o.wallets[o.wallets.indexOf(old)] = saved;

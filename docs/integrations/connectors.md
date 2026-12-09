@@ -43,7 +43,8 @@ is the sample workflow's. Your agent makes the Stripe call, never Levyrail.
 Verification reads the provider with a key **you** connect. The routes are `implemented` (spec
 [§6.6a](../api-spec-v1.md)) and are for a signed-in person of the org: they need a **session** and the
 `X-CSRF-Token` header. An agent key gets `403 wrong_principal_kind`; a human API key
-`403 session_required`. The dashboard calls them for you; this is what it sends.
+`403 session_required`. The dashboard has no connectors page yet (coming); until it does, a
+signed-in client sends these calls. This is what it sends.
 
 | Call                                  | What it does                                                                                     |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -69,26 +70,41 @@ Verification reads the provider with a key **you** connect. The routes are `impl
 - One live account per provider: a second `POST` is `409 connector_exists`; revoke the first.
 - At most ten `POST`s per org per hour, refused ones included (`429 rate_limited`, `Retry-After` in seconds).
 
-| Code                   | Status | Meaning                                                                                                                                                        |
-| ---------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `credential_can_write` | 422    | A secret key, a `write_` scope, or no confirmation. Nothing is stored.                                                                                         |
-| `credential_refused`   | 422    | The provider refused the key (a 4xx other than 429) or its answer does not show the read Levyrail needs (Shopify: the `read_orders` scope). Nothing is stored. |
-| `connector_exists`     | 409    | The org already has a live account of this provider.                                                                                                           |
-| `provider_unavailable` | 503    | The check timed out or the provider answered 429 or 5xx. Nothing is stored; retry it.                                                                          |
-| `service_unavailable`  | 503    | This server has no key to seal secrets with: connecting is not configured there.                                                                               |
+| Code                   | Status | Meaning                                                                                                                                                                                                                   |
+| ---------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `credential_can_write` | 422    | A secret key, a `write_` scope, or no confirmation. Nothing is stored.                                                                                                                                                    |
+| `credential_refused`   | 422    | The provider refused the key (a 4xx other than 429) or its answer does not show the read Levyrail needs (Shopify: at least one of `read_orders`, `read_products`, `read_content`, and no other scope). Nothing is stored. |
+| `connector_exists`     | 409    | The org already has a live account of this provider.                                                                                                                                                                      |
+| `provider_unavailable` | 503    | The check timed out or the provider answered 429 or 5xx. Nothing is stored; retry it.                                                                                                                                     |
+| `service_unavailable`  | 503    | This server has no key to seal secrets with: connecting is not configured there.                                                                                                                                          |
 
-Today you connect any of the three by pasting a read-only key.
+You can connect any of the three by pasting a read-only key. Each Shopify type reads with its own
+scope: `read_orders` for `shopify.refund_order`, `read_products` for `shopify.publish_product`,
+`read_content` for `shopify.publish_article`.
 
-### Connect buttons (`planned`)
+**Known issue: a pasted Shopify key.** Today a pasted Shopify key is stored without its scopes, so
+every Shopify check made with it ends `unknown` with `scope_missing`, a refund included. Until
+[issue #1146](https://github.com/mduchp2103-web/levyrail/issues/1146) is fixed, connect Shopify
+with the connect button below. Stripe and Notion keys are not affected.
 
-The dashboard will also connect an account when you sign in to the provider, instead of pasting a
-key (api-spec [§6.6b](../api-spec-v1.md), ADR-011 §2.5). It is **not served yet**; this is what it
-will do. Webflow and Google also depend on ADR-011b and on provider checks not done yet, so their
-details below can still change. It stores the same account object as a pasted key, under the same
-read-only rule: a grant that can write is refused, and nothing is stored.
+### Connect buttons (Notion and Shopify `implemented`; Webflow and Google `planned`)
+
+You can also connect Notion or Shopify by signing in to the provider, instead of pasting a key
+(api-spec [§6.6b](../api-spec-v1.md), ADR-011 §2.5). The two routes exist only on a server where
+sign-in is set up and the provider's app is configured (`LEVYRAIL_OAUTH_NOTION_CLIENT_ID` and
+`LEVYRAIL_OAUTH_NOTION_CLIENT_SECRET`, or the Shopify pair); otherwise `start` answers `404` (with
+no provider configured, both routes do). The dashboard page the callback sends
+you back to, `/connectors`, is coming. Webflow and Google are **not served yet**: they depend on
+ADR-011b and on provider checks not done yet, so their details below can still change.
+
+A button stores the same account object as a pasted key, under the same read-only rule: a grant
+that can write is refused, and nothing is stored. A grant that expires (it comes with a refresh
+token or an expiry) is refused too, with `oauth_failed`. The Shopify button asks for `read_orders`
+only, and its scopes are stored: it serves `shopify.refund_order`, and the two Shopify content
+types then end `unknown` with `scope_missing`.
 
 1. `POST /v1/connectors/oauth/{provider}/start` (session and CSRF) answers `200 { "authorize_url" }`.
-   The dashboard opens that address.
+   Open that address in the same browser (it sets a cookie that binds the flow to it).
 2. You approve at the provider. The provider sends you back to
    `GET /v1/connectors/oauth/{provider}/callback`. In every case it can, it answers `303`:
    - to `/connectors?connected=<provider>` when the account is stored (`search_console` for
@@ -102,8 +118,9 @@ read-only rule: a grant that can write is refused, and nothing is stored.
 | `webflow` | none             | Site and CMS read only (scope names confirmed before launch) | Every scope of the token is a read scope, the token does not expire, and one read of the site answers.     |
 | `google`  | `{ "site_url" }` | `webmasters.readonly`, nothing else (Search Console)         | You own `site_url`: Google gives you a permission level other than "unverified user" on it.                |
 
-Errors of `start`, before any redirect (planned too; not in api-spec yet for Google):
+Errors of `start`, before any redirect (the Google ones are planned and not in api-spec yet):
 
+- `400 validation_failed`: Shopify without a valid `shop`, or a `shop` for another provider.
 - `404`: the provider is unknown, or not configured on this server.
 - `409 connector_exists`: you already have a live account of this provider (or this site).
 - `409 connector_limit`: Google only, the org already has 50 live Search Console sites.
@@ -125,8 +142,8 @@ Search Console will differ from the others:
 - **Disconnecting** deletes Levyrail's copy of the grant. It will not end the grant at Google: to do
   that, remove Levyrail under Google Account → Security → Third-party apps.
 
-For every provider, disconnect is the same `DELETE` as for a pasted key. For Notion and Shopify it
-may also end the grant at the provider, best effort; the stored secret is deleted either way.
+For every provider, disconnect is the same `DELETE` as for a pasted key. It deletes Levyrail's
+stored secret; it does not end the grant at Notion or Shopify. To end it, remove the app there.
 
 Errors after `/connectors?error=`:
 
@@ -137,7 +154,8 @@ Errors after `/connectors?error=`:
 - `scope_refused`: the grant asks for more, or other, than the table says.
 - `connector_exists`: a live account of this provider (or site) appeared while you were away.
 - `credential_refused`: the check of the last column failed.
-- `rate_limited`: too many tries; wait and start again.
+- `rate_limited`: too many tries; wait and start again. Planned with Webflow and Google; the
+  Notion and Shopify routes do not send it.
 
 ## `stripe.refund`
 
@@ -231,7 +249,7 @@ A refused payload is `422 invalid_payload` with one of: `unknown_field`, `missin
 
 **Your read-only token only ever goes to the shop you connected.** The host is taken from your
 connected account, never from the payload: a `shop` that is not your account's is refused at
-propose (`422`, code `account_mismatch`) and again when the read is made, and then nothing is sent.
+propose (`422 invalid_payload`, `account_mismatch`) and again when the read is made, and then nothing is sent.
 
 Levyrail reads the order's refunds and shows `verified` only if the refund belongs to that order,
 every refund transaction succeeded, the transactions add up to the amount and currency, and it was
@@ -378,12 +396,11 @@ also shows `verified`.
 
 ## Content writes: `notion.create_page`, `shopify.publish_product`, `shopify.publish_article`
 
-Status: the payloads and their read-backs are defined (spec
-[F1c](../debut/f1c-notion-shopify-content-spec.md)). Not yet done: the worker's reads, the check that
-a `shop` is your account's at propose, the receipt line below, and the Shopify scopes
-(`shopify.publish_product` will need `read_products` and `shopify.publish_article` `read_content`:
-decided in F1c §5, pending the F1 §5b amendment). Until then the API refuses the three types
-(`422 unknown_action_type`).
+Status: the three types can be proposed, in `delegated` mode only, and are verified by an
+independent read (spec [F1c](../debut/f1c-notion-shopify-content-spec.md)). A `shop` that is not your
+connected account's is refused at propose (`422 invalid_payload`, `account_mismatch`). The Shopify read needs
+the scope of its type (`shopify.publish_product`: `read_products`, `shopify.publish_article`:
+`read_content`); without it the action ends `unknown` (`scope_missing`).
 
 ```json
 {

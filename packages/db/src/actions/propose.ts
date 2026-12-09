@@ -11,7 +11,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { takeActionQuota } from "../api/limits.js";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, cmsDrafts, cmsSites, jobs, workflows } from "../schema.js";
-import { ActionError } from "./errors.js";
+import { ActionError, sandboxTypeUnsupported } from "./errors.js";
 import { offerChatApproval } from "../chat/prompts.js";
 import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
 import { latestPolicyVersion } from "./policies.js";
@@ -169,6 +169,9 @@ export async function prepareProposal(
   input: ProposeInput,
   now: Date,
 ): Promise<PreparedProposal> {
+  // ADR-014 §2.4: a managed type is not a sandbox key's. Before the replay, which is looked up
+  // among the real actions: a sandbox key is never answered with one of them.
+  if (principal.sandbox === true) throw sandboxTypeUnsupported();
   const fingerprint = proposalFingerprint(input);
   const before = await findReplay(db, principal, input, fingerprint);
   if (before !== undefined) return { kind: "replay", proposed: before };

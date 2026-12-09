@@ -317,6 +317,7 @@ describePg("trial API key: expiry after 24 hours (0070)", () => {
         "locked",
         "org_id",
         "revoked_at",
+        "sandbox",
         "scopes",
         "secret_hash",
         "user_id",

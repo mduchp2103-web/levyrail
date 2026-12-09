@@ -40,6 +40,11 @@ export interface ApiKeyOptions {
    * time is the database's and nothing about it is the caller's choice. Agent keys only.
    */
   readonly trial?: boolean;
+  /**
+   * A sandbox key (ADR-014 §2.1): its actions are sandbox actions, held against the sandbox
+   * budget and unseen by real keys. Agent keys only; fixed when the key is made.
+   */
+  readonly sandbox?: boolean;
 }
 
 /** The org already has `maxLiveKeys` unrevoked keys (the route answers `409 key_limit_reached`). */
@@ -78,6 +83,8 @@ export interface CreatedApiKey {
   readonly key: string;
   /** Trial keys only (ADR-005 §10): when the key stops working. Null for every other key. */
   readonly expiresAt: Date | null;
+  /** A sandbox key (ADR-014 §2.1). */
+  readonly sandbox: boolean;
 }
 
 /** Creates a key for `orgId`. Run inside `withOrg` when the connection is the app role. */
@@ -92,6 +99,9 @@ export async function createApiKey(
   if (unique.length === 0) throw new RangeError("an API key needs at least one scope");
   const trial = options?.trial === true;
   if (trial && options.agentId === undefined) throw new RangeError("a trial key is an agent key");
+  const sandbox = options?.sandbox === true;
+  if (sandbox && options.agentId === undefined)
+    throw new RangeError("a sandbox key is an agent key");
   const bytes = randomBytes(8);
   const suffix = Array.from(bytes, (b) => BASE36[b % 36]).join("");
   const prefix = `lr_${options?.mode ?? "test"}_${suffix}`;
@@ -117,6 +127,7 @@ export async function createApiKey(
         agentId: options?.agentId ?? null,
         userId: options?.userId ?? null,
         createdByUserId: createdBy?.userId ?? null,
+        sandbox,
         // `created_at` defaults to now() of the same transaction: exactly 24 hours apart, which
         // is the only expiry the insert trigger of 0070 lets through.
         ...(trial ? { expiresAt: sql`now() + interval '24 hours'` } : {}),
@@ -127,7 +138,7 @@ export async function createApiKey(
     throw e;
   }
   if (row === undefined) throw new Error("api key insert returned no row");
-  return { id: row.id, prefix, key: `${prefix}_${secret}`, expiresAt: row.expiresAt };
+  return { id: row.id, prefix, key: `${prefix}_${secret}`, expiresAt: row.expiresAt, sandbox };
 }
 
 export interface VerifiedApiKey {
@@ -147,6 +158,11 @@ export interface VerifiedApiKey {
    * caller answers `403 account_locked` on every route. Read with the key, on every request.
    */
   readonly locked?: true;
+  /**
+   * Present (and true) only for a sandbox key (ADR-014 §2.1), read with the key on every
+   * request. A human key and a dashboard session never have it (the table's check).
+   */
+  readonly sandbox?: true;
 }
 
 const DUMMY_HASH = "0".repeat(64);
@@ -170,7 +186,7 @@ export async function verifyApiKey(
   if (options?.mode !== undefined && !m[1].startsWith(`lr_${options.mode}_`))
     throw new ApiKeyError("wrong_mode");
   const result: unknown = await db.execute(
-    sql`select id, org_id, secret_hash, scopes, revoked_at, agent_id, user_id, locked, expired from find_api_key(${m[1]})`,
+    sql`select id, org_id, secret_hash, scopes, revoked_at, agent_id, user_id, locked, expired, sandbox from find_api_key(${m[1]})`,
   );
   const row = (
     result as {
@@ -184,6 +200,7 @@ export async function verifyApiKey(
         user_id: string | null;
         locked: unknown;
         expired: unknown;
+        sandbox: unknown;
       }[];
     }
   ).rows[0];
@@ -209,6 +226,7 @@ export async function verifyApiKey(
     ...(row.user_id === null ? {} : { userId: row.user_id }),
     // Anything but a plain `false` counts as locked: an unreadable answer must not unlock.
     ...(row.locked === false ? {} : { locked: true as const }),
+    ...(row.sandbox === true ? { sandbox: true as const } : {}),
   };
 }
 

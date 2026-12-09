@@ -292,9 +292,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/auth/oauth/{provider}/callback`        | none    | –                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
 | `GET /v1/session`                               | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
 | `DELETE /v1/session`                            | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
-| `GET /v1/clients`                               | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
-| `POST /v1/clients`                              | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
-| `POST /v1/session/client`                       | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `GET /v1/clients`                               | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/clients`                              | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/session/client`                       | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                             | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -1322,17 +1322,32 @@ own limit.
   `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
   (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
   any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic
-  strings) and `updated_at`. Ordered by network, asset and wallet; a query parameter is
+  strings), `updated_at` and `version` (ADR-009a §2.1: the row's own counter, an integer ≥ 1; `1`
+  when the row is created and `+1` on every save, also of the same values; never a time, never
+  shared with another wallet or org). Ordered by network, asset and wallet; a query parameter is
   `400 validation_failed`; a read needs no CSRF header.
 - `PUT /v1/wallets/limits` sets the whole object for one wallet key (`network`, `asset`, `wallet`,
-  the three limits and `allowed_recipients`; every field required, `null` means no limit of that
-  kind): `201` when the wallet had no row, `200` when it replaced one; the body is the `WalletLimit`.
+  the three limits, `allowed_recipients` and `if_version`; every field required, `null` means no
+  limit of that kind): `201` when the wallet had no row, `200` when it replaced one; the body is the
+  `WalletLimit`, with its new `version`. `if_version` (ADR-009a §2.2) is the `version` the save was
+  made from: an integer ≥ 1 replaces the row only if that is still its version; `null` creates the
+  row only (the wallet has none). A missing `if_version`, or one that is not an integer ≥ 1 or
+  `null`, is `400 validation_failed`; so is a bad limit whatever the version.
   A recipient listed twice, an address that is not `0x` and 40 hex digits, a network or an asset
   outside the closed list (an asset is on the list only for its own network): `400
 validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spellings of an address are
   one wallet (addresses are lower-cased); an empty `allowed_recipients` list allows no recipient,
   `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
+  `409 version_conflict` (not retryable, ADR-009a §2.2) when the wallet is not at `if_version`:
+  another save came first (also two creates of a new wallet, or a replace that another change
+  overtook), `null` for a wallet that has a row, or an integer for a wallet that has none. Nothing
+  is written (no row, no event, no version), and the problem holds no value of the stored row: the
+  client reads the list again and the person decides again; the server never merges two saves.
+  The `PUT` is never resent by itself (hard rule 5): after a lost answer the client reads the list,
+  and the version it sent plus `1` with its values means its save applied; anything else means it
+  did not, or another save came after. Another org's wallet with the same key is never involved:
+  a version is judged against the org's own row only.
 
 ### 4.15 Chat approval and alert settings (F2, `implemented`)
 
@@ -1436,7 +1451,7 @@ in the callback's redirect, never as a problem body.
 this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked
 by the provider's vouching (F2 §4.1).
 
-### 4.16 Sandbox keys (ADR-014; `planned`)
+### 4.16 Sandbox keys (ADR-014)
 
 ADR-014 (docs/adr/ADR-014-sandbox-key-and-sandbox-action.md) decides it; this section fixes the
 public shapes. A **sandbox key** is an agent key that runs the whole delegated flow (propose,
@@ -1466,10 +1481,10 @@ so `sandbox: true` never says that the customer's own call had no effect (ADR-01
 - **Reads of the real budget skip it.** `GET /v1/budget`, `GET /v1/report` and the anomaly alerts
   (§4.6a) count no sandbox action and no sandbox amount; a person's session sees both kinds, and
   every row and receipt says which.
-- **Fields** (`planned`: each ships with the code that fills it, so no answer before it carries
-  the field): `sandbox: boolean`, always present, on `ApiKey` (§6.4), on the receipt (§4.9) and on
-  each row of the policy preview (§4.5a).
-- **The public receipt.** A sandbox receipt cannot be made public: `POST
+- **Fields.** `sandbox: boolean`, always present, on `ApiKey` (§6.4); `planned` on the receipt
+  (§4.9) and on each row of the policy preview (§4.5a): each ships with the code that fills it, so
+  no answer before it carries the field.
+- **The public receipt** (`planned` until the publication route checks it). A sandbox receipt cannot be made public: `POST
 /v1/actions/{id}/publication` with `"public": true` is `409 sandbox_receipt_not_public` and
   writes nothing, and `GET /public/receipts/{public_id}` never returns a sandbox action (the same
   `404` as for an unpublished one). So `PublicReceiptV1` has no `sandbox` field: every public
@@ -1607,7 +1622,7 @@ templates use API keys and never see either header. OpenAPI: the response header
 an operation that takes the cookie, the optional request header on its writes, and the code in the
 open set of problems (not a new response status).
 
-### 6.3a Clients of an account (ADR-005 §12; `planned`)
+### 6.3a Clients of an account (ADR-005 §12)
 
 An agency has one account org and up to `LEVYRAIL_FREE_MAX_CLIENTS` client orgs (default 3, the
 sample workspace of sign-up counted). A session is bound to **one** client org, which every session
@@ -1659,8 +1674,8 @@ is `409 client_limit_reached`, and nothing is written.
 
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
-`revoked_at` (null while live), and `sandbox` (`planned`, §4.16: a boolean, always present once served;
-`true` only on a sandbox agent key). Scopes are fixed by kind, never chosen: agent `actions:write`,
+`revoked_at` (null while live), and `sandbox` (§4.16: a boolean, always present; `true` only on a
+sandbox agent key). Scopes are fixed by kind, never chosen: agent `actions:write`,
 `actions:read`, `receipts:read`; human `actions:read`, `receipts:read`, `approvals:decide`,
 `policies:write`, `kill_switch:write`. A Bearer key on these routes is `403 session_required`;
 more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
@@ -1672,9 +1687,8 @@ of the key's `prefix` (lower-case letters and digits), `_`, and 43 base64url cha
 encoding of 32 bytes); it starts with that `prefix`, it comes with `revoked_at: null` (a new key is
 live), and it is in no other answer.
 
-`sandbox` (`planned`, ADR-014 §2.1, §4.16): optional on an agent key, and only `true`; absent makes a
-real key. A human key with it, or any other value, is `400 validation_failed`. Until C2's route
-takes it, the route refuses it as an unknown field (`400`).
+`sandbox` (ADR-014 §2.1, §4.16): optional on an agent key, and only `true`; absent makes a real
+key. A human key with it, or any other value, is `400 validation_failed`.
 
 ### 6.5 Usage, daily quota and rate-limit headers
 

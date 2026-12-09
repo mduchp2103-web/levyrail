@@ -247,6 +247,14 @@ export const PROBLEMS = {
     title: "The payment does not fit this wallet's limit",
     retryable: false,
   },
+  // ADR-009a §2.2: a wallet-limit save that was not made from the stored row (another save came
+  // first). Nothing is written, and the problem holds no value of the stored row: reload and decide
+  // again. Not retryable: the same body fails the same way.
+  version_conflict: {
+    status: 409,
+    title: "This wallet's limits were changed since they were read",
+    retryable: false,
+  },
   // Sandbox keys (ADR-014 §2.4, §2.6; docs/api-spec-v1.md §4.16): nothing is written.
   sandbox_type_unsupported: {
     status: 422,

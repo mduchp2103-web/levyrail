@@ -57,7 +57,7 @@ function refusalText(code: string): string {
 }
 
 /** The form field a reason is about, so only that field is marked and focused. */
-export type WalletField = keyof WalletForm | "replaceOk";
+export type WalletField = keyof WalletForm;
 
 /**
  * The whole PUT body from the form, or the first reason it cannot be sent. Amounts become atomic
@@ -66,6 +66,8 @@ export type WalletField = keyof WalletForm | "replaceOk";
 export function checkForm(
   form: WalletForm,
   assets: readonly WalletAsset[],
+  /** The `version` of the row this form was loaded from, or null for a new wallet (ADR-009a). */
+  ifVersion: number | null = null,
 ): { body: SetWalletLimit } | { error: string; field: WalletField } {
   const asset = assets.find((a) => tokenOf(a) === form.token);
   if (asset === undefined) return { field: "token", error: "Choose a token." };
@@ -128,19 +130,27 @@ export function checkForm(
       max_per_day: amounts[1] ?? null,
       max_per_month: amounts[2] ?? null,
       allowed_recipients: allowed,
+      if_version: ifVersion,
     },
   };
 }
 
 export type SaveOutcome =
-  { kind: "saved" } | { kind: "refused"; text: string } | { kind: "unknown" };
+  | { kind: "saved" }
+  | { kind: "refused"; text: string }
+  /** `409 version_conflict` on a replace (ADR-009a §2.2): another save came first; nothing written. */
+  | { kind: "conflict" }
+  /** `409 version_conflict` on a create (`if_version: null`): the wallet has a row not listed here. */
+  | { kind: "exists" }
+  | { kind: "unknown" };
 
 /** `checkForm` without the field: the whole PUT body, or the first reason it cannot be sent. */
 export function toRequest(
   form: WalletForm,
   assets: readonly WalletAsset[],
+  ifVersion: number | null = null,
 ): { body: SetWalletLimit } | { error: string } {
-  const checked = checkForm(form, assets);
+  const checked = checkForm(form, assets, ifVersion);
   return "error" in checked ? { error: checked.error } : checked;
 }
 
@@ -201,7 +211,6 @@ export function WalletEditor({
     if (error !== null) fields.current[error.field]?.focus();
   }, [error]);
   const [busy, setBusy] = useState(false);
-  const [replaceOk, setReplaceOk] = useState(false);
   // The PUT is sent at most once per press, whatever the DOM lets through (hard rule 5).
   const sending = useRef(false);
   const asset = assets.find((a) => tokenOf(a) === form.token);
@@ -217,7 +226,15 @@ export function WalletEditor({
     e.preventDefault();
     if (sending.current) return;
     onEdit();
-    const request = checkForm(form, assets);
+    // The save names the version it was made from: null creates the row only (ADR-009a §2.2). A
+    // chosen wallet whose row is not loaded is never sent as a create. Defensive: not reachable
+    // today, since the list changes only by a load, and every load starts a new form.
+    const loaded = editable.find((w) => keyOf(w) === choice);
+    if (choice !== NEW && loaded === undefined) {
+      refuse("Reload the page: this wallet's limits are not loaded.", "wallet");
+      return;
+    }
+    const request = checkForm(form, assets, loaded?.version ?? null);
     if ("error" in request) {
       refuse(request.error, request.field);
       return;
@@ -229,13 +246,6 @@ export function WalletEditor({
       );
       return;
     }
-    if (choice === NEW && more && !replaceOk) {
-      refuse(
-        "Tick “Replace its limits if it has some” first: this wallet may be one not shown above.",
-        "replaceOk",
-      );
-      return;
-    }
     sending.current = true;
     setBusy(true);
     let outcome: SaveOutcome;
@@ -243,9 +253,11 @@ export function WalletEditor({
       await api.setWalletLimit(request.body);
       outcome = { kind: "saved" };
     } catch (err) {
-      outcome = isDefiniteRefusal(err)
-        ? { kind: "refused", text: refusalText(err.problem.code) }
-        : { kind: "unknown" };
+      outcome = !isDefiniteRefusal(err)
+        ? { kind: "unknown" }
+        : err.problem.status === 409 && err.problem.code === "version_conflict"
+          ? { kind: request.body.if_version === null ? "exists" : "conflict" }
+          : { kind: "refused", text: refusalText(err.problem.code) };
     }
     sending.current = false;
     setBusy(false);
@@ -277,7 +289,6 @@ export function WalletEditor({
                 ),
               );
               setError(null);
-              setReplaceOk(false);
               onEdit();
             }}
           >
@@ -407,26 +418,13 @@ export function WalletEditor({
         {choice === NEW && more && (
           <p>
             More wallets have limits than the 100 shown above, so a wallet not shown above may
-            already have limits; saving replaces them.{" "}
-            <label>
-              <input
-                {...fault("replaceOk")}
-                type="checkbox"
-                checked={replaceOk}
-                onChange={(e) => {
-                  setReplaceOk(e.target.checked);
-                  setError(null);
-                  onEdit();
-                }}
-              />{" "}
-              Replace its limits if it has some
-            </label>
+            already have limits. If it has, this save is refused and nothing is changed.
           </p>
         )}
-        {/* No precondition on the PUT yet: #958. */}
+        {/* ADR-009a §2.4: a save names the version it was made from. */}
         <p>
-          Saving replaces all of this wallet&apos;s limits. Another person&apos;s save made since
-          you opened this form will be replaced by yours.
+          Saving replaces all of this wallet&apos;s limits. If someone else saved since this form
+          opened, your save is refused and the current limits are reloaded.
         </p>
         {error !== null && (
           <p role="alert" id={errorId}>

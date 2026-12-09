@@ -31,6 +31,7 @@ import { boundedKeyCheckGet, registerConnectorRoutes } from "./routes/connectors
 import { registerConnectOAuthRoutes } from "./routes/connect-oauth.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerChatRoutes } from "./routes/chat.js";
+import { registerSlackWebhook } from "./routes/slack-webhook.js";
 import { registerTelegramWebhook } from "./routes/telegram-webhook.js";
 import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
@@ -201,6 +202,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.chat !== undefined) registerChatRoutes(app, deps, deps.chat);
   if (deps.chat !== undefined && deps.telegram !== undefined)
     registerTelegramWebhook(app, deps, deps.chat, deps.telegram);
+  if (deps.chat !== undefined && deps.slack !== undefined)
+    registerSlackWebhook(app, deps, deps.chat, deps.slack);
   registerNotificationSettingsRoutes(app, deps);
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);

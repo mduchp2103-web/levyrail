@@ -112,6 +112,7 @@ describe("saves elsewhere by keyboard: the answer takes the focus", () => {
             spent_this_month: "0",
           },
           updated_at: "2026-12-09T10:00:00Z",
+          version: 1,
         }),
     };
     render(<WalletLimits api={api} />);
