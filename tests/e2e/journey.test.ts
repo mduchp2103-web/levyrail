@@ -371,6 +371,16 @@ describeStack("3. sample workflow: propose a delegated action (ADR-007 §2.2 ste
       await sameAsUnknown((x) => `/v1/actions/${x}/receipt`, id, { bearer });
     },
   );
+
+  itFlow(
+    "and the mirror: A's agent key on B's action → the same generic 404 (rule 2)",
+    async () => {
+      const id = need(flow.b, "B's action");
+      const bearer = need(agentKey.A, "the key of A").key;
+      await sameAsUnknown((x) => `/v1/actions/${x}`, id, { bearer });
+      await sameAsUnknown((x) => `/v1/actions/${x}/receipt`, id, { bearer });
+    },
+  );
 });
 
 describeStack("4. approval bound to the snapshot (ADR-007 §2.2 step 2, rule 4)", () => {
@@ -439,6 +449,17 @@ describeStack("4. approval bound to the snapshot (ADR-007 §2.2 step 2, rule 4)"
     expect(foreign.text).toBe(unknown.text.replaceAll(NO_SUCH_ACTION, id));
     const key = need(agentKey.A, "the key of A").key;
     expect((await action(id, key)).status.authorization).toBe("AUTHORIZED");
+    // B's attempt recorded nothing: the one decision on the receipt is still A's approval.
+    const me = json(
+      await stack().request("/v1/session", { session: need(signedIn.A, "the session of A") }),
+    ) as { user: { id: string } };
+    const receipt = json(await stack().request(`/v1/actions/${id}/receipt`, { bearer: key })) as {
+      authorization: { approval: unknown };
+    };
+    expect(receipt.authorization.approval).toMatchObject({
+      decision: "approve",
+      approver: { user_id: me.user.id },
+    });
   });
 });
 
