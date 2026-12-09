@@ -297,12 +297,16 @@ describe("secrets: none in the file, each one on the service that needs it", () 
       expect(vars("levyrail-api").find((v) => v.key === key)?.generateValue).toBe(true);
   });
 
-  it("the login providers' variables are typed by the founder, never generated, and only the API has them", () => {
+  it("the OAuth providers' variables (login and read-only connect) are typed by the founder, never generated, and only the API has them", () => {
     const keys = [
       "LEVYRAIL_OAUTH_GOOGLE_CLIENT_ID",
       "LEVYRAIL_OAUTH_GOOGLE_CLIENT_SECRET",
       "LEVYRAIL_OAUTH_GITHUB_CLIENT_ID",
       "LEVYRAIL_OAUTH_GITHUB_CLIENT_SECRET",
+      "LEVYRAIL_OAUTH_NOTION_CLIENT_ID",
+      "LEVYRAIL_OAUTH_NOTION_CLIENT_SECRET",
+      "LEVYRAIL_OAUTH_SHOPIFY_CLIENT_ID",
+      "LEVYRAIL_OAUTH_SHOPIFY_CLIENT_SECRET",
     ];
     for (const key of keys)
       expect(vars("levyrail-api").find((v) => v.key === key)).toEqual({ key, sync: false });

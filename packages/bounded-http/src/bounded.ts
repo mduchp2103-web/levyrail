@@ -90,7 +90,10 @@ export type BoundedRead = Trace &
         readonly finalUrl: string;
         readonly status: number;
       }
-    /** A final 2xx response whose whole body was read within the cap. */
+    /**
+     * A final 2xx response whose whole body was read within the cap. From `boundedPostForm`, a
+     * final response of any status.
+     */
     | {
         readonly kind: "response";
         readonly finalUrl: string;
@@ -107,10 +110,34 @@ export type BoundedRead = Trace &
  * Private and loopback addresses only for an exact development host in development; link-local
  * and reserved never.
  */
-export async function boundedGet(
+export function boundedGet(
   link: string,
   opts: BoundedGetOptions,
   accept: string,
+): Promise<BoundedRead> {
+  return bounded(link, opts, accept, null);
+}
+
+/**
+ * One bounded `POST` of a form (ADR-011b §2.2: the token exchange of a connector read), under
+ * the checks of `boundedGet`: allowed host, checked and pinned address, verified certificate, one
+ * deadline, the size cap. It never follows a redirect (`redirect_limit`), so the form reaches one
+ * URL only. Unlike a read, a final answer outside 200–299 is a `response` too, with its status
+ * and its body: the caller has to tell one refusal from another. Never retried here.
+ */
+export function boundedPostForm(
+  link: string,
+  opts: Omit<BoundedGetOptions, "maxRedirects" | "headers">,
+  form: URLSearchParams,
+): Promise<BoundedRead> {
+  return bounded(link, { ...opts, maxRedirects: 0 }, "application/json", form.toString());
+}
+
+async function bounded(
+  link: string,
+  opts: BoundedGetOptions,
+  accept: string,
+  form: string | null,
 ): Promise<BoundedRead> {
   const env = opts.env ?? process.env;
   const development = env.LEVYRAIL_ENV === "development";
@@ -165,10 +192,19 @@ export async function boundedGet(
         const req = request(
           target,
           {
-            method: "GET",
+            method: form === null ? "GET" : "POST",
             signal,
             agent: false,
-            headers: { ...opts.headers, accept },
+            headers: {
+              ...opts.headers,
+              accept,
+              ...(form === null
+                ? {}
+                : {
+                    "content-type": "application/x-www-form-urlencoded",
+                    "content-length": String(Buffer.byteLength(form)),
+                  }),
+            },
             ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
             // Pinned to the checked address. Node asks with { all: true } when it races
             // address families, and then expects a list.
@@ -180,7 +216,7 @@ export async function boundedGet(
           resolve,
         );
         req.once("error", reject);
-        req.end();
+        req.end(form ?? undefined);
       });
       const status = res.statusCode ?? 0;
       const location = res.headers.location;
@@ -193,7 +229,7 @@ export async function boundedGet(
         url = next;
         continue;
       }
-      if (status < 200 || status >= 300) {
+      if (form === null && (status < 200 || status >= 300)) {
         res.destroy();
         return {
           ...trace(),

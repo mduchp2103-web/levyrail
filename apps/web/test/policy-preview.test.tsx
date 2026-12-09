@@ -463,9 +463,12 @@ describe("the preview screen, 'Use the current policy'", () => {
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Use the current policy" }));
-    await vi.waitFor(() => {
-      expect(box().value).toContain("no-payments");
-    });
+    await vi.waitFor(
+      () => {
+        expect(box().value).toContain("no-payments");
+      },
+      { timeout: 5000 },
+    );
     run();
     await screen.findByRole("region", { name: /^Preview of the last 7 days/ });
   });

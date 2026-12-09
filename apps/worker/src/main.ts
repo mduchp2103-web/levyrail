@@ -14,6 +14,7 @@ import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { type ChatSendSettings, runLoop } from "./loop.js";
 import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
+import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
 import { wordPressFactory } from "./wordpress.js";
 
 /**
@@ -28,7 +29,8 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof CredentialError ||
     e instanceof RoleGuardError ||
     // Its messages name the variable and the rule, never a value (connector-seal.ts).
-    e instanceof ConnectorKeyError
+    e instanceof ConnectorKeyError ||
+    e instanceof GoogleConnectClientError
   )
     return `${e.name}: ${e.message}`;
   return "worker stopped: unexpected error (details withheld)";
@@ -109,7 +111,8 @@ export async function main(
         now: () => new Date(),
         publicCheck: publicCheckSettings(config, env),
         // Absent key: nothing is decrypted and a connector check ends `no_credential`.
-        connector: { key: connectorKeyFromEnv(env) },
+        // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).
+        connector: { key: connectorKeyFromEnv(env), google: googleConnectClientFromEnv(env) },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
       },

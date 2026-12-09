@@ -3,6 +3,7 @@ import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import type { ChatApi, ChatIdentity, ChatLink } from "./notifications.js";
 import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { EmptyState } from "./EmptyState.js";
 
 type Load = "loading" | "ready" | "failed" | "unavailable";
 
@@ -285,7 +286,9 @@ export function ChatAccounts({
             </p>
           )}
           {identities.length === 0 ? (
-            <p>No chat accounts linked.</p>
+            <EmptyState>
+              <p>No chat accounts linked.</p>
+            </EmptyState>
           ) : (
             <table tabIndex={0} aria-labelledby="chat-accounts-title">
               <thead>

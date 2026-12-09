@@ -3,6 +3,7 @@ import { isDefiniteRefusal } from "./api.js";
 import type { BudgetApi, BudgetStatus } from "./budget.js";
 import { formatMicros } from "./money.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { EmptyState } from "./EmptyState.js";
 
 type State =
   | { readonly kind: "loading" | "failed" | "missing" | "needs_currency" }
@@ -63,7 +64,11 @@ export function Budget({ api }: { api: BudgetApi }) {
           Could not read the budget, so nothing is known about what is left.
         </LoadFailed>
       )}
-      {state.kind === "missing" && <p>No budget found for this workspace in this currency.</p>}
+      {state.kind === "missing" && (
+        <EmptyState>
+          <p>No budget found for this workspace in this currency.</p>
+        </EmptyState>
+      )}
       {(state.kind === "needs_currency" ||
         (state.kind === "missing" && chosen.current !== undefined)) && (
         <form onSubmit={choose}>

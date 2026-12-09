@@ -8,6 +8,7 @@ import {
   finishChatDelivery,
   listChatIdentities,
   proposeGenericAction,
+  installSlackWorkspace,
   redeemChatLinkCode,
   revokeChatIdentity,
   startChatLink,
@@ -332,9 +333,16 @@ describePg("the worker sends chat deliveries (real Postgres)", () => {
     await withOrg(app, ten.B.org, (tx) =>
       startChatLink(tx, { userId: ten.B.user, provider: "slack", codeHmac: c, ttlSeconds: 600 }),
     );
+    // Migration 0088 (f2 §6, #947): a Slack account links only inside its org's installation.
+    await installSlackWorkspace(app, ten.B.org, {
+      id: crypto.randomUUID(),
+      userId: ten.B.user,
+      teamId: "T0SLACKB",
+      sealed: { keyId: "k1", nonce: new Uint8Array(12), ciphertext: new Uint8Array(40) },
+    });
     await redeemChatLinkCode(app, {
       provider: "slack",
-      externalId: "U0SLACKB01",
+      externalId: "T0SLACKB:U0SLACKB01",
       destination: "D0SLACKB01",
       destinationLabel: "@slack-b",
       codeHmac: c,
