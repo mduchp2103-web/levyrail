@@ -72,6 +72,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   // A delegated action has no site; it is listed under "All" and never becomes a filter option.
   const sites = [...new Set(items.flatMap((a) => (a.site_id === null ? [] : [a.site_id])))].sort();
   const shown = site === "" ? items : items.filter((a) => a.site_id === site);
+  // Loaded and nothing to show: the empty state only, never a header-only table above it.
+  const empty = load === "ready" && shown.length === 0;
 
   return (
     <section>
@@ -104,36 +106,38 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           ))}
         </select>
       </label>
-      <table tabIndex={0} aria-labelledby="approvals-title">
-        <thead>
-          <tr>
-            <th>Action</th>
-            <th>Site</th>
-            <th>Post</th>
-            <th>Authorization</th>
-            <th>Execution</th>
-            <th>Verification</th>
-            <th>Offer ends</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((a) => (
-            <tr key={a.action_id}>
-              <td>
-                <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
-                  {a.type}
-                </Link>
-              </td>
-              <td>{a.site_id ?? "none"}</td>
-              <td>{a.post_id ?? "none"}</td>
-              <td>{a.status.authorization}</td>
-              <td>{a.status.execution}</td>
-              <td>{a.status.verification}</td>
-              <td>{a.expires_at}</td>
+      {!empty && (
+        <table tabIndex={0} aria-labelledby="approvals-title">
+          <thead>
+            <tr>
+              <th>Action</th>
+              <th>Site</th>
+              <th>Post</th>
+              <th>Authorization</th>
+              <th>Execution</th>
+              <th>Verification</th>
+              <th>Offer ends</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.map((a) => (
+              <tr key={a.action_id}>
+                <td>
+                  <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
+                    {a.type}
+                  </Link>
+                </td>
+                <td>{a.site_id ?? "none"}</td>
+                <td>{a.post_id ?? "none"}</td>
+                <td>{a.status.authorization}</td>
+                <td>{a.status.execution}</td>
+                <td>{a.status.verification}</td>
+                <td>{a.expires_at}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       {load === "loading" && <Loading />}
       {load === "failed" && (
         <LoadFailed
@@ -144,7 +148,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           Could not load the actions.
         </LoadFailed>
       )}
-      {load === "ready" && shown.length === 0 && (
+      {empty && (
         <EmptyState>
           <p>
             {cursor === null ? "No actions." : "No matching actions among those loaded so far."}

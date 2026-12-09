@@ -1212,6 +1212,8 @@ export const apiKeys = pgTable(
      * on the key answers like a revoked one; `revoked_at` stays what a person did.
      */
     expiresAt: tstz("expires_at"),
+    /** A sandbox key (ADR-014 §2.1): agent keys only, fixed when the key is made. */
+    sandbox: boolean("sandbox").notNull().default(false),
   },
   (t) => [
     check(
@@ -1223,6 +1225,7 @@ export const apiKeys = pgTable(
       sql`${t.revokedByUserId} IS NULL OR ${t.revokedAt} IS NOT NULL`,
     ),
     check("api_keys_one_principal", sql`${t.agentId} IS NULL OR ${t.userId} IS NULL`),
+    check("api_keys_sandbox_agent", sql`NOT ${t.sandbox} OR ${t.agentId} IS NOT NULL`),
     check(
       "api_keys_decide_needs_user",
       sql`NOT ('approvals:decide' = ANY(${t.scopes})) OR ${t.userId} IS NOT NULL`,
@@ -1694,7 +1697,7 @@ export const oauthFlows = pgTable(
     hexSha256Check("oauth_flows", t.ipHmac, "ip_hmac"),
     check(
       "oauth_flows_purpose",
-      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow', 'google') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' WHEN 'google' THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$' ELSE ${t.host} IS NULL END)`,
+      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow', 'google') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' WHEN 'google' THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$' ELSE ${t.host} IS NULL END) OR (${t.purpose} = 'slack_install' AND ${t.provider} = 'slack' AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND ${t.host} IS NULL)`,
     ),
     check(
       "oauth_flows_times",
@@ -2094,10 +2097,19 @@ export const actions = pgTable(
     executionStatus: text("execution_status").notNull().default("NOT_STARTED"),
     verificationStatus: text("verification_status").notNull().default("NOT_CHECKED"),
     closedAt: tstz("closed_at"),
+    /** Proposed with a sandbox key (ADR-014 §2.1): the key's flag, checked by a trigger. */
+    sandbox: boolean("sandbox").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
-    unique("actions_org_id_agent_id_idempotency_key_key").on(t.orgId, t.agentId, t.idempotencyKey),
+    // ADR-014 §2.3: one key under a real and a sandbox key of one agent makes two actions. The
+    // name is the one of 0013; 0090 only adds the column.
+    unique("actions_org_id_agent_id_idempotency_key_key").on(
+      t.orgId,
+      t.agentId,
+      t.sandbox,
+      t.idempotencyKey,
+    ),
     check("actions_type_format", sql`${t.type} ~ ${sql.raw(`'${ACTION_TYPE_PATTERN}'`)}`),
     oneOf("actions", t.targetKind, "target_kind", TARGET_KINDS),
     oneOf("actions", t.executionMode, "execution_mode", EXECUTION_MODES),
@@ -2442,10 +2454,13 @@ export const budgets = pgTable(
     /** Set with an overage; only the operator role clears it (ADR-004a §4). */
     blockedAt: tstz("blocked_at"),
     blockedReason: text("blocked_reason"),
+    /** The org's sandbox budget (ADR-014 §2.2): holds sandbox actions only, never read as real. */
+    sandbox: boolean("sandbox").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
-    unique("budgets_org_currency_period_key").on(t.orgId, t.currency, t.period),
+    // The name is the one of 0017; 0090 adds the column: one real and one sandbox row.
+    unique("budgets_org_currency_period_key").on(t.orgId, t.currency, t.period, t.sandbox),
     integerCheck("budgets", t.limitMicros, "limit_micros"),
     check(
       "budgets_limit_nonnegative",

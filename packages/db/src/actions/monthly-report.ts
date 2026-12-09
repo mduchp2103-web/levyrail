@@ -114,6 +114,7 @@ const costed = (m0: string, m1: string) => sql`
       FROM actions x
      WHERE x.org_id = nullif(current_setting('app.org_id', true), '')::uuid
        AND x.created_at >= ${m0}::timestamptz AND x.created_at < ${m1}::timestamptz
+       AND NOT x.sandbox
   ),
   ops AS (
     SELECT a.id AS action_id, o.id AS op_id, o.cost_status,
@@ -204,6 +205,7 @@ export async function readMonthlyReport(
         SELECT x.* FROM actions x
          WHERE x.org_id = nullif(current_setting('app.org_id', true), '')::uuid
            AND x.created_at >= ${m0}::timestamptz AND x.created_at < ${m1}::timestamptz
+           AND NOT x.sandbox
       )
       SELECT now() AS generated_at,
              (now() >= ${m0}::timestamptz AND now() < ${m1}::timestamptz) AS current,
