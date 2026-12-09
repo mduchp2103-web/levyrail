@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import type { PolicyApi } from "./policy.js";
 import { Link } from "./router.js";
 import type {
   PolicyPreview as Preview,

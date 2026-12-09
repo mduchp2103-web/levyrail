@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProblem } from "../src/api.js";
 import { FAKE_NOTICE, createFakeClient } from "../src/dev/fake-client.js";
 import { PolicyPreview } from "../src/PolicyPreview.js";
+import type { PolicyVersion } from "../src/policy.js";
 import type { PolicyPreview as Preview, PolicyPreviewApi } from "../src/policy-preview.js";
 import { createPolicyPreviewApi } from "../src/policy-preview.js";
 import { Root } from "../src/Root.js";
@@ -262,7 +263,7 @@ describe("the preview through the whole app over the fake", () => {
 });
 
 describe("the preview screen, 'Use the current policy'", () => {
-  const CURRENT = {
+  const CURRENT: PolicyVersion = {
     version: 3,
     document_hash: "c".repeat(64),
     created_at: "2026-12-01T10:00:00.000Z",
@@ -271,7 +272,7 @@ describe("the preview screen, 'Use the current policy'", () => {
       default: "REQUIRE_APPROVAL",
       rules: [{ id: "no-payments", effect: "DENY", when: { action_type: ["payment.*"] } }],
     },
-  } as const;
+  };
   const base: PolicyPreviewApi = { previewPolicy: () => Promise.resolve(answer()) };
   const useCurrent = () =>
     fireEvent.click(screen.getByRole("button", { name: "Use the current policy" }));
@@ -327,11 +328,11 @@ describe("the preview screen, 'Use the current policy'", () => {
   });
 
   it("never overwrites what the person typed while the policy was being read", async () => {
-    let release: (p: typeof CURRENT) => void = () => undefined;
+    let release: (p: PolicyVersion) => void = () => undefined;
     const slow = {
       ...base,
       getPolicy: () =>
-        new Promise<typeof CURRENT>((resolve) => {
+        new Promise<PolicyVersion>((resolve) => {
           release = resolve;
         }),
     };
@@ -346,11 +347,11 @@ describe("the preview screen, 'Use the current policy'", () => {
   });
 
   it("drops an answer that belongs to an earlier api (another session)", async () => {
-    let release: (p: typeof CURRENT) => void = () => undefined;
+    let release: (p: PolicyVersion) => void = () => undefined;
     const slow = {
       ...base,
       getPolicy: () =>
-        new Promise<typeof CURRENT>((resolve) => {
+        new Promise<PolicyVersion>((resolve) => {
           release = resolve;
         }),
     };
