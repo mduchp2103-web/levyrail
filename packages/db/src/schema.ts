@@ -3263,9 +3263,12 @@ export const walletLimits = pgTable(
     updatedByUserId: uuid("updated_by_user_id")
       .notNull()
       .references(() => users.id),
+    /** The row's own counter (ADR-009a §2.1): 1 when created, +1 on every save. */
+    version: integer("version").notNull().default(1),
   },
   (t) => [
     primaryKey({ name: "wallet_limits_pk", columns: [t.orgId, t.network, t.asset, t.wallet] }),
+    check("wallet_limits_version", sql`${t.version} >= 1`),
     ...walletKeyChecks("wallet_limits", t),
     check(
       "wallet_limits_not_negative",
