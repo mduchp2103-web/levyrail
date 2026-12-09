@@ -39,7 +39,14 @@ function changeSentence(change: number): string {
  * policy screen. One request per click; an answer that belongs to an earlier click, another period
  * or another session is dropped.
  */
-export function PolicyPreview({ api }: { api: PolicyPreviewApi }) {
+export function PolicyPreview({
+  api,
+}: {
+  api: PolicyPreviewApi & {
+    /** Present: the screen offers to start from the policy now in force. */
+    getPolicy?: PolicyApi["getPolicy"];
+  };
+}) {
   const [text, setText] = useState("");
   const [period, setPeriod] = useState<PreviewPeriod>(7);
   const [result, setResult] = useState<Result>({ kind: "none" });
@@ -58,6 +65,29 @@ export function PolicyPreview({ api }: { api: PolicyPreviewApi }) {
   function clear() {
     latest.current++;
     setResult({ kind: "none" });
+  }
+
+  /**
+   * Start from the policy in force. An answer that arrives after the person typed, changed the
+   * period, ran a preview or the session changed is dropped: `clear()` and the api effect advance
+   * `latest`, so nothing typed is ever overwritten.
+   */
+  async function useCurrent() {
+    if (api.getPolicy === undefined) return;
+    const mine = ++latest.current;
+    setNotice(null);
+    setResult({ kind: "none" });
+    try {
+      const policy = await api.getPolicy();
+      if (mine !== latest.current) return;
+      if (policy.version === null) {
+        setNotice("No policy has been published yet, so there is nothing to copy.");
+        return;
+      }
+      setText(JSON.stringify(policy.document, null, 2));
+    } catch {
+      if (mine === latest.current) setNotice("The current policy could not be read.");
+    }
   }
 
   async function run() {
@@ -125,6 +155,17 @@ export function PolicyPreview({ api }: { api: PolicyPreviewApi }) {
           }}
         />
       </label>
+      {api.getPolicy !== undefined && (
+        <p>
+          <button
+            type="button"
+            disabled={result.kind === "running"}
+            onClick={() => void useCurrent()}
+          >
+            Use the current policy
+          </button>
+        </p>
+      )}
       <label>
         Look back{" "}
         <select
