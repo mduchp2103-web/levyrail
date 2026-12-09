@@ -109,6 +109,7 @@ describe("the branding body (api-spec §4.12a)", () => {
     [{ logoUrl: "not a url" }, /https address/],
     [{ logoUrl: "https://user:pw@example.com/l.png" }, /user name, a password or a # part/],
     [{ logoUrl: "https://example.com/l.png#x" }, /user name, a password or a # part/],
+    [{ logoUrl: "https://example.com/l.png#" }, /user name, a password or a # part/],
     [{ logoUrl: `https://example.com/${"a".repeat(500)}` }, /at most 500/],
     [{ useAccent: true, accent: "red" }, /#rrggbb/],
     [{ footer: "x".repeat(301) }, /at most 300/],
@@ -176,7 +177,21 @@ describe("the branding settings (F3 §3)", () => {
     save();
     const reason = await region().findByText(/must be an https address/);
     expect(f.puts).toEqual([]);
-    expect(region().getByLabelText(NAME).getAttribute("aria-describedby")).toBe(reason.id);
+    expect(region().getByLabelText(LOGO).getAttribute("aria-describedby")).toBe(reason.id);
+    expect(region().getByLabelText(LOGO).getAttribute("aria-invalid")).toBe("true");
+    expect(region().getByLabelText(NAME).getAttribute("aria-invalid")).toBe("false");
+  });
+
+  it("the name field does not cap UTF-16 units, so 80 emoji can be typed (the check counts code points)", async () => {
+    render(<BrandingSettings api={fake(A).api} />);
+    await ready();
+    expect(region().getByLabelText(NAME).getAttribute("maxlength")).toBeNull();
+  });
+
+  it("says the client version is still to come, not that it is served", async () => {
+    render(<BrandingSettings api={fake(A).api} />);
+    await ready();
+    expect(region().getByText(/will carry your name/)).toBeTruthy();
   });
 
   it("a refusal says nothing changed and keeps the form as typed", async () => {

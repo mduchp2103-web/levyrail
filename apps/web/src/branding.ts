@@ -58,12 +58,16 @@ export function formOf(b: ReportBranding | null): BrandingForm {
 }
 
 /** The whole PUT body, or the first reason it cannot be sent (§4.12a's rules, checked early). */
-export function toBranding(form: BrandingForm): { body: SetReportBranding } | { error: string } {
+export type BrandingField = "name" | "logo" | "accent" | "footer";
+
+export function toBranding(
+  form: BrandingForm,
+): { body: SetReportBranding } | { error: string; field: BrandingField } {
   const name = form.displayName.normalize("NFC");
-  if (name.trim() === "") return { error: "Give the name your client should see." };
-  if (length(name) > 80) return { error: "The name can be at most 80 characters." };
+  if (name.trim() === "") return { field: "name", error: "Give the name your client should see." };
+  if (length(name) > 80) return { field: "name", error: "The name can be at most 80 characters." };
   if (/[\n\r\t]/.test(name) || CONTROL.test(name) || BIDI.test(name) || TAG.test(name))
-    return { error: "The name must be one line of plain text." };
+    return { field: "name", error: "The name must be one line of plain text." };
 
   let logo: string | null = null;
   const typed = form.logoUrl.trim();
@@ -72,27 +76,38 @@ export function toBranding(form: BrandingForm): { body: SetReportBranding } | { 
     try {
       url = new URL(typed);
     } catch {
-      return { error: "The logo must be an https address, such as https://example.com/logo.png." };
+      return {
+        field: "logo",
+        error: "The logo must be an https address, such as https://example.com/logo.png.",
+      };
     }
     if (url.protocol !== "https:")
-      return { error: "The logo must be an https address, such as https://example.com/logo.png." };
-    if (url.username !== "" || url.password !== "" || url.hash !== "")
-      return { error: "The logo address cannot hold a user name, a password or a # part." };
+      return {
+        field: "logo",
+        error: "The logo must be an https address, such as https://example.com/logo.png.",
+      };
+    if (url.username !== "" || url.password !== "" || url.hash !== "" || url.href.includes("#"))
+      return {
+        field: "logo",
+        error: "The logo address cannot hold a user name, a password or a # part.",
+      };
     logo = url.href; // the parser's form: lower-case host, punycode, no default port
-    if (logo.length > 500) return { error: "The logo address can be at most 500 characters." };
+    if (logo.length > 500)
+      return { field: "logo", error: "The logo address can be at most 500 characters." };
   }
 
   let accent: string | null = null;
   if (form.useAccent) {
     if (!/^#[0-9a-fA-F]{6}$/.test(form.accent))
-      return { error: "The accent colour must be written #rrggbb." };
+      return { field: "accent", error: "The accent colour must be written #rrggbb." };
     accent = form.accent.toLowerCase();
   }
 
   const footer = form.footer.replace(/\r\n/g, "\n").normalize("NFC");
-  if (length(footer) > 300) return { error: "The footer can be at most 300 characters." };
+  if (length(footer) > 300)
+    return { field: "footer", error: "The footer can be at most 300 characters." };
   if (/[\t\r]/.test(footer) || CONTROL.test(footer) || BIDI.test(footer) || TAG.test(footer))
-    return { error: "The footer must be plain text; line breaks are allowed." };
+    return { field: "footer", error: "The footer must be plain text; line breaks are allowed." };
 
   return {
     body: {

@@ -2,6 +2,7 @@ import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } 
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import {
   type BrandingApi,
+  type BrandingField,
   type BrandingForm,
   formOf,
   type ReportBranding,
@@ -21,7 +22,7 @@ type Loaded =
 export function BrandingSettings({ api }: { api: BrandingApi }) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const [form, setForm] = useState<BrandingForm | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; field: BrandingField } | null>(null);
   const [message, setMessage] = useState<{ text: string; alert: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -70,7 +71,7 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
     if (sending.current || form === null) return;
     const request = toBranding(form);
     if ("error" in request) {
-      setError(request.error);
+      setError({ text: request.error, field: request.field });
       return;
     }
     sending.current = true;
@@ -103,13 +104,19 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
     setBusy(false);
   }
 
+  /** Marks only the field the reason is about, and ties that field to the reason. */
+  const fault = (field: BrandingField) => ({
+    "aria-invalid": error?.field === field,
+    "aria-describedby": error?.field === field ? errorId : undefined,
+  });
+
   const stored = loaded.kind === "ready" ? loaded.branding : undefined;
   return (
     <section aria-labelledby="branding-title">
       <h2 id="branding-title">Your brand on the client version</h2>
       <p>
-        The client version of this report carries your name, not Levyrail&apos;s. Your logo is shown
-        from its own address and is never fetched by Levyrail.
+        The client version of this report will carry your name, not Levyrail&apos;s. Your logo will
+        be shown from its own address and is never fetched by Levyrail.
       </p>
       {loaded.kind === "loading" && <p role="status">Reading the branding…</p>}
       {loaded.kind === "unavailable" && <p>Branding is not available on this server yet.</p>}
@@ -138,9 +145,7 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
               Name your client sees
               <input
                 value={form.displayName}
-                maxLength={80}
-                aria-invalid={error !== null}
-                aria-describedby={error !== null ? errorId : undefined}
+                {...fault("name")}
                 onChange={(e) => {
                   set({ displayName: e.target.value });
                 }}
@@ -151,6 +156,7 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
               <input
                 type="url"
                 value={form.logoUrl}
+                {...fault("logo")}
                 onChange={(e) => {
                   set({ logoUrl: e.target.value });
                 }}
@@ -172,6 +178,7 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
                 <input
                   type="color"
                   value={form.accent}
+                  {...fault("accent")}
                   onChange={(e) => {
                     set({ accent: e.target.value });
                   }}
@@ -183,6 +190,7 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
               <textarea
                 value={form.footer}
                 rows={3}
+                {...fault("footer")}
                 onChange={(e) => {
                   set({ footer: e.target.value });
                 }}
@@ -190,7 +198,7 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
             </label>
             {error !== null && (
               <p role="alert" id={errorId}>
-                {error}
+                {error.text}
               </p>
             )}
             <p>
