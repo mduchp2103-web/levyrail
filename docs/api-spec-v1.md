@@ -1331,6 +1331,12 @@ validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spell
   one wallet (addresses are lower-cased); an empty `allowed_recipients` list allows no recipient,
   `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
+  `409 version_conflict` (not retryable, ADR-009a §2.2) when another save of the same wallet came
+  first: two creates of a new wallet, or a replace that another change overtook. Nothing is written,
+  and the problem holds no value of the stored row: the client reads the list again and the person
+  decides again; the `PUT` is never resent by itself (hard rule 5). Another org's wallet with the
+  same key is never involved. The `version` of a `WalletLimit` and the `if_version` of the body
+  (ADR-009a §2.1, §2.2) are `planned`: they come with the web form that sends them.
 
 ### 4.15 Chat approval and alert settings (F2, `implemented`)
 
