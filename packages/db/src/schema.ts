@@ -3945,6 +3945,75 @@ export const connectorAccountEvents = pgTable(
 );
 
 /**
+ * A Slack workspace an org installed the Levyrail app into (f2 spec §6): one live row per org and
+ * one per `team_id` over all orgs. The only change is the revoke; a row is never deleted.
+ * `credential_ref` is a name, never a secret: the bot token is in `slack_installation_secrets`.
+ */
+export const slackInstallations = pgTable(
+  "slack_installations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** Slack's id of the workspace, from Slack's OAuth answer (never from a request body). */
+    teamId: text("team_id").notNull(),
+    credentialRef: text("credential_ref").notNull(),
+    installedByUserId: uuid("installed_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    installedAt: tstz("installed_at").notNull(),
+    revokedAt: tstz("revoked_at"),
+    revokedByUserId: uuid("revoked_by_user_id").references(() => users.id),
+  },
+  (t) => [
+    uniqueIndex("slack_installations_live_team_unique")
+      .on(t.teamId)
+      .where(sql`${t.revokedAt} IS NULL`),
+    uniqueIndex("slack_installations_live_org_unique")
+      .on(t.orgId)
+      .where(sql`${t.revokedAt} IS NULL`),
+    unique("slack_installations_credential_ref_unique").on(t.credentialRef),
+    check("slack_installations_team_id", sql`${t.teamId} ~ '^T[A-Z0-9]{2,20}$'`),
+    check(
+      "slack_installations_ref",
+      sql`${t.credentialRef} = 'slack-installation/' || ${t.id}::text`,
+    ),
+    check(
+      "slack_installations_revoked",
+      sql`(${t.revokedAt} IS NULL) = (${t.revokedByUserId} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * The sealed bot token of a live installation: AES-256-GCM, tag appended. The row is deleted at
+ * revoke. The tenant role has no SELECT: `slack_installation_secret_for()` is the only read.
+ */
+export const slackInstallationSecrets = pgTable(
+  "slack_installation_secrets",
+  {
+    installationId: uuid("installation_id")
+      .primaryKey()
+      .references(() => slackInstallations.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    keyId: text("key_id").notNull(),
+    nonce: bytea("nonce").notNull(),
+    ciphertext: bytea("ciphertext").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("slack_installation_secrets_key_id", sql`${t.keyId} ~ '^[a-z0-9_-]{1,32}$'`),
+    check(
+      "slack_installation_secrets_sizes",
+      sql`octet_length(${t.nonce}) = 12 AND octet_length(${t.ciphertext}) BETWEEN 17 AND 4112`,
+    ),
+  ],
+);
+
+/**
  * Every save of the report branding, append-only (hard rule 3): who and when, and which optional
  * fields were set. Never the text itself, so the erasure of the account keeps these rows.
  */
