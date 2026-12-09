@@ -1,9 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type AnomalyAlert,
   type AnomalySettings,
-  isSettingsRefusal,
   parseThreshold,
   type SetAnomalySettings,
 } from "../src/anomaly.js";
@@ -136,7 +135,8 @@ const SPEND = "Spending fast: threshold, in % of the budget";
 const BURST = "Many failures: threshold, a count of failures";
 const SAVE = "Save the alert settings";
 const saveButton = () => section().getByRole<HTMLButtonElement>("button", { name: SAVE });
-const BANNED = /all clear|\bsafe\b|\bnormal\b|no anomalies|nothing was stopped/i;
+const BANNED =
+  /all clear|\bsafe\b|\bnormal\b|no anomalies|nothing was stopped|\bAI\b|detected behaviou?r|risk score/i;
 
 describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
   it("shows the signed-in org's alerts only, with key labels from its own key list", async () => {
@@ -294,7 +294,7 @@ describe("who set a switch (§4.1)", () => {
     const cases: [KillSwitchStatus["org"], string | null][] = [
       [
         { state: "on", since: "x", set_by: "system", rule: "spend_rate" },
-        "Turned on by Levyrail, by the rule spend_rate, not by a person.",
+        "Turned on by Levyrail, by the rule Spending fast (spend_rate), not by a person.",
       ],
       [{ state: "on", since: "x", set_by: "person" }, "Turned on by a person."],
       [{ state: "on", since: "x", set_by: "operator" }, "Set by: operator."],
@@ -311,7 +311,7 @@ describe("who set a switch (§4.1)", () => {
       if (text === null) expect(region.queryAllByText(/^(Turned on by|Set by)/)).toEqual([]);
       else expect(region.getByText(text)).toBeTruthy();
       expect(all).toContain(
-        `Key ${KEY_A1}: switch on since 2026-12-01T09:40:00Z Turned on by Levyrail, by the rule failure_burst`,
+        `Key ${KEY_A1}: switch on since 2026-12-01T09:40:00Z. Turned on by Levyrail, by the rule Many failures (failure_burst)`,
       );
       cleanup();
     }
@@ -427,7 +427,19 @@ describe("settings (§5.7–5.9)", () => {
         label === SPEND ? body?.spend_rate.threshold : body?.failure_burst.threshold;
       expect(threshold).toBe(value);
       expect(Number.isInteger(threshold)).toBe(true);
-      expect(Object.keys(body ?? {}).sort()).toEqual(["failure_burst", "overage", "spend_rate"]);
+      expect(body).toEqual({
+        spend_rate: {
+          enabled: true,
+          threshold: label === SPEND ? value : 50,
+          auto_switch: "off",
+        },
+        failure_burst: {
+          enabled: true,
+          threshold: label === BURST ? value : 5,
+          auto_switch: "on",
+        },
+        overage: { enabled: true },
+      });
       expect(section().getByTestId("stored-settings").textContent).toContain(
         "set by your workspace",
       );
@@ -457,10 +469,9 @@ describe("settings (§5.7–5.9)", () => {
       "Settings not changed (forbidden_scope).",
     ],
     [new ApiProblem({ status: 403, code: "csrf_failed" }), "Settings not changed (csrf_failed)."],
-    [
-      new ApiProblem({ status: 503, code: "service_unavailable" }),
-      "Settings not changed (service_unavailable).",
-    ],
+    // The API's time budget also answers 503 service_unavailable while the save may still commit
+    // (apps/api/src/app.ts), so this code cannot say "not changed" (hard rule 5).
+    [new ApiProblem({ status: 503, code: "service_unavailable" }), "No clear answer arrived"],
     [new RequestTimeout("slow"), "No clear answer arrived"],
     [new ApiProblem({ status: 500, code: "internal" }), "No clear answer arrived"],
     [new ApiProblem({ status: 503, code: "unknown" }), "No clear answer arrived"],
@@ -491,19 +502,143 @@ describe("settings (§5.7–5.9)", () => {
   );
 });
 
-describe("helpers", () => {
-  it("isSettingsRefusal adds only 503 service_unavailable to the 4xx refusals", () => {
-    expect(isSettingsRefusal(new ApiProblem({ status: 503, code: "service_unavailable" }))).toBe(
-      true,
-    );
-    expect(isSettingsRefusal(new ApiProblem({ status: 409, code: "conflict" }))).toBe(true);
-    expect(isSettingsRefusal(new ApiProblem({ status: 503, code: "unknown" }))).toBe(false);
-    expect(isSettingsRefusal(new ApiProblem({ status: 502, code: "service_unavailable" }))).toBe(
-      false,
-    );
-    expect(isSettingsRefusal(new RequestTimeout("x"))).toBe(false);
+describe("settings, after the review of 12fb65b0", () => {
+  it("toggles go into the whole object and enable Save", async () => {
+    const { api, sent } = setup();
+    show(api);
+    await settingsForm();
+    fireEvent.click(section().getByLabelText("Spending fast: on"));
+    fireEvent.click(section().getByLabelText(/Spending fast: stop automatically/));
+    fireEvent.click(section().getByLabelText(/Many failures: stop automatically/));
+    fireEvent.click(section().getByLabelText("Many failures: on"));
+    fireEvent.click(section().getByLabelText("Cost above its hold: on"));
+    expect(saveButton().disabled).toBe(false);
+    fireEvent.click(saveButton());
+    await section().findByText(/^Settings saved/);
+    expect(sent).toEqual([
+      {
+        spend_rate: { enabled: false, threshold: 50, auto_switch: "on" },
+        failure_burst: { enabled: false, threshold: 5, auto_switch: "off" },
+        overage: { enabled: false },
+      },
+    ]);
   });
 
+  it("a save the server applied but whose answer was lost shows the stored values after the re-read", async () => {
+    const { api } = setup(ORG_A, accounts(), (a) => ({
+      setAnomalySettings: async (body) => {
+        await a.setAnomalySettings(body);
+        throw new RequestTimeout("lost");
+      },
+    }));
+    show(api);
+    await settingsForm();
+    type(BURST, "7");
+    fireEvent.click(saveButton());
+    await section().findByText(/^No clear answer arrived/);
+    expect(section().getByTestId("stored-settings").textContent).toContain("threshold 7,");
+    expect(section().getByLabelText<HTMLInputElement>(BURST).value).toBe("7");
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("the form and the typed value stay on screen while the settings are read again", async () => {
+    let hold: ((v: AnomalySettings) => void) | null = null;
+    let reads = 0;
+    const { api } = setup(ORG_A, accounts(), (a) => ({
+      getAnomalySettings: () => {
+        reads += 1;
+        return reads === 1
+          ? a.getAnomalySettings()
+          : new Promise<AnomalySettings>((resolve) => {
+              hold = resolve;
+            });
+      },
+    }));
+    show(api);
+    await settingsForm();
+    type(BURST, "7");
+    fireEvent.click(saveButton());
+    await waitFor(() => {
+      expect(hold).not.toBeNull();
+    });
+    expect(section().getByLabelText<HTMLInputElement>(BURST).value).toBe("7");
+    expect(section().getByTestId("stored-settings")).toBeTruthy();
+    expect(section().queryByText(/^Settings saved/)).toBeNull();
+    await act(async () => {
+      hold?.(await setup().fake.getAnomalySettings());
+    });
+    await section().findByText(/^Settings saved/);
+  });
+
+  it("a re-read that fails after a save does not claim values are shown", async () => {
+    let reads = 0;
+    const { api } = setup(ORG_A, accounts(), (a) => ({
+      setAnomalySettings: () => Promise.reject(new RequestTimeout("lost")),
+      getAnomalySettings: () => {
+        reads += 1;
+        return reads === 1 ? a.getAnomalySettings() : Promise.reject(new TypeError("down"));
+      },
+    }));
+    show(api);
+    await settingsForm();
+    type(BURST, "7");
+    fireEvent.click(saveButton());
+    await section().findByText(/Could not read the settings/);
+    const text = screen.getByRole("region", { name: "Alerts" }).textContent;
+    expect(text).toContain("No clear answer arrived");
+    expect(text).not.toContain("The values shown are what the server has now");
+    expect(section().queryByRole("button", { name: SAVE })).toBeNull();
+  });
+
+  it("a double click on Save sends one request", async () => {
+    const { api, sent } = setup();
+    show(api);
+    await settingsForm();
+    type(BURST, "8");
+    fireEvent.click(saveButton());
+    fireEvent.click(saveButton());
+    await section().findByText(/^Settings saved/);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("Try again reads the settings after a failed first read", async () => {
+    let reads = 0;
+    const { api } = setup(ORG_A, accounts(), (a) => ({
+      getAnomalySettings: () => {
+        reads += 1;
+        return reads === 1 ? Promise.reject(new TypeError("down")) : a.getAnomalySettings();
+      },
+    }));
+    show(api);
+    const retry = await section().findByRole("button", { name: "Try again" });
+    fireEvent.click(retry);
+    expect((await section().findByLabelText<HTMLInputElement>(BURST)).value).toBe("5");
+  });
+
+  it("a refused threshold is tied to its input", async () => {
+    show(setup().api);
+    await settingsForm();
+    type(SPEND, "101");
+    const input = section().getByLabelText(SPEND);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    const note = document.getElementById(input.getAttribute("aria-describedby") ?? "");
+    expect(note?.textContent).toMatch(/^Write a whole percentage/);
+  });
+
+  it("micros sent as a number are printed as sent; an unknown rule without a budget guesses none", async () => {
+    const odd = {
+      ...alert(1, { rule: "spend_rate", budget: { budget_id: id(0xbd), currency: "EUR" } }),
+      spend: { observed_micros: 12, limit_micros: "" },
+    } as unknown as AnomalyAlert;
+    show(setup(ORG_A, accounts([odd, alert(2, { rule: "slow_drift" })])).api);
+    const [first, second] = await items();
+    expect(first).toContain("Observed 12 EUR");
+    expect(first).toContain("limit not reported EUR");
+    expect(second).toContain("slow_drift: Subject not reported.");
+  });
+});
+
+describe("helpers", () => {
   it("parseThreshold builds the integer from digits and checks the range", () => {
     expect(parseThreshold("100", "percent")).toEqual({ whole: 100 });
     expect(parseThreshold("1000", "count")).toEqual({ whole: 1000 });

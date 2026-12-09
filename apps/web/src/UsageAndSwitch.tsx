@@ -1,5 +1,5 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
-import { AnomalyAlerts } from "./AnomalyAlerts.js";
+import { AnomalyAlerts, RULES } from "./AnomalyAlerts.js";
 import type { AnomalyApi } from "./anomaly.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
@@ -154,7 +154,7 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
               {status.value.api_keys.map((k) => (
                 <li key={k.api_key_id}>
                   Key {k.api_key_id}: switch {k.state} since {k.since}
-                  {k.state === "on" && setBy(k)}
+                  {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
                 </li>
               ))}
             </ul>
@@ -253,7 +253,11 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
 function setBy(s: { set_by?: string | null; rule?: string | null }): string {
   if (s.set_by === undefined || s.set_by === null || s.set_by === "") return "";
   if (s.set_by === "system")
-    return ` Turned on by Levyrail, by the rule ${s.rule ?? "not reported"}, not by a person.`;
+    return ` Turned on by Levyrail, by the rule ${
+      s.rule === undefined || s.rule === null || s.rule === ""
+        ? "not reported"
+        : `${RULES[s.rule] ?? s.rule} (${s.rule})`
+    }, not by a person.`;
   if (s.set_by === "person") return " Turned on by a person.";
   return ` Set by: ${s.set_by}.`;
 }

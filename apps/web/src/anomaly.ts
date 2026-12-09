@@ -2,7 +2,7 @@
  * Anomaly alerts and their settings (LEV-019, docs/debut/f4-anomaly-web-spec.md, api-spec §4.6a).
  * A person reads and saves them; an agent key is refused on all three routes.
  */
-import { ApiProblem, type ApiClient, isDefiniteRefusal } from "./api.js";
+import type { ApiClient } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
 
 type Schemas = components["schemas"];
@@ -29,21 +29,6 @@ export function createAnomalyApi(client: ApiClient): AnomalyApi {
     getAnomalySettings: () => client.request("GET", route("/v1/anomaly/settings")),
     setAnomalySettings: (body) => client.request("PUT", route("/v1/anomaly/settings"), body),
   };
-}
-
-/**
- * True when the server said the settings were not saved: a 4xx refusal, or the `503
- * service_unavailable` of api-spec §4.6a (the save waited for a lock and changed nothing). Any
- * other 5xx, a timeout or no answer says nothing about the outcome. The switch screen keeps
- * `isDefiniteRefusal` alone.
- */
-export function isSettingsRefusal(err: unknown): err is ApiProblem {
-  return (
-    isDefiniteRefusal(err) ||
-    (err instanceof ApiProblem &&
-      err.problem.status === 503 &&
-      err.problem.code === "service_unavailable")
-  );
 }
 
 export type ThresholdKind = "percent" | "count";

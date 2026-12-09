@@ -1,13 +1,13 @@
-import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   type AnomalyAlert,
   type AnomalyAlertList,
   type AnomalyApi,
   type AnomalySettings,
-  isSettingsRefusal,
   parseThreshold,
   type SetAnomalySettings,
 } from "./anomaly.js";
+import { isDefiniteRefusal } from "./api.js";
 import { formatMicros } from "./money.js";
 import type { ApiKey } from "./planned-account.js";
 
@@ -15,7 +15,7 @@ type Loaded<T> =
   { readonly kind: "loading" | "failed" } | { readonly kind: "ready"; readonly value: T };
 
 const NOT_REPORTED = "not reported";
-const RULES: Readonly<Record<string, string>> = {
+export const RULES: Readonly<Record<string, string>> = {
   spend_rate: "Spending fast",
   failure_burst: "Many failures",
   overage: "An operation cost more than its hold",
@@ -27,7 +27,11 @@ const shown = (v: string | number | null | undefined): string =>
 
 /** Exact money from micro-units; a value `formatMicros` rejects is printed as sent. */
 const money = (micros: unknown): string =>
-  typeof micros === "string" ? (formatMicros(micros) ?? micros) : NOT_REPORTED;
+  typeof micros === "string" && micros !== ""
+    ? (formatMicros(micros) ?? micros)
+    : typeof micros === "number"
+      ? String(micros)
+      : NOT_REPORTED;
 
 /** A key as the switch selector above writes it; a key not in the list is its raw id. */
 export function keyLabel(id: string, keys: Loaded<readonly ApiKey[]>): string {
@@ -50,6 +54,8 @@ function subject(a: AnomalyAlert, keys: Loaded<readonly ApiKey[]>): string {
     return typeof a.api_key_id === "string" && a.api_key_id !== ""
       ? `Key ${keyLabel(a.api_key_id, keys)}`
       : `Key ${NOT_REPORTED}`;
+  if (a.rule !== "spend_rate" && a.rule !== "overage" && (a.budget ?? null) === null)
+    return "Subject not reported";
   return `Budget in ${currencyOf(a)}`;
 }
 
@@ -120,7 +126,9 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
   const [alerts, setAlerts] = useState<Loaded<AnomalyAlertList>>({ kind: "loading" });
   const [settings, setSettings] = useState<Loaded<AnomalySettings>>({ kind: "loading" });
   const [form, setForm] = useState<Form | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; alert: boolean } | null>(null);
+  const spendNote = useId();
+  const failNote = useId();
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const latestAlerts = useRef(0);
@@ -138,25 +146,33 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
       },
     );
   }, [api]);
-  /** `reset` puts the stored values in the form (first read); after a save the form keeps what was typed. */
+  /**
+   * `reset` puts the stored values in the form (a first read); after a save the form keeps what
+   * was typed and the values last read stay on screen until the new answer lands. Resolves true
+   * when this read's answer is the one shown.
+   */
   const readSettings = useCallback(
-    (reset: boolean) => {
+    (reset: boolean): Promise<boolean> => {
       const mine = ++latestSettings.current;
-      setSettings({ kind: "loading" });
+      if (reset) setSettings({ kind: "loading" });
       return api.getAnomalySettings().then(
         (value) => {
-          if (mine !== latestSettings.current) return;
+          if (mine !== latestSettings.current) return false;
           setSettings({ kind: "ready", value });
           if (reset) setForm(formOf(value));
+          return true;
         },
         () => {
           if (mine === latestSettings.current) setSettings({ kind: "failed" });
+          return false;
         },
       );
     },
     [api],
   );
   useEffect(() => {
+    setForm(null);
+    setMessage(null);
     readAlerts();
     void readSettings(true);
   }, [readAlerts, readSettings]);
@@ -197,20 +213,27 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
     sending.current = true;
     setBusy(true);
     setMessage(null);
+    let said: { text: string; alert: boolean };
     try {
       await api.setAnomalySettings(body);
-      setMessage("Settings saved. The values shown are what the server has now.");
+      said = { text: "Settings saved.", alert: false };
     } catch (err) {
-      setMessage(
-        isSettingsRefusal(err)
-          ? `Settings not changed (${err.problem.code}).`
-          : "No clear answer arrived, so the settings may or may not have changed. The values shown are what the server has now.",
-      );
-    } finally {
-      await readSettings(false);
-      sending.current = false;
-      setBusy(false);
+      // Only a 4xx refusal says nothing changed. A 503 `service_unavailable` is not enough: the
+      // API's time budget answers it too while the save may still commit (hard rule 5).
+      said = isDefiniteRefusal(err)
+        ? { text: `Settings not changed (${err.problem.code}).`, alert: true }
+        : {
+            text: "No clear answer arrived, so the settings may or may not have changed.",
+            alert: true,
+          };
     }
+    const read = await readSettings(false);
+    setMessage({
+      text: `${said.text} ${read ? "The values shown are what the server has now." : "The settings could not be read again, so check them before you save."}`,
+      alert: said.alert || !read,
+    });
+    sending.current = false;
+    setBusy(false);
   }
 
   const set = (change: Partial<Form>) => {
@@ -266,7 +289,7 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
           </button>
         </p>
       )}
-      {message !== null && <p role="alert">{message}</p>}
+      {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
       {stored !== null && (
         <p data-testid="stored-settings">
           Stored now: Spending fast {onOff(stored.spend_rate.enabled)}, threshold{" "}
@@ -298,13 +321,15 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
               Spending fast: threshold, in % of the budget
               <input
                 inputMode="numeric"
+                aria-invalid={spend !== null && "reason" in spend}
+                aria-describedby={spend !== null && "reason" in spend ? spendNote : undefined}
                 value={form.spendThreshold}
                 onChange={(e) => {
                   set({ spendThreshold: e.target.value });
                 }}
               />
             </label>
-            {spend !== null && "reason" in spend && <p role="note">{spend.reason}</p>}
+            {spend !== null && "reason" in spend && <p id={spendNote}>{spend.reason}</p>}
             <label>
               <input
                 type="checkbox"
@@ -333,13 +358,15 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
               Many failures: threshold, a count of failures
               <input
                 inputMode="numeric"
+                aria-invalid={fail !== null && "reason" in fail}
+                aria-describedby={fail !== null && "reason" in fail ? failNote : undefined}
                 value={form.failThreshold}
                 onChange={(e) => {
                   set({ failThreshold: e.target.value });
                 }}
               />
             </label>
-            {fail !== null && "reason" in fail && <p role="note">{fail.reason}</p>}
+            {fail !== null && "reason" in fail && <p id={failNote}>{fail.reason}</p>}
             <label>
               <input
                 type="checkbox"

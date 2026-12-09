@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
+import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
@@ -29,7 +30,6 @@ import { REPORT_PATH, Report } from "./Report.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
-import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
