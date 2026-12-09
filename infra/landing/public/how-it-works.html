@@ -71,7 +71,7 @@
                 "name": "Does every action wait for a person?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. Your policy decides which actions need a person. The rest run inside your rules and cost cap."
+                  "text": "No. Your policy decides which actions need a person. The rest run inside your rules and budget."
                 }
               }
             ]
@@ -94,8 +94,8 @@
       <div class="wrap">
         <h1>How Levyrail works</h1>
         <p class="lead">
-          Every action your agent takes goes through the same six steps, and each step writes to the
-          same record.
+          Every action your agent proposes follows the same steps, and each step writes to the same
+          record.
         </p>
         <h2 id="overview">The six steps at a glance</h2>
         <div class="flow-figure">
@@ -425,29 +425,31 @@
         <h2 id="policy">2. Policy</h2>
         <p>
           Your rules decide: allow, refuse, or ask a person. The estimated cost is checked against
-          your cost cap before anything runs. Pending cost is never shown as zero.
+          your budget before anything runs. Pending cost is never shown as zero.
         </p>
         <h2 id="approve">3. Approve</h2>
         <p>
           When a person has to say yes, they see the exact version that will run and approve it in
-          the dashboard. The approval is tied to that version. If the content, the target or the
-          draft changes, the approval no longer applies.
+          the dashboard. The approval is tied to that version. If the content or the target changes,
+          the approval no longer applies and the agent must propose it again.
         </p>
         <p>Agent keys cannot approve. Only a person can.</p>
         <h2 id="token">4. Token</h2>
         <p>
-          After approval, the agent asks for its execution token: one per action, valid for ten
-          minutes at most. The agent does the work itself, with its own access, then reports the
-          result with that token.
+          Once the action is allowed or approved, the agent asks for its execution token: one per
+          action, valid for ten minutes at most. The agent does the work itself, with its own
+          access, then reports the result with that token.
         </p>
         <p>
           If the token expires before a report, the action is UNKNOWN. Levyrail never guesses that
-          it failed. Trying again means a new proposal and a new approval.
+          it failed. Trying again means a new proposal, and a new approval if your policy asks for
+          one.
         </p>
         <h2 id="verify">5. Verify</h2>
         <p>
           Levyrail reads the result back from the source itself where it can, for example a post on
-          your WordPress site, and stores what it read. Only then does the receipt say VERIFIED.
+          your WordPress site, and stores what it read. The receipt says VERIFIED only when every
+          planned check passed on that read.
         </p>
         <p>
           Where it cannot check, the receipt says SELF-REPORTED. If the outcome is unclear, it says
@@ -460,9 +462,9 @@
         </p>
         <h2 id="kill-switch">Kill switch</h2>
         <p>
-          A person can switch off a whole organisation, or one agent key, at once. While it is on,
-          new proposals and tokens are refused, and tokens already issued are revoked. Reports are
-          still accepted, so the record stays complete.
+          A person can stop a whole organisation, or one agent key, at once with the kill switch.
+          While it is on, new proposals and tokens are refused, and tokens already issued are
+          revoked. Reports are still accepted, so the record stays complete.
         </p>
         <h2 id="questions">Questions</h2>
         <h3>Do I need to change my agent?</h3>
@@ -478,7 +480,7 @@
         <h3>Does every action wait for a person?</h3>
         <p>
           No. Your policy decides which actions need a person. The rest run inside your rules and
-          cost cap.
+          budget.
         </p>
         <h2 id="more">Read more</h2>
         <ul>
@@ -494,6 +496,7 @@
           <li>
             <a href="/ai-agent-audit-trail">Guide: keep an audit trail of AI agent actions</a>
           </li>
+          <li><a href="/glossary">Glossary of AI agent terms</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>
         </ul>
