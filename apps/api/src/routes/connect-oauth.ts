@@ -33,7 +33,7 @@ import {
   exchangeConnectCode,
   isConnectProvider,
 } from "./connect-providers.js";
-import type { ActiveSession } from "./signed-in.js";
+import { type ActiveSession, signedInGate } from "./signed-in.js";
 
 /** A connect flow as the database gives it back before it is completed (issue #953 item 2). */
 export interface ConnectFlow {
@@ -84,8 +84,12 @@ export interface ConnectOAuthDeps {
   readonly fetch: FetchLike;
   /** The web's origin: the callback URL and the connectors page (configuration, never `Host`). */
   readonly appOrigin: string;
-  /** The session gate of `start` (`signedInGate`): session cookie and CSRF header. */
-  readonly signedIn: (c: Context<Env>) => Promise<ActiveSession | Response>;
+  /**
+   * The session gate of `start`: session cookie and CSRF header. The app passes `{ deps }` and the
+   * route calls `signedInGate(deps)` inline, where the CSRF drift scan sees it; tests pass a gate.
+   */
+  readonly signedIn:
+    ((c: Context<Env>) => Promise<ActiveSession | Response>) | { readonly deps: ApiDeps };
   /** The same sealing key and bounded reader as a pasted key (F1 §5b); null key: off (503). */
   readonly key: ConnectorKey | null;
   readonly get: KeyCheckGet;
@@ -118,7 +122,8 @@ export function registerConnectOAuthRoutes(app: Hono<Env>, connect: ConnectOAuth
     const provider = c.req.param("provider");
     const client = isConnectProvider(provider) ? connect.providers[provider] : undefined;
     if (!isConnectProvider(provider) || client === undefined) return notFound();
-    const state = await connect.signedIn(c);
+    const gate = connect.signedIn;
+    const state = typeof gate === "function" ? await gate(c) : await signedInGate(gate.deps)(c);
     if (state instanceof Response) return state;
     // The tenant is the session's only (hard rule 2).
     const { orgId, userId } = state.session;
