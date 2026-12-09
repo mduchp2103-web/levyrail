@@ -4,8 +4,11 @@
 // provider. Whole valid receipts, then one change per rule.
 import {
   gmailSendMessageAdapter,
+  notionCreatePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
+  shopifyPublishArticleAdapter,
+  shopifyPublishProductAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
@@ -190,6 +193,9 @@ describe("the contract and the adapters name the same types", () => {
       [slackPostMessageAdapter, "slack"],
       [webflowPublishItemAdapter, "webflow"],
       [searchConsoleSubmitSitemapAdapter, "search_console"],
+      [notionCreatePageAdapter, "notion"],
+      [shopifyPublishProductAdapter, "shopify"],
+      [shopifyPublishArticleAdapter, "shopify"],
     ] as const;
     const typesOf = (a: { types: readonly string[] | { domain: string } }): string[] =>
       "domain" in a.types ? [] : a.types.map(String);
