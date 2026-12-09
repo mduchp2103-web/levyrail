@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm exec tsx tests/load/smoke.js
 ```
 
-Set `K6_BIN` if k6 is outside `PATH`. The smoke starts two disposable instances of the contract mock, one with `ALLOW` and one requiring approval, and runs six workflows on each. It exercises token races, result replay, duplicate provider IDs and receipt reads. The mock models caller ownership in a single org. A two-org PostgreSQL fixture is needed for evidence of tenant isolation, budget and pool behavior.
+Set `K6_BIN` if k6 is outside `PATH`. The smoke starts two disposable instances of the contract mock, one with `ALLOW` and one requiring approval, and runs six workflows on each. It exercises token races, result replay, duplicate provider IDs and receipt reads. A third mock with a one-action quota checks the expected 429 and `Retry-After`. The mock models caller ownership in a single org. A two-org PostgreSQL fixture is needed for evidence of tenant isolation, budget and pool behavior.
 
 ## Run the full profile on a disposable local stack
 
@@ -28,7 +28,7 @@ Set `LOAD_SMOKE=1` for the six-workflow PostgreSQL smoke before running the long
 
 The profile ramps for one minute, then schedules 577 workflows/minute for 10 minutes. Five baseline requests per workflow plus 10% approvals, 5% parallel token requests and 5% parallel reports yield approximately 50 HTTP requests/sec. Two actions in every 100 share a provider request ID in one org. Two percent of action reads check a preseeded fixture belonging to the other org. A token pair uses separate keys and must yield one token. A report pair reuses its key and must return the same result. All actions are delegated and all execution outcomes are synthetic.
 
-Each primary route requires p95 below 500 ms. A failed assertion, unexpected status, dropped iteration or unexpected HTTP failure fails the run. The ordinary rate-limit suite covers expected 429s separately. Check the `levyrail_workload_requests` count against the sustained iteration rate when recording results.
+Each primary route requires p95 below 500 ms. A failed assertion, unexpected status, dropped iteration or unexpected HTTP failure fails the run. Check the `levyrail_workload_requests` count against the sustained iteration rate when recording results.
 
 ## Verify local PostgreSQL after the run
 

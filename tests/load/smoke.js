@@ -9,8 +9,9 @@ const script = fileURLToPath(new URL("delegated.js", import.meta.url));
 for (const [run, decision] of [
   ["allow", "ALLOW"],
   ["approval", "REQUIRE_APPROVAL"],
+  ["quota", "ALLOW"],
 ]) {
-  const mock = new MockLevyrail({ decision });
+  const mock = new MockLevyrail({ decision, ...(run === "quota" ? { dailyActions: 1 } : {}) });
   const url = await mock.start();
   try {
     const child = spawn(process.env.K6_BIN ?? "k6", ["run", "--quiet", script], {
@@ -18,6 +19,7 @@ for (const [run, decision] of [
       env: {
         ...process.env,
         LOAD_SMOKE: "1",
+        LOAD_QUOTA_SMOKE: run === "quota" ? "1" : "0",
         K6_NO_USAGE_REPORT: "true",
         LOAD_RUN_ID: run,
         LEVYRAIL_BASE_URL: url,

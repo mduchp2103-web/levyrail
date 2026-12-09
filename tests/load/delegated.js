@@ -8,6 +8,7 @@ const base = __ENV.LEVYRAIL_BASE_URL;
 if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base ?? ""))
   throw new Error("Use an HTTP loopback origin (127.0.0.1 with an explicit port)");
 const smoke = __ENV.LOAD_SMOKE === "1";
+const quotaSmoke = __ENV.LOAD_QUOTA_SMOKE === "1";
 const run = __ENV.LOAD_RUN_ID;
 if (!/^[a-z0-9-]{1,24}$/.test(run ?? "")) throw new Error("Set a unique LOAD_RUN_ID");
 
@@ -25,37 +26,45 @@ if (new Set(tenants.flatMap(({ agents, approver }) => [...agents, approver])).si
   throw new Error("Each fixture credential must be distinct");
 const violations = new Counter("levyrail_invariant_violations");
 const calls = new Counter("levyrail_workload_requests");
-const expected = http.expectedStatuses(200, 201, 404, 409);
+const expected = quotaSmoke
+  ? http.expectedStatuses(201, 429)
+  : http.expectedStatuses(200, 201, 404, 409);
 const VUs = { preAllocatedVUs: 30, maxVUs: 100 };
 
 export const options = {
   maxRedirects: 0,
   // Avoid recording URL/id tags with an unbounded number of unique action IDs.
   systemTags: ["status", "method", "name", "scenario", "expected_response"],
-  scenarios: smoke
-    ? { smoke: { executor: "shared-iterations", vus: 2, iterations: 6, maxDuration: "30s" } }
-    : {
-        ramp: {
-          ...VUs,
-          executor: "ramping-arrival-rate",
-          timeUnit: "1m",
-          startRate: 60,
-          stages: [{ duration: "1m", target: 577 }],
+  scenarios: quotaSmoke
+    ? { quota: { executor: "shared-iterations", vus: 1, iterations: 1, exec: "quota" } }
+    : smoke
+      ? { smoke: { executor: "shared-iterations", vus: 2, iterations: 6, maxDuration: "30s" } }
+      : {
+          ramp: {
+            ...VUs,
+            executor: "ramping-arrival-rate",
+            timeUnit: "1m",
+            startRate: 60,
+            stages: [{ duration: "1m", target: 577 }],
+          },
+          sustained: {
+            ...VUs,
+            executor: "constant-arrival-rate",
+            startTime: "1m",
+            timeUnit: "1m",
+            duration: "10m",
+            rate: 577,
+          },
         },
-        sustained: {
-          ...VUs,
-          executor: "constant-arrival-rate",
-          startTime: "1m",
-          timeUnit: "1m",
-          duration: "10m",
-          rate: 577,
-        },
-      },
   thresholds: {
     http_req_duration: ["p(95)<500"],
     "http_req_duration{name:propose}": ["p(95)<500"],
-    "http_req_duration{name:token}": ["p(95)<500"],
-    "http_req_duration{name:result}": ["p(95)<500"],
+    ...(quotaSmoke
+      ? {}
+      : {
+          "http_req_duration{name:token}": ["p(95)<500"],
+          "http_req_duration{name:result}": ["p(95)<500"],
+        }),
     http_req_failed: ["rate==0"],
     checks: ["rate==1"],
     levyrail_invariant_violations: ["count==0"],
@@ -119,6 +128,7 @@ function proposal(agent, id, type, amount, count) {
 }
 
 export function setup() {
+  if (quotaSmoke) return [];
   // IDs of real fixtures are handed to VUs without sharing any mutable per-VU state.
   return tenants.map(({ agents }, i) => {
     const made = proposal(agents[0], `load:${run}:seed:${i}`, "custom.load_fast", "0", false);
@@ -127,6 +137,19 @@ export function setup() {
       throw new Error("Could not seed fixture action");
     return id;
   });
+}
+
+export function quota() {
+  const agent = tenants[0].agents[0];
+  const first = proposal(agent, `load:${run}:quota:first`, "custom.load_fast", "0");
+  const excess = proposal(agent, `load:${run}:quota:excess`, "custom.load_fast", "0");
+  requireCheck(first.status === 201, "quota allows its first proposal");
+  requireCheck(
+    excess.status === 429 &&
+      json(excess)?.code === "quota_exceeded" &&
+      Number(excess.headers["Retry-After"]) > 0,
+    "quota denial has Retry-After",
+  );
 }
 
 function twice(path, agent, name, body, keys) {
