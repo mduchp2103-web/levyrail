@@ -41,7 +41,8 @@ export function ChatAccounts({
   const title = useRef<HTMLHeadingElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const codeTitle = useRef<HTMLHeadingElement>(null);
-  /** Set by "Refresh the list": the focus is placed once the answer is on the page. */
+  /** Set by "Refresh the list"; cleared by the effect that runs once the answer is drawn. Every
+   * answer sets a new identities array or a new load, so that effect always runs and clears it. */
   const refreshed = useRef(false);
   const botName = bot !== undefined && BOT.test(bot) ? bot : null;
   const told = useRef(onList);
@@ -159,7 +160,7 @@ export function ChatAccounts({
       type="button"
       disabled={busy}
       onClick={() => {
-        // Only move the focus if it was lost (the button went away, or got disabled and blurred).
+        // The effect above places the focus once the answer is drawn, and only if it was lost.
         refreshed.current = true;
         void reload();
       }}
