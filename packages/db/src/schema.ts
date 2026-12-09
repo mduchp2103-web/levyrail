@@ -3832,6 +3832,71 @@ export const notificationSettingsEvents = pgTable(
 );
 
 /**
+ * The branding of the white-label report (F3 spec §3, api-spec §4.12a, issue #963): one row per
+ * org. The CHECKs are the database's floor; the contract is stricter (NFC, canonical URL). The
+ * logo is an address the page shows; the server never fetches it. Written only by
+ * `set_report_branding`; deleted by the erasure of the account (free text of the agency).
+ */
+export const reportBranding = pgTable(
+  "report_branding",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    displayName: text("display_name").notNull(),
+    logoUrl: text("logo_url"),
+    accentColor: text("accent_color"),
+    footerText: text("footer_text"),
+    updatedAt: tstz("updated_at").notNull(),
+    /** A user of exactly `org_id`. */
+    updatedBy: uuid("updated_by")
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    check(
+      "report_branding_display_name",
+      sql`char_length(${t.displayName}) BETWEEN 1 AND 80 AND ${t.displayName} !~ '[\\n\\r\\t]'`,
+    ),
+    check(
+      "report_branding_logo_url",
+      sql`${t.logoUrl} IS NULL OR (${t.logoUrl} ~ '^https://[\x21-\x7e]+$' AND char_length(${t.logoUrl}) <= 500)`,
+    ),
+    check(
+      "report_branding_accent_color",
+      sql`${t.accentColor} IS NULL OR ${t.accentColor} ~ '^#[0-9a-f]{6}$'`,
+    ),
+    check(
+      "report_branding_footer_text",
+      sql`${t.footerText} IS NULL OR (char_length(${t.footerText}) <= 300 AND ${t.footerText} !~ '[\\r\\t]')`,
+    ),
+  ],
+);
+
+/**
+ * Every save of the report branding, append-only (hard rule 3): who and when, and which optional
+ * fields were set. Never the text itself, so the erasure of the account keeps these rows.
+ */
+export const reportBrandingEvents = pgTable(
+  "report_branding_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** A user of exactly `org_id`. */
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    hasLogo: boolean("has_logo").notNull(),
+    hasAccentColor: boolean("has_accent_color").notNull(),
+    hasFooter: boolean("has_footer").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [index("report_branding_events_org_idx").on(t.orgId, t.recordedAt)],
+);
+
+/**
  * An address a person of the org asked to verify (f2 §5, api-spec §4.15): the token reaches the
  * database only as its SHA-256, is single use and lives 24 hours at most. A used row is what
  * makes the address a valid e-mail destination of the org. The rows are also the counters of the
