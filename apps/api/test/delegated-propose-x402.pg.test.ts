@@ -3,7 +3,15 @@
 // takes its wallet hold in the transaction that writes it; a refusal of `wallet_hold()` is a 409
 // with its code (and, for a limit, `limit` and `held`) and writes nothing. Two tenants with the
 // same wallet, asset and recipient addresses: neither sees nor counts the other's holds.
-import { createApiKey, setWalletLimit, type WalletLimitInput } from "@levyrail/db";
+import { loadTokenKeys } from "@levyrail/actions-core";
+import {
+  type WalletLimitInput,
+  actions,
+  createApiKey,
+  decideApproval,
+  setWalletLimit,
+  withOrg,
+} from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -25,6 +33,10 @@ const WALLET = "0x1111111111111111111111111111111111111111";
 const SHOP = "0x2222222222222222222222222222222222222222";
 const OTHER = "0x3333333333333333333333333333333333333333";
 const HOUR = 3_600_000;
+const KEYS = loadTokenKeys({
+  LEVYRAIL_TOKEN_KEYS: `k1=${Buffer.alloc(32, 9).toString("base64url")}`,
+  LEVYRAIL_TOKEN_ACTIVE_KID: "k1",
+});
 
 describePg("POST /v1/actions with x402.payment (api-spec §4.14, real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -38,6 +50,7 @@ describePg("POST /v1/actions with x402.payment (api-spec §4.14, real Postgres)"
       db: pgx.app,
       apiKey: { pepper: PEPPER },
       logger: { error: () => undefined },
+      tokenKeys: KEYS,
     });
   });
   afterAll(async () => {
@@ -158,5 +171,86 @@ describePg("POST /v1/actions with x402.payment (api-spec §4.14, real Postgres)"
     expect(await over.json()).toMatchObject({ limit: "per_day", held: "100" });
     expect(await holds(a.org)).toEqual(["100:HELD"]);
     expect(await holds(b.org)).toEqual(["100:HELD"]);
+  });
+
+  it("a failed report naming a transaction ends UNKNOWN and keeps the hold HELD; the other tenant is untouched (ADR-009 §2.5)", async () => {
+    const a = await tenant("Xf");
+    const b = await tenant("Xg");
+    const pa = await propose(a.key);
+    const pb = await propose(b.key, { amount: "40" });
+    expect(pa.status).toBe(201);
+    expect(pb.status).toBe(201);
+    const action = ((await pa.json()) as { action_id: string }).action_id;
+    const other = ((await pb.json()) as { action_id: string }).action_id;
+    await withOrg(pgx.app, a.org, async (tx) => {
+      const [row] = await tx
+        .select({ h: actions.snapshotHash })
+        .from(actions)
+        .where(sql`${actions.id} = ${action}`);
+      return decideApproval(
+        tx,
+        { orgId: a.org, userId: a.user },
+        action,
+        { decision: "approve", snapshotHash: row?.h ?? "" },
+        new Date(),
+      );
+    });
+    const tok = await call(
+      app,
+      "POST",
+      `/v1/actions/${action}/execution-token`,
+      a.key,
+      {},
+      `tok-${String(++n)}`,
+    );
+    expect(tok.status).toBe(201);
+    const { execution_token } = (await tok.json()) as { execution_token: string };
+    const r = await call(
+      app,
+      "POST",
+      `/v1/actions/${action}/result`,
+      a.key,
+      {
+        execution_token,
+        outcome: "failed",
+        cost: { state: "unknown" },
+        x402: {
+          network: BASE,
+          asset: USDC,
+          payer: WALLET,
+          pay_to: SHOP,
+          amount: "70",
+          transaction: `0x${"ab".repeat(32)}`,
+        },
+      },
+      `rep-${String(++n)}`,
+    );
+    expect(r.status).toBe(201);
+    const execution = async (id: string) => {
+      const [x] = await queryRows<{ status: string }>(
+        pgx.admin,
+        sql`select execution_status as status from actions where id = ${id}::uuid`,
+      );
+      const events = await queryRows<{ e: string }>(
+        pgx.admin,
+        sql`select to_status || ':' || source || ':' || coalesce(reason, '-') as e from action_events
+             where action_id = ${id}::uuid and axis = 'execution' and source <> 'token'
+             order by occurred_at, id`,
+      );
+      return { status: x?.status, events: events.map((e) => e.e) };
+    };
+    expect(await execution(action)).toEqual({
+      status: "UNKNOWN",
+      events: ["UNKNOWN:report:failed_with_transaction"],
+    });
+    expect(await holds(a.org)).toEqual(["70:HELD"]);
+    // B's proposal, wallet and hold are untouched by A's report.
+    expect(await holds(b.org)).toEqual(["40:HELD"]);
+    expect((await execution(other)).events).toEqual([]);
+    // A's held 70 still counts in its day (150): 81 more is refused, B may still take 100.
+    const over = await propose(a.key, { amount: "81" });
+    expect(over.status).toBe(409);
+    expect(await over.json()).toMatchObject({ limit: "per_day", held: "70" });
+    expect((await propose(b.key, { amount: "100" })).status).toBe(201);
   });
 });
