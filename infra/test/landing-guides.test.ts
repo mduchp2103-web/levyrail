@@ -60,6 +60,9 @@ describe("landing guides", () => {
     expect(m).toContain('<a class="btn btn-p" href="/early-access">Get early access</a>');
     for (const other of guides.filter((o) => o !== slug)) expect(m).toContain(`href="/${other}"`);
     expect(read("sitemap.xml")).toContain(`<loc>https://levyrail.com/${slug}</loc>`);
+    const more = /id="more"[\s\S]*?<\/ul>/.exec(m)?.[0] ?? "";
+    const hrefs = [...more.matchAll(/href="([^"]+)"/g)].map((x) => x[1]);
+    expect(new Set(hrefs).size, "no link twice in Read more").toBe(hrefs.length);
   });
 
   it.each(guides)("%s: a short answer first, then where Levyrail fits, then questions", (slug) => {
@@ -104,7 +107,7 @@ describe("landing guides", () => {
       expect(t, slug).not.toMatch(/\b(always|100) (safe|secure)\b|unhackable|bank-grade/i);
       // delegated mode: the agent acts; Levyrail makes no mutating call and never retries one
       expect(t, slug).not.toMatch(
-        /Levyrail (publishes|runs|executes|sends|pays) |one-time token|runs once|resends?/i,
+        /Levyrail (will |can )?(publish|run|execute|send|pay)|one-time token|runs once|resends?/i,
       );
     }
   });
@@ -120,7 +123,8 @@ describe("landing guides", () => {
   it("the x402 guide says the payment check is not live yet and that Levyrail moves no money", () => {
     const t = text(main(read("what-is-x402.html")));
     expect(t).toContain("Checking each x402 payment against them is being built for launch.");
-    expect(t).toContain("Until then, nothing in Levyrail moves money.");
+    expect(t).toContain("Levyrail never moves money.");
+    expect(t).not.toMatch(/until then|later|will move/i);
     expect(t).toContain("Levyrail holds no keys and no funds, and signs nothing.");
     expect(t).toMatch(/a payment is always self-reported, never verified\./);
     expect(t).toMatch(/A limit binds an agent that asks first\./);

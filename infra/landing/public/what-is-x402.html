@@ -57,10 +57,10 @@
               },
               {
                 "@type": "Question",
-                "name": "Which network will Levyrail cover?",
+                "name": "Which network does the first version support?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The first version covers one stablecoin on the Base network. Other assets are refused."
+                  "text": "One stablecoin on the Base network. A payment proposed in another asset is refused."
                 }
               },
               {
@@ -97,9 +97,8 @@
         <h2 id="short-answer">The short answer</h2>
         <p>
           x402 is a way to pay for a web resource inside the HTTP request itself. To cap what an
-          agent spends, give each agent its own wallet, let a person set its limits, check each
-          payment before it is signed, and keep the wallet key away from anything that does not ask
-          first.
+          agent spends, give each agent its own wallet, let a person set its limits, and check each
+          payment before it is signed. The agent should not hold a key that can pay without asking.
         </p>
         <h2 id="how-x402-works">How x402 works</h2>
         <ol>
@@ -140,15 +139,15 @@
             a limit.
           </li>
           <li>
-            <strong>Keep the key close.</strong> A limit binds an agent that asks first. An agent
-            that holds the key and pays elsewhere is outside any limit.
+            <strong>No key that pays without asking.</strong> A limit binds an agent that asks
+            first. An agent that holds the key and pays elsewhere is outside any limit.
           </li>
         </ul>
         <h2 id="where-levyrail-fits">Where Levyrail fits</h2>
         <p>
           Wallet limits are built. A person sets per-payment, daily and monthly limits and allowed
           recipients for each wallet in the dashboard. Checking each x402 payment against them is
-          being built for launch. Until then, nothing in Levyrail moves money.
+          being built for launch. Levyrail never moves money.
         </p>
         <p>
           Levyrail holds no keys and no funds, and signs nothing. The agent pays with its own
@@ -160,10 +159,8 @@
           No. x402 is a way to ask for and send a payment over HTTP. The payment itself moves a
           token on a blockchain network.
         </p>
-        <h3>Which network will Levyrail cover?</h3>
-        <p>
-          The first version covers one stablecoin on the Base network. Other assets are refused.
-        </p>
+        <h3>Which network does the first version support?</h3>
+        <p>One stablecoin on the Base network. A payment proposed in another asset is refused.</p>
         <h3>Does Levyrail hold my funds?</h3>
         <p>
           No. Levyrail does not hold customer funds, holds no wallet keys and makes no tax, invoice
@@ -183,7 +180,6 @@
           </li>
           <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
           <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
-          <li><a href="/how-it-works">How Levyrail works</a></li>
           <li><a href="/how-it-works">How Levyrail works</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>

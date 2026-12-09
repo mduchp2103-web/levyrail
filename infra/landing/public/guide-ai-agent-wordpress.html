@@ -71,7 +71,7 @@
                 "name": "What if the live post does not match what was approved?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "With Levyrail, the receipt does not say verified. You see what was approved and what Levyrail read from the site. See AI agents publishing to WordPress."
+                  "text": "With Levyrail, the receipt does not say VERIFIED, and it keeps the evidence Levyrail read from the site. See AI agents publishing to WordPress."
                 }
               }
             ]
@@ -114,13 +114,18 @@
           their own posts, but cannot install plugins, change settings or edit other people's posts.
         </p>
         <p>
-          Connect the agent with an application password for that user, not the main password. You
-          can revoke an application password at any time in the user's profile.
+          Connect the agent with an application password for that user, not the main password.
+          Application passwords work only on sites served over HTTPS. You can revoke an application
+          password at any time in the user's profile.
         </p>
         <h2 id="drafts">2. Start with drafts</h2>
         <p>
-          Let the agent save its posts as drafts first. A draft is not public, so a mistake costs
-          nothing. Publish only after a person has looked.
+          Let the agent save its posts as drafts first. A draft is not public. Publish only after a
+          person has looked.
+        </p>
+        <p>
+          If every post must wait for a person, use the Contributor role instead. A Contributor can
+          write drafts but cannot publish them.
         </p>
         <h2 id="approve">3. Approve the exact version</h2>
         <p>
@@ -142,7 +147,7 @@
         <h2 id="where-levyrail-fits">Where Levyrail fits</h2>
         <ul>
           <li>
-            <strong>Steps 3 and 4 are built in.</strong> The agent proposes the post. An editor
+            <strong>Steps 3 and 4 are built in.</strong> The agent proposes the post. A person
             approves that version in the dashboard. A changed version needs a new approval.
           </li>
           <li>
@@ -172,9 +177,8 @@
         </p>
         <h3>What if the live post does not match what was approved?</h3>
         <p>
-          With Levyrail, the receipt does not say verified. You see what was approved and what
-          Levyrail read from the site. See
-          <a href="/ai-agents-wordpress">AI agents publishing to WordPress</a>.
+          With Levyrail, the receipt does not say VERIFIED, and it keeps the evidence Levyrail read
+          from the site. See <a href="/ai-agents-wordpress">AI agents publishing to WordPress</a>.
         </p>
         <h2 id="more">Read more</h2>
         <ul>
@@ -186,7 +190,6 @@
           </li>
           <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
           <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
-          <li><a href="/how-it-works">How Levyrail works</a></li>
           <li><a href="/how-it-works">How Levyrail works</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>
