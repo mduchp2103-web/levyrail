@@ -62,6 +62,8 @@ export interface ConnectorReadDeps {
   readonly google?: GoogleConnectClient | null;
   /** One outcome code per line, never a value (ADR-011b §2.3). Default: the worker's log. */
   readonly log?: (code: string) => void;
+  /** The time of the read (F1c §4.5: a publication later than it is not live yet). */
+  readonly now?: () => Date;
 }
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
@@ -83,6 +85,15 @@ class Unavailable extends Error {
   }
 }
 const SAFE_ID = /^[A-Za-z0-9_-]{1,255}$/;
+/** A Shopify handle and a numeric id, as the F1c plan holds them; never a path or a query. */
+const SHOPIFY_HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,253}[a-z0-9])?$/;
+const SHOPIFY_ID = /^[1-9][0-9]{0,19}$/;
+/** A Notion id in its one form (dashed, lower case), or null. */
+const notionId = (v: string | null): string | null => {
+  const hex = v === null ? "" : v.toLowerCase().replace(/-/g, "");
+  if (!/^[0-9a-f]{32}$/.test(hex)) return null;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
 const safe = (id: string): string => {
   if (!SAFE_ID.test(id)) throw new Unavailable("read_failed");
   return id;
@@ -173,6 +184,19 @@ async function read(
   if (req.provider === "shopify") {
     if (account.host === null || req.params.shop !== account.host)
       throw new Unavailable("account_mismatch");
+    // F1 §5c: each type reads with its own scope, as stored at connect. None stored is none
+    // granted; the answer is given here, with no call.
+    const kind: unknown = req.operation === "content" ? req.params.kind : null;
+    const need =
+      req.operation !== "content"
+        ? "read_orders"
+        : kind === "product"
+          ? "read_products"
+          : kind === "article"
+            ? "read_content"
+            : null;
+    if (need === null) throw new Unavailable("read_failed");
+    if (!(account.readScopes ?? []).includes(need)) throw new Unavailable("scope_missing");
     host = account.host;
   } else {
     // The account the function chose is the one of the plan's site, or nothing is sent.
@@ -246,6 +270,29 @@ async function read(
       return ok(objects, list.has_more === true);
     }
     case "shopify": {
+      if (req.operation === "content") {
+        const { handle, blog_id: blog } = req.params;
+        const article = req.params.kind === "article";
+        if (!SHOPIFY_HANDLE.test(handle) || (article && (blog === null || !SHOPIFY_ID.test(blog))))
+          throw new Unavailable("read_failed");
+        // By handle, which is unique in a shop (and in a blog): two would be a broken answer,
+        // and the judge says so. Only the fields the judge reads are asked for.
+        const r = await get(
+          article
+            ? `/admin/api/${SHOPIFY_API}/blogs/${blog ?? ""}/articles.json?handle=${handle}&fields=id,handle,title,blog_id,published_at&limit=2`
+            : `/admin/api/${SHOPIFY_API}/products.json?handle=${handle}&fields=id,handle,title,status,published_at&limit=2`,
+          { "x-shopify-access-token": secret },
+        );
+        // A blog that is not this shop's.
+        if (r.status === "not_found") return ok([], false);
+        const list = bodyOf(r)[article ? "articles" : "products"];
+        if (!Array.isArray(list)) throw new Unavailable("read_failed");
+        const at = (deps.now ?? (() => new Date()))().getTime();
+        return ok(
+          list.map((x) => shopifyContent(x, article, at)),
+          false,
+        );
+      }
       const id = req.params.order.id;
       if (!/^[0-9]{1,20}$/.test(id)) throw new Unavailable("read_failed");
       const r = await get(`/admin/api/${SHOPIFY_API}/orders/${id}/refunds.json?limit=250`, {
@@ -260,6 +307,58 @@ async function read(
       );
     }
     case "notion": {
+      if (req.operation === "created_page") {
+        // The page the agent reported, and no other: without a usable id nothing is read.
+        const reported = notionId(found.reported);
+        if (reported === null) return ok([], false);
+        const r = await get(`/v1/pages/${reported}`, {
+          ...bearer,
+          "notion-version": NOTION_VERSION,
+        });
+        if (r.status === "not_found") return ok([], false);
+        const page = bodyOf(r);
+        const id = notionId(str(page.id));
+        const created = iso(page.created_time);
+        const parent = isObj(page.parent) ? page.parent : {};
+        const parentId = notionId(
+          parent.type === "page_id"
+            ? str(parent.page_id)
+            : parent.type === "database_id"
+              ? str(parent.database_id)
+              : null,
+        );
+        const all = isObj(page.properties) ? page.properties : {};
+        const titles = Object.values(all).filter((v) => isObj(v) && v.type === "title");
+        const [title] = titles;
+        if (
+          id === null ||
+          created === null ||
+          parentId === null ||
+          typeof page.archived !== "boolean" ||
+          titles.length !== 1 ||
+          !isObj(title)
+        )
+          throw new Unavailable("read_failed");
+        const properties: Record<string, NotionPropertyValue> = {};
+        for (const name of Object.keys(req.params.properties)) {
+          const v = Object.hasOwn(all, name) ? notionValue(all[name]) : null;
+          if (v !== null) properties[name] = v;
+        }
+        return ok(
+          [
+            {
+              id,
+              parent: { kind: parent.type === "page_id" ? "page" : "database", id: parentId },
+              created_time: created,
+              archived: page.archived,
+              in_trash: page.in_trash === true,
+              title: plain(title.title),
+              properties,
+            },
+          ],
+          false,
+        );
+      }
       const r = await get(`/v1/pages/${safe(req.params.page.id)}`, {
         ...bearer,
         "notion-version": NOTION_VERSION,
@@ -481,6 +580,37 @@ function shopifyRefund(v: Json, wanted: string) {
     currency: currency ?? wanted,
     status,
     created_at: created,
+  };
+}
+
+/**
+ * A product or an article as F1c §4 reads it: no body, no image, no vendor. A publication time
+ * later than the read is a scheduled one: given as null, it is not live yet.
+ */
+function shopifyContent(v: Json, article: boolean, at: number) {
+  if (!isObj(v)) throw new Unavailable("read_failed");
+  const id = idOf(v.id);
+  const handle = str(v.handle);
+  const title = str(v.title);
+  const blog = article ? idOf(v.blog_id) : null;
+  const status = article ? null : str(v.status);
+  const raw = v.published_at ?? null;
+  const published = raw === null ? null : iso(raw);
+  if (
+    id === null ||
+    handle === null ||
+    title === null ||
+    (article ? blog === null : status === null) ||
+    (raw !== null && published === null)
+  )
+    throw new Unavailable("read_failed");
+  return {
+    id,
+    handle,
+    title,
+    status,
+    blog_id: blog,
+    published_at: published !== null && Date.parse(published) > at ? null : published,
   };
 }
 

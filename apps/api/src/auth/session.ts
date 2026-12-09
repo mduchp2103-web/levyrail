@@ -19,9 +19,18 @@ import {
   openSession,
   readCookie,
   safeEqual,
+  sessionCookies,
   sessionTag,
 } from "./session-cookie.js";
 import { nameOrNull } from "./identity.js";
+
+/**
+ * A route that replaced the request's session (the client switch, ADR-005 §12 item 3): its answer
+ * names the new session, not the one the cookie named.
+ */
+export function answerNamesSession(c: Context, sessionSecret: string, sessionId: string): void {
+  tagOfRequest.set(c.req.raw, sessionTag(sessionSecret, sessionId));
+}
 
 /** The session tag on answers, and the optional tag a write expects (ADR-005 §9). */
 export const SESSION_TAG_HEADER = "Levyrail-Session";
@@ -211,6 +220,67 @@ export const keyLimitReached = () =>
 export const sessionRequired = () =>
   localProblem("session_required", 403, "This route needs a signed-in user, not an API key");
 
+/** What an answer about a session shows of its person and org (`GET /v1/session`, sign-in, switch). */
+export interface SessionView {
+  readonly user: { id: string; display_name: string | null; email: string };
+  readonly org: { id: string; name: string };
+}
+
+/**
+ * The user, org and address of a live session, read as the session's own org: RLS shows this
+ * user and this org and nothing else. The address lives in `people`, which the tenant role cannot
+ * read: the database gives it for this session's own credential only (#321), as its own statement
+ * on the pool. Null when the user or the org is not visible or the session ended since it was
+ * resolved.
+ */
+export async function readSessionView(
+  db: Db,
+  s: { sessionId: string; secretHash: string; orgId: string; userId: string },
+): Promise<SessionView | null> {
+  const who = await withOrg(db, s.orgId, async (tx) => {
+    const [user] = await tx
+      .select({ id: users.id, displayName: users.displayName })
+      .from(users)
+      .where(eq(users.id, s.userId));
+    const [org] = await tx
+      .select({ id: organizations.id, name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, s.orgId));
+    return { user, org };
+  });
+  if (who.user === undefined || who.org === undefined) return null;
+  const email = await sessionEmail(db, s.sessionId, s.secretHash);
+  if (email === null) return null;
+  return {
+    user: { id: who.user.id, display_name: nameOrNull(who.user.displayName), email },
+    org: { id: who.org.id, name: who.org.name },
+  };
+}
+
+/** The absolute life of a session: 8 hours, no renewal (ADR-005 §2.3). */
+export const SESSION_TTL_SECONDS = 8 * 3600;
+
+/**
+ * The headers of an answer that hands out a new session (sign-in, client switch): no-store, the
+ * session's tag (ADR-005 §9 item 2) and both cookies, which live as long as the session has left,
+ * never longer than 8 hours, whatever the two clocks say.
+ */
+export function newSessionHeaders(
+  sessionSecret: string,
+  s: { sessionId: string; secret: string; expiresAt: Date },
+): Headers {
+  const left = Math.floor((s.expiresAt.getTime() - Date.now()) / 1000);
+  const maxAge = Math.min(SESSION_TTL_SECONDS, Math.max(1, left));
+  const headers = new Headers({
+    "Content-Type": "application/json",
+    ...NO_STORE,
+    [SESSION_TAG_HEADER]: sessionTag(sessionSecret, s.sessionId),
+  });
+  for (const cookie of sessionCookies(sessionSecret, s.sessionId, s.secret, maxAge))
+    headers.append("Set-Cookie", cookie);
+  return headers;
+}
+
 /**
  * These routes are session only (ADR-005 §2.12). An `Authorization` header next to a session
  * cookie is two credentials → 400; an `Authorization` header alone is a key on a session-only
@@ -235,28 +305,16 @@ export function registerSessionRoutes(app: Hono, deps: SessionDeps): void {
     const state = await readSession(deps, c);
     if (state.kind !== "active") return unauthorized(state);
     const { session } = state;
-    // Under the session's own org: RLS shows this user and this org and nothing else.
-    const who = await withOrg(deps.db, session.orgId, async (tx) => {
-      const [user] = await tx
-        .select({ id: users.id, displayName: users.displayName })
-        .from(users)
-        .where(eq(users.id, session.userId));
-      const [org] = await tx
-        .select({ id: organizations.id, name: organizations.name })
-        .from(organizations)
-        .where(eq(organizations.id, session.orgId));
-      return { user, org };
+    const who = await readSessionView(deps.db, {
+      sessionId: state.sessionId,
+      secretHash: state.secretHash,
+      orgId: session.orgId,
+      userId: session.userId,
     });
-    if (who.user === undefined || who.org === undefined) return unauthorized({ kind: "invalid" });
-    // The address lives in `people`, which the tenant role cannot read: the database gives it
-    // for this session's own credential only (#321). Its own statement on the pool, as the
-    // function asks. Null: the session ended since it was resolved.
-    const email = await sessionEmail(deps.db, state.sessionId, state.secretHash);
-    if (email === null) return unauthorized({ kind: "invalid" });
+    if (who === null) return unauthorized({ kind: "invalid" });
     return new Response(
       JSON.stringify({
-        user: { id: who.user.id, display_name: nameOrNull(who.user.displayName), email },
-        org: { id: who.org.id, name: who.org.name },
+        ...who,
         expires_at: session.expiresAt.toISOString(),
         // A locked org's session never gets here: it is answered `403 account_locked` above
         // (spec §6.1: every key and session). The field stays in the contract.

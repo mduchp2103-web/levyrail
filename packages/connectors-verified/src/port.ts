@@ -230,14 +230,14 @@ export interface NotionReadRequest {
   readonly params: NotionPageReadParams;
   readonly action_id: string;
 }
-/** F1c: joins `ConnectorReadRequest` when C1 wires the port (as Webflow and Search Console). */
+/** F1c §4: `GET /v1/pages/{id}` of the page the agent reported; none reported, no call. */
 export interface NotionCreatedPageReadRequest {
   readonly provider: "notion";
   readonly operation: "created_page";
   readonly params: NotionCreatedPageReadParams;
   readonly action_id: string;
 }
-/** F1c: joins `ConnectorReadRequest` when C1 wires the port (as Webflow and Search Console). */
+/** F1c §4: one product or article of the account's shop, by its handle. */
 export interface ShopifyContentReadRequest {
   readonly provider: "shopify";
   readonly operation: "content";
@@ -276,7 +276,9 @@ export interface SearchConsoleReadRequest {
 export type ConnectorReadRequest =
   | StripeReadRequest
   | ShopifyReadRequest
+  | ShopifyContentReadRequest
   | NotionReadRequest
+  | NotionCreatedPageReadRequest
   | SlackReadRequest
   | WebflowReadRequest
   | SearchConsoleReadRequest;
@@ -306,6 +308,8 @@ export interface ConnectorPort {
   (req: StripeReadRequest): Promise<ConnectorRead>;
   (req: ShopifyReadRequest): Promise<ConnectorRead<ShopifyRefundObject>>;
   (req: NotionReadRequest): Promise<ConnectorRead<NotionPageObject>>;
+  (req: NotionCreatedPageReadRequest): Promise<ConnectorRead<NotionCreatedPageObject>>;
+  (req: ShopifyContentReadRequest): Promise<ConnectorRead<ShopifyContentObject>>;
   (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
   (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
   (req: SearchConsoleReadRequest): Promise<ConnectorRead<SearchConsoleSitemapObject>>;
