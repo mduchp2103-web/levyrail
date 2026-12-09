@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProblem } from "../src/api.js";
 import { FAKE_NOTICE, createFakeClient } from "../src/dev/fake-client.js";
@@ -41,7 +41,7 @@ const answer = (over: Partial<Preview> = {}): Preview => ({
 });
 
 const typeDoc = (text: string) => {
-  fireEvent.change(screen.getByLabelText(/^Draft policy document/), { target: { value: text } });
+  fireEvent.change(screen.getByLabelText(/^Draft policy/), { target: { value: text } });
 };
 const run = () => fireEvent.click(screen.getByRole("button", { name: "Run preview" }));
 const DOC = '{"schema":"levyrail.policy.v1","default":"DENY","rules":[]}';
@@ -96,11 +96,15 @@ describe("the policy preview screen", () => {
     const { rerender } = render(<PolicyPreview api={api(3)} />);
     typeDoc(DOC);
     run();
-    await screen.findByText(/3 actions would need approval more under the draft/);
+    await screen.findByText(
+      /3 more actions would need approval under the draft than under the policy that decided them/,
+    );
     rerender(<PolicyPreview api={api(-1)} />);
     typeDoc(DOC);
     run();
-    await screen.findByText(/1 action would need approval fewer under the draft/);
+    await screen.findByText(
+      /1 fewer action would need approval under the draft than under the policy that decided them/,
+    );
     rerender(<PolicyPreview api={api(0)} />);
     typeDoc(DOC);
     run();
@@ -143,7 +147,7 @@ describe("the policy preview screen", () => {
     typeDoc(DOC);
     run();
     await screen.findByText("The draft was refused: bad rule");
-    expect(screen.getByLabelText<HTMLTextAreaElement>(/^Draft policy document/).value).toBe(DOC);
+    expect(screen.getByLabelText<HTMLTextAreaElement>(/^Draft policy/).value).toBe(DOC);
     expect(screen.queryByRole("region", { name: /^Preview of the last/ })).toBeNull();
   });
 
@@ -172,10 +176,62 @@ describe("the policy preview screen", () => {
     run();
     await screen.findByText("Running the preview…");
     rerender(<PolicyPreview api={{ previewPolicy: () => Promise.reject(new Error("unused")) }} />);
-    release(answer());
-    await Promise.resolve();
+    await act(async () => {
+      release(answer());
+      await Promise.resolve();
+    });
     expect(screen.queryByRole("region", { name: /^Preview of the last/ })).toBeNull();
     expect(screen.queryByText("Running the preview…")).toBeNull();
+  });
+});
+
+describe("the preview screen, what it holds still and what it clears", () => {
+  it("locks the text, the period and the button while a preview runs", async () => {
+    const pending = new Promise<Preview>(() => undefined);
+    render(<PolicyPreview api={{ previewPolicy: () => pending }} />);
+    typeDoc(DOC);
+    run();
+    await screen.findByText("Running the preview…");
+    expect(screen.getByLabelText<HTMLTextAreaElement>(/^Draft policy/).disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLSelectElement>(/^Look back/).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run preview" }).disabled).toBe(
+      true,
+    );
+  });
+
+  it("removes the result when the text or the period changes, so it never sits beside other input", async () => {
+    render(<PolicyPreview api={{ previewPolicy: () => Promise.resolve(answer()) }} />);
+    typeDoc(DOC);
+    run();
+    await screen.findByRole("region", { name: /^Preview of the last 7 days/ });
+    typeDoc(`${DOC} `);
+    expect(screen.queryByRole("region", { name: /^Preview of the last/ })).toBeNull();
+    run();
+    await screen.findByRole("region", { name: /^Preview of the last 7 days/ });
+    fireEvent.change(screen.getByLabelText(/^Look back/), { target: { value: "30" } });
+    expect(screen.queryByRole("region", { name: /^Preview of the last/ })).toBeNull();
+  });
+
+  it("removes the result when the next click sends nothing (text that is not a JSON object)", async () => {
+    const previewPolicy = vi.fn().mockResolvedValue(answer());
+    render(<PolicyPreview api={{ previewPolicy }} />);
+    typeDoc(DOC);
+    run();
+    await screen.findByRole("region", { name: /^Preview of the last 7 days/ });
+    for (const bad of ["{not json", "[]", "null", "5", '"x"']) {
+      typeDoc(bad);
+      run();
+      expect(screen.queryByRole("region", { name: /^Preview of the last/ })).toBeNull();
+      expect(screen.getByRole("alert").textContent).toMatch(/so nothing was sent\.$/);
+    }
+    expect(previewPolicy).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that a time-window edge can differ by a few milliseconds", () => {
+    render(<PolicyPreview api={{ previewPolicy: () => Promise.resolve(answer()) }} />);
+    expect(document.body.textContent).toContain(
+      "Each action is decided again as of the time it was created; a rule with a time window can differ by a few milliseconds at its edge.",
+    );
   });
 });
 
@@ -200,7 +256,7 @@ describe("the preview through the whole app over the fake", () => {
       }),
     );
     run();
-    await screen.findByText(/1 action would need approval fewer under the draft/);
+    await screen.findByText(/1 fewer action would need approval under the draft/);
     expect(window.location.pathname).toBe("/policy/preview");
   });
 });

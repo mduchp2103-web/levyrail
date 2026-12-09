@@ -9,6 +9,9 @@ import type {
 
 export const PREVIEW_PATH = "/policy/preview";
 
+const isObject = (x: unknown): x is Record<string, unknown> =>
+  typeof x === "object" && x !== null && !Array.isArray(x);
+
 const DECISION: Readonly<Record<string, string>> = {
   ALLOW: "Allow",
   DENY: "Deny",
@@ -21,13 +24,13 @@ type Result =
   | { readonly kind: "none" | "running" }
   | { readonly kind: "done"; readonly preview: Preview; readonly period: PreviewPeriod };
 
-/** The net change in actions that would need a person, in words that cannot be read backwards. */
+/** The change in actions that would need a person, in words that cannot be read backwards. */
 function changeSentence(change: number): string {
   if (change === 0) return "The number of actions that need approval would not change.";
   const n = Math.abs(change);
-  return `${n} ${n === 1 ? "action" : "actions"} would need approval ${
-    change > 0 ? "more" : "fewer"
-  } under the draft than under the policy that decided them.`;
+  return change > 0
+    ? `${n} more ${n === 1 ? "action" : "actions"} would need approval under the draft than under the policy that decided them.`
+    : `${n} fewer ${n === 1 ? "action" : "actions"} would need approval under the draft than under the policy that decided them.`;
 }
 
 /**
@@ -51,12 +54,24 @@ export function PolicyPreview({ api }: { api: PolicyPreviewApi }) {
     };
   }, [api]);
 
+  /** A result belongs to the text and the period it was run with: any change removes it. */
+  function clear() {
+    latest.current++;
+    setResult({ kind: "none" });
+  }
+
   async function run() {
     let document: unknown;
     try {
       document = JSON.parse(text);
     } catch {
+      clear();
       setNotice("That is not valid JSON, so nothing was sent.");
+      return;
+    }
+    if (!isObject(document)) {
+      clear();
+      setNotice("The draft must be a JSON object, so nothing was sent.");
       return;
     }
     const mine = ++latest.current;
@@ -75,11 +90,13 @@ export function PolicyPreview({ api }: { api: PolicyPreviewApi }) {
         setNotice(
           code === "invalid_policy"
             ? `The draft was refused${detail === undefined ? "." : `: ${detail}`}`
-            : code === "wrong_principal_kind" || code === "forbidden_scope"
-              ? "This account may not run a preview."
-              : code === "rate_limited"
-                ? "Too many previews for now. Try again later."
-                : `The preview could not be run (${code}).`,
+            : code === "validation_error"
+              ? "The draft must be a JSON object with the policy document."
+              : code === "wrong_principal_kind"
+                ? "This account may not run a preview."
+                : code === "rate_limited"
+                  ? "Too many previews for now. Try again later."
+                  : `The preview could not be run (${code}).`,
         );
       } else {
         setNotice("The preview could not be run. Nothing was changed.");
@@ -93,15 +110,17 @@ export function PolicyPreview({ api }: { api: PolicyPreviewApi }) {
       <p>
         A preview. It changes nothing and does not predict what agents will propose next. It decides
         your recent actions again under the draft; the actions, approvals and budget stay as they
-        are. <Link to="/policy">Back to the policy</Link>
+        are. Each action is decided again as of the time it was created; a rule with a time window
+        can differ by a few milliseconds at its edge. <Link to="/policy">Back to the policy</Link>
       </p>
       <label>
-        Draft policy document (JSON, the `document` of api-spec §4.5)
+        Draft policy (JSON, the same document you publish)
         <textarea
           value={text}
           rows={12}
           disabled={result.kind === "running"}
           onChange={(e) => {
+            clear();
             setText(e.target.value);
           }}
         />
@@ -112,6 +131,7 @@ export function PolicyPreview({ api }: { api: PolicyPreviewApi }) {
           value={period}
           disabled={result.kind === "running"}
           onChange={(e) => {
+            clear();
             setPeriod(e.target.value === "30" ? 30 : 7);
           }}
         >
@@ -127,7 +147,7 @@ export function PolicyPreview({ api }: { api: PolicyPreviewApi }) {
         Run preview
       </button>
       {notice !== null && <p role="alert">{notice}</p>}
-      {result.kind === "running" && <p role="status">Running the preview…</p>}
+      <p role="status">{result.kind === "running" ? "Running the preview…" : ""}</p>
       {result.kind === "done" && <Answer preview={result.preview} period={result.period} />}
     </section>
   );
