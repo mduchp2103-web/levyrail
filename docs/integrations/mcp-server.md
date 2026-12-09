@@ -221,7 +221,9 @@ earlier, but the token lives at most 600 s, so a long task would end in `UNKNOWN
 
 A failed call is a tool result with `isError: true` whose text is JSON with `code`, `status`
 (`null` for a network failure), `retryable`, `outcome_unknown`, `attempts`, `idempotency_key`
-and, when the API sent one, `retry_after_seconds` and the field `errors`. It never contains the
+and, when the API sent one, `retry_after_seconds`, the field `errors`, `scope` (of a
+`kill_switch_active`), and `limit` and `held` (of a `wallet_limit_exceeded`; `held` is a decimal
+string). It never contains the
 key, the request body or the URL's credentials.
 
 - The server makes one `Idempotency-Key` per `propose_action` call (or uses `idempotency_key`

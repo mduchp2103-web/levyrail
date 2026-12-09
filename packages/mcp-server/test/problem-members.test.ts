@@ -27,7 +27,7 @@ afterAll(async () => {
 const refusing = (e: LevyrailError): LevyrailClient => {
   const real = createClient({ apiKey: AGENT, baseUrl, sleep: () => Promise.resolve() });
   const propose = () => Promise.reject(e);
-  return { ...real, actions: { ...real.actions, propose } } as unknown as LevyrailClient;
+  return { ...real, actions: { ...real.actions, propose } };
 };
 async function failure(e: LevyrailError): Promise<Record<string, unknown>> {
   const server = createServer(refusing(e), { apiKey: AGENT });

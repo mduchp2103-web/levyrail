@@ -83,7 +83,8 @@ For the Responses API use `tools.openai_responses_tools()` (the flat form of the
 
 `run_tool` never raises for an API or network failure: it returns `is_error` true and JSON with
 `code`, `status`, `retryable`, `outcome_unknown`, `attempts` and `idempotency_key` (and
-`retry_after_seconds` or `errors` when the API gave them). The model branches on `code`, never on
+`retry_after_seconds`, `errors`, `scope`, `limit` or `held` when the API gave them; `held` is a
+decimal string). The model branches on `code`, never on
 text.
 
 **An unknown outcome is not a failure to retry with a new proposal.** If `propose_action` times out
