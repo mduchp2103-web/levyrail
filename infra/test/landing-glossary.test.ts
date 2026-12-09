@@ -81,7 +81,10 @@ describe("glossary page", () => {
     expect(text["Execution token"]).toContain("at most 10 minutes");
     expect(text["Delegated mode"]).toContain("never carries out the action");
     expect(text["Agent key"]).toContain("cannot approve");
-    expect(text["Kill switch"]).toContain("never turns it back on by itself");
+    expect(text["Kill switch"]).toContain("tokens already issued are revoked");
+    expect(text["Kill switch"]).toContain("Only a person turns it off");
+    expect(text["Invalidated approval"]).toContain("the agent must propose it again");
+    expect(text["Execution token"]).toContain("The agent asks for it");
     expect(text["Pending cost"]).toContain("never as zero");
     expect(text["Self-reported"]).toContain("never counts as verified");
     expect(text["Budget"]).toContain("before anyone approves");

@@ -74,7 +74,7 @@
               {
                 "@type": "DefinedTerm",
                 "name": "Invalidated approval",
-                "description": "An approval that no longer counts because the content, the target or the draft changed after the person said yes. The action needs a new approval.",
+                "description": "An approval that no longer counts because what was approved changed before the action ran. The action ends, and the agent must propose it again.",
                 "url": "https://levyrail.com/glossary#invalidated-approval",
                 "inDefinedTermSet": "https://levyrail.com/glossary#terms"
               },
@@ -95,14 +95,14 @@
               {
                 "@type": "DefinedTerm",
                 "name": "Execution token",
-                "description": "A short-lived pass for one action. It is issued once the action is allowed by a rule or approved, and it is valid for at most 10 minutes.",
+                "description": "A short-lived pass for one action. The agent asks for it once the action is allowed by a rule or approved. There is one per action, valid for at most 10 minutes.",
                 "url": "https://levyrail.com/glossary#execution-token",
                 "inDefinedTermSet": "https://levyrail.com/glossary#terms"
               },
               {
                 "@type": "DefinedTerm",
                 "name": "Kill switch",
-                "description": "A stop for agents. A person of your organisation can stop all agents, or one API key. New actions are refused. Levyrail never turns it back on by itself.",
+                "description": "A stop for your organisation, or for one API key. New actions are refused and execution tokens already issued are revoked. Levyrail can also switch it on for you. Only a person turns it off.",
                 "url": "https://levyrail.com/glossary#kill-switch",
                 "inDefinedTermSet": "https://levyrail.com/glossary#terms"
               },
@@ -151,7 +151,7 @@
               {
                 "@type": "DefinedTerm",
                 "name": "Pending cost",
-                "description": "A cost the provider has not reported yet. Levyrail shows it as pending, never as zero, and counts each provider request once.",
+                "description": "A cost not reported yet. Levyrail shows it as pending, never as zero, and counts each provider request once.",
                 "url": "https://levyrail.com/glossary#pending-cost",
                 "inDefinedTermSet": "https://levyrail.com/glossary#terms"
               }
@@ -196,8 +196,8 @@
         </p>
         <h3 id="invalidated-approval">Invalidated approval</h3>
         <p>
-          An approval that no longer counts because the content, the target or the draft changed
-          after the person said yes. The action needs a new approval.
+          An approval that no longer counts because what was approved changed before the action ran.
+          The action ends, and the agent must propose it again.
         </p>
         <h3 id="budget">Budget</h3>
         <p>
@@ -212,13 +212,14 @@
         </p>
         <h3 id="execution-token">Execution token</h3>
         <p>
-          A short-lived pass for one action. It is issued once the action is allowed by a rule or
-          approved, and it is valid for at most 10 minutes.
+          A short-lived pass for one action. The agent asks for it once the action is allowed by a
+          rule or approved. There is one per action, valid for at most 10 minutes.
         </p>
         <h3 id="kill-switch">Kill switch</h3>
         <p>
-          A stop for agents. A person of your organisation can stop all agents, or one API key. New
-          actions are refused. Levyrail never turns it back on by itself.
+          A stop for your organisation, or for one API key. New actions are refused and execution
+          tokens already issued are revoked. Levyrail can also switch it on for you. Only a person
+          turns it off.
         </p>
         <h3 id="agent-key">Agent key</h3>
         <p>
@@ -253,8 +254,8 @@
         </p>
         <h3 id="pending-cost">Pending cost</h3>
         <p>
-          A cost the provider has not reported yet. Levyrail shows it as pending, never as zero, and
-          counts each provider request once.
+          A cost not reported yet. Levyrail shows it as pending, never as zero, and counts each
+          provider request once.
         </p>
         <h2 id="more">Read more</h2>
         <ul>
