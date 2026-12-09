@@ -4,6 +4,7 @@ import { formatMicros } from "./money.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
 import { PublishPolicy } from "./PublishPolicy.js";
 import { Link } from "./router.js";
+import { EmptyState } from "./EmptyState.js";
 import type {
   PolicyApi,
   PolicyPublishApi,
@@ -104,7 +105,11 @@ export function PolicyScreen({
 
 function Version({ policy, readAt }: { policy: PolicyVersion; readAt: string | null }) {
   if (policy.version === null) {
-    return <p>No policy has been published. Every action needs a person's approval.</p>;
+    return (
+      <EmptyState>
+        <p>No policy has been published. Every action needs a person&apos;s approval.</p>
+      </EmptyState>
+    );
   }
   const { document } = policy;
   return (

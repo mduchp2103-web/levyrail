@@ -4,6 +4,7 @@ import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
 import { refocus } from "./focus.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { EmptyState } from "./EmptyState.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
@@ -202,7 +203,12 @@ export function ApiKeys({ api }: { api: Api }) {
           Could not load the keys.
         </LoadFailed>
       )}
-      {load === "ready" && keys.length === 0 && <p>No keys yet.</p>}
+      {load === "ready" && keys.length === 0 && (
+        <EmptyState>
+          <p>No keys yet.</p>
+          <p>A key&apos;s secret is shown once, when you create it.</p>
+        </EmptyState>
+      )}
       <table tabIndex={0} aria-labelledby="keys-title">
         <thead>
           <tr>

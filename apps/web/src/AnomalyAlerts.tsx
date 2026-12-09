@@ -20,6 +20,7 @@ import { isDefiniteRefusal } from "./api.js";
 import { formatMicros } from "./money.js";
 import type { ApiKey } from "./planned-account.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { EmptyState } from "./EmptyState.js";
 
 type Loaded<T> =
   { readonly kind: "loading" | "failed" } | { readonly kind: "ready"; readonly value: T };
@@ -286,7 +287,11 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
       {alerts.kind === "failed" && (
         <LoadFailed onRetry={readAlerts}>Could not load the alerts.</LoadFailed>
       )}
-      {alerts.kind === "ready" && alerts.value.data.length === 0 && <p>No alerts in the list.</p>}
+      {alerts.kind === "ready" && alerts.value.data.length === 0 && (
+        <EmptyState>
+          <p>No alerts in the list.</p>
+        </EmptyState>
+      )}
       {alerts.kind === "ready" && alerts.value.data.length > 0 && (
         <ul aria-label="Alert list">
           {alerts.value.data.map((a) => (

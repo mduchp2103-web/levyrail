@@ -135,6 +135,12 @@ export const PROBLEMS = {
     title: "The organisation has reached its API key limit",
     retryable: false,
   },
+  // ADR-005 §12 item 10: one more client than LEVYRAIL_FREE_MAX_CLIENTS; nothing is written.
+  client_limit_reached: {
+    status: 409,
+    title: "The account has reached its client limit",
+    retryable: false,
+  },
   not_publishable: {
     status: 409,
     title: "This receipt cannot be made public",

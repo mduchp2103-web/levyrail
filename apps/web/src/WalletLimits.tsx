@@ -12,6 +12,7 @@ import {
   type WalletsApi,
 } from "./wallets.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { EmptyState } from "./EmptyState.js";
 
 export const WALLETS_PATH = "/wallets";
 
@@ -169,7 +170,9 @@ function WalletTable({ list }: { list: WalletLimitList }) {
         </p>
       )}
       {data.length === 0 ? (
-        <p>No wallet has limits yet. An x402 payment from a wallet without limits is refused.</p>
+        <EmptyState>
+          <p>No wallet has limits yet. An x402 payment from a wallet without limits is refused.</p>
+        </EmptyState>
       ) : (
         <table tabIndex={0} aria-labelledby="wallets-title">
           <thead>

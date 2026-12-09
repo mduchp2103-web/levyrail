@@ -21,6 +21,7 @@ import {
   toMicros,
 } from "./notifications.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { EmptyState } from "./EmptyState.js";
 
 export const NOTIFICATIONS_PATH = "/settings/notifications";
 
@@ -382,7 +383,11 @@ export function NotificationSettings({
               <h2 id="alerts-title" ref={alertsTitle} tabIndex={-1}>
                 Where alerts go
               </h2>
-              {draft.destinations.length === 0 && <p>No destinations yet.</p>}
+              {draft.destinations.length === 0 && (
+                <EmptyState>
+                  <p>No destinations yet.</p>
+                </EmptyState>
+              )}
               {draft.destinations.length > 0 && (
                 <table tabIndex={0} aria-labelledby="alerts-title">
                   <thead>
