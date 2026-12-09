@@ -1,12 +1,13 @@
 # Approve from Slack
 
 > **Status: planned.** Only the pure parts exist today, in `packages/notify`: the signature check,
-> the approval message, the reading of a button press, and the views and parsers of account
-> linking. No route serves Slack yet (`POST /internal/chat/slack` is not wired), nothing Slack-specific
-> is stored yet (there is no installation table), and the app cannot be installed in a workspace. The linking routes of api-spec §4.15 are `planned`.
-> This page says what the feature will do; it changes to "live" only when `POST /internal/chat/slack`
-> is wired and the linking routes of §4.15 are `implemented`. Do not rely on any of this until the
-> work tracked in issue #947 ships. The design is
+> the approval message, the reading of a button press, and the views and parsers of account linking.
+> No route serves Slack yet (`POST /internal/chat/slack` is not wired), nothing Slack-specific is
+> stored yet (there is no installation table), and the app cannot be installed in a workspace. The
+> dashboard's linking routes of api-spec §4.15 are `implemented`, but a Slack code cannot be
+> redeemed until the Slack route exists. This page says what the feature will do; it changes to
+> "live" only when `POST /internal/chat/slack` is wired and a Slack workspace can install the app.
+> Do not rely on any of this until the work tracked in issue #947 ships. The design is
 > [docs/debut/f2-chat-approval-spec.md](../debut/f2-chat-approval-spec.md) (F2).
 
 A person who approves agent actions will be able to do it from Slack instead of the dashboard.
@@ -72,7 +73,7 @@ to it with redirects refused.
 
 A press counts only from a linked Slack account. Linking goes like this:
 
-1. In the dashboard (Settings, Notifications), the person makes a link code (planned route
+1. In the dashboard (Settings, Notifications), the person makes a link code (route
    `POST /v1/chat/links` with `provider: "slack"`, api-spec §4.15). A code works once, for 10
    minutes.
 2. In Slack, the Levyrail app's **Home tab** explains what the app does and shows one **Connect**
@@ -99,7 +100,6 @@ the route's job (planned).
 - Deciding a Slack press: `resolve_chat_press` for Slack and the checks of F2 §4 steps 2–5 (C1).
 - Installing the app in a workspace (OAuth, per-workspace bot token held as a `credential_ref`).
 - Sending the message and the views (`views.publish`, `views.open`) and posting to `response_url`.
-- The dashboard screens for link codes, confirmation and chat settings.
 
 Scopes, the exact install flow and the remaining environment variables are to be decided; follow
 issue #947.
