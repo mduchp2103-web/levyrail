@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatMicros } from "./money.js";
+import { PREVIEW_PATH } from "./PolicyPreview.js";
 import { PublishPolicy } from "./PublishPolicy.js";
+import { Link } from "./router.js";
 import type {
   PolicyApi,
   PolicyPublishApi,
@@ -75,6 +77,11 @@ export function PolicyScreen({
         <Published published={published} held={state.kind === "ready" ? state.value : null} />
       )}
       {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
+      {publish !== undefined && (
+        <p>
+          <Link to={PREVIEW_PATH}>Preview a draft on your past actions</Link>
+        </p>
+      )}
       {publish !== undefined && (
         <PublishPolicy
           api={publish}
