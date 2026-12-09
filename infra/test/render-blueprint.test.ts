@@ -436,6 +436,15 @@ describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () =
     expect(api("LEVYRAIL_FREE_DAILY_ACTIONS")).toMatch(/^[0-9]{1,6}$/);
   });
 
+  it("LEVYRAIL_SANDBOX_BUDGET_MICROS is set on the API only, as whole micro-units the API accepts (ADR-014 §2.2)", () => {
+    // A bigint of micro-units (hard rule 1), 1 to 1e15 as `micros` of loadAuthConfig reads it; the
+    // API gives it to the propose call as the limit of the sandbox budget. The worker never reads it.
+    const v = api("LEVYRAIL_SANDBOX_BUDGET_MICROS");
+    expect(v).toMatch(/^[0-9]{1,16}$/);
+    expect(BigInt(v) >= 1n && BigInt(v) <= 1_000_000_000_000_000n).toBe(true);
+    expect(valueOf("levyrail-worker", "LEVYRAIL_SANDBOX_BUDGET_MICROS")).toBeUndefined();
+  });
+
   it("the first week is stricter than the defaults, and inside what the API accepts", () => {
     expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBeGreaterThan(0);
     expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBeLessThan(100); // default 100
