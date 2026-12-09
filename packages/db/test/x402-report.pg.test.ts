@@ -417,7 +417,10 @@ describePg("the x402 block of a result report (0062, real Postgres)", () => {
     const failed = await start(a, 30n);
     const executed = await start(a, 30n, W2);
     const notWritten = await start(a, 30n);
-    await report(failed, "failed", paid({ amount: 99n }));
+    // ADR-009 §2.5 as amended on 8/12/2026 (0080): `failed` gives the hold back only when it
+    // names no transaction. Before the amendment this report carried a block; the cases with a
+    // transaction are in the last test of this file.
+    await report(failed, "failed");
     await report(executed, "unknown", paid({ payer: W2, amount: 55n }));
     await report(notWritten, "unknown", paid({ amount: 30n }));
     expect((await stored(failed.action)).spend).toEqual(["HELD", "RELEASED"]);
@@ -535,5 +538,100 @@ describePg("the x402 block of a result report (0062, real Postgres)", () => {
       ),
       /org/i,
     );
+  });
+
+  it("failed with a transaction is not a release: UNKNOWN, the hold stays, a person resolves (ADR-009 §2.5 amended, 0080)", async () => {
+    const [a, b] = await pair();
+    const execution = async (action: string) => {
+      const [x] = await queryRows<{ status: string }>(
+        pgx.admin,
+        sql`select execution_status as status from actions where id = ${action}::uuid`,
+      );
+      const events = await queryRows<{ e: string }>(
+        pgx.admin,
+        sql`select to_status || ':' || source || ':' || coalesce(reason, '-') as e from action_events
+            where action_id = ${action}::uuid and axis = 'execution' and source <> 'token'
+            order by occurred_at, id`,
+      );
+      return { status: x?.status, events: events.map((r) => r.e) };
+    };
+    const resolve = (s: Started, to: "SUCCEEDED" | "FAILED", reason: string) =>
+      withOrg(app, s.t.org, (tx) =>
+        transition(
+          tx,
+          s.t.org,
+          s.action,
+          "execution",
+          "UNKNOWN",
+          to,
+          { kind: "user", id: s.t.user },
+          "operator",
+          new Date(),
+          reason,
+          to === "FAILED" ? { note: "checked", evidence: "checked" } : { note: "checked" },
+        ),
+      );
+    // With the block, in both tenants; the answer to the report says UNKNOWN.
+    const higher = await start(a, 30n);
+    const lower = await start(a, 30n, W2);
+    const ofB = await start(b, 30n);
+    for (const [s, x] of [
+      [higher, paid({ amount: 45n })],
+      [lower, paid({ payer: W2, amount: 10n })],
+      [ofB, paid({ amount: 30n })],
+    ] as const) {
+      const answer = await report(s, "failed", x);
+      expect(answer).toMatchObject({ outcome: "failed", executionStatus: "UNKNOWN", late: false });
+      expect(await execution(s.action)).toEqual({
+        status: "UNKNOWN",
+        events: ["UNKNOWN:report:failed_with_transaction"],
+      });
+      expect((await stored(s.action)).spend).toEqual(["HELD"]);
+    }
+    // The held amount still counts in the day: 30 + 30 held of 100, so 41 more is refused.
+    expect(await refusedLimit(b, 71n)).not.toBe("admitted");
+    // A transaction named without the block counts the same way.
+    const bare = await start(b, 20n, W2);
+    const bareAnswer = await withOrg(app, b.org, (tx) =>
+      reportExecutionResult(tx, {
+        actionId: bare.action,
+        tokenId: bare.tokenId,
+        tokenHash: bare.tokenHash,
+        apiKeyId: b.keys[0],
+        outcome: "failed",
+        externalActionId: `0x${"cd".repeat(32)}`,
+        cost: { state: "unknown" },
+        idempotencyKey: `report:${bare.action}:bare`,
+        fingerprint: hex(`body:${bare.action}:bare`),
+      }),
+    );
+    expect(bareAnswer.executionStatus).toBe("UNKNOWN");
+    expect((await execution(bare.action)).events).toEqual([
+      "UNKNOWN:report:failed_with_transaction",
+    ]);
+    expect((await stored(bare.action)).spend).toEqual(["HELD"]);
+    // The same report again is a replay: nothing moves.
+    expect(await report(higher, "failed", paid({ amount: 45n }))).toMatchObject({
+      replayed: true,
+      executionStatus: "UNKNOWN",
+    });
+    expect((await execution(higher.action)).events).toHaveLength(1);
+    // A person resolves: paid counts the larger of approved and reported; not paid releases.
+    await resolve(higher, "SUCCEEDED", "confirmed_executed");
+    await resolve(lower, "SUCCEEDED", "confirmed_executed");
+    await resolve(ofB, "FAILED", "confirmed_not_written");
+    await resolve(bare, "SUCCEEDED", "confirmed_executed");
+    expect((await stored(higher.action)).spend).toEqual(["HELD", "SPENT:45"]);
+    expect((await stored(lower.action)).spend).toEqual(["HELD", "SPENT:30"]);
+    expect((await stored(ofB.action)).spend).toEqual(["HELD", "RELEASED"]);
+    expect((await stored(bare.action)).spend).toEqual(["HELD", "SPENT:20"]);
+    // Without a transaction, `failed` is still a failure and a release.
+    const plain = await start(a, 5n);
+    expect((await report(plain, "failed")).executionStatus).toBe("FAILED");
+    expect(await execution(plain.action)).toEqual({
+      status: "FAILED",
+      events: ["FAILED:report:-"],
+    });
+    expect((await stored(plain.action)).spend).toEqual(["HELD", "RELEASED"]);
   });
 });

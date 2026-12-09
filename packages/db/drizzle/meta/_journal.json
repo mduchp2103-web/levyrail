@@ -561,6 +561,13 @@
       "when": 1796821637149,
       "tag": "0079_report_branding",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796821984249,
+      "tag": "0080_x402_failed_with_transaction",
+      "breakpoints": true
     }
   ]
 }
