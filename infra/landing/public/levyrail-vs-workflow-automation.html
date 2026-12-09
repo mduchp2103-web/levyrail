@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Levyrail vs workflow automation tools · Levyrail</title>
+    <meta
+      name="description"
+      content="Automation tools run the steps of a workflow. Levyrail adds approval of the exact version, a cost check before, a check of the result after and one receipt."
+    />
+    <link rel="canonical" href="https://levyrail.com/levyrail-vs-workflow-automation" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Levyrail vs workflow automation tools · Levyrail" />
+    <meta
+      property="og:description"
+      content="Automation tools run the steps of a workflow. Levyrail adds approval of the exact version, a cost check before, a check of the result after and one receipt."
+    />
+    <meta property="og:url" content="https://levyrail.com/levyrail-vs-workflow-automation" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/levyrail-vs-workflow-automation",
+            "url": "https://levyrail.com/levyrail-vs-workflow-automation",
+            "name": "Levyrail vs workflow automation tools · Levyrail",
+            "description": "Automation tools run the steps of a workflow. Levyrail adds approval of the exact version, a cost check before, a check of the result after and one receipt.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Can I use Levyrail with my automation tool?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Many teams use these together. Any workflow that can make an HTTP call can ask Levyrail before a step, do the work itself, then report the result."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Levyrail replace my automation tool?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Levyrail does not run your steps or connect your apps. It adds the policy, the approval, the check after and one receipt per action."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What does Levyrail verify at launch?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Posts on WordPress, a public web page, and a simple web check you declare. Other actions are recorded as self-reported, and as UNKNOWN when the outcome is unclear."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Levyrail vs workflow automation tools</h1>
+        <p class="lead">
+          Automation tools run the steps of a workflow. Levyrail decides whether a step may go ahead
+          and checks what actually happened. Many teams use these together.
+        </p>
+        <h2 id="automation">What workflow automation does</h2>
+        <p>
+          A workflow automation tool connects your apps and runs steps in order: when something
+          happens, do this, then that. Many now include an AI agent as one of the steps.
+        </p>
+        <p>That saves a lot of manual work, and it keeps a history of each run.</p>
+        <h2 id="gap">Where it stops</h2>
+        <p>
+          An automation tool does what the workflow says. A person approving a step is usually
+          something you build yourself, if you build it at all.
+        </p>
+        <p>
+          The run history shows that a step was sent and what the other app replied. It often does
+          not show that the result exists, that it matches what was approved, or that the step
+          stayed inside a budget.
+        </p>
+        <h2 id="compare">Side by side</h2>
+        <div class="table-wrap narrow">
+          <table>
+            <caption>
+              What each type of tool usually does. Automation tools vary; check the one you use.
+            </caption>
+            <thead>
+              <tr>
+                <td></td>
+                <th scope="col">Workflow automation</th>
+                <th scope="col">Levyrail</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Runs the steps of a workflow</th>
+                <td>Yes</td>
+                <td>No. Your agent or workflow does the work itself</td>
+              </tr>
+              <tr>
+                <th scope="row">Connects many apps</th>
+                <td>Yes, usually many</td>
+                <td>No. It works next to the tools that do</td>
+              </tr>
+              <tr>
+                <th scope="row">A person approves before it runs</th>
+                <td>If you build that step</td>
+                <td>Yes, when your policy asks</td>
+              </tr>
+              <tr>
+                <th scope="row">The approval covers one exact version</th>
+                <td>Rarely</td>
+                <td>Yes. A change needs a new approval</td>
+              </tr>
+              <tr>
+                <th scope="row">Checks the result at the source</th>
+                <td>Rarely</td>
+                <td>Yes where it can read it back, otherwise marked self-reported</td>
+              </tr>
+              <tr>
+                <th scope="row">Says when the outcome is unknown</th>
+                <td>Rarely</td>
+                <td>Yes. A person reviews it; Levyrail never guesses</td>
+              </tr>
+              <tr>
+                <th scope="row">Cost checked against a budget before it runs</th>
+                <td>Rarely</td>
+                <td>Yes</td>
+              </tr>
+              <tr>
+                <th scope="row">One switch stops all agents of an organisation</th>
+                <td>Varies</td>
+                <td>Yes</td>
+              </tr>
+              <tr>
+                <th scope="row">One receipt per action</th>
+                <td>Run history</td>
+                <td>Yes</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h2 id="when-enough">When automation alone is enough</h2>
+        <ul>
+          <li>The steps are fixed and nobody needs to say yes before they happen.</li>
+          <li>Nothing goes public and no money is spent without a person in the loop already.</li>
+          <li>The run history is all the proof anyone asks you for.</li>
+        </ul>
+        <h2 id="when-levyrail">When you need Levyrail</h2>
+        <ul>
+          <li>
+            An AI agent in the workflow can publish, change or spend, and a person must approve the
+            exact version first.
+          </li>
+          <li>
+            You must show a client or a manager what was done, not just what the workflow reported.
+          </li>
+          <li>
+            Agents call paid APIs and you want the cost checked against a budget before the action.
+          </li>
+          <li>You want one switch that stops every agent of an organisation at once.</li>
+        </ul>
+        <p>
+          Levyrail does not do the work. The agent or workflow does it with its own access, using
+          one execution token per action, and reports the result. Levyrail then reads the result
+          back where it can: posts on WordPress, a public web page and a simple web check at launch.
+          Everything else is marked self-reported.
+        </p>
+        <h2 id="questions">Questions</h2>
+        <h3>Can I use Levyrail with my automation tool?</h3>
+        <p>
+          Yes. Many teams use these together. Any workflow that can make an HTTP call can ask
+          Levyrail before a step, do the work itself, then report the result.
+        </p>
+        <h3>Does Levyrail replace my automation tool?</h3>
+        <p>
+          No. Levyrail does not run your steps or connect your apps. It adds the policy, the
+          approval, the check after and one receipt per action.
+        </p>
+        <h3>What does Levyrail verify at launch?</h3>
+        <p>
+          Posts on WordPress, a public web page, and a simple web check you declare. Other actions
+          are recorded as self-reported, and as UNKNOWN when the outcome is unclear.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+          <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
