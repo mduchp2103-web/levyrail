@@ -631,6 +631,20 @@
       "when": 1796834532630,
       "tag": "0089_client_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796840549944,
+      "tag": "0090_sandbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796841380808,
+      "tag": "0091_slack_install_flow",
+      "breakpoints": true
     }
   ]
 }
