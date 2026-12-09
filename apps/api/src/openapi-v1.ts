@@ -906,6 +906,8 @@ const DEFS: readonly Def[] = [
     ],
     errors: {
       "400": "validation_failed (a network or an asset outside the closed list is one)",
+      "409":
+        "version_conflict: another save of this wallet came first; nothing was written (ADR-009a §2.2)",
     },
   },
   {
