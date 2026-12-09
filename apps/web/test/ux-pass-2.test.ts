@@ -28,18 +28,35 @@ describe("UX pass, part 2", () => {
     expect(rule("header > a:first-child")).toMatch(/min-height:\s*44px/);
   });
 
-  it("a long amount or address in a table cell wraps instead of widening the page", () => {
-    expect(rule("td")).toMatch(/overflow-wrap:\s*anywhere/);
+  it("table cells keep numbers whole: a wide table scrolls instead of breaking amounts", () => {
+    expect(rule("td") ?? "").not.toMatch(/overflow-wrap:\s*anywhere/);
+    expect(rule("th") ?? "").not.toMatch(/overflow-wrap:\s*anywhere/);
   });
 
-  it("a read-only field looks different from one that can be typed in", () => {
-    const css = rule("input[readonly]");
+  it("a read-only field looks different, and the rule out-ranks the base field rule", () => {
+    const selector = 'input[readonly]:not([type="checkbox"]):not([type="radio"])';
+    expect(rule("textarea[readonly]")).toMatch(/border-style:\s*dashed/);
+    const css = rule(selector);
     expect(css).toMatch(/background:/);
     expect(css).toMatch(/border-style:\s*dashed/);
+    const text = file("src/styles.css");
+    // Same or higher specificity than the base rule, and after it, so it wins.
+    expect(text.indexOf(selector)).toBeGreaterThan(
+      text.indexOf('input:not([type="checkbox"]):not([type="radio"])'),
+    );
   });
 
-  it("a button that cannot be undone is marked, styled and keeps its focus ring", () => {
-    expect(rule('button[data-variant="danger"]')).toMatch(/border-color:\s*var\(--danger\)/);
+  it("a button that cannot be undone is marked and styled, hover included, with a distinct focus ring", () => {
+    const base = rule('button[data-variant="danger"]') ?? "";
+    expect(base).toMatch(/border-color:\s*var\(--danger\)/);
+    expect(base).toMatch(/color:\s*var\(--danger\)/);
+    expect(base).toMatch(/background:\s*transparent/);
+    const hover = rule('button[data-variant="danger"]:hover:not(:disabled)') ?? "";
+    expect(hover).toMatch(/background:\s*var\(--danger\)/);
+    expect(hover).toMatch(/color:\s*#fff/);
+    expect(rule('button[data-variant="danger"]:focus-visible')).toMatch(
+      /outline-color:\s*var\(--ink\)/,
+    );
     expect(file("src/styles.css")).toMatch(/--danger:\s*#[0-9a-f]{6}/i);
     for (const [path, label] of [
       ["src/ApiKeys.tsx", "Confirm: revoke"],
