@@ -209,44 +209,47 @@ export function ApiKeys({ api }: { api: Api }) {
           <p>A key&apos;s secret is shown once, when you create it.</p>
         </EmptyState>
       )}
-      <table tabIndex={0} aria-labelledby="keys-title">
-        <thead>
-          <tr>
-            <th>Key</th>
-            <th>Kind</th>
-            <th>Agent or user</th>
-            <th>Scopes</th>
-            <th>Created</th>
-            <th>State</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(load === "failed" ? [] : keys).map((k) => (
-            <tr key={k.id}>
-              <td>{k.prefix}…</td>
-              <td>{k.kind}</td>
-              <td>{k.kind === "agent" ? k.agent_name : k.user?.display_name}</td>
-              <td>{k.scopes.join(", ")}</td>
-              <td>{k.created_at}</td>
-              <td>
-                {k.revoked_at !== null ? (
-                  `revoked ${k.revoked_at}`
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy || confirming !== null}
-                    onClick={() => {
-                      setConfirming(k.id);
-                    }}
-                  >
-                    Revoke
-                  </button>
-                )}
-              </td>
+      {/* An empty list shows its empty state only, never a header-only table under it. */}
+      {!(load === "ready" && keys.length === 0) && (
+        <table tabIndex={0} aria-labelledby="keys-title">
+          <thead>
+            <tr>
+              <th>Key</th>
+              <th>Kind</th>
+              <th>Agent or user</th>
+              <th>Scopes</th>
+              <th>Created</th>
+              <th>State</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {(load === "failed" ? [] : keys).map((k) => (
+              <tr key={k.id}>
+                <td>{k.prefix}…</td>
+                <td>{k.kind}</td>
+                <td>{k.kind === "agent" ? k.agent_name : k.user?.display_name}</td>
+                <td>{k.scopes.join(", ")}</td>
+                <td>{k.created_at}</td>
+                <td>
+                  {k.revoked_at !== null ? (
+                    `revoked ${k.revoked_at}`
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy || confirming !== null}
+                      onClick={() => {
+                        setConfirming(k.id);
+                      }}
+                    >
+                      Revoke
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 }
