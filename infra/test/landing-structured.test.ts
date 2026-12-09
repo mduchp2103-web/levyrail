@@ -54,18 +54,25 @@ describe("/about structured data", () => {
   });
 
   it("names the founder as the page does, in Warsaw, Poland", () => {
-    // only what the page says: no title, no profile links
+    // only what the page says (#278 7552265513, 7554222732): no address, no profile links yet
     expect(Object.keys(person).sort()).toEqual(
-      ["@id", "@type", "address", "alternateName", "name", "worksFor"].sort(),
+      [
+        "@id",
+        "@type",
+        "affiliation",
+        "alternateName",
+        "description",
+        "homeLocation",
+        "jobTitle",
+        "name",
+        "nationality",
+        "worksFor",
+      ].sort(),
     );
     expect(person.name).toBe("Duc Do");
     expect(person.alternateName).toBe("Đỗ Minh Đức");
     expect(person.worksFor).toEqual({ "@id": org["@id"] });
-    expect(person.address).toEqual({
-      "@type": "PostalAddress",
-      addressLocality: "Warsaw",
-      addressCountry: "PL",
-    });
+    expect(person.homeLocation).toEqual({ "@type": "Place", name: "Warsaw, Poland" });
     expect(plain(read("about.html"))).toContain(
       "founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland",
     );
