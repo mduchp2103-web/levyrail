@@ -35,6 +35,7 @@ let grant: Record<string, unknown> = {};
 let slackStatus = 200;
 let logged: unknown[] = [];
 let completeThrows = false;
+let sealThrows = false;
 let finds = 0;
 let begins = 0;
 
@@ -113,6 +114,8 @@ registerSlackInstallRoutes(app, {
   appOrigin: ORIGIN,
   signedIn,
   sealInstallation: (binding, token) => {
+    // A failing seal may carry what it was given: the route must never log it.
+    if (sealThrows) throw new Error(`cannot seal ${token}`);
     sealedFor.push({ binding, token });
     return { keyId: "k1", nonce: Buffer.alloc(12), ciphertext: Buffer.alloc(17, 1) };
   },
@@ -142,6 +145,7 @@ beforeEach(() => {
   slackStatus = 200;
   logged = [];
   completeThrows = false;
+  sealThrows = false;
   finds = 0;
   begins = 0;
 });
@@ -332,6 +336,15 @@ describe("Slack installation (api-spec §4.15, fake store)", () => {
     expect(await install(A)).toBe("?error=oauth_failed");
     expect(logged).toEqual([["slack install callback: database error"]]);
     expect(JSON.stringify(logged)).not.toContain(TOKEN);
+  });
+
+  it("callback: a seal failure is oauth_failed, logged as its own fixed line, and nothing is stored", async () => {
+    sealThrows = true;
+    expect(await install(A)).toBe("?error=oauth_failed");
+    expect(logged).toEqual([["slack install callback: seal error"]]);
+    expect(JSON.stringify(logged)).not.toContain(TOKEN);
+    expect(stored).toEqual([]);
+    expect(rows).toEqual([]);
   });
 
   it("read and revoke: the session's org only; a second revoke answers the same", async () => {

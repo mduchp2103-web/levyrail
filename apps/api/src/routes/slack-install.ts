@@ -218,12 +218,19 @@ export function registerSlackInstallRoutes(app: Hono<Env>, slack: SlackInstallDe
     }
     // 4. Sealed for the flow's org, stored in the one call that checks the flow's session.
     const id = uuidv7();
-    let outcome: SlackInstallOutcome;
+    let sealed: SealedSecret;
     try {
-      const sealed = slack.sealInstallation(
+      sealed = slack.sealInstallation(
         { orgId: flow.orgId, installationId: id, teamId: grant.teamId },
         grant.token,
       );
+    } catch {
+      // Its own fixed line, never the error: a seal failure may carry the token.
+      slack.logger?.error("slack install callback: seal error");
+      return failed("oauth_failed");
+    }
+    let outcome: SlackInstallOutcome;
+    try {
       outcome = await store.complete({
         stateHash,
         id,
