@@ -68,13 +68,14 @@ exactly one form, computed by one pure function, `canonicalSearchConsoleSite`, i
   (punycode for IDN) with no trailing dot. `SC-Domain:Example.COM.` becomes
   `sc-domain:example.com`.
 - **URL-prefix property:** the URL is parsed with WHATWG `URL`.
-  - The scheme is `http` or `https`.
+  - The scheme is `https` only (F1b §2); `http` properties are not supported at the debut.
   - The host is lower-case ASCII, with no default port.
   - The path is kept as written, and a `/` is added at the end if it is missing.
   - `https://Example.com:443` becomes `https://example.com/`.
 - **Refused** (`invalid_site_url`): userinfo, a query, a fragment, another scheme, an IP literal,
-  an empty host, or anything over 2048 bytes. These are two new error codes, `invalid_site_url`
-  (`422`) and `connector_limit` (§2.1, `409`); C3 adds them to the contract and the API spec.
+  an empty host, or anything over 2048 bytes. `invalid_site_url` is F1b §2's payload code; `start`
+  answers it too (`422`). `connector_limit` (§2.1, `409`) is new. C3 adds both route answers to the
+  contract and the API spec.
 - **Where it is applied:**
   - At `start`, on the person's input, before the uniqueness check, the ownership read and
     `begin`. The flow row and the account keep only the canonical form.
