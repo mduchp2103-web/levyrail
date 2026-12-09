@@ -5,8 +5,9 @@
 //
 // 1. `X-Slack-Signature`: `v0=` + HMAC-SHA256 under the signing secret of
 //    `v0:<X-Slack-Request-Timestamp>:<raw body>`, compared in constant time, the timestamp within
-//    5 minutes either side, computed over the body as received, before anything parses it. Bad,
-//    missing or over the size bound: 401, nothing read, written or logged. Slack's
+//    5 minutes either side, computed over the body as received (strict UTF-8, a BOM kept, so the
+//    text is those bytes exactly), before anything parses it. Bad, missing, not UTF-8 or over the
+//    size bound: 401, nothing read, written or logged. Slack's
 //    `url_verification` challenge is answered only after this.
 // 2. Slack's own signed fields: the workspace (`team_id`, `team.id`) and the person (`user`); the
 //    tenant comes from the database functions, never from the body (hard rule 2).
@@ -16,7 +17,8 @@
 //
 // A press (`block_actions`) is decided by the path every provider shares (./chat-press.ts). Its
 // answer is an ephemeral message posted once to Slack's `response_url` (hooks.slack.com only, no
-// redirect, bounded, never retried: rule 5), after the 200, so Slack has its answer within 3 s.
+// redirect, bounded, never retried: rule 5). It starts once the decision has committed and is not
+// awaited: the 200 goes out right after, so Slack has its answer within 3 s.
 // A request Slack retries (`X-Slack-Retry-Num`: it had no answer in 3 s) is acknowledged and not
 // read: the first one is done or under way, and everything it can carry is idempotent by state.
 import {
@@ -30,7 +32,6 @@ import type { Env } from "../auth.js";
 import { AuthConfigError } from "../auth/config.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
-import { readBounded } from "./actions.js";
 import type { ChatRouteDeps } from "./chat.js";
 import { decideChatPress } from "./chat-press.js";
 
@@ -66,6 +67,53 @@ export function slackSigningSecretOf(
   return raw;
 }
 
+/**
+ * The values `LEVYRAIL_SLACK_SIGNING_SECRET` must differ from: the API's own keys, Telegram's
+ * secrets, the connector key and every OAuth client secret (`LEVYRAIL_…_CLIENT_SECRET`).
+ */
+export function slackOtherSecretsOf(env: Readonly<Record<string, string | undefined>>): string[] {
+  const named = [
+    "LEVYRAIL_SESSION_SECRET",
+    "LEVYRAIL_IP_HASH_KEY",
+    "LEVYRAIL_API_KEY_PEPPER",
+    "LEVYRAIL_CHAT_CODE_KEY",
+    "LEVYRAIL_TELEGRAM_WEBHOOK_SECRET",
+    "LEVYRAIL_TELEGRAM_BOT_TOKEN",
+    "LEVYRAIL_CONNECTOR_SECRET_KEY",
+  ];
+  const clientSecrets = Object.keys(env).filter((k) => /^LEVYRAIL_\w+_CLIENT_SECRET$/.test(k));
+  return [...named, ...clientSecrets]
+    .map((k) => env[k])
+    .filter((v): v is string => v !== undefined && v !== "");
+}
+
+/**
+ * The body under `limit` bytes as exactly the text Slack signed: strict UTF-8 with a leading BOM
+ * kept, so the HMAC of the text is the HMAC of the bytes received. Over the bound or not UTF-8:
+ * null.
+ */
+async function readSignedBody(req: Request, limit: number): Promise<string | null> {
+  if (req.body === null) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+  } catch {
+    return null;
+  }
+}
+
 const obj = (v: unknown): Record<string, unknown> | undefined =>
   typeof v === "object" && v !== null && !Array.isArray(v)
     ? (v as Record<string, unknown>)
@@ -93,7 +141,7 @@ export function registerSlackWebhook(
   const respond = slack.respond ?? respondOnce;
 
   app.post(SLACK_WEBHOOK_PATH, async (c) => {
-    const raw = await readBounded(c.req.raw, MAX_BODY);
+    const raw = await readSignedBody(c.req.raw, MAX_BODY);
     const now = (deps.now ?? (() => new Date()))();
     if (
       raw === null ||

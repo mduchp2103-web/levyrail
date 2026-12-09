@@ -12813,6 +12813,10 @@
               "agent_name": {
                 "type": "string",
                 "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+              },
+              "sandbox": {
+                "type": "boolean",
+                "const": true
               }
             },
             "required": ["kind", "agent_name"],
@@ -16172,6 +16176,9 @@
                   "enum": ["actions:write", "actions:read", "receipts:read"]
                 }
               },
+              "sandbox": {
+                "type": "boolean"
+              },
               "key": {
                 "type": "string",
                 "pattern": "^lr_(live|test)_[0-9a-z]{8}_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
@@ -16185,6 +16192,7 @@
               "kind",
               "agent_name",
               "scopes",
+              "sandbox",
               "key"
             ]
           },
@@ -16677,9 +16685,21 @@
                   "type": "string",
                   "enum": ["actions:write", "actions:read", "receipts:read"]
                 }
+              },
+              "sandbox": {
+                "type": "boolean"
               }
             },
-            "required": ["id", "prefix", "created_at", "revoked_at", "kind", "agent_name", "scopes"]
+            "required": [
+              "id",
+              "prefix",
+              "created_at",
+              "revoked_at",
+              "kind",
+              "agent_name",
+              "scopes",
+              "sandbox"
+            ]
           },
           {
             "type": "object",
