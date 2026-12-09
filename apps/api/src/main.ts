@@ -1,7 +1,12 @@
 import { type TokenKeys, TokenKeyError, loadTokenKeys } from "@levyrail/actions-core";
 import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
-import { type Db, KILL_SWITCH_WAIT_MS, createPinnedPool } from "@levyrail/db";
+import {
+  type Db,
+  KILL_SWITCH_WAIT_MS,
+  createPinnedPool,
+  sealSlackInstallationSecret,
+} from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -18,11 +23,13 @@ import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
+import { dbSlackInstallStore } from "./db-slack-install-store.js";
 import {
   ConnectConfigError,
   boundedConnectFetch,
   connectClientsFromEnv,
 } from "./routes/connect-providers.js";
+import { slackClientFromEnv } from "./routes/slack-install-provider.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { slackOtherSecretsOf, slackSigningSecretOf } from "./routes/slack-webhook.js";
 import { StartupError, checkApiStartup } from "./startup.js";
@@ -275,6 +282,8 @@ export async function main(
   const slackSigningSecret = slackSigningSecretOf(env, slackOtherSecretsOf(env));
   // The connect buttons (ADR-011 §2.5, §2.7): checked before anything is opened, as sign-in's.
   const connectClients = connectClientsFromEnv(env);
+  // The Slack app (api-spec §4.15), by the same rule: half a pair stops the start-up here.
+  const slackClient = slackClientFromEnv(env);
   const pool = createPool(config);
   const signIn = auth.signIn;
   const authPool = signIn === null ? null : createAuthPool(config, signIn);
@@ -359,6 +368,20 @@ export async function main(
             flows: dbConnectFlowStore(db),
             fetch: boundedConnectFetch,
             appOrigin: signIn.appOrigin,
+          },
+        }),
+    // The Slack installation (spec §4.15) ends on the dashboard's settings page: without sign-in
+    // settings or the Slack app (or, in app.ts, the connector key) the four routes are not there.
+    ...(signIn === null || slackClient === null
+      ? {}
+      : {
+          slackInstall: {
+            client: slackClient,
+            store: dbSlackInstallStore(db),
+            fetch: boundedConnectFetch,
+            appOrigin: signIn.appOrigin,
+            // The connector key is the app's (spec §4.15); AAD slack-installation:<org>:<id>:<team>.
+            seal: sealSlackInstallationSecret,
           },
         }),
     // The Telegram webhook (F2 spec §6): the secret Telegram sends back; the route also needs `chat`.

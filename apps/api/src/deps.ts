@@ -14,6 +14,7 @@ import type { SlackWebhookDeps } from "./routes/slack-webhook.js";
 import type { TelegramWebhookDeps } from "./routes/telegram-webhook.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
 import type { ConnectOAuthDeps } from "./routes/connect-oauth.js";
+import type { SlackInstallDeps, SlackSeal } from "./routes/slack-install.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
 
 export interface ApiDeps {
@@ -142,6 +143,14 @@ export interface ApiDeps {
    * the connector routes' own. Absent → the two routes are not registered (404, as before).
    */
   readonly connectOAuth?: Pick<ConnectOAuthDeps, "providers" | "flows" | "fetch" | "appOrigin">;
+  /**
+   * The Slack installation (api-spec §4.15): the app, the store, the call to Slack, the web's
+   * origin and the seal of a bot token. The session gate and the sealing key are the connector
+   * routes' own. Absent, or no sealing key → the four routes are not registered (404).
+   */
+  readonly slackInstall?: Pick<SlackInstallDeps, "client" | "store" | "fetch" | "appOrigin"> & {
+    readonly seal: SlackSeal;
+  };
   /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
   readonly maxLiveKeys?: number;
   /**
