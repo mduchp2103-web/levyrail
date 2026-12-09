@@ -46,8 +46,9 @@ try {
 }
 ```
 
-A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of
-a `wallet_limit_exceeded` (`held` is a decimal string of atomic units: `BigInt(e.held)`).
+A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of a
+`wallet_limit_exceeded` (`held` only for `per_day` or `per_month`, a decimal string of atomic units:
+`BigInt(e.held)`).
 
 ## What it resends, and what it never does
 
