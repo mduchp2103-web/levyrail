@@ -29,10 +29,13 @@ it("the answer has the focus as soon as it is on the page", async () => {
     if (done !== null && seen.length === 0) seen.push(document.activeElement === done);
   });
   observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-  finish({ state: "verified" });
-  await waitFor(() => {
-    expect(seen).toHaveLength(1);
-  });
-  observer.disconnect();
+  try {
+    finish({ state: "verified" });
+    await waitFor(() => {
+      expect(seen).toHaveLength(1);
+    });
+  } finally {
+    observer.disconnect();
+  }
   expect(seen).toEqual([true]);
 });
