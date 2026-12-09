@@ -83,6 +83,16 @@ describe("parseSlackInteraction", () => {
     expect(parseSlackInteraction(body(p))).toBeNull();
   });
 
+  it("user.team_id is required and must be a string (Slack always sends it)", () => {
+    for (const user of [{ id: "U0123ABCD" }, { id: "U0123ABCD", team_id: 12 }])
+      expect(parseSlackInteraction(body(payload({ user })))).toBeNull();
+  });
+
+  it("an org-wide Grid install (team null, an enterprise object) is refused", () => {
+    const p = payload({ team: null, enterprise: { id: "E0A1B2C3D" } });
+    expect(parseSlackInteraction(body(p))).toBeNull();
+  });
+
   it("the body must be exactly one `payload` field holding a JSON object", () => {
     const json = JSON.stringify(payload());
     for (const raw of [
@@ -105,6 +115,7 @@ describe("parseSlackInteraction", () => {
       "https://hooks.slack.com/services/T0/B0/x",
       "https://hooks.slack.com/actions/x?y=1",
       42,
+      undefined,
     ]) {
       const press = parseSlackInteraction(body(payload({ response_url: url })));
       expect(press?.promptId).toBe(PROMPT);
