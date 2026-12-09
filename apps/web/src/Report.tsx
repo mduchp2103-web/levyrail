@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import { BrandingSettings } from "./BrandingSettings.js";
+import type { BrandingApi } from "./branding.js";
 import { formatMicros } from "./money.js";
 import type { MonthlyReport, ReportApi, ReportRow } from "./report.js";
 import { Link } from "./router.js";
@@ -55,7 +57,16 @@ export function lastMonths(now: Date): string[] {
   });
 }
 
-export function Report({ api, now = () => new Date() }: { api: ReportApi; now?: () => Date }) {
+export function Report({
+  api,
+  branding,
+  now = () => new Date(),
+}: {
+  api: ReportApi;
+  /** The branding of the client version (F3 §3); the section is left out without it. */
+  branding?: BrandingApi;
+  now?: () => Date;
+}) {
   // Worked out on every render, so a page left open into a new UTC month offers it.
   const months = lastMonths(now());
   const [month, setMonth] = useState(months[0] ?? "");
@@ -118,6 +129,7 @@ export function Report({ api, now = () => new Date() }: { api: ReportApi; now?: 
       {state.kind === "ready" && (
         <ReportBody report={state.report} current={state.report.month === months[0]} />
       )}
+      {branding !== undefined && <BrandingSettings api={branding} />}
     </section>
   );
 }
