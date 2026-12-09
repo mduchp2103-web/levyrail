@@ -7,16 +7,18 @@ import type { MonthlyReport, ReportApi, ReportRow } from "./report.js";
 import { Link } from "./router.js";
 
 export const REPORT_PATH = "/report";
+/** The client version of the report (ClientReport.tsx); kept here so the two files do not import each other. */
+export const CLIENT_REPORT_PATH = "/report/client";
 
 type State =
   | { readonly kind: "loading" | "failed" | "bad-month" }
   | { readonly kind: "ready"; readonly report: MonthlyReport };
 
 /** An amount as text, never a `number` (hard rule 1); an unreadable one says so. */
-const money = (micros: string, currency: string) =>
+export const money = (micros: string, currency: string) =>
   `${formatMicros(micros) ?? "unreadable amount"} ${currency}`;
 
-function rowCost(cost: ReportRow["cost"]): string {
+export function rowCost(cost: ReportRow["cost"]): string {
   // A cost that is not known yet is "pending", never 0 (hard rule 7).
   if (cost.state === "pending") return "pending";
   if (cost.state === "not_applicable" || cost.amount === null) return "none";
@@ -28,7 +30,7 @@ function rowCost(cost: ReportRow["cost"]): string {
     : `${total}, metered (${money(self_reported_micros, currency)} self-reported)`;
 }
 
-const COUNTS: readonly (readonly [
+export const COUNTS: readonly (readonly [
   keyof Omit<MonthlyReport["totals"], "succeeded_by_evidence">,
   string,
 ])[] = [
@@ -128,6 +130,12 @@ export function Report({
       )}
       {state.kind === "ready" && (
         <ReportBody report={state.report} current={state.report.month === months[0]} />
+      )}
+      {branding !== undefined && (
+        <p>
+          <Link to={CLIENT_REPORT_PATH}>Client version</Link>: this month under your name, to print
+          or save as a PDF.
+        </p>
       )}
       {branding !== undefined && <BrandingSettings api={branding} />}
     </section>

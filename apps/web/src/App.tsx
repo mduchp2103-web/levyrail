@@ -26,6 +26,7 @@ import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { ReceiptPage } from "./Receipt.js";
+import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { type BrandingApi, createBrandingApi } from "./branding.js";
@@ -318,6 +319,13 @@ export function App({ client, humanCheck }: AppProps) {
     );
   }
   const { session } = state;
+  // The client version is handed to someone who has no login: no app header, no Levyrail name.
+  if (path === CLIENT_REPORT_PATH)
+    return (
+      <main key={`${session.org.id}:${session.user.id}`}>
+        <ClientReport api={screens} />
+      </main>
+    );
   return (
     <>
       <header>

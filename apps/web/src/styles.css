@@ -320,3 +320,34 @@ label > select {
     display: none;
   }
 }
+/* The client version of the report (F3 §5): the agency's accent, and a clean printed page. */
+.client-head {
+  border-bottom: 4px solid var(--accent);
+  margin-bottom: 16px;
+}
+.client-head img {
+  max-height: 64px;
+  max-width: 240px;
+}
+.client-footer-text {
+  white-space: pre-line;
+}
+.client-foot {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+}
+@media print {
+  .screen-only {
+    display: none;
+  }
+  .client-report {
+    color: #000;
+    background: #fff;
+  }
+  .client-report tr {
+    break-inside: avoid;
+  }
+  .client-report h2 {
+    break-after: avoid;
+  }
+}
