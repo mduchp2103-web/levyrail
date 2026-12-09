@@ -24,6 +24,8 @@ export LOAD_RUN_ID=local-a01
 K6_NO_USAGE_REPORT=true k6 run tests/load/delegated.js
 ```
 
+Set `LOAD_SMOKE=1` for the six-workflow PostgreSQL smoke before running the long profile. Use a fresh `LOAD_RUN_ID` for the long run.
+
 The profile ramps for one minute, then schedules 577 workflows/minute for 10 minutes. Five baseline requests per workflow plus 10% approvals, 5% parallel token requests and 5% parallel reports yield approximately 50 HTTP requests/sec. Two actions in every 100 share a provider request ID in one org. Two percent of action reads check a preseeded fixture belonging to the other org. A token pair uses separate keys and must yield one token. A report pair reuses its key and must return the same result. All actions are delegated and all execution outcomes are synthetic.
 
 Each primary route requires p95 below 500 ms. A failed assertion, unexpected status, dropped iteration or unexpected HTTP failure fails the run. The ordinary rate-limit suite covers expected 429s separately. Check the `levyrail_workload_requests` count against the sustained iteration rate when recording results.
