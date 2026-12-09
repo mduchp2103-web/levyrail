@@ -45,6 +45,7 @@ const row = (wallet: string, over: Partial<WalletLimit> = {}): WalletLimit => ({
   allowed_recipients: null,
   totals: NO_TOTALS,
   updated_at: "2026-12-08T10:00:00Z",
+  version: 1,
   ...over,
 });
 
@@ -105,6 +106,7 @@ describe("the request a wallet form makes (api-spec §4.14 PUT)", () => {
         max_per_day: null,
         max_per_month: "0",
         allowed_recipients: null,
+        if_version: null,
       },
     });
     const whole = toRequest(form({ token: `${COIN.network} ${COIN.asset}`, perDay: "3" }), [COIN]);
@@ -165,6 +167,7 @@ describe("setting a wallet's limits on /wallets", () => {
         max_per_day: null,
         max_per_month: null,
         allowed_recipients: null,
+        if_version: null,
       },
     ]);
     expect(await screen.findByText(addr("a"))).toBeTruthy();

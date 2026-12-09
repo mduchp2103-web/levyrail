@@ -25,6 +25,7 @@ const saved = (wallet: string): WalletLimit => ({
   allowed_recipients: null,
   totals: { held_today: "0", spent_today: "0", held_this_month: "0", spent_this_month: "0" },
   updated_at: "2026-12-08T10:00:00Z",
+  version: 1,
 });
 function fake(data: WalletLimit[], more: boolean): { api: WalletsApi; puts: unknown[] } {
   const puts: unknown[] = [];
