@@ -165,8 +165,12 @@ All `SECURITY DEFINER`, `search_path` pinned, `REVOKE ALL … FROM PUBLIC` (the 
   the linking of §2.3 for a token that carries an identity; such a token is found only when the
   argument equals its stored hash (§2.2). A token without an identity (a real magic link) ignores
   the argument and behaves exactly as today; the test of that path is not touched.
-- Connect (§2.5) has its own two functions, executed by `levyrail_app` **as the session's user**,
-  like `connect_connector_account` today.
+- Connect (§2.5) has its own three functions, executed by `levyrail_app` (migration 0083):
+  `oauth_begin_connect` **as the session's user**, like `connect_connector_account` today;
+  `oauth_find_connect`, which reads the org and host of a live flow by its state hash without
+  consuming it and needs no org in the session (the callback has none; the org is needed to seal
+  the token); and `oauth_complete_connect`, the one statement that consumes the flow and stores
+  the account as the flow's user.
 
 ADR-005a's sentence "no function takes a bare e-mail address from a runtime role" still holds for
 `levyrail_app`. `levyrail_auth` could already mint a token for any address (`create_magic_link`);
@@ -191,6 +195,8 @@ against OAuth for new platforms and reserve `read_only` for extensions: #812; fo
   flow's user still holds a role that may connect an account** (a role lowered between `start` and
   `callback` ends the flow), all in the one database call that stores the account; else the flow is
   refused and nothing is stored.
+  Users have no role yet: until they do, "a role that may connect" is "still a user of the flow's
+  org", and the role check joins `oauth_connect_allowed()` in the migration that adds roles.
 - **Shopify:** `shop` must match `^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$` before any redirect;
   the callback's `hmac` is verified with the client secret and its `shop` must equal the flow's
   `host`. Scope asked: `read_orders`.

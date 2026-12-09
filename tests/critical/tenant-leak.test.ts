@@ -64,8 +64,6 @@ const swept: Record<string, Call> = {
   "POST /v1/approvals/{action_id}/decision": (f, bearer, id, hash) =>
     Promise.resolve(f.decide(bearer, id, hash)),
 };
-/** Tax-era routes, removed from the running API by LEV-005a (C2); they carry no action data. */
-const archived = new Set(["GET /v1/receipts/{id}", "POST /v1/quotes/{id}/bind"]);
 /** Session-only routes (a key is refused), swept in their own block below. */
 const sweptBySession = new Set([
   "POST /v1/api-keys/{id}/revoke",
@@ -130,7 +128,6 @@ describePg("tenant leak — every route with a path parameter", () => {
     const unswept = withParameter.filter(
       (r) =>
         !(r in swept) &&
-        !archived.has(r) &&
         !sweptBySession.has(r) &&
         !providerParameter.has(r) &&
         !sweptDelegated.has(r) &&
