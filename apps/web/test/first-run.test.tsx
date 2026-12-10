@@ -241,7 +241,7 @@ describe("first run: magic link → workspace → key → first action → recei
     // The customer's agent reports success; nothing was verified.
     w.state.execution = "SUCCEEDED";
     fireEvent.click(await screen.findByRole("link", { name: "Receipt" }));
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     const evidence = screen.getByText("Evidence level", { selector: "dt" }).nextElementSibling;
     expect(evidence?.textContent).toBe("Self-reported by the customer: not checked by Levyrail");
     const verification = within(screen.getByRole("region", { name: "Verification" }));
