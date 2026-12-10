@@ -303,7 +303,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
-| `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal)  |
+| `POST /v1/actions/{id}/publication`             | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6, proposal)  |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)            |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),

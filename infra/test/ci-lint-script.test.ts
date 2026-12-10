@@ -2,16 +2,22 @@
 // process per directory (one process for all of them ran out of memory at 8 GB when a change in
 // packages/contracts reached 23 directories). A fake ESLint records each call, so no real lint runs.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
+const made: string[] = [];
+afterEach(() => {
+  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
 function run(args: string[], failOn?: string) {
   const dir = mkdtempSync(join(tmpdir(), "lint-sh-"));
+  made.push(dir);
   const log = join(dir, "calls.log");
   const fake = join(dir, "eslint");
   writeFileSync(

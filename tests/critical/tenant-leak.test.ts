@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { OpenWorkflowResponse, ProposeActionResponse } from "@levyrail/contracts";
 import {
+  actionAgents,
   actionEvents,
   actionObservations,
   actions,
@@ -67,6 +68,7 @@ const swept: Record<string, Call> = {
 };
 /** Session-only routes (a key is refused), swept in their own block below. */
 const sweptBySession = new Set([
+  "POST /v1/actions/{id}/publication",
   "POST /v1/api-keys/{id}/revoke",
   "DELETE /v1/connectors/accounts/{id}",
   "POST /v1/chat/identities/{id}/confirm",
@@ -92,7 +94,6 @@ const sweptDelegated = new Set([
  * as soon as one is served; it then moves to a sweep table (tests/critical is C4's: ask C4).
  */
 const notServed = [
-  "POST /v1/actions/{id}/publication",
   "GET /public/receipts/{public_id}",
   // Connector sign-in (ADR-011 §2.5): its callback will bind an org, so it moves to a sweep when
   // it is served.
@@ -1094,7 +1095,7 @@ describePg("tenant leak — session routes of connectors and chat (F1 §5b, F2 �
     };
     const call = (method: "POST" | "DELETE", path: string, who: Person) =>
       app.request(path, { method, headers: who.headers });
-    return { pg, people, call };
+    return { pg, people, call, app };
   };
 
   /** A pending chat identity of `who`, made the way the webhook makes it. */
@@ -1220,6 +1221,60 @@ describePg("tenant leak — session routes of connectors and chat (F1 §5b, F2 �
         200,
       );
       expect(await revoked()).toEqual([...before, accountA, accountB].sort());
+    } finally {
+      await pg.close();
+    }
+  });
+  it("publishing a receipt: the agency, a sibling client and another tenant get the 404 of a missing id and write nothing", async () => {
+    const { pg, people, app } = await world();
+    try {
+      const publish = (id: string, who: Person, on: boolean) =>
+        app.request(`/v1/actions/${id}/publication`, {
+          method: "POST",
+          headers: { ...who.headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ public: on }),
+        });
+      const rows = async () =>
+        (await pg.adminPool.query("select id from receipt_publications")).rows.length;
+      // An action of A that is not publishable (no verification yet): the foreigners must not be
+      // able to tell it from a missing id, and its own org gets the 409 of "not publishable".
+      const key = randomUUID();
+      const agent = (
+        await pg.admin.insert(actionAgents).values({ orgId: people.a.org, name: "w" }).returning()
+      )[0];
+      const [action] = await withOrg(pg.app, people.a.org, (tx) =>
+        tx
+          .insert(actions)
+          .values({
+            orgId: people.a.org,
+            type: "http.request",
+            agentId: agent?.id ?? "",
+            idempotencyKey: key,
+            fingerprint: hex(key),
+            targetKind: "generic",
+            executionMode: "delegated",
+            snapshotSchema: "levyrail.action.v1",
+            snapshotHash: hex(`snap:${key}`),
+            expiresAt: new Date(Date.now() + 3_600_000),
+          })
+          .returning(),
+      );
+      const id = action?.id ?? "";
+      expect(id).not.toBe("");
+      for (const who of [people.p, people.a2, people.b])
+        for (const on of [true, false])
+          await sameAs(
+            await publish(id, who, on),
+            await publish(missingId, who, on),
+            id,
+            `${who.user} ${String(on)}`,
+          );
+      expect(await rows()).toBe(0);
+
+      // Control: its own org reaches the action (409: nothing verified yet) and writes nothing.
+      const own = await publish(id, people.a, true);
+      expect(own.status).toBe(409);
+      expect(await rows()).toBe(0);
     } finally {
       await pg.close();
     }

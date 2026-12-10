@@ -1474,7 +1474,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/actions/{id}/publication",
     id: "setActionPublication",
-    status: "planned",
+    status: "implemented",
     summary: "Publish or withdraw the public receipt of a verified action (spec §6.6)",
     credential: "session",
     audience: "dashboard",
