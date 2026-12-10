@@ -1,9 +1,9 @@
-"""Function-calling tools for an agent: the four tools of the MCP server, for any model that calls
+"""Function-calling tools for an agent: the six tools of the MCP server, for any model that calls
 functions (docs/integrations/function-calling.md).
 
-``propose_action``, ``check_budget``, ``get_receipt`` and ``report_result`` are the same tools,
-with the same input schemas and the same answers, as ``packages/mcp-server``
-(docs/integrations/mcp-server.md).
+``propose_action``, ``check_budget``, ``get_receipt``, ``get_action``, ``list_actions`` and
+``report_result`` are the same tools, with the same input schemas and the same answers, as
+``packages/mcp-server`` (docs/integrations/mcp-server.md).
 ``definitions()`` gives them as JSON Schema; ``anthropic_tools()``, ``openai_tools()`` and
 ``openai_responses_tools()`` wrap them in each API's shape; ``run_tool`` runs one call the model
 made.
@@ -171,6 +171,12 @@ def _check(schema: dict[str, Any], value: object, path: str, out: list[dict[str,
             out.append({"path": path, "message": "is not one of the allowed values"})
         elif "pattern" in schema and re.fullmatch(schema["pattern"], value) is None:
             out.append({"path": path, "message": "does not have the required form"})
+    elif kind == "integer":
+        # a bool is an int to Python and a float may hold a whole number: neither is a JSON integer
+        if not isinstance(value, int) or isinstance(value, bool):
+            out.append({"path": path, "message": "must be an integer"})
+        elif not schema.get("minimum", value) <= value <= schema.get("maximum", value):
+            out.append({"path": path, "message": "is out of range"})
 
 
 def _redact(text: str, *secrets: str) -> str:
@@ -368,6 +374,10 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
             reply: Any = client.actions.propose(rest, idempotency_key=key)  # type: ignore[arg-type]
         elif name == "check_budget":
             reply = client.budget.get({"currency": args["currency"]} if "currency" in args else {})
+        elif name == "get_action":
+            reply = client.actions.get(args["action_id"])
+        elif name == "list_actions":
+            reply = client.actions.list(args)  # type: ignore[arg-type]
         else:
             reply = client.actions.receipt(args["action_id"])
     except Exception as e:
