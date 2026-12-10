@@ -6,14 +6,14 @@
     <title>MCP server docs · Levyrail</title>
     <meta
       name="description"
-      content="Connect an agent to the Levyrail MCP server with one header. Four tools: propose, check the budget, report and read receipts. None can approve."
+      content="Connect an agent to the Levyrail MCP server with one header. Six tools: propose, check the budget, report, read receipts and action status. None can approve."
     />
     <link rel="canonical" href="https://levyrail.com/docs-mcp" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="MCP server docs · Levyrail" />
     <meta
       property="og:description"
-      content="Connect an agent to the Levyrail MCP server with one header. Four tools: propose, check the budget, report and read receipts. None can approve."
+      content="Connect an agent to the Levyrail MCP server with one header. Six tools: propose, check the budget, report, read receipts and action status. None can approve."
     />
     <meta property="og:url" content="https://levyrail.com/docs-mcp" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
@@ -51,8 +51,8 @@
           <h1>MCP server</h1>
           <p class="lead">
             An agent tool that can use a remote MCP server with a custom header can use Levyrail
-            through four tools. Your agent key decides the workspace; no tool takes a tenant or a
-            key as input.
+            through six tools. Your agent key decides the workspace; no tool takes a tenant or a key
+            as input.
           </p>
           <h2 id="connect">Connect</h2>
           <p>
@@ -73,7 +73,7 @@
             The key travels only in the <code>Authorization</code> header. The server forwards it to
             the API and never stores or logs it.
           </p>
-          <h2 id="tools">The four tools</h2>
+          <h2 id="tools">The six tools</h2>
           <div class="table-wrap" tabindex="0" role="group" aria-labelledby="tools">
             <table>
               <caption>
@@ -114,6 +114,16 @@
                 <tr>
                   <th scope="row"><code>get_receipt</code></th>
                   <td>Reads the receipt of an action.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>get_action</code></th>
+                  <td>Reads where one action stands: approved, run, verified. Read-only.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>list_actions</code></th>
+                  <td>
+                    Lists this key's actions, one page at a time, filtered by status. Read-only.
+                  </td>
                 </tr>
               </tbody>
             </table>

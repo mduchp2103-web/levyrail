@@ -126,7 +126,8 @@ A press counts only from a linked Slack account. Linking goes like this (F2 §2,
    and that direct message is where approval requests will go.
 4. **Slack shows no answer.** The app replies nothing, whether the code was valid, wrong, used or
    expired: it holds no token before the code names the org. Too many wrong codes are limited as
-   for Telegram (5 per account per hour, 200 per hour in all).
+   for Telegram (5 per account per hour, 200 per hour in all). If Levyrail fails to store the link (a database error), Slack is
+   still answered and its retry is not read, so nothing is linked: the person sends the code again.
 5. The person confirms the new identity in the dashboard (Settings, Notifications); only then can
    it approve.
 
