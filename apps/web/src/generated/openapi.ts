@@ -2014,19 +2014,77 @@ export interface components {
             type: string;
             snapshot: {
                 hash: string;
+                /** @constant */
+                schema?: "levyrail.cms_publish.v1";
+                title?: string;
             };
             target?: {
                 host: string;
+                post_id?: string;
+                /** Format: uri */
+                link?: string;
+            };
+            authorization?: {
+                /** @constant */
+                status: "AUTHORIZED";
+                approval: {
+                    /** @constant */
+                    decision: "approve";
+                    /** Format: date-time */
+                    decided_at: string;
+                    /** @constant */
+                    approved_by: "client_approver";
+                } | null;
+            };
+            execution?: {
+                /** @constant */
+                status: "SUCCEEDED";
+                /** Format: date-time */
+                closed_at: string;
+                attempts: {
+                    /** Format: date-time */
+                    started_at: string;
+                    outcome: ("succeeded" | "failed" | "unknown") | null;
+                }[];
             };
             verification: {
+                /** @constant */
+                status?: "VERIFIED";
                 checks: {
                     check: string;
                     /** @constant */
                     result: "pass";
                     /** Format: date-time */
                     checked_at: string;
+                    /** Format: uri */
+                    url?: string;
+                    content_match?: boolean;
                 }[];
             };
+            cost?: {
+                currency: string;
+                lines: {
+                    kind: string;
+                    /** @enum {string} */
+                    cost_status: "NOT_APPLICABLE" | "RESERVED" | "PENDING" | "METERED" | "RECONCILED" | "RELEASED";
+                    amount: components["schemas"]["MoneyAmountV1"];
+                }[];
+                total: components["schemas"]["CostTotalV1"];
+            };
+            events?: {
+                seq: number;
+                /** @enum {string} */
+                axis: "authorization" | "execution" | "verification";
+                from: string;
+                to: string;
+                actor: {
+                    kind: string;
+                };
+                source: string;
+                reason: string | null;
+                /** Format: date-time */
+                occurred_at: string;
+            }[];
         };
         ActionStatusV1: {
             /** Format: uuid */
