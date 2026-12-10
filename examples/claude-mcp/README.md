@@ -37,6 +37,8 @@ Export your Levyrail agent key as `LEVYRAIL_API_KEY` in the environment that lau
 }
 ```
 
-Ask Claude to call `check_budget`, then `propose_action` for a demo no-op. If policy requires approval, open the dashboard and approve the snapshot yourself. The agent can check `get_receipt`, run its local no-op after authorization, call `report_result` once and read the final receipt. Those are the four tools. Approval remains in the dashboard. See the [MCP guide](../../docs/integrations/mcp-server.md).
+Ask Claude to call `check_budget`, then `propose_action` for a demo no-op. Use `get_action` to check its status or `list_actions` to see actions owned by this agent key. Each list call returns one page. Pass its `next_cursor` to read another.
+
+If policy requires approval, open the dashboard and approve the snapshot yourself. Once the action is authorized, the agent can run its local no-op, call `report_result` once and read the final receipt with `get_receipt`. Those are the six tools. See the [MCP guide](../../docs/integrations/mcp-server.md).
 
 [MIT](../LICENSE)
