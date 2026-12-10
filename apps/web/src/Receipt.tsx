@@ -13,6 +13,9 @@ import { describeTarget } from "./levyrail-api.js";
 import type { ActionReceipt, DelegatedExecution, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
+import { PublicLink } from "./PublicLink.js";
+import type { PublicationApi } from "./publication.js";
+import { SANDBOX, SandboxNote } from "./SandboxNote.js";
 import { Loading, LoadFailed } from "./PageState.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
@@ -75,7 +78,7 @@ export function ReceiptPage({
   api,
   id,
 }: {
-  api: Pick<LevyrailApi, "getActionReceipt">;
+  api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi>;
   id: string;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -96,18 +99,33 @@ export function ReceiptPage({
   }, [api, id]);
   useEffect(load, [load]);
 
-  if (state.kind === "loading") return <Loading />;
+  // The page keeps its one h1 in every state (#1033).
+  if (state.kind === "loading")
+    return (
+      <>
+        <h1>Receipt</h1>
+        <Loading />
+      </>
+    );
   if (state.kind === "missing")
     return (
-      <p role="alert">
-        Not found. The receipt does not exist or is not visible to you.{" "}
-        <Link className="go" to="/">
-          Back to approvals
-        </Link>
-      </p>
+      <>
+        <h1>Receipt</h1>
+        <p role="alert">
+          Not found. The receipt does not exist or is not visible to you.{" "}
+          <Link className="go" to="/">
+            Back to approvals
+          </Link>
+        </p>
+      </>
     );
   if (state.kind === "failed")
-    return <LoadFailed onRetry={load}>Could not load the receipt.</LoadFailed>;
+    return (
+      <>
+        <h1>Receipt</h1>
+        <LoadFailed onRetry={load}>Could not load the receipt.</LoadFailed>
+      </>
+    );
 
   const { receipt } = state;
   const { authorization, execution, verification, cost } = receipt;
@@ -126,9 +144,12 @@ export function ReceiptPage({
     <article>
       <h1>Receipt</h1>
       <p>
-        {receipt.type} · action {receipt.action_id} · snapshot {receipt.snapshot.hash}
+        {receipt.type}
+        {receipt.sandbox === true && ` · ${SANDBOX}`} · action {receipt.action_id} · snapshot{" "}
+        {receipt.snapshot.hash}
         {erasedAt !== null && " (kept as a record, no longer recomputable)"}
       </p>
+      {receipt.sandbox === true && <SandboxNote />}
       {erasedAt !== null && (
         <p role="note">
           The content of this action was erased at {erasedAt} at the customer's request. The record
@@ -206,6 +227,11 @@ export function ReceiptPage({
       </section>
 
       <CostTable cost={cost} />
+
+      {/* A sandbox receipt cannot be made public (ADR-014 §2.6): its note says so, no button. */}
+      {api.setPublication !== undefined && receipt.sandbox !== true && (
+        <PublicLink api={{ setPublication: api.setPublication }} actionId={receipt.action_id} />
+      )}
 
       <section aria-label="Events">
         <h2>Events</h2>

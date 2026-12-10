@@ -36,6 +36,7 @@ function isPreview(x: unknown): x is PolicyPreview {
         typeof r["action_id"] === "string" &&
         typeof r["type"] === "string" &&
         typeof r["created_at"] === "string" &&
+        (r["sandbox"] === undefined || typeof r["sandbox"] === "boolean") &&
         isDecision(r["decision_then"]) &&
         isDraftDecision(r["decision_draft"]) &&
         Array.isArray(r["matched_rule_ids"]) &&

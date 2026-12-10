@@ -631,6 +631,69 @@
       "when": 1796834532630,
       "tag": "0089_client_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796840549944,
+      "tag": "0090_sandbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796841380808,
+      "tag": "0091_slack_install_flow",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796844302655,
+      "tag": "0092_sandbox_readers",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796845379154,
+      "tag": "0093_sandbox_isolation",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796847025760,
+      "tag": "0094_sandbox_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796860110176,
+      "tag": "0095_actions_list_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1796873062829,
+      "tag": "0096_ops_budget_pressure",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796875044306,
+      "tag": "0097_receipt_publications",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796880286635,
+      "tag": "0098_oauth_flows_retention",
+      "breakpoints": true
     }
   ]
 }

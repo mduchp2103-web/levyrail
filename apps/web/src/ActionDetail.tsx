@@ -10,8 +10,9 @@ import {
 } from "./evidence.js";
 import { describeTarget, targetKnown } from "./levyrail-api.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi, ReceiptTarget } from "./levyrail-api.js";
-import type { StatusAdditions } from "./planned.js";
+import type { ReceiptAdditions, StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
+import { SANDBOX, SandboxNote } from "./SandboxNote.js";
 import { EMPTY_DRAFT, type Draft, ResolveUnknown } from "./ResolveUnknown.js";
 import type { Resolution, ResolutionApi } from "./resolution.js";
 import { refocus } from "./focus.js";
@@ -189,26 +190,39 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     load();
   }
 
-  if (state.kind === "loading") return <Loading />;
+  // Until the action is shown its type is not known: the page still has its one h1 (#1033).
+  if (state.kind === "loading")
+    return (
+      <>
+        <h1>Action</h1>
+        <Loading />
+      </>
+    );
   if (state.kind === "missing")
     return (
-      <p role="alert">
-        Not found. The action does not exist or is not visible to you.{" "}
-        <Link className="go" to="/">
-          Back to approvals
-        </Link>
-      </p>
+      <>
+        <h1>Action</h1>
+        <p role="alert">
+          Not found. The action does not exist or is not visible to you.{" "}
+          <Link className="go" to="/">
+            Back to approvals
+          </Link>
+        </p>
+      </>
     );
   if (state.kind === "failed")
     return (
-      <LoadFailed
-        onRetry={() => {
-          setNotice(null);
-          load();
-        }}
-      >
-        Could not load the action.
-      </LoadFailed>
+      <>
+        <h1>Action</h1>
+        <LoadFailed
+          onRetry={() => {
+            setNotice(null);
+            load();
+          }}
+        >
+          Could not load the action.
+        </LoadFailed>
+      </>
     );
 
   const { status, receipt } = state;
@@ -231,6 +245,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     (status.status.execution === "NOT_STARTED" || status.status.execution === "QUEUED");
   const approval = authorization.approval;
   const more: ActionStatus & StatusAdditions = status;
+  // The flag comes from the receipt of the same load (ADR-014 §2.6).
+  const sandbox = (receipt as ActionReceipt & ReceiptAdditions).sandbox === true;
   // Only a delegated action can be left UNKNOWN for a person to settle here (ADR-007 §2.4).
   const settleable =
     api.resolveAction !== undefined &&
@@ -239,7 +255,11 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     more.execution_mode === "delegated";
   return (
     <article>
-      <h1>{receipt.type}</h1>
+      <h1>
+        {receipt.type}
+        {sandbox && ` · ${SANDBOX}`}
+      </h1>
+      {sandbox && <SandboxNote />}
       {notice !== null && (
         <p role="status" ref={noticeRef} tabIndex={-1}>
           {notice}

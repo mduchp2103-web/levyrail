@@ -218,6 +218,15 @@ https://challenges.cloudflare.com/turnstile/v0/siteverify` with `LEVYRAIL_TURNST
   deleted **90 days** after they end, by the worker's housekeeping through an operator-defined
   function (the only delete path). Action events, approvals and receipts follow the ledger
   rules, not this.
+- Two more short-lived tables (C1's proposal on #278, 10 Dec 2026), deleted by the same housekeeping
+  function (`auth_housekeeping()`, as 0098 does for `oauth_flows`):
+  - `chat_link_codes` (the HMAC of a link code): every row **24 h after expiry**, used or not.
+  - `email_checks` (the address being confirmed and a token hash): rows that were **never used**
+    (`used_at IS NULL`), 24 h after expiry. A **used** row is not short-lived: it is the lasting
+    proof that the address was confirmed, which `set_notification_settings` (0075) requires for
+    every saved e-mail destination on each save. It stays until the erasure of the account (or
+    until a later ADR moves that proof elsewhere, e.g. onto `notification_destinations`).
+    Before this change only the erasure of an account deleted either table.
 - Deletion on request (LEV-010) is an operator script: it sets `people.deleted_at`, replaces the
   address with a tombstone, revokes keys and sessions, and locks the account; ledger rows keep
   only the opaque user id.
@@ -275,7 +284,16 @@ actions:
   action's execution is `SUCCEEDED`; `evidence_level = verified` (ADR-007 §2.8) — so
   `self_reported` and `observed` are never public; every evidence row the `VERIFIED` event rests
   on passed with `address_class = public`. **`dev_allowed` evidence is never public** and never
-  makes a receipt eligible. A selection of an ineligible action → `409 not_publishable`.
+  makes a receipt eligible. (Clarification 10/12, C2, agreed with C1 for `receipt_publications`:
+  among verification evidence (`verification_results`) only `public_url` and `http_check` rows
+  carry an `address_class`; `rest_readback` and `connector_read` rows have none. Read as written, no WordPress action could ever be public.
+  The rule is: every row **that has** an `address_class` has `public`, **at least one** such row
+  exists, and **every** row the event rests on is `pass`. An action verified only by
+  `connector_read` evidence is `not_publishable` until a later ADR says otherwise: its public
+  projection would have no host and no check to show. Rows without an `address_class` are never
+  projected, except the passing `rest_readback` row of a `cms.publish_post` receipt (api-spec
+  §6.6.1); a `connector_read` row never is. For `cms_post`, api-spec §4.3 point 3 still applies
+  on top: both `rest_readback` and `public_url` pass.) A selection of an ineligible action → `409 not_publishable`.
 - `GET /public/receipts/{public_id}`: no credential, per-IP limit, `Cache-Control: no-store`.
   Read through one `SECURITY DEFINER` function that returns the action only when the latest
   publication row is `true` with this `public_id` and the gates still hold. **Unknown id,

@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
@@ -20,6 +20,8 @@ export function ApiKeys({ api }: { api: Api }) {
   const [load, setLoad] = useState<Load>("loading");
   const [kind, setKind] = useState<"agent" | "human">("agent");
   const [agentName, setAgentName] = useState("sample-agent");
+  const [sandbox, setSandbox] = useState(false);
+  const sandboxHint = useId();
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -57,12 +59,17 @@ export function ApiKeys({ api }: { api: Api }) {
 
   async function create(e: SyntheticEvent) {
     e.preventDefault();
-    const body: NewApiKey = kind === "agent" ? { kind, agent_name: agentName.trim() } : { kind };
+    // `sandbox` is sent only when ticked: absent is a real key (ADR-014 §2.1).
+    const body: NewApiKey =
+      kind === "agent"
+        ? { kind, agent_name: agentName.trim(), ...(sandbox ? { sandbox: true as const } : {}) }
+        : { kind };
     setBusy(true);
     setMessage(null);
     setCreated(null);
     try {
       setCreated(await api.createApiKey(body));
+      setSandbox(false); // the next key starts as a real key
     } catch (err) {
       const code = isDefiniteRefusal(err) ? err.problem.code : null;
       setMessage(
@@ -106,6 +113,9 @@ export function ApiKeys({ api }: { api: Api }) {
   useEffect(() => {
     if (asking !== undefined) dialog.current?.focus();
   }, [asking]);
+  // Loaded and no key: the empty state only, never a header-only table under it.
+  const empty = load === "ready" && keys.length === 0;
+
   return (
     <section>
       <h1 id="keys-title" ref={title} tabIndex={-1}>
@@ -117,6 +127,7 @@ export function ApiKeys({ api }: { api: Api }) {
             Copy this key now. It is shown once and cannot be shown again; if you lose it, revoke it
             and create another.
           </p>
+          {created.sandbox === true && <p>This is a sandbox key.</p>}
           <code data-testid="new-key">{created.key}</code>
           <button
             type="button"
@@ -136,6 +147,7 @@ export function ApiKeys({ api }: { api: Api }) {
             value={kind}
             onChange={(e) => {
               setKind(e.target.value === "human" ? "human" : "agent");
+              setSandbox(false);
             }}
           >
             <option value="agent">Agent key (propose and execute)</option>
@@ -156,6 +168,26 @@ export function ApiKeys({ api }: { api: Api }) {
               }}
             />
           </label>
+        )}
+        {kind === "agent" && (
+          <>
+            <label>
+              <input
+                type="checkbox"
+                checked={sandbox}
+                aria-describedby={sandboxHint}
+                onChange={(e) => {
+                  setSandbox(e.target.checked);
+                }}
+              />
+              Sandbox key
+            </label>
+            <p id={sandboxHint}>
+              Its actions are charged to a separate sandbox budget, may only be http.request or
+              custom.* types, get no chat prompt, and cannot see the agent&apos;s real actions. Its
+              receipts cannot be made public. It cannot be changed later.
+            </p>
+          </>
         )}
         {/* A new create would replace the secret on the screen, which cannot be shown again. */}
         <button type="submit" disabled={busy || created !== null}>
@@ -203,50 +235,60 @@ export function ApiKeys({ api }: { api: Api }) {
           Could not load the keys.
         </LoadFailed>
       )}
-      {load === "ready" && keys.length === 0 && (
+      {empty && (
         <EmptyState>
           <p>No keys yet.</p>
           <p>A key&apos;s secret is shown once, when you create it.</p>
         </EmptyState>
       )}
-      <table tabIndex={0} aria-labelledby="keys-title">
-        <thead>
-          <tr>
-            <th>Key</th>
-            <th>Kind</th>
-            <th>Agent or user</th>
-            <th>Scopes</th>
-            <th>Created</th>
-            <th>State</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(load === "failed" ? [] : keys).map((k) => (
-            <tr key={k.id}>
-              <td>{k.prefix}…</td>
-              <td>{k.kind}</td>
-              <td>{k.kind === "agent" ? k.agent_name : k.user?.display_name}</td>
-              <td>{k.scopes.join(", ")}</td>
-              <td>{k.created_at}</td>
-              <td>
-                {k.revoked_at !== null ? (
-                  `revoked ${k.revoked_at}`
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy || confirming !== null}
-                    onClick={() => {
-                      setConfirming(k.id);
-                    }}
-                  >
-                    Revoke
-                  </button>
-                )}
-              </td>
+      {!empty && (
+        <table tabIndex={0} aria-labelledby="keys-title">
+          <thead>
+            <tr>
+              <th>Key</th>
+              <th>Kind</th>
+              <th>Agent or user</th>
+              <th>Scopes</th>
+              <th>Created</th>
+              <th>State</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {(load === "failed" ? [] : keys).map((k) => (
+              <tr key={k.id}>
+                <td>{k.prefix}…</td>
+                <td>
+                  {k.kind}
+                  {k.sandbox === true && (
+                    <>
+                      {" · "}
+                      <strong>SANDBOX</strong>
+                    </>
+                  )}
+                </td>
+                <td>{k.kind === "agent" ? k.agent_name : k.user?.display_name}</td>
+                <td>{k.scopes.join(", ")}</td>
+                <td>{k.created_at}</td>
+                <td>
+                  {k.revoked_at !== null ? (
+                    `revoked ${k.revoked_at}`
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy || confirming !== null}
+                      onClick={() => {
+                        setConfirming(k.id);
+                      }}
+                    >
+                      Revoke
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 }

@@ -125,6 +125,7 @@ const delegated = {
   workflow_id: null,
   type: "http.request",
   execution_mode: "delegated",
+  sandbox: false,
   evidence_level: "self_reported",
   target: { kind: "generic", host: "api.example.com", url: "https://api.example.com/v1/orders" },
   snapshot: plainSnapshot,
@@ -184,6 +185,7 @@ const managed = {
   workflow_id: ID,
   type: "cms.publish_post",
   execution_mode: "managed",
+  sandbox: false,
   evidence_level: "verified",
   target: { kind: "cms_post", site_id: ID2, post_id: "42", draft_version: "7" },
   policy: {

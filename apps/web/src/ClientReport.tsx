@@ -151,10 +151,13 @@ export function ClientReport({
     </div>
   );
   const named = brand.kind === "ready" && brand.value !== null;
+  // Until the agency's page is shown its name is not known: the page still has its one h1 (#1033).
+  const title = <h1>Client report</h1>;
 
   if (brand.kind === "unavailable")
     return (
       <section>
+        {title}
         {named ? controls : back}
         <p>The client version is not available on this server yet.</p>
       </section>
@@ -162,6 +165,7 @@ export function ClientReport({
   if (brand.kind === "ready" && brand.value === null)
     return (
       <section>
+        {title}
         {named ? controls : back}
         <p>
           No branding is saved yet. Save your name for the client version on{" "}
@@ -172,6 +176,7 @@ export function ClientReport({
   if (brand.kind === "failed" || report.kind === "failed")
     return (
       <section>
+        {title}
         {named ? controls : back}
         <LoadFailed
           onRetry={() => {
@@ -186,6 +191,7 @@ export function ClientReport({
   if (brand.kind !== "ready" || brand.value === null || report.kind !== "ready")
     return (
       <section>
+        {title}
         {named ? controls : back}
         <Loading>Loading the client version…</Loading>
       </section>

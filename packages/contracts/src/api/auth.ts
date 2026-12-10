@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Hash, OutRfc3339, Uuid } from "./common.js";
+import { PublicCostV1 } from "./cost.js";
 import { ActionTypeName } from "./delegated.js";
 
 /**
@@ -102,6 +103,8 @@ const agentShape = {
   kind: z.literal("agent"),
   agent_name: z.string(),
   scopes: z.array(z.enum(AGENT_SCOPES)),
+  /** A sandbox key (ADR-014 §2.1): its actions are trial actions on a sandbox budget. Fixed at creation. */
+  sandbox: z.boolean(),
 };
 const humanShape = {
   ...KeyCommon,
@@ -133,6 +136,11 @@ export const CreateApiKeyRequest = z.discriminatedUnion("kind", [
       kind: z.literal("agent"),
       /** Found or created by name in the session's org. */
       agent_name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/),
+      /**
+       * A sandbox key (ADR-014 §2.1): agent keys only, set once, never changed. Only `true`;
+       * absent is a real key.
+       */
+      sandbox: z.literal(true).optional(),
     })
     .strict(),
   z.object({ kind: z.literal("human") }).strict(),
@@ -284,34 +292,172 @@ const PublicHost = z
     message: "a public host: a public address or a name that resolves there",
   });
 
+/** A public `https` link, rebuilt from origin and path only (spec §6.6.1): no userinfo, query or fragment. */
+const PublicLink = z
+  .url({ protocol: /^https$/ })
+  .max(2048)
+  .refine(
+    (u) => {
+      const url = new URL(u);
+      return (
+        url.username === "" &&
+        url.password === "" &&
+        url.search === "" &&
+        url.hash === "" &&
+        !u.includes("?") &&
+        !u.includes("#") &&
+        isPublicHost(url.hostname)
+      );
+    },
+    { message: "an https link to a public host, with no userinfo, query or fragment" },
+  );
+
+const Status = z.string().regex(/^[A-Z_]{1,32}$/);
+const CMS = "cms.publish_post";
+/** The fields only a managed `cms.publish_post` receipt carries (spec §6.6.1). */
+const CMS_FIELDS = ["authorization", "execution", "cost", "events"] as const;
+
 /**
- * What anyone with the link may read about a generic action: an allowlist copied from the private
+ * What anyone with the link may read about an action: an allowlist copied from the private
  * receipt, never the private receipt with fields deleted (spec §6.6). No tenant, user, agent or
- * key id, payload, cost, policy, header or credential. A receipt that rests on no passing check is
- * not publishable (ADR-005 §2.11), so `checks` is never empty. The receipt of a managed
- * `cms_post` action carries more fields under the same `schema` value (spec §6.6) and has its own
- * schema.
+ * key id, payload, policy, header or credential. A receipt that rests on no passing check is not
+ * publishable (ADR-005 §2.11), so `checks` is never empty.
+ *
+ * A managed `cms.publish_post` action adds the allowed column of docs/lev-002/api-spec.md §4.3
+ * (spec §6.6.1), as optional fields of this one schema so that the frozen document only grows:
+ * they are present exactly on that type, and refused on any other. Even there: no `workflow_id`,
+ * `site_id`, `draft_version`, snapshot content, approver name or id, HTTP status, raw response,
+ * `operation_id` or `actor.id`, and a reason only of the system, never a person's text.
  */
 export const PublicReceiptV1 = z
   .object({
     schema: z.literal("levyrail.public_receipt.v1"),
     action_id: Uuid,
     type: ActionTypeName,
-    snapshot: z.object({ hash: Hash }).strict(),
+    snapshot: z
+      .object({
+        hash: Hash,
+        schema: z.literal("levyrail.cms_publish.v1").optional(),
+        title: z.string().min(1).max(500).optional(),
+      })
+      .strict(),
     /** Present only when the adapter names a public host. */
-    target: z.object({ host: PublicHost }).strict().optional(),
+    target: z
+      .object({
+        host: PublicHost,
+        post_id: z
+          .string()
+          .regex(/^\d{1,20}$/)
+          .optional(),
+        link: PublicLink.optional(),
+      })
+      .strict()
+      .refine((t) => t.link === undefined || new URL(t.link).hostname === t.host, {
+        message: "the link is on the target host",
+        path: ["link"],
+      })
+      .optional(),
+    authorization: z
+      .object({
+        status: z.literal("AUTHORIZED"),
+        approval: z
+          .object({
+            decision: z.literal("approve"),
+            decided_at: OutRfc3339,
+            approved_by: z.literal("client_approver"),
+          })
+          .strict()
+          .nullable(),
+      })
+      .strict()
+      .optional(),
+    execution: z
+      .object({
+        status: z.literal("SUCCEEDED"),
+        closed_at: OutRfc3339,
+        attempts: z
+          .array(
+            z
+              .object({
+                started_at: OutRfc3339,
+                outcome: z.enum(["succeeded", "failed", "unknown"]).nullable(),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(100),
+      })
+      .strict()
+      .optional(),
     verification: z
       .object({
+        status: z.literal("VERIFIED").optional(),
         checks: z
           .array(
-            z.object({ check: Label, result: z.literal("pass"), checked_at: OutRfc3339 }).strict(),
+            z
+              .object({
+                check: Label,
+                result: z.literal("pass"),
+                checked_at: OutRfc3339,
+                url: PublicLink.optional(),
+                content_match: z.boolean().optional(),
+              })
+              .strict(),
           )
           .min(1)
           .max(50),
       })
       .strict(),
+    cost: PublicCostV1.optional(),
+    events: z
+      .array(
+        z
+          .object({
+            seq: z.number().int().min(1),
+            axis: z.enum(["authorization", "execution", "verification"]),
+            from: Status,
+            to: Status,
+            actor: z.object({ kind: Label }).strict(),
+            source: Label,
+            reason: Label.nullable(),
+            occurred_at: OutRfc3339,
+          })
+          .strict()
+          .refine((e) => e.reason === null || e.actor.kind === "system", {
+            message: "only a reason the system wrote is public",
+            path: ["reason"],
+          }),
+      )
+      .max(1000)
+      .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((r, ctx) => {
+    const cms = r.type === CMS;
+    const fail = (path: (string | number)[], message: string) => {
+      ctx.addIssue({ code: "custom", message, path });
+    };
+    for (const f of CMS_FIELDS)
+      if ((r[f] !== undefined) !== cms)
+        fail([f], cms ? `a ${CMS} receipt has ${f}` : `only a ${CMS} receipt has ${f}`);
+    if ((r.snapshot.schema !== undefined) !== cms)
+      fail(["snapshot", "schema"], `the snapshot schema is shown exactly on a ${CMS} receipt`);
+    if ((r.verification.status !== undefined) !== cms)
+      fail(
+        ["verification", "status"],
+        `the verification status is shown exactly on a ${CMS} receipt`,
+      );
+    if (!cms) {
+      if (r.snapshot.title !== undefined)
+        fail(["snapshot", "title"], `only a ${CMS} receipt has a title`);
+      if (r.target?.post_id !== undefined || r.target?.link !== undefined)
+        fail(["target"], `only a ${CMS} receipt has a post id or a link`);
+      r.verification.checks.forEach((c, i) => {
+        if (c.url !== undefined || c.content_match !== undefined)
+          fail(["verification", "checks", i], `only a ${CMS} receipt details its checks`);
+      });
+    }
+  });
 export type PublicReceiptV1 = z.infer<typeof PublicReceiptV1>;
 
 /**

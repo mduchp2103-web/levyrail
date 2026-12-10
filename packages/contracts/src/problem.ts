@@ -224,6 +224,12 @@ export const PROBLEMS = {
     title: "The user already has three open e-mail checks",
     retryable: false,
   },
+  // F2 §6 (spec §4.15): the org already has a live Slack installation; revoke it first.
+  slack_already_installed: {
+    status: 409,
+    title: "The org already has a live Slack installation",
+    retryable: false,
+  },
   // x402 wallet limits (ADR-009 §2.7): refused at propose with the status of `budget_exceeded`;
   // nothing is written and no other wallet's or tenant's figure is shown.
   wallet_not_registered: {
@@ -239,6 +245,25 @@ export const PROBLEMS = {
   wallet_limit_exceeded: {
     status: 409,
     title: "The payment does not fit this wallet's limit",
+    retryable: false,
+  },
+  // ADR-009a §2.2: a wallet-limit save that was not made from the stored row (another save came
+  // first). Nothing is written, and the problem holds no value of the stored row: reload and decide
+  // again. Not retryable: the same body fails the same way.
+  version_conflict: {
+    status: 409,
+    title: "This wallet's limits were changed since they were read",
+    retryable: false,
+  },
+  // Sandbox keys (ADR-014 §2.4, §2.6; docs/api-spec-v1.md §4.16): nothing is written.
+  sandbox_type_unsupported: {
+    status: 422,
+    title: "A sandbox key may not propose this type of action",
+    retryable: false,
+  },
+  sandbox_receipt_not_public: {
+    status: 409,
+    title: "The receipt of a sandbox action cannot be made public",
     retryable: false,
   },
   internal: { status: 500, title: "Internal error", retryable: true },

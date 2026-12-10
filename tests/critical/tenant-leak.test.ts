@@ -3,7 +3,9 @@
 // an id that does not exist (generic 404), and must change nothing.
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { OpenWorkflowResponse, ProposeActionResponse } from "@levyrail/contracts";
 import {
+  actionAgents,
   actionEvents,
   actionObservations,
   actions,
@@ -66,6 +68,7 @@ const swept: Record<string, Call> = {
 };
 /** Session-only routes (a key is refused), swept in their own block below. */
 const sweptBySession = new Set([
+  "POST /v1/actions/{id}/publication",
   "POST /v1/api-keys/{id}/revoke",
   "DELETE /v1/connectors/accounts/{id}",
   "POST /v1/chat/identities/{id}/confirm",
@@ -87,13 +90,18 @@ const sweptDelegated = new Set([
   "POST /v1/actions/{id}/resolution",
 ]);
 /**
+ * The public receipt (ADR-005 §2.11, api-spec §6.6): no credential, so no tenant to cross; the
+ * id is the capability (a 22-character secret, looked up with no org in the session). Its real
+ * sweep is apps/api/test/public-receipt-route.pg.test.ts: a withdrawn or replaced id, an id that
+ * was never published, a malformed id (an action id among them) and a sandbox or ineligible
+ * action's id all give the answer of an unknown id, byte for byte, and B's id shows only B's action.
+ */
+const publicById = new Set(["GET /public/receipts/{public_id}"]);
+/**
  * Planned routes the API does not serve yet: no answer, so nothing to leak. The block below fails
  * as soon as one is served; it then moves to a sweep table (tests/critical is C4's: ask C4).
  */
 const notServed = [
-  "GET /v1/actions",
-  "POST /v1/actions/{id}/publication",
-  "GET /public/receipts/{public_id}",
   // Connector sign-in (ADR-011 §2.5): its callback will bind an org, so it moves to a sweep when
   // it is served.
   "POST /v1/connectors/oauth/{provider}/start",
@@ -120,6 +128,7 @@ describePg("tenant leak — every route with a path parameter", () => {
     expect(withParameter).toEqual(expect.arrayContaining([...providerParameter]));
     for (const route of providerParameter) expect(route).toMatch(/\/\{provider\}\//);
     expect(withParameter).toEqual(expect.arrayContaining([...sweptDelegated]));
+    expect(withParameter).toEqual(expect.arrayContaining([...publicById]));
   });
 
   // No it.todo after 17 Dec 2026 (README): a new route with a path parameter fails here until it
@@ -131,6 +140,7 @@ describePg("tenant leak — every route with a path parameter", () => {
         !sweptBySession.has(r) &&
         !providerParameter.has(r) &&
         !sweptDelegated.has(r) &&
+        !publicById.has(r) &&
         !(notServed as readonly string[]).includes(r),
     );
     expect(unswept).toEqual([]);
@@ -628,6 +638,89 @@ describePg("tenant leak — delegated routes (LEV-012, ADR-007 §5.2, §5.10, §
   });
 });
 
+describePg("tenant leak — the list of actions (GET /v1/actions, served since LEV-005 §3.2)", () => {
+  const fixture = useApiFixture();
+  interface Page {
+    data: { action_id: string }[];
+    next_cursor: string | null;
+  }
+
+  it("another tenant, the parent agency and the other kind of key see none of A's actions on any page, nor with A's cursor", async () => {
+    const f = fixture();
+    // A has two actions, so that its first page of one has a cursor; B has one.
+    const a1 = await f.prepare("A");
+    const w = await f.open(f.keys.agentA, f.A.site, "workflow-2");
+    expect(w.status).toBe(201);
+    const second = await f.post(
+      "/v1/actions",
+      f.keys.agentA,
+      f.proposalBody(OpenWorkflowResponse.parse(await json(w)).workflow_id),
+      "proposal-2",
+    );
+    expect(second.status).toBe(201);
+    const a2 = ProposeActionResponse.parse(await json(second));
+    const b = await f.prepare("B");
+    const ofA = [a1.action_id, a2.action_id];
+
+    const page = async (bearer: string, query: string): Promise<Page> => {
+      const r = await f.app.request(`/v1/actions${query}`, {
+        headers: { Authorization: `Bearer ${bearer}` },
+      });
+      expect(r.status, query).toBe(200);
+      return (await r.json()) as Page;
+    };
+    /** Every id of every page, one row per page, from an optional first cursor. */
+    const all = async (bearer: string, first?: string) => {
+      const ids: string[] = [];
+      let cursor = first;
+      for (let guard = 0; guard < 20; guard++) {
+        const p = await page(bearer, `?limit=1${cursor === undefined ? "" : `&cursor=${cursor}`}`);
+        ids.push(...p.data.map((row) => row.action_id));
+        if (p.next_cursor === null) return ids;
+        cursor = p.next_cursor;
+      }
+      throw new Error("the list did not end");
+    };
+
+    const read = ["actions:read"] as const;
+    const mine = await f.key(f.A.org, read, { userId: f.A.user });
+    const outsiders = {
+      "tenant B, agent key": await f.key(f.B.org, read, { agentId: f.B.agent }),
+      "tenant B, human key": await f.key(f.B.org, read, { userId: f.B.user }),
+      "parent agency": await f.key(f.parentOrg, read, { userId: f.parentUser }),
+      // The fixture has no sandbox action, so only this direction is swept here; a real key
+      // against sandbox actions is in apps/api/test/actions-list.test.ts.
+      "A's own agent, sandbox key": await f.key(f.A.org, read, {
+        agentId: f.A.agent,
+        sandbox: true,
+      }),
+    };
+    const before = await f.pg.admin.select().from(actions);
+
+    // A's own person sees both, and the first page of one carries a cursor.
+    expect((await all(mine)).sort()).toEqual([...ofA].sort());
+    const cursorOfA = (await page(mine, "?limit=1")).next_cursor;
+    expect(cursorOfA).not.toBeNull();
+
+    for (const [who, bearer] of Object.entries(outsiders)) {
+      for (const first of [undefined, cursorOfA ?? undefined]) {
+        const seen = await all(bearer, first);
+        for (const id of ofA) expect(seen, who).not.toContain(id);
+      }
+      // One unpaged read too, compared as text: no id of A anywhere in the answer.
+      const text = JSON.stringify(await page(bearer, ""));
+      for (const id of ofA) expect(text, who).not.toContain(id);
+    }
+    // The outsiders are not simply shown nothing: B's keys list B's own action.
+    expect(await all(outsiders["tenant B, agent key"])).toEqual([b.action_id]);
+    expect(await all(outsiders["tenant B, human key"])).toEqual([b.action_id]);
+    expect(await all(outsiders["parent agency"])).toEqual([]);
+    expect(await all(outsiders["A's own agent, sandbox key"])).toEqual([]);
+
+    expect(await f.pg.admin.select().from(actions)).toEqual(before);
+  });
+});
+
 describePg("tenant leak — planned routes are not served yet", () => {
   const fixture = useApiFixture();
 
@@ -1011,7 +1104,7 @@ describePg("tenant leak — session routes of connectors and chat (F1 §5b, F2 �
     };
     const call = (method: "POST" | "DELETE", path: string, who: Person) =>
       app.request(path, { method, headers: who.headers });
-    return { pg, people, call };
+    return { pg, people, call, app };
   };
 
   /** A pending chat identity of `who`, made the way the webhook makes it. */
@@ -1137,6 +1230,60 @@ describePg("tenant leak — session routes of connectors and chat (F1 §5b, F2 �
         200,
       );
       expect(await revoked()).toEqual([...before, accountA, accountB].sort());
+    } finally {
+      await pg.close();
+    }
+  });
+  it("publishing a receipt: the agency, a sibling client and another tenant get the 404 of a missing id and write nothing", async () => {
+    const { pg, people, app } = await world();
+    try {
+      const publish = (id: string, who: Person, on: boolean) =>
+        app.request(`/v1/actions/${id}/publication`, {
+          method: "POST",
+          headers: { ...who.headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ public: on }),
+        });
+      const rows = async () =>
+        (await pg.adminPool.query("select id from receipt_publications")).rows.length;
+      // An action of A that is not publishable (no verification yet): the foreigners must not be
+      // able to tell it from a missing id, and its own org gets the 409 of "not publishable".
+      const key = randomUUID();
+      const agent = (
+        await pg.admin.insert(actionAgents).values({ orgId: people.a.org, name: "w" }).returning()
+      )[0];
+      const [action] = await withOrg(pg.app, people.a.org, (tx) =>
+        tx
+          .insert(actions)
+          .values({
+            orgId: people.a.org,
+            type: "http.request",
+            agentId: agent?.id ?? "",
+            idempotencyKey: key,
+            fingerprint: hex(key),
+            targetKind: "generic",
+            executionMode: "delegated",
+            snapshotSchema: "levyrail.action.v1",
+            snapshotHash: hex(`snap:${key}`),
+            expiresAt: new Date(Date.now() + 3_600_000),
+          })
+          .returning(),
+      );
+      const id = action?.id ?? "";
+      expect(id).not.toBe("");
+      for (const who of [people.p, people.a2, people.b])
+        for (const on of [true, false])
+          await sameAs(
+            await publish(id, who, on),
+            await publish(missingId, who, on),
+            id,
+            `${who.user} ${String(on)}`,
+          );
+      expect(await rows()).toBe(0);
+
+      // Control: its own org reaches the action (409: nothing verified yet) and writes nothing.
+      const own = await publish(id, people.a, true);
+      expect(own.status).toBe(409);
+      expect(await rows()).toBe(0);
     } finally {
       await pg.close();
     }

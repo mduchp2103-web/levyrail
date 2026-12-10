@@ -51,6 +51,19 @@ describe("main() wires the daily quota and the key limit to the app (#515)", () 
   it("0 is passed as 0 (closed), not as a default", async () => {
     expect((await started({ LEVYRAIL_FREE_DAILY_ACTIONS: "0" })).dailyActionLimit).toBe(0);
   });
+
+  it("LEVYRAIL_FREE_MAX_CLIENTS and LEVYRAIL_RL_CLIENTS_PER_HOUR reach createApp (ADR-005 §12)", async () => {
+    const set = await started({
+      LEVYRAIL_FREE_MAX_CLIENTS: "5",
+      LEVYRAIL_RL_CLIENTS_PER_HOUR: "9",
+    });
+    expect([set.maxClients, set.clientsPerHour]).toEqual([5, 9]);
+  });
+
+  it("unset: the client limits are the ADR's 3 and 30", async () => {
+    const unset = await started({});
+    expect([unset.maxClients, unset.clientsPerHour]).toEqual([3, 30]);
+  });
 });
 
 describe("the mode of the keys the app mints (Codex round 4: production minted lr_test_)", () => {

@@ -12,12 +12,13 @@ thì bí mật.** Cất Client Secret vào trình quản lý mật khẩu.
 Cả ba nơi dưới đây cần địa chỉ gọi lại (callback / redirect URL). Dịch vụ web và API cùng một nguồn
 (ADR-002) nên mọi địa chỉ nằm trên `https://app.levyrail.com` (đổi tên miền thì đổi đúng phần đầu):
 
-| Ứng dụng | Địa chỉ gọi lại                                                 |
-| -------- | --------------------------------------------------------------- |
-| Google   | `https://app.levyrail.com/v1/auth/oauth/google/callback`        |
-| GitHub   | `https://app.levyrail.com/v1/auth/oauth/github/callback`        |
-| Notion   | `https://app.levyrail.com/v1/connectors/oauth/notion/callback`  |
-| Shopify  | `https://app.levyrail.com/v1/connectors/oauth/shopify/callback` |
+| Ứng dụng                               | Địa chỉ gọi lại                                                 |
+| -------------------------------------- | --------------------------------------------------------------- |
+| Google                                 | `https://app.levyrail.com/v1/auth/oauth/google/callback`        |
+| GitHub                                 | `https://app.levyrail.com/v1/auth/oauth/github/callback`        |
+| Notion                                 | `https://app.levyrail.com/v1/connectors/oauth/notion/callback`  |
+| Shopify                                | `https://app.levyrail.com/v1/connectors/oauth/shopify/callback` |
+| Google (kết nối Search Console, mục 5) | `https://app.levyrail.com/v1/connectors/oauth/google/callback`  |
 
 Địa chỉ phải **khớp từng ký tự** (không dấu `/` thừa ở cuối, `https`, đúng chữ thường). API không
 bao giờ dựng địa chỉ này từ yêu cầu đến: nó lấy từ `LEVYRAIL_APP_ORIGIN` + đường dẫn cố định, nên
@@ -78,6 +79,30 @@ bao giờ dựng địa chỉ này từ yêu cầu đến: nó lấy từ `LEVYR
       phát triển. Ghi ở #278 mục nào Shopify đang chặn, C2 sẽ hướng dẫn tiếp.
 - [ ] **4.3.** Render → `levyrail-api` → thêm `LEVYRAIL_OAUTH_SHOPIFY_CLIENT_ID` và
       `LEVYRAIL_OAUTH_SHOPIFY_CLIENT_SECRET` (_Client ID / Client secret_ của app). _Save_ một lần.
+
+## 5. Google (kết nối Search Console, chỉ-đọc)
+
+Đây là **một client Google riêng**, khác client đăng nhập ở mục 1, để màn hình đồng ý của đăng nhập
+không bao giờ xin quyền Search Console (ADR-011b §2.2). Cùng project `levyrail` trong Google Cloud.
+
+- [ ] **5.1.** _APIs & Services → Library_: bật **Google Search Console API**. Trong _Data Access_
+      của Google Auth Platform thêm đúng một scope: **`https://www.googleapis.com/auth/webmasters.readonly`**
+      (chỉ đọc; không thêm scope ghi). Google xếp đây là scope nhạy cảm: khi để _Testing_ chỉ tối đa
+      100 người dùng thử đã khai báo kết nối được, còn mở cho người ngoài thì Google đòi xác minh ứng
+      dụng. Ghi ở #278 nếu Google chặn mục nào, C2 sẽ hướng dẫn tiếp.
+- [ ] **5.2.** Tab _Clients_ → _Create client_ → **Web application**, tên `Levyrail connect` →
+      _Authorized redirect URIs_: `https://app.levyrail.com/v1/connectors/oauth/google/callback` →
+      _Create_. Chép Client ID và Client secret ngay.
+- [ ] **5.3.** Render: **cả hai** dịch vụ `levyrail-api` **và** `levyrail-worker` → thêm
+      `LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_ID` và `LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_SECRET`
+      (cùng hai giá trị ở cả hai nơi: worker dùng chúng để đổi token mỗi lần đọc). _Save_ một lần cho
+      mỗi dịch vụ. Để trống cả hai ô thì nút kết nối Google tắt và mọi lần đọc Search Console báo
+      `no_credential`; chỉ điền một nửa thì dịch vụ không khởi động.
+
+## 6. Slack (cài ứng dụng vào workspace)
+
+- [ ] **6.1.** [api.slack.com/apps](https://api.slack.com/apps) → _Create New App_ → _From scratch_, tên `Levyrail`. _OAuth & Permissions_ → _Redirect URLs_: `https://app.levyrail.com/v1/chat/slack/install/callback` (khớp từng ký tự). _Bot Token Scopes_: **chỉ** `chat:write`, `im:write`, `im:history` (không thêm _User Token Scopes_).
+- [ ] **6.2.** Render → `levyrail-api` → thêm `LEVYRAIL_SLACK_CLIENT_ID` và `LEVYRAIL_SLACK_CLIENT_SECRET` (_Basic Information → App Credentials_). _Save_ một lần. Để trống cả hai thì nút cài tắt; chỉ điền một nửa thì API không khởi động. Route cài chỉ bật khi có thêm đăng nhập và `LEVYRAIL_CONNECTOR_SECRET_KEY`: biến này phải có **cùng một giá trị** ở `levyrail-api` (niêm phong) và `levyrail-worker` (mở khi đọc); sinh bằng `openssl rand -base64 32`, một dòng, không dùng nút Generate của dashboard.
 
 ## Sau khi lưu
 

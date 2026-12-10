@@ -6,7 +6,7 @@
 import {
   type KeyCheckGet,
   type KeyCheckProvider,
-  checkPastedKey,
+  checkPastedKeyGrants,
 } from "@levyrail/connectors-verified";
 import {
   ConnectorAccount as ConnectorAccountBody,
@@ -170,10 +170,13 @@ export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
     if (live !== null) return problemResponse(c, "connector_exists");
 
     // The check, outside any transaction, before anything is stored (spec §5b point 2).
-    const checked = await checkPastedKey({ provider, host, secret: input.secret }, connectors.get);
-    if (checked === "can_write") return problemResponse(c, "credential_can_write");
-    if (checked === "refused") return problemResponse(c, "credential_refused");
-    if (checked === "unavailable") return problemResponse(c, "provider_unavailable");
+    const checked = await checkPastedKeyGrants(
+      { provider, host, secret: input.secret },
+      connectors.get,
+    );
+    if (checked.result === "can_write") return problemResponse(c, "credential_can_write");
+    if (checked.result === "refused") return problemResponse(c, "credential_refused");
+    if (checked.result === "unavailable") return problemResponse(c, "provider_unavailable");
 
     const id = uuidv7();
     const sealed = sealConnectorSecret(
@@ -189,6 +192,9 @@ export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
         label: input.label,
         host,
         sealed,
+        // F1 §5c option (a): the read handles the check saw, stored with the account; the worker
+        // port answers `scope_missing` for a type whose scope is not among them.
+        readScopes: provider === "shopify" ? checked.readScopes : null,
       });
       return c.json(body(account), 201);
     } catch (e) {

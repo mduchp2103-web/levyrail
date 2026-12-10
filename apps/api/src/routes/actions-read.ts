@@ -1,24 +1,77 @@
 // Action control routes, read side (docs/api-spec-v1.md §3.1, §3.2, §4.9): `ActionStatusV1` and
 // `ActionReceiptV1`, each checked against its contract schema before it is sent.
-import { type VerifiedApiKey, findOwnedAction, withOrg, withOrgSnapshot } from "@levyrail/db";
+import { ListActionsQuery, ListActionsResponse } from "@levyrail/contracts/api";
+import {
+  ActionCursorError,
+  type VerifiedApiKey,
+  findOwnedAction,
+  listOwnedActions,
+  withOrg,
+  withOrgSnapshot,
+} from "@levyrail/db";
 import type { Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
+import { problemResponse } from "../problems.js";
 import { buildReceipt, statusOf } from "../receipt-json.js";
 import { notFound } from "./actions.js";
+import { agentPrincipal } from "./agent-principal.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Agent keys see their own actions, human keys every action of their org (§1.4). */
 const principalOf = (key: VerifiedApiKey) =>
   key.agentId !== undefined
-    ? { orgId: key.orgId, agentId: key.agentId }
+    ? agentPrincipal(key, key.agentId)
     : key.userId !== undefined
       ? { orgId: key.orgId, userId: key.userId }
       : null;
 
 export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const currency = deps.costCurrency ?? "USD";
+
+  // The list (spec §4.8). The scope is the credential's: an agent key lists its own agent's
+  // actions of its own kind, a person the org's. No query parameter names a tenant or an agent.
+  app.get("/v1/actions", requireScope(deps, "actions:read"), async (c) => {
+    const key = c.get("auth");
+    const principal = principalOf(key);
+    // As on the single read: a key of neither kind finds nothing.
+    if (principal === null) return c.json({ data: [], next_cursor: null }, 200);
+    const queries = c.req.queries();
+    // A parameter given twice is not one of the forms §4.8 names.
+    if (Object.values(queries).some((v) => v.length !== 1))
+      return problemResponse(c, "validation_failed", { detail: "a query parameter is repeated" });
+    const query = ListActionsQuery.safeParse(
+      Object.fromEntries(Object.entries(queries).map(([k, v]) => [k, v[0]])),
+    );
+    if (!query.success)
+      return problemResponse(c, "validation_failed", { detail: "invalid query parameter" });
+    const q = query.data;
+    try {
+      const page = await withOrg(deps.db, key.orgId, (tx) =>
+        listOwnedActions(tx, principal, {
+          limit: q.limit === undefined ? 25 : Number(q.limit),
+          filters: {
+            ...(q.authorization_status && { authorizationStatus: q.authorization_status }),
+            ...(q.execution_status && { executionStatus: q.execution_status }),
+            ...(q.verification_status && { verificationStatus: q.verification_status }),
+            ...(q.type && { type: q.type }),
+            ...(q.execution_mode && { executionMode: q.execution_mode }),
+          },
+          ...(q.cursor && { cursor: q.cursor }),
+        }),
+      );
+      const body: ListActionsResponse = ListActionsResponse.parse({
+        data: page.rows.map(statusOf),
+        next_cursor: page.nextCursor,
+      });
+      return c.json(body, 200);
+    } catch (e) {
+      if (e instanceof ActionCursorError)
+        return problemResponse(c, "validation_failed", { detail: "invalid cursor" });
+      throw e;
+    }
+  });
 
   app.get("/v1/actions/:id", requireScope(deps, "actions:read"), async (c) => {
     const key = c.get("auth");

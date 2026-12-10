@@ -237,6 +237,40 @@ describePg("connector account routes (F1 §5b, real Postgres)", () => {
     ).toBe(SHOPIFY.secret);
   });
 
+  it("stores the Shopify read scopes the check saw, per tenant; no scopes for another provider (F1 §5c)", async () => {
+    const { a, b, pa, pb } = await pair();
+    const scopes = (...handles: string[]): KeyCheckAnswer => ({
+      status: 200,
+      body: { access_scopes: handles.map((handle) => ({ handle })) },
+    });
+    answer = scopes("read_products", "read_orders");
+    const ha = await created(pa, SHOPIFY);
+    answer = scopes("read_content");
+    const hb = await created(pb, SHOPIFY);
+    answer = OK;
+    const sa = await created(pa, STRIPE);
+    const rows = await queryRows<{ id: string; s: string[] | null }>(
+      pgx.admin,
+      sql`select id::text as id, read_scopes as s from connector_accounts
+           where org_id in (${a.org}::uuid, ${b.org}::uuid)`,
+    );
+    expect(new Map(rows.map((r) => [r.id, r.s]))).toEqual(
+      new Map<string, string[] | null>([
+        [ha.id, ["read_orders", "read_products"]],
+        [hb.id, ["read_content"]],
+        [sa.id, null],
+      ]),
+    );
+    // What the worker port reads for each tenant is its own account's scopes.
+    for (const [t, want] of [
+      [a, ["read_orders", "read_products"]],
+      [b, ["read_content"]],
+    ] as const) {
+      const got = await withOrg(pgx.app, t.org, (tx) => connectorSecretFor(tx, "shopify"));
+      expect(got?.readScopes).toEqual(want);
+    }
+  });
+
   it.each([
     ["a secret key", { ...STRIPE, secret: "sk_live_SECRETx" }, OK, 422, "credential_can_write", 0],
     ["no confirmation", { ...NOTION, read_only_confirmed: false }, OK, 422, "credential_can_write", 0], // prettier-ignore

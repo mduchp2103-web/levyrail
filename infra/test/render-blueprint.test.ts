@@ -315,6 +315,39 @@ describe("secrets: none in the file, each one on the service that needs it", () 
         for (const key of keys) expect(names(s.name)).not.toContain(key);
   });
 
+  it("the Google client of the Search Console connect is typed by the founder, never generated, and only the API and the worker have it", () => {
+    // ADR-011b §2.2: the one OAuth pair that also reaches the worker; every other service is without it.
+    const keys = [
+      "LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_ID",
+      "LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_SECRET",
+    ];
+    for (const service of ["levyrail-api", "levyrail-worker"])
+      for (const key of keys)
+        expect(vars(service).find((v) => v.key === key)).toEqual({ key, sync: false });
+    for (const s of blueprint.services)
+      if (s.name !== "levyrail-api" && s.name !== "levyrail-worker")
+        for (const key of keys) expect(names(s.name)).not.toContain(key);
+  });
+
+  it("the Slack install app is typed by the founder, never generated, and only the API has it", () => {
+    const keys = ["LEVYRAIL_SLACK_CLIENT_ID", "LEVYRAIL_SLACK_CLIENT_SECRET"];
+    for (const key of keys)
+      expect(vars("levyrail-api").find((v) => v.key === key)).toEqual({ key, sync: false });
+    for (const s of blueprint.services)
+      if (s.name !== "levyrail-api")
+        for (const key of keys) expect(names(s.name)).not.toContain(key);
+  });
+
+  it("the connector secret key is typed by the founder, never generated, on the API and the worker only", () => {
+    // The API seals the secrets of the read-only connections, the worker opens them: one value, two services.
+    const key = "LEVYRAIL_CONNECTOR_SECRET_KEY";
+    for (const service of ["levyrail-api", "levyrail-worker"])
+      expect(vars(service).find((v) => v.key === key)).toEqual({ key, sync: false });
+    for (const s of blueprint.services)
+      if (s.name !== "levyrail-api" && s.name !== "levyrail-worker")
+        expect(names(s.name)).not.toContain(key);
+  });
+
   it("the Telegram webhook secret is typed by the founder, never generated, and only the API has it", () => {
     // Telegram's setWebhook refuses `+`, `/` and `=`, which Render's generated base64 can hold.
     expect(vars("levyrail-api").find((v) => v.key === "LEVYRAIL_TELEGRAM_WEBHOOK_SECRET")).toEqual({
@@ -422,6 +455,15 @@ describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () =
     expect(api("LEVYRAIL_FREE_DAILY_ACTIONS")).toMatch(/^[0-9]{1,6}$/);
   });
 
+  it("LEVYRAIL_SANDBOX_BUDGET_MICROS is set on the API only, as whole micro-units the API accepts (ADR-014 §2.2)", () => {
+    // A bigint of micro-units (hard rule 1), 1 to 1e15 as `micros` of loadAuthConfig reads it; the
+    // API gives it to the propose call as the limit of the sandbox budget. The worker never reads it.
+    const v = api("LEVYRAIL_SANDBOX_BUDGET_MICROS");
+    expect(v).toMatch(/^[0-9]{1,16}$/);
+    expect(BigInt(v) >= 1n && BigInt(v) <= 1_000_000_000_000_000n).toBe(true);
+    expect(valueOf("levyrail-worker", "LEVYRAIL_SANDBOX_BUDGET_MICROS")).toBeUndefined();
+  });
+
   it("the first week is stricter than the defaults, and inside what the API accepts", () => {
     expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBeGreaterThan(0);
     expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBeLessThan(100); // default 100
@@ -473,6 +515,13 @@ describe("the static sites: one origin for the dashboard, security headers, no t
     expect(routes[2]?.destination).toBe("/index.html");
     expect(service("levyrail-web").staticPublishPath).toBe("apps/web/dist");
     expect(service("levyrail-web").buildCommand).toContain("pnpm install --frozen-lockfile");
+  });
+
+  it("the dashboard build never runs `corepack enable` (Render's image has a read-only pnpm in /usr/bin)", () => {
+    const cmd = service("levyrail-web").buildCommand ?? "";
+    expect(cmd).not.toContain("corepack enable");
+    expect(cmd).toContain("corepack pnpm install --frozen-lockfile --filter @levyrail/web...");
+    expect(cmd).toContain("corepack pnpm --filter @levyrail/web build");
   });
 
   it("both sites send the same strict headers; only the dashboard may load Turnstile", () => {

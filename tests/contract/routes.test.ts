@@ -28,11 +28,27 @@ const app = createApp({
   },
   telegram: { webhookSecret: "w".repeat(32) },
   branding: {} as never,
+  clients: {} as never,
+  rateLimit: {
+    ipHashKey: "k".repeat(32),
+    socketAddress: () => "203.0.113.7",
+    ipPerMinute: 10,
+    keyPerMinute: 10,
+  },
   connectOAuth: {
     providers: { notion: { clientId: "n", clientSecret: "n" } },
     flows: {} as never,
     fetch: {} as never,
     appOrigin: "https://app.example.test",
+  },
+  // The Slack installation also needs the connector sealing key (spec §4.15).
+  connectors: { key: {} as never, get: {} as never },
+  slackInstall: {
+    client: { clientId: "slack-id", clientSecret: "slack-secret" },
+    store: {} as never,
+    fetch: {} as never,
+    appOrigin: "https://app.example.test",
+    seal: {} as never,
   },
 });
 
@@ -150,6 +166,11 @@ describe("the routes of the app, every dependency wired", () => {
         "listClients",
         "createClient",
         "switchSessionClient",
+        // F2 §6: the Slack installation
+        "startSlackInstall",
+        "completeSlackInstall",
+        "getSlackInstallation",
+        "revokeSlackInstallation",
       ].sort(),
     );
     // a dashboard operation answers to a session or to no one (a magic link is asked for signed out)

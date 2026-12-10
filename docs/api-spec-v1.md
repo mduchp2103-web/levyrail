@@ -33,10 +33,10 @@ breaking change), so it is marked a dashboard route from the start.
 `POST /v1/actions` is `implemented` since A5a (the delegated body of §4.1 is served; the managed
 body of the demo stays `internal`). The dashboard routes that have a route on `main` are
 `implemented` too: magic link request and verify, session read and end, API keys list, create and
-revoke, chat links and identities (§4.15), e-mail checks (§4.15), sign-in with a provider
+revoke, chat links and identities (§4.15), the Slack installation (§4.15), e-mail checks (§4.15), sign-in with a provider
 (§6.2a), and the connect buttons (§6.6b). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
 own route test (`apps/api/test/openapi-routes.test.ts`) wires all of them. A dashboard route with no
-route on `main` yet (publication) stays `planned`. `planned` →
+route on `main` yet stays `planned`. `planned` →
 `implemented` is the one change of status the freeze allows.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
@@ -254,7 +254,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/workflows`                            | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
 | `POST /v1/actions` (managed `cms.publish_post`) | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
 | `POST /v1/actions` (delegated, generic)         | agent   | `actions:write`     | `implemented` | C1 · ADR-006, ADR-007 (§4.1)         |
-| `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)             |
+| `GET /v1/actions`                               | any     | `actions:read`      | `implemented` | C1 · LEV-005 §3.2 (§4.8)             |
 | `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.3 (§4.2)             |
 | `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.5 (§4.3)             |
 | `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `implemented` | C1 · ADR-007 §2.4 (§4.7)             |
@@ -276,6 +276,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/chat/identities`                       | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
 | `POST /v1/chat/identities/{id}/confirm`         | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
 | `DELETE /v1/chat/identities/{id}`               | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
+| `POST /v1/chat/slack/install`                   | session | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/chat/slack/install/callback`           | none    | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/chat/slack/installation`               | session | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `DELETE /v1/chat/slack/installation`            | session | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
 | `GET /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `PUT /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `POST /v1/notifications/email-checks`           | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
@@ -288,9 +292,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/auth/oauth/{provider}/callback`        | none    | –                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
 | `GET /v1/session`                               | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
 | `DELETE /v1/session`                            | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
-| `GET /v1/clients`                               | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
-| `POST /v1/clients`                              | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
-| `POST /v1/session/client`                       | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `GET /v1/clients`                               | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/clients`                              | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/session/client`                       | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                             | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -299,8 +303,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
-| `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal)  |
-| `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)            |
+| `POST /v1/actions/{id}/publication`             | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
+| `GET /public/receipts/{public_id}`              | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -663,13 +667,13 @@ The fingerprint of a proposal, for the `Idempotency-Key`, is the hash of
 `delegated`). `expires_at` is **not** in it: the same key with another `expires_at` is a `200`
 replay of the original action, never a `409`.
 
-| Status    | Code                                                                                                                                             |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                   |
-| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                    |
-| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again) |
-| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                           |
-| 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`                                    |
+| Status    | Code                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                    |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                     |
+| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again)  |
+| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                            |
+| 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`; `sandbox_type_unsupported` (§4.16) |
 
 ### 4.2 `POST /v1/actions/{id}/execution-token` — permission to execute
 
@@ -851,7 +855,8 @@ exactly as a publish checks it (§4.5), before anything is read: a bad draft is 
 `200`: `{ "data": [Row], "totals": [{ "then", "draft", "count" }], "require_approval_net", "more" }`.
 Each `Row` is `action_id`, `type`, `created_at`, `decision_then` (what the active policy decided at
 the time), `decision_draft` (`ALLOW`, `REQUIRE_APPROVAL`, `DENY`, or `unreadable` when the stored
-action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Newest
+action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Sandbox
+actions are listed too, and each row carries `sandbox` (§4.16). Newest
 first, at most 500; `more` says rows exist beyond them. `totals` holds only the pairs whose count is
 above 0. `require_approval_net` is the number of actions the draft would send to a person minus the
 number the active policy did, so it may be negative. The replay evaluates each action as of its own
@@ -958,13 +963,16 @@ cost: if a report (live or late, with `cost.state: "reported"`) recorded it, the
 
 ### 4.8 `GET /v1/actions` — list
 
-Scope `actions:read`; agent key sees its own, human key the org's. Query, all optional:
+Scope `actions:read`; an agent key sees its own agent's actions of its own kind (§4.16: a sandbox
+key its sandbox actions, a real key its real ones), a person the org's of both kinds, each row
+with its `sandbox` (§4.9). Query, all optional:
 `authorization_status`, `execution_status`, `verification_status` (the closed lists of §3.1),
 `type`, `execution_mode`, `limit` (plain digits, 1 to 100, default 25) and `cursor` (the opaque
 `next_cursor` of the previous page). There is no tenant, agent or site filter: the scope comes
 from the key. Answer `200`: `{ "data": [<body of §3.1>], "next_cursor": string | null }`, newest
 first, ties by id; `next_cursor` is `null` on the last page. A filter value outside its list, a
-`limit` outside 1 to 100 and a query parameter this section does not name are `400 validation_failed`.
+`limit` outside 1 to 100, a query parameter this section does not name, a parameter given twice
+and a `cursor` that cannot be read are `400 validation_failed`.
 
 ### 4.9 Additions to the status and the receipt
 
@@ -980,6 +988,7 @@ first, ties by id; `next_cursor` is `null` on the last page. A filter value outs
 | `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                                                                                                                                                        |
 | `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                                                                                                  |
 | `vat`            | receipt              | VAT information of a settled action with facts (§4.13); `null`, `{ "status": "pending" }` or the block; additive, absent reads as `null`                                                                                                                                          |
+| `sandbox`        | status, receipt      | `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present (§4.16, ADR-014 §2.6)                                                                                                                                             |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -1316,17 +1325,32 @@ own limit.
   `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
   (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
   any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic
-  strings) and `updated_at`. Ordered by network, asset and wallet; a query parameter is
+  strings), `updated_at` and `version` (ADR-009a §2.1: the row's own counter, an integer ≥ 1; `1`
+  when the row is created and `+1` on every save, also of the same values; never a time, never
+  shared with another wallet or org). Ordered by network, asset and wallet; a query parameter is
   `400 validation_failed`; a read needs no CSRF header.
 - `PUT /v1/wallets/limits` sets the whole object for one wallet key (`network`, `asset`, `wallet`,
-  the three limits and `allowed_recipients`; every field required, `null` means no limit of that
-  kind): `201` when the wallet had no row, `200` when it replaced one; the body is the `WalletLimit`.
+  the three limits, `allowed_recipients` and `if_version`; every field required, `null` means no
+  limit of that kind): `201` when the wallet had no row, `200` when it replaced one; the body is the
+  `WalletLimit`, with its new `version`. `if_version` (ADR-009a §2.2) is the `version` the save was
+  made from: an integer ≥ 1 replaces the row only if that is still its version; `null` creates the
+  row only (the wallet has none). A missing `if_version`, or one that is not an integer ≥ 1 or
+  `null`, is `400 validation_failed`; so is a bad limit whatever the version.
   A recipient listed twice, an address that is not `0x` and 40 hex digits, a network or an asset
   outside the closed list (an asset is on the list only for its own network): `400
 validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spellings of an address are
   one wallet (addresses are lower-cased); an empty `allowed_recipients` list allows no recipient,
   `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
+  `409 version_conflict` (not retryable, ADR-009a §2.2) when the wallet is not at `if_version`:
+  another save came first (also two creates of a new wallet, or a replace that another change
+  overtook), `null` for a wallet that has a row, or an integer for a wallet that has none. Nothing
+  is written (no row, no event, no version), and the problem holds no value of the stored row: the
+  client reads the list again and the person decides again; the server never merges two saves.
+  The `PUT` is never resent by itself (hard rule 5): after a lost answer the client reads the list,
+  and the version it sent plus `1` with its values means its save applied; anything else means it
+  did not, or another save came after. Another org's wallet with the same key is never involved:
+  a version is judged against the org's own row only.
 
 ### 4.15 Chat approval and alert settings (F2, `implemented`)
 
@@ -1393,9 +1417,85 @@ logged. Because the first route sends mail to any address, it is limited before 
 check of the same user is `409 too_many_open_checks`. Both routes exist only when an e-mail sender and the
 dashboard origin are wired; they are absent (404) until they are.
 
+**Slack installation (§6, `implemented`).** Slack is installed once per org, per workspace (OAuth v2,
+one Levyrail app). These routes exist only when `LEVYRAIL_SLACK_CLIENT_ID` and
+`LEVYRAIL_SLACK_CLIENT_SECRET` are set (the rule of ADR-011 §2.7: both or neither, a half pair
+stops the start-up, 8 to 512 printable characters, the secret is not the id), the connector sealing
+key is wired and sign-in is configured; they are absent (404) until they are.
+
+- `POST /v1/chat/slack/install` (session, CSRF; no body) stores a flow for the session's org and
+  user, as `POST /v1/connectors/oauth/{provider}/start` does (§6.6b: `state` stored as a hash, a
+  browser binding cookie, 10 minutes), and answers `200 { "authorize_url" }`: Slack's
+  `https://slack.com/oauth/v2/authorize` with the bot scopes `chat:write`, `im:write` and
+  `im:history` only, no user scope. A live installation of the org is
+  `409 slack_already_installed`.
+- `GET /v1/chat/slack/install/callback` carries no session cookie (the redirect is cross-site): the
+  flow, found by `state` and the binding cookie, names the org and user; the code is exchanged once
+  (`oauth.v2.access`, bounded, never retried, rule 5) and the answer is refused unless it is a bot
+  token of one workspace (`token_type` `bot`, a `team.id` matching `^T[A-Z0-9]{2,20}$`, not an
+  enterprise install) whose granted scopes are exactly the three above. The bot token is sealed with
+  the connector key, AAD `slack-installation:<org id>:<installation id>:<team id>`, and stored by
+  `install_slack_workspace` in the call that checks the flow's session is still live. In every case
+  it can, it answers `303` to `/settings/notifications?slack=installed` or
+  `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`,
+  `slack_already_installed`, `slack_team_taken` (the workspace is installed by another org) or
+  `account_locked`. The token is never logged or returned.
+- `GET /v1/chat/slack/installation` (session, CSRF on this read, as it names a workspace) →
+  `200 { "installation": { "id", "team_id", "installed_at" } | null }`, the org's live one.
+- `DELETE /v1/chat/slack/installation` (session, CSRF) → `200 { "installation": null }`: revokes the
+  org's live installation, deletes its sealed token and revokes the org's Slack identities of that
+  team (F2 §6); a second call answers the same (idempotent by state). Levyrail does not call Slack's
+  `auth.revoke`: removing the app from the workspace stays the workspace admin's act.
+
+Problem codes added: `slack_already_installed` (409, not retryable). `slack_team_taken` appears only
+in the callback's redirect, never as a problem body.
+
 **Provider webhooks.** `POST /internal/chat/telegram` and `POST /internal/chat/slack` are **not** in
 this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked
 by the provider's vouching (F2 §4.1).
+
+### 4.16 Sandbox keys (ADR-014)
+
+ADR-014 (docs/adr/ADR-014-sandbox-key-and-sandbox-action.md) decides it; this section fixes the
+public shapes. A **sandbox key** is an agent key that runs the whole delegated flow (propose,
+approval, token, report, receipt) without touching the org's real budget. Its actions are marked,
+held on a separate sandbox budget and labelled SANDBOX. In delegated mode the customer executes,
+so `sandbox: true` never says that the customer's own call had no effect (ADR-014 §2.6).
+
+- **Made once, by a person.** `POST /v1/api-keys` takes an optional `"sandbox": true` on an
+  agent key (§6.4); a human key with it is `400 validation_failed`, and only `true` is accepted
+  (absent is a real key). The flag never changes. The key prefix is unchanged and says nothing
+  about the sandbox; `lr_test_` and a trial are not the sandbox. A sandbox key counts toward
+  `LEVYRAIL_FREE_MAX_KEYS` like any agent key.
+- **From the credential, never from a body** (hard rule 2). `sandbox` in a request body of
+  `POST /v1/actions` (or any other action route) stays an unknown field: `400 validation_failed`.
+- **Types.** A sandbox key proposes `http.request` and `custom.*` only. Any other type
+  (`cms.publish_post` and every managed type, `x402.payment`, the connector types) is
+  `422 sandbox_type_unsupported` and nothing is written.
+- **Kinds do not mix.** An agent key sees the actions of its own kind only: a sandbox key's request
+  for a real action, or a real key's for a sandbox action, gets the same generic `404` as a foreign
+  action, on every route that takes an action id (token, report, result, cancel, status, receipt,
+  replay). One `Idempotency-Key` under a real and a sandbox key of one agent makes two actions.
+- **The same rules otherwise.** Policy, kill switch, rate limit and the daily quota apply as for a
+  real key. Approval works in the dashboard only: no chat prompt (§4.15) is offered for a sandbox
+  action. The cost block has its normal shape and states (§4.9); its amounts are sandbox amounts.
+  `VERIFIED` still needs stored evidence. A used-up sandbox budget refuses the next sandbox
+  proposal with the budget errors of §4.10.
+- **Reads of the real budget skip it.** `GET /v1/budget`, `GET /v1/report` and the anomaly alerts
+  (§4.6a) count no sandbox action and no sandbox amount; a person's session sees both kinds, and
+  every row and receipt says which.
+- **Fields.** `sandbox: boolean`, always present, on `ApiKey` (§6.4), on the action status and the
+  receipt (§4.9) and on each row of the policy preview (§4.5a).
+- **The public receipt.** A sandbox receipt cannot be made public: `POST
+/v1/actions/{id}/publication` with `"public": true` is `409 sandbox_receipt_not_public` and
+  writes nothing, and `GET /public/receipts/{public_id}` never returns a sandbox action (the same
+  `404` as for an unpublished one). So `PublicReceiptV1` has no `sandbox` field: every public
+  receipt is of a real action (§6.6).
+
+| Code                         | Status | Retryable | Meaning                                                                                               |
+| ---------------------------- | ------ | --------- | ----------------------------------------------------------------------------------------------------- |
+| `sandbox_type_unsupported`   | 422    | no        | A sandbox key proposed a type other than `http.request` or `custom.*`; nothing is written.            |
+| `sandbox_receipt_not_public` | 409    | no        | The action was proposed with a sandbox key, so its receipt cannot be made public; nothing is written. |
 
 ## 5. Still open
 
@@ -1423,7 +1523,14 @@ that merges it.
 `/v1/connectors/**` are not part of v1. They leave `openapi.ts` in the same PR that removes the
 routes (LEV-005a, issue #173 point 8).
 
-## 6. Accounts, sessions, keys, usage and the public receipt (`planned`)
+### 5.4 Known gaps in the frozen status sets
+
+- **`POST /v1/workflows` and `sandbox_type_unsupported`.** The route can answer
+  `422 sandbox_type_unsupported` (§4.16), but its status list does not name it: the status set is
+  frozen (§1.9). No key reaches it today, since the route is `internal` and a sandbox key has no
+  `workflows:write`. The list names it in `/v2`, or when the route leaves `internal` (C4, #278).
+
+## 6. Accounts, sessions, keys, usage and the public receipt
 
 Behaviour is ADR-005 (C2); this section fixes the public shapes, as ADR-005 §2.11 asks of C3.
 "Proposal" marks what ADR-005 leaves open; C2 confirms it on the PR that merges this section.
@@ -1524,7 +1631,7 @@ templates use API keys and never see either header. OpenAPI: the response header
 an operation that takes the cookie, the optional request header on its writes, and the code in the
 open set of problems (not a new response status).
 
-### 6.3a Clients of an account (ADR-005 §12; `planned`)
+### 6.3a Clients of an account (ADR-005 §12)
 
 An agency has one account org and up to `LEVYRAIL_FREE_MAX_CLIENTS` client orgs (default 3, the
 sample workspace of sign-up counted). A session is bound to **one** client org, which every session
@@ -1568,15 +1675,16 @@ is `409 client_limit_reached`, and nothing is written.
 
 ### 6.4 API keys (session only, every call needs CSRF)
 
-| Route                           | Answer                                                                                                                                          |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/api-keys`              | `{ "data": [ApiKey], "next_cursor" }` of the session's org, revoked keys included, paged as §4.8 (`limit`, `cursor`). Never a secret or a hash. |
-| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name" }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`.          |
-| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.        |
+| Route                           | Answer                                                                                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/api-keys`              | `{ "data": [ApiKey], "next_cursor" }` of the session's org, revoked keys included, paged as §4.8 (`limit`, `cursor`). Never a secret or a hash.    |
+| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name", "sandbox"? }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`. |
+| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.           |
 
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
-`revoked_at` (null while live). Scopes are fixed by kind, never chosen: agent `actions:write`,
+`revoked_at` (null while live), and `sandbox` (§4.16: a boolean, always present; `true` only on a
+sandbox agent key). Scopes are fixed by kind, never chosen: agent `actions:write`,
 `actions:read`, `receipts:read`; human `actions:read`, `receipts:read`, `approvals:decide`,
 `policies:write`, `kill_switch:write`. A Bearer key on these routes is `403 session_required`;
 more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
@@ -1587,6 +1695,9 @@ an org or a user is `400`. The secret `key` of a `201` is `lr_live_` or `lr_test
 of the key's `prefix` (lower-case letters and digits), `_`, and 43 base64url characters (the
 encoding of 32 bytes); it starts with that `prefix`, it comes with `revoked_at: null` (a new key is
 live), and it is in no other answer.
+
+`sandbox` (ADR-014 §2.1, §4.16): optional on an agent key, and only `true`; absent makes a real
+key. A human key with it, or any other value, is `400 validation_failed`.
 
 ### 6.5 Usage, daily quota and rate-limit headers
 
@@ -1606,19 +1717,35 @@ before (§1.8).
 
 ### 6.6 Publication and the public receipt
 
-`POST /v1/actions/{id}/publication` (proposal for the answer) — session only, CSRF; body
-`{ "public": true | false }`. `200 { "action_id", "public", "public_id", "occurred_at" }`, with
-`public_id` a 128-bit random value in base64url (22 characters, the last one of `A`, `Q`, `g`, `w`)
-while public and `null` after a withdrawal; publishing again
-mints a new id and the old one stays `404`. Eligible only when execution is `SUCCEEDED`,
-`evidence_level` is `verified` and every evidence row passed with `address_class = public`
-(`dev_allowed` is never public); otherwise `409 not_publishable`. Another org's action is the
-generic `404`.
+`POST /v1/actions/{id}/publication` — session only, CSRF; body `{ "public": true | false }`,
+closed (an unknown field or a body over 1 KiB is `400 validation_failed`). The org and the user come
+from the session. `200 { "action_id", "public", "public_id", "occurred_at" }`, with
+`Cache-Control: no-store`: `public_id` is a 128-bit random value in base64url (22 characters, the
+last one of `A`, `Q`, `g`, `w`) while public and `null` otherwise; `occurred_at` is the time of the
+publication or withdrawal the answer rests on, or the server's clock for an action never published.
+The answer is the state that stands, so a second call changes nothing:
+
+| Body              | Now                       | Answer and effect                                                                                                |
+| ----------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `"public": true`  | not public, eligible      | `200`, a new `public_id`; publishing again after a withdrawal mints a new one, and an old id stays `404` forever |
+| `"public": true`  | public, still eligible    | `200`, the same `public_id`; nothing is written (a double click does not rotate the link)                        |
+| `"public": true`  | not eligible              | `409 not_publishable`; nothing is written                                                                        |
+| `"public": true`  | a sandbox action          | `409 sandbox_receipt_not_public`; nothing is written (§4.16; ADR-014 §2.6)                                       |
+| `"public": false` | public                    | `200`, `public_id: null`; the link stops working at once                                                         |
+| `"public": false` | not public (or never was) | `200`, `public_id: null`; nothing is written                                                                     |
+
+Eligible (ADR-005 §2.11, read again at every public read): execution `SUCCEEDED`, verification
+`VERIFIED` with `evidence_level` `verified`, not a sandbox action, the org's content not erased;
+every check the latest verification cites passed; every cited check that has an address class has
+`public` (`dev_allowed` is never public), and at least one has one, so an action verified only by
+reads with no address (`rest_readback`, `connector_read`) is not eligible; a `cms_post` also needs a
+passing `rest_readback` and a passing `public_url` (docs/lev-002/api-spec.md §4.3). Another org's
+action, an unknown one and a malformed id are the generic `404`.
 
 `GET /public/receipts/{public_id}` — no credential, `Cache-Control: no-store`. Unknown, withdrawn,
-never selected, ineligible, dev-allowed or another tenant's: the **same generic `404`**. The body
-is built by copying an allowlist, never by deleting from the private receipt (proposal for the
-generic shape):
+never selected, replaced by a newer one, no longer eligible, dev-allowed, a sandbox action's or another
+tenant's: the **same generic `404`**. The body
+is built by copying an allowlist, never by deleting from the private receipt:
 
 | Field                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1631,6 +1758,34 @@ generic shape):
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
 docs/lev-002/api-spec.md §4.3 under the same `schema`; clients ignore fields they do not know.
+
+#### 6.6.1 The public receipt of a `cms_post` action
+
+The exact JSON of lev-002 §4.3's allowed column. They are optional fields of the same
+`PublicReceiptV1`, so the frozen document only grows: present exactly when `type` is
+`cms.publish_post` (`authorization`, `execution`, `cost`, `events`, `snapshot.schema` and
+`verification.status` always; the others when they can be shown), and never on another type. The
+generic fields above keep their meaning. Every field is copied from an allowed row of the eligible
+action (lev-002 §4.3 "Provenance"); a field that cannot be shown that way is left out, never sent
+empty.
+
+| Field                   | Notes                                                                                                                                                                                                                                                                                                            |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshot.schema`       | `levyrail.cms_publish.v1`                                                                                                                                                                                                                                                                                        |
+| `snapshot.title`        | The snapshot title, only when the passing `rest_readback` row matched the content hash (`checks.content` true; lev-002 §4.3). Otherwise absent.                                                                                                                                                                  |
+| `target.host`           | As above (public host only).                                                                                                                                                                                                                                                                                     |
+| `target.post_id`        | `post_id` of the passing `rest_readback` row, a string of digits.                                                                                                                                                                                                                                                |
+| `target.link`           | `url` of the passing `public_url` row, rebuilt as `https://` + host (+ `:port` if not 443) + path; no userinfo, query or fragment. Its host is `target.host`.                                                                                                                                                    |
+| `authorization`         | `{ "status": "AUTHORIZED", "approval": null \| { "decision": "approve", "decided_at", "approved_by": "client_approver" } }`. `approval` is `null` when policy allowed it.                                                                                                                                        |
+| `execution`             | `{ "status": "SUCCEEDED", "closed_at", "attempts": [{ "started_at", "outcome" }] }`; the number of attempts is the array's length.                                                                                                                                                                               |
+| `verification.status`   | `VERIFIED`                                                                                                                                                                                                                                                                                                       |
+| `verification.checks[]` | As above, plus `url` on a `public_url` row (its `url`, rebuilt as `target.link`) and `content_match` on a `rest_readback` row (its `checks.content`).                                                                                                                                                            |
+| `cost`                  | `{ "currency", "lines": [{ "kind", "cost_status", "amount" }], "total" }`, the amounts of §4.9 (strings of micro-units, tagged). A line keeps the status table of §4.9 for its `amount` and the total is pending exactly when a line is (§3.2 rule 3), so a pending cost is never shown as 0. No `operation_id`. |
+| `events[]`              | `{ "seq", "axis", "from", "to", "actor": { "kind" }, "source", "reason", "occurred_at" }`; `reason` only when `actor.kind` is `system` (a code the server wrote), else `null`.                                                                                                                                   |
+
+Never in it, besides the list above: `workflow_id`, `site_id`, `draft_version`, the snapshot
+content, the approver's name or id, HTTP statuses, error classes, raw responses, IPs,
+`provider_request_id`, reservation ids, budget limits, `actor.id`, free-text reasons, event `data`.
 
 ### 6.6a Connector accounts (session only, every call needs CSRF)
 

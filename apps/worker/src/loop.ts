@@ -245,7 +245,7 @@ export async function runLoop(
         const sweep = (hk.run ?? sweepAuth)(deps.db, HOUSEKEEPING_STATEMENT_MS)
           .then((n) => {
             console.log(
-              `worker housekeeping: magic_link_tokens=${n.magicLinkTokens} rate_limit_buckets=${n.rateLimitBuckets} sessions=${n.sessions} auth_events=${n.authEvents}`,
+              `worker housekeeping: magic_link_tokens=${n.magicLinkTokens} rate_limit_buckets=${n.rateLimitBuckets} sessions=${n.sessions} auth_events=${n.authEvents} oauth_flows=${n.oauthFlows}`,
             );
           })
           .catch((e: unknown) => {

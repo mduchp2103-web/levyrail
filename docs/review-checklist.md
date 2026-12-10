@@ -84,6 +84,11 @@ finding. Items grow from `docs/escapes.md`.
       workflow and scope script, so a change there can shrink or skip its own checks: read every
       such line, and check that a push to `main` still runs the full suite once per commit (a
       shared concurrency group cancels pending runs; review of #463, 1/12/2026).
+- [ ] Does a `buildCommand`, `startCommand` or `dockerCommand` in `render.yaml` modify the image
+      itself (global binaries or anything under `/usr`), for example `corepack enable` or
+      `npm i -g`? Prefer one that does not, such as `corepack pnpm …`. A command that has never run
+      on Render is named in the PR as unverified and is run once on staging before a deploy night
+      (escape 2026-12-10-1164).
 
 ## 8. Schema and API
 
@@ -102,6 +107,10 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is a fake clock used instead of fixed sleeps?
 - [ ] After any merge or `package.json` change, did `pnpm install --frozen-lockfile` pass, with
       its exit code read (not hidden), before the push?
+
+- [ ] Is a stored field that a route or job must fill tested through that route or job, with the
+      stored value read back (pattern 28)? A test that sets it through the db function does not
+      count, and every production caller of a new db-write parameter passes it.
 
 - [ ] In every trigger or check condition with a part that can be NULL, is the whole condition
       NULL-safe (`IS NOT TRUE` / `IS TRUE`), and is each tenant reference tested with a peer tenant
