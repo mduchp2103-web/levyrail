@@ -49,9 +49,14 @@ unset TG_TOKEN TG_SECRET
 
 Trên Windows (PowerShell 7), cùng lệnh; token và bí mật không hiện trên màn hình và không vào lịch sử:
 
+Dán **hai dòng đầu riêng** rồi nhập token và bí mật vào hai lời nhắc. Chỉ sau đó mới dán khối thứ hai: dán cả hai khối một lần thì `Read-Host` có thể đọc nhầm các dòng dán sau làm token.
+
 ```powershell
 $tok = Read-Host -AsSecureString "Token"
 $sec = Read-Host -AsSecureString "Secret"
+```
+
+```powershell
 $t = ConvertFrom-SecureString $tok -AsPlainText
 $s = ConvertFrom-SecureString $sec -AsPlainText
 Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$t/setWebhook" -Body @{
@@ -63,7 +68,7 @@ Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$t/setWebhook" 
 Remove-Variable tok, sec, t, s
 ```
 
-Dòng trước `Remove-Variable` in ra `allowed_updates` hiện tại: phải có cả `message` và `callback_query`.
+Dòng trước `Remove-Variable` in ra `allowed_updates` hiện tại: phải có cả `message` và `callback_query`. Nếu anh dừng giữa chừng, chạy lại `Remove-Variable tok, sec, t, s` bằng tay để xoá token khỏi bộ nhớ của cửa sổ đó (hoặc đóng cửa sổ).
 
 Telegram trả `{"ok":true,"result":true,"description":"Webhook was set"}`. Xem lại: `getWebhookInfo` (cùng dạng URL) phải cho đúng `url`, `pending_update_count` gần 0 và không có `last_error_message`.
 
