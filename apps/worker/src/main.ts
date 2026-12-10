@@ -11,6 +11,7 @@ import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
+import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { type ChatSendSettings, runLoop } from "./loop.js";
 import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
@@ -132,7 +133,8 @@ export async function main(
 /**
  * The chat sender of this process. With no bot token it still runs: an approval prompt for a
  * Telegram chat then ends `channel_not_available` instead of waiting for a token that may be set
- * days later, when the action it asks about is long decided.
+ * days later, when the action it asks about is long decided. The same holds for the edit of a
+ * prompt whose action is decided (0103): it ends `channel_not_available`.
  */
 export function chatSendSettings(
   config: Pick<WorkerConfig, "chatSender">,
@@ -143,8 +145,22 @@ export function chatSendSettings(
     c === null
       ? undefined
       : telegramSender(c.telegramBotToken, fetchFn === undefined ? {} : { fetch: fetchFn });
+  const editor =
+    c === null
+      ? undefined
+      : telegramEditor(c.telegramBotToken, fetchFn === undefined ? {} : { fetch: fetchFn });
   const dashboardOrigin = c?.appOrigin ?? "";
-  return { run: (db) => sendChatDeliveries({ db, telegram, dashboardOrigin }) };
+  // The edits of decided prompts (0103) ride in the same single-flight pass, after the sends:
+  // they never fail the pass and log their own counts.
+  return {
+    run: async (db) => {
+      try {
+        return await sendChatDeliveries({ db, telegram, dashboardOrigin });
+      } finally {
+        await editPassLogged({ db, telegram: editor });
+      }
+    },
+  };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */
