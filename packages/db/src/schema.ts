@@ -4213,6 +4213,50 @@ export const chatDeliveries = pgTable(
   ],
 );
 
+export const CHAT_PROMPT_EDIT_STATUSES = ["pending", "done", "failed"] as const;
+export type ChatPromptEditStatus = (typeof CHAT_PROMPT_EDIT_STATUSES)[number];
+
+/**
+ * A sent approval prompt whose action is no longer pending is edited once, so its buttons and
+ * "waiting" wording do not outlive the decision (f2 §4). One row per sent delivery, written in
+ * the transaction that ends the wait. An edit states the action's status as it is and is the
+ * same whenever it is repeated, so a claim is a lease, not a single shot. Goes with its delivery
+ * (ON DELETE CASCADE), which the erasure of an account deletes. No tenant grant.
+ */
+export const chatPromptEdits = pgTable(
+  "chat_prompt_edits",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    deliveryId: uuid("delivery_id")
+      .notNull()
+      .references(() => chatDeliveries.id, { onDelete: "cascade" }),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    status: text("status").notNull(),
+    attempt: integer("attempt").notNull(),
+    nextAttemptAt: tstz("next_attempt_at").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    finishedAt: tstz("finished_at"),
+    failureReason: text("failure_reason"),
+  },
+  (t) => [
+    unique("chat_prompt_edits_delivery_id_key").on(t.deliveryId),
+    index("chat_prompt_edits_due_idx")
+      .on(t.nextAttemptAt)
+      .where(sql`${t.status} = 'pending'`),
+    index("chat_prompt_edits_org_idx").on(t.orgId, t.createdAt),
+    oneOf("chat_prompt_edits", t.status, "status", CHAT_PROMPT_EDIT_STATUSES),
+    check(
+      "chat_prompt_edits_shape",
+      sql`${t.attempt} BETWEEN 0 AND 5 AND ((${t.status} = 'pending') = (${t.finishedAt} IS NULL)) AND ((${t.status} = 'failed') = (${t.failureReason} IS NOT NULL)) AND (${t.failureReason} IS NULL OR ${t.failureReason} ~ '^[a-z_]{1,40}$')`,
+    ),
+  ],
+);
+
 /**
  * Presses refused because the prompt is not the presser's (f2 §4 step 2): one counter row per
  * (org, hour), so an outsider in a shared chat cannot make rows grow. No tenant grant.
