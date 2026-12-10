@@ -85,14 +85,16 @@ that lists it runs the flow with it first.
 ### 2.3 Client identity
 
 1. **Client ID metadata documents (first).** A `client_id` that is an https URL with a path is
-   fetched once per 24 hours through `packages/bounded-http` (public host only, no redirect, 5 s,
-   at most 16 KiB, JSON). It must name the same `client_id`, `redirect_uris` (https, or `http` to a
+   fetched through `packages/bounded-http` (ADR-001c: every address the host resolves to is checked
+   **after** resolution and the connection uses that checked address, so a host that resolves, or
+   rebinds, to a private, loopback, link-local or metadata address is refused; no redirect, 5 s, at
+   most 16 KiB, JSON). The document is cached 24 hours; the cache key is the exact `client_id` URL. It must name the same `client_id`, `redirect_uris` (https, or `http` to a
    loopback address), `client_name`; `token_endpoint_auth_method` `none`. A document that fails any
    check is `invalid_client`, and the page shows no client name from it.
 2. **Dynamic registration (second, limited).** `POST /v1/oauth/register`: public clients only,
    `redirect_uris` as above, at most 3 redirect URIs, `client_name` 1 to 80 printable characters
-   (shown on the consent page as "says it is", never as verified). Per-IP limit 10 per hour. A
-   registered client that has no grant after 24 hours is deleted.
+   (shown on the consent page as "says it is", never as verified). Limits of §2.8. A registered
+   client that has no grant after 24 hours is deleted.
 3. **No pre-registered clients and no client secrets.** Every client is public.
 4. **Redirect URIs match exactly** (scheme, host, port, path; no wildcard, no query append beyond
    `code` and `state`). A mismatch never redirects: the page shows the error itself (no open
@@ -111,7 +113,8 @@ that lists it runs the flow with it first.
 - **The consent screen** shows: the client's name (with "says it is" when not from a CIMD host the
   page can show), its redirect host, the **client org** the connection will act in (the session's
   client; ADR-005 §12), the agent it will act as (§2.6), and the scopes in plain words. Buttons
-  "Allow" and "Deny". Allow is a `POST` with the session's CSRF token (ADR-005 §2.3).
+  "Allow" and "Deny". Allow is a `POST` with the session's CSRF token (ADR-005 §2.3). The page keeps
+  `frame-ancestors 'none'` (it cannot be framed, so it cannot be clickjacked).
 - **Allow** creates the grant in one transaction (hard rule 3): the authorization code (32 random
   bytes; only its SHA-256 stored; 60 seconds; single use), bound to client, redirect URI,
   `code_challenge`, resource, scopes, org, agent, user; and an `auth_events` row
@@ -121,24 +124,36 @@ that lists it runs the flow with it first.
 
 ### 2.5 Tokens
 
-- `POST /v1/oauth/token` (`application/x-www-form-urlencoded`, no cookie, per-IP limit):
+- `POST /v1/oauth/token` (`application/x-www-form-urlencoded`, no cookie, limits of §2.8):
   `authorization_code` checks code (constant time on the hash), client, redirect URI, PKCE verifier,
   resource; the code is consumed by one statement (works once, also under concurrent requests); a
   second use of a consumed code **revokes every token of that grant** (RFC 6749 §4.1.2).
 - **Opaque tokens** (no JWT): access token `lroa_<32 bytes>` (1 hour), refresh token `lror_<32 bytes>`
   (30 days, absolute 90 days for a grant). Only SHA-256 hashes are stored. **Refresh tokens rotate**:
-  each use returns a new one; reuse of a spent one revokes the whole grant.
+  each use returns a new one; reuse of a spent one revokes the whole grant. A refresh request must
+  name the grant's `client_id`; another one is `invalid_grant` and revokes nothing (RFC 6749 §6).
+- **A grant dies with its basis, checked on every use** (as for a key or a session, not only at
+  revocation): a token stops working at once when the person no longer has a user in the grant's
+  client org, the org is locked (`org_locked()`), the agent is deleted, or the account is erased. The
+  read by hash of the next item returns nothing then.
 - **What a token is to the API:** an agent credential of its grant's org and agent with the grant's
   scopes, exactly as an agent key of those scopes (ADR-005 §2.9): same tenant rules, same quotas,
   same idempotency, **never** an approval (no route that decides an approval accepts it, as no agent
   key does). The API's key middleware gains one branch: `Bearer lroa_…` → the token's row (one
-  indexed lookup by hash; revoked, expired or wrong audience → the generic `401`).
+  indexed lookup by hash; revoked, expired, a dead basis, or a `resource` other than
+  `LEVYRAIL_MCP_PUBLIC_URL` → the generic `401`). The lookup is `oauth_token_principal(hash)`, a
+  `SECURITY DEFINER` function granted to `levyrail_app` that runs **before** any org is known (as
+  `resolve_session` does) and returns the org, agent, scopes and sandbox flag.
 - **Audience and passthrough.** The token's audience is the MCP resource. The MCP entry forwards it to
   the API, which is the same system behind that resource, not a third party; to keep it so, the API
-  accepts an `lroa_` token **only** with the MCP entry's service proof (header
-  `X-Levyrail-Mcp-Proof` = HMAC of the request line and time under `LEVYRAIL_MCP_SERVICE_SECRET`,
-  60 seconds), so a token taken from the MCP traffic is useless against the public API. Without the
-  proof: `401`. (C4 to confirm this reading of the spec's token-passthrough rule.)
+  accepts an `lroa_` token **only** with the MCP entry's service proof: header
+  `X-Levyrail-Mcp-Proof: t=<unix seconds>,v=<hex>` where `v` = HMAC-SHA256 under
+  `LEVYRAIL_MCP_SERVICE_SECRET` of `method \n path \n t \n SHA-256(body) \n SHA-256(bearer)`,
+  `t` within 60 seconds of the API's clock, compared in constant time. A proof is therefore bound to
+  one request and one token: replaying it with another body or another token fails. Without a valid
+  proof: `401`. **MCP entry and API act as one resource server for the audience
+  `LEVYRAIL_MCP_PUBLIC_URL`; a token taken from MCP traffic is useless on the public API** (C4,
+  #1253: the reading of the token-passthrough rule).
 - `POST /v1/oauth/revoke` (RFC 7009): revokes a token and, for a refresh token, its grant; always
   `200`. The dashboard lists a person's grants per client org ("Connected agents") and revokes one.
 - Errors are the RFC's codes only (`invalid_request`, `invalid_client`, `invalid_grant`,
@@ -165,10 +180,14 @@ that lists it runs the flow with it first.
   `resource`, `created_at`, `revoked_at`, `revoked_reason`; RLS by org; same-org check on the agent
   and the user.
 - `oauth_codes` and `oauth_tokens`: hash, grant (FK), kind, `expires_at`, `consumed_at`/`revoked_at`,
-  `replaced_by`; RLS by org through the grant; no runtime role writes them directly.
+  `replaced_by`; `org_id` copied from the grant with a same-org check, RLS by org; no runtime role
+  reads or writes them directly. The one read before any org is known is
+  `oauth_token_principal(hash)` (§2.5).
 - Every write goes through `SECURITY DEFINER` functions granted to `levyrail_auth` (codes, tokens,
   registration) or `levyrail_app` (the read by hash of §2.5, revoke from the dashboard); they join
   `AUTH_ROLE_FUNCTIONS` and its sweep test. Two-tenant tests for each.
+- Codes, tokens and a CIMD document's body are never logged; `auth_events` names the grant id,
+  never a hash or a prefix of a token or code.
 - Retention: codes deleted 1 hour after expiry; tokens 24 hours after expiry or revocation; grants
   kept for the audit trail until the account is erased.
 - **Erasure** (ADR-010): `erase_account` deletes the person's grants and their tokens and codes;
@@ -176,9 +195,22 @@ that lists it runs the flow with it first.
 
 ### 2.8 Limits and abuse
 
-Per IP: register 10/h, token 60/min, authorize page 30/min; per grant: refresh 60/h; per person: 20
-live grants. The MCP entry's own limits (#844) apply to `lroa_` tokens as to keys. A failed token
-request never says which part failed.
+claude.ai and ChatGPT call `register` and `token` **from their own servers**: every user of one
+platform arrives from a few addresses. So the limits count what belongs to one person, and the
+address is only a high ceiling:
+
+- `token`: per grant (refresh: 60 per hour) and per client (code exchange: 600 per hour); per
+  address only a ceiling of 6000 per hour.
+- `register`: per address, sized for a platform (1000 per hour), with the 24-hour clean-up of §2.3;
+  a client that registers again with the same metadata gets its existing id back rather than a new
+  row.
+- The authorize page: per session (30 per minute) and per address as a ceiling.
+- Per person: 20 live grants.
+- The address of these routes is the one ADR-005 §13 chooses (the web rewrite of the issuer must not
+  count every visitor as one address).
+
+The MCP entry's own limits (#844) apply to `lroa_` tokens as to keys. A failed token request never
+says which part failed. The numbers are configuration and are set from measurement in slice 2.
 
 ## 3. Rejected
 
@@ -225,7 +257,11 @@ accepted only if listed; an unlisted redirect never redirects. PKCE: no verifier
 `plain` fails. `resource` other than the MCP URL fails. A code works once; its second use revokes the
 grant's tokens. A refresh token works once; its reuse revokes the grant. Tenant A's token never reads
 B's actions; a token of a sandbox grant acts as a sandbox key. A revoked grant's access token is `401`
-on the next request. A token without the MCP proof is `401` on the public API. No route that decides an
+on the next request, and so is a token whose person left the client org, whose org is locked, whose
+agent is deleted or whose account is erased. B's session cannot revoke A's grant. A refresh naming
+another `client_id` fails and revokes nothing. A proof replayed with another body or another token
+fails; a token whose `resource` is not the MCP URL is `401`. Many grants of one platform address are
+not refused by an address limit below the ceiling. A token without the MCP proof is `401` on the public API. No route that decides an
 approval accepts a token. Erasure deletes grants, codes and tokens. The real flow with the SDK's client
 (`auth()` of `@modelcontextprotocol/sdk`) against a running API and MCP entry ends with `tools/list`.
 
@@ -233,6 +269,6 @@ approval accepts a token. Erasure deletes grants, codes and tokens. The real flo
 
 1. ChatGPT: which client identity it uses (CIMD, DCR or a typed id) and its callback URL: run it.
 2. Whether Claude sends `resource` on the token request as the SDK does: run it.
-3. C4: the proof header of §2.5 as the reading of the token-passthrough rule.
+3. Settled (C4, #1253): the bound proof of §2.5 is the reading of the token-passthrough rule.
 4. Founder: the 30-day refresh / 90-day absolute lifetime, and whether "Connected agents" may be
    revoked by any person of the client org or only by the person who granted.
