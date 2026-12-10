@@ -312,6 +312,27 @@ describePg("receipt_publications (0097, real Postgres)", () => {
     expect(await lookup(pa)).toEqual([]);
   });
 
+  it("evidence ids that are not uuids are a plain no, never an error on the public read", async () => {
+    const [a, b] = await pair();
+    const id = await eligible(a);
+    const other = await eligible(b);
+    const [pa, pb] = [mint(), mint()];
+    await set(a, id, true, pa);
+    await set(b, other, true, pb);
+    // The event trigger lets only uuids in, so the owner writes the value with the triggers off.
+    for (const bad of [`["not-a-uuid"]`, `[null]`, `[7]`, `[{}]`, `[]`, `"x"`]) {
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(sql`
+          update action_events set data = jsonb_build_object('results', ${bad}::jsonb)
+           where action_id = ${id}::uuid and axis = 'verification'`);
+      });
+      expect(await lookup(pa), bad).toEqual([]);
+      await expectDbError(set(a, id, true), /^not_publishable: /);
+    }
+    expect(await lookup(pb)).toEqual([{ org_id: b.org, action_id: other }]);
+  });
+
   it("the latest row is the one with the highest seq, whatever the clock says", async () => {
     const [a, b] = await pair();
     const id = await eligible(a);

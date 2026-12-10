@@ -79,6 +79,12 @@ BEGIN
      OR jsonb_typeof(ev.data->'results') IS DISTINCT FROM 'array' THEN
     RETURN false;
   END IF;
+  -- The event trigger (0034) only lets uuids in; a value that is not one is "no", never an error
+  -- on the public read.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements_text(ev.data->'results') v
+             WHERE v !~ '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') THEN
+    RETURN false;
+  END IF;
   SELECT coalesce(array_agg(DISTINCT v::uuid), '{}') INTO ids
     FROM jsonb_array_elements_text(ev.data->'results') v;
   SELECT count(*), count(*) FILTER (WHERE r.result = 'pass'),
