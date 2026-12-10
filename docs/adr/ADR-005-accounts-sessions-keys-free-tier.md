@@ -221,8 +221,8 @@ https://challenges.cloudflare.com/turnstile/v0/siteverify` with `LEVYRAIL_TURNST
 - Two more short-lived tables follow the magic-link rule (C1's proposal on #278, 10 Dec 2026):
   `email_checks` (the address being confirmed and a token hash) and `chat_link_codes` (the HMAC
   of a link code) are deleted **24 h after expiry**, used or not, by the same housekeeping
-  function (`auth_housekeeping()`, as 0098 does for `oauth_flows`). Until then only the erasure
-  of an account deleted them.
+  function (`auth_housekeeping()`, as 0098 does for `oauth_flows`). Before that change only the
+  erasure of an account deleted them.
 - Deletion on request (LEV-010) is an operator script: it sets `people.deleted_at`, replaces the
   address with a tombstone, revokes keys and sessions, and locks the account; ledger rows keep
   only the opaque user id.
