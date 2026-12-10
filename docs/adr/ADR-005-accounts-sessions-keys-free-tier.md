@@ -877,3 +877,60 @@ that acts in several orgs (a parent-org session): it breaks "one org per request
 session with a fresh +8 hours on every switch: a way to keep a session alive for ever. A `403` for
 a client that is not yours: it confirms the id exists. An account-wide total in v1: a second report
 meaning that needs its own spec.
+
+## 13. Amendment of 10/12/2026: the per-IP limit counts the caller of the MCP, not the MCP (issue #844)
+
+**Problem.** Every call through the remote MCP (`levyrail-mcp`) reaches the API from the MCP
+service's own egress address. The per-IP limit of §2.5 runs before any credential is read, so it
+puts **every MCP user of every tenant in one bucket** (120 a minute on `/v1`): one tenant's burst,
+or one caller sending key-shaped garbage, makes the API refuse every other tenant's MCP calls. That
+is a cross-tenant availability hole, not a way to guess keys (the shared bucket is stricter than a
+per-caller one). The MCP already limits per key and per caller address inside its own process
+(C3, #874); the API's bucket does not see that caller.
+
+**Decision.**
+
+1. **A trusted forwarding header, only with a shared secret.** The MCP sends two headers on every
+   call to the API: `X-Levyrail-Forwarder: <secret>` and `X-Levyrail-Client-Address: <address>`,
+   where the address is the one the MCP itself counted for its own limit (the element `hops` from
+   the right of `X-Forwarded-For`, as `clientIp`; never a left entry). Nothing else about the caller
+   is forwarded.
+2. **API side.** `ipRateLimit` (§2.5) uses `X-Levyrail-Client-Address` **instead of** its own
+   `clientIp` result for the bucket key when, and only when, `X-Levyrail-Forwarder` equals
+   `LEVYRAIL_MCP_FORWARD_SECRET` (constant-time compare) and the address parses as an IPv4 or IPv6
+   address. In every other case both headers are ignored and the request is counted as today: a
+   wrong secret is **not** an error and not a different answer (it would tell a guesser it was
+   close), the caller is simply counted at the address the proxy chain shows. The bucket names and
+   limits of §2.5 do not change, and the order of §2.5 does not change (per-IP before
+   authentication).
+3. **Environment.** One new variable, `LEVYRAIL_MCP_FORWARD_SECRET`, on the API **and** on
+   `levyrail-mcp`, the same value (at least 32 bytes, random; it is a secret, so `sync: false` in
+   `render.yaml`, typed by the founder like the other secrets, never `generateValue` on one service
+   only). Unset on the API: the headers are ignored, today's behaviour. Unset on the MCP: it sends
+   no forwarding header. A set value shorter than 32 bytes stops the API start-up with a fixed
+   message that names the variable and never the value. It must differ from every other secret of
+   §2.13 (the same check as the other keys).
+4. **What it cannot do.** The secret lets its holder name the address the API counts. Only the MCP
+   holds it. If it leaks, an attacker can spread one flood over many invented addresses and defeat
+   the per-IP limit for traffic that carries the secret; the per-key limit (§2.5), the account lock
+   and the daily quota are unaffected, and rotating the secret on both services ends it. The caller
+   of the MCP is still counted by the MCP's own limits, so the API's per-IP limit is no longer the
+   only IP-level limit on that path.
+5. **No other route, no new data.** No table, no tenant read, no key read; a log line says only
+   "forwarded client address used" as a counter, never an address.
+
+**Acceptance tests (C2 for the API side, C3 for the MCP side; two tenants).** With the right secret
+and tenants A and B behind two different forwarded addresses: A at its limit gets `429`, B is
+served. With a wrong secret, a missing secret or a header without the secret: both headers are
+ignored, the bucket is the proxy-chain address, and the answer is byte-identical to a call with no
+headers. A forwarded value that is not an address is ignored. Secret unset on the API: headers
+ignored. A start-up with a secret under 32 bytes, or equal to another secret, refuses with a message
+that does not contain the value. The MCP sends the headers only when its own variable is set, and
+never forwards the address of a left `X-Forwarded-For` entry.
+
+**Rejected.** **A. A separate, higher bucket for the MCP's egress address:** it needs Render's
+egress address (not stable or documented for the service), and it still lets one tenant starve the
+others inside that bucket. **B. A valid-looking key skips the per-IP limit and is counted per key:**
+it changes the order of §2.5, so a flood of key-shaped garbage reaches a key lookup, and "valid
+looking" is not "valid". **Trusting an `X-Forwarded-For` that the MCP appends:** the API cannot tell
+the MCP's entry from a caller's, which is the reason §2.5 counts from the right.
