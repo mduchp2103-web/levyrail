@@ -5,7 +5,7 @@
 //   bottom of the page, so a growing card moves nothing on screen (CLS 0.000).
 // - Approvals: the Site filter grew from "All" to a site id when the actions came, wrapped on a
 //   phone and pushed the list down (CLS 0.080 on a 390px phone). It is now wide enough for a site id
-//   from the start (0.008).
+//   from the start (0.008), and still fits a 320px phone (no sideways scroll).
 // The layout itself runs in a browser, not in jsdom: these cases pin the rules that do it.
 // Two-tenant data: the filter is checked with each of two workspaces.
 import { cleanup, render, screen } from "@testing-library/react";
@@ -40,8 +40,11 @@ describe("the sign-in card does not move what is on screen as it grows", () => {
 });
 
 describe("the Site filter of the approvals does not grow when the actions come", () => {
-  it("is wide enough for a site id before any is loaded", () => {
-    expect(rule("select.site-filter")).toMatch(/min-width:\s*22em/);
+  it("is wide enough for a site id before any is loaded, and no wider than the page", () => {
+    expect(rule("select.site-filter")).toMatch(/(^|[;\s])width:\s*22em/);
+    // A min-width would beat `max-width: 100%` and scroll a 320px or 360px phone sideways.
+    expect(rule("select.site-filter")).not.toMatch(/min-width/);
+    expect(rule("select")).toMatch(/max-width:\s*100%/);
   });
 
   it.each([
@@ -52,8 +55,8 @@ describe("the Site filter of the approvals does not grow when the actions come",
     fake.signInAs(org);
     render(<ActionQueue api={fake} />);
     const filter = screen.getByRole("combobox", { name: /^Site/ });
-    expect(filter.className).toBe("site-filter");
+    expect(filter.classList).toContain("site-filter");
     await screen.findByRole("option", { name: site });
-    expect(screen.getByRole("combobox", { name: /^Site/ }).className).toBe("site-filter");
+    expect(screen.getByRole("combobox", { name: /^Site/ }).classList).toContain("site-filter");
   });
 });

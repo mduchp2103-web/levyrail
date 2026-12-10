@@ -342,9 +342,10 @@ select {
   max-width: 100%; /* a long option must not widen the page */
 }
 /* Its options (site ids, 36 characters) arrive with the actions: wide enough for one from the
-   start, so the filter does not grow, wrap and push the list down when they come (#278 7591396176). */
+   start, so the filter does not grow, wrap and push the list down when they come (#278 7591396176).
+   A width, not a min-width: `max-width: 100%` above still holds it inside a 320px phone. */
 select.site-filter {
-  min-width: 22em;
+  width: 22em;
 }
 fieldset {
   border: 1px solid var(--line);
