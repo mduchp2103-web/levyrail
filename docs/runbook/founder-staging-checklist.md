@@ -189,8 +189,8 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
       `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY`,
       `LEVYRAIL_CHAT_CODE_KEY` vào trình quản lý mật khẩu. Mất `LEVYRAIL_API_KEY_PEPPER` là mọi API
       key đã cấp hết dùng được; mất `LEVYRAIL_CHAT_CODE_KEY` làm mọi mã liên kết chat đang chờ hết
-      hiệu lực. Bốn khoá này **để Render tự sinh** (nút _Generate_, dạng base64): đừng gõ tay, đừng
-      đổi. Ngoại lệ duy nhất là `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET` ở bảng E5 (gõ tay, không dùng _Generate_).
+      hiệu lực. Render đã tự điền bốn khoá này (dạng base64): chỉ chép, đừng gõ tay, đừng đổi.
+      Riêng `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET` (bảng E5) thì **không** dùng _Generate_.
 - [ ] **E9. Tắt Auto Sync của Blueprint.** _Blueprints_ → chọn Blueprint → _Settings_ → _Auto
       Sync_ = **No**.
 - [ ] **E10. Kiểm tên API (bắt buộc).** Mở `levyrail-api`, xem địa chỉ của nó. Phải **đúng**

@@ -25,7 +25,7 @@ Làm đúng theo E7 của checklist (Turnstile site key trên `levyrail-web`; kh
 bấm, rồi bước 4 deploy lại đúng SHA.
 
 - [ ] Chưa đổi `LEVYRAIL_SIGNUPS_ENABLED` (vẫn `false`) cho tới khi staging xanh ở bước 7.
-- [ ] E8 (cất ba khoá tự sinh vào trình quản lý mật khẩu) và E9 (Auto Sync = No) làm luôn ở đây.
+- [ ] E8 (cất bốn khoá tự sinh vào trình quản lý mật khẩu) và E9 (Auto Sync = No) làm luôn ở đây.
 
 ## 2. Đưa dịch vụ migrate lên đúng SHA
 
