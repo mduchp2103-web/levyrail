@@ -1744,26 +1744,29 @@ Never: tenant, user, agent or key ids, payload, cost, policy, request headers, c
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
 docs/lev-002/api-spec.md §4.3 under the same `schema`; clients ignore fields they do not know.
 
-#### 6.6.1 The public receipt of a `cms_post` action (`PublicCmsReceiptV1`)
+#### 6.6.1 The public receipt of a `cms_post` action
 
-The exact JSON of lev-002 §4.3's allowed column. `type` is `cms.publish_post`; the generic fields
-above keep their meaning, and these are added. Every field is copied from an allowed row of the
-eligible action (lev-002 §4.3 "Provenance"); a field that cannot be shown that way is left out,
-never sent empty.
+The exact JSON of lev-002 §4.3's allowed column. They are optional fields of the same
+`PublicReceiptV1`, so the frozen document only grows: present exactly when `type` is
+`cms.publish_post` (`authorization`, `execution`, `cost`, `events`, `snapshot.schema` and
+`verification.status` always; the others when they can be shown), and never on another type. The
+generic fields above keep their meaning. Every field is copied from an allowed row of the eligible
+action (lev-002 §4.3 "Provenance"); a field that cannot be shown that way is left out, never sent
+empty.
 
-| Field                    | Notes                                                                                                                                                                         |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `snapshot.schema`        | `levyrail.cms_publish.v1`                                                                                                                                                     |
-| `snapshot.title`         | The snapshot title, only when the passing `rest_readback` row matched the content hash (`checks.content` true; lev-002 §4.3). Otherwise absent.                              |
-| `target.host`            | As above (public host only).                                                                                                                                                  |
-| `target.post_id`         | `post_id` of the passing `rest_readback` row, a string of digits.                                                                                                             |
-| `target.link`            | `url` of the passing `public_url` row, rebuilt as `https://` + host (+ `:port` if not 443) + path; no userinfo, query or fragment. Its host is `target.host`. |
-| `authorization`          | `{ "status": "AUTHORIZED", "approval": null \| { "decision": "approve", "decided_at", "approved_by": "client_approver" } }`. `approval` is `null` when policy allowed it.    |
-| `execution`              | `{ "status": "SUCCEEDED", "closed_at", "attempts": [{ "started_at", "outcome" }] }`; the number of attempts is the array's length.                                            |
-| `verification.status`    | `VERIFIED`                                                                                                                                                                    |
-| `verification.checks[]`  | As above, plus `url` on a `public_url` row (its `url`, rebuilt as `target.link`) and `content_match` on a `rest_readback` row (its `checks.content`).         |
-| `cost`                   | `{ "currency", "lines": [{ "kind", "cost_status", "amount" }], "total" }`, the amounts of §4.9 (strings of micro-units, tagged). No `operation_id`.                           |
-| `events[]`               | `{ "seq", "axis", "from", "to", "actor": { "kind" }, "source", "reason", "occurred_at" }`; `reason` only when `actor.kind` is `system` (a code the server wrote), else `null`.                |
+| Field                   | Notes                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `snapshot.schema`       | `levyrail.cms_publish.v1`                                                                                                                                                      |
+| `snapshot.title`        | The snapshot title, only when the passing `rest_readback` row matched the content hash (`checks.content` true; lev-002 §4.3). Otherwise absent.                                |
+| `target.host`           | As above (public host only).                                                                                                                                                   |
+| `target.post_id`        | `post_id` of the passing `rest_readback` row, a string of digits.                                                                                                              |
+| `target.link`           | `url` of the passing `public_url` row, rebuilt as `https://` + host (+ `:port` if not 443) + path; no userinfo, query or fragment. Its host is `target.host`.                  |
+| `authorization`         | `{ "status": "AUTHORIZED", "approval": null \| { "decision": "approve", "decided_at", "approved_by": "client_approver" } }`. `approval` is `null` when policy allowed it.      |
+| `execution`             | `{ "status": "SUCCEEDED", "closed_at", "attempts": [{ "started_at", "outcome" }] }`; the number of attempts is the array's length.                                             |
+| `verification.status`   | `VERIFIED`                                                                                                                                                                     |
+| `verification.checks[]` | As above, plus `url` on a `public_url` row (its `url`, rebuilt as `target.link`) and `content_match` on a `rest_readback` row (its `checks.content`).                          |
+| `cost`                  | `{ "currency", "lines": [{ "kind", "cost_status", "amount" }], "total" }`, the amounts of §4.9 (strings of micro-units, tagged). No `operation_id`.                            |
+| `events[]`              | `{ "seq", "axis", "from", "to", "actor": { "kind" }, "source", "reason", "occurred_at" }`; `reason` only when `actor.kind` is `system` (a code the server wrote), else `null`. |
 
 Never in it, besides the list above: `workflow_id`, `site_id`, `draft_version`, the snapshot
 content, the approver's name or id, HTTP statuses, error classes, raw responses, IPs,
