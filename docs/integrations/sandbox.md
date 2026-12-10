@@ -5,7 +5,7 @@
 > `POST /v1/api-keys` or with the sandbox box on the dashboard's API keys page. Listed keys, and
 > the status, receipt and policy preview of its actions, carry `sandbox: true`, and the dashboard
 > labels those actions SANDBOX. A sandbox receipt can never be made public (spec §6.6): the
-> publication call refuses it, and the public page read (`planned`) never shows one.
+> publication call refuses it, and the public page read never shows one.
 
 A sandbox key lets you run the whole flow (propose, approve, token, report, receipt) without
 touching your real budget.

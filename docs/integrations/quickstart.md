@@ -125,8 +125,9 @@ One document with four separate answers: **authorization** (who decided, what th
 **execution** (what the agent reported), **verification** (what Levyrail read back itself) and
 **cost** (estimated, reserved, metered and reconciled, each its own value). A person can open the
 receipt and, if it is verified, publish a link that anyone can read: the publication call
-(`POST /v1/actions/{id}/publication`, signed-in session) is implemented; the dashboard button and
-the public page (`GET /public/receipts/{public_id}`) are planned.
+(`POST /v1/actions/{id}/publication`, signed-in session) and the public page
+(`GET /public/receipts/{public_id}`, no credential) are implemented; the dashboard button is
+planned.
 
 ## Retrying, and what not to retry
 
