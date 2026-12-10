@@ -16469,6 +16469,15 @@
               "hash": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$"
+              },
+              "schema": {
+                "type": "string",
+                "const": "levyrail.cms_publish.v1"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
               }
             },
             "required": ["hash"]
@@ -16480,13 +16489,104 @@
                 "type": "string",
                 "maxLength": 253,
                 "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+              },
+              "post_id": {
+                "type": "string",
+                "pattern": "^\\d{1,20}$"
+              },
+              "link": {
+                "type": "string",
+                "maxLength": 2048,
+                "format": "uri"
               }
             },
             "required": ["host"]
           },
+          "authorization": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "AUTHORIZED"
+              },
+              "approval": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "decision": {
+                        "type": "string",
+                        "const": "approve"
+                      },
+                      "decided_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "approved_by": {
+                        "type": "string",
+                        "const": "client_approver"
+                      }
+                    },
+                    "required": ["decision", "decided_at", "approved_by"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["status", "approval"]
+          },
+          "execution": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "SUCCEEDED"
+              },
+              "closed_at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "attempts": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "started_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "outcome": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["succeeded", "failed", "unknown"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["started_at", "outcome"]
+                }
+              }
+            },
+            "required": ["status", "closed_at", "attempts"]
+          },
           "verification": {
             "type": "object",
             "properties": {
+              "status": {
+                "type": "string",
+                "const": "VERIFIED"
+              },
               "checks": {
                 "minItems": 1,
                 "maxItems": 50,
@@ -16506,6 +16606,14 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "format": "uri"
+                    },
+                    "content_match": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["check", "result", "checked_at"]
@@ -16513,6 +16621,104 @@
               }
             },
             "required": ["checks"]
+          },
+          "cost": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "lines": {
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                    },
+                    "cost_status": {
+                      "type": "string",
+                      "enum": [
+                        "NOT_APPLICABLE",
+                        "RESERVED",
+                        "PENDING",
+                        "METERED",
+                        "RECONCILED",
+                        "RELEASED"
+                      ]
+                    },
+                    "amount": {
+                      "$ref": "#/components/schemas/MoneyAmountV1"
+                    }
+                  },
+                  "required": ["kind", "cost_status", "amount"]
+                }
+              },
+              "total": {
+                "$ref": "#/components/schemas/CostTotalV1"
+              }
+            },
+            "required": ["currency", "lines", "total"]
+          },
+          "events": {
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "seq": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "axis": {
+                  "type": "string",
+                  "enum": ["authorization", "execution", "verification"]
+                },
+                "from": {
+                  "type": "string",
+                  "pattern": "^[A-Z_]{1,32}$"
+                },
+                "to": {
+                  "type": "string",
+                  "pattern": "^[A-Z_]{1,32}$"
+                },
+                "actor": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                    }
+                  },
+                  "required": ["kind"]
+                },
+                "source": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": ["seq", "axis", "from", "to", "actor", "source", "reason", "occurred_at"]
+            }
           }
         },
         "required": ["schema", "action_id", "type", "snapshot", "verification"]
