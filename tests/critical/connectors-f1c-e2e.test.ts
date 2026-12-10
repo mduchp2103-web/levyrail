@@ -382,7 +382,7 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
   }
 
   const workerDeps = (f: F): WorkerDeps => ({
-    db: f.pg.app,
+    db: f.pg.worker,
     reader: null as never, // a connector action never reads a CMS
     writer: null as never, // the verify job has no writer
     now: () => new Date(),
