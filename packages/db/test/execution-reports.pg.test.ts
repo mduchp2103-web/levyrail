@@ -588,7 +588,7 @@ describePg("result reports (0056, real Postgres)", () => {
     await report(failed, { outcome: "failed" });
     await report(unknown, { outcome: "unknown" });
     const verified = (s: Started) =>
-      withOrg(app, ten[s.k].org, (tx) =>
+      withOrg(pgx.admin, ten[s.k].org, (tx) =>
         tx.insert(actionEvents).values({
           orgId: ten[s.k].org,
           actionId: s.action,

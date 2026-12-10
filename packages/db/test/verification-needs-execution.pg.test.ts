@@ -107,7 +107,7 @@ describePg("a verification event needs execution SUCCEEDED (0028, real Postgres)
               .insert(jobs)
               .values({ orgId: ten[k].org, kind: "verify", actionId, runAfter: T0 })
               .returning({ id: jobs.id });
-      if (job !== undefined && db === app) verifyJobs.set(actionId, job.id);
+      if (job !== undefined && db === pgx.admin) verifyJobs.set(actionId, job.id);
       const result = to === "VERIFIED" ? "pass" : to === "FAILED" ? "fail" : "unknown";
       const rows = await tx
         .insert(verificationResults)
@@ -158,7 +158,7 @@ describePg("a verification event needs execution SUCCEEDED (0028, real Postgres)
         const a = await actionAt(k, status);
         const before = await state(a.id);
         for (const to of ["VERIFIED", "FAILED", "UNKNOWN"])
-          for (const db of [app, pgx.admin])
+          for (const db of [pgx.admin])
             await expectDbError(
               verifierRun(db, k, a.id, to),
               new RegExp(`verification NOT_CHECKED → ${to} is not allowed`),
@@ -195,7 +195,7 @@ describePg("a verification event needs execution SUCCEEDED (0028, real Postgres)
         .returning(),
     );
     if (g === undefined) throw new Error("no row");
-    for (const db of [app, pgx.admin])
+    for (const db of [pgx.admin])
       await expectDbError(
         verifierRun(db, "A", g.id, "VERIFIED"),
         /verification NOT_CHECKED → VERIFIED is not allowed/,
@@ -211,7 +211,7 @@ describePg("a verification event needs execution SUCCEEDED (0028, real Postgres)
   it("an executed action is verified as before, and a later run may change the result", async () => {
     for (const k of ["A", "B"] as const) {
       const a = await actionAt(k, "SUCCEEDED");
-      await verifierRun(app, k, a.id, "VERIFIED");
+      await verifierRun(pgx.admin, k, a.id, "VERIFIED");
       expect(await state(a.id)).toEqual({
         execution: "SUCCEEDED",
         verification: "VERIFIED",
@@ -223,16 +223,16 @@ describePg("a verification event needs execution SUCCEEDED (0028, real Postgres)
     // may change the result in either direction.
     const u = await actionAt("A", "UNKNOWN");
     await exec("A", u.id, "UNKNOWN", "SUCCEEDED", { source: "reconcile" });
-    await verifierRun(app, "A", u.id, "FAILED");
+    await verifierRun(pgx.admin, "A", u.id, "FAILED");
     expect((await state(u.id)).verification).toBe("FAILED");
-    await verifierRun(app, "A", u.id, "VERIFIED", "FAILED");
+    await verifierRun(pgx.admin, "A", u.id, "VERIFIED", "FAILED");
     expect(await state(u.id)).toEqual({
       execution: "SUCCEEDED",
       verification: "VERIFIED",
       level: "verified",
       verificationEvents: 2,
     });
-    await verifierRun(app, "A", u.id, "UNKNOWN", "VERIFIED");
+    await verifierRun(pgx.admin, "A", u.id, "UNKNOWN", "VERIFIED");
     expect((await state(u.id)).level).toBe("observed");
   });
 

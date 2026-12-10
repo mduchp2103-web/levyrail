@@ -97,7 +97,7 @@ describePg("the verification plan of an action (0034, real Postgres)", () => {
     to: "VERIFIED" | "FAILED" | "UNKNOWN",
     opts: { from?: string; job?: string; cite?: string[] } = {},
   ) =>
-    withOrg(app, ten[k].org, async (tx) => {
+    withOrg(pgx.admin, ten[k].org, async (tx) => {
       const jobId =
         opts.job ??
         (

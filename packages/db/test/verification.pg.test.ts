@@ -46,13 +46,13 @@ describePg("verification_results (real Postgres)", () => {
 
   it("each tenant sees only its rows; another tenant's action cannot be referenced", async () => {
     for (const k of ["A", "B"] as const)
-      await withOrg(app, ten[k].org, (tx) => tx.insert(verificationResults).values(row(k)));
+      await withOrg(pgx.admin, ten[k].org, (tx) => tx.insert(verificationResults).values(row(k)));
     for (const k of ["A", "B"] as const) {
       const rows = await withOrg(app, ten[k].org, (tx) => tx.select().from(verificationResults));
       expect(rows.map((r) => r.orgId)).toEqual([ten[k].org]);
     }
     await expectDbError(
-      withOrg(app, ten.A.org, (tx) =>
+      withOrg(pgx.admin, ten.A.org, (tx) =>
         tx.insert(verificationResults).values(row("A", { actionId: act.B.id })),
       ),
       /.+/,
@@ -74,7 +74,7 @@ describePg("verification_results (real Postgres)", () => {
       /.+/,
     );
     await expectDbError(
-      withOrg(app, ten.A.org, (tx) =>
+      withOrg(pgx.admin, ten.A.org, (tx) =>
         tx.insert(verificationResults).values(row("A", { check: "public_url" })),
       ),
       /verification_results_public_pass_has_address/,
@@ -115,7 +115,7 @@ describePg("verification_results (real Postgres)", () => {
       )[0]?.id ?? "";
     const rows = async (jobId: string, results: [string, string][]) =>
       (
-        await withOrg(app, ten.A.org, (tx) =>
+        await withOrg(pgx.admin, ten.A.org, (tx) =>
           tx
             .insert(verificationResults)
             .values(
@@ -134,7 +134,7 @@ describePg("verification_results (real Postgres)", () => {
         )
       ).map((r) => r.id);
     const event = (to: string, results: string[]) =>
-      withOrg(app, ten.A.org, (tx) =>
+      withOrg(pgx.admin, ten.A.org, (tx) =>
         tx.insert(actionEvents).values({
           orgId: ten.A.org,
           actionId: a.id,

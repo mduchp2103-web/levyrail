@@ -53,7 +53,7 @@ describePg("setReceiptPublication, findPublicReceiptAction (real Postgres)", () 
     const s = await startDelegated(app, t, t.keys[0], { plan: ["http_check"] });
     await reportDelegated(app, s, "succeeded");
     if (verified)
-      await withOrg(app, t.org, async (tx) => {
+      await withOrg(pgx.admin, t.org, async (tx) => {
         const [job] = await tx
           .insert(jobs)
           .values({ orgId: t.org, kind: "verify", actionId: s.action, runAfter: T0 })
