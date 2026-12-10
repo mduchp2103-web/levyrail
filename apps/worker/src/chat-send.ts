@@ -6,15 +6,25 @@ import {
   actionAgents,
   actionSnapshots,
   actions,
+  anomalyAlerts,
+  budgets,
   claimChatDeliveries,
+  contentErasedAt,
   finishChatDelivery,
+  readChatAlertSwitch,
+  verificationMismatches,
   withOrg,
 } from "@levyrail/db";
 import {
   type DeliveryAttempt,
   type TelegramMessage,
+  buildAnomalyNotice,
   buildApprovalMessage,
+  buildKillSwitchNotice,
+  buildMismatchAlert,
   classifyDelivery,
+  renderAlertTelegram,
+  renderNoticeTelegram,
   renderTelegram,
 } from "@levyrail/notify";
 
@@ -101,19 +111,132 @@ async function approvalBody(
   return renderTelegram({ ...message, buttons: message.buttons && d.withButtons === true });
 }
 
+/** What an alert delivery is about, read as the org itself. */
+type AlertSource =
+  | { kind: "anomaly_alert"; row: typeof anomalyAlerts.$inferSelect; currency: string | null }
+  | {
+      kind: "verification_mismatch";
+      row: { actionId: string; type: string; claimedBy: string; failedChecks: string[]; at: Date };
+    }
+  | { kind: "kill_switch_on"; row: NonNullable<Awaited<ReturnType<typeof readChatAlertSwitch>>> };
+
+/** The source row of an alert delivery, or null (no such row in the org, or the org is erased). */
+function readAlertSource(deps: ChatSendDeps, d: ClaimedChatDelivery): Promise<AlertSource | null> {
+  return withOrg(deps.db, d.orgId, async (tx): Promise<AlertSource | null> => {
+    // ADR-010 §2.4: nothing of an erased org is read to act on, so no alert is built.
+    if ((await contentErasedAt(tx, d.orgId)) !== null) return null;
+    if (d.kind === "anomaly_alert") {
+      const [r] = await tx
+        .select({ row: anomalyAlerts, currency: budgets.currency })
+        .from(anomalyAlerts)
+        .leftJoin(
+          budgets,
+          and(eq(budgets.orgId, anomalyAlerts.orgId), eq(budgets.id, anomalyAlerts.budgetId)),
+        )
+        .where(and(eq(anomalyAlerts.orgId, d.orgId), eq(anomalyAlerts.id, d.sourceId)));
+      return r === undefined ? null : { kind: d.kind, row: r.row, currency: r.currency };
+    }
+    if (d.kind === "verification_mismatch") {
+      const m = verificationMismatches;
+      const [r] = await tx
+        .select({
+          actionId: m.actionId,
+          type: actions.type,
+          claimedBy: m.claimedBy,
+          failedChecks: m.failedChecks,
+          at: m.recordedAt,
+        })
+        .from(m)
+        .innerJoin(actions, and(eq(actions.orgId, m.orgId), eq(actions.id, m.actionId)))
+        .where(and(eq(m.orgId, d.orgId), eq(m.id, d.sourceId)));
+      return r === undefined ? null : { kind: d.kind, row: r };
+    }
+    if (d.kind === "kill_switch_on") {
+      // A tenant does not read a `system` switch row: 0100 answers for the org of `tx` only.
+      const r = await readChatAlertSwitch(tx, { switchId: d.sourceId });
+      return r === null ? null : { kind: d.kind, row: r };
+    }
+    return null;
+  });
+}
+
+/** The Telegram body of an alert: rule, figures and a private link, never a payload. Throws if the row is refused. */
+function alertBody(origin: string, src: AlertSource): TelegramMessage {
+  const usage = `${origin}/usage`;
+  if (src.kind === "anomaly_alert") {
+    const r = src.row;
+    return renderNoticeTelegram(
+      buildAnomalyNotice({
+        rule: r.rule,
+        observed: r.observed,
+        threshold: r.threshold,
+        windowStart: r.windowStart.toISOString(),
+        windowEnd: r.windowEnd.toISOString(),
+        observedMicros: r.observedMicros === null ? null : r.observedMicros.toString(),
+        limitMicros: r.limitMicros === null ? null : r.limitMicros.toString(),
+        currency: src.currency,
+        switchScope: r.switchScope,
+        dashboardUrl: usage,
+      }),
+    );
+  }
+  if (src.kind === "verification_mismatch") {
+    const r = src.row;
+    if (r.claimedBy !== "report" && r.claimedBy !== "dispatch") throw new RangeError("claimed_by");
+    return renderAlertTelegram(
+      buildMismatchAlert({
+        actionType: r.type,
+        claimedBy: r.claimedBy,
+        failedChecks: r.failedChecks,
+        recordedAt: r.at.toISOString(),
+        receiptUrl: `${origin}/actions/${encodeURIComponent(r.actionId)}/receipt`,
+      }),
+    );
+  }
+  return renderNoticeTelegram(
+    buildKillSwitchNotice({
+      scope: src.row.scope,
+      actorKind: src.row.actorKind,
+      occurredAt: src.row.occurredAt.toISOString(),
+      dashboardUrl: usage,
+    }),
+  );
+}
+
+const ALERT_KINDS: ReadonlySet<string> = new Set([
+  "anomaly_alert",
+  "verification_mismatch",
+  "kill_switch_on",
+]);
+
 async function verdictOf(deps: ChatSendDeps, d: ClaimedChatDelivery): Promise<ChatDeliveryVerdict> {
   const send = deps.telegram;
-  // Only an approval prompt has a prompt and an action (a constraint of 0077): an alert, of any
-  // channel, ends here until F2-c3 gives it a message.
-  if (d.channel !== "telegram" || send === undefined || d.promptId === null || d.actionId === null)
+  // Slack and e-mail have no sender yet: prompts and alerts alike end here (a follow-up).
+  if (d.channel !== "telegram" || send === undefined)
     return { result: "failed", reason: "channel_not_available" };
   let body: TelegramMessage | null;
-  try {
-    body = await approvalBody(deps, { ...d, promptId: d.promptId, actionId: d.actionId });
-  } catch {
-    // Nothing left this process: the only `retry` that is not the provider's own word.
-    return { result: "retry", reason: "not_attempted" };
-  }
+  if (d.promptId !== null && d.actionId !== null) {
+    // Only an approval prompt has a prompt and an action (a constraint of 0077).
+    try {
+      body = await approvalBody(deps, { ...d, promptId: d.promptId, actionId: d.actionId });
+    } catch {
+      // Nothing left this process: the only `retry` that is not the provider's own word.
+      return { result: "retry", reason: "not_attempted" };
+    }
+  } else if (ALERT_KINDS.has(d.kind) && d.promptId === null && d.actionId === null) {
+    let src: AlertSource | null;
+    try {
+      src = await readAlertSource(deps, d);
+    } catch {
+      return { result: "retry", reason: "not_attempted" };
+    }
+    // No row, an erased org, or a row the builders refuse: never sent, and not tried again.
+    try {
+      body = src === null ? null : alertBody(deps.dashboardOrigin, src);
+    } catch {
+      body = null;
+    }
+  } else return { result: "failed", reason: "channel_not_available" };
   if (body === null) return { result: "failed", reason: "unrenderable" };
   let attempt: DeliveryAttempt;
   try {
