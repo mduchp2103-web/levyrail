@@ -881,18 +881,20 @@ meaning that needs its own spec.
 ## 13. Amendment of 10/12/2026: through the web, every visitor was counted as one address (staging sign-in block)
 
 **Problem (measured on staging, 10/12/2026).** `app.levyrail.com` is a Render static site whose
-`/v1/*` and `/public/*` are rewrites to `levyrail-api.onrender.com`. §11 measured
-`LEVYRAIL_TRUSTED_PROXY_HOPS=2` on the **direct** API host (`X-Forwarded-For` = [client, Render
-edge]). A request through the web passes one more Render proxy (its answer carries two `rndr-id`),
+`/v1/*` and `/public/*` are rewrites to `levyrail-api.onrender.com`. `LEVYRAIL_TRUSTED_PROXY_HOPS=2`
+was measured on the **direct** API host (staging, 7/12/2026, `render.yaml`; `X-Forwarded-For` =
+[client, Render edge]) with the §11 check. A request through the web passes one more Render proxy (its answer carries two `rndr-id`),
 so the entry that is second from the right is a Render proxy, not the visitor. Observed on
 `GET /v1/auth/providers`: five direct calls counted 119, 118, 117, 116, 115 (one bucket, mine alone);
 the same calls through the web counted 111, 110, 109, **107**, 106 (a bucket that was already used
 and that another caller also drew from). A spoofed `X-Forwarded-For` prefix changed neither bucket
 (a left entry is never counted, §2.5, as designed). Consequence: **every visitor of the app shares
-the buckets that are keyed by address**: `ip` (120/min), `magic_ip` (10/h, shared by the e-mail
+the buckets that are keyed by address**: `ip` (120/min), `ip_public` (60/min, the `/public/*`
+rewrite), `magic_ip` (10/h, shared by the e-mail
 link request and the Google/GitHub start), `verify_ip` (30/h, opening a link) and
 `LEVYRAIL_SIGNUPS_PER_IP_DAY` (5/day, a first sign-in is a sign-up). One person (or one smoke
-script) can lock every other visitor out, and a fresh phone address is refused at the first link.
+script) can lock every other visitor out, and a fresh phone address is refused when it opens its first link (`verify_ip`, or the sign-up
+limit, both already used up by other visitors).
 No setting of `LEVYRAIL_TRUSTED_PROXY_HOPS` fixes both paths: 3 would be right for the web and let a
 caller of the direct host choose the counted address (the case C3 pointed out for the MCP, #278
 7582229982); 2 is right for the direct host and wrong for the web.
@@ -904,32 +906,51 @@ bucket, it does not give anyone their own.
 
 **Decision.**
 
-1. **A measurement before the fix.** One diagnostic route, `GET /public/diag/client-address`,
-   registered only when `LEVYRAIL_CLIENT_ADDRESS_DIAG=true` (default off: in production it does not
-   exist and answers the same `404` as any unknown path). It answers `hops`, the number of
-   `X-Forwarded-For` entries, **one keyed tag per entry** and for each of `True-Client-IP`,
-   `CF-Connecting-IP` and `X-Real-IP` the tag of its value or `null`, and `counted_tag`; tags are
-   `keyedHash(ipHashKey, "ip", ...)` cut to 8 characters, as §11: "same" or "different", never an
-   address, never a header value. It sits under `/public/*` so the web's rewrite reaches it without a
-   Blueprint change. It reads no tenant data and sets nothing. The tag of the caller's own address
-   from a direct call (counted at hops 2) is compared with the tags of a call through the web: that
-   shows which entry or header carries the visitor.
-2. **The fix is chosen by what the measurement shows, and recorded here before its code:**
-   (a) if a header that Render's edge sets itself (`True-Client-IP` or `CF-Connecting-IP`) carries
-   the visitor on **both** paths and cannot be set by a caller (a caller's value is overwritten by the
-   edge, shown by sending a fake one), the API counts that header when present and the chain count
-   otherwise; no secret, no new service. (b) Otherwise the web gets a **trusted forwarder**: the
-   front that the browser talks to (a Cloudflare Worker on `app.levyrail.com/v1/*` and `/public/*`,
-   or a small Render web service) sets `X-Levyrail-Forwarder: <secret>` and
-   `X-Levyrail-Client-Address: <its connection address>`; the API counts that address, for every
-   class keyed by address, **only** when the secret matches (SHA-256 digests,
-   `timingSafeEqual`), as the design of the MCP's header (#844) does; without a match both headers
-   are ignored, with the same answer as a call with none. The secret is one variable on the API and
-   on the front, at least 32 bytes, `sync: false`, different from every other secret (§2.13). It is
-   a different secret from the MCP's, so a leak of one front does not give the powers of the other.
-   (c) Rejected: a bigger hops value (spoofable on the direct host); an API domain of its own for
-   the web (the session cookie is `__Host-` and the page calls the API same-origin, ADR-011); raising
-   the limits (it moves the shared bucket, it does not split it).
+1. **A measurement before the fix, behind the secret of §8 item 1.** One diagnostic route,
+   `GET /public/diag/client-address`, needs `Authorization: Bearer <LEVYRAIL_E2E_SECRET>` (the
+   same secret, 32 bytes or more, different from the session secret and the IP hash key; a wrong or
+   missing one is the same `404` as any unknown path) **and** `LEVYRAIL_CLIENT_ADDRESS_DIAG=true`.
+   It is never registered in production: with the flag set and the environment production the API
+   refuses to start, with a fixed message that names the variable (§8 item 1 rule). Unlike §11's
+   `/internal` route it sits under `/public/*` only so that the web's existing rewrite reaches it
+   without a Blueprint change; the rewrite forwards the `Authorization` header. It answers `hops`,
+   the number of `X-Forwarded-For` entries, **one tag per entry**, for each of `True-Client-IP`,
+   `CF-Connecting-IP` and `X-Real-IP` the tag of its value or `null`, and `counted_tag`. A tag is
+   `keyedHash(ipHashKey, "ip", "e2e-client-address\n" + address)` cut to 8 characters, with the
+   prefix of §11 point 4, so it does not equal the start of any stored `ip_hmac`: "same" or
+   "different", never an address, never a header value. It reads no tenant data and sets nothing; it
+   is counted in `ip_public` like any `/public/*` call. The tag of the caller's own address from a
+   direct call (counted at hops 2) is compared with the tags of a call through the web: that shows
+   which entry or header carries the visitor. It is removed (or left off) when the fix is in.
+2. **The fix is chosen by what the measurement shows, and is recorded here before its code.**
+   In both cases **only `clientIp` (identity.ts) changes**, so every consumer follows: the classes
+   `ip`, `ip_public`, `magic_ip`, `verify_ip`, the stored `ip_hmac`, the sign-up count and Turnstile's
+   `remoteip`; `ipSubject` keeps counting IPv6 per /64 and a mapped IPv4 address as its IPv4 form.
+   (a) If a header that Render's edge sets itself (`True-Client-IP` or `CF-Connecting-IP`) carries
+   the visitor on **both** paths, and a fake value sent by the caller is overwritten (tested with a
+   fake header **through the web as well as on the direct host**: on the second hop the header may
+   be Render's own proxy), the API counts that header when present and the chain count otherwise; no
+   secret, no new service. (b) Otherwise the web gets a **trusted forwarder**: the front that the
+   browser talks to (a Cloudflare Worker on `app.levyrail.com/v1/*` and `/public/*`, or a small Render
+   web service) sets two headers, `X-Levyrail-Forwarder: <secret>` and
+   `X-Levyrail-Client-Address: <its connection address>`, and never copies either from the incoming
+   request. The API counts that address, for every class above, **only** when the secret equals
+   `LEVYRAIL_WEB_FORWARD_SECRET` (SHA-256 digests compared with `timingSafeEqual`, so a wrong
+   secret of another length neither throws nor leaks its length). With no match both headers are
+   ignored and the call is answered, and counted at the proxy-chain address, as if they were not
+   there (a wrong secret is not a different answer). With a match and an address that `canonicalIp`
+   does not accept the answer is `503 service_unavailable` (§7 item 6), not a fall-back to the chain.
+   The secret is one variable on the API and on the front, 32 bytes or more, `sync: false`, different
+   from every other secret (§2.13); a set value that is too short or equal to another secret stops the
+   start-up with a fixed message that names the variable and not the value. One log line per mismatch
+   (counter and fixed text, no value). It lets its holder name the address the API counts: if it
+   leaks, one flood can be spread over invented addresses; per-key limits, the account lock and the
+   daily quota are unaffected, and rotating it on both ends ends it. The remote MCP's own request
+   (#844) is a separate decision with its own secret, so a leak of one front does not give the powers
+   of the other. If the front is down the web is down: the API is not reached through another path
+   by the browser. (c) Rejected: a bigger hops value (spoofable on the direct host); an API domain of
+   its own for the web (the session cookie is `__Host-` and the page calls the API same-origin,
+   ADR-011); raising the limits (it moves the shared bucket, it does not split it).
 3. **What does not change.** The bucket names, limits and order of §2.5; the per-address rule of
    `create_magic_link` (3 links an hour, 10 a day, 3 live: it is per e-mail address and
    not changed here); the per-key limits; Turnstile still receives the address the API counted.
