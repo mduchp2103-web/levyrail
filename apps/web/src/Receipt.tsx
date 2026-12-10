@@ -13,6 +13,8 @@ import { describeTarget } from "./levyrail-api.js";
 import type { ActionReceipt, DelegatedExecution, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
+import { PublicLink } from "./PublicLink.js";
+import type { PublicationApi } from "./publication.js";
 import { SANDBOX, SandboxNote } from "./SandboxNote.js";
 import { Loading, LoadFailed } from "./PageState.js";
 
@@ -76,7 +78,7 @@ export function ReceiptPage({
   api,
   id,
 }: {
-  api: Pick<LevyrailApi, "getActionReceipt">;
+  api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi>;
   id: string;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -225,6 +227,11 @@ export function ReceiptPage({
       </section>
 
       <CostTable cost={cost} />
+
+      {/* A sandbox receipt cannot be made public (ADR-014 §2.6): its note says so, no button. */}
+      {api.setPublication !== undefined && receipt.sandbox !== true && (
+        <PublicLink api={{ setPublication: api.setPublication }} actionId={receipt.action_id} />
+      )}
 
       <section aria-label="Events">
         <h2>Events</h2>
