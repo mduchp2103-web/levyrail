@@ -120,10 +120,15 @@ describe.skipIf(admin === undefined)(
           [email, hash(`t-${suffix}`), hash("ip")],
         );
         expect(created.rows[0]?.ok).toBe(true);
-        const consumed = await c.query<{ email: string }>("select * from consume_magic_link($1)", [
-          hash(`t-${suffix}`),
-        ]);
-        expect(consumed.rows.map((r) => r.email)).toEqual([email]);
+        // 0105 (#385): the token is spent by the sign-in step; the old consume is not the role's.
+        expect(
+          await sqlError(c, "select * from consume_magic_link($1)", [hash(`t-${suffix}`)]),
+        ).toBe("42501");
+        const signedIn = await c.query<{ created: boolean }>(
+          "select created from sign_in_with_magic_link($1, $2, $3, interval '1 hour', 1000, 1000000, 'USD', null)",
+          [hash(`t-${suffix}`), hash(`s-${suffix}`), hash("ip")],
+        );
+        expect(signedIn.rows).toEqual([{ created: true }]);
         for (const q of [
           "select 1 from people",
           "select 1 from magic_link_tokens",
