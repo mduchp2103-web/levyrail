@@ -334,7 +334,9 @@ services:
   - type: web
     name: levyrail-web
     runtime: static
-    buildCommand: corepack enable && pnpm install --frozen-lockfile --filter @levyrail/web... && pnpm --filter @levyrail/web build
+    # No `corepack enable`: Render's build image has pnpm in /usr/bin, read-only (EROFS on the unlink,
+    # 10 Dec 2026). `corepack pnpm` still runs the pnpm of `packageManager` in package.json.
+    buildCommand: corepack pnpm install --frozen-lockfile --filter @levyrail/web... && corepack pnpm --filter @levyrail/web build
     staticPublishPath: apps/web/dist
     autoDeployTrigger: "off"
     routes:
