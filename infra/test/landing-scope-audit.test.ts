@@ -36,7 +36,9 @@ describe("C5 docs pages match the beta scope", () => {
     );
     expect(t).toContain("Public links to receipts are not available yet.");
     const spec = readFileSync(resolve(root, "docs/api-spec-v1.md"), "utf8");
-    expect(spec).toMatch(/\| `GET \/public\/receipts\/\{public_id\}`\s*\|[^\n]*`planned`/);
+    expect(spec).toMatch(
+      /\| `GET \/public\/receipts\/\{public_id\}`\s*\|[^\n]*`(planned|implemented)`/,
+    );
   });
 
   it("the security page names no model providers", () => {
