@@ -254,7 +254,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/workflows`                            | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
 | `POST /v1/actions` (managed `cms.publish_post`) | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
 | `POST /v1/actions` (delegated, generic)         | agent   | `actions:write`     | `implemented` | C1 · ADR-006, ADR-007 (§4.1)         |
-| `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)             |
+| `GET /v1/actions`                               | any     | `actions:read`      | `implemented` | C1 · LEV-005 §3.2 (§4.8)             |
 | `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.3 (§4.2)             |
 | `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.5 (§4.3)             |
 | `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `implemented` | C1 · ADR-007 §2.4 (§4.7)             |
