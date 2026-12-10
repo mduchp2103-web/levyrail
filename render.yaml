@@ -377,11 +377,15 @@ services:
         name: Cache-Control
         value: no-store
       # Turnstile (ADR-005 §2.6) is the only third party: scripts and its frame only from Cloudflare.
+      # `form-action`: the sign-in buttons post a form to our own /v1/auth/oauth/<provider>/start, which
+      # answers 303 to the provider. Chromium applies `form-action` to that redirect as well, so the
+      # two sign-in hosts are listed here and nowhere else (no script, frame or connection to them).
+      # Found on staging 10/12/2026: with 'self' alone the button did nothing (docs/runbook/csp-hardening.md).
       # Images may come from any https address: the white-label report shows the agency's own logo
       # (F3 §3, https only, checked by the API); images only, never a script, frame or connection.
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self'; img-src 'self' data: https:; style-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+        value: "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self'; img-src 'self' data: https:; style-src 'self'; base-uri 'none'; form-action 'self' https://accounts.google.com https://github.com; object-src 'none'; frame-ancestors 'none'"
       - path: /*
         name: X-Content-Type-Options
         value: nosniff
