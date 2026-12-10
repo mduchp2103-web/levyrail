@@ -21,6 +21,17 @@ export interface MigrateConfig {
   readonly authRuntimeRole?: string | undefined;
   /** Absent → the auth login role is not created or changed, only checked. */
   readonly authRuntimePassword?: string | undefined;
+  /**
+   * ADR-015 §2.4: the worker's login role (`DATABASE_URL` of `levyrail-worker`), a member of
+   * `levyrail_worker` only. Absent unless `LEVYRAIL_WORKER_RUNTIME_ROLE` or its password is set.
+   * The group is created by a migration; once it exists the password is required outside
+   * development (`runMigrations` decides, it is the one that sees the database).
+   */
+  readonly workerRuntimeRole?: string | undefined;
+  /** Absent → the worker login role is not created or changed, only checked. */
+  readonly workerRuntimePassword?: string | undefined;
+  /** `LEVYRAIL_ENV=development`: the worker password may then stay unset. */
+  readonly development?: boolean | undefined;
 }
 
 /** The group role every table grant goes to (migration 0002). */
@@ -28,6 +39,9 @@ export const APP_ROLE = "levyrail_app";
 
 /** The second group role (ADR-005a): the only one that may run the sign-in functions. */
 export const AUTH_ROLE = "levyrail_auth";
+
+/** The third group role (ADR-015): the only one that may run `record_verification`. */
+export const WORKER_ROLE = "levyrail_worker";
 
 const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 // Printable ASCII only: the SCRAM verifier is computed here without SASLprep.
@@ -55,7 +69,12 @@ export function loadMigrateConfig(env: Env): MigrateConfig {
   if (env.DATABASE_URL_AUTH !== undefined)
     throw new MigrateError("DATABASE_URL_AUTH must not be set on the migration job");
   const runtimeRole = env.LEVYRAIL_RUNTIME_ROLE ?? "levyrail_runtime";
-  if (!ROLE_NAME.test(runtimeRole) || runtimeRole === APP_ROLE || runtimeRole === AUTH_ROLE)
+  if (
+    !ROLE_NAME.test(runtimeRole) ||
+    runtimeRole === APP_ROLE ||
+    runtimeRole === AUTH_ROLE ||
+    runtimeRole === WORKER_ROLE
+  )
     throw new MigrateError("LEVYRAIL_RUNTIME_ROLE is not a valid role name");
   const runtimePassword = env.LEVYRAIL_RUNTIME_ROLE_PASSWORD;
   if (runtimePassword !== undefined && !PASSWORD_RULE.test(runtimePassword))
@@ -71,11 +90,23 @@ export function loadMigrateConfig(env: Env): MigrateConfig {
     throw new MigrateError(
       "LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD must differ from LEVYRAIL_RUNTIME_ROLE_PASSWORD",
     );
+  const workerPassword = env.LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD;
+  if (workerPassword !== undefined && !PASSWORD_RULE.test(workerPassword))
+    throw new MigrateError(
+      "LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD must be 24 to 256 printable ASCII characters without spaces",
+    );
+  for (const [name, other] of [
+    ["LEVYRAIL_RUNTIME_ROLE_PASSWORD", runtimePassword],
+    ["LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD", authPassword],
+  ] as const)
+    if (workerPassword !== undefined && workerPassword === other)
+      throw new MigrateError(`LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD must differ from ${name}`);
   // Nor may either login share the owner's password (the URL is only read here, never printed).
   const ownerPassword = urlPassword(migrationUrl);
   for (const [name, value] of [
     ["LEVYRAIL_RUNTIME_ROLE_PASSWORD", runtimePassword],
     ["LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD", authPassword],
+    ["LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD", workerPassword],
   ] as const)
     if (value !== undefined && ownerPassword !== undefined && value === ownerPassword)
       throw new MigrateError(`${name} must differ from the password of MIGRATION_DATABASE_URL`);
@@ -90,12 +121,28 @@ export function loadMigrateConfig(env: Env): MigrateConfig {
       authRuntimeRole === runtimeRole)
   )
     throw new MigrateError("LEVYRAIL_AUTH_RUNTIME_ROLE is not a valid role name");
+  const workerRuntimeRole =
+    env.LEVYRAIL_WORKER_RUNTIME_ROLE ??
+    (workerPassword === undefined ? undefined : "levyrail_worker_runtime");
+  if (
+    workerRuntimeRole !== undefined &&
+    (!ROLE_NAME.test(workerRuntimeRole) ||
+      workerRuntimeRole === APP_ROLE ||
+      workerRuntimeRole === AUTH_ROLE ||
+      workerRuntimeRole === WORKER_ROLE ||
+      workerRuntimeRole === runtimeRole ||
+      workerRuntimeRole === authRuntimeRole)
+  )
+    throw new MigrateError("LEVYRAIL_WORKER_RUNTIME_ROLE is not a valid role name");
   return {
     migrationUrl,
     runtimeRole,
     runtimePassword,
     authRuntimeRole,
     authRuntimePassword: authPassword,
+    workerRuntimeRole,
+    workerRuntimePassword: workerPassword,
+    development: env.LEVYRAIL_ENV === "development",
   };
 }
 
@@ -225,6 +272,21 @@ export function authRoleProblems(role: string, login: RoleFacts, group: RoleFact
     ...loginProblems(`auth runtime role ${role}`, login, AUTH_ROLE),
     ...groupProblems(AUTH_ROLE, group),
   ];
+}
+
+/**
+ * ADR-015 §2.2 and §2.5, the group role `levyrail_worker`: cannot log in, no elevated attribute,
+ * owns nothing, no settings, and is a member of `levyrail_app` only (it inherits the tenant
+ * privileges through that membership; its own direct privilege is `EXECUTE` on one function,
+ * which `checkPrivileges` and the database test of `packages/db` compare with the reviewed list).
+ */
+export function workerGroupProblems(group: RoleFacts): string[] {
+  const bad = powers(group);
+  if (group.rolcanlogin) bad.push("can log in");
+  if (group.groups.length !== 1 || group.groups[0] !== APP_ROLE)
+    bad.push(`must be a member of ${APP_ROLE} only`);
+  if (group.settings.length !== 0) bad.push("has role settings");
+  return bad.map((w) => `role ${WORKER_ROLE} ${w}`);
 }
 
 /** What the job prints when it stops: only messages that are fixed and secret-free. */

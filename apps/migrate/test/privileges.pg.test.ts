@@ -64,7 +64,9 @@ const noAuthVariables = () =>
   );
 
 const CREATE_MAGIC = "public.create_magic_link(text,text,text,interval,integer)";
-const CONSUME_MAGIC = "public.consume_magic_link(text)";
+// 0105 (#385): consume_magic_link is no longer a sign-in function of levyrail_auth; the second
+// example is the sign-in step itself.
+const SIGN_IN = "public.sign_in_with_magic_link(text,text,text,interval,integer,numeric,text,text)";
 
 describe.skipIf(admin === undefined)("migration job: privilege checks (real PostgreSQL)", () => {
   let pgMajor = 0;
@@ -96,7 +98,7 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
             .rows[0]?.v,
         ) / 10_000,
       );
-      for (const sig of [CREATE_MAGIC, CONSUME_MAGIC]) {
+      for (const sig of [CREATE_MAGIC, SIGN_IN]) {
         const r = await c.query<{ d: string }>("select pg_get_functiondef($1::regprocedure) as d", [
           sig,
         ]);
@@ -105,10 +107,10 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
       }
     });
     restoreFunctions = `set role ${owner};
-      drop function if exists ${CREATE_MAGIC}; drop function if exists ${CONSUME_MAGIC};
-      ${defs[CREATE_MAGIC]}; ${defs[CONSUME_MAGIC]};
-      revoke all on function ${CREATE_MAGIC}, ${CONSUME_MAGIC} from public;
-      grant execute on function ${CREATE_MAGIC}, ${CONSUME_MAGIC} to levyrail_auth;
+      drop function if exists ${CREATE_MAGIC}; drop function if exists ${SIGN_IN};
+      ${defs[CREATE_MAGIC]}; ${defs[SIGN_IN]};
+      revoke all on function ${CREATE_MAGIC}, ${SIGN_IN} from public;
+      grant execute on function ${CREATE_MAGIC}, ${SIGN_IN} to levyrail_auth;
       reset role;`;
   }, 120_000);
   afterAll(async () => {
@@ -158,11 +160,11 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
   it("a sign-in function recreated without its REVOKE/GRANT (ACL NULL = PUBLIC EXECUTE) is refused", async () => {
     const text = await breaks(
       `set role ${owner};
-       drop function ${CONSUME_MAGIC};
-       ${defs[CONSUME_MAGIC]};
+       drop function ${SIGN_IN};
+       ${defs[SIGN_IN]};
        reset role;`,
       restoreFunctions,
-      /levyrail_app can execute sign-in function public\.consume_magic_link\(text\)/,
+      /levyrail_app can execute sign-in function public\.sign_in_with_magic_link\([^)]*\)/,
     );
     expect(text).not.toMatch(/create_magic_link/);
   });
@@ -177,17 +179,17 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
 
   it("a sign-in function that no longer exists is refused", async () => {
     await breaks(
-      `set role ${owner}; drop function ${CONSUME_MAGIC}; reset role;`,
+      `set role ${owner}; drop function ${SIGN_IN}; reset role;`,
       restoreFunctions,
-      /sign-in function public\.consume_magic_link\(text\) does not exist/,
+      /sign-in function public\.sign_in_with_magic_link\([^)]*\) does not exist/,
     );
   });
 
   it("EXECUTE for PUBLIC, or straight to levyrail_app or to the runtime login, is refused", async () => {
     await breaks(
-      `grant execute on function ${CONSUME_MAGIC} to public`,
-      `revoke execute on function ${CONSUME_MAGIC} from public`,
-      /levyrail_app can execute sign-in function public\.consume_magic_link\(text\)/,
+      `grant execute on function ${SIGN_IN} to public`,
+      `revoke execute on function ${SIGN_IN} from public`,
+      /levyrail_app can execute sign-in function public\.sign_in_with_magic_link\([^)]*\)/,
     );
     await breaks(
       `grant execute on function ${CREATE_MAGIC} to levyrail_app`,
@@ -417,9 +419,9 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
   it("WITH GRANT OPTION on a function, relation, column, schema or database is refused", async () => {
     const cases: [string, string, RegExp][] = [
       [
-        `grant execute on function ${CONSUME_MAGIC} to levyrail_auth with grant option`,
-        `revoke grant option for execute on function ${CONSUME_MAGIC} from levyrail_auth`,
-        /levyrail_auth holds a privilege with grant option on function public\.consume_magic_link/,
+        `grant execute on function ${SIGN_IN} to levyrail_auth with grant option`,
+        `revoke grant option for execute on function ${SIGN_IN} from levyrail_auth`,
+        /levyrail_auth holds a privilege with grant option on function public\.sign_in_with_magic_link/,
       ],
       [
         "grant usage on schema public to levyrail_auth with grant option",
@@ -511,8 +513,8 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
       noAuthVariables,
     );
     await breaks(
-      `grant execute on function ${CONSUME_MAGIC} to public`,
-      `revoke execute on function ${CONSUME_MAGIC} from public`,
+      `grant execute on function ${SIGN_IN} to public`,
+      `revoke execute on function ${SIGN_IN} from public`,
       /levyrail_app can execute sign-in function/,
       noAuthVariables,
     );
