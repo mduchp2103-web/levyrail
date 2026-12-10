@@ -1053,53 +1053,53 @@ pre code {
 /* A card is dim until its turn, then stays lit to the end of the loop. */
 @keyframes lit1 {
   0% {
-    opacity: 0.35;
+    opacity: 0.6;
   }
   4%,
   92% {
     opacity: 1;
   }
   100% {
-    opacity: 0.35;
+    opacity: 0.6;
   }
 }
 @keyframes lit2 {
   0%,
   22% {
-    opacity: 0.35;
+    opacity: 0.6;
   }
   26%,
   92% {
     opacity: 1;
   }
   100% {
-    opacity: 0.35;
+    opacity: 0.6;
   }
 }
 @keyframes lit3 {
   0%,
   44% {
-    opacity: 0.35;
+    opacity: 0.6;
   }
   48%,
   92% {
     opacity: 1;
   }
   100% {
-    opacity: 0.35;
+    opacity: 0.6;
   }
 }
 @keyframes lit4 {
   0%,
   66% {
-    opacity: 0.35;
+    opacity: 0.6;
   }
   70%,
   92% {
     opacity: 1;
   }
   100% {
-    opacity: 0.35;
+    opacity: 0.6;
   }
 }
 @keyframes stamp {
