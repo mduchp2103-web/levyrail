@@ -1,0 +1,35 @@
+# Đăng nhập cơ sở dữ liệu riêng cho worker (ADR-015)
+
+Dành cho Đức. Làm **một lần**, khi đợt deploy có migration B của ADR-015 (nhóm `levyrail_worker`) sắp lên. Trước đợt đó,
+bước 1 và 2 vô hại: không đổi gì. Lý do: chỉ worker được ghi kết quả kiểm chứng (hard rule 6); API không được. Hai bên
+phải dùng hai login khác nhau (docs/adr/ADR-015-who-writes-verification-evidence.md §2.4).
+
+Không dùng Blueprint Sync. Mọi biến nhập tay, _Save only_, rồi _Deploy a specific commit_ đúng commit Điều phối nêu.
+
+## Trước đợt deploy có migration B
+
+- [ ] **1.** Sinh một mật khẩu mới, một dòng, chữ và số, 24 đến 256 ký tự, **khác** mật khẩu runtime, mật khẩu auth và mật khẩu
+      owner: `openssl rand -hex 24`. Cất vào trình quản lý mật khẩu.
+- [ ] **2.** Render → `levyrail-migrate` → _Environment_ → thêm `LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD` = mật khẩu đó. _Save only_.
+      (`LEVYRAIL_WORKER_RUNTIME_ROLE` đã có sẵn, giá trị `levyrail_worker_runtime`.) Thiếu biến này thì job migrate **dừng** ở lần
+      chạy có migration B, nên bước này phải xong trước.
+
+## Trong đợt deploy (làm liền nhau, hai bước cách nhau vài phút)
+
+- [ ] **3.** `levyrail-migrate` → _Trigger Run_ với commit của đợt. Log phải kết thúc bằng một dòng có
+      `worker role levyrail_worker_runtime ok`. Dòng `roles-report: ok` ở cuối cho biết không ai khác nằm trong nhóm mới.
+- [ ] **4.** Render → `levyrail-worker` → _Environment_ → sửa `DATABASE_URL`: giữ nguyên máy chủ và tên cơ sở dữ liệu, đổi tên
+      người dùng thành `levyrail_worker_runtime` và mật khẩu thành mật khẩu của bước 1. _Save only_, rồi _Deploy a specific
+      commit_ (cùng commit với bước 3).
+- [ ] **5.** Kiểm: `https://levyrail-api.onrender.com/ready` → 200 và `heartbeat_age_ms` nhỏ (worker sống). Rồi chạy một action
+      có kiểm chứng và xem biên nhận ra **VERIFIED**.
+
+## Nếu có gì sai
+
+- **Worker không khởi động, log nói login không thuộc `levyrail_worker`:** `DATABASE_URL` của worker vẫn là login cũ. Làm lại
+  bước 4.
+- **API không khởi động, log nói login của API thuộc `levyrail_worker`:** `DATABASE_URL` của API bị dán nhầm login worker. Trả về
+  login runtime (`levyrail_runtime`).
+- **Giữa bước 3 và 4** worker còn dùng login cũ nên không ghi được kết quả kiểm chứng: các verify job tự thử lại, không gửi lại
+  lệnh nào ra ngoài. Xong bước 4 là hết.
+- **Job migrate dừng với "LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD is required":** chưa làm bước 2.
