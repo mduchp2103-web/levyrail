@@ -50,11 +50,15 @@
           <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
           <h1>MCP server</h1>
           <p class="lead">
-            Any agent that speaks the Model Context Protocol can use Levyrail through four tools.
-            Your agent key decides the workspace; no tool takes a tenant or a key as input.
+            An agent tool that can use a remote MCP server with a custom header can use Levyrail
+            through four tools. Your agent key decides the workspace; no tool takes a tenant or a
+            key as input.
           </p>
           <h2 id="connect">Connect</h2>
-          <p>A remote MCP server over streamable HTTP. Most agent tools take a block like this:</p>
+          <p>
+            A remote MCP server over streamable HTTP. If your agent tool reads an
+            <code>mcpServers</code> block, the block looks like this:
+          </p>
           <div class="code" tabindex="0" role="group" aria-labelledby="connect">
             <pre><code>{
   &quot;mcpServers&quot;: {

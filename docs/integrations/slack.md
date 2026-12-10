@@ -1,14 +1,21 @@
 # Approve from Slack
 
-> **Status: planned.** Only the pure parts exist today, in `packages/notify`: the signature check,
-> the approval message, the reading of a button press, and the views and parsers of account linking.
-> No route serves Slack yet (`POST /internal/chat/slack` is not wired), nothing Slack-specific is
-> stored yet (there is no installation table), and the app cannot be installed in a workspace. The
-> dashboard's linking routes of api-spec §4.15 are `implemented`, but a Slack code cannot be
-> redeemed until the Slack route exists. This page says what the feature will do; it changes to
-> "live" only when `POST /internal/chat/slack` is wired and a Slack workspace can install the app.
-> Do not rely on any of this until the work tracked in issue #947 ships. The design is
-> [docs/debut/f2-chat-approval-spec.md](../debut/f2-chat-approval-spec.md) (F2).
+> **Status: partly implemented, not live.** On `main` today:
+>
+> - The webhook `POST /internal/chat/slack` checks Slack's signature, answers Slack's
+>   `url_verification` challenge, and decides an **Approve** or **Reject** press through the same
+>   path as Telegram. It exists only when `LEVYRAIL_SLACK_SIGNING_SECRET` and
+>   `LEVYRAIL_CHAT_CODE_KEY` are set.
+> - The database part: the installation tables and their sealed bot token (migrations 0087 and
+>   0091), and Slack in `redeem_chat_link_code` and `resolve_chat_press` (0088).
+> - The install routes of api-spec §4.15 (`implemented`): an org can install the Levyrail Slack app
+>   in one workspace, on a server that has sign-in, the connector key and the Slack app's pair
+>   (see [Installing the app in a workspace](#installing-the-app-in-a-workspace)).
+>
+> Coming: linking a Slack account from Slack, sending the approval message to Slack, and the
+> dashboard's Slack screens (an install button included). Until linking ships, every press is
+> answered "This button cannot be used by you." The design is [docs/debut/f2-chat-approval-spec.md](../debut/f2-chat-approval-spec.md)
+> (F2).
 
 A person who approves agent actions will be able to do it from Slack instead of the dashboard.
 Levyrail will send the person a message with the action and two buttons, **Approve** and
@@ -29,15 +36,15 @@ decisive field that cannot be shown in full also removes the buttons.
 - **Buttons.** `Approve` (action id `lr_approve`) and `Reject` (`lr_reject`); each carries only the
   opaque prompt id as its value. `Open in dashboard` is always there while the action is open. When
   a message has no Approve or Reject buttons, it says "This action must be read in the dashboard: no buttons here."
-- **After a press.** Only the presser sees the answer (an ephemeral message); the prompt itself is
+- **After a press** (implemented). Only the presser sees the answer (an ephemeral message); the prompt itself is
   not replaced. The answers are a closed list, for example "Approved.", "Already decided: nothing
   more was done." or "The action changed: nothing was approved. Open the dashboard."
-- **When the action ends.** The buttons go and one line says why, for example "Expired: nothing was
+- **When the action ends** (coming). The buttons go and one line says why, for example "Expired: nothing was
   approved." or "Decided in the dashboard."
 
 ## How a request from Slack is checked
 
-Every request Slack sends will be checked before its body is read:
+`POST /internal/chat/slack` checks every request before its body is read:
 
 1. `X-Slack-Signature` must be `v0=` followed by 64 lower-case hex digits: the HMAC-SHA256, with the app's
    signing secret, of `v0:<timestamp>:<raw body>`. The raw body is the bytes as received, never a
@@ -48,8 +55,11 @@ Every request Slack sends will be checked before its body is read:
    compared with `timingSafeEqual`), so neither length nor content leaks by timing.
 4. An empty signing secret, or a missing timestamp or signature, fails the check.
 
-The spec names the secret's environment variable `LEVYRAIL_SLACK_SIGNING_SECRET` (F2 §6); no code
-reads it yet.
+The secret is `LEVYRAIL_SLACK_SIGNING_SECRET` (F2 §6): 32 to 256 letters and digits, different
+from the other keys, and it needs `LEVYRAIL_CHAT_CODE_KEY`. Without it the route does not exist.
+A body over 64 KiB or a bad signature answers `401`, and nothing is read or written. After the
+check, the route answers Slack's `url_verification` challenge. A request Slack retries
+(`X-Slack-Retry-Num`) is acknowledged and not read again.
 
 ## Which identity is trusted
 
@@ -64,12 +74,47 @@ So a Slack Connect guest, an Enterprise Grid user homed in another workspace, an
 install (`team: null`) are refused: an installation is per workspace (F2 §6). The body must be a
 form with exactly one field, `payload`, holding a JSON object. A button press must be
 `type: "block_actions"` with exactly one action, one of our two action ids, and a well-formed
-prompt id. Anything else answers `null`, and the route will acknowledge it and do nothing.
+prompt id. Anything else answers `null`, and the route acknowledges it and does nothing.
 
-`response_url` is used only if it is on `https://hooks.slack.com/actions/`; the route is to post
-to it with redirects refused.
+`response_url` is used only if it is on `https://hooks.slack.com/actions/`. The route posts the
+answer there once, after its `200`, with redirects refused, a 2.5-second limit and no retry.
+
+## Installing the app in a workspace
+
+**Implemented** (api-spec §4.15), not yet offered in the dashboard. An org installs the Levyrail
+Slack app once, for one workspace (OAuth v2). The bot asks only for `chat:write`, `im:write` and
+`im:history`, and no user scope; an answer granting anything else is refused. The bot token is
+sealed with the connector key and stored per org; it is never logged or returned. A press or a
+link code counts only from the org's own live installation.
+
+The four routes are `POST /v1/chat/slack/install` (session, CSRF; answers Slack's `authorize_url`),
+its callback `GET /v1/chat/slack/install/callback`, and `GET` and `DELETE`
+`/v1/chat/slack/installation` (session, CSRF). They exist only on a server that has all of:
+
+- sign-in configured (its dashboard origin, `LEVYRAIL_APP_ORIGIN`);
+- the connector key, `LEVYRAIL_CONNECTOR_SECRET_KEY`;
+- the Slack app's pair, `LEVYRAIL_SLACK_CLIENT_ID` and `LEVYRAIL_SLACK_CLIENT_SECRET`: both or
+  neither (half a pair, a value that is not 8 to 512 printable characters without spaces, or the
+  secret equal to the id stops the start-up).
+
+With the pair set but sign-in off or no connector key, the routes are absent (`404`) and the
+start-up prints one line saying which (`slack install off: …`), never a value.
+
+The Slack app's redirect URL must be `<LEVYRAIL_APP_ORIGIN>/v1/chat/slack/install/callback`: the
+server builds it from that origin, never from the request. The dashboard serves `/v1/*` from the
+API on the same origin (ADR-002), so this is also the API's address of the callback. The callback
+ends on the dashboard's `/settings/notifications`, with `?slack=installed` or `?error=<code>`
+(`oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken` or
+`account_locked`). A second install of an org with a live installation is
+`409 slack_already_installed`; a workspace installed by another org is `slack_team_taken`.
+`DELETE` revokes the org's installation and its Slack identities of that workspace; removing the
+app from the workspace stays the workspace admin's act.
 
 ## Linking a Slack account
+
+**Coming.** `POST /v1/chat/links` accepts `slack` today, but the webhook does not handle the Slack
+side of linking yet, so a Slack code cannot be redeemed. The steps below are the design (F2 §2)
+and can still change.
 
 A press counts only from a linked Slack account. Linking goes like this:
 
@@ -91,19 +136,12 @@ A press counts only from a linked Slack account. Linking goes like this:
 The typed code is trimmed and length-checked in the parser; normalising it and checking its HMAC is
 the route's job (planned).
 
-## Not done yet
+## Coming
 
-- The webhook route `POST /internal/chat/slack` and its wiring of the checks above.
-- The database part for Slack: `slack_installations`, and Slack support in `resolve_chat_press`
-  (issue #947). `redeem_chat_link_code` already takes `slack`; binding a code to the workspace's
-  installation is part of #947. The shared tables for identities, link codes and prompts already
-  exist and accept `slack`.
-- Deciding a Slack press: `resolve_chat_press` for Slack and the checks of F2 §4 steps 2–5 (C1).
-- Installing the app in a workspace (OAuth, per-workspace bot token held as a `credential_ref`).
-- Sending the message and the views (`views.publish`, `views.open`) and posting to `response_url`.
-- The dashboard's Slack parts: a Slack link-code button, Slack identities labelled Slack (not
-  Telegram) in "Your chat accounts", and Slack channels in alert settings (these screens exist for
-  Telegram).
-
-Scopes, the exact install flow and the remaining environment variables are to be decided; follow
-issue #947.
+- Linking from Slack: reading the person's code in the webhook, and the Home tab and modal
+  (`views.publish`, `views.open`; only their rendering exists, in `packages/notify`).
+- Sending the approval message to Slack, and removing its buttons when the action ends. The worker
+  sends Telegram only today.
+- The dashboard's Slack parts: an install button, a Slack link-code button, Slack identities
+  labelled Slack (not Telegram) in "Your chat accounts", and Slack channels in alert settings
+  (these screens exist for Telegram).

@@ -1212,6 +1212,8 @@ export const apiKeys = pgTable(
      * on the key answers like a revoked one; `revoked_at` stays what a person did.
      */
     expiresAt: tstz("expires_at"),
+    /** A sandbox key (ADR-014 §2.1): agent keys only, fixed when the key is made. */
+    sandbox: boolean("sandbox").notNull().default(false),
   },
   (t) => [
     check(
@@ -1223,6 +1225,7 @@ export const apiKeys = pgTable(
       sql`${t.revokedByUserId} IS NULL OR ${t.revokedAt} IS NOT NULL`,
     ),
     check("api_keys_one_principal", sql`${t.agentId} IS NULL OR ${t.userId} IS NULL`),
+    check("api_keys_sandbox_agent", sql`NOT ${t.sandbox} OR ${t.agentId} IS NOT NULL`),
     check(
       "api_keys_decide_needs_user",
       sql`NOT ('approvals:decide' = ANY(${t.scopes})) OR ${t.userId} IS NOT NULL`,
@@ -1694,7 +1697,7 @@ export const oauthFlows = pgTable(
     hexSha256Check("oauth_flows", t.ipHmac, "ip_hmac"),
     check(
       "oauth_flows_purpose",
-      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' ELSE ${t.host} IS NULL END)`,
+      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow', 'google') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' WHEN 'google' THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$' ELSE ${t.host} IS NULL END) OR (${t.purpose} = 'slack_install' AND ${t.provider} = 'slack' AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND ${t.host} IS NULL)`,
     ),
     check(
       "oauth_flows_times",
@@ -1754,6 +1757,10 @@ export const AUTH_EVENT_KINDS = [
   "account_unlocked",
   "receipt_published",
   "receipt_withdrawn",
+  // ADR-005 §12: a client org was added to an account; a session was replaced by one of
+  // another client of the same account.
+  "client_added",
+  "session_client_switched",
 ] as const;
 
 /**
@@ -1784,7 +1791,7 @@ export const authEvents = pgTable(
     // An event can be attributed: a sign-in or sign-out names its user, a key event its key.
     check(
       "auth_events_kind_refs",
-      sql`(${t.kind} NOT IN ('signed_in', 'signed_out') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
+      sql`(${t.kind} NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
     ),
     index("auth_events_org_idx").on(t.orgId, t.occurredAt),
   ],
@@ -2090,10 +2097,19 @@ export const actions = pgTable(
     executionStatus: text("execution_status").notNull().default("NOT_STARTED"),
     verificationStatus: text("verification_status").notNull().default("NOT_CHECKED"),
     closedAt: tstz("closed_at"),
+    /** Proposed with a sandbox key (ADR-014 §2.1): the key's flag, checked by a trigger. */
+    sandbox: boolean("sandbox").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
-    unique("actions_org_id_agent_id_idempotency_key_key").on(t.orgId, t.agentId, t.idempotencyKey),
+    // ADR-014 §2.3: one key under a real and a sandbox key of one agent makes two actions. The
+    // name is the one of 0013; 0090 only adds the column.
+    unique("actions_org_id_agent_id_idempotency_key_key").on(
+      t.orgId,
+      t.agentId,
+      t.sandbox,
+      t.idempotencyKey,
+    ),
     check("actions_type_format", sql`${t.type} ~ ${sql.raw(`'${ACTION_TYPE_PATTERN}'`)}`),
     oneOf("actions", t.targetKind, "target_kind", TARGET_KINDS),
     oneOf("actions", t.executionMode, "execution_mode", EXECUTION_MODES),
@@ -2165,6 +2181,9 @@ export const actions = pgTable(
       .on(t.siteId, t.postId)
       .where(sql`${t.closedAt} IS NULL`),
     index("actions_workflow_idx").on(t.workflowId),
+    // The list of `GET /v1/actions` (api-spec §4.8): an org's actions, newest first, ties by id;
+    // ascending, read backwards, so that it matches `ORDER BY created_at DESC, id DESC` exactly.
+    index("actions_org_created_idx").on(t.orgId, t.createdAt, t.id),
   ],
 );
 
@@ -2438,10 +2457,13 @@ export const budgets = pgTable(
     /** Set with an overage; only the operator role clears it (ADR-004a §4). */
     blockedAt: tstz("blocked_at"),
     blockedReason: text("blocked_reason"),
+    /** The org's sandbox budget (ADR-014 §2.2): holds sandbox actions only, never read as real. */
+    sandbox: boolean("sandbox").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
-    unique("budgets_org_currency_period_key").on(t.orgId, t.currency, t.period),
+    // The name is the one of 0017; 0090 adds the column: one real and one sandbox row.
+    unique("budgets_org_currency_period_key").on(t.orgId, t.currency, t.period, t.sandbox),
     integerCheck("budgets", t.limitMicros, "limit_micros"),
     check(
       "budgets_limit_nonnegative",
@@ -3120,6 +3142,7 @@ export const CONNECTOR_PROVIDERS = [
   "gmail",
   "slack",
   "webflow",
+  "search_console",
 ] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 
@@ -3156,11 +3179,21 @@ export const connectorAccounts = pgTable(
      * or empty means no scope. Null for every other provider.
      */
     readScopes: text("read_scopes").array(),
+    /**
+     * Search Console only (ADR-011b §2.5): when Google refused the stored grant. Set once by
+     * `mark_connector_needs_reconnect()`; a marked account is not read again, the person revokes it
+     * and connects anew.
+     */
+    needsReconnectAt: tstz("needs_reconnect_at"),
   },
   (t) => [
+    // One live account per org and provider; for Search Console one per site (ADR-011b §2.5).
     uniqueIndex("connector_accounts_live_unique")
       .on(t.orgId, t.provider)
-      .where(sql`${t.revokedAt} IS NULL`),
+      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} <> 'search_console'`),
+    uniqueIndex("connector_accounts_live_site_unique")
+      .on(t.orgId, t.provider, t.host)
+      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} = 'search_console'`),
     unique("connector_accounts_credential_ref_unique").on(t.credentialRef),
     oneOf("connector_accounts", t.provider, "provider", CONNECTOR_PROVIDERS),
     check(
@@ -3171,9 +3204,15 @@ export const connectorAccounts = pgTable(
       "connector_accounts_host",
       sql`CASE ${t.provider} WHEN 'shopify'
         THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$'
+        WHEN 'search_console'
+        THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$'
         ELSE ${t.host} IS NULL END`,
     ),
     check("connector_accounts_ref", sql`${t.credentialRef} = 'connector/' || ${t.id}::text`),
+    check(
+      "connector_accounts_needs_reconnect",
+      sql`${t.needsReconnectAt} IS NULL OR ${t.provider} = 'search_console'`,
+    ),
     check(
       "connector_accounts_read_scopes",
       sql`${t.readScopes} IS NULL OR (${t.provider} = 'shopify' AND ${t.readScopes} <@ ARRAY['read_orders', 'read_products', 'read_content']::text[] AND cardinality(${t.readScopes}) <= 3)`,
@@ -3892,6 +3931,106 @@ export const reportBranding = pgTable(
     check(
       "report_branding_footer_text",
       sql`${t.footerText} IS NULL OR (char_length(${t.footerText}) <= 300 AND ${t.footerText} !~ '[\\r\\t]')`,
+    ),
+  ],
+);
+
+/** What can happen to a connector account besides connect and revoke, and why. */
+export const CONNECTOR_ACCOUNT_EVENT_KINDS = ["connector.needs_reconnect"] as const;
+export const CONNECTOR_RECONNECT_REASONS = ["invalid_grant"] as const;
+export type ConnectorReconnectReason = (typeof CONNECTOR_RECONNECT_REASONS)[number];
+
+/**
+ * Events of a connector account, append-only (hard rule 3; ADR-011b §2.5): written by
+ * `mark_connector_needs_reconnect()` in the transaction that marks the account. A kind, a closed
+ * reason and a time, never a text, so the erasure of the account keeps these rows.
+ */
+export const connectorAccountEvents = pgTable(
+  "connector_account_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => connectorAccounts.id),
+    kind: text("kind").notNull(),
+    reason: text("reason").notNull(),
+    occurredAt: tstz("occurred_at").notNull(),
+  },
+  (t) => [
+    index("connector_account_events_org_idx").on(t.orgId, t.occurredAt),
+    oneOf("connector_account_events", t.kind, "kind", CONNECTOR_ACCOUNT_EVENT_KINDS),
+    oneOf("connector_account_events", t.reason, "reason", CONNECTOR_RECONNECT_REASONS),
+  ],
+);
+
+/**
+ * A Slack workspace an org installed the Levyrail app into (f2 spec §6): one live row per org and
+ * one per `team_id` over all orgs. The only change is the revoke; a row is never deleted.
+ * `credential_ref` is a name, never a secret: the bot token is in `slack_installation_secrets`.
+ */
+export const slackInstallations = pgTable(
+  "slack_installations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** Slack's id of the workspace, from Slack's OAuth answer (never from a request body). */
+    teamId: text("team_id").notNull(),
+    credentialRef: text("credential_ref").notNull(),
+    installedByUserId: uuid("installed_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    installedAt: tstz("installed_at").notNull(),
+    revokedAt: tstz("revoked_at"),
+    revokedByUserId: uuid("revoked_by_user_id").references(() => users.id),
+  },
+  (t) => [
+    uniqueIndex("slack_installations_live_team_unique")
+      .on(t.teamId)
+      .where(sql`${t.revokedAt} IS NULL`),
+    uniqueIndex("slack_installations_live_org_unique")
+      .on(t.orgId)
+      .where(sql`${t.revokedAt} IS NULL`),
+    unique("slack_installations_credential_ref_unique").on(t.credentialRef),
+    check("slack_installations_team_id", sql`${t.teamId} ~ '^T[A-Z0-9]{2,20}$'`),
+    check(
+      "slack_installations_ref",
+      sql`${t.credentialRef} = 'slack-installation/' || ${t.id}::text`,
+    ),
+    check(
+      "slack_installations_revoked",
+      sql`(${t.revokedAt} IS NULL) = (${t.revokedByUserId} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * The sealed bot token of a live installation: AES-256-GCM, tag appended. The row is deleted at
+ * revoke. The tenant role has no SELECT: `slack_installation_secret_for()` is the only read.
+ */
+export const slackInstallationSecrets = pgTable(
+  "slack_installation_secrets",
+  {
+    installationId: uuid("installation_id")
+      .primaryKey()
+      .references(() => slackInstallations.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    keyId: text("key_id").notNull(),
+    nonce: bytea("nonce").notNull(),
+    ciphertext: bytea("ciphertext").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("slack_installation_secrets_key_id", sql`${t.keyId} ~ '^[a-z0-9_-]{1,32}$'`),
+    check(
+      "slack_installation_secrets_sizes",
+      sql`octet_length(${t.nonce}) = 12 AND octet_length(${t.ciphertext}) BETWEEN 17 AND 4112`,
     ),
   ],
 );

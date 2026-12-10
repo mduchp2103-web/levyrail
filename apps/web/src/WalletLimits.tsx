@@ -12,8 +12,24 @@ import {
   type WalletsApi,
 } from "./wallets.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { EmptyState } from "./EmptyState.js";
 
 export const WALLETS_PATH = "/wallets";
+
+/** `409 version_conflict` (ADR-009a §2.2, §5.7), in plain words: nothing of this save was written. */
+export const CONFLICT = "These limits were changed elsewhere and your save was not applied.";
+/**
+ * `409 version_conflict` on a create (`if_version: null`) while more wallets exist than are listed:
+ * the wallet may be one beyond the 100 shown, which a reload would not show either, so the draft
+ * stays.
+ */
+export const EXISTS =
+  "This wallet already has limits that are not shown here; nothing was changed.";
+/**
+ * `409 version_conflict` on a create while the list is complete: someone else gave the wallet
+ * limits after the form opened. The reloaded table shows them, as after a `CONFLICT`.
+ */
+export const CREATED = "This wallet was given limits elsewhere and your save was not applied.";
 
 type State =
   | { readonly kind: "loading" | "failed" | "unavailable" }
@@ -49,8 +65,13 @@ type Load = "loaded" | "failed" | "superseded";
 export function WalletLimits({ api }: { api: WalletsApi }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [message, setMessage] = useState<{ alert: boolean; text: string } | null>(null);
-  // A new form after each save that was sent: nothing typed is left ready to be sent again.
+  // A new form after each load and each save that was sent: nothing typed is left ready to be sent
+  // again. `rounds` is the current one; the answer to a save sent from an earlier form is ignored.
   const [round, setRound] = useState(0);
+  const rounds = useRef(0);
+  const nextRound = useCallback(() => {
+    setRound(++rounds.current);
+  }, []);
   const latest = useRef(0);
   // Keyboard focus (WCAG 2.4.3): a save disables the form and, once sent, replaces it, so the Save
   // button loses the focus. The answer takes it, which also has it read out.
@@ -61,6 +82,7 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
+    nextRound();
     setState({ kind: "loading" });
     // Resolves to what became of this load: a newer one may have overtaken it.
     return api.listWalletLimits().then(
@@ -81,7 +103,7 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
         return "failed";
       },
     );
-  }, [api]);
+  }, [api, nextRound]);
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -116,16 +138,44 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
               setMessage((m) => (m?.alert === true ? m : null));
             }}
             onDone={(outcome: SaveOutcome) => {
+              // `round` is this form's (its key). An answer of any kind (saved, unknown, refused,
+              // conflict) to a save sent from a form that a later load or save has replaced is
+              // dropped: no message, no reload. A load that replaced the form may be of another
+              // workspace (a new `api`), where that answer means nothing.
+              if (round !== rounds.current) return;
               setMessage(null);
-              if (outcome.kind === "refused") {
-                setMessage({ alert: true, text: outcome.text });
+              const more = state.list.more;
+              if (outcome.kind === "refused" || (outcome.kind === "exists" && more)) {
+                setMessage({
+                  alert: true,
+                  text: outcome.kind === "exists" ? EXISTS : outcome.text,
+                });
                 return;
               }
-              setRound((r) => r + 1);
-              const more = state.list.more;
-              // Saved or unknown: show what the server has now. An unknown save is not sent again
-              // (hard rule 5).
-              void reload().then((load) => {
+              // Saved, unknown, a version conflict, or a create of a wallet given limits since the
+              // form opened (the full list shows it): show what the server has now, in a new form.
+              // An unknown save is not sent again (hard rule 5); a conflict wrote nothing (ADR-009a
+              // §2.2, §5.7).
+              const sent = reload();
+              // The round of this reload: once a later load replaces it, its end says nothing here,
+              // except after an unknown save. That one is always said, so the person checks the
+              // wallet before saving again (hard rule 5).
+              const reloaded = rounds.current;
+              void sent.then((load) => {
+                if (reloaded !== rounds.current && outcome.kind !== "unknown") return;
+                if (outcome.kind === "conflict" || outcome.kind === "exists") {
+                  const lead = outcome.kind === "conflict" ? CONFLICT : CREATED;
+                  setMessage({
+                    alert: true,
+                    text:
+                      load === "loaded"
+                        ? `${lead} The table now shows the current limits.`
+                        : load === "failed"
+                          ? `${lead} The limits could not be reloaded: load them again before you edit.`
+                          : lead,
+                  });
+                  return;
+                }
                 const unknown = "No clear answer arrived, so the limits may or may not be saved.";
                 setMessage(
                   outcome.kind === "saved"
@@ -169,7 +219,9 @@ function WalletTable({ list }: { list: WalletLimitList }) {
         </p>
       )}
       {data.length === 0 ? (
-        <p>No wallet has limits yet. An x402 payment from a wallet without limits is refused.</p>
+        <EmptyState>
+          <p>No wallet has limits yet. An x402 payment from a wallet without limits is refused.</p>
+        </EmptyState>
       ) : (
         <table tabIndex={0} aria-labelledby="wallets-title">
           <thead>

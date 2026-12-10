@@ -1,7 +1,13 @@
 import { type TokenKeys, TokenKeyError, loadTokenKeys } from "@levyrail/actions-core";
 import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
-import { type Db, KILL_SWITCH_WAIT_MS, createPinnedPool } from "@levyrail/db";
+import {
+  type Db,
+  KILL_SWITCH_WAIT_MS,
+  connectorKeyFromEnv,
+  createPinnedPool,
+  sealSlackInstallationSecret,
+} from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -16,7 +22,17 @@ import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
 import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
+import { dbClientsStore } from "./db-clients-store.js";
+import { dbConnectFlowStore } from "./db-connect-flow-store.js";
+import { dbSlackInstallStore } from "./db-slack-install-store.js";
+import {
+  ConnectConfigError,
+  boundedConnectFetch,
+  connectClientsFromEnv,
+} from "./routes/connect-providers.js";
+import { slackClientFromEnv, slackInstallOffNotice } from "./routes/slack-install-provider.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
+import { slackOtherSecretsOf, slackSigningSecretOf } from "./routes/slack-webhook.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -144,7 +160,8 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof AuthConfigError ||
     e instanceof StartupError ||
     e instanceof RuntimeEnvError ||
-    e instanceof RoleGuardError
+    e instanceof RoleGuardError ||
+    e instanceof ConnectConfigError
   )
     return `${e.name}: ${e.message}`;
   return "api stopped: unexpected error (details withheld)";
@@ -262,6 +279,20 @@ export async function main(
   // All sign-in settings are checked before anything is opened (ADR-005 §2.13).
   const runtimeEnv = checkApiStartup(env).env;
   const auth = loadAuthConfig(env, runtimeEnv, config.databaseUrl);
+  // The Slack webhook (F2 spec §6): its signing secret, never equal to another key.
+  const slackSigningSecret = slackSigningSecretOf(env, slackOtherSecretsOf(env));
+  // The connect buttons (ADR-011 §2.5, §2.7): checked before anything is opened, as sign-in's.
+  const connectClients = connectClientsFromEnv(env);
+  // The Slack app (api-spec §4.15), by the same rule: half a pair stops the start-up here.
+  const slackClient = slackClientFromEnv(env);
+  // The pair set but the install routes absent (no sign-in, or in app.ts no connector key): one
+  // fixed line, so a deploy does not find them silently missing. Never a value.
+  const slackOff = slackInstallOffNotice({
+    client: slackClient,
+    signIn: auth.signIn !== null,
+    connectorKey: slackClient !== null && auth.signIn !== null && connectorKeyFromEnv(env) !== null,
+  });
+  if (slackOff !== null) console.error(slackOff);
   const pool = createPool(config);
   const signIn = auth.signIn;
   const authPool = signIn === null ? null : createAuthPool(config, signIn);
@@ -312,6 +343,8 @@ export async function main(
       : null;
   // One sender for the sign-in message and the address check of the notification settings.
   const mailSender = signIn === null ? null : (outbox ?? emailSender(signIn.email));
+  // The sign-in pool as a Db, shared by the sign-in routes and the client routes (switch, add).
+  const authDb = authPool === null ? null : (drizzle(authPool, { schema }) as unknown as Db);
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
@@ -334,10 +367,37 @@ export async function main(
     ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
     // The login providers (ADR-011 §2.7) work through the sign-in routes: without them, none.
     ...(auth.oauth === null || signIn === null ? {} : { oauthLogin: auth.oauth }),
+    // The connect buttons (ADR-011 §2.5) end on the dashboard's connectors page: without sign-in
+    // settings (its origin) or a provider that is on, the two routes are not there.
+    ...(signIn === null || Object.keys(connectClients).length === 0
+      ? {}
+      : {
+          connectOAuth: {
+            providers: connectClients,
+            flows: dbConnectFlowStore(db),
+            fetch: boundedConnectFetch,
+            appOrigin: signIn.appOrigin,
+          },
+        }),
+    // The Slack installation (spec §4.15) ends on the dashboard's settings page: without sign-in
+    // settings or the Slack app (or, in app.ts, the connector key) the four routes are not there.
+    ...(signIn === null || slackClient === null
+      ? {}
+      : {
+          slackInstall: {
+            client: slackClient,
+            store: dbSlackInstallStore(db),
+            fetch: boundedConnectFetch,
+            appOrigin: signIn.appOrigin,
+            // The connector key is the app's (spec §4.15); AAD slack-installation:<org>:<id>:<team>.
+            seal: sealSlackInstallationSecret,
+          },
+        }),
     // The Telegram webhook (F2 spec §6): the secret Telegram sends back; the route also needs `chat`.
     ...(auth.telegramWebhookSecret === null
       ? {}
       : { telegram: { webhookSecret: auth.telegramWebhookSecret } }),
+    ...(slackSigningSecret === null ? {} : { slack: { signingSecret: slackSigningSecret } }),
     // The address check of the notification settings (F2 spec §4.15) mails through the sender of
     // the sign-in message and opens the dashboard at its origin; without sign-in settings the
     // routes are not registered.
@@ -348,12 +408,17 @@ export async function main(
     // The report branding (F3 §3, api-spec §4.12a): two session routes over migration 0079.
     branding: dbBrandingStore(db),
     maxLiveKeys: auth.limits.maxLiveKeys,
+    // The client routes (ADR-005 §12, migration 0089): only with the sign-in pool (they replace sessions).
+    ...(authDb === null ? {} : { clients: dbClientsStore(db, authDb) }),
+    maxClients: auth.limits.maxClients,
+    clientsPerHour: auth.limits.clientsPerHour,
     dailyActionLimit: auth.limits.freeDailyActions,
+    sandboxBudgetLimitMicros: auth.limits.sandboxBudgetMicros,
     auth:
-      signIn === null || authPool === null || mailSender === null
+      signIn === null || authDb === null || mailSender === null
         ? { disabled: true }
         : {
-            authDb: drizzle(authPool, { schema }) as unknown as Db,
+            authDb,
             limitDb: db,
             humanCheck:
               signIn.humanCheck.kind === "fake"

@@ -94,6 +94,7 @@ describe("the dev fake keeps the workspaces apart", () => {
       max_per_day: w.max_per_day,
       max_per_month: w.max_per_month,
       allowed_recipients: w.allowed_recipients,
+      if_version: w.version,
     };
     const saved = await a.setWalletLimit({ ...request, max_per_day: "7000000" });
     expect(saved.totals).toEqual(w.totals);

@@ -8,9 +8,13 @@ import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
 import type { BrandingStore } from "./routes/report-branding.js";
+import type { ClientsStore } from "./routes/clients.js";
 import type { OAuthLoginDeps } from "./auth/oauth-login.js";
+import type { SlackWebhookDeps } from "./routes/slack-webhook.js";
 import type { TelegramWebhookDeps } from "./routes/telegram-webhook.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
+import type { ConnectOAuthDeps } from "./routes/connect-oauth.js";
+import type { SlackInstallDeps, SlackSeal } from "./routes/slack-install.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
 
 export interface ApiDeps {
@@ -94,6 +98,12 @@ export interface ApiDeps {
    * audit row, no reason). The limit applies to every org until plans exist (hard rule 16).
    */
   readonly dailyActionLimit?: number;
+  /**
+   * The limit an org's sandbox budget is made with on its first sandbox hold (ADR-014 §2.2;
+   * `LEVYRAIL_SANDBOX_BUDGET_MICROS` at wiring), bigint micro-units. Absent: a sandbox key's
+   * proposal cannot take a hold and fails (a wiring error, never a silent real hold).
+   */
+  readonly sandboxBudgetLimitMicros?: bigint;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
   /**
@@ -113,6 +123,11 @@ export interface ApiDeps {
    */
   readonly telegram?: TelegramWebhookDeps;
   /**
+   * The Slack webhook (F2 §2, §4 step 1, §6; not in the public OpenAPI): the signing secret
+   * (`LEVYRAIL_SLACK_SIGNING_SECRET`). Registered only together with `chat`.
+   */
+  readonly slack?: SlackWebhookDeps;
+  /**
    * E-mail checks of alert destinations (spec §4.15): the sender and the dashboard origin of the
    * link (the same as the sign-in link's). Absent → the e-mail check routes are not registered.
    */
@@ -122,8 +137,31 @@ export interface ApiDeps {
    * registered.
    */
   readonly branding?: BrandingStore;
+  /**
+   * The connect buttons (ADR-011 §2.5, §2.7): the providers that are on, the flow store, the calls
+   * to the providers and the web's origin. The session gate, the sealing key and the reader are
+   * the connector routes' own. Absent → the two routes are not registered (404, as before).
+   */
+  readonly connectOAuth?: Pick<ConnectOAuthDeps, "providers" | "flows" | "fetch" | "appOrigin">;
+  /**
+   * The Slack installation (api-spec §4.15): the app, the store, the call to Slack, the web's
+   * origin and the seal of a bot token. The session gate and the sealing key are the connector
+   * routes' own. Absent, or no sealing key → the four routes are not registered (404).
+   */
+  readonly slackInstall?: Pick<SlackInstallDeps, "client" | "store" | "fetch" | "appOrigin"> & {
+    readonly seal: SlackSeal;
+  };
   /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
   readonly maxLiveKeys?: number;
+  /**
+   * The clients of an account (ADR-005 §12): list, add, switch. Absent → the three routes are not
+   * registered. Present → the session secret and the rate-limit settings must be too.
+   */
+  readonly clients?: ClientsStore;
+  /** `LEVYRAIL_FREE_MAX_CLIENTS` (ADR-005 §12 item 10): client orgs per account; default 3. */
+  readonly maxClients?: number;
+  /** `LEVYRAIL_RL_CLIENTS_PER_HOUR` (ADR-005 §12 item 11): adds and switches per person; default 30. */
+  readonly clientsPerHour?: number;
 }
 
 /** The setter answers `kill_switch_busy` this long before its request budget ends. */

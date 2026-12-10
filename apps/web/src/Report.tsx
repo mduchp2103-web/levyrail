@@ -5,6 +5,7 @@ import type { BrandingApi } from "./branding.js";
 import { formatMicros } from "./money.js";
 import type { MonthlyReport, ReportApi, ReportRow } from "./report.js";
 import { Link } from "./router.js";
+import { EmptyState } from "./EmptyState.js";
 import { Loading, LoadFailed } from "./PageState.js";
 
 export const REPORT_PATH = "/report";
@@ -172,7 +173,9 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
       </p>
       <h2 id="report-cost">Cost</h2>
       {cost.length === 0 ? (
-        <p>No cost this month.</p>
+        <EmptyState>
+          <p>No cost this month.</p>
+        </EmptyState>
       ) : (
         <table tabIndex={0} aria-labelledby="report-cost">
           <thead>
@@ -208,7 +211,9 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
 
       <h2 id="report-x402">Payments made by your agent (x402)</h2>
       {x402.length === 0 ? (
-        <p>No x402 payments this month.</p>
+        <EmptyState>
+          <p>No x402 payments this month.</p>
+        </EmptyState>
       ) : (
         <>
           <table tabIndex={0} aria-labelledby="report-x402">
@@ -265,7 +270,9 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
 
       <h2 id="report-rows">Each action</h2>
       {rows.length === 0 ? (
-        <p>No actions this month.</p>
+        <EmptyState>
+          <p>No actions this month.</p>
+        </EmptyState>
       ) : (
         <>
           {report.more && <p>Showing the newest actions only: more exist this month.</p>}

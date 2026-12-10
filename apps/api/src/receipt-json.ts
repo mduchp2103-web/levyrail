@@ -138,7 +138,18 @@ type ConnectorError = Exclude<NonNullable<ConnectorEvidence["error"]>, "unrecogn
 const CONNECTOR_READ_PROVIDERS = ["stripe", "shopify", "notion", "slack", "webflow", "search_console"] as const satisfies readonly ConnectorEvidence["provider"][]; // prettier-ignore
 const CONNECTOR_VERDICTS = ["pass", "mismatch", "unknown"] as const satisfies readonly ConnectorEvidence["verdict"][]; // prettier-ignore
 const CONNECTOR_MATCHED_BY = ["reported", "search"] as const;
-const CONNECTOR_FAILED: readonly ConnectorFailed[] = [
+/**
+ * Every value of `T`, each named: a value the contract adds and the list lacks fails typecheck
+ * (#1035), so a stored code is never shown as `unrecognised` while the contract documents it.
+ */
+const every =
+  <T extends string>() =>
+  <const A extends readonly T[]>(
+    list: A &
+      ([Exclude<T, A[number]>] extends [never] ? unknown : { missing: Exclude<T, A[number]> }),
+  ): readonly T[] =>
+    list;
+const CONNECTOR_FAILED = every<ConnectorFailed>()([
   "wrong_parent",
   "status",
   "currency",
@@ -147,8 +158,9 @@ const CONNECTOR_FAILED: readonly ConnectorFailed[] = [
   "object_reused",
   "text",
   "properties",
-];
-const CONNECTOR_ERRORS: readonly ConnectorError[] = [
+  "title",
+]);
+const CONNECTOR_ERRORS = every<ConnectorError>()([
   "no_credential",
   "provider_unavailable",
   "read_failed",
@@ -166,7 +178,9 @@ const CONNECTOR_ERRORS: readonly ConnectorError[] = [
   "item_not_found",
   "not_published",
   "malformed",
-];
+  "reported_missing",
+  "scope_missing",
+]);
 const oneOf = <C extends string>(codes: readonly C[], v: unknown): C | null =>
   typeof v === "string" && (codes as readonly string[]).includes(v) ? (v as C) : null;
 /** `http_check` reads one URL like `public_url`, without a read-back before it (LEV-013 §5). */
@@ -399,6 +413,7 @@ export function statusOf(a: typeof actions.$inferSelect): ActionStatusV1 {
       action_id: a.id,
       type: a.type,
       execution_mode: a.executionMode,
+      sandbox: a.sandbox,
       workflow_id: a.workflowId,
       site_id: a.siteId,
       post_id: a.postId,
@@ -814,6 +829,7 @@ export async function buildReceipt(
     workflow_id: a.workflowId,
     type: a.type,
     execution_mode: a.executionMode,
+    sandbox: a.sandbox,
     evidence_level: a.evidenceLevel,
     target:
       cms === null

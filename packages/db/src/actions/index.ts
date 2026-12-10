@@ -10,6 +10,7 @@ export * from "./dispatch.js";
 export * from "./erasure.js";
 export * from "./receipt.js";
 export * from "./api.js";
+export * from "./list.js";
 export * from "./target.js";
 export * from "./policies.js";
 export * from "./kill-switch.js";

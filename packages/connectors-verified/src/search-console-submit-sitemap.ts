@@ -7,7 +7,7 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, zeroCostEstimate } from "./common.js";
+import { UUID, parseTime, zeroCostEstimate } from "./common.js";
 import {
   CONNECTOR_CHECK,
   CONNECTOR_READ_PORT,
@@ -207,14 +207,14 @@ export const searchConsoleSubmitSitemapAdapter: Adapter = {
   },
 };
 
-const ms = (iso: string): number => Date.parse(iso);
+const ms = parseTime;
 /** RFC 3339 in one spelling (`toISOString`), or null when it is not a time. */
-const canonicalTime = (iso: string | null): string | null => {
+const canonicalTime = (iso: unknown): string | null => {
   if (iso === null) return null;
   const t = ms(iso);
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 };
-const second = (iso: string): number => Math.floor(ms(iso) / 1000);
+const second = (iso: unknown): number => Math.floor(ms(iso) / 1000);
 /** Google's int64 count, parsed strictly (F1b §3.2): digits only, at most 19. */
 const count = (v: string): bigint | null => (/^[0-9]{1,19}$/.test(v) ? BigInt(v) : null);
 

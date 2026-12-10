@@ -62,6 +62,8 @@ const HANDLED = [
   "connector_accounts",
   "connector_secrets",
   "idempotency_keys",
+  "slack_installation_secrets",
+  "slack_installations",
   "wallet_limits",
   "webhook_endpoints",
   // vault
@@ -109,6 +111,8 @@ const KEPT = [
   "quote_bindings",
   "quote_events",
   "report_branding_events",
+  // 0086: a kind, a closed reason and a time of a connector account; no text.
+  "connector_account_events",
   "settlements",
   "supplies",
   "supply_events",

@@ -31,7 +31,7 @@ import {
 } from "../schema.js";
 import { offerChatApproval } from "../chat/prompts.js";
 import { connectorAccountMismatch } from "./connectors.js";
-import { ActionError } from "./errors.js";
+import { ActionError, sandboxTypeUnsupported } from "./errors.js";
 import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
 import { latestPolicyVersion } from "./policies.js";
 import type { AgentPrincipal } from "./principals.js";
@@ -65,6 +65,12 @@ export interface GenericProposalInput {
    * buttons. Read only when the action is left PENDING.
    */
   readonly chatButtons?: boolean;
+  /**
+   * The limit of the org's sandbox budget when the first sandbox hold makes it (ADR-014 §2.2):
+   * the server's configuration, never the body. Needed when the principal's key is a sandbox
+   * key, unread otherwise.
+   */
+  readonly sandboxBudgetLimitMicros?: bigint;
 }
 
 export interface GenericProposed {
@@ -113,6 +119,10 @@ export async function proposeGenericAction(
   now: Date,
 ): Promise<GenericProposed> {
   const mode = input.executionMode ?? "delegated";
+  const sandbox = principal.sandbox === true;
+  const sandboxLimit = input.sandboxBudgetLimitMicros;
+  if (sandbox && (sandboxLimit === undefined || sandboxLimit <= 0n))
+    throw new RangeError("a sandbox proposal needs sandboxBudgetLimitMicros above zero");
   const adapterPayload = (): ReturnType<typeof canonicalPayload> => {
     try {
       return canonicalPayload(input.payload);
@@ -145,6 +155,8 @@ export async function proposeGenericAction(
         and(
           eq(actions.orgId, principal.orgId),
           eq(actions.agentId, principal.agentId),
+          // ADR-014 §2.3: a key replays the actions of its own kind only.
+          eq(actions.sandbox, sandbox),
           eq(actions.idempotencyKey, input.idempotencyKey),
         ),
       );
@@ -162,6 +174,10 @@ export async function proposeGenericAction(
   const covering = await killSwitchCovers(db, principal.orgId, input.apiKeyId);
   if (covering !== null) throw new KillSwitchActive(covering);
 
+  // ADR-014 §2.4, before the registry is asked: for a sandbox key every other type is the same
+  // refusal, known or not.
+  if (sandbox && input.type !== "http.request" && !input.type.startsWith("custom."))
+    throw sandboxTypeUnsupported();
   const adapter = input.registry.resolve(input.type, mode);
   if ("refused" in adapter) throw new ActionError(adapter.refused, adapter.refused);
   if (mode !== "delegated") throw new ActionError("execution_mode_not_allowed", "delegated only");
@@ -239,6 +255,7 @@ export async function proposeGenericAction(
           type: input.type,
           agentId: principal.agentId,
           apiKeyId: input.apiKeyId,
+          sandbox,
           idempotencyKey: input.idempotencyKey,
           fingerprint,
           targetKind: "generic",
@@ -264,7 +281,14 @@ export async function proposeGenericAction(
       });
       // A DENY never takes a hold (ADR-008 §2.2): it is created and closed whatever the budget.
       if (result.decision !== "DENY") {
-        await takeHold(tx, principal.orgId, id, known, input.expiresAt);
+        await takeHold(
+          tx,
+          principal.orgId,
+          id,
+          known,
+          input.expiresAt,
+          sandbox ? sandboxLimit : undefined,
+        );
         // The `expire` job (S5b) ends an offer nobody used and gives the hold back (ADR-007 §2.1).
         await tx.insert(jobs).values({
           orgId: principal.orgId,
@@ -335,17 +359,31 @@ async function takeHold(
   actionId: string,
   estimate: Extract<Estimate, { state: "known" }>,
   expiresAt: Date,
+  /** Set for a sandbox action: the limit its sandbox budget is made with (ADR-014 §2.2). */
+  sandboxLimit: bigint | undefined,
 ): Promise<void> {
-  const [budget] = await tx
-    .select({ id: budgets.id })
-    .from(budgets)
-    .where(
-      and(
-        eq(budgets.orgId, orgId),
-        eq(budgets.currency, estimate.currency),
-        eq(budgets.period, "month"),
-      ),
+  let budget: { id: string } | undefined;
+  if (sandboxLimit === undefined) {
+    [budget] = await tx
+      .select({ id: budgets.id })
+      .from(budgets)
+      .where(
+        and(
+          eq(budgets.orgId, orgId),
+          eq(budgets.currency, estimate.currency),
+          eq(budgets.period, "month"),
+          // The real budget (ADR-014 §2.2): the sandbox row of 0090 is never a real hold's.
+          eq(budgets.sandbox, false),
+        ),
+      );
+  } else {
+    // The org's sandbox budget in that currency, made on its first hold (0090). The trigger of
+    // 0090 refuses the reservation below if the budget and the action are not of one kind.
+    const made: unknown = await tx.execute(
+      sql`select ensure_sandbox_budget(${estimate.currency}, ${sandboxLimit.toString()}::numeric) as id`,
     );
+    budget = (made as { rows: { id: string }[] }).rows[0];
+  }
   if (budget === undefined)
     throw new ActionError("budget_unavailable", "no budget in that currency");
   const [op] = await tx

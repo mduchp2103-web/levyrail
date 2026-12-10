@@ -250,6 +250,28 @@ describe("what a read proves (spec §4a)", () => {
     }
   });
 
+  it("a created_at that is not a string is unknown, and never stored as a time (#1053)", async () => {
+    const got = await fakeStripe([REFUND]).port({ token_issued_at: T0, reported_object_id: null })({
+      provider: "stripe",
+      operation: "refunds_for_payment",
+      params: plan() as never,
+      action_id: "a1",
+    });
+    if (got.result !== "ok") throw new Error("the fake read");
+    // what Date.parse would coerce into a time after the token
+    for (const bad of [["2026-12-09T12:05:00.000Z"], 2027, Date.parse("2027-01-01T00:00:00Z")]) {
+      for (const reported of ["re_1", null]) {
+        const r = judgeStripeRefund(plan(), {
+          ...got,
+          context: { ...got.context, reported_object_id: reported },
+          objects: got.objects.map((o) => ({ ...o, created_at: bad as never })),
+        });
+        expect(r.result, JSON.stringify([bad, reported])).toBe("unknown");
+        expect(r.evidence.created_at).toBeNull();
+      }
+    }
+  });
+
   it("passes for the refund the agent named: right payment, amount, currency, made after the token", async () => {
     const f = fakeStripe([REFUND]);
     const r = await read(f);

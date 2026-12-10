@@ -6,6 +6,7 @@
 import { SetWalletLimitRequest, WalletLimit, WalletLimitList } from "@levyrail/contracts/api";
 import {
   WalletLimitInvalid,
+  WalletVersionConflict,
   type WalletLimit as StoredWalletLimit,
   listWalletLimits,
   putWalletLimit,
@@ -41,6 +42,7 @@ function body(w: StoredWalletLimit): WalletLimit {
       spent_this_month: w.totals.spentThisMonth.toString(),
     },
     updated_at: w.updatedAt.toISOString(),
+    version: w.version,
   });
   // The answer must match its contract: a mismatch is an error, never a wrong body.
   if (!out.success) throw new Error("a wallet limit does not match its contract");
@@ -98,17 +100,28 @@ export function registerWalletRoutes(app: Hono<Env>, deps: ApiDeps): void {
     try {
       // `created` comes from the event of this very write (201 for the first row of a wallet, 200
       // for a replacement; §4.14): no read before it, so no race and no limit of 100 wallets.
-      const { limit: set, created } = await putWalletLimit(deps.db, orgId, userId, {
-        ...key,
-        maxPerPayment: limit(input.max_per_payment),
-        maxPerDay: limit(input.max_per_day),
-        maxPerMonth: limit(input.max_per_month),
-        allowedRecipients: input.allowed_recipients?.map((a) => a.toLowerCase()) ?? null,
-      });
+      // The version is the one the person saw (ADR-009a §2.2), checked under the row lock in the
+      // writing transaction; `null` creates only. It is always passed, never left out.
+      const { limit: set, created } = await putWalletLimit(
+        deps.db,
+        orgId,
+        userId,
+        {
+          ...key,
+          maxPerPayment: limit(input.max_per_payment),
+          maxPerDay: limit(input.max_per_day),
+          maxPerMonth: limit(input.max_per_month),
+          allowedRecipients: input.allowed_recipients?.map((a) => a.toLowerCase()) ?? null,
+        },
+        input.if_version,
+      );
       return c.json(body(set), created ? 201 : 200);
     } catch (e) {
       if (e instanceof WalletLimitInvalid)
         return problemResponse(c, "validation_failed", { detail: e.reason });
+      // Another save of this wallet came first (ADR-009a §2.2): nothing was written. The problem
+      // names no value of the stored row; the person reloads and decides again.
+      if (e instanceof WalletVersionConflict) return problemResponse(c, "version_conflict");
       throw e;
     }
   });

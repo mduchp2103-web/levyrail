@@ -5,6 +5,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import {
   type ConnectorProvider,
+  type ConnectorReconnectReason,
   type ShopifyReadScope,
   connectorAccounts,
   connectorEvidenceKeys,
@@ -25,7 +26,12 @@ const codeOf = (e: unknown): string | undefined => {
 };
 const date = (v: string | Date): Date => (v instanceof Date ? v : new Date(v));
 const bytes = (v: Uint8Array): Buffer => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
-/** A list of read handles as a `text[]` literal parameter; the database checks every handle. */
+/**
+ * A list of read handles as a `text[]` literal parameter. JSON string escaping is not the array
+ * literal's in general; it is enough here because the column's CHECK accepts only the three plain
+ * handles of `SHOPIFY_READ_SCOPES`, so any element that would need other escaping is refused by
+ * the database anyway.
+ */
 export const scopesParam = (v: readonly string[] | null | undefined): string | null =>
   v == null ? null : `{${v.map((x) => JSON.stringify(x)).join(",")}}`;
 
@@ -65,6 +71,11 @@ export interface ConnectorAccount {
    * never an implied grant. Null for every other provider.
    */
   readonly readScopes: readonly ShopifyReadScope[] | null;
+  /**
+   * Search Console only (ADR-011b §2.5): when Google refused the stored grant. Such an account is
+   * not read any more; the person revokes it and connects again.
+   */
+  readonly needsReconnectAt: Date | null;
 }
 
 type AccountRow = {
@@ -78,6 +89,7 @@ type AccountRow = {
   readonly created_at: string | Date;
   readonly revoked_at: string | Date | null;
   readonly read_scopes: string[] | null;
+  readonly needs_reconnect_at: string | Date | null;
 };
 const accountOf = (r: AccountRow): ConnectorAccount => ({
   id: r.id,
@@ -90,6 +102,7 @@ const accountOf = (r: AccountRow): ConnectorAccount => ({
   createdAt: date(r.created_at),
   revokedAt: r.revoked_at === null ? null : date(r.revoked_at),
   readScopes: r.read_scopes as ShopifyReadScope[] | null,
+  needsReconnectAt: r.needs_reconnect_at === null ? null : date(r.needs_reconnect_at),
 });
 
 const mapped = (e: unknown): unknown => {
@@ -178,14 +191,21 @@ const accountColumns = {
   created_at: connectorAccounts.createdAt,
   revoked_at: connectorAccounts.revokedAt,
   read_scopes: connectorAccounts.readScopes,
+  needs_reconnect_at: connectorAccounts.needsReconnectAt,
 };
 
-/** The live account of `orgId` at `provider`, or null. `tx` is inside `withOrg(orgId)`. */
+/**
+ * The live account of `orgId` at `provider`, or null. `tx` is inside `withOrg(orgId)`. For
+ * `search_console` an org has one account per site: `host` (the canonical site URL) selects it,
+ * and without it the answer is null. Every other provider ignores `host`.
+ */
 export async function connectorAccountFor(
   tx: Db,
   orgId: string,
   provider: ConnectorProvider,
+  host: string | null = null,
 ): Promise<ConnectorAccount | null> {
+  if (provider === "search_console" && host === null) return null;
   const [r] = await tx
     .select(accountColumns)
     .from(connectorAccounts)
@@ -194,6 +214,9 @@ export async function connectorAccountFor(
         eq(connectorAccounts.orgId, orgId),
         eq(connectorAccounts.provider, provider),
         isNull(connectorAccounts.revokedAt),
+        provider === "search_console" && host !== null
+          ? eq(connectorAccounts.host, host)
+          : undefined,
       ),
     );
   return r === undefined ? null : accountOf(r);
@@ -207,6 +230,36 @@ export async function listConnectorAccounts(tx: Db, orgId: string): Promise<Conn
     .where(eq(connectorAccounts.orgId, orgId))
     .orderBy(sql`${connectorAccounts.createdAt} desc, ${connectorAccounts.id}`);
   return rows.map(accountOf);
+}
+
+/**
+ * - `marked`: the account is marked and its `connector.needs_reconnect` event is written, in one
+ *   transaction (hard rule 3).
+ * - `already_marked`: it was marked before; nothing changes and no second event is written.
+ * - `refused`: not a live `search_console` account of exactly `orgId`, or a reason outside the
+ *   closed list. Nothing changes.
+ */
+export type NeedsReconnectOutcome = "marked" | "already_marked" | "refused";
+
+/**
+ * Marks a Search Console account whose stored grant Google refused (ADR-011b §2.3, §2.5; own
+ * transaction). `orgId` is the action's org, from the job, never from a provider's answer.
+ */
+export async function markConnectorNeedsReconnect(
+  db: Db,
+  orgId: string,
+  accountId: string,
+  reason: ConnectorReconnectReason,
+): Promise<NeedsReconnectOutcome> {
+  const [r] = await withOrg(db, orgId, (tx) =>
+    rowsOf<{ outcome: string }>(
+      tx,
+      sql`select mark_connector_needs_reconnect(${accountId}::uuid, ${reason}) as outcome`,
+    ),
+  );
+  const outcome = r?.outcome;
+  if (outcome === "marked" || outcome === "already_marked" || outcome === "refused") return outcome;
+  throw new Error("mark_connector_needs_reconnect returned an unknown outcome");
 }
 
 export interface ConnectorSecretRead {
@@ -223,10 +276,14 @@ export interface ConnectorSecretRead {
 /**
  * The sealed secret of the session's org's live account at `provider`, or null (nothing
  * connected, or revoked). For the worker's read port only; `tx` is inside `withOrg`.
+ * An org has one account per Search Console site: for `search_console`, `host` (the canonical
+ * site URL of the action) selects it, and without it the answer is null. Every other provider
+ * ignores `host`. An account marked `needs_reconnect` has no answer either.
  */
 export async function connectorSecretFor(
   tx: Db,
   provider: ConnectorProvider,
+  host: string | null = null,
 ): Promise<ConnectorSecretRead | null> {
   const [r] = await rowsOf<{
     account_id: string;
@@ -237,7 +294,7 @@ export async function connectorSecretFor(
     nonce: Uint8Array;
     ciphertext: Uint8Array;
     read_scopes: string[] | null;
-  }>(tx, sql`select * from connector_secret_for(${provider})`);
+  }>(tx, sql`select * from connector_secret_for(${provider}, ${host})`);
   if (r === undefined) return null;
   return {
     accountId: r.account_id,
@@ -309,6 +366,10 @@ export async function settleConnectorObjects<C extends ConnectorCheck>(
 /** The connector types whose provider host is the customer's own, and the payload key naming it. */
 const PER_CUSTOMER_HOST: Record<string, { provider: ConnectorProvider; key: string }> = {
   "shopify.refund_order": { provider: "shopify", key: "shop" },
+  // F1c (issue #1046): the same shop, the same refusal. Search Console has no entry: an org has
+  // one account per site and the read picks it by the payload's site, or sends nothing.
+  "shopify.publish_product": { provider: "shopify", key: "shop" },
+  "shopify.publish_article": { provider: "shopify", key: "shop" },
 };
 
 /**

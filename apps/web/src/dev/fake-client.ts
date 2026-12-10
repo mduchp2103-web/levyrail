@@ -8,7 +8,7 @@ import type { SetAnomalySettings } from "../anomaly.js";
 import { ApiProblem, type ApiClient } from "../api.js";
 import { createFakeAccountApi } from "../fake-account.js";
 import { createFakeApi, type FakeAction } from "../fake-api.js";
-import { sampleReport } from "./sample-report.js";
+import { sampleReport, sampleReportB } from "./sample-report.js";
 import { fakePolicyRoutes } from "./fake-policy.js";
 import { fakeScreenRoutes } from "./fake-screens.js";
 import {
@@ -155,6 +155,8 @@ export function createFakeClient(orgId: (typeof FAKE_ORGS)[number] = ORG): ApiCl
       },
     ],
     ["POST", /^\/v1\/auth\/magic-link$/, () => Promise.resolve({ status: "sent" })],
+    // The providers the real API switches on by configuration (ADR-011 §2.6): both, in the fake.
+    ["GET", /^\/v1\/auth\/providers$/, () => Promise.resolve({ providers: ["google", "github"] })],
     ["GET", /^\/v1\/actions$/, (query) => actions.listActions(listQuery(query))],
     ["GET", /^\/v1\/actions\/([^/]+)$/, (id) => actions.getAction(id)],
     ["GET", /^\/v1\/actions\/([^/]+)\/receipt$/, (id) => actions.getActionReceipt(id)],
@@ -200,13 +202,16 @@ export function createFakeClient(orgId: (typeof FAKE_ORGS)[number] = ORG): ApiCl
     [
       "GET",
       /^\/v1\/report$/,
-      (query) =>
-        Promise.resolve(
-          sampleReport(
-            new URLSearchParams(query).get("month") ?? new Date().toISOString().slice(0, 7),
-            new Date(),
-          ),
-        ),
+      (query) => {
+        // The workspace comes from the session only; signed out, the API answers 401.
+        if (signedIn === null)
+          return Promise.reject(new ApiProblem({ status: 401, code: "unauthorized" }));
+        const month =
+          new URLSearchParams(query).get("month") ?? new Date().toISOString().slice(0, 7);
+        return Promise.resolve(
+          (signedIn === ORG_B ? sampleReportB : sampleReport)(month, new Date()),
+        );
+      },
     ],
   ];
 

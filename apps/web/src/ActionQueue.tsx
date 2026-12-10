@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
+import { EmptyState } from "./EmptyState.js";
 import { LoadFailed, Loading } from "./PageState.js";
 
 const STATES = [
@@ -71,6 +72,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   // A delegated action has no site; it is listed under "All" and never becomes a filter option.
   const sites = [...new Set(items.flatMap((a) => (a.site_id === null ? [] : [a.site_id])))].sort();
   const shown = site === "" ? items : items.filter((a) => a.site_id === site);
+  // Loaded and nothing to show: the empty state only, never a header-only table above it.
+  const empty = load === "ready" && shown.length === 0;
 
   return (
     <section>
@@ -103,36 +106,38 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           ))}
         </select>
       </label>
-      <table tabIndex={0} aria-labelledby="approvals-title">
-        <thead>
-          <tr>
-            <th>Action</th>
-            <th>Site</th>
-            <th>Post</th>
-            <th>Authorization</th>
-            <th>Execution</th>
-            <th>Verification</th>
-            <th>Offer ends</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((a) => (
-            <tr key={a.action_id}>
-              <td>
-                <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
-                  {a.type}
-                </Link>
-              </td>
-              <td>{a.site_id ?? "none"}</td>
-              <td>{a.post_id ?? "none"}</td>
-              <td>{a.status.authorization}</td>
-              <td>{a.status.execution}</td>
-              <td>{a.status.verification}</td>
-              <td>{a.expires_at}</td>
+      {!empty && (
+        <table tabIndex={0} aria-labelledby="approvals-title">
+          <thead>
+            <tr>
+              <th>Action</th>
+              <th>Site</th>
+              <th>Post</th>
+              <th>Authorization</th>
+              <th>Execution</th>
+              <th>Verification</th>
+              <th>Offer ends</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.map((a) => (
+              <tr key={a.action_id}>
+                <td>
+                  <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
+                    {a.type}
+                  </Link>
+                </td>
+                <td>{a.site_id ?? "none"}</td>
+                <td>{a.post_id ?? "none"}</td>
+                <td>{a.status.authorization}</td>
+                <td>{a.status.execution}</td>
+                <td>{a.status.verification}</td>
+                <td>{a.expires_at}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       {load === "loading" && <Loading />}
       {load === "failed" && (
         <LoadFailed
@@ -143,21 +148,22 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           Could not load the actions.
         </LoadFailed>
       )}
-      {load === "ready" && shown.length === 0 && (
-        <p>{cursor === null ? "No actions." : "No matching actions among those loaded so far."}</p>
-      )}
-      {load === "ready" &&
-        cursor === null &&
-        (state === "" || state === "PENDING") &&
-        items.length === 0 && (
-          // Nothing waiting (or nothing at all) points to the way in. The page opens on PENDING, so
-          // an empty list does not say the workspace is new, and the API does not say whether the
-          // account is: a question and a link, never a redirect.
+      {empty && (
+        <EmptyState>
           <p>
-            New here? <Link to="/start">Get started</Link>: create an agent key and propose a first
-            action.
+            {cursor === null ? "No actions." : "No matching actions among those loaded so far."}
           </p>
-        )}
+          {cursor === null && (state === "" || state === "PENDING") && items.length === 0 && (
+            // Nothing waiting (or nothing at all) points to the way in. The page opens on PENDING,
+            // so an empty list does not say the workspace is new, and the API does not say whether
+            // the account is: a question and a link, never a redirect.
+            <p>
+              New here? <Link to="/start">Get started</Link>: create an agent key and propose a
+              first action.
+            </p>
+          )}
+        </EmptyState>
+      )}
       {load === "ready" && cursor !== null && (
         <button
           type="button"

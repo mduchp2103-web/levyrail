@@ -38,6 +38,7 @@ import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { Link, navigate, usePath } from "./router.js";
+import { AuthFrame, Logo } from "./AuthFrame.js";
 import { OAuthSignIn } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
 import { forgetSignInError, takeSignInError } from "./oauth-login.js";
@@ -284,15 +285,13 @@ export function App({ client, humanCheck }: AppProps) {
   // Every page outside the signed-in screens still has one landmark and one heading (axe).
   if (state.kind === "loading")
     return (
-      <main>
-        <h1>Levyrail</h1>
+      <AuthFrame title="Levyrail">
         <Loading />
-      </main>
+      </AuthFrame>
     );
   if (state.kind === "unreachable")
     return (
-      <main>
-        <h1>Levyrail</h1>
+      <AuthFrame title="Levyrail">
         <p role="alert">Could not reach Levyrail.</p>
         <button
           type="button"
@@ -302,22 +301,20 @@ export function App({ client, humanCheck }: AppProps) {
         >
           Try again
         </button>
-      </main>
+      </AuthFrame>
     );
   if (state.kind === "locked")
     return (
-      <main>
-        <h1>Levyrail</h1>
+      <AuthFrame title="Levyrail">
         <p role="alert">This account is locked. Contact support.</p>
-      </main>
+      </AuthFrame>
     );
   if (state.kind === "signed-out") {
     if (path === "/auth/callback")
       return (
-        <main>
-          <h1>Sign in to Levyrail</h1>
+        <AuthFrame title="Sign in to Levyrail">
           <Callback api={api} onSignedIn={signedIn} />
-        </main>
+        </AuthFrame>
       );
     const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
     const check =
@@ -329,8 +326,7 @@ export function App({ client, humanCheck }: AppProps) {
         siteKey,
       );
     return (
-      <main>
-        <h1>Sign in to Levyrail</h1>
+      <AuthFrame title="Sign in to Levyrail" lead="Trust your agents. Verify their work.">
         <SignIn
           api={api}
           humanCheck={check}
@@ -344,7 +340,7 @@ export function App({ client, humanCheck }: AppProps) {
           humanCheck={check}
           oauthError={oauthErrorPassed ? null : oauthError}
         />
-      </main>
+      </AuthFrame>
     );
   }
   const { session } = state;
@@ -370,34 +366,40 @@ export function App({ client, humanCheck }: AppProps) {
       >
         Skip to content
       </a>
-      <header>
-        <Link to="/" current={false}>
-          Levyrail
-        </Link>
-        <nav>
-          <Link to="/start">Get started</Link>{" "}
-          {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
-            <>
-              <Link to="/install">Install</Link>{" "}
-            </>
-          )}
-          <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>{" "}
-          <Link to="/usage">Usage and kill switch</Link> <Link to="/budget">Budget</Link>{" "}
-          <Link to="/policy">Policy</Link> <Link to={REPORT_PATH}>Report</Link>{" "}
-          <Link to={WALLETS_PATH}>Wallets</Link> <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
-        </nav>
-        <span>
-          Signed in as {session.user.email} · {session.org.name}
-        </span>
-        <button type="button" onClick={() => void signOut()}>
-          Sign out
-        </button>
-        {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
-      </header>
-      {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
-      <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
-        {route(path, screens, session)}
-      </main>
+      <div className="shell">
+        <header>
+          <Link to="/" current={false}>
+            <Logo size={28} />
+            Levyrail
+          </Link>
+          <nav>
+            <Link to="/start">Get started</Link>{" "}
+            {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
+              <>
+                <Link to="/install">Install</Link>{" "}
+              </>
+            )}
+            <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>{" "}
+            <Link to="/usage">Usage and kill switch</Link> <Link to="/budget">Budget</Link>{" "}
+            <Link to="/policy">Policy</Link> <Link to={REPORT_PATH}>Report</Link>{" "}
+            <Link to={WALLETS_PATH}>Wallets</Link>{" "}
+            <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
+          </nav>
+          <div className="account">
+            <span>
+              Signed in as {session.user.email} · {session.org.name}
+            </span>
+            <button type="button" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </div>
+          {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
+        </header>
+        {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
+        <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
+          {route(path, screens, session)}
+        </main>
+      </div>
     </>
   );
 }

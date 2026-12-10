@@ -20,6 +20,7 @@ import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
+import { agentPrincipal } from "./agent-principal.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -45,7 +46,7 @@ export function registerExecutionResultRoute(app: Hono<Env>, deps: ApiDeps): voi
     if (!UUID.test(id) || parsed === null || keys === undefined) return notFound();
     try {
       const out = await withOrg(deps.db, key.orgId, async (tx) => {
-        const owned = await findOwnedAction(tx, { orgId: key.orgId, agentId }, id);
+        const owned = await findOwnedAction(tx, agentPrincipal(key, agentId), id);
         if (owned === undefined) return null;
         const binding = await readExecutionTokenBinding(tx, id);
         if (binding === null) return null;

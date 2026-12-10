@@ -53,6 +53,8 @@ describePg(
       const body: SetWalletLimitRequest = {
         ...currency,
         wallet,
+        // ADR-009a §2.2: every call here creates the wallet's row.
+        if_version: null,
         max_per_payment: perPayment === null ? null : perPayment.toString(),
         max_per_day: perDay === null ? null : perDay.toString(),
         max_per_month: null,

@@ -1,6 +1,6 @@
 # ADR-009a — A wallet-limit save names the version it was made from
 
-- Status: **Proposed** (C3 writes; C4 reviews as `core`; C1 confirms the database part, §2.3).
+- Status: **Accepted** (founder OK 9/12/2026, #278 7566805971; C4 "No blocking findings" on the code of #1131; C1 agreed to §2.3 on #278 7551961406).
 - Date: 2026-12-09
 - Ticket: LEV-020 (debut feature 6); issue #958 (C5, found from the wallet form of #961)
 - Amends: ADR-009 §2.4 item 1 (`set_wallet_limit` gains a precondition) and `docs/api-spec-v1.md`

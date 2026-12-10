@@ -59,6 +59,8 @@ describePg("connector_read port (real Postgres, fake providers)", () => {
       provider,
       label: "Main",
       host,
+      // F1 §5c: a Shopify account reads refunds with the `read_orders` it was granted at connect.
+      ...(provider === "shopify" ? { readScopes: ["read_orders"] as const } : {}),
       sealed: sealConnectorSecret(key, { orgId: t.org, accountId: id, provider, host }, secret),
     });
   };

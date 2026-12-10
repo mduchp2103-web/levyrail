@@ -33,10 +33,10 @@ breaking change), so it is marked a dashboard route from the start.
 `POST /v1/actions` is `implemented` since A5a (the delegated body of §4.1 is served; the managed
 body of the demo stays `internal`). The dashboard routes that have a route on `main` are
 `implemented` too: magic link request and verify, session read and end, API keys list, create and
-revoke, chat links and identities (§4.15), e-mail checks (§4.15), and sign-in with a provider
-(§6.2a). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
+revoke, chat links and identities (§4.15), the Slack installation (§4.15), e-mail checks (§4.15), sign-in with a provider
+(§6.2a), and the connect buttons (§6.6b). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
 own route test (`apps/api/test/openapi-routes.test.ts`) wires all of them. A dashboard route with no
-route on `main` yet (connector OAuth, publication) stays `planned`. `planned` →
+route on `main` yet (publication) stays `planned`. `planned` →
 `implemented` is the one change of status the freeze allows.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
@@ -108,6 +108,10 @@ agent of the same org (agent keys), or that does not exist answers the **same ge
 
 No `instance`, no id, no route-specific text. Agency (parent-org) keys see no client resource
 through these routes.
+
+One exception (ADR-005 §12): A session chooses its client only through
+`POST /v1/session/client`, among those its credential allows; no other route takes a tenant id. A
+client the credential does not allow is the same generic 404 (§6.3a).
 
 ### 1.5 Data formats
 
@@ -272,6 +276,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/chat/identities`                       | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
 | `POST /v1/chat/identities/{id}/confirm`         | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
 | `DELETE /v1/chat/identities/{id}`               | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
+| `POST /v1/chat/slack/install`                   | session | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/chat/slack/install/callback`           | none    | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/chat/slack/installation`               | session | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
+| `DELETE /v1/chat/slack/installation`            | session | –                   | `implemented` | C3 · F2 §6 (§4.15, dashboard)        |
 | `GET /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `PUT /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `POST /v1/notifications/email-checks`           | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
@@ -284,14 +292,17 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/auth/oauth/{provider}/callback`        | none    | –                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
 | `GET /v1/session`                               | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
 | `DELETE /v1/session`                            | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
+| `GET /v1/clients`                               | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/clients`                              | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/session/client`                       | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                             | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `GET /v1/connectors/accounts`                   | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/accounts`                  | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
-| `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `planned`     | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
-| `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `planned`     | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
+| `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
+| `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal)  |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)            |
 
@@ -656,13 +667,13 @@ The fingerprint of a proposal, for the `Idempotency-Key`, is the hash of
 `delegated`). `expires_at` is **not** in it: the same key with another `expires_at` is a `200`
 replay of the original action, never a `409`.
 
-| Status    | Code                                                                                                                                             |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                   |
-| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                    |
-| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again) |
-| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                           |
-| 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`                                    |
+| Status    | Code                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                    |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                     |
+| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again)  |
+| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                            |
+| 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`; `sandbox_type_unsupported` (§4.16) |
 
 ### 4.2 `POST /v1/actions/{id}/execution-token` — permission to execute
 
@@ -844,7 +855,8 @@ exactly as a publish checks it (§4.5), before anything is read: a bad draft is 
 `200`: `{ "data": [Row], "totals": [{ "then", "draft", "count" }], "require_approval_net", "more" }`.
 Each `Row` is `action_id`, `type`, `created_at`, `decision_then` (what the active policy decided at
 the time), `decision_draft` (`ALLOW`, `REQUIRE_APPROVAL`, `DENY`, or `unreadable` when the stored
-action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Newest
+action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Sandbox
+actions are listed too, and each row carries `sandbox` (§4.16). Newest
 first, at most 500; `more` says rows exist beyond them. `totals` holds only the pairs whose count is
 above 0. `require_approval_net` is the number of actions the draft would send to a person minus the
 number the active policy did, so it may be negative. The replay evaluates each action as of its own
@@ -973,6 +985,7 @@ first, ties by id; `next_cursor` is `null` on the last page. A filter value outs
 | `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                                                                                                                                                        |
 | `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                                                                                                  |
 | `vat`            | receipt              | VAT information of a settled action with facts (§4.13); `null`, `{ "status": "pending" }` or the block; additive, absent reads as `null`                                                                                                                                          |
+| `sandbox`        | receipt              | `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present (§4.16, ADR-014 §2.6)                                                                                                                                             |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -1103,7 +1116,8 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 ### 4.12 `GET /v1/report` — the month, counted by the database
 
 `GET /v1/report?month=YYYY-MM` (a **session** of a person of the org; a key is `403 session_required`)
-returns one calendar month in UTC, counted by the database in **one snapshot**: the page adds
+returns one calendar month in UTC of the session's client (the client the session is bound to,
+chosen with `POST /v1/session/client`, §6.3a), counted by the database in **one snapshot**: the page adds
 nothing (docs/debut/f3-whitelabel-report-spec.md §2, §4). The query is closed: `month` only, and a
 month that is not `YYYY-MM` is `400 validation_failed`.
 
@@ -1146,7 +1160,7 @@ session route, with CSRF (§4.12a).
 ### 4.12a `GET` and `PUT /v1/report/branding` — the report's branding (`implemented`)
 
 The branding of the white-label report (docs/debut/f3-whitelabel-report-spec.md §3): **one row per
-org**, the org of the session. The body never names an org or a client (hard rule 2).
+client org**, the session's client (§6.3a). The body never names an org or a client (hard rule 2).
 
 - **Who:** a session of a person of the org; `PUT` also needs the CSRF header (§6.3).
   - An agent key is `403 wrong_principal_kind`; a human key is `403 session_required`.
@@ -1308,17 +1322,32 @@ own limit.
   `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
   (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
   any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic
-  strings) and `updated_at`. Ordered by network, asset and wallet; a query parameter is
+  strings), `updated_at` and `version` (ADR-009a §2.1: the row's own counter, an integer ≥ 1; `1`
+  when the row is created and `+1` on every save, also of the same values; never a time, never
+  shared with another wallet or org). Ordered by network, asset and wallet; a query parameter is
   `400 validation_failed`; a read needs no CSRF header.
 - `PUT /v1/wallets/limits` sets the whole object for one wallet key (`network`, `asset`, `wallet`,
-  the three limits and `allowed_recipients`; every field required, `null` means no limit of that
-  kind): `201` when the wallet had no row, `200` when it replaced one; the body is the `WalletLimit`.
+  the three limits, `allowed_recipients` and `if_version`; every field required, `null` means no
+  limit of that kind): `201` when the wallet had no row, `200` when it replaced one; the body is the
+  `WalletLimit`, with its new `version`. `if_version` (ADR-009a §2.2) is the `version` the save was
+  made from: an integer ≥ 1 replaces the row only if that is still its version; `null` creates the
+  row only (the wallet has none). A missing `if_version`, or one that is not an integer ≥ 1 or
+  `null`, is `400 validation_failed`; so is a bad limit whatever the version.
   A recipient listed twice, an address that is not `0x` and 40 hex digits, a network or an asset
   outside the closed list (an asset is on the list only for its own network): `400
 validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spellings of an address are
   one wallet (addresses are lower-cased); an empty `allowed_recipients` list allows no recipient,
   `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
+  `409 version_conflict` (not retryable, ADR-009a §2.2) when the wallet is not at `if_version`:
+  another save came first (also two creates of a new wallet, or a replace that another change
+  overtook), `null` for a wallet that has a row, or an integer for a wallet that has none. Nothing
+  is written (no row, no event, no version), and the problem holds no value of the stored row: the
+  client reads the list again and the person decides again; the server never merges two saves.
+  The `PUT` is never resent by itself (hard rule 5): after a lost answer the client reads the list,
+  and the version it sent plus `1` with its values means its save applied; anything else means it
+  did not, or another save came after. Another org's wallet with the same key is never involved:
+  a version is judged against the org's own row only.
 
 ### 4.15 Chat approval and alert settings (F2, `implemented`)
 
@@ -1385,9 +1414,85 @@ logged. Because the first route sends mail to any address, it is limited before 
 check of the same user is `409 too_many_open_checks`. Both routes exist only when an e-mail sender and the
 dashboard origin are wired; they are absent (404) until they are.
 
+**Slack installation (§6, `implemented`).** Slack is installed once per org, per workspace (OAuth v2,
+one Levyrail app). These routes exist only when `LEVYRAIL_SLACK_CLIENT_ID` and
+`LEVYRAIL_SLACK_CLIENT_SECRET` are set (the rule of ADR-011 §2.7: both or neither, a half pair
+stops the start-up, 8 to 512 printable characters, the secret is not the id), the connector sealing
+key is wired and sign-in is configured; they are absent (404) until they are.
+
+- `POST /v1/chat/slack/install` (session, CSRF; no body) stores a flow for the session's org and
+  user, as `POST /v1/connectors/oauth/{provider}/start` does (§6.6b: `state` stored as a hash, a
+  browser binding cookie, 10 minutes), and answers `200 { "authorize_url" }`: Slack's
+  `https://slack.com/oauth/v2/authorize` with the bot scopes `chat:write`, `im:write` and
+  `im:history` only, no user scope. A live installation of the org is
+  `409 slack_already_installed`.
+- `GET /v1/chat/slack/install/callback` carries no session cookie (the redirect is cross-site): the
+  flow, found by `state` and the binding cookie, names the org and user; the code is exchanged once
+  (`oauth.v2.access`, bounded, never retried, rule 5) and the answer is refused unless it is a bot
+  token of one workspace (`token_type` `bot`, a `team.id` matching `^T[A-Z0-9]{2,20}$`, not an
+  enterprise install) whose granted scopes are exactly the three above. The bot token is sealed with
+  the connector key, AAD `slack-installation:<org id>:<installation id>:<team id>`, and stored by
+  `install_slack_workspace` in the call that checks the flow's session is still live. In every case
+  it can, it answers `303` to `/settings/notifications?slack=installed` or
+  `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`,
+  `slack_already_installed`, `slack_team_taken` (the workspace is installed by another org) or
+  `account_locked`. The token is never logged or returned.
+- `GET /v1/chat/slack/installation` (session, CSRF on this read, as it names a workspace) →
+  `200 { "installation": { "id", "team_id", "installed_at" } | null }`, the org's live one.
+- `DELETE /v1/chat/slack/installation` (session, CSRF) → `200 { "installation": null }`: revokes the
+  org's live installation, deletes its sealed token and revokes the org's Slack identities of that
+  team (F2 §6); a second call answers the same (idempotent by state). Levyrail does not call Slack's
+  `auth.revoke`: removing the app from the workspace stays the workspace admin's act.
+
+Problem codes added: `slack_already_installed` (409, not retryable). `slack_team_taken` appears only
+in the callback's redirect, never as a problem body.
+
 **Provider webhooks.** `POST /internal/chat/telegram` and `POST /internal/chat/slack` are **not** in
 this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked
 by the provider's vouching (F2 §4.1).
+
+### 4.16 Sandbox keys (ADR-014)
+
+ADR-014 (docs/adr/ADR-014-sandbox-key-and-sandbox-action.md) decides it; this section fixes the
+public shapes. A **sandbox key** is an agent key that runs the whole delegated flow (propose,
+approval, token, report, receipt) without touching the org's real budget. Its actions are marked,
+held on a separate sandbox budget and labelled SANDBOX. In delegated mode the customer executes,
+so `sandbox: true` never says that the customer's own call had no effect (ADR-014 §2.6).
+
+- **Made once, by a person.** `POST /v1/api-keys` takes an optional `"sandbox": true` on an
+  agent key (§6.4); a human key with it is `400 validation_failed`, and only `true` is accepted
+  (absent is a real key). The flag never changes. The key prefix is unchanged and says nothing
+  about the sandbox; `lr_test_` and a trial are not the sandbox. A sandbox key counts toward
+  `LEVYRAIL_FREE_MAX_KEYS` like any agent key.
+- **From the credential, never from a body** (hard rule 2). `sandbox` in a request body of
+  `POST /v1/actions` (or any other action route) stays an unknown field: `400 validation_failed`.
+- **Types.** A sandbox key proposes `http.request` and `custom.*` only. Any other type
+  (`cms.publish_post` and every managed type, `x402.payment`, the connector types) is
+  `422 sandbox_type_unsupported` and nothing is written.
+- **Kinds do not mix.** An agent key sees the actions of its own kind only: a sandbox key's request
+  for a real action, or a real key's for a sandbox action, gets the same generic `404` as a foreign
+  action, on every route that takes an action id (token, report, result, cancel, status, receipt,
+  replay). One `Idempotency-Key` under a real and a sandbox key of one agent makes two actions.
+- **The same rules otherwise.** Policy, kill switch, rate limit and the daily quota apply as for a
+  real key. Approval works in the dashboard only: no chat prompt (§4.15) is offered for a sandbox
+  action. The cost block has its normal shape and states (§4.9); its amounts are sandbox amounts.
+  `VERIFIED` still needs stored evidence. A used-up sandbox budget refuses the next sandbox
+  proposal with the budget errors of §4.10.
+- **Reads of the real budget skip it.** `GET /v1/budget`, `GET /v1/report` and the anomaly alerts
+  (§4.6a) count no sandbox action and no sandbox amount; a person's session sees both kinds, and
+  every row and receipt says which.
+- **Fields.** `sandbox: boolean`, always present, on `ApiKey` (§6.4), on the receipt (§4.9) and on
+  each row of the policy preview (§4.5a).
+- **The public receipt** (`planned` until the publication route checks it). A sandbox receipt cannot be made public: `POST
+/v1/actions/{id}/publication` with `"public": true` is `409 sandbox_receipt_not_public` and
+  writes nothing, and `GET /public/receipts/{public_id}` never returns a sandbox action (the same
+  `404` as for an unpublished one). So `PublicReceiptV1` has no `sandbox` field: every public
+  receipt is of a real action (§6.6).
+
+| Code                         | Status | Retryable | Meaning                                                                                               |
+| ---------------------------- | ------ | --------- | ----------------------------------------------------------------------------------------------------- |
+| `sandbox_type_unsupported`   | 422    | no        | A sandbox key proposed a type other than `http.request` or `custom.*`; nothing is written.            |
+| `sandbox_receipt_not_public` | 409    | no        | The action was proposed with a sandbox key, so its receipt cannot be made public; nothing is written. |
 
 ## 5. Still open
 
@@ -1428,6 +1533,7 @@ those operations carry `x-levyrail-audience: dashboard` (§0) and SDKs do not ex
 | --------------------------------------------------------------------------- | --------------------------- |
 | `POST /v1/auth/magic-link`, `POST /v1/auth/magic-link/verify`               | none (Turnstile on request) |
 | `GET /v1/session`, `DELETE /v1/session`, `/v1/api-keys/**`, `…/publication` | session only                |
+| `/v1/clients`, `POST /v1/session/client`                                    | session only                |
 | `GET /v1/usage`                                                             | session or any API key      |
 | every route a human key may call (§3.4, §4.5–§4.8)                          | session or human key        |
 | agent routes: propose, token, result                                        | agent key only              |
@@ -1437,7 +1543,7 @@ A **session** is a cookie `__Host-levyrail_session` (`HttpOnly`, `Secure`, `Same
 hours, no renewal). It acts as a human key of its user's org with the scopes `actions:read`,
 `receipts:read`, `approvals:decide`, `policies:write`, `kill_switch:write`, plus the session-only
 routes below; the approver recorded is the session's user. Every request with a session cookie and
-a method other than `GET` or `HEAD` sends `X-CSRF-Token` (and `GET /v1/api-keys` too, §6.4) (the `csrf_token` of sign-in); missing or
+a method other than `GET` or `HEAD` sends `X-CSRF-Token` (and `GET /v1/api-keys` and `GET /v1/clients` too, §6.4, §6.3a) (the `csrf_token` of sign-in); missing or
 wrong is `403 csrf_failed`. A request with a cookie **and** an `Authorization` header is
 `400 ambiguous_credentials`. A locked org (ADR-005 §2.4) answers `403 account_locked` to every key
 and session.
@@ -1500,7 +1606,8 @@ browser, so a tab can send a request as a session it is not showing. Every answe
 whose cookie named a **live** session (active or locked), whatever its status, carries
 `Levyrail-Session: <tag>`: 43 characters of base64url, the same for the life of one session,
 different between two sessions, with no org or user id in it. The answer of
-`POST /v1/auth/magic-link/verify` that sets the cookies carries the tag of the new session;
+`POST /v1/auth/magic-link/verify` that sets the cookies carries the tag of the new session, and so
+does the `200` of `POST /v1/session/client` (§6.3a);
 `DELETE /v1/session` carries the tag of the session it ended. An answer to a request with no
 cookie, an invalid cookie or an API key has none. A client that shows one session remembers its tag
 and drops an answer with another one (or none, on a `2xx`) and asks `GET /v1/session` again.
@@ -1514,17 +1621,60 @@ templates use API keys and never see either header. OpenAPI: the response header
 an operation that takes the cookie, the optional request header on its writes, and the code in the
 open set of problems (not a new response status).
 
+### 6.3a Clients of an account (ADR-005 §12)
+
+An agency has one account org and up to `LEVYRAIL_FREE_MAX_CLIENTS` client orgs (default 3, the
+sample workspace of sign-up counted). A session is bound to **one** client org, which every session
+route (report, budget, approvals, branding, policy) reads as "the session's client". The person
+chooses another client by **replacing the session**; nothing lets one session act in two orgs, and
+`GET /v1/session` is unchanged (its `org` is the session's client). All three routes are session
+only and need the CSRF header, the read too (it lists tenants): an agent key is
+`403 wrong_principal_kind`, a person's key `403 session_required`. Each takes the per-session and
+per-IP buckets of §6.5; the add and the switch also share one bucket of 30 per person per hour, so
+over it is `429 rate_limited` (a failed write of the bucket is `503`, fail closed).
+
+| Route                     | Answer                                                                                                                                                                                                                             |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/clients`         | `{ "clients": [{ "id", "name", "current" }] }`: the account's clients where the session's person has a user, ordered by name then id; `current` is `true` for the session's own client only. The only route that lists client ids. |
+| `POST /v1/session/client` | Body `{ "client_id" }`. `200`: the body of `GET /v1/session` for the **new** session plus its `csrf_token`, both cookies set, `Levyrail-Session` with the new tag. The old session is revoked at once (its cookie is `401`).       |
+| `POST /v1/clients`        | Body `{ "name" }`, `Idempotency-Key` required. `201 { "id", "name" }`; a replay is `200` with the same body (§1.6) and adds no second client. It does **not** switch: the dashboard sends `POST /v1/session/client` next.          |
+
+**The switch.** A client the session may choose is a client org of the same account where the
+session's person has a user; nothing else. Another account's client, a client of the same account
+without a user of this person, and an id that does not exist are all the generic `404 not_found` of
+§1.4, the same body; never a `403`, which would say the client exists. A malformed `client_id` is
+`400 validation_failed`. The body is closed (an unknown field is `400 validation_failed`). Switching
+to the session's own client is allowed and also makes a new session. The new session has a new id,
+so a new CSRF token and a new tag (§6.3): another tab sees the tag change, and its write with
+`Levyrail-Expected-Session` is `409 session_changed`. Its `expires_at` is the **old** session's: a
+switch is not a renewal. A connect flow started before the switch is bound to the old session, so
+its callback is refused (§6.6b). The current or the chosen client's org locked (ADR-005 §2.4) is
+`403 account_locked`, and nothing is written.
+
+**The add.** The body is closed: `name` only, by the rules of `display_name` (§4.12a: 1–80
+characters after NFC, one line); a `budget`, `currency` or org field is `400 validation_failed`. The
+new client is provisioned as sign-up provisions one (§6.2): its user for the same person, its budget
+from the server's configuration, the default policy and an agent. The `Idempotency-Key` is scoped
+to the **account** and the route, not to the session's current client, so a retry sent after a
+switch is still a replay. A locked account is `403 account_locked`. One client more than the limit
+is `409 client_limit_reached`, and nothing is written.
+
+| Code                   | Status | Retryable | Meaning                                                                                    |
+| ---------------------- | ------ | --------- | ------------------------------------------------------------------------------------------ |
+| `client_limit_reached` | 409    | no        | The account already has `LEVYRAIL_FREE_MAX_CLIENTS` clients, the sample workspace counted. |
+
 ### 6.4 API keys (session only, every call needs CSRF)
 
-| Route                           | Answer                                                                                                                                          |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/api-keys`              | `{ "data": [ApiKey], "next_cursor" }` of the session's org, revoked keys included, paged as §4.8 (`limit`, `cursor`). Never a secret or a hash. |
-| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name" }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`.          |
-| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.        |
+| Route                           | Answer                                                                                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/api-keys`              | `{ "data": [ApiKey], "next_cursor" }` of the session's org, revoked keys included, paged as §4.8 (`limit`, `cursor`). Never a secret or a hash.    |
+| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name", "sandbox"? }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`. |
+| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.           |
 
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
-`revoked_at` (null while live). Scopes are fixed by kind, never chosen: agent `actions:write`,
+`revoked_at` (null while live), and `sandbox` (§4.16: a boolean, always present; `true` only on a
+sandbox agent key). Scopes are fixed by kind, never chosen: agent `actions:write`,
 `actions:read`, `receipts:read`; human `actions:read`, `receipts:read`, `approvals:decide`,
 `policies:write`, `kill_switch:write`. A Bearer key on these routes is `403 session_required`;
 more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
@@ -1535,6 +1685,9 @@ an org or a user is `400`. The secret `key` of a `201` is `lr_live_` or `lr_test
 of the key's `prefix` (lower-case letters and digits), `_`, and 43 base64url characters (the
 encoding of 32 bytes); it starts with that `prefix`, it comes with `revoked_at: null` (a new key is
 live), and it is in no other answer.
+
+`sandbox` (ADR-014 §2.1, §4.16): optional on an agent key, and only `true`; absent makes a real
+key. A human key with it, or any other value, is `400 validation_failed`.
 
 ### 6.5 Usage, daily quota and rate-limit headers
 
@@ -1560,11 +1713,12 @@ before (§1.8).
 while public and `null` after a withdrawal; publishing again
 mints a new id and the old one stays `404`. Eligible only when execution is `SUCCEEDED`,
 `evidence_level` is `verified` and every evidence row passed with `address_class = public`
-(`dev_allowed` is never public); otherwise `409 not_publishable`. Another org's action is the
-generic `404`.
+(`dev_allowed` is never public); otherwise `409 not_publishable`. An action proposed with a sandbox
+key is `409 sandbox_receipt_not_public` and nothing is written (planned, §4.16; ADR-014 §2.6). Another org's
+action is the generic `404`.
 
 `GET /public/receipts/{public_id}` — no credential, `Cache-Control: no-store`. Unknown, withdrawn,
-never selected, ineligible, dev-allowed or another tenant's: the **same generic `404`**. The body
+never selected, ineligible, dev-allowed, a sandbox action's (planned, §4.16) or another tenant's: the **same generic `404`**. The body
 is built by copying an allowlist, never by deleting from the private receipt (proposal for the
 generic shape):
 
@@ -1616,7 +1770,7 @@ Problem answers (all but the shape are added to `PROBLEMS` by C1 with the routes
 | `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.                                                                              |
 | `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds).                                                                           |
 
-### 6.6b Connect buttons (ADR-011 §2.5, §2.6; `planned`)
+### 6.6b Connect buttons (ADR-011 §2.5, §2.6; `implemented`)
 
 `POST /v1/connectors/oauth/{provider}/start` (session, CSRF; `notion` or `shopify`, any other
 `404`) takes `{ "shop" }` for Shopify only (`^[a-z0-9][a-z0-9-]{0,59}\.myshopify\.com$`) or no

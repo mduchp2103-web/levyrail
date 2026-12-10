@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ApiClient } from "../src/api.js";
@@ -155,6 +155,12 @@ describe.each(["a", "b"])("workspace %s", (ws) => {
     refresh.focus();
     fireEvent.click(refresh);
     await screen.findByText(/Could not load your chat accounts/);
-    expect(focused()?.textContent).toBe("Your chat accounts");
+    // ChatAccounts moves the focus in a passive effect after the commit: wait for it.
+    await waitFor(
+      () => {
+        expect(focused()?.textContent).toBe("Your chat accounts");
+      },
+      { timeout: 5000 },
+    );
   });
 });

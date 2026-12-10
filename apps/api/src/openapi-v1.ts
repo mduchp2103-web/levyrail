@@ -141,6 +141,8 @@ const REQUESTS = {
   MagicLinkRequest: api.MagicLinkRequest,
   VerifyRequest: api.VerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
+  SwitchClientRequest: api.SwitchClientRequest,
+  CreateClientRequest: api.CreateClientRequest,
   PublicationRequest: api.PublicationRequest,
   VatFacts: api.VatFacts,
   SetWalletLimitRequest: api.SetWalletLimitRequest,
@@ -175,6 +177,9 @@ const RESPONSES = {
   MagicLinkResponse: api.MagicLinkResponse,
   VerifyResponse: api.VerifyResponse,
   SessionResponse: api.SessionResponse,
+  ClientList: api.ClientList,
+  SwitchClientResponse: api.SwitchClientResponse,
+  CreatedClient: api.CreatedClient,
   ListApiKeysResponse: api.ListApiKeysResponse,
   CreateApiKeyResponse: api.CreateApiKeyResponse,
   ConnectorAccount: api.ConnectorAccount,
@@ -198,6 +203,8 @@ const RESPONSES = {
   ChatLink: api.ChatLink,
   ChatIdentity: api.ChatIdentity,
   ChatIdentityList: api.ChatIdentityList,
+  SlackInstallStartResponse: api.SlackInstallStartResponse,
+  SlackInstallationRead: api.SlackInstallationRead,
   NotificationSettings: api.NotificationSettings,
   EmailCheckAccepted: api.EmailCheckAccepted,
   EmailCheckResult: api.EmailCheckResult,
@@ -631,6 +638,14 @@ const CHAT_IDENTITY_ID = pathParam(
   undefined,
   "The id of one of the caller's chat identities.",
 );
+/** The three client routes of ADR-005 §12 (spec §6.3a): who is refused, and the shared bucket. */
+const clientRoute403 = (locked: string) =>
+  `csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (${locked})`;
+const CLIENT_ROUTE_429 =
+  "rate_limited (per session and per IP; the add and the switch also share one bucket of 30 per person per hour)";
+/** The Slack installation routes of the session (spec §4.15; F2 §6): who is refused. */
+const SLACK_INSTALL_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
 const DEFS: readonly Def[] = [
   // The routes that run today answer the public v1 shapes (`ActionStatusV1`, `ActionReceiptV1`),
   // for a managed and a delegated action alike (LEV-014, issue #351).
@@ -693,7 +708,8 @@ const DEFS: readonly Def[] = [
         "forbidden_scope, wrong_principal_kind, execution_mode_not_allowed, kill_switch_active or account_locked",
       "409":
         "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked, wallet_not_registered, wallet_recipient_not_allowed, wallet_limit_exceeded (an `x402.payment` only; `limit` names which limit, spec §4.14) or policy_changed (the org's policy changed while proposing: send it again)",
-      "422": "invalid_expiry, unknown_action_type, invalid_payload or budget_unavailable",
+      "422":
+        "invalid_expiry, unknown_action_type, invalid_payload, budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16)",
       "429": "rate_limited or quota_exceeded",
       "502": "cms_unavailable",
     },
@@ -896,7 +912,7 @@ const DEFS: readonly Def[] = [
     id: "setWalletLimit",
     status: "implemented",
     summary:
-      "Set the limits of one wallet, the whole object; creates the row the first time (session, a person of the org; spec §4.14)",
+      "Set the limits of one wallet, the whole object, from the version named in `if_version` (`null` creates the row) (session, a person of the org; spec §4.14, ADR-009a)",
     credential: "session",
     audience: "dashboard",
     request: "SetWalletLimitRequest",
@@ -905,7 +921,10 @@ const DEFS: readonly Def[] = [
       ["200", "Replaced", "WalletLimit"],
     ],
     errors: {
-      "400": "validation_failed (a network or an asset outside the closed list is one)",
+      "400":
+        "validation_failed (a network or an asset outside the closed list is one, as is a missing or malformed `if_version`)",
+      "409":
+        "version_conflict: the wallet is not at `if_version` (another save came first, `null` for a wallet that has a row, or a version for one that has none); nothing was written (ADR-009a §2.2)",
     },
   },
   {
@@ -1054,7 +1073,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/connectors/oauth/{provider}/start",
     id: "startConnectorOAuth",
-    status: "planned",
+    status: "implemented",
     summary:
       "Start a read-only connect: stores the flow for this session's org and answers the provider's consent page (ADR-011 §2.5, §2.6)",
     credential: "session",
@@ -1072,7 +1091,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/connectors/oauth/{provider}/callback",
     id: "completeConnectorOAuth",
-    status: "planned",
+    status: "implemented",
     summary:
       "Where the provider sends the browser back; identified by the flow, never by a cookie of the session; every case is a 303 to the connectors page (ADR-011 §2.5)",
     credential: "none",
@@ -1136,6 +1155,79 @@ const DEFS: readonly Def[] = [
     credential: "session",
     audience: "dashboard",
     ok: [["204", "Signed out"]],
+  },
+  // ADR-005 §12: an agency chooses its client by switching the session (spec §6.3a). Session only:
+  // an agent key is 403 wrong_principal_kind, a person's key 403 session_required (item 16).
+  {
+    method: "get",
+    path: "/v1/clients",
+    id: "listClients",
+    status: "implemented",
+    summary:
+      "The clients of the account the session may switch to, and which one is the session's (spec §6.3a)",
+    credential: "session",
+    audience: "dashboard",
+    // it lists tenants, so a read asks for the token too (ADR-005 §12 item 8)
+    csrfOnRead: true,
+    forbiddenCodes: clientRoute403("the account is locked"),
+    ok: [["200", "The clients", "ClientList"]],
+    errors: { "429": "rate_limited (per session and per IP)" },
+  },
+  {
+    method: "post",
+    path: "/v1/clients",
+    id: "createClient",
+    status: "implemented",
+    summary:
+      "Add a client to the account, provisioned as sign-up provisions one; it does not switch (spec §6.3a)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateClientRequest",
+    idempotent: true,
+    forbiddenCodes: clientRoute403("the account is locked; nothing is written"),
+    ok: [
+      ["201", "Created", "CreatedClient"],
+      ["200", "Replay: the same body as the 201", "CreatedClient"],
+    ],
+    errors: {
+      "409":
+        "idempotency_key_mismatch or client_limit_reached (the account has LEVYRAIL_FREE_MAX_CLIENTS clients, the sample workspace counted; nothing was written)",
+      "429": CLIENT_ROUTE_429,
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/session/client",
+    id: "switchSessionClient",
+    setsSession: true,
+    status: "implemented",
+    summary:
+      "Replace the session with a new one bound to another client of the account; the new session keeps the old one's expiry (spec §6.3a)",
+    credential: "session",
+    audience: "dashboard",
+    request: "SwitchClientRequest",
+    forbiddenCodes: clientRoute403(
+      "the session's or the chosen client's org is locked; nothing is written",
+    ),
+    ok: [
+      [
+        "200",
+        "Switched: the new session, its CSRF token and cookies; the old session is revoked",
+        "SwitchClientResponse",
+        {
+          "Set-Cookie": {
+            description:
+              "The cookies of the new session, as at sign-in (spec §6.2); one header for each.",
+            schema: { type: "string" },
+          },
+        },
+      ],
+    ],
+    errors: {
+      "404":
+        "not_found (the generic body of spec §1.4: another account's client, a client without a user of this person, or no such id)",
+      "429": CLIENT_ROUTE_429,
+    },
   },
   {
     method: "get",
@@ -1264,6 +1356,67 @@ const DEFS: readonly Def[] = [
     params: [CHAT_IDENTITY_ID],
     ok: [["200", "The identity, revoked", "ChatIdentity"]],
   },
+  // F2 §6: the org installs Levyrail's Slack app once, per workspace (spec §4.15). The start and
+  // the callback are the connect button's pair (§6.6b); the routes exist only when Slack is wired.
+  {
+    method: "post",
+    path: "/v1/chat/slack/install",
+    id: "startSlackInstall",
+    status: "implemented",
+    summary:
+      "Start installing Slack: stores the flow for this session's org and user and answers Slack's consent page (spec §4.15; F2 §6)",
+    credential: "session",
+    audience: "dashboard",
+    forbiddenCodes: SLACK_INSTALL_403,
+    ok: [["200", "The address to open", "SlackInstallStartResponse"]],
+    errors: {
+      "409": "slack_already_installed (the org already has a live installation: revoke it first)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/chat/slack/install/callback",
+    id: "completeSlackInstall",
+    status: "implemented",
+    summary:
+      "Where Slack sends the browser back; identified by the flow and its binding cookie, never by a cookie of the session; every case is a 303 to the notification settings (spec §4.15; F2 §6)",
+    credential: "none",
+    audience: "dashboard",
+    query: "OAuthCallbackQuery",
+    ok: [
+      [
+        "303",
+        "To `/settings/notifications?slack=installed` or `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken` or `account_locked`",
+        undefined,
+        LOCATION("The web's notification settings page."),
+      ],
+    ],
+  },
+  {
+    method: "get",
+    path: "/v1/chat/slack/installation",
+    id: "getSlackInstallation",
+    status: "implemented",
+    summary: "The org's live Slack installation, or null (spec §4.15; F2 §6)",
+    credential: "session",
+    audience: "dashboard",
+    // it names a workspace, so a read asks for the token too (spec §4.15)
+    csrfOnRead: true,
+    forbiddenCodes: SLACK_INSTALL_403,
+    ok: [["200", "The installation, or null", "SlackInstallationRead"]],
+  },
+  {
+    method: "delete",
+    path: "/v1/chat/slack/installation",
+    id: "revokeSlackInstallation",
+    status: "implemented",
+    summary:
+      "Revoke the org's live Slack installation, its sealed token and the org's Slack identities of that workspace; a second call answers the same (spec §4.15; F2 §6)",
+    credential: "session",
+    audience: "dashboard",
+    forbiddenCodes: SLACK_INSTALL_403,
+    ok: [["200", "Revoked: the installation is null", "SlackInstallationRead"]],
+  },
   {
     method: "get",
     path: "/v1/notifications/settings",
@@ -1328,7 +1481,10 @@ const DEFS: readonly Def[] = [
     params: [ACTION_ID],
     request: "PublicationRequest",
     ok: [["200", "Recorded", "PublicationResponse"]],
-    errors: { "409": "not_publishable" },
+    errors: {
+      "409":
+        "not_publishable or sandbox_receipt_not_public (the action was proposed with a sandbox key, spec §4.16)",
+    },
   },
   {
     method: "get",

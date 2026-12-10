@@ -29,6 +29,8 @@ export interface ApiKey {
   readonly prefix: string;
   readonly kind: "agent" | "human";
   readonly agent_name?: string;
+  /** A sandbox key (ADR-014 §2.1): agent keys only, fixed when the key is made. */
+  readonly sandbox?: boolean;
   readonly user?: { readonly id: string; readonly display_name: string | null };
   readonly scopes: readonly string[];
   readonly created_at: string;

@@ -3,6 +3,8 @@ import { ApiProblem } from "./api.js";
 import { refocus } from "./focus.js";
 import type { PolicyApi } from "./policy.js";
 import { Link } from "./router.js";
+import { EmptyState } from "./EmptyState.js";
+import { SANDBOX } from "./SandboxNote.js";
 import type {
   PolicyPreview as Preview,
   PolicyPreviewApi,
@@ -253,9 +255,11 @@ function Answer({
 }) {
   if (preview.data.length === 0) {
     return (
-      <p role="status" ref={focusRef} tabIndex={-1}>
-        No actions in the last {period} days, so there is nothing to compare.
-      </p>
+      <EmptyState>
+        <p role="status" ref={focusRef} tabIndex={-1}>
+          No actions in the last {period} days, so there is nothing to compare.
+        </p>
+      </EmptyState>
     );
   }
   return (
@@ -288,6 +292,12 @@ function Answer({
           ))}
         </tbody>
       </table>
+      {preview.data.some((r) => r.sandbox) && (
+        <p>
+          Rows marked {SANDBOX} were proposed with a sandbox key. The draft policy is applied to
+          them like any other action.
+        </p>
+      )}
       <table tabIndex={0} aria-label="Actions">
         <thead>
           <tr>
@@ -302,7 +312,10 @@ function Answer({
           {preview.data.map((r) => (
             <tr key={r.action_id}>
               <td>{r.created_at}</td>
-              <td>{r.type}</td>
+              <td>
+                {r.type}
+                {r.sandbox && ` · ${SANDBOX}`}
+              </td>
               <td>{word(r.decision_then)}</td>
               <td>{word(r.decision_draft)}</td>
               <td>{r.matched_rule_ids.length === 0 ? "none" : r.matched_rule_ids.join(", ")}</td>

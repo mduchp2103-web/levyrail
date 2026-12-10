@@ -43,6 +43,7 @@ import { type Env, requireScope, requireScopeFor } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { isGenericProposal, proposeDelegated } from "./delegated.js";
+import { agentPrincipal } from "./agent-principal.js";
 
 const MAX_BODY = 512 * 1024;
 const MAX_OFFER_MS = 7 * 24 * 3_600_000;
@@ -90,7 +91,7 @@ function guardedReader(reader: CmsReader | undefined): CmsReader {
 
 const principalOf = (key: VerifiedApiKey): RoutePrincipal => ({
   orgId: key.orgId,
-  ...(key.agentId !== undefined ? { agentId: key.agentId } : {}),
+  ...(key.agentId !== undefined ? agentPrincipal(key, key.agentId) : {}),
   ...(key.userId !== undefined ? { userId: key.userId } : {}),
 });
 
@@ -197,7 +198,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       const w = await withOrg(deps.db, key.orgId, (tx) =>
         openWorkflow(
           tx,
-          { orgId: key.orgId, agentId },
+          agentPrincipal(key, agentId),
           { idempotencyKey: idem.key, siteId: body.site_id },
           now(),
         ),
@@ -213,6 +214,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e.code === "not_found") return notFound();
       if (e.code === "idempotency_conflict") return fail(c, "idempotency_key_mismatch");
       if (e.code === "no_draft_available") return fail(c, "no_draft_available");
+      if (e.code === "sandbox_type_unsupported") return fail(c, "sandbox_type_unsupported");
       throw e;
     }
   });
@@ -227,7 +229,11 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     if (isGenericProposal(raw.json)) {
       const generic = checkBody(ProposeGenericActionRequest, raw.json);
       if (generic instanceof Response) return generic;
-      return proposeDelegated(c, deps, generic, raw.text, { now: now(), dailyActionLimit });
+      return proposeDelegated(c, deps, generic, raw.text, {
+        now: now(),
+        dailyActionLimit,
+        sandboxBudgetLimitMicros: deps.sandboxBudgetLimitMicros,
+      });
     }
     const body = checkBody(ProposeActionRequest, raw.json);
     if (body instanceof Response) return body;
@@ -236,7 +242,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     const agentId = key.agentId;
     const t = now();
     try {
-      const principal = { orgId: key.orgId, agentId };
+      const principal = agentPrincipal(key, agentId);
       // `refuseUnderKillSwitch: true` is passed at each call below (ADR-008 §2.5: a switch on the
       // org, the key or the system refuses a new proposal at once; guard of #576 reads the calls).
       const input = {
@@ -321,6 +327,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e.code === "expired") return fail(c, "invalid_expiry");
       if (e.code === "draft_not_editable") return fail(c, "draft_not_editable");
       if (e.code === "policy_changed") return fail(c, "policy_changed");
+      if (e.code === "sandbox_type_unsupported") return fail(c, "sandbox_type_unsupported");
       if (e.code === "quota_exceeded") {
         // Nothing was written (the transaction rolled back). Retry-After is asked from the
         // database, whose clock decides the quota's day: an API clock that runs ahead across

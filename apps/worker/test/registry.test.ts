@@ -9,6 +9,12 @@ import {
   customAdapter,
   httpRequestAdapter,
 } from "@levyrail/actions-core";
+import {
+  notionCreatePageAdapter,
+  searchConsoleSubmitSitemapAdapter,
+  shopifyPublishArticleAdapter,
+  shopifyPublishProductAdapter,
+} from "@levyrail/connectors-verified";
 import type { CmsPost, CmsPublishRequest, CmsSiteRef, CmsWriteResult } from "@levyrail/contracts";
 import {
   type Db,
@@ -142,6 +148,21 @@ describe("the worker through the adapter registry", () => {
     expect(DEFAULT_REGISTRY.resolve("cms.publish_post", "managed")).toBe(cmsPublishAdapter);
     expect(DEFAULT_REGISTRY.resolve("http.request", "delegated")).toBe(httpRequestAdapter);
     expect(DEFAULT_REGISTRY.resolve("custom.anything", "delegated")).toBe(customAdapter);
+  });
+
+  it("the default registry holds the Search Console and F1c connector types, delegated only", () => {
+    for (const [type, adapter] of [
+      ["search_console.submit_sitemap", searchConsoleSubmitSitemapAdapter],
+      ["notion.create_page", notionCreatePageAdapter],
+      ["shopify.publish_product", shopifyPublishProductAdapter],
+      ["shopify.publish_article", shopifyPublishArticleAdapter],
+    ] as const) {
+      expect(DEFAULT_REGISTRY.resolve(type, "delegated"), type).toBe(adapter);
+      // The agent runs these with its own access: Levyrail never executes one.
+      expect(DEFAULT_REGISTRY.resolve(type, "managed"), type).toEqual({
+        refused: "execution_mode_not_allowed",
+      });
+    }
   });
 
   it("two tenants, two sites: each write is one adapter call with its own org, site and snapshot", async () => {

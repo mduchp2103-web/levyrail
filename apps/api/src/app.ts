@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import { connectorKeyFromEnv } from "@levyrail/db";
 import type { Env } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
@@ -26,14 +27,18 @@ import { registerUsageRoute } from "./routes/usage.js";
 import { registerPolicyRoutes } from "./routes/policy.js";
 import { registerKillSwitchRoutes } from "./routes/kill-switch.js";
 import { registerAnomalyRoutes } from "./routes/anomaly.js";
-import { registerConnectorRoutes } from "./routes/connectors.js";
+import { boundedKeyCheckGet, registerConnectorRoutes } from "./routes/connectors.js";
+import { registerConnectOAuthRoutes } from "./routes/connect-oauth.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerChatRoutes } from "./routes/chat.js";
+import { registerSlackInstallRoutes } from "./routes/slack-install.js";
+import { registerSlackWebhook } from "./routes/slack-webhook.js";
 import { registerTelegramWebhook } from "./routes/telegram-webhook.js";
 import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
 import { registerReportBrandingRoutes } from "./routes/report-branding.js";
+import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
@@ -178,15 +183,46 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerKillSwitchRoutes(app, deps);
   registerAnomalyRoutes(app, deps);
   registerConnectorRoutes(app, deps);
+  // The connect buttons (ADR-011 §2.5): the session gate, sealing key and reader of the connector
+  // routes (their defaults when `connectors` is not passed).
+  if (deps.connectOAuth !== undefined) {
+    const { key, get } = deps.connectors ?? {
+      key: connectorKeyFromEnv(),
+      get: boundedKeyCheckGet({ devPrivateHosts: new Set() }),
+    };
+    registerConnectOAuthRoutes(app, {
+      ...deps.connectOAuth,
+      signedIn: { deps },
+      key,
+      get,
+      ...(deps.logger === undefined ? {} : { logger: deps.logger }),
+    });
+  }
   registerWalletRoutes(app, deps);
   // Chat linking exists only with its code key (spec §4.15), as the session routes with theirs.
   if (deps.chat !== undefined) registerChatRoutes(app, deps, deps.chat);
+  // The Slack installation (spec §4.15): only with the connector routes' sealing key.
+  const slackKey =
+    deps.slackInstall === undefined ? null : (deps.connectors?.key ?? connectorKeyFromEnv());
+  if (deps.slackInstall !== undefined && slackKey !== null) {
+    const { seal, ...slack } = deps.slackInstall;
+    registerSlackInstallRoutes(app, {
+      ...slack,
+      signedIn: { deps },
+      sealInstallation: (binding, token) => seal(slackKey, binding, token),
+      ...(deps.logger === undefined ? {} : { logger: deps.logger }),
+    });
+  }
   if (deps.chat !== undefined && deps.telegram !== undefined)
     registerTelegramWebhook(app, deps, deps.chat, deps.telegram);
+  if (deps.chat !== undefined && deps.slack !== undefined)
+    registerSlackWebhook(app, deps, deps.chat, deps.slack);
   registerNotificationSettingsRoutes(app, deps);
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);
   if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
+  // The clients of an account (ADR-005 §12): only with their store, as the branding.
+  if (deps.clients !== undefined) registerClientRoutes(app, deps, deps.clients);
   // E-mail checks send mail: they exist only with a sender and the dashboard origin (§4.15).
   if (deps.emailChecks !== undefined) registerEmailCheckRoutes(app, deps, deps.emailChecks);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.
