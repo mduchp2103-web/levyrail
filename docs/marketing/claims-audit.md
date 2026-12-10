@@ -31,6 +31,7 @@ Slack) and Slack/Telegram approvals are "not available at launch" (`integrations
 - **FALSE**: the repository contradicts it.
 - **NEEDS-WORDING**: true only with a qualifier, or says more than the code does.
 - **NOT-LIVE**: true on `main`, not on production, and the page says it works now.
+- **UNSURE**: the repository cannot settle it; a person must confirm.
 
 Line numbers are file lines, checked with `grep -n`. A sentence over several lines is cited by its
 first line. A FAQ answer appears twice (JSON-LD, then visible text); both lines are given.
