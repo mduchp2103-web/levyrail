@@ -507,6 +507,13 @@ describe("the static sites: one origin for the dashboard, security headers, no t
     expect(service("levyrail-web").buildCommand).toContain("pnpm install --frozen-lockfile");
   });
 
+  it("the dashboard build never runs `corepack enable` (Render's image has a read-only pnpm in /usr/bin)", () => {
+    const cmd = service("levyrail-web").buildCommand ?? "";
+    expect(cmd).not.toContain("corepack enable");
+    expect(cmd).toContain("corepack pnpm install --frozen-lockfile --filter @levyrail/web...");
+    expect(cmd).toContain("corepack pnpm --filter @levyrail/web build");
+  });
+
   it("both sites send the same strict headers; only the dashboard may load Turnstile", () => {
     for (const name of ["levyrail-web", "levyrail-landing"]) {
       const [csp] = header(name, "Content-Security-Policy") ?? [];
