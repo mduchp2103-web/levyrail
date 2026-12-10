@@ -96,6 +96,14 @@ attempt is recorded before the call).
 - At commit, a delegated action that is `DISPATCHING` must have a runnable `token_expiry` job
   (deferred constraint, the mirror of ADR-001a §1 for `dispatch`). No delegated action can stay
   `DISPATCHING` for ever.
+- **The hold of a delegated action is made by the propose transaction, not by a constraint**
+  (issue #300, option b). `proposeGenericAction` writes the action, its cost operation and the
+  reservation in one transaction; a refused hold writes nothing
+  (`apps/api/test/delegated-propose.test.ts`, "budget refusals write nothing"). The database does
+  not itself refuse a delegated action without a hold: an action written any other way has no
+  operation for `start_call`, so no execution token is ever issued for it (§2.3) and it cannot
+  execute. The reverse direction is enforced by migration 0033: no `RESERVED` hold outlives an
+  action that ended before execution.
 - **Leaving `UNKNOWN`** follows ADR-001c §1, with one addition for delegated actions:
   1. **Levyrail observes the effect.** `observe_result` returns `present` for the approved
      snapshot → `UNKNOWN → SUCCEEDED`, source `reconcile`, then `verify`. Observation runs
