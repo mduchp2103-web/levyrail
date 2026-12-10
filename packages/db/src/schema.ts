@@ -4224,3 +4224,41 @@ export const chatPressRefusals = pgTable(
     check("chat_press_refusals_positive", sql`${t.refused} >= 1`),
   ],
 );
+
+/**
+ * Every selection and withdrawal of an action's public receipt (ADR-005 §2.11, api-spec §6.6),
+ * append-only. The latest row of an action (by `seq`) is its state: public with `public_id`, or
+ * withdrawn. Written only by `set_receipt_publication`; a `public` row is refused unless the
+ * action is eligible. Ids and times only, no text: the erasure of an account keeps the rows, and
+ * an erased org's receipts are never public.
+ */
+export const receiptPublications = pgTable(
+  "receipt_publications",
+  {
+    id: pk(),
+    seq: bigint("seq", { mode: "bigint" }).generatedAlwaysAsIdentity().unique(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** An action of exactly `org_id`. */
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    public: boolean("public").notNull(),
+    /** 16 random bytes in base64url, minted by the route; set iff `public`. Never reused. */
+    publicId: text("public_id").unique(),
+    /** A user of exactly `org_id` (not of its agency). */
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    /** The database clock at the insert, whatever the caller supplied. */
+    occurredAt: tstz("occurred_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "receipt_publications_public_id",
+      sql`CASE WHEN ${t.public} THEN ${t.publicId} IS NOT NULL AND ${t.publicId} ~ '^[A-Za-z0-9_-]{21}[AQgw]$' ELSE ${t.publicId} IS NULL END`,
+    ),
+    index("receipt_publications_action_idx").on(t.actionId, t.seq),
+  ],
+);
