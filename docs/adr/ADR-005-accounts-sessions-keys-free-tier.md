@@ -276,12 +276,15 @@ actions:
   `self_reported` and `observed` are never public; every evidence row the `VERIFIED` event rests
   on passed with `address_class = public`. **`dev_allowed` evidence is never public** and never
   makes a receipt eligible. (Clarification 10/12, C2, agreed with C1 for `receipt_publications`:
-  only `public_url` and `http_check` evidence carries an `address_class`; `rest_readback` and
-  `connector_read` rows have none. Read as written, no WordPress action could ever be public.
+  among verification evidence (`verification_results`) only `public_url` and `http_check` rows
+  carry an `address_class`; `rest_readback` and `connector_read` rows have none. Read as written, no WordPress action could ever be public.
   The rule is: every row **that has** an `address_class` has `public`, **at least one** such row
   exists, and **every** row the event rests on is `pass`. An action verified only by
   `connector_read` evidence is `not_publishable` until a later ADR says otherwise: its public
-  projection would have no host and no check to show.) A selection of an ineligible action → `409 not_publishable`.
+  projection would have no host and no check to show. Rows without an `address_class` are never
+  projected: the public page lists only the `address_class = public` checks, so a hidden row
+  never appears. For `cms_post`, api-spec §4.3 point 3 still applies on top: both `rest_readback`
+  and `public_url` pass.) A selection of an ineligible action → `409 not_publishable`.
 - `GET /public/receipts/{public_id}`: no credential, per-IP limit, `Cache-Control: no-store`.
   Read through one `SECURITY DEFINER` function that returns the action only when the latest
   publication row is `true` with this `public_id` and the gates still hold. **Unknown id,
