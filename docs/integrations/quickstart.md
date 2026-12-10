@@ -66,8 +66,8 @@ it runs, the approval no longer matches and the action becomes `INVALIDATED`.
 Read `GET $LEVYRAIL/actions/{action_id}` for `status.authorization`. To find the ones still
 waiting, list your own actions with `GET $LEVYRAIL/actions?authorization_status=PENDING`: newest
 first, at most `limit` (default 25) per page, and `next_cursor` leads to the next page
-([spec §4.8](../api-spec-v1.md)). An agent key lists only its own agent's actions. A `429` carries
-`Retry-After`; wait that long.
+([spec §4.8](../api-spec-v1.md)). An agent key lists only its own agent's actions (a sandbox key its
+sandbox ones); a person's key lists the org's. A `429` carries `Retry-After`; wait that long.
 
 ## 3. Ask for permission to execute
 
@@ -124,7 +124,7 @@ curl -sS "$LEVYRAIL/actions/$ACTION_ID/receipt" -H "Authorization: Bearer $KEY"
 One document with four separate answers: **authorization** (who decided, what they saw),
 **execution** (what the agent reported), **verification** (what Levyrail read back itself) and
 **cost** (estimated, reserved, metered and reconciled, each its own value). A person can open the
-receipt in the dashboard and, if it is verified, publish a link that anyone can read.
+receipt in the dashboard and, if it is verified, publish a link that anyone can read (planned).
 
 ## Retrying, and what not to retry
 
@@ -154,7 +154,9 @@ All errors are `application/problem+json` with a stable `code`; see
   and VAT information on a receipt ([vat](vat.md), planned).
 - Approving or rejecting from Slack ([slack](slack.md); partly implemented, not live).
 - Policies (what is allowed without a person) and the kill switch: spec §4.5 and §4.6.
-- SDKs for TypeScript ([`packages/sdk-ts`](../../packages/sdk-ts/README.md)) and Python
-  ([`sdks/python`](../../sdks/python/README.md)), an MCP server ([mcp-server](mcp-server.md)) and an
-  n8n node ([`integrations/n8n`](../../integrations/n8n/README.md)) wrap exactly the calls on this
-  page, including its retry rule.
+- The SDKs for TypeScript ([`packages/sdk-ts`](../../packages/sdk-ts/README.md)) and Python
+  ([`sdks/python`](../../sdks/python/README.md)) and the n8n node
+  ([`integrations/n8n`](../../integrations/n8n/README.md)) cover every call on this page with its
+  retry rule; the MCP server ([mcp-server](mcp-server.md)) offers four tools (propose, budget,
+  receipt, report) and has no status or list tool. They live in this repository: none is published
+  to npm or PyPI yet, and the n8n node is not yet tested inside n8n.
