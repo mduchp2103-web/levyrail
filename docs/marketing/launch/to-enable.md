@@ -55,7 +55,7 @@ Line numbers are from `main` on 9 December 2026. Search for the quoted text if t
       or be reworded.
 
 Tests: `infra/test/landing.test.ts` pins "Launching January 2027", "PRE-LAUNCH", "Status page
-coming" and "comes at launch" (around line 374), the `security.html` sentence (around line 430) and the
+coming" and "comes at launch" (around lines 275, 374 and 579), the `security.html` sentence (around line 430) and the
 `faq.html` JSON-LD answer (around line 484). Several tests pin `/early-access` links (`landing.test.ts`, `landing-content.test.ts`,
 `landing-function.test.ts`, `landing-scope-audit.test.ts`, the `landing-vs-*.test.ts` and
 `landing-guides*.test.ts` files).
@@ -83,7 +83,8 @@ that count, so change the test in the same PR.
 - [ ] `index.html:431–432`, FAQ "Do I need to write code?": "that is being built now".
 
 Tests: `landing.test.ts` (around lines 305–317) requires `index.html` to say "being built for launch",
-"at launch" and "Yes, at launch". The "at launch" check also blocks item K on `index.html`.
+"at launch" and "Yes, at launch". Switching on C and D together must leave at least one "at launch" on `index.html`, or change that
+test in the same PR.
 `landing-x402-facts.test.ts` forbids "being built for launch" and "at launch" on the x402 pages; do not
 add them there.
 
@@ -100,8 +101,8 @@ add them there.
 - [ ] Both: `about.html:130`, "and SDK packages on npm and PyPI are not live yet". Switch each one on
       only when it is published (keyless trusted publishing).
 
-Tests: `landing.test.ts` pins "Not on PyPI yet" and the integrations SDK row word for word (around line
-394). `landing-about-founder.test.ts` pins "not live yet" and forbids "trusted publishing" and "are
+Tests: `landing.test.ts` pins "Not on PyPI yet" (around line 582) and the integrations SDK row word for
+word (around line 394). `landing-about-founder.test.ts` pins "not live yet" and forbids "trusted publishing" and "are
 published to" in the `about.html` section, so new wording there changes that test too.
 
 ## E. Approval channels other than the dashboard
@@ -175,7 +176,7 @@ Tests: `landing-x402-facts.test.ts` pins "is coming".
 - [ ] `about.html:136` (HTML comment, #278 7554222732): add "In its first [W] weeks the project merged
       more than [N] pull requests." with the real GitHub numbers, rounded down.
 - [ ] The same [N] and [W] in `docs/marketing/how-i-built-levyrail.md` and the launch post drafts
-      (#1142, `docs/marketing/launch/`).
+      (`docs/marketing/launch/`, #1142).
 
 ## K. "At launch" wording after launch
 
@@ -192,14 +193,14 @@ it to present tense in one pass, keeping the facts:
 
 ## L. Public receipts (ADR-005 §2.11)
 
-Code: #1177 (migration 0097 `receipt_publications`, merged on 10 December), #1178 (the public
-shape of a WordPress receipt, in review), then C2's two routes. `POST /v1/actions/{id}/publication`
-and `GET /public/receipts/{public_id}` are `planned` in `docs/api-spec-v1.md` (§2 endpoint index
-and §6.6).
+Code, all merged on 10 December: #1177 (migration 0097 `receipt_publications`), #1178 (the public
+shape of a WordPress receipt), #1183 and #1184 (publication and the public projection), #1186
+(`GET /public/receipts/{public_id}`), #1187 and #1190 (api-spec §6.6) and #1188 (the public link on
+the private receipt in the dashboard). Both routes are `implemented` in `docs/api-spec-v1.md` and
+`apps/api/openapi.json`; what is left is production.
 
 - [ ] `docs-receipts.html`, "Sharing": "Public links to receipts are not available yet." Switch on
-      only when both routes are `implemented` in `apps/api/openapi.json` and C2's smoke opens a public
-      receipt on production.
+      only when C2's smoke opens a public receipt on production.
       Facts the new wording may use, from ADR-005 §2.11, api-spec §6.6 and, for sandbox receipts,
       §4.16:
   - A signed-in person of the action's org chooses to make a receipt public, and can withdraw it.
@@ -212,8 +213,6 @@ and §6.6).
       the founder chooses which receipt to publish (see B).
 
 Tests: `landing-scope-audit.test.ts` pins the sentence (line 37), forbids "publish a/the
-receipt(s)/link(s)", "read-only link" and "auditor" in the article (lines 34–36), and requires the
-`GET /public/receipts/{public_id}` row of api-spec to be `planned` (lines 38–39). The row check
-breaks in the PR that marks the route `implemented` in api-spec; the sentence changes in the
-switch-on PR; the forbidden words change only if the new wording uses them. Each is a merged-test
-edit, so `core`.
+receipt(s)/link(s)", "read-only link" and "auditor" in the article (lines 34–36). Its check of the api-spec row (lines 38–41) accepts
+`planned` or `implemented`, so it needs no change. The sentence changes in the switch-on PR; the
+forbidden words change only if the new wording uses them. Each is a merged-test edit, so `core`.
