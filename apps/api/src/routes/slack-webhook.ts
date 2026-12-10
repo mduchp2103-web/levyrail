@@ -12,8 +12,12 @@
 // 2. Slack's own signed fields: the workspace (`team_id`, `team.id`) and the person (`user`); the
 //    tenant comes from the database functions, never from the body (hard rule 2).
 //
-// Linking (a code sent in the app's direct message) comes with the next change; until then an
-// event answers 200 and writes nothing.
+// Linking: the person sends the code from the dashboard in the Levyrail app's direct message.
+// The event's `channel` is that direct message (`D…`, `channel_type: "im"`, the only private
+// Slack chat), so it is the destination; `redeem_chat_link_code` links `<team>:<user>` only when
+// the code's org has a live installation of that workspace. No bot token is needed and no reply
+// is sent (the person confirms the pending identity in the dashboard anyway, §2 step 4): the
+// installation's token is reachable only inside its org, which only the code names.
 //
 // A press (`block_actions`) is decided by the path every provider shares (./chat-press.ts). Its
 // answer is an ephemeral message posted once to Slack's `response_url` (hooks.slack.com only, no
@@ -21,6 +25,7 @@
 // awaited: the 200 goes out right after, so Slack has its answer within 3 s.
 // A request Slack retries (`X-Slack-Retry-Num`: it had no answer in 3 s) is acknowledged and not
 // read: the first one is done or under way, and everything it can carry is idempotent by state.
+import { redeemChatLinkCode } from "@levyrail/db";
 import {
   parseSlackInteraction,
   slackPayloadOf,
@@ -33,12 +38,17 @@ import { AuthConfigError } from "../auth/config.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import type { ChatRouteDeps } from "./chat.js";
+import { CHAT_CODE_ALPHABET, CHAT_CODE_LENGTH, chatCodeHmac, normalizeChatLinkCode } from "./chat-code.js"; // prettier-ignore
 import { decideChatPress } from "./chat-press.js";
 
 export const SLACK_WEBHOOK_PATH = "/internal/chat/slack";
 /** An event or a press of our message is a few KiB; anything larger is not one this route reads. */
 const MAX_BODY = 64 * 1024;
 const RESPOND_TIMEOUT_MS = 2_500;
+const TEAM_ID = /^T[A-Z0-9]{2,20}$/;
+const USER_ID = /^[UW][A-Z0-9]{2,20}$/;
+const DM_ID = /^D[A-Z0-9]{8,20}$/;
+const CODE = new RegExp(`^[${CHAT_CODE_ALPHABET}]{${String(CHAT_CODE_LENGTH)}}$`);
 
 export interface SlackWebhookDeps {
   /** `LEVYRAIL_SLACK_SIGNING_SECRET`: the app's signing secret. */
@@ -127,6 +137,32 @@ const obj = (v: unknown): Record<string, unknown> | undefined =>
     ? (v as Record<string, unknown>)
     : undefined;
 
+/**
+ * A code a person sent in the app's direct message: the workspace, the person, the conversation
+ * and the code as spelled. `null`: not that (a channel, a group, a bot, an edit, a person homed in
+ * another workspace, a text that is not a code), and the route writes nothing.
+ */
+export function parseSlackLinkMessage(
+  body: unknown,
+): { teamId: string; userId: string; channel: string; code: string } | null {
+  const b = obj(body);
+  const e = obj(b?.["event"]);
+  if (b?.["type"] !== "event_callback" || e === undefined) return null;
+  const teamId = b["team_id"];
+  const { user: userId, channel, text } = e;
+  if (typeof teamId !== "string" || !TEAM_ID.test(teamId)) return null;
+  if (e["type"] !== "message" || e["channel_type"] !== "im") return null;
+  if (e["subtype"] !== undefined || e["bot_id"] !== undefined) return null;
+  if (typeof userId !== "string" || !USER_ID.test(userId)) return null;
+  if (typeof channel !== "string" || !DM_ID.test(channel)) return null;
+  // The person's home workspace, when Slack sends it, is this one (as `slackWhoOf` for a press).
+  for (const home of [e["team"], e["user_team"]])
+    if (home !== undefined && home !== teamId) return null;
+  if (typeof text !== "string" || text.length > 64) return null;
+  const code = normalizeChatLinkCode(text.trim());
+  return CODE.test(code) ? { teamId, userId, channel, code } : null;
+}
+
 const respondOnce = async (url: string, body: unknown): Promise<void> => {
   const r = await fetch(url, {
     method: "POST",
@@ -142,7 +178,7 @@ const respondOnce = async (url: string, body: unknown): Promise<void> => {
 export function registerSlackWebhook(
   app: Hono<Env>,
   deps: ApiDeps,
-  _chat: ChatRouteDeps,
+  chat: ChatRouteDeps,
   slack: SlackWebhookDeps,
 ): void {
   const nothing = (c: Context<Env>) => c.body(null, 200);
@@ -202,6 +238,17 @@ export function registerSlackWebhook(
         ? c.json({ challenge })
         : nothing(c);
     }
+    const link = parseSlackLinkMessage(body);
+    if (link === null) return nothing(c);
+    // The outcome is not sent back (no token, see above); past the guessing limits nothing is
+    // counted either (§2 step 3).
+    await redeemChatLinkCode(deps.db, {
+      provider: "slack",
+      externalId: `${link.teamId}:${link.userId}`,
+      destination: link.channel,
+      destinationLabel: `Slack ${link.userId}`,
+      codeHmac: chatCodeHmac(chat.codeKey, link.code),
+    });
     return nothing(c);
   };
 }

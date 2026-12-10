@@ -28,6 +28,8 @@ const counts = {
   sessions: 1,
   authEvents: 4,
   oauthFlows: 5,
+  chatLinkCodes: 6,
+  emailChecks: 7,
 };
 // Two tenants, two sites: the loop treats their jobs alike.
 const job = (id: string, org: string) => ({
@@ -101,7 +103,7 @@ it("sweeps at start-up, not again within the hour, again once the hour has passe
   expect(sweptAt).toEqual([0, H, 2 * H]);
   expect(lines).toEqual(
     Array(3).fill(
-      "worker housekeeping: magic_link_tokens=3 rate_limit_buckets=2 sessions=1 auth_events=4 oauth_flows=5",
+      "worker housekeeping: magic_link_tokens=3 rate_limit_buckets=2 sessions=1 auth_events=4 oauth_flows=5 chat_link_codes=6 email_checks=7",
     ),
   );
   expect(errors).toEqual([]);

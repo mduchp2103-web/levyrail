@@ -54,7 +54,7 @@ function startUp(env: Record<string, string>) {
 }
 
 describe("the stdio process", () => {
-  it("lists the four tools and answers check_budget, with no key on stderr", async () => {
+  it("lists the six tools and answers check_budget, with no key on stderr", async () => {
     const transport = new StdioClientTransport({
       command: "pnpm",
       args: ["exec", "tsx", "src/main.ts"],
@@ -70,7 +70,9 @@ describe("the stdio process", () => {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([
         "check_budget",
+        "get_action",
         "get_receipt",
+        "list_actions",
         "propose_action",
         "report_result",
       ]);
