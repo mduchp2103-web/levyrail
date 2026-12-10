@@ -1,7 +1,8 @@
 // REAL POSTGRES, F2 spec §2, §4, §6 and §8: `POST /internal/chat/slack`. Two tenants (A, B), each
 // with its own Slack installation (different workspaces) and its own site. What is proved: the
 // signature over the raw body and its 5-minute window gate everything (401, nothing written, no
-// challenge answered, no press decided); a press decides
+// challenge answered, no press decided); a code sent in a direct message to the app links `<team>:<user>` with that
+// direct message as the destination, only inside the code's org's own workspace; a press decides
 // as the person the signed payload names, in the org `resolve_chat_press` finds, never the body's;
 // B's workspace cannot press A's prompt; a second press or a replayed request answers the first
 // outcome; Slack's own retries do nothing.
@@ -62,7 +63,7 @@ describe("the Slack signing secret from the environment", () => {
   });
 });
 
-describePg("Slack webhook: signature and press (F2 §4, §6, real Postgres)", () => {
+describePg("Slack webhook: signature, link and press (F2 §2, §4, §6, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: ReturnType<typeof createApp>;
   const ten = {} as Record<K, DelegatedTenant>;
@@ -140,6 +141,13 @@ describePg("Slack webhook: signature and press (F2 §4, §6, real Postgres)", ()
         ...e,
       },
     });
+  /** The Slack identities of tenant k other than its press person, as the database holds them. */
+  const linked = (k: K) =>
+    admin<{ external_id: string; destination: string; state: string }>(
+      sql`select external_id, destination, state from chat_identities
+           where org_id = ${ten[k].org}::uuid and provider = 'slack'
+             and external_id <> ${`${TEAM[k]}:${person[k]}`} order by linked_at`,
+    );
   /** A press of a button by `user` of `team`: Slack's form-encoded interactivity payload. */
   const pressBody = (
     team: string,
@@ -307,6 +315,74 @@ describePg("Slack webhook: signature and press (F2 §4, §6, real Postgres)", ()
     const ok = await post(challenge, { ts: now - 290 });
     expect([ok.status, await ok.json()]).toEqual([200, { challenge: "ch-123" }]);
     expect((await post(challenge, { ts: now + 290 })).status).toBe(200);
+  });
+
+  it("a code sent to the app's direct message links <team>:<user> with that conversation, in its own org", async () => {
+    const c = await code("A");
+    const raw = message(TEAM.A, "U0LINKA1", ` ${c.toLowerCase()} `);
+    const channel = (JSON.parse(raw) as { event: { channel: string } }).event.channel;
+    const r = await post(raw);
+    expect([r.status, await r.text()]).toEqual([200, ""]);
+    expect(await linked("A")).toEqual([
+      { external_id: `${TEAM.A}:U0LINKA1`, destination: channel, state: "pending" },
+    ]);
+    expect(await linked("B")).toEqual([]);
+    // The code is used: a second send links nothing more.
+    expect((await post(message(TEAM.A, "U0LINKA1", c))).status).toBe(200);
+    expect(await linked("A")).toHaveLength(1);
+  });
+
+  it("a code links only from its org's own workspace; a workspace no org installed links nothing", async () => {
+    const c = await code("B");
+    const before = await written();
+    for (const team of [TEAM.A, "T0NOBODY"])
+      expect((await post(message(team, "U0LINKB1", c))).status).toBe(200);
+    const after = await written();
+    expect([after?.identities, after?.used]).toEqual([before?.identities, before?.used]);
+    expect(after?.wrong).toBe((before?.wrong ?? 0) + 4); // two wrong tries, counted per account and globally
+    // From B's own workspace it links in B.
+    expect((await post(message(TEAM.B, "U0LINKB1", c))).status).toBe(200);
+    expect((await linked("B")).map((i) => [i.external_id, i.state])).toEqual([
+      [`${TEAM.B}:U0LINKB1`, "pending"],
+    ]);
+  });
+
+  it("only a person's own message in a direct message is read; anything else writes nothing", async () => {
+    const c = await code("A");
+    const before = await written();
+    for (const raw of [
+      message(TEAM.A, "U0ANNA02", c, { channel_type: "channel", channel: "C0CHANNEL1" }),
+      message(TEAM.A, "U0ANNA02", c, { channel_type: "group", channel: "G0GROUP001" }),
+      message(TEAM.A, "U0ANNA02", c, { channel: "C0CHANNEL1" }),
+      // A conversation that is not the app's direct message, whatever its id looks like.
+      message(TEAM.A, "U0ANNA02", c, { channel_type: "mpim" }),
+      message(TEAM.A, "U0ANNA02", c, { channel_type: undefined }),
+      message(TEAM.A, "U0ANNA02", c, { bot_id: "B0BOT" }),
+      message(TEAM.A, "U0ANNA02", c, { subtype: "message_changed" }),
+      // A person of another workspace in a shared conversation.
+      message(TEAM.A, "U0ANNA02", c, { team: TEAM.B }),
+      message(TEAM.A, "U0ANNA02", c, { user_team: TEAM.B }),
+      message(TEAM.A, "bad", c),
+      message("nope", "U0ANNA02", c),
+      message(TEAM.A, "U0ANNA02", "hello"),
+      message(TEAM.A, "U0ANNA02", `${c} please`),
+      JSON.stringify({
+        type: "event_callback",
+        team_id: TEAM.A,
+        event: { type: "app_home_opened" },
+      }),
+      "not json",
+      "[]",
+    ]) {
+      const r = await post(raw);
+      expect([r.status, await r.text()]).toEqual([200, ""]);
+    }
+    // Slack's retry of an event is not read again: the first is done or under way.
+    expect((await post(message(TEAM.A, "U0ANNA02", c), { retry: true })).status).toBe(200);
+    expect(await written()).toEqual(before);
+    // The same code still links from a direct message.
+    expect((await post(message(TEAM.A, "U0ANNA02", c))).status).toBe(200);
+    expect((await written())?.used).toBe((before?.used ?? 0) + 1);
   });
 
   it("A's person approves A's prompt once; a second press or a replayed request answers the first outcome", async () => {
