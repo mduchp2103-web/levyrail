@@ -45,6 +45,11 @@ export interface ApiDeps {
    * provider; absent → the route is not registered.
    */
   readonly e2eOutbox?: E2eOutboxDeps;
+  /**
+   * `GET /public/diag/client-address` (ADR-005 §13): present only with
+   * `LEVYRAIL_CLIENT_ADDRESS_DIAG=true` outside production; absent → the route is not registered.
+   */
+  readonly clientAddressDiag?: { readonly secret: string };
   /** Pepper for API keys; default: LEVYRAIL_API_KEY_PEPPER. */
   readonly apiKey?: ApiKeyOptions;
   /** `/ready`: the migration hash this build expects (default: its newest migration). */

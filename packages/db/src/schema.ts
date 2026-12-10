@@ -1968,6 +1968,35 @@ export const cmsSites = pgTable(
   ],
 );
 
+/**
+ * The WordPress credential of one managed site (issue #130 item 1, ADR-006 §2.2): sealed for
+ * exactly its org, its site and the host of its `base_url`, so it opens nowhere else. Written by
+ * the operator only; the tenant role has no privilege on the table and reads its own site's row
+ * through `cms_site_secret_for()`. Deleted with the account (LEV-010).
+ */
+export const cmsSiteSecrets = pgTable(
+  "cms_site_secrets",
+  {
+    siteId: uuid("site_id")
+      .primaryKey()
+      .references(() => cmsSites.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    keyId: text("key_id").notNull(),
+    nonce: bytea("nonce").notNull(),
+    ciphertext: bytea("ciphertext").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("cms_site_secrets_key_id", sql`${t.keyId} ~ '^[a-z0-9_-]{1,32}$'`),
+    check(
+      "cms_site_secrets_sizes",
+      sql`octet_length(${t.nonce}) = 12 AND octet_length(${t.ciphertext}) BETWEEN 17 AND 4112`,
+    ),
+  ],
+);
+
 /** Pre-created drafts with known post ids; each is handed to one workflow, once. */
 export const cmsDrafts = pgTable(
   "cms_drafts",
