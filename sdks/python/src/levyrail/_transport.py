@@ -221,17 +221,31 @@ def _no_constant(name: str) -> object:
     raise ValueError(name)  # NaN and Infinity are not JSON
 
 
+class _NoCredential:
+    """The one value that means "send no credential" (a route the spec marks ``none``, the public
+    receipt). Private: no caller can give it to ``Client``, so a client never goes out without its
+    key."""
+
+    def __repr__(self) -> str:
+        return "<no credential>"
+
+
+NO_CREDENTIAL = _NoCredential()
+
+
 class Transport:
     def __init__(
         self,
         *,
-        api_key: str,
+        api_key: str | _NoCredential,
         base_url: str = DEFAULT_BASE_URL,
         timeout_ms: float = 30_000,
         now: Callable[[], float] | None = None,
         new_idempotency_key: Callable[[], str] | None = None,
     ) -> None:
-        if not isinstance(api_key, str) or not _KEY.fullmatch(api_key):
+        if api_key is not NO_CREDENTIAL and (
+            not isinstance(api_key, str) or not _KEY.fullmatch(api_key)
+        ):
             raise ValueError(
                 "api_key must be a non-empty string of printable characters, no spaces"
             )
@@ -330,7 +344,10 @@ class Transport:
     def _talk(
         self, conn: http.client.HTTPConnection, req: Prepared, target: str
     ) -> tuple[int, http.client.HTTPResponse, bytes | None]:
-        headers = {**req.headers, "Authorization": f"Bearer {self._api_key}"}
+        # (http.client sends no cookie of its own: without a key nothing names anyone)
+        headers = dict(req.headers)
+        if isinstance(self._api_key, str):
+            headers["Authorization"] = f"Bearer {self._api_key}"
         conn.request(req.method, target, body=req.body, headers=headers)
         res = conn.getresponse()
         if 300 <= res.status < 400:
