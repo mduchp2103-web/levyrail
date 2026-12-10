@@ -13,6 +13,7 @@ import { describeTarget } from "./levyrail-api.js";
 import type { ActionReceipt, DelegatedExecution, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
+import { SANDBOX, SandboxNote } from "./SandboxNote.js";
 import { Loading, LoadFailed } from "./PageState.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
@@ -126,9 +127,12 @@ export function ReceiptPage({
     <article>
       <h1>Receipt</h1>
       <p>
-        {receipt.type} · action {receipt.action_id} · snapshot {receipt.snapshot.hash}
+        {receipt.type}
+        {receipt.sandbox === true && ` · ${SANDBOX}`} · action {receipt.action_id} · snapshot{" "}
+        {receipt.snapshot.hash}
         {erasedAt !== null && " (kept as a record, no longer recomputable)"}
       </p>
+      {receipt.sandbox === true && <SandboxNote />}
       {erasedAt !== null && (
         <p role="note">
           The content of this action was erased at {erasedAt} at the customer's request. The record
