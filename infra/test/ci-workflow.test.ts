@@ -77,13 +77,15 @@ describe(".github/workflows/ci.yml", () => {
     expect(setupNode?.with?.["package-manager-cache"]).toBe(false);
   });
 
-  it("ESLint of the filtered mode gets its heap from the shell, not from pnpm (C1 on #469)", () => {
+  it("ESLint of the filtered mode runs one process per directory, heap from the shell, not from pnpm (C1 on #469, C3 on #1178)", () => {
     // `pnpm exec` sets NODE_OPTIONS from `.npmrc` (node-options) over the step's env, so the heap
     // size of the step must be written on the command line, on the binary itself
-    const lint = steps.find((s) => /eslint/.test(s.run ?? "") && /DIRS/.test(s.run ?? ""));
+    const lint = steps.find(
+      (s) => /infra\/ci\/lint\.sh/.test(s.run ?? "") && /DIRS/.test(s.run ?? ""),
+    );
     expect(lint?.run).toBeDefined();
-    expect(lint?.run).not.toMatch(/pnpm exec eslint/);
-    const m = /NODE_OPTIONS=--max-old-space-size=(\d+)\s+(?:\.\/)?node_modules\/\.bin\/eslint/.exec(
+    expect(lint?.run).not.toMatch(/pnpm exec eslint|bin\/eslint \$DIRS/);
+    const m = /NODE_OPTIONS=--max-old-space-size=(\d+)\s+bash infra\/ci\/lint\.sh \$DIRS/.exec(
       lint?.run ?? "",
     );
     expect(m).not.toBeNull();
