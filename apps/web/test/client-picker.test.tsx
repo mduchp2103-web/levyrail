@@ -332,4 +332,114 @@ describe("while a switch is on its way, and on a lock", () => {
     expect(switched).toEqual([]);
     expect(unknown()).toBe(0);
   });
+
+  it("on the add side too, a locked account adds no sentence of its own", async () => {
+    setup("a", { addClient: () => Promise.reject(refusal(403, "account_locked")) });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    submit();
+    await screen.findByRole("button", { name: "Add and switch to it" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("after no usable answer to an add (review of #1249 at 327a2294)", () => {
+  const unknownThen = (then: () => Promise<Client>) => {
+    let n = 0;
+    return (): Promise<Client> => (++n === 1 ? Promise.reject(new TypeError("network")) : then());
+  };
+
+  it("a refusal of the retry does not say the client was not added, and reads the list", async () => {
+    const { calls } = setup("a", {
+      addClient: unknownThen(() => Promise.reject(refusal(403, "csrf_failed"))),
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    submit();
+    await screen.findByText(/Adding it again is safe\./);
+    submit();
+    await screen.findByText(
+      "It is still not known whether the client was added (csrf_failed). The list is read again.",
+    );
+    expect(document.body.textContent).not.toContain("was not added");
+    expect(calls).toEqual(["list", "add Client A3 key-1", "add Client A3 key-1", "list"]);
+  });
+
+  it("a key mismatch drops the key and reads the list; the next add has a new key", async () => {
+    const { calls } = setup("a", {
+      addClient: unknownThen(() => Promise.reject(refusal(409, "idempotency_key_mismatch"))),
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    submit();
+    await screen.findByText(/Adding it again is safe\./);
+    typeName("Client A4");
+    submit();
+    await screen.findByText(/check the list before adding another/);
+    submit();
+    await screen.findAllByText(/check the list before adding another/);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toEqual([
+      "list",
+      "add Client A3 key-1",
+      "add Client A4 key-1",
+      "list",
+      "add Client A4 key-2",
+      "list",
+    ]);
+  });
+
+  it("a list that cannot be read again says so and offers a retry", async () => {
+    let n = 0;
+    setup("a", {
+      listClients: () =>
+        ++n === 1 ? Promise.resolve(ACCOUNTS.a) : Promise.reject(new TypeError("network")),
+      addClient: () => Promise.reject(new TypeError("network")),
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    submit();
+    await screen.findByText(/Adding it again is safe\./);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByText("Could not read the list of clients again.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Client" })).toBeTruthy();
+  });
+
+  it("a second submit while the first is on its way sends nothing", async () => {
+    const { calls } = setup("a", { addClient: () => new Promise(() => undefined) });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    const form = screen.getByLabelText("Name of the client").closest("form");
+    if (form === null) throw new Error("no form");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(calls.filter((c) => c.startsWith("add"))).toHaveLength(1);
+  });
+});
+
+describe("the focus when a switch does not happen", () => {
+  it("added but not switched: the focus goes to Add a client", async () => {
+    setup("a", { switchClient: () => Promise.reject(refusal(429, "rate_limited")) });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    submit();
+    await screen.findByText(/^The client was added, but too many changes/);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a client" }));
+  });
+
+  it("a refused switch: the focus goes back to the list", async () => {
+    setup("a", { switchClient: () => Promise.reject(refusal(429, "rate_limited")) });
+    open();
+    fireEvent.change(await picker(), { target: { value: A2 } });
+    await screen.findByText("Too many changes for now. Try again later.");
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Client" }));
+  });
 });

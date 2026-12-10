@@ -98,6 +98,7 @@ describe("switching client in the dashboard", () => {
     for (const ofA1 of [SITE_A, ACTION_A1, "Shop One"])
       expect(document.body.innerHTML).not.toContain(ofA1);
     expect(s.sent.filter((r) => r === "POST /v1/session/client")).toHaveLength(1);
+    expect(document.activeElement?.tagName).toBe("MAIN");
   });
 
   it("a page load asks nothing more than before: the list is read when the picker is opened", async () => {

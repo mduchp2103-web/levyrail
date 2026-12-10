@@ -44,12 +44,16 @@ export function ClientPicker({
   const uncertain = useRef(false);
   const reads = useRef(0);
   // Where the focus goes after the next render, when the control that had it went away.
-  const focusNext = useRef<"input" | "add" | null>(null);
+  // A control disabled while a request is on its way loses the focus too.
+  const focusNext = useRef<"input" | "add" | "select" | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  const select = useRef<HTMLSelectElement>(null);
   useEffect(() => {
+    if (busy) return; // the controls are disabled: wait until they are not
     if (focusNext.current === "input") input.current?.focus();
     else if (focusNext.current === "add") addButton.current?.focus();
+    else if (focusNext.current === "select") (select.current ?? addButton.current)?.focus();
     focusNext.current = null;
   });
 
@@ -73,6 +77,8 @@ export function ClientPicker({
       onSwitched(await api.switchClient(clientId));
       return;
     } catch (err) {
+      // Still on this page (if the client did change, the app shows the new one, and focuses it).
+      focusNext.current = afterAdd ? "add" : "select";
       const added = afterAdd ? "The client was added. " : "";
       if (!isDefiniteRefusal(err)) {
         setMessage(
@@ -130,13 +136,20 @@ export function ClientPicker({
           setMessage(
             "A client may already have been added under the earlier name: check the list before adding another.",
           );
-        else if (code !== "account_locked") setMessage(`The client was not added (${code}).`);
+        else if (code !== "account_locked")
+          setMessage(
+            uncertain.current
+              ? `It is still not known whether the client was added (${code}). The list is read again.`
+              : `The client was not added (${code}).`,
+          );
         if (code === "idempotency_key_mismatch") {
           // The key was used for another name: that client is in the list or never was.
           key.current = null;
           uncertain.current = false;
           read();
-        } else if (!uncertain.current) key.current = null; // nothing was ever added with it
+        } else if (!uncertain.current)
+          key.current = null; // nothing was ever added with it
+        else if (code !== "rate_limited" && code !== "account_locked") read();
       }
     }
     setBusy(false);
@@ -175,6 +188,7 @@ export function ClientPicker({
         <label>
           Client
           <select
+            ref={select}
             value={current}
             disabled={busy}
             onChange={(e) => {
@@ -245,6 +259,7 @@ export function ClientPicker({
           </button>
         </form>
       )}
+      {failed && <LoadFailed onRetry={read}>Could not read the list of clients again.</LoadFailed>}
       {message !== null && <p role="alert">{message}</p>}
     </div>
   );

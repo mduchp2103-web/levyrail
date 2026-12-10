@@ -102,11 +102,15 @@ export function App({ client, humanCheck }: AppProps) {
 
   // After a client switch the picker that had the focus is gone (the page is remounted for the
   // new client, maybe on the same path): the focus starts at the new content (WCAG 2.4.3).
-  const focusAfterSwitch = useRef(false);
+  // `focusAfterSwitch` holds the org the page showed when the switch was asked for: the focus
+  // moves only if the page now shows another one (after a switch whose answer was lost, the app
+  // asks which client the session is in, and it may be the same).
+  const focusAfterSwitch = useRef<string | null>(null);
   useEffect(() => {
-    if (!focusAfterSwitch.current || state.kind !== "signed-in") return;
-    focusAfterSwitch.current = false;
-    main.current?.focus();
+    if (focusAfterSwitch.current === null || state.kind !== "signed-in") return;
+    const before = focusAfterSwitch.current;
+    focusAfterSwitch.current = null;
+    if (state.session.org.id !== before) main.current?.focus();
   }, [state]);
 
   const stateNow = useRef(state);
@@ -409,10 +413,11 @@ export function App({ client, humanCheck }: AppProps) {
               api={screens}
               current={session.org.id}
               onSwitched={(next) => {
-                focusAfterSwitch.current = true;
+                focusAfterSwitch.current = session.org.id;
                 signedIn(next);
               }}
               onUnknown={() => {
+                focusAfterSwitch.current = session.org.id;
                 load(true);
               }}
             />
