@@ -2,7 +2,7 @@
 // levyrail_app. Two tenants (A, B), each with its own site, agent, user, session, real budget, and
 // a real and a sandbox key of the same agent. Every action here comes through the API.
 import { randomUUID } from "node:crypto";
-import { ActionReceiptV1, PolicyPreviewResponse } from "@levyrail/contracts/api";
+import { ActionReceiptV1, ActionStatusV1, PolicyPreviewResponse } from "@levyrail/contracts/api";
 import { createApiKey } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -128,6 +128,30 @@ describePg("sandbox on the receipt and the preview row (ADR-014 §4, real Postgr
       [b.keys.sandbox, a.sand],
     ] as const)
       expect((await call(app, "GET", `/v1/actions/${id}/receipt`, key)).status).toBe(404);
+  });
+
+  it("the status says which kind the action is, to its own key and to a person, per tenant", async () => {
+    const a = await tenant("SrA3");
+    const b = await tenant("SrB3");
+    const status = async (key: string, id: string) => {
+      const r = await call(app, "GET", `/v1/actions/${id}`, key);
+      expect(r.status).toBe(200);
+      const body = (await r.json()) as Record<string, unknown>;
+      ActionStatusV1.parse(body);
+      return body.sandbox;
+    };
+    for (const o of [a, b]) {
+      expect(await status(o.keys.real, o.real)).toBe(false);
+      expect(await status(o.keys.sandbox, o.sand)).toBe(true);
+      expect(await status(o.who.key, o.real)).toBe(false);
+      expect(await status(o.who.key, o.sand)).toBe(true);
+    }
+    for (const [key, id] of [
+      [a.keys.real, a.sand],
+      [a.keys.sandbox, a.real],
+      [b.who.key, a.sand],
+    ] as const)
+      expect((await call(app, "GET", `/v1/actions/${id}`, key)).status).toBe(404);
   });
 
   it("the preview shows a person both kinds of their org, each row labelled, none of the other tenant", async () => {
