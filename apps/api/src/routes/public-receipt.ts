@@ -29,7 +29,7 @@ export function registerPublicReceiptRoute(app: Hono<Env>, deps: ApiDeps): void 
   app.get("/public/receipts/:public_id", async (c) => {
     const id = c.req.param("public_id");
     // Only the length and a NUL are checked before the database (no branch on the format).
-    if (id.length !== 22 || id.includes("\0")) return notFound();
+    if (id.length !== 22 || id.includes("\0")) return refused();
     let body: ReturnType<typeof projectPublicReceipt>;
     try {
       const found = await findPublicReceiptAction(deps.db, id);
