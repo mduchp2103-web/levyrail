@@ -41,23 +41,23 @@ POST /v1/api-keys
 - **Isolation by key kind.** A sandbox key sees only sandbox actions, and a real key only real
   ones, even for the same agent. For an action of the other kind you get the same `404` as for an
   action that does not exist (token, report, result, cancel, status, receipt, replay; spec
-  §4.16). `GET /v1/actions` with a sandbox key lists only its sandbox actions. The same `Idempotency-Key` under the two
-  keys makes two actions.
+  §4.16). `GET /v1/actions` with a sandbox key lists only its sandbox actions. The same
+  `Idempotency-Key` under the two keys makes two actions.
 - **Approval in the dashboard only.** No chat prompt is sent for a sandbox action.
-- **Receipt.** It says `sandbox: true`, and it cannot be made public
-  (`409 sandbox_receipt_not_public`).
+- **Receipt.** It says `sandbox: true`. Publishing a receipt is `planned` (spec §6.6); when it
+  ships, a sandbox receipt is refused with `409 sandbox_receipt_not_public`.
 
 ## What stays the same
 
 Policy, the kill switch, the rate limit and the daily action quota apply as for a real key. The
-token, the report and the cost states work as usual. The planned `http_check` still runs: one
-anonymous `GET`. `VERIFIED` still needs stored evidence.
+token, the report and the cost states work as usual. The `http_check` of the action's plan still
+runs: one anonymous `GET`. `VERIFIED` still needs stored evidence.
 
 ## What a sandbox key cannot do
 
 - Propose any type but `http.request` and `custom.*`. Every other type, managed types, connector
   types and `x402.payment` included, is `422 sandbox_type_unsupported` and writes nothing.
-- Open a workflow (the same refusal).
+- Open a workflow (the same refusal, once the route leaves `internal`: no key reaches it today).
 - Make Levyrail call your site or a provider for you: a sandbox action is delegated, and the
   worker never dispatches it.
 
