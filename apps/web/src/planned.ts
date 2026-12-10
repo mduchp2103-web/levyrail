@@ -128,4 +128,9 @@ export interface ReceiptAdditions {
   readonly execution_mode?: string;
   /** `null`, `self_reported`, `observed` or `verified`; only `verified` may be shown as verified. */
   readonly evidence_level?: string | null;
+  /**
+   * Proposed with a sandbox key (ADR-014 §2.6): always sent by the real receipt; the fake and an
+   * older answer omit it, and only `true` is shown.
+   */
+  readonly sandbox?: boolean;
 }
