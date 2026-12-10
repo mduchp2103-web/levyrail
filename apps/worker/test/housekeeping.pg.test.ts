@@ -30,6 +30,8 @@ describePg("worker housekeeping sweep (real Postgres)", () => {
       sessions: 0,
       authEvents: 0,
       oauthFlows: 0,
+      chatLinkCodes: 0,
+      emailChecks: 0,
     });
     const left = await pgx.adminPool.query<{ bucket: string }>(
       "select bucket from rate_limit_buckets order by bucket",
