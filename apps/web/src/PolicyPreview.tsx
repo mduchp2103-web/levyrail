@@ -294,8 +294,8 @@ function Answer({
       </table>
       {preview.data.some((r) => r.sandbox) && (
         <p>
-          Rows marked {SANDBOX} were proposed with a sandbox key. They are decided again like any
-          other action.
+          Rows marked {SANDBOX} were proposed with a sandbox key. The draft policy is applied to
+          them like any other action.
         </p>
       )}
       <table tabIndex={0} aria-label="Actions">

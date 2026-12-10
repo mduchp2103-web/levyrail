@@ -15,16 +15,20 @@ afterEach(cleanup);
 const NOTE =
   "SANDBOX: proposed with a sandbox key. Its cost is counted against the sandbox budget, not the real one, and Levyrail made no managed call for it. That does not mean the agent's own call had no effect. Its receipt cannot be made public.";
 
-type Flag = boolean | "absent";
+/** A flag the server could send: a boolean, missing, or (from a broken answer) something else. */
+type Flag = boolean | "absent" | "true" | 1;
 
-/** The fake signed in as `org`; the receipt of `sandboxed` carries `sandbox: true`, others `other`. */
+/**
+ * The fake signed in as `org`; the receipt of `sandboxed` carries `sandbox: true` and a type a
+ * sandbox key may propose (ADR-014 §2.4), the others carry `other`.
+ */
 function apiFor(org: string, sandboxed: string, other: Flag = false) {
   const fake = createFakeApi(twoOrgs());
   fake.signInAs(org);
   const getActionReceipt = async (id: string) => {
     const r = await fake.getActionReceipt(id);
-    const flag: Flag = id === sandboxed ? true : other;
-    return flag === "absent" ? r : { ...r, sandbox: flag };
+    if (id === sandboxed) return { ...r, type: "http.request", sandbox: true };
+    return other === "absent" ? r : { ...r, sandbox: other as boolean };
   };
   return { ...fake, getActionReceipt };
 }
@@ -40,6 +44,8 @@ describe("the receipt of a sandbox action", () => {
   it.each<[string, Flag]>([
     ["false", false],
     ["missing", "absent"],
+    ['"true" (a string)', "true"],
+    ["1", 1],
   ])("with the flag %s shows no label", async (_, other) => {
     render(<ReceiptPage api={apiFor(ORG_A, ACTION_A1, other)} id={ACTION_A2} />);
     await screen.findByRole("heading", { name: "Receipt" });
@@ -63,13 +69,15 @@ describe("the action page of a sandbox action", () => {
   it("puts the label in the heading and the meaning under it", async () => {
     render(<ActionDetail api={apiFor(ORG_A, ACTION_A1)} id={ACTION_A1} />);
     const h = await screen.findByRole("heading", { level: 1 });
-    expect(h.textContent).toBe("cms.publish_post · SANDBOX");
+    expect(h.textContent).toBe("http.request · SANDBOX");
     expect(screen.getByRole("note").textContent).toBe(NOTE);
   });
 
   it.each<[string, Flag]>([
     ["false", false],
     ["missing", "absent"],
+    ['"true" (a string)', "true"],
+    ["1", 1],
   ])("with the flag %s has no label", async (_, other) => {
     render(<ActionDetail api={apiFor(ORG_A, ACTION_A1, other)} id={ACTION_A2} />);
     const h = await screen.findByRole("heading", { level: 1 });
@@ -118,7 +126,7 @@ describe("the policy preview", () => {
     );
     expect(within(second as HTMLElement).getAllByRole("cell")[1]?.textContent).toBe("http.request");
     expect(screen.getByText(/^Rows marked SANDBOX/).textContent).toBe(
-      "Rows marked SANDBOX were proposed with a sandbox key. They are decided again like any other action.",
+      "Rows marked SANDBOX were proposed with a sandbox key. The draft policy is applied to them like any other action.",
     );
   });
 
