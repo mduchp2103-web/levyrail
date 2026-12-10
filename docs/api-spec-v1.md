@@ -36,7 +36,7 @@ body of the demo stays `internal`). The dashboard routes that have a route on `m
 revoke, chat links and identities (§4.15), the Slack installation (§4.15), e-mail checks (§4.15), sign-in with a provider
 (§6.2a), and the connect buttons (§6.6b). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
 own route test (`apps/api/test/openapi-routes.test.ts`) wires all of them. A dashboard route with no
-route on `main` yet (publication) stays `planned`. `planned` →
+route on `main` yet stays `planned`. `planned` →
 `implemented` is the one change of status the freeze allows.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the

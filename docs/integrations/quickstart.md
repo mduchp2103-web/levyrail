@@ -124,7 +124,9 @@ curl -sS "$LEVYRAIL/actions/$ACTION_ID/receipt" -H "Authorization: Bearer $KEY"
 One document with four separate answers: **authorization** (who decided, what they saw),
 **execution** (what the agent reported), **verification** (what Levyrail read back itself) and
 **cost** (estimated, reserved, metered and reconciled, each its own value). A person can open the
-receipt in the dashboard and, if it is verified, publish a link that anyone can read (planned).
+receipt and, if it is verified, publish a link that anyone can read: the publication call
+(`POST /v1/actions/{id}/publication`, signed-in session) is implemented; the dashboard button and
+the public page (`GET /public/receipts/{public_id}`) are planned.
 
 ## Retrying, and what not to retry
 
