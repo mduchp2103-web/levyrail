@@ -84,10 +84,11 @@ finding. Items grow from `docs/escapes.md`.
       workflow and scope script, so a change there can shrink or skip its own checks: read every
       such line, and check that a push to `main` still runs the full suite once per commit (a
       shared concurrency group cancels pending runs; review of #463, 1/12/2026).
-- [ ] Does a build or start command in `render.yaml` write outside the checkout, for example
-      `corepack enable`, `npm i -g` or anything under `/usr`? Prefer one that does not, such as
-      `corepack pnpm …`. A command that has never run on Render is named in the PR as unverified
-      and is run once on staging before a deploy night (escape 2026-12-10-1164).
+- [ ] Does a `buildCommand`, `startCommand` or `dockerCommand` in `render.yaml` modify the image
+      itself (global binaries or anything under `/usr`), for example `corepack enable` or
+      `npm i -g`? Prefer one that does not, such as `corepack pnpm …`. A command that has never run
+      on Render is named in the PR as unverified and is run once on staging before a deploy night
+      (escape 2026-12-10-1164).
 
 ## 8. Schema and API
 
