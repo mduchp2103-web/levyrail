@@ -251,6 +251,12 @@ org, writes with CSRF; an agent key is `403 wrong_principal_kind`):
 | `GET /v1/wallets/limits` | the org's wallets: limits, and held and spent totals of today and the month |
 | `PUT /v1/wallets/limits` | sets the limits of one wallet key (creates the row the first time)          |
 
+Every total is an amount of at most 78 digits (issue #771, migration 0101). A hold that would bring
+the month's count to 10^78 or more is refused as `wallet_limit_exceeded` (`per_month`), also with
+no monthly limit set. A report above its hold is still recorded and counted (§2.6); should the
+spent total pass 10^78 − 1 that way, the read states exactly 10^78 − 1, the stored events keep the
+count, and the wallet admits no further hold that month.
+
 New Problem codes at propose, each with the same status as `budget_exceeded` and never another
 wallet's or tenant's figures: `wallet_not_registered`, `wallet_recipient_not_allowed`,
 `wallet_limit_exceeded` (with `limit`: `per_payment`, `per_day` or `per_month`, and for the last
