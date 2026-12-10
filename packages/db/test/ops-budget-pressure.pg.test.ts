@@ -5,7 +5,8 @@
 // reads the count as a difference: the snapshot is one row over the whole database.
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { type Db, costEntries, readBudget, withOrg } from "../src/index.js";
+import { type Db, apiKeys, costEntries, readBudget, withOrg } from "../src/index.js";
+import { hex } from "./action-fixtures.js";
 import {
   type DelegatedTenant,
   delegatedTenant,
@@ -139,6 +140,42 @@ describePg("ops_snapshot: budgets over 80 % (0096, real Postgres)", () => {
     expect((await over()) - base).toBe(1);
     await hold(b, 1n);
     expect((await over()) - base).toBe(2);
+  });
+
+  it("a sandbox budget held to its limit is not counted (C4 on #1175)", async () => {
+    const [a, b] = await tenants(2);
+    if (a === undefined || b === undefined) throw new Error("no tenants");
+    const base = await over();
+    for (const t of [a, b]) {
+      const tag = `bp${String(++n).padStart(6, "0")}`;
+      const [k] = await pgx.admin
+        .insert(apiKeys)
+        .values({
+          orgId: t.org,
+          prefix: `lr_test_${tag}`,
+          secretHash: hex(tag),
+          scopes: ["actions:write"],
+          agentId: t.agent,
+          sandbox: true,
+        })
+        .returning({ id: apiKeys.id });
+      const [box] = await withOrg(app, t.org, (tx) =>
+        queryRows<{ id: string }>(
+          tx,
+          sql`select ensure_sandbox_budget('USD', 10000::numeric) as id`,
+        ),
+      );
+      // The whole sandbox limit is held.
+      await startDelegated(app, { ...t, budget: box?.id ?? "" }, k?.id ?? "", {
+        cap: 10_000n,
+        sandbox: true,
+        token: false,
+      });
+    }
+    expect((await over()) - base).toBe(0);
+    // The real budget of the same org still counts.
+    await hold(a, 800_000n);
+    expect((await over()) - base).toBe(1);
   });
 
   it("the helper is not for the application role", async () => {
