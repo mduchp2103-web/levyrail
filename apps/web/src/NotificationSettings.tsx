@@ -70,7 +70,8 @@ export function NotificationSettings({
   const [load, setLoad] = useState<Load>("loading");
   // The chat accounts below are shown once the first read of the settings has an answer: the
   // forms it brings would push them down (layout shift). Later reads keep the page as it is.
-  // While hidden they are out of the accessibility tree too, so nothing half-shown is announced.
+  // While hidden they are out of the accessibility tree too; a failure of their read is inserted
+  // only once they are shown, so it is announced then.
   const [settled, setSettled] = useState(false);
   if (!settled && load !== "loading") setSettled(true);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -588,7 +589,7 @@ export function NotificationSettings({
       {chat !== undefined && (
         // Mounted at once, so its read runs alongside the settings read; shown with them.
         <div hidden={!settled}>
-          <ChatAccounts api={chat} bot={bot} onList={onList} />
+          <ChatAccounts api={chat} bot={bot} onList={onList} shown={settled} />
         </div>
       )}
     </section>

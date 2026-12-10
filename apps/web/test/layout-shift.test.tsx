@@ -14,7 +14,7 @@
 //   of the settings (0.000, and the page is ready no later than before).
 // The layout itself runs in a browser, not in jsdom: these cases pin the rules that do it.
 // Two-tenant data: each case is checked with each of two workspaces.
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -184,4 +184,60 @@ describe("the notification settings show the chat accounts with the settings", (
       expect(sent).toEqual([`list ${org}`]);
     },
   );
+
+  it.each([ORG_A, ORG_B])(
+    "for %s: a settings read that failed shows the chat accounts too: the failure is the answer",
+    async (org) => {
+      const sent: string[] = [];
+      const api: NotificationsApi = {
+        getNotificationSettings: () => Promise.reject(new TypeError("network")),
+        putNotificationSettings: unused,
+        createEmailCheck: unused,
+      };
+      render(<NotificationSettings api={api} chat={chatOf(org, sent)} />);
+      expect(await screen.findByRole("region", { name: "Your chat accounts" })).toBeTruthy();
+    },
+  );
+
+  it("a chat list that failed while held back is inserted when shown, so its alert is read out", async () => {
+    const settings = deferred<Awaited<ReturnType<NotificationsApi["getNotificationSettings"]>>>();
+    const api: NotificationsApi = {
+      getNotificationSettings: () => settings.promise,
+      putNotificationSettings: unused,
+      createEmailCheck: unused,
+    };
+    const chat: ChatApi = {
+      ...chatOf(ORG_A, []),
+      listChatIdentities: () => Promise.reject(new TypeError("network")),
+    };
+    render(<NotificationSettings api={api} chat={chat} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(document.body.textContent).not.toContain("Could not load your chat accounts.");
+    await act(async () => {
+      settings.resolve({ chat_enabled: false, chat_ceiling: null, destinations: [] });
+      await settings.promise;
+    });
+    const alert = await screen.findByText(/^Could not load your chat accounts\./);
+    expect(alert.closest('[role="alert"]')).not.toBeNull();
+  });
+});
+
+describe("the publish form is reset for another publisher, not only by the page", () => {
+  it("a draft and its confirmation for A are gone when only the publish API changes", async () => {
+    const api: PolicyApi = { getPolicy: () => Promise.resolve(policyOf(ORG_A, 3)) };
+    const { rerender } = render(<PolicyScreen api={api} publish={{ publishPolicy: unused }} />);
+    const box = await screen.findByLabelText<HTMLTextAreaElement>(/^Policy document/);
+    const draft = JSON.stringify({ schema: "levyrail.policy.v1", default: "DENY", rules: [] });
+    fireEvent.change(box, { target: { value: draft } });
+    fireEvent.click(screen.getByRole("button", { name: "Review before publishing" }));
+    expect(screen.queryByRole("button", { name: "Publish this version" })).not.toBeNull();
+    rerender(<PolicyScreen api={api} publish={{ publishPolicy: unused }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("button", { name: "Publish this version" })).toBeNull();
+    expect(screen.getByLabelText<HTMLTextAreaElement>(/^Policy document/).value).toBe("");
+  });
 });
