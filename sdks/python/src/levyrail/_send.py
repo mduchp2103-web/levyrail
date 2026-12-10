@@ -15,7 +15,7 @@ from collections.abc import Callable
 from typing import Any
 
 from levyrail._retry import decide_retry
-from levyrail._transport import DEFAULT_BASE_URL, Call, Ok, Transport
+from levyrail._transport import DEFAULT_BASE_URL, Call, Ok, Transport, _NoCredential
 
 _MAX_WAIT_MS = 86_400_000
 
@@ -24,7 +24,7 @@ class Sender:
     def __init__(
         self,
         *,
-        api_key: str,
+        api_key: str | _NoCredential,
         base_url: str = DEFAULT_BASE_URL,
         timeout_ms: float = 30_000,
         max_retries: int = 2,

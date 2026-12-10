@@ -3721,6 +3721,8 @@ export const chatLinkCodes = pgTable(
   (t) => [
     unique("chat_link_codes_code_hmac_key").on(t.codeHmac),
     index("chat_link_codes_user_idx").on(t.userId, t.expiresAt),
+    /** The retention sweep of 0099 (ADR-005 §2.8). */
+    index("chat_link_codes_expires_idx").on(t.expiresAt),
     oneOf("chat_link_codes", t.provider, "provider", CHAT_PROVIDERS),
     check(
       "chat_link_codes_shape",
@@ -4086,6 +4088,10 @@ export const emailChecks = pgTable(
     unique("email_checks_token_hash_key").on(t.tokenHash),
     index("email_checks_user_idx").on(t.userId, t.createdAt),
     index("email_checks_org_idx").on(t.orgId, t.createdAt),
+    /** The retention sweep of 0099 (ADR-005 §2.8): only checks that were never used. */
+    index("email_checks_unused_expires_idx")
+      .on(t.expiresAt)
+      .where(sql`${t.usedAt} IS NULL`),
     check(
       "email_checks_shape",
       sql`${t.tokenHash} ~ '^[0-9a-f]{64}$' AND ${t.email} = lower(${t.email}) AND ${t.email} ~ '^[\x21-\x7e]{3,254}$' AND position('@' in ${t.email}) > 1 AND ${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '24 hours'`,

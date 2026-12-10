@@ -676,6 +676,109 @@ class UsageResponse(TypedDict):
     day: str
     actions: UsageResponseActions
 
+class _PublicReceiptV1SnapshotRequired(TypedDict):
+    hash: str
+
+class _PublicReceiptV1SnapshotOptional(TypedDict, total=False):
+    schema: Literal["levyrail.cms_publish.v1"]
+    title: str
+
+class PublicReceiptV1Snapshot(_PublicReceiptV1SnapshotRequired, _PublicReceiptV1SnapshotOptional):
+    pass
+
+class _PublicReceiptV1TargetRequired(TypedDict):
+    host: str
+
+class _PublicReceiptV1TargetOptional(TypedDict, total=False):
+    post_id: str
+    link: str
+
+class PublicReceiptV1Target(_PublicReceiptV1TargetRequired, _PublicReceiptV1TargetOptional):
+    pass
+
+class PublicReceiptV1AuthorizationApprovalOption0(TypedDict):
+    decision: Literal["approve"]
+    decided_at: str
+    approved_by: Literal["client_approver"]
+
+class PublicReceiptV1Authorization(TypedDict):
+    status: Literal["AUTHORIZED"]
+    approval: PublicReceiptV1AuthorizationApprovalOption0 | None
+
+class PublicReceiptV1ExecutionAttempts(TypedDict):
+    started_at: str
+    outcome: Literal["succeeded", "failed", "unknown"] | None
+
+class PublicReceiptV1Execution(TypedDict):
+    status: Literal["SUCCEEDED"]
+    closed_at: str
+    attempts: list[PublicReceiptV1ExecutionAttempts]
+
+class _PublicReceiptV1VerificationChecksRequired(TypedDict):
+    check: str
+    result: Literal["pass"]
+    checked_at: str
+
+class _PublicReceiptV1VerificationChecksOptional(TypedDict, total=False):
+    url: str
+    content_match: bool
+
+class PublicReceiptV1VerificationChecks(_PublicReceiptV1VerificationChecksRequired, _PublicReceiptV1VerificationChecksOptional):
+    pass
+
+class _PublicReceiptV1VerificationRequired(TypedDict):
+    checks: list[PublicReceiptV1VerificationChecks]
+
+class _PublicReceiptV1VerificationOptional(TypedDict, total=False):
+    status: Literal["VERIFIED"]
+
+class PublicReceiptV1Verification(_PublicReceiptV1VerificationRequired, _PublicReceiptV1VerificationOptional):
+    pass
+
+class PublicReceiptV1CostLines(TypedDict):
+    kind: str
+    cost_status: Literal["NOT_APPLICABLE", "RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"]
+    amount: MoneyAmountV1
+
+class PublicReceiptV1Cost(TypedDict):
+    currency: str
+    lines: list[PublicReceiptV1CostLines]
+    total: CostTotalV1
+
+class PublicReceiptV1EventsActor(TypedDict):
+    kind: str
+
+PublicReceiptV1Events = TypedDict(
+    "PublicReceiptV1Events",
+    {
+        "seq": int,
+        "axis": Literal["authorization", "execution", "verification"],
+        "from": str,
+        "to": str,
+        "actor": PublicReceiptV1EventsActor,
+        "source": str,
+        "reason": str | None,
+        "occurred_at": str,
+    },
+)
+
+class _PublicReceiptV1Required(TypedDict):
+    schema: Literal["levyrail.public_receipt.v1"]
+    action_id: str
+    type: str
+    snapshot: PublicReceiptV1Snapshot
+    verification: PublicReceiptV1Verification
+
+class _PublicReceiptV1Optional(TypedDict, total=False):
+    target: PublicReceiptV1Target
+    authorization: PublicReceiptV1Authorization
+    execution: PublicReceiptV1Execution
+    cost: PublicReceiptV1Cost
+    events: list[PublicReceiptV1Events]
+
+class PublicReceiptV1(_PublicReceiptV1Required, _PublicReceiptV1Optional):
+    pass
+
 class ActionStatusV1Status(TypedDict):
     authorization: Literal["PENDING", "AUTHORIZED", "DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"]
     execution: Literal["NOT_STARTED", "QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"]

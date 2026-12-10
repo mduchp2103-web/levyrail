@@ -4,8 +4,8 @@
  * create does, so only a create is ever sent again, §1.8), and the types come from the OpenAPI
  * document by operation id (`pnpm --filter @levyrail/sdk generate`), so a route that changes there
  * stops compiling here (the test walks openapi.json for the paths and methods). The public
- * projection is here, except what the dashboard uses (spec §6) and `GET /public/receipts/{public_id}`
- * (no credential, and an id that is not a UUID: a later PR).
+ * projection is here, except what the dashboard uses (spec §6) and `GET /public/receipts/{public_id}`,
+ * which takes no credential and so no client: `getPublicReceipt` (./public.ts).
  */
 import type { components, operations } from "./generated/openapi.js";
 import { LevyrailError } from "./errors.js";
