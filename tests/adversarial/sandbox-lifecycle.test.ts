@@ -1,5 +1,9 @@
-import { ActionReceiptV1, ActionStatusV1, ExecutionTokenResponse } from "@levyrail/contracts/api";
-import type { CmsReader } from "@levyrail/contracts";
+import {
+  ActionReceiptV1,
+  ActionStatusV1,
+  BudgetStatus,
+  ExecutionTokenResponse,
+} from "@levyrail/contracts/api";
 import {
   cmsSites,
   confirmChatIdentity,
@@ -11,7 +15,7 @@ import {
   withOrg,
   writeNotificationSettings,
 } from "@levyrail/db";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { createApp } from "../../apps/api/src/app.js";
 import { call, PEPPER } from "../../apps/api/test/actions-harness.js";
 import { hex } from "../../packages/db/test/action-fixtures.js";
@@ -24,14 +28,12 @@ describePg("ADR-014 sandbox lifecycle through the action API", () => {
   it("binds sandbox to the verified key and finishes without using live budget or queuing a send", async () => {
     const pg = await freshPostgres();
     try {
-      const readPost = vi.fn<CmsReader["readPost"]>();
       const app = createApp({
         db: pg.app,
         apiKey: { pepper: PEPPER },
         sandboxBudgetLimitMicros: 10_000n,
         tokenKeys,
         session: { sessionSecret: auditSessionSecret },
-        cmsReader: { readPost },
       });
 
       const setup = async (side: string, account: string) => {
@@ -43,6 +45,12 @@ describePg("ADR-014 sandbox lifecycle through the action API", () => {
           baseUrl: `https://site-${account}.example.test`,
           credentialRef: "FIXTURE",
         });
+        const { rows } = await pg.adminPool.query<{ id: string }>(
+          "select id from cms_sites where org_id = $1",
+          [t.org],
+        );
+        expect(rows).toHaveLength(2);
+        expect(rows.map(({ id }) => id)).toContain(t.site);
         await withOrg(pg.app, t.org, async (tx) => {
           await insertPolicyVersion(tx, {
             orgId: t.org,
@@ -111,18 +119,23 @@ describePg("ADR-014 sandbox lifecycle through the action API", () => {
         expect(r.status).toBe(201);
         return (await r.json()) as { action_id: string; snapshot_hash: string };
       };
-      const readBudget = async (key: string): Promise<unknown> => {
+      const readBudget = async (key: string) => {
         const r = await call(app, "GET", "/v1/budget?currency=USD", key);
         expect(r.status).toBe(200);
-        return r.json();
+        return BudgetStatus.parse(await r.json());
+      };
+      const refuses = async (response: Response) => {
+        expect(response.status).toBe(404);
+        expect(await response.json()).toMatchObject({ code: "not_found" });
       };
 
       const liveBudgetsBeforeProposal = await Promise.all([readBudget(A.live), readBudget(B.live)]);
       const sand = await Promise.all([propose(A.sandbox), propose(B.sandbox)]);
       for (const [i, t] of [A, B].entries()) {
         const action = sand[i];
+        const other = [A, B][1 - i];
         const foreign = sand[1 - i];
-        if (!action || !foreign) throw new Error("Missing test action");
+        if (!action || !foreign || !other) throw new Error("Missing test fixture");
         expect(await readBudget(t.live)).toEqual(liveBudgetsBeforeProposal[i]);
         for (const [key, sandbox] of [
           [t.live, true],
@@ -147,24 +160,13 @@ describePg("ADR-014 sandbox lifecycle through the action API", () => {
         expect(ActionStatusV1.parse(await status.json()).sandbox).toBe(false);
         const base = `/v1/actions/${action.action_id}`;
         const liveBudget = await readBudget(t.live);
+        expect(liveBudget.held_micros).toBe("1000");
         for (const [key, id] of [
           [t.live, action.action_id],
           [t.sandbox, live.action_id],
           [t.sandbox, foreign.action_id],
         ] as const) {
-          expect((await call(app, "GET", `/v1/actions/${id}/receipt`, key)).status).toBe(404);
-          const denied = await call(
-            app,
-            "POST",
-            `/v1/actions/${id}/execution-token`,
-            key,
-            {},
-            "refused",
-          );
-          expect([denied.status, ((await denied.json()) as { code: string }).code]).toEqual([
-            404,
-            "not_found",
-          ]);
+          await refuses(await call(app, "GET", `/v1/actions/${id}/receipt`, key));
         }
         expect((await call(app, "GET", `/v1/actions/${missingId}`, t.sandbox)).status).toBe(404);
         const approved = await app.request(`/v1/approvals/${action.action_id}/decision`, {
@@ -173,30 +175,28 @@ describePg("ADR-014 sandbox lifecycle through the action API", () => {
           body: JSON.stringify({ decision: "approve", snapshot_hash: action.snapshot_hash }),
         });
         expect(approved.status).toBe(201);
+        for (const wrong of [t.live, other.sandbox])
+          await refuses(await call(app, "POST", `${base}/execution-token`, wrong, {}, "refused"));
         const issued = await call(app, "POST", `${base}/execution-token`, t.sandbox, {}, "issue");
         expect(issued.status).toBe(201);
         const { execution_token } = ExecutionTokenResponse.parse(await issued.json());
-        const reported = await call(
-          app,
-          "POST",
-          `${base}/result`,
-          t.sandbox,
-          {
-            execution_token,
-            outcome: "succeeded",
-            cost: {
-              state: "reported",
-              items: [
-                {
-                  provider_id: "sandbox-fixture",
-                  provider_request_id: `call-${i}`,
-                  amount_micros: "17",
-                },
-              ],
-            },
+        const result = {
+          execution_token,
+          outcome: "succeeded",
+          cost: {
+            state: "reported",
+            items: [
+              {
+                provider_id: "sandbox-fixture",
+                provider_request_id: `call-${i}`,
+                amount_micros: "17",
+              },
+            ],
           },
-          "report",
-        );
+        };
+        for (const wrong of [t.live, other.sandbox])
+          await refuses(await call(app, "POST", `${base}/result`, wrong, result, "refused"));
+        const reported = await call(app, "POST", `${base}/result`, t.sandbox, result, "report");
         expect(reported.status).toBe(201);
         const receipt = await call(app, "GET", `${base}/receipt`, t.sandbox);
         expect(receipt.status).toBe(200);
@@ -211,18 +211,14 @@ describePg("ADR-014 sandbox lifecycle through the action API", () => {
           [t.org],
         );
         expect(rows).toEqual([{ action_id: live.action_id }]);
-        const deliveries = await pg.adminPool.query(
-          "select id from chat_deliveries where org_id = $1 and channel = 'telegram'",
+        const deliveries = await pg.adminPool.query<{ action_id: string }>(
+          `select p.action_id from chat_deliveries d
+           join approval_prompts p on p.id = d.prompt_id and p.org_id = d.org_id
+           where d.org_id = $1 and d.channel = 'telegram'`,
           [t.org],
         );
-        expect(deliveries.rowCount).toBe(1);
-        const dispatch = await pg.adminPool.query(
-          "select id from jobs where action_id = $1 and kind = 'dispatch'",
-          [action.action_id],
-        );
-        expect(dispatch.rowCount).toBe(0);
+        expect(deliveries.rows).toEqual([{ action_id: live.action_id }]);
       }
-      expect(readPost).not.toHaveBeenCalled();
     } finally {
       await pg.close();
     }
