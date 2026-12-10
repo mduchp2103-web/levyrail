@@ -4,7 +4,8 @@ Each method is one row of the route table: the method and path, and whether the 
 ``Idempotency-Key`` (section 1.6: only a create does, so only a create is ever sent again, 1.8). The
 types are generated from the OpenAPI document (``levyrail.schemas``); ``tests/test_client.py``
 walks openapi.json for the paths and methods. The public projection is here, except what the
-dashboard uses (spec section 6) and ``GET /public/receipts/{public_id}`` (issue #666).
+dashboard uses (spec section 6) and ``GET /public/receipts/{public_id}``, which takes no
+credential and so no client: ``get_public_receipt`` (_public.py).
 """
 
 from __future__ import annotations
@@ -191,6 +192,11 @@ class Client:
         new_idempotency_key: Callable[[], str] | None = None,
         sleep: Callable[[float], None] | None = None,
     ) -> None:
+        # only a string: the transport's no-credential value is for the public receipt alone
+        if not isinstance(api_key, str):
+            raise ValueError(
+                "api_key must be a non-empty string of printable characters, no spaces"
+            )
         sender = Sender(
             api_key=api_key,
             base_url=base_url,

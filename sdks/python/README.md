@@ -117,7 +117,12 @@ Two things you might not expect:
   proxy, set up the route at network level (or tell us in an issue); the key is never sent anywhere but
   `base_url`.
 
-Not here yet: `GET /public/receipts/{public_id}` (issue #666).
+**The public receipt.** `levyrail.get_public_receipt(public_id, base_url=..., timeout_ms=...,
+max_retries=..., max_wait_ms=...)` reads `GET /public/receipts/{public_id}` (spec §6.6): the receipt a
+person chose to publish, for anyone who has the link. It takes **no key and no client**, and the
+request carries no `Authorization` header. The id is 22 characters of base64url; anything else is a
+`ValueError` before a request is made. It is retried as every read is; a `404` (`not_found`) is the
+same for an id that was never public, was withdrawn or is no longer eligible, and is not retried.
 
 ## Checks
 
