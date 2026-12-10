@@ -288,6 +288,12 @@ describePg("listOwnedActions (api-spec §4.8, real Postgres)", () => {
       b64(["now(); drop table actions", ten.A.made.real[0]]),
       b64(["2026-01-02T03:04:05Z", ten.A.made.real[0]]),
       b64([1, 2]),
+      // The right shape with a value that is no moment: Postgres would refuse it mid-transaction.
+      b64(["2026-13-45 99:00:00+00", ten.A.made.real[0]]),
+      b64(["2026-02-30 10:00:00+00", ten.A.made.real[0]]),
+      b64(["2026-01-02 24:00:00+00", ten.A.made.real[0]]),
+      b64(["2026-01-02 03:04:60+00", ten.A.made.real[0]]),
+      b64(["0000-01-01 00:00:00+00", ten.A.made.real[0]]),
     ])
       await expect(list(5, cursor), cursor).rejects.toBeInstanceOf(ActionCursorError);
     for (const limit of [0, -1, 101, 1.5, Number.NaN])

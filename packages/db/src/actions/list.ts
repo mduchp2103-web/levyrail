@@ -39,7 +39,38 @@ export class ActionCursorError extends Error {
 export const ACTION_LIST_MAX = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // `timestamptz::text` under UTC, as the list reads it: microseconds only when not zero.
-const STAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?\+00$/;
+const STAMP = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(\.\d{1,6})?\+00$/;
+
+/**
+ * True for a stamp that names a real moment. The shape alone is not enough: Postgres refuses
+ * `2026-13-45 99:00:00+00` and the year 0000 when it casts them, which would abort the caller's
+ * transaction for a cursor that a client wrote.
+ */
+function isMoment(stamp: string): boolean {
+  const m = STAMP.exec(stamp);
+  if (m === null) return false;
+  const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  if (year < 1) return false;
+  // Built field by field (years below 100 are not 19xx) and read back: an overflow shows.
+  const d = new Date(0);
+  d.setUTCFullYear(year, month - 1, day);
+  d.setUTCHours(hour, minute, second, 0);
+  return (
+    d.getUTCFullYear() === year &&
+    d.getUTCMonth() === month - 1 &&
+    d.getUTCDate() === day &&
+    d.getUTCHours() === hour &&
+    d.getUTCMinutes() === minute &&
+    d.getUTCSeconds() === second
+  );
+}
 
 /** The position after a row: its creation time at full precision, and its id for ties. */
 const encodeCursor = (createdAt: string, id: string): string =>
@@ -59,7 +90,7 @@ function decodeCursor(cursor: string): { createdAt: string; id: string } {
   if (!Array.isArray(parsed) || parsed.length !== 2) throw new ActionCursorError();
   const [createdAt, id] = parsed as unknown[];
   if (typeof createdAt !== "string" || typeof id !== "string") throw new ActionCursorError();
-  if (!STAMP.test(createdAt) || !UUID.test(id)) throw new ActionCursorError();
+  if (!isMoment(createdAt) || !UUID.test(id)) throw new ActionCursorError();
   return { createdAt, id };
 }
 
