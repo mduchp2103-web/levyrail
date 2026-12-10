@@ -222,11 +222,15 @@ services:
       - key: LEVYRAIL_API_URL
         sync: false
       # Proxies in front of the MCP that add to X-Forwarded-For, as LEVYRAIL_TRUSTED_PROXY_HOPS of
-      # levyrail-api (issue #871, measured on staging 7/12: [client, Render edge], so 2). With the
-      # default 0 the per-address limits count Render's edge, which changes from request to request,
-      # so they are split per edge, not per client. The MCP has no route that echoes the chain: after
-      # the first deploy a call with no key must answer 401, not 429 or 503. Re-measure when the MCP
-      # has its own domain or another proxy in front. A count, never a secret.
+      # levyrail-api (issue #871, measured on API staging 7/12: [client, Render edge], so 2). The
+      # value must EQUAL the real chain: with 0 or 1 the per-address limits count Render's edge,
+      # which changes from request to request (split per edge, not per client); above the real chain
+      # a caller who sends its own X-Forwarded-For lengthens it and picks the counted address
+      # (packages/mcp-server/src/rate-limit.ts). The MCP has no route that echoes the chain, so 2
+      # is carried over from the API's measurement, not measured on this service: confirm it on
+      # staging (the founder runs three calls from another network, as for check W) before the MCP
+      # is announced. Re-measure when it has its own domain or another proxy in front. A count,
+      # never a secret.
       - key: LEVYRAIL_MCP_TRUSTED_PROXY_HOPS
         value: "2"
 
