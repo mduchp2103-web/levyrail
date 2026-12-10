@@ -4,8 +4,8 @@
 > [spec §4.16](../api-spec-v1.md)). A signed-in person creates a sandbox key with
 > `POST /v1/api-keys` or with the sandbox box on the dashboard's API keys page. Listed keys, and
 > the status, receipt and policy preview of its actions, carry `sandbox: true`, and the dashboard
-> labels those actions SANDBOX. Public receipts are `planned` (spec §6.6), and a sandbox receipt
-> can never be one.
+> labels those actions SANDBOX. A sandbox receipt can never be made public (spec §6.6): the
+> publication call refuses it, and the public page read (`planned`) never shows one.
 
 A sandbox key lets you run the whole flow (propose, approve, token, report, receipt) without
 touching your real budget.
@@ -44,8 +44,9 @@ POST /v1/api-keys
   §4.16). `GET /v1/actions` with a sandbox key lists only its sandbox actions. The same
   `Idempotency-Key` under the two keys makes two actions.
 - **Approval in the dashboard only.** No chat prompt is sent for a sandbox action.
-- **Receipt.** It says `sandbox: true`. Publishing a receipt is `planned` (spec §6.6); when it
-  ships, a sandbox receipt is refused with `409 sandbox_receipt_not_public`.
+- **Receipt.** It says `sandbox: true`, and it cannot be made public: `POST
+/v1/actions/{id}/publication` with `"public": true` is `409 sandbox_receipt_not_public` and
+  writes nothing (spec §6.6).
 
 ## What stays the same
 
