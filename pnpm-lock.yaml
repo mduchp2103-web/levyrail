@@ -560,6 +560,9 @@ importers:
 
   packages/vat-info:
     dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@levyrail/money':
         specifier: workspace:*
         version: link:../money
