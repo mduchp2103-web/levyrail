@@ -88,6 +88,12 @@ services:
         sync: false
       - key: LEVYRAIL_SLACK_CLIENT_SECRET
         sync: false
+      # The signing secret of the same Slack app (Basic Information → App Credentials): the key of
+      # POST /internal/chat/slack, Slack's Events and Interactivity URL. 32 to 256 letters and digits, a
+      # different value from every other key; needs LEVYRAIL_CHAT_CODE_KEY. Unset: the route is off.
+      # Set it and let the API go Live BEFORE the URL is pasted into Slack (docs/runbook/oauth-apps.md §6.3).
+      - key: LEVYRAIL_SLACK_SIGNING_SECRET
+        sync: false
       # Seals the secrets of the read-only connections (Slack install, Notion, Shopify, pasted keys): 32 bytes,
       # base64, typed by the founder (`openssl rand -base64 32`, one line; never a dashboard Generate).
       # The SAME value on levyrail-worker, which opens them on each read. Unset: nothing can be connected
@@ -272,8 +278,9 @@ services:
       - key: LEVYRAIL_AUTH_RUNTIME_ROLE
         value: levyrail_auth_runtime
       # The password of the worker's login role levyrail_worker_runtime (ADR-015 §2.4): another value than
-      # the two above, same rule (24 to 256 printable characters, letters and digits only). Required once a
-      # migration has created the group levyrail_worker: the job then stops without it. The worker's
+      # the two above, same rule (24 to 256 printable ASCII characters, no spaces; letters and digits are
+      # safest). Required once a migration has created the group levyrail_worker: the job then stops without
+      # it. The worker's
       # DATABASE_URL carries the same password. Add it BEFORE the release that has that migration.
       - key: LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD
         sync: false
