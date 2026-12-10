@@ -129,7 +129,7 @@ describe("Levyrail vs building agent approvals yourself", () => {
       [
         "The approval covers the exact content and target",
         "Possible, with work",
-        "Yes. Any change after approval invalidates it",
+        "Yes. A change needs a new approval",
       ],
       [
         "One execution token per action",
@@ -154,7 +154,7 @@ describe("Levyrail vs building agent approvals yourself", () => {
       [
         "Kill switch for all agents or one API key",
         "Up to you",
-        "Yes. Levyrail never switches it off; a person of your organisation does",
+        "Yes. New actions refused and issued tokens revoked; only a person turns it off",
       ],
       ["One receipt per action", "Your own logs", "Yes"],
     ]);

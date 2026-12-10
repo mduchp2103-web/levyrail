@@ -1,3 +1,4 @@
+export * from "./chat-edit.js";
 export * from "./chat-send.js";
 export * from "./config.js";
 export * from "./credentials.js";

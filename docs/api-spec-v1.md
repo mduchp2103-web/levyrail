@@ -141,7 +141,8 @@ ASCII characters, e.g. `Idempotency-Key: "8e03978e-40d5-43e8-bc93-6894a57f9324"`
 | Same key, other input                           | `409 idempotency_key_mismatch`; nothing is written           |
 | Header missing, empty or not an RFC 9651 string | `400 idempotency_key_missing` / `400 validation_failed`      |
 
-A key is scoped to (org, agent, route). A replay is answered from the stored resource before any
+A key is scoped to (org, agent, route); the route of §4.2 and §4.3 names the action, so there a key
+is one action's. A replay is answered from the stored resource before any
 business check, so it still returns the original body after the offer has expired. Decision and
 cancel are idempotent by their natural key (the action): they take no `Idempotency-Key`. A kill switch (§4.6) is idempotent by its **state**: the same request again shows the current row and writes nothing, so it takes no key. Publishing a policy version (§4.5) is **not** idempotent and takes no key: a resend publishes another version with the same `document_hash`, which is safe for decisions (a version only changes what is decided later) but is a new number.
 
@@ -201,7 +202,7 @@ SDKs implement exactly this rule.
   any work is done. Headers and the quota endpoint are in §6.5.
 - **Lists** (`planned`): cursor pagination — `limit` (1–100, default 25) and `cursor` in the query;
   the response is `{ "data": [...], "next_cursor": string | null }`. Order is stable (newest
-  first, ties by id).
+  first, ties by id, descending).
 
 After the freeze, allowed: a new endpoint; a new **optional** request field; a new response
 field. Not allowed without `/v2`: removing or renaming a path, method, field or enum value;
@@ -514,7 +515,8 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
       `PENDING → EXPIRED | CANCELLED` (an approve row is written with its `AUTHORIZED` event). `PENDING → DENIED` only
       by source `policy`, by the system, for a `DENY`. `PENDING → REJECTED | EXPIRED | CANCELLED`
       only for a `REQUIRE_APPROVAL`. `AUTHORIZED → INVALIDATED | CANCELLED | EXPIRED` only while
-      execution is `NOT_STARTED` or `QUEUED`. Nothing else: no status is left twice.
+      execution is `NOT_STARTED` or `QUEUED`. `→ EXPIRED` is by the system: source `expire` when the
+      job of the offer's `expires_at` ends it, `decide` when a decision finds it expired. Nothing else: no status is left twice.
     - _execution, managed._ `NOT_STARTED → QUEUED` (only an action whose target is a CMS post)
       and `QUEUED → DISPATCHING` (source `dispatch`) only while `AUTHORIZED`; `QUEUED → NOT_STARTED`; `DISPATCHING → SUCCEEDED | FAILED |
 UNKNOWN` by source `dispatch`, or `→ UNKNOWN` by `claim_jobs` (the worker was lost).
@@ -762,6 +764,9 @@ What a report does to execution (ADR-007 §2.5), while the token is live:
 | 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`                                  |
 | 404       | generic `not_found`                                                                        |
 | 409       | `result_already_reported` (another key); `idempotency_key_mismatch` (same key, other body) |
+
+The token is checked before the report: a token that is not this action's is the generic `404`,
+even when the action already has its report.
 
 ### 4.4 `GET /v1/budget` — check the budget
 
@@ -1027,8 +1032,9 @@ pending, `k` known, `n` not applicable:
 - **`amount` is a value the line shows.** A `METERED` line has `metered` and a `RECONCILED` line has
   `reconciled`, and `amount` is that value: the same figure, `basis`, `level` and `exact`. The
   other values are optional (`reserved` is required on an open line, above). A `RELEASED` line spent nothing, so its `amount` is `known` or
-  `not_applicable`, never `pending`; a cap or an estimate on it is `0`, so an estimate can never
-  stand as money spent. A charge billed after the release is real and keeps its own label
+  `not_applicable`, never `pending`; a `known` amount on a cap or estimate basis is `"0"`, so an
+  estimate can never stand as money spent. Its `estimated` still shows the original estimate, as
+  what was estimated, never as what was spent (ADR-004b §4). A charge billed after the release is real and keeps its own label
   (`provider_billing`, or `operator_decision`; ADR-004b §3).
 - **A line has an operation** (`operation_id` is not null) unless its status is `NOT_APPLICABLE`.
 - **A line of kind `action` never carries `provider_usage` or `provider_billing`**, because a
@@ -1325,7 +1331,9 @@ own limit.
   `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
   (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
   any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic
-  strings), `updated_at` and `version` (ADR-009a §2.1: the row's own counter, an integer ≥ 1; `1`
+  strings; each fits 78 digits: a hold that would take the month to 10^78 is refused, and a spent
+  total that reports pushed beyond 10^78 − 1 reads as 10^78 − 1, while the true count still blocks
+  further holds that month; migration 0101, ADR-009), `updated_at` and `version` (ADR-009a §2.1: the row's own counter, an integer ≥ 1; `1`
   when the row is created and `+1` on every save, also of the same values; never a time, never
   shared with another wallet or org). Ordered by network, asset and wallet; a query parameter is
   `400 validation_failed`; a read needs no CSRF header.
