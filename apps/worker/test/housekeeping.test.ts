@@ -22,7 +22,13 @@ const { runLoop, HOUSEKEEPING_EVERY_MS, HOUSEKEEPING_STATEMENT_MS } =
 type Deps = Parameters<typeof runLoop>[0];
 
 const START = Date.parse("2027-03-04T10:00:00Z");
-const counts = { magicLinkTokens: 3, rateLimitBuckets: 2, sessions: 1, authEvents: 4 };
+const counts = {
+  magicLinkTokens: 3,
+  rateLimitBuckets: 2,
+  sessions: 1,
+  authEvents: 4,
+  oauthFlows: 5,
+};
 // Two tenants, two sites: the loop treats their jobs alike.
 const job = (id: string, org: string) => ({
   jobId: id,
@@ -95,7 +101,7 @@ it("sweeps at start-up, not again within the hour, again once the hour has passe
   expect(sweptAt).toEqual([0, H, 2 * H]);
   expect(lines).toEqual(
     Array(3).fill(
-      "worker housekeeping: magic_link_tokens=3 rate_limit_buckets=2 sessions=1 auth_events=4",
+      "worker housekeeping: magic_link_tokens=3 rate_limit_buckets=2 sessions=1 auth_events=4 oauth_flows=5",
     ),
   );
   expect(errors).toEqual([]);

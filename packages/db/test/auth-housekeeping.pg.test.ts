@@ -52,7 +52,7 @@ describePg("auth_housekeeping() (0049, real Postgres)", () => {
     await pgx.adminPool.query(`
       begin; set local session_replication_role = replica;
       delete from magic_link_tokens; delete from rate_limit_buckets;
-      delete from sessions; delete from auth_events; commit;`);
+      delete from sessions; delete from auth_events; delete from oauth_flows; commit;`);
   });
 
   /** One row of `table` for tenant k whose retention clock started `ago` before now. */
@@ -119,6 +119,7 @@ describePg("auth_housekeeping() (0049, real Postgres)", () => {
       rateLimitBuckets: 2,
       sessions: 2,
       authEvents: 2,
+      oauthFlows: 0,
     });
     for (const t of TABLES) {
       for (const id of past[t]) expect([t, await present(t, id)]).toEqual([t, false]);
@@ -130,6 +131,7 @@ describePg("auth_housekeeping() (0049, real Postgres)", () => {
       rateLimitBuckets: 0,
       sessions: 0,
       authEvents: 0,
+      oauthFlows: 0,
     });
   });
 
@@ -311,6 +313,7 @@ describePg("auth_housekeeping() (0049, real Postgres)", () => {
       rateLimitBuckets: 1,
       sessions: 1,
       authEvents: 1,
+      oauthFlows: 0,
     });
     const counted = await queryRows(
       admin,
