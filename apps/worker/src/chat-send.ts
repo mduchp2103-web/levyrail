@@ -291,23 +291,24 @@ const NOT_CONNECTED = new Set([
 const MAX_ANSWER_BYTES = 65_536;
 
 /**
- * `sendMessage` of the Bot API with the one Levyrail bot (`LEVYRAIL_TELEGRAM_BOT_TOKEN`, f2 §6).
- * The token is part of the URL, so no error of this function is ever logged or rethrown: every
- * failure becomes a `network_error`, `connect` only when the error code proves that no connection
- * was made.
+ * One method of the Bot API with the one Levyrail bot (`LEVYRAIL_TELEGRAM_BOT_TOKEN`, f2 §6):
+ * `sendMessage` here, `editMessageText` in chat-edit.ts. The token is part of the URL, so no
+ * error of this function is ever logged or rethrown: every failure becomes a `network_error`,
+ * `connect` only when the error code proves that no connection was made.
  */
-export function telegramSender(
+export function telegramMethod(
   token: string,
+  method: "sendMessage" | "editMessageText",
   opts: { readonly timeoutMs?: number; readonly fetch?: typeof fetch } = {},
-): TelegramSend {
+): (body: Readonly<Record<string, unknown>>) => Promise<DeliveryAttempt> {
   const call = opts.fetch ?? fetch;
-  const url = `https://api.telegram.org/bot${token}/sendMessage`;
-  return async (chatId, message) => {
+  const url = `https://api.telegram.org/bot${token}/${method}`;
+  return async (payload) => {
     try {
       const res = await call(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: chatId, ...message }),
+        body: JSON.stringify(payload),
         redirect: "error",
         signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
       });
@@ -336,4 +337,13 @@ export function telegramSender(
       };
     }
   };
+}
+
+/** `sendMessage` to one private chat, through `telegramMethod`. */
+export function telegramSender(
+  token: string,
+  opts: { readonly timeoutMs?: number; readonly fetch?: typeof fetch } = {},
+): TelegramSend {
+  const call = telegramMethod(token, "sendMessage", opts);
+  return (chatId, message) => call({ chat_id: chatId, ...message });
 }
