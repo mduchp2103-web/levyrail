@@ -158,6 +158,15 @@ const limitOf = (r: LimitRow): WalletLimit => ({
   },
 });
 
+/**
+ * The largest total a wallet's read states: 10^78 - 1, the largest number an amount's 78 digits
+ * hold. Holds cannot pass it (`wallet_hold`, 0101), but a spent hold counts the reported amount
+ * when that is larger (0062), and a report is recorded, never refused: a spent total beyond it is
+ * read as exactly this value. The stored events keep what was counted, and the wallet admits
+ * no further hold that month.
+ */
+const TOTAL_CEILING = (10n ** 78n - 1n).toString();
+
 /** The limits of `orgId`'s wallets with their totals, by wallet key; `limit` rows at most. */
 const readLimits = (tx: Db, orgId: string, limit: number, key?: WalletKey) =>
   rowsOf<LimitRow>(
@@ -166,9 +175,9 @@ const readLimits = (tx: Db, orgId: string, limit: number, key?: WalletKey) =>
         select l.network, l.asset, l.wallet, l.max_per_payment::text, l.max_per_day::text,
                l.max_per_month::text, l.allowed_recipients, l.updated_at, l.version,
                coalesce(sum(s.amount) filter (where e.kind is null and s.counted_day = c.d), 0)::text as held_today,
-               coalesce(sum(e.counted_amount) filter (where e.kind = 'SPENT' and s.counted_day = c.d), 0)::text as spent_today,
+               least(coalesce(sum(e.counted_amount) filter (where e.kind = 'SPENT' and s.counted_day = c.d), 0), ${TOTAL_CEILING}::numeric)::text as spent_today,
                coalesce(sum(s.amount) filter (where e.kind is null), 0)::text as held_this_month,
-               coalesce(sum(e.counted_amount) filter (where e.kind = 'SPENT'), 0)::text as spent_this_month
+               least(coalesce(sum(e.counted_amount) filter (where e.kind = 'SPENT'), 0), ${TOTAL_CEILING}::numeric)::text as spent_this_month
           from wallet_limits l
           cross join clock c
           left join wallet_spend s on s.org_id = l.org_id and s.network = l.network

@@ -52,7 +52,7 @@ async function receiptPage(
     },
   };
   render(<ReceiptPage api={api} id={ACTION_A1} />);
-  await screen.findByRole("heading", { name: "Receipt" });
+  await screen.findByRole("region", { name: "Execution" });
 }
 const term = (name: string) =>
   screen.getByText(name, { selector: "dt" }).nextElementSibling?.textContent;
@@ -183,7 +183,7 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
     const fake = createFakeApi(orgs);
     fake.signInAs(ORG_A);
     render(<ReceiptPage api={fake} id={ACTION_A1} />);
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).not.toContain("b.example.net");
     expect([term("Workflow"), term("Target"), term("URL")]).toEqual([
       "none",
@@ -200,7 +200,7 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
     const fake = createFakeApi(orgs);
     fake.signInAs(ORG_A);
     render(<ReceiptPage api={fake} id={ACTION_A1} />);
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(term("Target")).toBe("not reported");
     expect(screen.queryByText("URL", { selector: "dt" })).toBeNull();
   });
@@ -218,7 +218,7 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
       }),
     };
     render(<ReceiptPage api={api} id={ACTION_A1} />);
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(term("Target")).toBe('unknown target kind "http_request": not shown');
     expect(screen.queryByText("Site", { selector: "dt" })).toBeNull();
     expect(screen.queryByText("Post", { selector: "dt" })).toBeNull();
