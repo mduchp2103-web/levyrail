@@ -10,7 +10,7 @@ Render**, không dán vào GitHub, chat hay file trong repo. **Client ID không 
 thì bí mật.** Cất Client Secret vào trình quản lý mật khẩu.
 
 Cả ba nơi dưới đây cần địa chỉ gọi lại (callback / redirect URL). Dịch vụ web và API cùng một nguồn
-(ADR-002) nên mọi địa chỉ nằm trên `https://app.levyrail.com` (đổi tên miền thì đổi đúng phần đầu):
+(ADR-002) nên mọi địa chỉ nằm trên `https://app.levyrail.com` (đổi tên miền thì đổi đúng phần đầu). Ngoại lệ duy nhất: địa chỉ webhook Slack ở bước 6.4 nằm trên host của API (`https://levyrail-api.onrender.com/...`), đừng "sửa" nó về `app.levyrail.com`:
 
 | Ứng dụng                               | Địa chỉ gọi lại                                                 |
 | -------------------------------------- | --------------------------------------------------------------- |
@@ -103,13 +103,17 @@ không bao giờ xin quyền Search Console (ADR-011b §2.2). Cùng project `lev
 
 - [ ] **6.1.** [api.slack.com/apps](https://api.slack.com/apps) → _Create New App_ → _From scratch_, tên `Levyrail`. _OAuth & Permissions_ → _Redirect URLs_: `https://app.levyrail.com/v1/chat/slack/install/callback` (khớp từng ký tự). _Bot Token Scopes_: **chỉ** `chat:write`, `im:write`, `im:history` (không thêm _User Token Scopes_).
 - [ ] **6.2.** Render → `levyrail-api` → thêm `LEVYRAIL_SLACK_CLIENT_ID` và `LEVYRAIL_SLACK_CLIENT_SECRET` (_Basic Information → App Credentials_). _Save_ một lần. Để trống cả hai thì nút cài tắt; chỉ điền một nửa thì API không khởi động. Route cài chỉ bật khi có thêm đăng nhập và `LEVYRAIL_CONNECTOR_SECRET_KEY`: biến này phải có **cùng một giá trị** ở `levyrail-api` (niêm phong) và `levyrail-worker` (mở khi đọc); sinh bằng `openssl rand -base64 32`, một dòng, không dùng nút Generate của dashboard.
+- [ ] **6.3.** Liên kết bằng mã trong tin nhắn riêng và nút Approve/Reject đều vào **một** địa chỉ của API, ký bằng _Signing Secret_ của ứng dụng. _Basic Information → App Credentials → Signing Secret_ → Render → `levyrail-api` → thêm `LEVYRAIL_SLACK_SIGNING_SECRET` (32 đến 256 chữ và số, khác mọi khoá khác; cần `LEVYRAIL_CHAT_CODE_KEY` đã có ở api). Chọn _Save only_, rồi _Deploy a specific commit_ đúng commit Điều phối nêu (đừng dùng _Deploy latest commit_), và **đợi deploy Live trước khi làm 6.4**: Slack gọi địa chỉ ngay khi bạn dán, và khi biến chưa có thì route chưa tồn tại, bước xác minh sẽ báo lỗi.
+- [ ] **6.4.** _Event Subscriptions_ → bật → _Request URL_: `https://levyrail-api.onrender.com/internal/chat/slack` (host của **API**, không phải `app.levyrail.com`: web chỉ chuyển tiếp `/v1/*` và `/public/*`). Đợi chữ _Verified_. _Subscribe to bot events_: **chỉ** `message.im`. _Interactivity & Shortcuts_ → bật → _Request URL_: **cùng** địa chỉ trên. Lưu cả hai trang. Việc cài ứng dụng vào workspace thật là nút _Add to Slack_ của Levyrail ở 6.6, nút _Install_ hay _Reinstall_ của Slack không thay được nó (chỉ bấm nếu Slack đòi).
+- [ ] **6.5.** _App Home_ → _Show Tabs_ → bật _Messages Tab_ và tick _Allow users to send Slash commands and messages from the messages tab_. Không có bước này người dùng không nhắn được mã vào tin nhắn riêng với ứng dụng.
+- [ ] **6.6.** Thử: dashboard → kết nối Slack → _Add to Slack_ → cho phép. Rồi lấy mã liên kết ở dashboard và gửi nguyên văn vào tin nhắn riêng với ứng dụng Levyrail trong Slack; dashboard hiện danh tính chờ xác nhận: bấm xác nhận. Rồi tạo một hành động cần duyệt và bấm Approve hoặc Reject trong Slack: thấy một câu trả lời riêng (chỉ mình bạn thấy) là nửa Interactivity chạy.
 
 ## Sau khi lưu
 
 Render → `levyrail-api` → _Events_: lần deploy mới nhất phải là **Live** (nếu thất bại, Render giữ
 bản cũ chạy và `/ready` vẫn 200 dù biến chưa có hiệu lực; log nêu tên biến sai). Rồi mở
 `https://levyrail-api.onrender.com/ready` → 200. Báo ở #278 "[Đức] OAuth: Google/GitHub/Notion/
-Shopify xong, giờ …"; C2 thử đăng nhập bằng từng nhà cung cấp và ghi kết quả. Nút đăng nhập Google
+Shopify/Slack xong, giờ …"; C2 thử đăng nhập bằng từng nhà cung cấp và ghi kết quả. Nút đăng nhập Google
 và GitHub chỉ hiện khi cặp biến của nhà cung cấp đó đã đặt (`GET /v1/auth/providers`); Notion và
 Shopify chưa đặt thì nút kết nối báo lỗi 404. Đặt nửa cặp (chỉ ID hoặc chỉ secret) thì API không
 khởi động. Đổi hay mất Client Secret: tạo lại ở nhà cung cấp, thay giá trị trong Render, _Save_.

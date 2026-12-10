@@ -32,6 +32,7 @@ import {
   policies,
   priceVersions,
   publishAttempts,
+  readVatReceipt,
   users,
   verificationResults,
 } from "@levyrail/db";
@@ -632,6 +633,19 @@ function costOf(currency: string, costed: readonly Costed[]): CostV1 {
   };
 }
 
+/**
+ * `receipt.vat` (ADR-012 §2.5, api-spec §4.13): null without facts or before settlement, pending
+ * until the first block, otherwise the latest block. The block is the pure package's `VatInfo`;
+ * its `version` and `as_of` are the row's, whatever keys of that name the stored JSON holds. The
+ * receipt's own contract check refuses a block that is not a `VatInfo`.
+ */
+async function vatOf(tx: Db, actionId: string): Promise<Record<string, unknown> | null> {
+  const v = await readVatReceipt(tx, actionId);
+  if (v === null) return null;
+  if ("status" in v) return { status: v.status };
+  return { ...v.block, version: v.version, as_of: iso(v.asOf) };
+}
+
 /** Text a reader can be shown as it is stored, else null (spec §3.2 rule 9): the contract's own rule. */
 const READABLE = ActionReceiptV1.shape.events.element.shape.reason;
 const readable = (v: string | null) => (READABLE.safeParse(v).success ? v : null);
@@ -923,6 +937,8 @@ export async function buildReceipt(
       results,
     },
     cost: costOf(own?.currency ?? currency, cost),
+    // The block is redacted with the snapshot (ADR-012 §2.6): an erased org's receipt has none.
+    vat: erasedAt !== null ? null : await vatOf(tx, a.id),
     // The whole chain, never filtered: the contract replays it (spec §3.2 rule 15).
     events: events.map((e) => ({
       seq: e.seq,

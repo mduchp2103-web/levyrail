@@ -449,6 +449,7 @@ async function startApi(
       ? {}
       : { emailChecks: { emailSender: mailSender, appOrigin: signIn.appOrigin } }),
     ...(e2eOutbox === null ? {} : { e2eOutbox }),
+    ...(auth.clientAddressDiag === null ? {} : { clientAddressDiag: auth.clientAddressDiag }),
     // The report branding (F3 §3, api-spec §4.12a): two session routes over migration 0079.
     branding: dbBrandingStore(db),
     maxLiveKeys: auth.limits.maxLiveKeys,

@@ -405,9 +405,10 @@ Recorded after the first slices of LEV-006/LEV-008 were written and reviewed (mi
 0029; PRs #266, #267, #275). Each item changes or sharpens a sentence of §2; none widens what a
 caller may do.
 
-1. **Sign-in database role (ADR-005a).** `create_magic_link`, `consume_magic_link` and the later
-   single sign-in function (consume the token → provision when new → create the session, one
-   transaction) are executable only by `levyrail_auth`. The API holds a second pool for the auth
+1. **Sign-in database role (ADR-005a).** `create_magic_link` and the single sign-in function
+   `sign_in_with_magic_link` (consume the token → provision when new → create the session, one
+   transaction) are executable only by `levyrail_auth`. (`consume_magic_link`, the first form, lost
+   that right in migration 0105: no route called it, and it stays for the owner only.) The API holds a second pool for the auth
    routes (`DATABASE_URL_AUTH`); outside development it refuses to start when that variable is
    missing or equal to `DATABASE_URL`. So §2.2's `provision_account(email)` and a separate
    "create session" call do not exist: no function takes a bare e-mail address from a runtime

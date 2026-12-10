@@ -8,6 +8,9 @@ import { createOrg } from "../../packages/db/test/fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../packages/db/test/pg.js";
 
 const h = (s: string) => createHash("sha256").update(s).digest("hex");
+// 0105 (#385): a token is spent by the sign-in step only; consume_magic_link is the owner's.
+const SIGN_IN =
+  "select person_id from sign_in_with_magic_link($1, $2, $3, interval '1 hour', 1000, 1000000, 'USD', null)";
 async function as(
   pg: FreshPostgres,
   role: string,
@@ -91,7 +94,7 @@ describePg("0027 magic links — C4 adversarial cases", () => {
         "insert into magic_link_tokens values (gen_random_uuid(), 'x@example.com', $1, $2, now(), now() + interval '1 hour', null)",
         [h("fake"), h("ip")],
       );
-      const r = await q("select email from consume_magic_link($1)", [h("fake")]);
+      const r = await q(SIGN_IN, [h("fake"), h("s-fake"), h("ip")]);
       if (r.rows.length > 0)
         throw Object.assign(new Error("fake consumed"), { code: "FAKE_TOKEN_ACCEPTED" });
     });
@@ -100,8 +103,7 @@ describePg("0027 magic links — C4 adversarial cases", () => {
         pg.adminPool.connect().then(async (c) => {
           try {
             await c.query("set role levyrail_auth");
-            return (await c.query("select email from consume_magic_link($1)", [h("t1")])).rows
-              .length;
+            return (await c.query(SIGN_IN, [h("t1"), h(`s${Math.random()}`), h("ip")])).rows.length;
           } finally {
             await c.query("reset role");
             c.release();
@@ -110,6 +112,9 @@ describePg("0027 magic links — C4 adversarial cases", () => {
       ),
     );
     out.consumeTwiceConcurrently = twice.sort().join(",");
+    out.authOldConsume = await as(pg, "levyrail_auth", (q) =>
+      q("select email from consume_magic_link($1)", [h("t1")]),
+    );
     const holder = await pg.adminPool.connect();
     await holder.query("begin");
     await holder.query("set local role levyrail_app");
@@ -141,6 +146,7 @@ describePg("0027 magic links — C4 adversarial cases", () => {
       authCreateUpper: "23514", // e-mail must be normalised by the caller
       authTempShadow: "ok", // a temp table named magic_link_tokens is not used by the function
       consumeTwiceConcurrently: "0,1", // two concurrent consumes: exactly one wins
+      authOldConsume: "42501", // 0105 (#385): the auth role can no longer spend a token without signing in
       lockedByAppRole: "55P03", // a held per-email lock fails fast instead of waiting
       lockedWaitMs: "<4s",
       ttlTwoHours: "22023", // lifetime above the allowed maximum is refused
