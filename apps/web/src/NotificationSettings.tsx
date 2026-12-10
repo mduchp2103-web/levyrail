@@ -68,6 +68,11 @@ export function NotificationSettings({
   bot?: string | undefined;
 }) {
   const [load, setLoad] = useState<Load>("loading");
+  // The chat accounts below are shown once the first read of the settings has an answer: the
+  // forms it brings would push them down (layout shift). Later reads keep the page as it is.
+  // While hidden they are out of the accessibility tree too, so nothing half-shown is announced.
+  const [settled, setSettled] = useState(false);
+  if (!settled && load !== "loading") setSettled(true);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{
@@ -580,7 +585,12 @@ export function NotificationSettings({
             " The page now shows what the server has."}
         </p>
       )}
-      {chat !== undefined && <ChatAccounts api={chat} bot={bot} onList={onList} />}
+      {chat !== undefined && (
+        // Mounted at once, so its read runs alongside the settings read; shown with them.
+        <div hidden={!settled}>
+          <ChatAccounts api={chat} bot={bot} onList={onList} />
+        </div>
+      )}
     </section>
   );
 }

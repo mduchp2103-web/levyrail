@@ -6,14 +6,24 @@
 // - Approvals: the Site filter grew from "All" to a site id when the actions came, wrapped on a
 //   phone and pushed the list down (CLS 0.080 on a 390px phone). It is now wide enough for a site id
 //   from the start (0.008), and still fits a 320px phone (no sideways scroll).
+// - Policy: the policy arrived above the "Preview a draft" link and the publish form, which were
+//   already shown, and pushed them down (CLS 0.277 on a desktop, 0.339 on a phone, with 400 ms
+//   per answer). They now appear with the first answer, and a later read keeps them (0.000).
+// - Notifications: the settings forms arrived above "Your chat accounts" (0.053 / 0.071). That
+//   section is mounted at once, so its own read runs alongside, and shown with the first answer
+//   of the settings (0.000, and the page is ready no later than before).
 // The layout itself runs in a browser, not in jsdom: these cases pin the rules that do it.
-// Two-tenant data: the filter is checked with each of two workspaces.
-import { cleanup, render, screen } from "@testing-library/react";
+// Two-tenant data: each case is checked with each of two workspaces.
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionQueue } from "../src/ActionQueue.js";
 import { createFakeApi } from "../src/fake-api.js";
+import { NotificationSettings } from "../src/NotificationSettings.js";
+import type { ChatApi, NotificationsApi } from "../src/notifications.js";
+import type { PolicyApi, PolicyVersion } from "../src/policy.js";
+import { PolicyScreen } from "../src/PolicyScreen.js";
 import { ORG_A, ORG_B, SITE_A, SITE_B, twoOrgs } from "./fixtures.js";
 
 afterEach(cleanup);
@@ -59,4 +69,119 @@ describe("the Site filter of the approvals does not grow when the actions come",
     await screen.findByRole("option", { name: site });
     expect(screen.getByRole("combobox", { name: /^Site/ }).classList).toContain("site-filter");
   });
+});
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (why: unknown) => void = () => undefined;
+  const promise = new Promise<T>((ok, no) => {
+    resolve = ok;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+const policyOf = (org: string, version: number): PolicyVersion => ({
+  version,
+  document_hash: (org === ORG_A ? "a" : "b").repeat(64),
+  created_at: "2026-12-02T10:00:00.000Z",
+  document: {
+    schema: "levyrail.policy.v1",
+    default: "REQUIRE_APPROVAL",
+    rules: [{ id: `rule-of-${org}`, effect: "DENY" }],
+  },
+});
+const unused = () => Promise.reject(new Error("not in this test"));
+
+describe("the policy page shows what is below the policy with its first answer", () => {
+  const below = () => [
+    screen.queryByRole("link", { name: "Preview a draft on your past actions" }),
+    screen.queryByRole("button", { name: "Review before publishing" }),
+  ];
+
+  it.each([
+    [ORG_A, 3],
+    [ORG_B, 7],
+  ])("for %s: nothing below while the policy is read, all of it once it is", async (org, v) => {
+    const read = deferred<PolicyVersion>();
+    const api: PolicyApi = { getPolicy: () => read.promise };
+    render(<PolicyScreen api={api} publish={{ publishPolicy: unused }} />);
+    expect(below()).toEqual([null, null]);
+    await act(async () => {
+      read.resolve(policyOf(org, v));
+      await read.promise;
+    });
+    expect(below().every((el) => el !== null)).toBe(true);
+    expect(document.body.textContent).toContain(`rule-of-${org}`);
+  });
+
+  it("a read that failed shows the form too: the failure is the answer", async () => {
+    const read = deferred<PolicyVersion>();
+    render(
+      <PolicyScreen api={{ getPolicy: () => read.promise }} publish={{ publishPolicy: unused }} />,
+    );
+    await act(async () => {
+      read.reject(new TypeError("network"));
+      await read.promise.catch(() => undefined);
+    });
+    expect(await screen.findByText("Could not read the policy.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review before publishing" })).not.toBeNull();
+  });
+
+  it("another workspace starts again: B's form waits for B's policy, and nothing of A stays", async () => {
+    const readB = deferred<PolicyVersion>();
+    const { rerender } = render(
+      <PolicyScreen
+        api={{ getPolicy: () => Promise.resolve(policyOf(ORG_A, 3)) }}
+        publish={{ publishPolicy: unused }}
+      />,
+    );
+    await screen.findByRole("button", { name: "Review before publishing" });
+    rerender(
+      <PolicyScreen api={{ getPolicy: () => readB.promise }} publish={{ publishPolicy: unused }} />,
+    );
+    expect(below()).toEqual([null, null]);
+    expect(document.body.textContent).not.toContain(`rule-of-${ORG_A}`);
+    await act(async () => {
+      readB.resolve(policyOf(ORG_B, 7));
+      await readB.promise;
+    });
+    expect(below().every((el) => el !== null)).toBe(true);
+  });
+});
+
+describe("the notification settings show the chat accounts with the settings", () => {
+  const chatOf = (org: string, sent: string[]): ChatApi => ({
+    createChatLink: unused,
+    listChatIdentities: () => {
+      sent.push(`list ${org}`);
+      return Promise.resolve({ identities: [] });
+    },
+    confirmChatIdentity: unused,
+    revokeChatIdentity: unused,
+  });
+
+  it.each([ORG_A, ORG_B])(
+    "for %s: the chat list is read at once, and shown once the settings answer",
+    async (org) => {
+      const sent: string[] = [];
+      const settings = deferred<Awaited<ReturnType<NotificationsApi["getNotificationSettings"]>>>();
+      const api: NotificationsApi = {
+        getNotificationSettings: () => settings.promise,
+        putNotificationSettings: unused,
+        createEmailCheck: unused,
+      };
+      render(<NotificationSettings api={api} chat={chatOf(org, sent)} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(sent).toEqual([`list ${org}`]);
+      expect(screen.queryByRole("region", { name: "Your chat accounts" })).toBeNull();
+      await act(async () => {
+        settings.resolve({ chat_enabled: false, chat_ceiling: null, destinations: [] });
+        await settings.promise;
+      });
+      expect(screen.getByRole("region", { name: "Your chat accounts" })).toBeTruthy();
+      expect(sent).toEqual([`list ${org}`]);
+    },
+  );
 });
