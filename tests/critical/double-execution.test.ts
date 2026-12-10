@@ -337,7 +337,7 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
       // api-spec §4.2: 409 action_not_executable, detail `managed` (issue #772, fixed in #1218).
       const refused = await requestToken(f, side, m.action_id, "t1");
       expect(refused.status).toBe(409);
-      expect(await refused.json()).toMatchObject({
+      expect(await json(refused)).toMatchObject({
         code: "action_not_executable",
         detail: "managed",
       });
