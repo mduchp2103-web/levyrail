@@ -27,6 +27,8 @@ const adminUrl = process.env.DATABASE_URL;
 const suffix = randomBytes(5).toString("hex");
 const dbName = `levyrail_seed_${suffix}`;
 const runtimeRole = `levyrail_sd_${suffix}`;
+const workerLogin = `levyrail_sdwk_${suffix}`;
+const WORKER_PASSWORD = `wk-canary-${randomBytes(12).toString("hex")}`;
 const RUNTIME_PASSWORD = `rt-${randomBytes(16).toString("hex")}`;
 const urlFor = (database: string, user?: string, password?: string) => {
   const u = new URL(adminUrl ?? "postgres://x@localhost/x");
@@ -349,6 +351,8 @@ describe.skipIf(adminUrl === undefined)("seed on a migrated database (real Postg
         MIGRATION_DATABASE_URL: urlFor(dbName),
         LEVYRAIL_RUNTIME_ROLE: runtimeRole,
         LEVYRAIL_RUNTIME_ROLE_PASSWORD: RUNTIME_PASSWORD,
+        LEVYRAIL_WORKER_RUNTIME_ROLE: workerLogin,
+        LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: WORKER_PASSWORD,
       }),
     );
   }, 180_000);
@@ -356,6 +360,7 @@ describe.skipIf(adminUrl === undefined)("seed on a migrated database (real Postg
     await on(urlFor("postgres"), async (c) => {
       await c.query(`drop database if exists ${dbName} with (force)`);
       await c.query(`drop role if exists ${runtimeRole}`);
+      await c.query(`drop role if exists ${workerLogin}`);
     });
   });
 

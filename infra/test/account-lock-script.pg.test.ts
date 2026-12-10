@@ -18,6 +18,8 @@ if (adminUrl === undefined && process.env.CI !== undefined)
 const suffix = randomBytes(5).toString("hex");
 const dbName = `levyrail_lock_${suffix}`;
 const runtimeRole = `levyrail_lk_${suffix}`;
+const workerLogin = `levyrail_lkwk_${suffix}`;
+const WORKER_PASSWORD = `wk-canary-${randomBytes(12).toString("hex")}`;
 const urlFor = (database: string) => {
   const u = new URL(adminUrl ?? "postgres://x@localhost/x");
   u.pathname = `/${database}`;
@@ -84,6 +86,8 @@ describe.skipIf(adminUrl === undefined)("account-lock.sh (real PostgreSQL, two t
         MIGRATION_DATABASE_URL: urlFor(dbName),
         LEVYRAIL_RUNTIME_ROLE: runtimeRole,
         LEVYRAIL_RUNTIME_ROLE_PASSWORD: `rt-${randomBytes(12).toString("hex")}`,
+        LEVYRAIL_WORKER_RUNTIME_ROLE: workerLogin,
+        LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: WORKER_PASSWORD,
       }),
     );
     const org = async (name: string, kind: string, parent: string | null) =>
@@ -103,6 +107,7 @@ describe.skipIf(adminUrl === undefined)("account-lock.sh (real PostgreSQL, two t
     await on(urlFor("postgres"), async (c) => {
       await c.query(`drop database if exists ${dbName} with (force)`);
       await c.query(`drop role if exists ${runtimeRole}`);
+      await c.query(`drop role if exists ${workerLogin}`);
     });
   });
 
