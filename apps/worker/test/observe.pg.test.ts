@@ -100,7 +100,7 @@ describePg("reconcile job of a generic action: observation by http_check (real P
     env: { LEVYRAIL_ENV: "development" },
   });
   const deps = (over: { registry?: typeof registry; read?: boolean } = {}) => ({
-    db: app,
+    db: pgx.worker,
     reader: null as never, // a generic action never reads a CMS
     now: () => new Date(),
     registry: over.registry ?? registry,

@@ -176,7 +176,7 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
     const deadline = Date.now() + 30_000;
     await runLoop(
       {
-        db: app,
+        db: pgx.worker,
         reader: cms,
         writer: cms,
         now: () => new Date(),
