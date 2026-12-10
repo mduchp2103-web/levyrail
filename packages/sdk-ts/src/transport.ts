@@ -30,6 +30,20 @@ export interface TransportOptions {
   readonly newIdempotencyKey?: () => string;
 }
 
+/**
+ * The same options with no credential, for a route the spec marks `none` (the public receipt,
+ * §6.6): no `Authorization` header and no cookie is ever sent. Not a `ClientOptions`: a client
+ * always has a key.
+ */
+export type NoCredentialTransportOptions = Omit<TransportOptions, "apiKey"> & {
+  readonly apiKey: typeof NO_CREDENTIAL;
+};
+/**
+ * The one value that means "send no credential". A symbol the package does not export: no caller
+ * can pass it to `createClient`, typed or not, so a client never goes out without its key.
+ */
+export const NO_CREDENTIAL: unique symbol = Symbol("no credential");
+
 /** Per call. */
 export interface CallOptions {
   /** Your own `Idempotency-Key` (1–255 printable ASCII characters); the SDK makes one otherwise. */
@@ -161,8 +175,10 @@ export function checkId(value: string): string {
   return value;
 }
 
-export function createTransport(options: TransportOptions) {
-  if (!KEY_PATTERN.test(options.apiKey))
+export function createTransport(options: TransportOptions | NoCredentialTransportOptions) {
+  const apiKey = options.apiKey;
+  // (`typeof`: `test` turns null into "null", which would pass and be sent as a key)
+  if (apiKey !== NO_CREDENTIAL && (typeof apiKey !== "string" || !KEY_PATTERN.test(apiKey)))
     throw new TypeError("apiKey must be a non-empty string of printable characters, no spaces");
   const baseUrl = checkBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
   const timeoutMs = options.timeoutMs ?? 30_000;
@@ -223,7 +239,10 @@ export function createTransport(options: TransportOptions) {
     try {
       res = await doFetch(req.url, {
         method: req.method,
-        headers: { ...req.headers, Authorization: `Bearer ${options.apiKey}` },
+        ...(apiKey === NO_CREDENTIAL
+          ? // nothing that names anyone: no key, and no cookie a browser would add on its own
+            { headers: req.headers, credentials: "omit" as const }
+          : { headers: { ...req.headers, Authorization: `Bearer ${apiKey}` } }),
         signal: controller.signal,
         // The API never redirects. A redirect would send the same request, and the key, to a place
         // the caller did not name, so it is refused, not followed.

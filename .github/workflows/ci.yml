@@ -222,12 +222,14 @@ jobs:
       - if: steps.scope.outputs.mode == 'filtered' && steps.scope.outputs.check_dirs != ''
         env:
           DIRS: ${{ steps.scope.outputs.check_dirs }}
-        # The root `pnpm lint` script sets 8192 itself; the job's 4096 is not enough when a PR
-        # reaches most of the repository (a change in packages/db): ESLint ran out of memory (C1,
-        # #278 of 1/12). `pnpm exec` would put `node-options` of .npmrc (4096) over any env of this
-        # step, so the heap size is written here and the binary is called directly. 16 GB runner.
+        # One ESLint process per directory (infra/ci/lint.sh, the same script as `pnpm lint`): one
+        # `eslint dir1 dir2 ...` keeps the TypeScript program of all of them in one heap and ran out
+        # of memory at 8 GB when a change in packages/contracts reached 23 directories (C3 on #1178,
+        # #278 7575574912; before that C1 on #469, #278 of 1/12). `pnpm exec` would put `node-options`
+        # of .npmrc (4096) over any env of this step, so the heap size is written here and lint.sh is
+        # called directly; it gives each process that heap. Founder, #278 7579940325 point 3.
         run: |
-          NODE_OPTIONS=--max-old-space-size=8192 ./node_modules/.bin/eslint $DIRS
+          NODE_OPTIONS=--max-old-space-size=4096 bash infra/ci/lint.sh $DIRS
           pnpm exec prettier --check .
       - if: steps.scope.outputs.mode == 'full'
         run: pnpm typecheck
