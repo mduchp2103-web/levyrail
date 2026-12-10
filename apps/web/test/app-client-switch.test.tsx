@@ -24,7 +24,7 @@ const session = (org: string) => ({
 });
 const noHumanCheck = () => Promise.reject(new Error("not used"));
 
-function server() {
+function server(loseSwitchAnswer = false) {
   let current = A1;
   const sent: string[] = [];
   const answer = (status: number, body: unknown, tag: string | null = tagOf(current)) => {
@@ -47,6 +47,7 @@ function server() {
     if (path === "/v1/session/client" && method === "POST") {
       const body = typeof init?.body === "string" ? init.body : "{}";
       current = (JSON.parse(body) as { client_id: string }).client_id;
+      if (loseSwitchAnswer) return Promise.reject(new TypeError("network"));
       return answer(200, { ...session(current), csrf_token: "t2" });
     }
     if (path === "/v1/actions") {
@@ -81,6 +82,21 @@ describe("switching client in the dashboard", () => {
     for (const ofA1 of [SITE_A, ACTION_A1, "Shop One"])
       expect(document.body.innerHTML).not.toContain(ofA1);
     expect(window.location.pathname).toBe("/");
+    expect(s.sent.filter((r) => r === "POST /v1/session/client")).toHaveLength(1);
+    expect(document.activeElement?.tagName).toBe("MAIN");
+  });
+
+  it("the switch was applied but its answer was lost: the app asks again and shows only A2", async () => {
+    const s = server(true);
+    render(<App client={s.client} humanCheck={noHumanCheck} />);
+    await screen.findByText(SITE_A, { selector: "td" });
+    fireEvent.click(screen.getByRole("button", { name: "Clients" }));
+    fireEvent.change(await screen.findByRole("combobox", { name: "Client" }), {
+      target: { value: A2 },
+    });
+    await screen.findByText(SITE_B, { selector: "td" });
+    for (const ofA1 of [SITE_A, ACTION_A1, "Shop One"])
+      expect(document.body.innerHTML).not.toContain(ofA1);
     expect(s.sent.filter((r) => r === "POST /v1/session/client")).toHaveLength(1);
   });
 

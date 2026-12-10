@@ -100,6 +100,15 @@ export function App({ client, humanCheck }: AppProps) {
     main.current.focus();
   }, [path]);
 
+  // After a client switch the picker that had the focus is gone (the page is remounted for the
+  // new client, maybe on the same path): the focus starts at the new content (WCAG 2.4.3).
+  const focusAfterSwitch = useRef(false);
+  useEffect(() => {
+    if (!focusAfterSwitch.current || state.kind !== "signed-in") return;
+    focusAfterSwitch.current = false;
+    main.current?.focus();
+  }, [state]);
+
   const stateNow = useRef(state);
   stateNow.current = state;
   // One channel per tab: a channel does not hear its own messages, the other tabs do.
@@ -399,7 +408,10 @@ export function App({ client, humanCheck }: AppProps) {
               key={session.org.id}
               api={screens}
               current={session.org.id}
-              onSwitched={signedIn}
+              onSwitched={(next) => {
+                focusAfterSwitch.current = true;
+                signedIn(next);
+              }}
               onUnknown={() => {
                 load(true);
               }}

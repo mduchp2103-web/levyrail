@@ -225,7 +225,7 @@ describe("adding a client", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
     typeName("Client A3");
     submit();
-    await screen.findByText("You have reached the number of clients of the free plan.");
+    await screen.findByText("You have reached the free plan's limit of clients.");
     expect(switched).toEqual([]);
   });
 
@@ -238,9 +238,98 @@ describe("adding a client", () => {
     typeName("Client A3");
     submit();
     await screen.findByText(
-      "The client was added, but too many changes were made for now. Choose it later.",
+      "The client was added, but too many changes were made. Choose it from the list later.",
     );
     expect(calls).toEqual(["list", "add Client A3 key-1", `switch ${A3}`, "list"]);
     expect(switched).toEqual([]);
+  });
+
+  it("after no usable answer, a refusal of the retry keeps the key: the first may have added it", async () => {
+    let n = 0;
+    const { calls } = setup("a", {
+      addClient: (name) =>
+        ++n === 1
+          ? Promise.reject(new TypeError("network"))
+          : n === 2
+            ? Promise.reject(refusal(429, "rate_limited"))
+            : Promise.resolve({ id: A3, name }),
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    submit();
+    await screen.findByText(/Adding it again is safe\./);
+    submit();
+    await screen.findByText("Too many changes for now. Try again later.");
+    submit();
+    await screen.findByRole("button", { name: "Add a client" });
+    expect(calls.filter((c) => c.startsWith("add"))).toEqual([
+      "add Client A3 key-1",
+      "add Client A3 key-1",
+      "add Client A3 key-1",
+    ]);
+  });
+
+  it("Cancel after no usable answer keeps the name and the key, and reads the list again", async () => {
+    const { calls } = setup("a", { addClient: () => Promise.reject(new TypeError("network")) });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    submit();
+    await screen.findByText(/Adding it again is safe\./);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    expect(screen.getByLabelText<HTMLInputElement>("Name of the client").value).toBe("Client A3");
+    submit();
+    await screen.findByText(/Adding it again is safe\./);
+    expect(calls).toEqual(["list", "add Client A3 key-1", "list", "add Client A3 key-1"]);
+  });
+
+  it("added, then no usable answer to the switch: says it was added, asks the app, reads the list", async () => {
+    const { calls, unknown } = setup("a", {
+      switchClient: () => Promise.reject(new TypeError("network")),
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    submit();
+    await screen.findByText(/^The client was added\. No usable answer arrived/);
+    expect(unknown()).toBe(1);
+    expect(calls).toEqual(["list", "add Client A3 key-1", `switch ${A3}`, "list"]);
+  });
+
+  it("moves the focus into the form, and back to its button on Cancel", async () => {
+    setup("a");
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Name of the client"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a client" }));
+  });
+});
+
+describe("while a switch is on its way, and on a lock", () => {
+  it("nothing can be sent twice: the list, the add button and the toggle are disabled", async () => {
+    setup("a", { switchClient: () => new Promise(() => undefined) });
+    open();
+    fireEvent.change(await picker(), { target: { value: A2 } });
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Client" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add a client" }).disabled).toBe(
+      true,
+    );
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Clients" }).disabled).toBe(true);
+  });
+
+  it("a locked account adds no sentence of its own: the app shows the lock", async () => {
+    const { switched, unknown } = setup("a", {
+      switchClient: () => Promise.reject(refusal(403, "account_locked")),
+    });
+    open();
+    fireEvent.change(await picker(), { target: { value: A2 } });
+    await screen.findByRole("combobox", { name: "Client" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(switched).toEqual([]);
+    expect(unknown()).toBe(0);
   });
 });

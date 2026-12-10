@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import type { SignedIn } from "./Callback.js";
@@ -37,8 +37,21 @@ export function ClientPicker({
   const [message, setMessage] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
+  // One key per client to add. `uncertain`: a request with this key got no usable answer, so the
+  // client may exist; the key is then kept until a success or a key mismatch, whatever refusal a
+  // later try gets (a 429 is answered before the replay: it says nothing of the earlier try).
   const key = useRef<string | null>(null);
+  const uncertain = useRef(false);
   const reads = useRef(0);
+  // Where the focus goes after the next render, when the control that had it went away.
+  const focusNext = useRef<"input" | "add" | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusNext.current === "input") input.current?.focus();
+    else if (focusNext.current === "add") addButton.current?.focus();
+    focusNext.current = null;
+  });
 
   const read = () => {
     const mine = ++reads.current;
@@ -60,24 +73,26 @@ export function ClientPicker({
       onSwitched(await api.switchClient(clientId));
       return;
     } catch (err) {
+      const added = afterAdd ? "The client was added. " : "";
       if (!isDefiniteRefusal(err)) {
         setMessage(
-          "No usable answer arrived, so it is not known whether the client changed. The page now shows the client the session is in.",
+          `${added}No usable answer arrived, so it is not known whether the client changed. Levyrail is asked which client this session is in.`,
         );
         onUnknown();
+        if (afterAdd) read();
       } else if (err.problem.code === "not_found") {
         setMessage("That client is no longer available.");
         read();
       } else if (err.problem.code === "rate_limited") {
         setMessage(
           afterAdd
-            ? "The client was added, but too many changes were made for now. Choose it later."
+            ? "The client was added, but too many changes were made. Choose it from the list later."
             : "Too many changes for now. Try again later.",
         );
         if (afterAdd) read();
       } else if (err.problem.code !== "account_locked") {
         // A lock is shown by the app itself. Anything else was refused and changed nothing.
-        setMessage(`The client was not changed (${err.problem.code}).`);
+        setMessage(`${added}The client was not changed (${err.problem.code}).`);
         if (afterAdd) read();
       }
     }
@@ -85,12 +100,14 @@ export function ClientPicker({
   }
 
   async function add() {
+    if (busy) return;
     key.current ??= newKey();
     setBusy(true);
     setMessage(null);
     try {
       const created = await api.addClient(name, key.current);
       key.current = null;
+      uncertain.current = false;
       setAdding(false);
       setName("");
       await switchTo(created.id, true);
@@ -98,13 +115,14 @@ export function ClientPicker({
     } catch (err) {
       if (!isDefiniteRefusal(err)) {
         // The client may exist: the same key on the next try adds no second one.
+        uncertain.current = true;
         setMessage(
           "No usable answer arrived, so it is not known whether the client was added. Adding it again is safe.",
         );
       } else {
         const { code } = err.problem;
         if (code === "client_limit_reached")
-          setMessage("You have reached the number of clients of the free plan.");
+          setMessage("You have reached the free plan's limit of clients.");
         else if (code === "rate_limited") setMessage("Too many changes for now. Try again later.");
         else if (code === "validation_failed")
           setMessage("The name must be 1 to 80 characters, on one line.");
@@ -113,9 +131,12 @@ export function ClientPicker({
             "A client may already have been added under the earlier name: check the list before adding another.",
           );
         else if (code !== "account_locked") setMessage(`The client was not added (${code}).`);
-        // Refused: nothing was added, so a new name may use a new key.
-        key.current = null;
-        if (code === "idempotency_key_mismatch") read();
+        if (code === "idempotency_key_mismatch") {
+          // The key was used for another name: that client is in the list or never was.
+          key.current = null;
+          uncertain.current = false;
+          read();
+        } else if (!uncertain.current) key.current = null; // nothing was ever added with it
       }
     }
     setBusy(false);
@@ -125,6 +146,7 @@ export function ClientPicker({
     <button
       type="button"
       aria-expanded={open}
+      disabled={busy}
       onClick={() => {
         setOpen(!open);
         setMessage(null);
@@ -169,11 +191,13 @@ export function ClientPicker({
       )}
       {!adding && (
         <button
+          ref={addButton}
           type="button"
           disabled={busy}
           onClick={() => {
             setAdding(true);
             setMessage(null);
+            focusNext.current = "input";
           }}
         >
           Add a client
@@ -189,6 +213,7 @@ export function ClientPicker({
           <label>
             Name of the client
             <input
+              ref={input}
               required
               maxLength={80}
               value={name}
@@ -205,8 +230,15 @@ export function ClientPicker({
             disabled={busy}
             onClick={() => {
               setAdding(false);
-              setName("");
-              key.current = null;
+              focusNext.current = "add";
+              if (uncertain.current) {
+                // The client may exist: keep the name and the key for a later try, and show the
+                // list as it is now.
+                read();
+              } else {
+                setName("");
+                key.current = null;
+              }
             }}
           >
             Cancel
