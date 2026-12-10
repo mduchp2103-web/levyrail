@@ -136,6 +136,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "claim_due_deliveries(integer, timestamp with time zone, integer)",
   "claim_jobs(integer, timestamp with time zone, integer)",
   "claim_jobs(integer, timestamp with time zone, integer, text[])",
+  "cms_site_secret_for(uuid)",
   "confirm_chat_identity(uuid, uuid)",
   "confirm_email_check(text)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea)",

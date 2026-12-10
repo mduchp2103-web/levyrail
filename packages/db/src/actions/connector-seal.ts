@@ -138,3 +138,49 @@ export function openSlackInstallationSecret(
 ): string | null {
   return open(key, slackAad(binding), sealed);
 }
+
+/** Whose WordPress credential this is (issue #130 item 1, ADR-006 §2.2). */
+export interface CmsSiteSealBinding {
+  readonly orgId: string;
+  readonly siteId: string;
+  /** The host of the site's `base_url` (lower case, with its port if it has one). */
+  readonly host: string;
+}
+
+/** The binding of a site as `cms_sites` stores it; `baseUrl` is the row's https URL. */
+export function cmsSiteSealBinding(site: {
+  readonly orgId: string;
+  readonly siteId: string;
+  readonly baseUrl: string;
+}): CmsSiteSealBinding {
+  return { orgId: site.orgId, siteId: site.siteId, host: new URL(site.baseUrl).host };
+}
+
+const cmsSiteAad = (b: CmsSiteSealBinding): Buffer =>
+  Buffer.from(`levyrail:cms-site:v1|${b.orgId}|${b.siteId}|${b.host}`, "utf8");
+
+/**
+ * Seals the credential of a managed site (`username:application password`) for exactly this org,
+ * site and host, with the same key as the connector secrets. A row moved to another org or
+ * site, or a site whose `base_url` now names another host, does not open; a connector secret
+ * or a Slack token never opens as a site credential (nor the reverse): the bound data differ.
+ */
+export function sealCmsSiteSecret(
+  key: ConnectorKey,
+  binding: CmsSiteSealBinding,
+  credential: string,
+): SealedSecret {
+  return seal(key, cmsSiteAad(binding), credential);
+}
+
+/**
+ * The credential, or null when it cannot be opened with this key for this site. Null is a
+ * refusal, not an absence: the caller fails the action and never falls back to another secret.
+ */
+export function openCmsSiteSecret(
+  key: ConnectorKey,
+  binding: CmsSiteSealBinding,
+  sealed: SealedSecret,
+): string | null {
+  return open(key, cmsSiteAad(binding), sealed);
+}

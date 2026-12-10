@@ -17,6 +17,7 @@ export * from "./kill-switch.js";
 export * from "./anomaly.js";
 export * from "./connectors.js";
 export * from "./connector-seal.js";
+export * from "./cms-site-secrets.js";
 export * from "./execution-token.js";
 export * from "./execution-report.js";
 export * from "./receipt-publication.js";
