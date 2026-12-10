@@ -88,7 +88,9 @@
    every redirected request. There is no switch to turn them off: `NODE_TLS_REJECT_UNAUTHORIZED`
    **present** in the environment, whatever its value and in every `LEVYRAIL_ENV` (development
    included), → API, worker and migration job refuse to start (issue #307; code
-   `tls_verification_switch`, the message names the variable and never its value).
+   `tls_verification_switch`, the message names the variable and never its value). The start-up
+   refusal is the rule; the staging check `infra/checks/outbound.ts`, which refuses to run with
+   the variable at `0`, is a second line outside the processes.
 3. Link-local addresses (169.254.0.0/16, fe80::/10) and the cloud metadata addresses are always
    blocked, also for hosts in `LEVYRAIL_DEV_PRIVATE_HOSTS`. The development allowance covers
    only loopback and private ranges.
