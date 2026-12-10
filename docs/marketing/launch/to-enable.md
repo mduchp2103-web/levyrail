@@ -140,8 +140,27 @@ The integration docs themselves belong to C3 (`docs/integrations/**`).
 
 ## H. Sandbox keys (ADR-014)
 
-- [ ] The landing does not mention sandbox keys today. Add them, for example to `docs-quickstart.html`
-      and the FAQ, only when sandbox keys run on production, with wording the coordinator approves.
+Code on `main`: #1133, #1136 (migration 0094), #1138, #1141, #1145, #1153, #1155, #1156, #1161,
+#1169. The facts are in `docs/api-spec-v1.md` §4.16 and ADR-014. The landing does not mention
+sandbox keys today, and no landing test mentions them.
+
+- [ ] Add sandbox keys, for example to `docs-quickstart.html` and the FAQ, only when C2's smoke shows a
+      sandbox key working on production. The wording needs the coordinator's approval. Facts it may use,
+      from api-spec §4.16:
+  - A signed-in person makes a sandbox key on the dashboard's API keys page (#1155; `POST /v1/api-keys`,
+    session only). It is an agent key that runs the whole flow
+    (propose, approval, token, report, receipt) without touching the org's real budget.
+  - Its actions are held on a separate sandbox budget and labelled SANDBOX on the receipt and in
+    the dashboard. The real budget and the report count none of them.
+  - Policy, kill switch, rate limit and the daily quota apply as for a real key. `VERIFIED` still
+    needs stored evidence.
+  - Approval is in the dashboard only.
+- [ ] Do not say:
+  - that the sandbox works for WordPress or a connector. A sandbox key proposes `http.request` and
+    `custom.*` only; any other type is `422 sandbox_type_unsupported`.
+  - that a sandbox action "has no effect". The customer executes in delegated mode, so SANDBOX
+    only says that Levyrail's real budget was not touched (ADR-014 §2.6).
+  - "test key". `lr_test_` keys and trials are not the sandbox (api-spec §4.16).
 
 ## I. Spending limits on the receipt
 
@@ -168,3 +187,24 @@ it to present tense in one pass, keeping the facts:
 - [ ] `levyrail-vs-workflow-automation.html:202`: "at launch, a public page the agent names".
 - [ ] `integrations.html:9` and `:16` (meta: "at launch"), and `integrations.html`: the "At launch" heading, its table caption and the lead "We only list a tool
       as at launch when it exists today".
+
+## L. Public receipts (ADR-005 §2.11)
+
+Code: #1177 (migration 0097 `receipt_publications`, merged on 10 December), #1178 (the public
+shape of a WordPress receipt, in review), then C2's two routes. `POST /v1/actions/{id}/publication`
+and `GET /public/receipts/{public_id}` are `planned` in `docs/api-spec-v1.md` (§0 table and §6.6).
+
+- [ ] `docs-receipts.html`, "Sharing": "Public links to receipts are not available yet." Switch on
+      only when both routes are `implemented` in `apps/api/openapi.json` and C2's smoke opens a public
+      receipt on production.
+- [ ] Facts the new wording may use, from ADR-005 §2.11 and api-spec §4.16:
+  - A signed-in person of the action's org chooses to make a receipt public, and can withdraw it. A withdrawn
+    link stays dead; publishing again makes a new link.
+  - Only a receipt that Levyrail verified on a public page can be public. A self-reported, unknown
+    or sandbox receipt cannot.
+  - The public page shows the action and its passing public checks. It never shows the tenant,
+    user, agent or key ids, or any credential.
+- [ ] Do not say that every receipt can be shared. Do not show a real public link on the landing until
+      the founder chooses which receipt to publish (see B).
+
+Tests: `landing-scope-audit.test.ts` (line 37) pins "Public links to receipts are not available yet."
