@@ -664,6 +664,46 @@ describe("the policy, the clock and the budget", () => {
   });
 });
 
+describe("what the mock had to decide, as main does (issue #675)", () => {
+  it("ends an untouched offer by source expire, as the system", async () => {
+    let now = Date.now();
+    const m = new MockLevyrail({ decision: "REQUIRE_APPROVAL", now: () => new Date(now) });
+    const base = await m.start();
+    try {
+      const expires_at = new Date(now + 60_000).toISOString();
+      const offer = await propose(AGENT, { ...PROPOSAL("untouched", "250000"), expires_at }, base);
+      now += 120_000;
+      const r = await receipt(offer.action_id, AGENT, base);
+      expect(r.events.at(-1)).toMatchObject({
+        to: "EXPIRED",
+        source: "expire",
+        actor: { kind: "system" },
+      });
+    } finally {
+      await m.stop();
+    }
+  });
+
+  it("lists actions of the same moment by id, descending", async () => {
+    const now = Date.now();
+    const m = new MockLevyrail({ decision: "REQUIRE_APPROVAL", now: () => new Date(now) });
+    const base = await m.start();
+    try {
+      for (const n of [1, 2, 3, 4])
+        await propose(AGENT, PROPOSAL(`same moment ${String(n)}`), base);
+      const page = await call(base, "GET", "/v1/actions", "/v1/actions", {
+        key: HUMAN,
+        expect: 200,
+      });
+      const ids = (page.body.data as { action_id: string }[]).map((a) => a.action_id);
+      expect(ids).toHaveLength(4);
+      expect(ids).toEqual([...ids].sort().reverse());
+    } finally {
+      await m.stop();
+    }
+  });
+});
+
 describe("the faults it can be told to make, for the retry rule of spec §1.8", () => {
   it("answers 503 and 429 as the document says, and drops a connection without an answer", async () => {
     mock.inject({ match: /GET \/v1\/usage/, fault: "503" });
