@@ -8,12 +8,17 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type Db,
   WalletRefused,
+  actions,
   cancelAction,
+  decideApproval,
+  issueExecutionTokenChecked,
   listWalletLimits,
   proposeGenericAction,
+  reportExecutionResult,
   setWalletLimit,
   withOrg,
 } from "../src/index.js";
+import { hex } from "./action-fixtures.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
@@ -157,5 +162,95 @@ describePg("a wallet's month count stays below 10^78 (0101, real Postgres)", () 
     await pay(c, 10n);
     const r = await refused(pay(c, 1n));
     expect([r.code, r.limit, r.held]).toEqual(["wallet_limit_exceeded", "per_month", 10n]);
+  });
+  /** Approves the payment `action` of `t`, takes its token and reports it paid at `amount`. */
+  const settle = async (t: DelegatedTenant, action: string, amount: bigint) => {
+    await withOrg(app, t.org, async (tx) => {
+      const [row] = await tx
+        .select({ h: actions.snapshotHash })
+        .from(actions)
+        .where(sql`${actions.id} = ${action}`);
+      await decideApproval(
+        tx,
+        { orgId: t.org, userId: t.user },
+        action,
+        { decision: "approve", snapshotHash: row?.h ?? "" },
+        new Date(),
+      );
+    });
+    const tokenId = crypto.randomUUID();
+    const tokenHash = hex(`token:${action}`);
+    await issueExecutionTokenChecked(
+      app,
+      t.org,
+      {
+        actionId: action,
+        tokenId,
+        apiKeyId: t.keys[0],
+        kid: "k1",
+        tokenHash,
+        expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 300_000),
+        idempotencyKey: `issue:${action}`,
+      },
+      new Date(),
+    );
+    const transaction = `0x${hex(`tx:${action}`).slice(0, 64)}`;
+    await withOrg(app, t.org, (tx) =>
+      reportExecutionResult(tx, {
+        actionId: action,
+        tokenId,
+        tokenHash,
+        apiKeyId: t.keys[0],
+        outcome: "succeeded",
+        externalActionId: transaction,
+        cost: { state: "unknown" },
+        idempotencyKey: `report:${action}`,
+        fingerprint: hex(`body:${action}`),
+        x402: { network: BASE, asset: USDC, payer: W1, payTo: SHOP, amount, transaction },
+      }),
+    );
+  };
+
+  it("a report above its hold can take what was spent past the bound: the read states 10^78 - 1, the events keep the count (C4 on #1217)", async () => {
+    const d = await delegatedTenant(pgx, "WbD", 1_000_000n);
+    const e = await delegatedTenant(pgx, "WbE", 1_000_000n);
+    for (const t of [d, e])
+      await setWalletLimit(app, t.org, t.user, {
+        network: BASE,
+        asset: USDC,
+        wallet: W1,
+        maxPerPayment: null,
+        maxPerDay: null,
+        maxPerMonth: null,
+        allowedRecipients: null,
+      });
+    // Eight holds of the largest amount and one of 1: admitted, 8 * MAX + 1 is below the bound.
+    const big: string[] = [];
+    for (let i = 0; i < 8; i++) big.push((await pay(d, MAX)).actionId);
+    const small = (await pay(d, 1n)).actionId;
+    for (const id of big) await settle(d, id, MAX);
+    // The payment approved for 1 is reported at the largest amount: recorded, and counted.
+    await settle(d, small, MAX);
+
+    const counted = await queryRows<{ n: number; total: string }>(
+      pgx.admin,
+      sql`select count(*)::int as n, sum(counted_amount)::text as total from wallet_spend_events
+          where org_id = ${d.org}::uuid and kind = 'SPENT'`,
+    );
+    expect(counted).toEqual([{ n: 9, total: (9n * MAX).toString() }]);
+    expect(9n * MAX >= BOUND).toBe(true);
+
+    const t = await totals(d);
+    expect(t.spentThisMonth).toBe(BOUND - 1n);
+    expect(t.spentToday).toBe(BOUND - 1n);
+    expect([t.heldToday, t.heldThisMonth]).toEqual([0n, 0n]);
+    // No further hold this month, not even of one unit.
+    expect((await refused(pay(d, 1n))).limit).toBe("per_month");
+
+    // E, same wallet address: its own count, stated exactly.
+    await settle(e, (await pay(e, 1n)).actionId, 7n);
+    const te = await totals(e);
+    expect([te.spentThisMonth, te.spentToday]).toEqual([7n, 7n]);
+    await pay(e, MAX);
   });
 });

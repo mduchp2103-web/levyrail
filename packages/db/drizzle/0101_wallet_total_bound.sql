@@ -9,7 +9,10 @@
 -- schema. An amount is the agent's to state, so the bound belongs where the hold is admitted:
 -- wallet_hold refuses, as the monthly limit does, a hold that would bring what the wallet counts
 -- in the month to 10^78 or more. The month's count (held plus spent, released excluded) is the
--- largest of the four totals, so all four then fit. Nothing is written for a refused proposal.
+-- largest of the four totals, so the held totals always fit. Nothing is written for a refused
+-- proposal. The spent totals are bounded where they are read (packages/db readLimits, same PR):
+-- a spent hold counts the reported amount when that is larger (0062), and a report is recorded,
+-- never refused, so only the read can keep a spent total to 78 digits (it states 10^78 - 1).
 --
 -- The body is that of 0060 with that one condition added (marked 0101). Same owner, same
 -- SECURITY DEFINER and search_path; CREATE OR REPLACE keeps the grants of 0060.
