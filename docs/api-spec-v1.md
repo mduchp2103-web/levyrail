@@ -963,13 +963,16 @@ cost: if a report (live or late, with `cost.state: "reported"`) recorded it, the
 
 ### 4.8 `GET /v1/actions` — list
 
-Scope `actions:read`; agent key sees its own, human key the org's. Query, all optional:
+Scope `actions:read`; an agent key sees its own agent's actions of its own kind (§4.16: a sandbox
+key its sandbox actions, a real key its real ones), a person the org's of both kinds, each row
+with its `sandbox` (§4.9). Query, all optional:
 `authorization_status`, `execution_status`, `verification_status` (the closed lists of §3.1),
 `type`, `execution_mode`, `limit` (plain digits, 1 to 100, default 25) and `cursor` (the opaque
 `next_cursor` of the previous page). There is no tenant, agent or site filter: the scope comes
 from the key. Answer `200`: `{ "data": [<body of §3.1>], "next_cursor": string | null }`, newest
 first, ties by id; `next_cursor` is `null` on the last page. A filter value outside its list, a
-`limit` outside 1 to 100 and a query parameter this section does not name are `400 validation_failed`.
+`limit` outside 1 to 100, a query parameter this section does not name, a parameter given twice
+and a `cursor` that cannot be read are `400 validation_failed`.
 
 ### 4.9 Additions to the status and the receipt
 
