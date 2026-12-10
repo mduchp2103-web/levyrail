@@ -261,6 +261,7 @@ describe("adding a client", () => {
     await screen.findByText(/Adding it again is safe\./);
     submit();
     await screen.findByText("Too many changes for now. Try again later.");
+    expect(calls).toEqual(["list", "add Client A3 key-1", "add Client A3 key-1"]); // no re-read
     submit();
     await screen.findByRole("button", { name: "Add a client" });
     expect(calls.filter((c) => c.startsWith("add"))).toEqual([
@@ -369,8 +370,13 @@ describe("after no usable answer to an add (review of #1249 at 327a2294)", () =>
   });
 
   it("a key mismatch drops the key and reads the list; the next add has a new key", async () => {
+    let m = 0;
     const { calls } = setup("a", {
-      addClient: unknownThen(() => Promise.reject(refusal(409, "idempotency_key_mismatch"))),
+      addClient: unknownThen(() =>
+        Promise.reject(
+          ++m === 1 ? refusal(409, "idempotency_key_mismatch") : refusal(422, "validation_failed"),
+        ),
+      ),
     });
     open();
     fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
@@ -381,7 +387,8 @@ describe("after no usable answer to an add (review of #1249 at 327a2294)", () =>
     submit();
     await screen.findByText(/check the list before adding another/);
     submit();
-    await screen.findAllByText(/check the list before adding another/);
+    await screen.findByText("The name must be 1 to 80 characters, on one line.");
+    submit(); // the mismatch ended the doubt: a definite refusal now drops key-2
     await new Promise((r) => setTimeout(r, 0));
     expect(calls).toEqual([
       "list",
@@ -389,7 +396,7 @@ describe("after no usable answer to an add (review of #1249 at 327a2294)", () =>
       "add Client A4 key-1",
       "list",
       "add Client A4 key-2",
-      "list",
+      "add Client A4 key-3",
     ]);
   });
 
@@ -407,8 +414,30 @@ describe("after no usable answer to an add (review of #1249 at 327a2294)", () =>
     await screen.findByText(/Adding it again is safe\./);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await screen.findByText("Could not read the list of clients again.");
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "Client" })).toBeTruthy();
+  });
+
+  it("reading the list again keeps the focus in the picker, not on the page's heading", async () => {
+    let n = 0;
+    render(<h1 tabIndex={-1}>Approvals</h1>);
+    setup("a", {
+      listClients: () =>
+        ++n === 2 ? Promise.reject(new TypeError("network")) : Promise.resolve(ACCOUNTS.a),
+      addClient: () => Promise.reject(new TypeError("network")),
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    submit();
+    await screen.findByText(/Adding it again is safe\./);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const again = await screen.findByRole("button", { name: "Read the list again" });
+    again.focus();
+    fireEvent.click(again);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("Could not read the list of clients again.")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Client" }));
+    expect(n).toBe(3);
   });
 
   it("a second submit while the first is on its way sends nothing", async () => {
@@ -441,5 +470,25 @@ describe("the focus when a switch does not happen", () => {
     fireEvent.change(await picker(), { target: { value: A2 } });
     await screen.findByText("Too many changes for now. Try again later.");
     expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Client" }));
+  });
+});
+
+describe("the focus is moved only if it was lost", () => {
+  it("a person who moved on while a switch was refused keeps their place", async () => {
+    let refuse: (why: unknown) => void = () => undefined;
+    render(<input aria-label="Elsewhere" />);
+    setup("a", {
+      switchClient: () =>
+        new Promise((_, no) => {
+          refuse = no;
+        }),
+    });
+    open();
+    fireEvent.change(await picker(), { target: { value: A2 } });
+    const elsewhere = screen.getByLabelText("Elsewhere");
+    elsewhere.focus();
+    refuse(refusal(429, "rate_limited"));
+    await screen.findByText("Too many changes for now. Try again later.");
+    expect(document.activeElement).toBe(elsewhere);
   });
 });

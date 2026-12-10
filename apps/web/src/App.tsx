@@ -199,6 +199,7 @@ export function App({ client, humanCheck }: AppProps) {
               now.session.user.id === session.user.id
             ) {
               outcome = "same";
+              focusAfterSwitch.current = null; // no switch happened: nothing to focus later
               return;
             }
             // Another user or org than the page was showing: nothing of the previous one may stay.

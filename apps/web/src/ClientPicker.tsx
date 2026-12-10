@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
+import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import type { SignedIn } from "./Callback.js";
 import type { Client, ClientsApi } from "./clients.js";
@@ -43,17 +44,16 @@ export function ClientPicker({
   const key = useRef<string | null>(null);
   const uncertain = useRef(false);
   const reads = useRef(0);
-  // Where the focus goes after the next render, when the control that had it went away.
-  // A control disabled while a request is on its way loses the focus too.
+  // Where the focus goes after the next render if the control that had it went away or was
+  // disabled while a request was on its way (`refocus`: a person who moved on keeps their place).
   const focusNext = useRef<"input" | "add" | "select" | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const select = useRef<HTMLSelectElement>(null);
   useEffect(() => {
-    if (busy) return; // the controls are disabled: wait until they are not
-    if (focusNext.current === "input") input.current?.focus();
-    else if (focusNext.current === "add") addButton.current?.focus();
-    else if (focusNext.current === "select") (select.current ?? addButton.current)?.focus();
+    if (focusNext.current === "input") refocus(input.current);
+    else if (focusNext.current === "add") refocus(addButton.current);
+    else if (focusNext.current === "select") refocus(select.current ?? addButton.current);
     focusNext.current = null;
   });
 
@@ -259,7 +259,22 @@ export function ClientPicker({
           </button>
         </form>
       )}
-      {failed && <LoadFailed onRetry={read}>Could not read the list of clients again.</LoadFailed>}
+      {failed && (
+        <>
+          <LoadFailed>Could not read the list of clients again.</LoadFailed>
+          {/* Not LoadFailed's retry: that one sends the focus to the page's heading, out of the
+              picker. A list is shown, so the focus stays with it. */}
+          <button
+            type="button"
+            onClick={() => {
+              focusNext.current = "select";
+              read();
+            }}
+          >
+            Read the list again
+          </button>
+        </>
+      )}
       {message !== null && <p role="alert">{message}</p>}
     </div>
   );
