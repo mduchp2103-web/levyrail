@@ -184,7 +184,7 @@ describePg("setReceiptPublication, findPublicReceiptAction (real Postgres)", () 
       `${pa}A`,
       `${pa.slice(0, 21)}\0`,
       "\0".repeat(22),
-      "'; select 1; --      ",
+      "'; select 1; --       ",
       newPublicReceiptId(),
     ])
       expect(await findPublicReceiptAction(app, bad), JSON.stringify(bad)).toBeNull();
