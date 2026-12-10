@@ -282,9 +282,9 @@ actions:
   exists, and **every** row the event rests on is `pass`. An action verified only by
   `connector_read` evidence is `not_publishable` until a later ADR says otherwise: its public
   projection would have no host and no check to show. Rows without an `address_class` are never
-  projected: the public page lists only the `address_class = public` checks, so a hidden row
-  never appears. For `cms_post`, api-spec §4.3 point 3 still applies on top: both `rest_readback`
-  and `public_url` pass.) A selection of an ineligible action → `409 not_publishable`.
+  projected, except the passing `rest_readback` row of a `cms.publish_post` receipt (api-spec
+  §6.6.1); a `connector_read` row never is. For `cms_post`, api-spec §4.3 point 3 still applies
+  on top: both `rest_readback` and `public_url` pass.) A selection of an ineligible action → `409 not_publishable`.
 - `GET /public/receipts/{public_id}`: no credential, per-IP limit, `Cache-Control: no-store`.
   Read through one `SECURITY DEFINER` function that returns the action only when the latest
   publication row is `true` with this `public_id` and the gates still hold. **Unknown id,
