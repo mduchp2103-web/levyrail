@@ -1,4 +1,4 @@
-"""The function-calling tools: the same four tools as the MCP server, strict inputs, the same
+"""The function-calling tools: the same six tools as the MCP server, strict inputs, the same
 answers (docs/integrations/function-calling.md, docs/integrations/mcp-server.md)."""
 
 from __future__ import annotations
@@ -34,9 +34,16 @@ def first_line(r: tools.ToolResult) -> Any:
     return json.loads(r.content.split("\n")[0])
 
 
-def test_there_are_four_tools_and_no_tenant_key_or_token_field() -> None:
+def test_there_are_six_tools_and_no_tenant_key_or_token_field() -> None:
     names = [t["name"] for t in tools.definitions()]
-    assert names == ["propose_action", "check_budget", "get_receipt", "report_result"]
+    assert names == [
+        "propose_action",
+        "check_budget",
+        "get_receipt",
+        "get_action",
+        "list_actions",
+        "report_result",
+    ]
     fields = [f for t in tools.definitions() for f in t["input_schema"]["properties"]]
     assert "idempotency_key" in fields
     for f in fields:
