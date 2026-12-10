@@ -91,13 +91,15 @@ Rules:
    the left are never trusted (a client can write them). Something that is not an IP literal is not
    an address, and one address has one text (IPv4-mapped IPv6 is its IPv4 form). An IPv6 client is bucketed by its **/64**: one client
    holds a whole /64, and a bucket per /128 would be 2^64 buckets. Behind Render's
-   proxy the right value is `2`, as for the API's `LEVYRAIL_TRUSTED_PROXY_HOPS`: the header there
-   is `[client, Render edge]`, measured on the API on 7/12 (issue #871), and the socket and the edge
-   entry change from request to request. With the default `0` the address is the changing socket, so
-   the per-address buckets are split per edge instead of per client (the per-key buckets are not
-   affected). A value above the real chain gives no address (point 4): keyed calls are then limited
-   by their key only. Set it in the Blueprint (`render.yaml`, levyrail-mcp); re-measure when the MCP gets
-   its own domain or another proxy in front.
+   proxy the expected value is `2`, as for the API's `LEVYRAIL_TRUSTED_PROXY_HOPS`: the header there
+   is `[client, Render edge]`, measured on the API on 7/12 (issue #871; not yet measured on the MCP,
+   which has no echo route). With the default `0` the address is the socket, a Render edge address
+   that changes from request to request: one client is spread over several buckets and different
+   clients share one, and a keyed call still meets that shared per-address cap even though its
+   per-key count is its own. Never set it **above** the measured chain: with no header from the
+   caller there is then no address (point 4), but a caller that writes its own `X-Forwarded-For`
+   entries lengthens the chain and chooses its address. Set it in the Blueprint (`render.yaml`,
+   levyrail-mcp); re-measure when the MCP gets its own domain or another proxy in front.
 4. **No address is no address bucket for a keyed call.** If the chain is shorter than the hops or
    holds no IP, a keyed request is limited by its key only, so a proxy that is set up wrong cannot put
    every tenant in one bucket. A request with no key and no address shares one bucket (it is `401`
