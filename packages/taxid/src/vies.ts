@@ -11,18 +11,22 @@ import type { EuVatPrefix } from "./formats.js";
 export const VIES_CHECK_URL =
   "https://ec.europa.eu/taxation_customs/vies/rest-api/check-vat-number";
 
-export interface ViesRequest {
+export type ViesRequest = {
   /** The checked number: VIES prefix and national part. */
   countryCode: EuVatPrefix;
   vatNumber: string;
-  /**
-   * The seller asking, so that VIES issues a consultation number. Both or neither: Levyrail has
-   * no VAT number of its own (decision of 19 Nov), so level 1 of the VAT block (ADR-012 §2.2)
-   * asks without one and the answer has no consultation number.
-   */
-  requesterCountryCode?: EuVatPrefix;
-  requesterVatNumber?: string;
-}
+} & (
+  | {
+      /**
+       * The seller asking, so that VIES issues a consultation number. Both or neither (the type
+       * says so): Levyrail has no VAT number of its own (decision of 19 Nov), so level 1 of the
+       * VAT block (ADR-012 §2.2) asks without one and the answer has no consultation number.
+       */
+      requesterCountryCode: EuVatPrefix;
+      requesterVatNumber: string;
+    }
+  | { requesterCountryCode?: never; requesterVatNumber?: never }
+);
 
 /** What came back, before interpretation. `body` is the parsed JSON, or the raw text if it was not JSON. */
 export interface ViesReply {
@@ -47,7 +51,7 @@ export function httpViesClient(
         body: JSON.stringify({
           countryCode: r.countryCode,
           vatNumber: r.vatNumber,
-          ...(r.requesterCountryCode === undefined || r.requesterVatNumber === undefined
+          ...(r.requesterCountryCode === undefined
             ? {}
             : {
                 requesterMemberStateCode: r.requesterCountryCode,

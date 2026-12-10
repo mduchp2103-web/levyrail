@@ -33,14 +33,17 @@ export async function lookupVatNumber(
   if (parsed.kind !== "eu") return { result: parsed.kind, consultationNumber: null };
   let interpreted;
   try {
+    const question = { countryCode: parsed.prefix, vatNumber: parsed.national };
     interpreted = interpretViesReply(
-      await client.check({
-        countryCode: parsed.prefix,
-        vatNumber: parsed.national,
-        ...(requester === undefined
-          ? {}
-          : { requesterCountryCode: requester.prefix, requesterVatNumber: requester.national }),
-      }),
+      await client.check(
+        requester === undefined
+          ? question
+          : {
+              ...question,
+              requesterCountryCode: requester.prefix,
+              requesterVatNumber: requester.national,
+            },
+      ),
     );
   } catch {
     return { result: "unavailable", consultationNumber: null };
@@ -52,7 +55,7 @@ export async function lookupVatNumber(
     case "invalid_input":
       return { result: "invalid_format", consultationNumber: null };
     case "unavailable":
-    case "requester_rejected":
+    case "requester_rejected": // the seller's own configuration (service.ts throws for it); level 1 sends none
       return { result: "unavailable", consultationNumber: null };
   }
 }

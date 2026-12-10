@@ -31,11 +31,20 @@ describe("VIES without a requester (ADR-012 §2.2: Levyrail has no VAT number of
       requesterCountryCode: "PL",
       requesterVatNumber: "5260250995",
     });
-    expect(JSON.parse(seen[0] ?? "")).toEqual({
+    expect(seen[0]).toBe(
+      '{"countryCode":"DE","vatNumber":"129274202","requesterMemberStateCode":"PL","requesterNumber":"5260250995"}',
+    );
+  });
+
+  it("the type refuses half a requester (both or neither)", () => {
+    const client = new FakeVies([validNoRequester()]);
+    // @ts-expect-error a requester country without its number
+    void client.check({ countryCode: "DE", vatNumber: "129274202", requesterCountryCode: "PL" });
+    // @ts-expect-error a requester number without its country
+    void client.check({
       countryCode: "DE",
       vatNumber: "129274202",
-      requesterMemberStateCode: "PL",
-      requesterNumber: "5260250995",
+      requesterVatNumber: "5260250995",
     });
   });
 });
