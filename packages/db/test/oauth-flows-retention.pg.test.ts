@@ -102,6 +102,8 @@ describePg("auth_housekeeping() and oauth_flows (0098, real Postgres)", () => {
       sessions: 0,
       authEvents: 0,
       oauthFlows: 0,
+      chatLinkCodes: 0,
+      emailChecks: 0,
     });
   });
 
@@ -115,6 +117,8 @@ describePg("auth_housekeeping() and oauth_flows (0098, real Postgres)", () => {
       "sessions",
       "auth_events",
       "oauth_flows",
+      "chat_link_codes",
+      "email_checks",
     ]);
     expect(Number((res.rows[0] as { oauth_flows: string }).oauth_flows)).toBe(2);
   });
