@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   type ChatDeliveryVerdict,
   type ClaimedChatDelivery,
@@ -61,6 +61,8 @@ async function approvalBody(
         expiresAt: actions.expiresAt,
         agent: actionAgents.name,
         content: actionSnapshots.content,
+        // The marker row, never the tombstone in the content (ADR-010 §2.4 point 1).
+        erased: sql<boolean>`exists (select 1 from org_content_erasures e where e.org_id = ${actions.orgId})`,
       })
       .from(actions)
       .innerJoin(
@@ -74,6 +76,8 @@ async function approvalBody(
       .where(and(eq(actions.orgId, d.orgId), eq(actions.id, d.actionId)));
     return r;
   });
+  // An erased org's content is not read to be sent out: the delivery ends `unrenderable`.
+  if (row?.erased === true) return null;
   const content = obj(row?.content);
   const estimate = obj(content?.["estimate"]);
   const payload = obj(content?.["payload"]);
