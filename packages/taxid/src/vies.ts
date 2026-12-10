@@ -15,9 +15,13 @@ export interface ViesRequest {
   /** The checked number: VIES prefix and national part. */
   countryCode: EuVatPrefix;
   vatNumber: string;
-  /** The seller asking, so that VIES issues a consultation number. */
-  requesterCountryCode: EuVatPrefix;
-  requesterVatNumber: string;
+  /**
+   * The seller asking, so that VIES issues a consultation number. Both or neither: Levyrail has
+   * no VAT number of its own (decision of 19 Nov), so level 1 of the VAT block (ADR-012 §2.2)
+   * asks without one and the answer has no consultation number.
+   */
+  requesterCountryCode?: EuVatPrefix;
+  requesterVatNumber?: string;
 }
 
 /** What came back, before interpretation. `body` is the parsed JSON, or the raw text if it was not JSON. */
@@ -43,8 +47,12 @@ export function httpViesClient(
         body: JSON.stringify({
           countryCode: r.countryCode,
           vatNumber: r.vatNumber,
-          requesterMemberStateCode: r.requesterCountryCode,
-          requesterNumber: r.requesterVatNumber,
+          ...(r.requesterCountryCode === undefined || r.requesterVatNumber === undefined
+            ? {}
+            : {
+                requesterMemberStateCode: r.requesterCountryCode,
+                requesterNumber: r.requesterVatNumber,
+              }),
         }),
         signal: AbortSignal.timeout(timeoutMs),
       });
