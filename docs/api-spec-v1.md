@@ -303,7 +303,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
-| `POST /v1/actions/{id}/publication`             | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6, proposal)  |
+| `POST /v1/actions/{id}/publication`             | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
@@ -1530,7 +1530,7 @@ routes (LEV-005a, issue #173 point 8).
   frozen (§1.9). No key reaches it today, since the route is `internal` and a sandbox key has no
   `workflows:write`. The list names it in `/v2`, or when the route leaves `internal` (C4, #278).
 
-## 6. Accounts, sessions, keys, usage and the public receipt (`planned`)
+## 6. Accounts, sessions, keys, usage and the public receipt
 
 Behaviour is ADR-005 (C2); this section fixes the public shapes, as ADR-005 §2.11 asks of C3.
 "Proposal" marks what ADR-005 leaves open; C2 confirms it on the PR that merges this section.
@@ -1745,8 +1745,7 @@ action, an unknown one and a malformed id are the generic `404`.
 `GET /public/receipts/{public_id}` — no credential, `Cache-Control: no-store`. Unknown, withdrawn,
 never selected, replaced by a newer one, no longer eligible, dev-allowed, a sandbox action's or another
 tenant's: the **same generic `404`**. The body
-is built by copying an allowlist, never by deleting from the private receipt (proposal for the
-generic shape):
+is built by copying an allowlist, never by deleting from the private receipt:
 
 | Field                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
