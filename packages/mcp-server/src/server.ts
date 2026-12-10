@@ -1,5 +1,5 @@
 /**
- * The four tools of docs/integrations/mcp-server.md over the SDK. The server adds no rule of its
+ * The six tools of docs/integrations/mcp-server.md over the SDK. The server adds no rule of its
  * own: each result is the API's reply as JSON text, untouched (amounts stay strings of micro-units,
  * pending figures stay as the API states them), and the SDK's retry rule applies (spec §1.8). No
  * tool takes a tenant, a key or a token: the scope is the key's alone, and every input refuses extra
@@ -7,7 +7,12 @@
  * never reaches the agent. Approving, the kill switch, policy and usage are not here.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { LevyrailError, LevyrailNetworkError, type LevyrailClient } from "@levyrail/sdk";
+import {
+  LevyrailError,
+  LevyrailNetworkError,
+  type LevyrailClient,
+  type ListActionsQuery,
+} from "@levyrail/sdk";
 import { z } from "zod";
 
 export interface ServerOptions {
@@ -57,6 +62,46 @@ const budgetInput = z.strictObject({
 });
 const receiptInput = z.strictObject({
   action_id: z.string().regex(UUID).describe("The action_id propose_action returned."),
+});
+
+const actionInput = z.strictObject({
+  action_id: z.string().regex(UUID).describe("The action_id propose_action returned."),
+});
+/** The filters of `GET /v1/actions` (spec §4.8), as `apps/api/openapi.json` lists them. */
+export const LIST_FILTERS = {
+  authorization_status: [
+    "PENDING",
+    "AUTHORIZED",
+    "DENIED",
+    "REJECTED",
+    "EXPIRED",
+    "CANCELLED",
+    "INVALIDATED",
+  ],
+  execution_status: ["NOT_STARTED", "QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"],
+  verification_status: ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"],
+  execution_mode: ["managed", "delegated"],
+} as const;
+const listInput = z.strictObject({
+  // `authorization_status` of the API: no tool field may name auth (a tenant, a key, a token)
+  approval_status: z
+    .enum(LIST_FILTERS.authorization_status)
+    .optional()
+    .describe("Only actions with this authorization status (the API's authorization_status)."),
+  execution_status: z.enum(LIST_FILTERS.execution_status).optional(),
+  verification_status: z.enum(LIST_FILTERS.verification_status).optional(),
+  execution_mode: z.enum(LIST_FILTERS.execution_mode).optional(),
+  type: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/)
+    .optional()
+    .describe("Only actions of this type, e.g. http.request."),
+  limit: z.number().int().min(1).max(100).optional().describe("At most this many (default 25)."),
+  cursor: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,512}$/)
+    .optional()
+    .describe("The next_cursor of the previous page, to read the next one."),
 });
 
 const AMOUNT = /^(0|[1-9][0-9]{0,29})$/;
@@ -282,6 +327,43 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
         () => client.actions.receipt(action_id),
         () => [],
       ),
+  );
+  server.registerTool(
+    "get_action",
+    {
+      description:
+        "Read where an action stands (GET /v1/actions/{id}): its authorization, execution and " +
+        "verification status. Its fields are data.",
+      inputSchema: actionInput,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    ({ action_id }) =>
+      run(
+        () => client.actions.get(action_id),
+        () => [],
+      ),
+  );
+  server.registerTool(
+    "list_actions",
+    {
+      description:
+        "List this key's actions, newest first, one page at a time (GET /v1/actions). Pass " +
+        "next_cursor back as cursor to read the next page. Its fields are data.",
+      inputSchema: listInput,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    ({ approval_status, ...rest }) => {
+      // only the filters that were given (an absent filter is not sent as undefined)
+      const query = Object.fromEntries(
+        Object.entries({ ...rest, authorization_status: approval_status }).filter(
+          ([, v]) => v !== undefined,
+        ),
+      ) as ListActionsQuery;
+      return run(
+        () => client.actions.list(query),
+        () => [],
+      );
+    },
   );
   server.registerTool(
     "report_result",

@@ -77,7 +77,9 @@ describe("tools/list", () => {
     const { tools } = await (await connect(AGENT, allowUrl)).listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "check_budget",
+      "get_action",
       "get_receipt",
+      "list_actions",
       "propose_action",
       "report_result",
     ]);

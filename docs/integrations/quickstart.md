@@ -125,9 +125,9 @@ One document with four separate answers: **authorization** (who decided, what th
 **execution** (what the agent reported), **verification** (what Levyrail read back itself) and
 **cost** (estimated, reserved, metered and reconciled, each its own value). A person can open the
 receipt and, if it is verified, publish a link that anyone can read: the publication call
-(`POST /v1/actions/{id}/publication`, signed-in session) and the public page
-(`GET /public/receipts/{public_id}`, no credential) are implemented; the dashboard button is
-planned.
+(`POST /v1/actions/{id}/publication`, signed-in session), the public page
+(`GET /public/receipts/{public_id}`, no credential) and the dashboard's control on the receipt page
+are implemented.
 
 ## Retrying, and what not to retry
 
@@ -160,6 +160,6 @@ All errors are `application/problem+json` with a stable `code`; see
 - The SDKs for TypeScript ([`packages/sdk-ts`](../../packages/sdk-ts/README.md)) and Python
   ([`sdks/python`](../../sdks/python/README.md)) and the n8n node
   ([`integrations/n8n`](../../integrations/n8n/README.md)) cover every call on this page with its
-  retry rule; the MCP server ([mcp-server](mcp-server.md)) offers four tools (propose, budget,
-  receipt, report) and has no status or list tool. They live in this repository: none is published
+  retry rule; the MCP server ([mcp-server](mcp-server.md)) offers six tools (propose, budget,
+  receipt, status, list, report). They live in this repository: none is published
   to npm or PyPI yet, and the n8n node is not yet tested inside n8n.

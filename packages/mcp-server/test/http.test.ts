@@ -70,11 +70,18 @@ const proposal = {
 };
 
 describe("the shell", () => {
-  it("serves tools/list with exactly the four tools and no approval tool", async () => {
+  it("serves tools/list with exactly the six tools and no approval tool", async () => {
     const r = await answer(post(rpc(1, "tools/list"), auth(KEY_A)));
     expect(r.status).toBe(200);
     const names = (result(r.body)["tools"] as { name: string }[]).map((t) => t.name).sort();
-    expect(names).toEqual(["check_budget", "get_receipt", "propose_action", "report_result"]);
+    expect(names).toEqual([
+      "check_budget",
+      "get_action",
+      "get_receipt",
+      "list_actions",
+      "propose_action",
+      "report_result",
+    ]);
   });
 
   it("serves initialize without a session id, and a client that omits Accept", async () => {
