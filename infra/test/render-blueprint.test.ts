@@ -532,9 +532,11 @@ describe("the static sites: one origin for the dashboard, security headers, no t
       expect(csp).toContain("base-uri 'none'");
       expect(csp).not.toMatch(/\*|unsafe-eval|http:/);
       // Nothing else may be added: an extra https origin is as dangerous as a wildcard.
+      // `form-action` is taken out first: its exact value is pinned for both sites in the next test.
       expect(
         csp
-          ?.match(/https:\/\/[^\s;]+/g)
+          ?.replace(/form-action[^;]*;?/, "")
+          .match(/https:\/\/[^\s;]+/g)
           ?.filter((o) => o !== "https://challenges.cloudflare.com") ?? [],
       ).toEqual([]);
       expect(header(name, "X-Content-Type-Options")).toEqual(["nosniff"]);
@@ -547,6 +549,19 @@ describe("the static sites: one origin for the dashboard, security headers, no t
     const [landing] = header("levyrail-landing", "Content-Security-Policy") ?? [];
     expect(landing).not.toContain("cloudflare");
     expect(landing).not.toContain("script-src");
+  });
+
+  it("form-action: the dashboard may post to Google and GitHub for sign-in, the landing site to nothing", () => {
+    // Chromium applies `form-action` to the redirect target of a form post, so the OAuth start form
+    // (303 to the provider) needs the two provider origins; nothing else may be added to either site.
+    const formAction = (name: string) =>
+      (header(name, "Content-Security-Policy")?.[0] ?? "").match(
+        /(?:^|;)\s*form-action ([^;]*)/,
+      )?.[1];
+    expect(formAction("levyrail-web")).toBe(
+      "'self' https://accounts.google.com https://github.com",
+    );
+    expect(formAction("levyrail-landing")).toBe("'none'");
   });
 
   it("the dashboard may show an agency's https logo (F3 §3), and nothing else is widened", () => {
