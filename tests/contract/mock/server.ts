@@ -475,7 +475,7 @@ export class MockLevyrail {
     const now = this.now().getTime();
     const open = a.authorization === "PENDING" || a.authorization === "AUTHORIZED";
     if (open && a.execution === "NOT_STARTED" && Date.parse(a.snapshot.expires_at) <= now) {
-      this.event(a, "authorization", "EXPIRED", SYSTEM, "expiry", "approval offer expired");
+      this.event(a, "authorization", "EXPIRED", SYSTEM, "expire", "approval offer expired");
       a.closedAt = this.iso();
     }
     if (a.token?.expired === false && Date.parse(a.token.answer.expires_at) <= now) {
@@ -628,7 +628,7 @@ export class MockLevyrail {
       .filter((a) => (f.verification_status ?? a.verification) === a.verification)
       .filter(() => (f.execution_mode ?? "delegated") === "delegated")
       // newest first, ties by id
-      .sort((x, y) => y.createdAt - x.createdAt || (x.id < y.id ? -1 : 1));
+      .sort((x, y) => y.createdAt - x.createdAt || (x.id < y.id ? 1 : -1));
     // a cursor is what this API handed out; anything else is the caller's mistake
     const start = f.cursor === undefined ? "0" : Buffer.from(f.cursor, "base64url").toString();
     if (!/^(0|[1-9][0-9]{0,8})$/.test(start))

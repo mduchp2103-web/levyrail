@@ -708,6 +708,27 @@
       "when": 1796894648757,
       "tag": "0100_chat_alert_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796896942089,
+      "tag": "0101_wallet_total_bound",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796905589552,
+      "tag": "0102_chat_linked_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796908026597,
+      "tag": "0103_chat_prompt_edits",
+      "breakpoints": true
     }
   ]
 }
