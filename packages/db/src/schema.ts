@@ -4155,6 +4155,7 @@ export const CHAT_DELIVERY_KINDS = [
   "anomaly_alert",
   "kill_switch_on",
   "verification_mismatch",
+  "chat_linked",
 ] as const;
 export type ChatDeliveryKind = (typeof CHAT_DELIVERY_KINDS)[number];
 export const CHAT_DELIVERY_STATUSES = ["pending", "sent", "retry", "failed", "unknown"] as const;
