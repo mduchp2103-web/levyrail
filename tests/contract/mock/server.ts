@@ -101,6 +101,7 @@ const SCOPES: Record<Kind, readonly string[]> = {
   human: ["actions:read", "receipts:read", "approvals:decide"],
 };
 const ORG = "01900000-0000-7000-8000-00000000000a";
+const PUBLIC_ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DAY = 86_400_000;
 const SYSTEM = { kind: "system", id: null } as const;
@@ -322,6 +323,15 @@ export class MockLevyrail {
       if (hit?.rule.fault === "429") throw new Refusal("rate_limited", {}, { "Retry-After": "1" });
       if (at === "GET /health") {
         res.writeHead(200).end();
+        return;
+      }
+      // No credential (spec §6.6): a header that names someone is not read, and the same 404 for
+      // anything not published, as the API answers it.
+      if (method === "GET" && url.pathname.startsWith("/public/receipts/")) {
+        const found = this.publicReceipts.get(url.pathname.slice("/public/receipts/".length));
+        if (found === undefined)
+          throw new Refusal("not_found", HIDDEN, { "Cache-Control": "no-store" });
+        this.send(res, 200, found, { "Cache-Control": "no-store" });
         return;
       }
       const key = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
@@ -771,6 +781,13 @@ export class MockLevyrail {
   }
 
   // ----------------------------------------------------------------------------------- verify
+
+  /** The published receipts, by `public_id`, as a test seeds them. */
+  private readonly publicReceipts = new Map<string, api.PublicReceiptV1>();
+  publishReceipt(publicId: string, receipt: api.PublicReceiptV1): void {
+    if (!PUBLIC_ID.test(publicId)) throw new TypeError("a public_id is 22 characters of base64url");
+    this.publicReceipts.set(publicId, api.PublicReceiptV1.parse(receipt));
+  }
 
   /** The refunds the mock's Stripe holds (F1 §8.5); replaced whole, by a test or `/__mock/stripe-refunds`. */
   private stripeRefunds: StripeRefundObject[] = [];

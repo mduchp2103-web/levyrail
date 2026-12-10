@@ -22,7 +22,7 @@ setting is the API's public address.
    already listed: Render was given access at E4), then set: _Name_ = `levyrail-mcp` (exactly: Render
    builds the address `levyrail-mcp.onrender.com` from it; if Render shows another `onrender.com`
    address, use that one in step 5), _Branch_ = `main`, _Runtime_ = Docker, _Dockerfile Path_ = `./infra/mcp/Dockerfile`, _Docker
-   Build Context Directory_ = `.`, _Region_ = Frankfurt, _Instance Type_ = Starter (the same as `levyrail-api`), _Health
+   Build Context Directory_ = `.`, _Region_ = Frankfurt, _Compute Plan_ (Render's current name for _Instance Type_) = Starter (the same as `levyrail-api`), _Health
    Check Path_ = `/healthz`, _Auto-Deploy_ = No. Add one variable, `LEVYRAIL_API_URL`: the public
    address of `levyrail-api`, with `https://`, no path, no trailing slash (on staging:
    `https://levyrail-api.onrender.com`; later the API's own domain). A wrong value stops the service
