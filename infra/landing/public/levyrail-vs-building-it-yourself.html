@@ -137,19 +137,20 @@
           <strong>An agent should not grade its own work.</strong> When the agent that did the work
           also reports whether it worked, the mistake and the report come from the same place.
           Levyrail checks separately: it reads the result back from the source where it can and
-          keeps the evidence. If it cannot check, the receipt says SELF-REPORTED or UNKNOWN, never
-          VERIFIED.
+          keeps the evidence. If it cannot check, the receipt says so: the result is self-reported
+          by your agent, not checked, or unknown. It never says verified.
         </p>
         <p>
           <strong>A receipt someone else can read.</strong> A log shows that a request was sent. A
           receipt shows, for one action, who asked, who approved which version, what happened, what
-          was checked and what it cost, in one place.
+          was checked and what it cost, or that the cost is still pending, in one place.
         </p>
         <p>
           <strong>Keeping each client's data apart.</strong> If your agents work for several
           clients, every approval, receipt and budget has to stay with its own client. In Levyrail
           the workspace comes from the API key, never from what the agent sends, and the database
-          itself refuses to show one workspace the data of another.
+          also enforces it, so a bug in the application cannot show one workspace the data of
+          another.
         </p>
         <p>
           <strong>Checks that keep working.</strong> The systems your agents change update their

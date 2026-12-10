@@ -1,6 +1,6 @@
 // "Build vs Levyrail" (C6, #278 7601952030 item 3, 7602845182): the comparison page with an in-house
 // build adds what is easy to miss: the agent should not grade its own work, a receipt per action,
-// keeping each client's data apart and keeping checks working. Each sentence is true at launch:
+// keeping each client's data apart and keeping checks working. The pinned phrases are true at launch:
 // VERIFIED only from Levyrail's own read with stored evidence (hard rule 6); the tenant comes from
 // the credential and the database enforces it with row-level security (hard rules 2 and 16).
 // The table and the other sections stay pinned by landing-vs-diy.test.ts.
@@ -28,7 +28,9 @@ describe("/levyrail-vs-building-it-yourself: what is easy to miss", () => {
   it("names the four points, each in a true sentence", () => {
     for (const s of [
       "An agent should not grade its own work.",
-      "If it cannot check, the receipt says SELF-REPORTED or UNKNOWN, never VERIFIED.",
+      "the result is self-reported by your agent, not checked, or unknown. It never says verified.",
+      "or that the cost is still pending",
+      "so a bug in the application cannot show one workspace the data of another",
       "A receipt someone else can read.",
       "the workspace comes from the API key, never from what the agent sends",
       "Levyrail maintains the checks it offers; you keep your rules up to date.",
