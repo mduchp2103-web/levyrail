@@ -116,6 +116,15 @@ finding. Items grow from `docs/escapes.md`.
       NULL-safe (`IS NOT TRUE` / `IS TRUE`), and is each tenant reference tested with a peer tenant
       that has no parent org?
 
+- [ ] Does a new or renamed MCP tool (`packages/mcp-server`) update every pin in the same PR? The
+      nine pins are the seven exact tool lists and the two landing tests
+      (`infra/test/landing-content.test.ts`, `infra/test/landing.test.ts`), plus the tool count in
+      `infra/test/landing-scope-audit.test.ts` (`docs.html`, found 10/12). Test edits go in one
+      commit of their own under a rule-9 OK, and landing-page edits need the page owner's OK.
+      `tools.json` and `tools.py` change with the server for the drift test. The list and the
+      reason the pins stay are in `docs/escapes/2026-12-10-mcp-status-list-pinned-tool-lists.md`
+      (the second time, after 7/12).
+
 ## 10. Known bug patterns
 
 - [ ] Has every pattern in `docs/escapes/mau-*.md` ("Mẫu lỗi đã bắt trong review") been checked
