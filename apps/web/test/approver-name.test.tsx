@@ -33,7 +33,7 @@ const NO_NAME = "an approver whose name is not on record";
 describe("an approver without a display name (api-spec §4.9)", () => {
   it("the receipt says the name is not on record, not 'by null' or 'by  at'", async () => {
     render(<ReceiptPage api={await approvedWithoutName()} id={ACTION_A1} />);
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).toContain(`approve by ${NO_NAME} at `);
     expect(document.body.textContent).not.toMatch(/by null|by {2}at/);
   });
