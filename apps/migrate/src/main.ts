@@ -10,6 +10,7 @@ import {
   MigrateError,
   RUNTIME_LIMITS,
   type RoleFacts,
+  WORKER_ROLE,
   authGroupProblems,
   limitProblems,
   loadMigrateConfig,
@@ -17,13 +18,14 @@ import {
   migrateDiagnostic,
   roleProblems,
   scramVerifier,
+  workerGroupProblems,
 } from "./config.js";
 import { checkHistory } from "./history.js";
 import { checkPrivileges } from "./privileges.js";
 
 /**
- * Creates a login role of a pool (the runtime role of `levyrail_app`, or the auth role of
- * `levyrail_auth`), or resets its password, in one transaction. Only attributes a non-superuser
+ * Creates a login role of a pool (the runtime role of `levyrail_app`, the auth role of
+ * `levyrail_auth`, or the worker role of `levyrail_worker`), or resets its password, in one transaction. Only attributes a non-superuser
  * owner may name are named (PostgreSQL 16+ refuses SUPERUSER, BYPASSRLS, CREATEDB and REPLICATION
  * in ALTER ROLE from anyone else, even to switch them off); the checks refuse a role that has
  * them. The role name was validated as a plain identifier and the verifier is base64 plus `$:-`,
@@ -185,10 +187,57 @@ export async function checkAuthLogin(c: pg.ClientBase, role: string): Promise<vo
   if (bad.length > 0) throw new MigrateError(bad.join("; "));
 }
 
+/**
+ * ADR-015 §2.2 and §2.5, the role facts of the group role `levyrail_worker` (created by a
+ * migration, so only checked when it exists): cannot log in, no elevated attribute, owns nothing,
+ * no settings, member of `levyrail_app` only.
+ */
+export async function checkWorkerGroup(c: pg.ClientBase): Promise<void> {
+  const group = await roleFacts(c, WORKER_ROLE);
+  if (group === undefined) throw new MigrateError(`role ${WORKER_ROLE} does not exist`);
+  const bad = workerGroupProblems(group);
+  if (bad.length > 0) throw new MigrateError(bad.join("; "));
+}
+
+/**
+ * ADR-015 §2.4 and §2.5, the role facts of the worker's login role: can log in, NOINHERIT, member
+ * of `levyrail_worker` only (it reaches `levyrail_app` through it), owns nothing, no elevated
+ * attribute, no direct privilege, its one setting `role=levyrail_worker`, and the two limits.
+ */
+export async function checkWorkerLogin(c: pg.ClientBase, role: string): Promise<void> {
+  const login = await roleFacts(c, role);
+  if (login === undefined) throw new MigrateError(`worker runtime role ${role} does not exist`);
+  const label = `worker runtime role ${role}`;
+  const bad = [...loginProblems(label, login, WORKER_ROLE), ...limitProblems(label, login)];
+  if (bad.length > 0) throw new MigrateError(bad.join("; "));
+}
+
+/**
+ * ADR-015 §2.4 and §2.5: the API's two logins (the runtime role and the auth role) are not members
+ * of `levyrail_worker`, directly or through another role. A worker's right in the API's hands is
+ * the one thing this group exists to prevent.
+ */
+export async function checkNoApiLoginInWorker(
+  c: pg.ClientBase,
+  logins: readonly string[],
+): Promise<void> {
+  const bad: string[] = [];
+  for (const role of logins) {
+    const r = await c.query<{ m: boolean | null }>(
+      "select pg_has_role($1::name, $2::name, 'MEMBER') as m",
+      [role, WORKER_ROLE],
+    );
+    if (r.rows[0]?.m !== false) bad.push(`role ${role} is a member of ${WORKER_ROLE}`);
+  }
+  if (bad.length > 0) throw new MigrateError(bad.join("; "));
+}
+
 export interface MigrateResult {
   readonly lastMigrationHash: string;
   readonly runtimeRole: string;
   readonly authRuntimeRole?: string;
+  /** Absent: `levyrail_worker` does not exist yet (before migration B of ADR-015), or no login role. */
+  readonly workerRuntimeRole?: string;
 }
 
 /** Runs the migrations as the owner, then prepares and checks the runtime roles. */
@@ -232,14 +281,50 @@ export async function runMigrations(config: MigrateConfig): Promise<MigrateResul
         "LEVYRAIL_AUTH_RUNTIME_ROLE",
         `auth runtime role ${config.authRuntimeRole}`,
       );
+    // ADR-015: the group role is made by a migration (not before the one that adds it), so
+    // everything about the worker's login waits for it. Once it exists the password is required
+    // outside development: a worker left on the old login would read every verify job on each
+    // lease and record nothing.
+    const workerGroupExists = (await roleFacts(client, WORKER_ROLE)) !== undefined;
+    if (workerGroupExists && config.workerRuntimeRole !== undefined) {
+      if (config.workerRuntimePassword !== undefined)
+        await ensureLoginRole(
+          client,
+          config.workerRuntimeRole,
+          config.workerRuntimePassword,
+          WORKER_ROLE,
+          "LEVYRAIL_WORKER_RUNTIME_ROLE",
+          `worker runtime role ${config.workerRuntimeRole}`,
+        );
+    }
+    if (
+      workerGroupExists &&
+      config.workerRuntimePassword === undefined &&
+      config.development !== true
+    )
+      throw new MigrateError(
+        `LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD is required once ${WORKER_ROLE} exists (ADR-015 §2.4)`,
+      );
+    const workerLogin = workerGroupExists ? config.workerRuntimeRole : undefined;
+    if (workerGroupExists)
+      await checkNoApiLoginInWorker(client, [
+        config.runtimeRole,
+        ...(config.authRuntimeRole === undefined ? [] : [config.authRuntimeRole]),
+      ]);
     await checkRuntimeRoles(client, config.runtimeRole);
     await checkAuthGroup(client);
+    if (workerGroupExists) await checkWorkerGroup(client);
     if (config.authRuntimeRole !== undefined) await checkAuthLogin(client, config.authRuntimeRole);
-    await checkPrivileges(client, config);
+    if (workerLogin !== undefined) await checkWorkerLogin(client, workerLogin);
+    const workerRoles = workerGroupExists
+      ? [WORKER_ROLE, ...(workerLogin === undefined ? [] : [workerLogin])]
+      : [];
+    await checkPrivileges(client, { ...config, workerRoles });
     await checkNoTemporary(client, [
       config.runtimeRole,
       APP_ROLE,
       ...(config.authRuntimeRole === undefined ? [] : [config.authRuntimeRole, AUTH_ROLE]),
+      ...workerRoles,
     ]);
     const last = await client.query<{ hash: string }>(
       "select hash from drizzle.__drizzle_migrations order by created_at desc limit 1",
@@ -250,6 +335,7 @@ export async function runMigrations(config: MigrateConfig): Promise<MigrateResul
       lastMigrationHash: hash,
       runtimeRole: config.runtimeRole,
       ...(config.authRuntimeRole === undefined ? {} : { authRuntimeRole: config.authRuntimeRole }),
+      ...(workerLogin === undefined ? {} : { workerRuntimeRole: workerLogin }),
     };
   } finally {
     await client.end();
@@ -264,8 +350,12 @@ if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
         r.authRuntimeRole === undefined
           ? "; auth login role not configured (not checked)"
           : `; auth role ${r.authRuntimeRole} ok`;
+      const worker =
+        r.workerRuntimeRole === undefined
+          ? "; worker login role not configured or levyrail_worker not created yet (not checked)"
+          : `; worker role ${r.workerRuntimeRole} ok`;
       console.log(
-        `migrated: last migration ${r.lastMigrationHash}; runtime role ${r.runtimeRole} ok${auth}`,
+        `migrated: last migration ${r.lastMigrationHash}; runtime role ${r.runtimeRole} ok${auth}${worker}`,
       );
     })
     .catch((e: unknown) => {
