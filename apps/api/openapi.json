@@ -16533,6 +16533,9 @@
             "type": "string",
             "enum": ["managed", "delegated"]
           },
+          "sandbox": {
+            "type": "boolean"
+          },
           "workflow_id": {
             "anyOf": [
               {
@@ -16631,6 +16634,7 @@
           "action_id",
           "type",
           "execution_mode",
+          "sandbox",
           "workflow_id",
           "site_id",
           "post_id",

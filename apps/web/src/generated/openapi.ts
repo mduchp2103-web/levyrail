@@ -2034,6 +2034,7 @@ export interface components {
             type: string;
             /** @enum {string} */
             execution_mode: "managed" | "delegated";
+            sandbox: boolean;
             workflow_id: string | null;
             site_id: string | null;
             post_id: string | null;
