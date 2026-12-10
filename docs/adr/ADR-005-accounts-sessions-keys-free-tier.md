@@ -218,11 +218,15 @@ https://challenges.cloudflare.com/turnstile/v0/siteverify` with `LEVYRAIL_TURNST
   deleted **90 days** after they end, by the worker's housekeeping through an operator-defined
   function (the only delete path). Action events, approvals and receipts follow the ledger
   rules, not this.
-- Two more short-lived tables follow the magic-link rule (C1's proposal on #278, 10 Dec 2026):
-  `email_checks` (the address being confirmed and a token hash) and `chat_link_codes` (the HMAC
-  of a link code) are deleted **24 h after expiry**, used or not, by the same housekeeping
-  function (`auth_housekeeping()`, as 0098 does for `oauth_flows`). Before that change only the
-  erasure of an account deleted them.
+- Two more short-lived tables (C1's proposal on #278, 10 Dec 2026), deleted by the same housekeeping
+  function (`auth_housekeeping()`, as 0098 does for `oauth_flows`):
+  - `chat_link_codes` (the HMAC of a link code): every row **24 h after expiry**, used or not.
+  - `email_checks` (the address being confirmed and a token hash): rows that were **never used**
+    (`used_at IS NULL`), 24 h after expiry. A **used** row is not short-lived: it is the lasting
+    proof that the address was confirmed, which `set_notification_settings` (0075) requires for
+    every saved e-mail destination on each save. It stays until the erasure of the account (or
+    until a later ADR moves that proof elsewhere, e.g. onto `notification_destinations`).
+    Before this change only the erasure of an account deleted either table.
 - Deletion on request (LEV-010) is an operator script: it sets `people.deleted_at`, replaces the
   address with a tombstone, revokes keys and sessions, and locks the account; ledger rows keep
   only the opaque user id.
