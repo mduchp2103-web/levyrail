@@ -743,6 +743,13 @@
       "when": 1796925746052,
       "tag": "0105_revoke_consume_magic_link",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796928828133,
+      "tag": "0106_record_verification",
+      "breakpoints": true
     }
   ]
 }
