@@ -1,13 +1,11 @@
 # Sandbox keys
 
-> **Status: coming.** You cannot create or use a sandbox key through the API yet. On `main` today
-> is the database side of [ADR-014](../adr/ADR-014-sandbox-key-and-sandbox-action.md): a key can
-> carry the sandbox mark, its actions carry it, their cost holds go to a separate sandbox budget,
-> and the real budget reads skip them. Coming: creating a sandbox key with `POST /v1/api-keys`
-> (pull request #1138), the routes reading the key's mark (#1145), the `sandbox` field on the
-> receipt and on listed keys, the problem codes `sandbox_type_unsupported` and
-> `sandbox_receipt_not_public` in the API, and the SANDBOX label in the dashboard. This page says
-> what the feature will do.
+> **Status: implemented on `main`** ([ADR-014](../adr/ADR-014-sandbox-key-and-sandbox-action.md),
+> [spec §4.16](../api-spec-v1.md)). A signed-in person creates a sandbox key with
+> `POST /v1/api-keys` or with the sandbox box on the dashboard's API keys page. Listed keys, and
+> the status, receipt and policy preview of its actions, carry `sandbox: true`, and the dashboard
+> labels those actions SANDBOX. Public receipts are `planned` (spec §6.6), and a sandbox receipt
+> can never be one.
 
 A sandbox key lets you run the whole flow (propose, approve, token, report, receipt) without
 touching your real budget.
@@ -23,13 +21,13 @@ from the request: a `sandbox` field in an action's body is an unknown field (`40
 A sandbox key is not an `lr_test_` key and not a trial key. A key can be both a trial key and a
 sandbox key. Its prefix says nothing about the sandbox. It counts toward your key limit.
 
-## Create one (coming)
+## Create one
 
 With a signed-in session, the same call as for any agent key, with one more field:
 
 ```
 POST /v1/api-keys
-{ "kind": "agent", "sandbox": true, ... }
+{ "kind": "agent", "agent_name": "my-agent", "sandbox": true }
 ```
 
 ## What is different
@@ -42,10 +40,11 @@ POST /v1/api-keys
   sandbox rows. No budget or anomaly alert is sent for sandbox actions.
 - **Isolation by key kind.** A sandbox key sees only sandbox actions, and a real key only real
   ones, even for the same agent. For an action of the other kind you get the same `404` as for an
-  action that does not exist (token, report, result). The same `Idempotency-Key` under the two
+  action that does not exist (token, report, result, cancel, status, receipt, replay; spec
+  §4.16). `GET /v1/actions` with a sandbox key lists only its sandbox actions. The same `Idempotency-Key` under the two
   keys makes two actions.
 - **Approval in the dashboard only.** No chat prompt is sent for a sandbox action.
-- **Receipt.** It will say `sandbox: true`, and it cannot be made public
+- **Receipt.** It says `sandbox: true`, and it cannot be made public
   (`409 sandbox_receipt_not_public`).
 
 ## What stays the same
