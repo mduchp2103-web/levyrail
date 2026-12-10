@@ -57,6 +57,10 @@ describe("the public link of a receipt", () => {
     expect(within(region as HTMLElement).getByRole("heading", { level: 2 }).textContent).toBe(
       "Public link",
     );
+    // True for every receipt type (a cms_post public receipt shows its cost, spec §6.6.1).
+    expect(within(region as HTMLElement).getByText(/^A public link shows/).textContent).toBe(
+      "A public link shows part of this receipt to anyone who has it. It never shows the ids of your workspace, people, agents or keys, nor any credential.",
+    );
     await click("Make public");
     expect(set.mock.calls).toEqual([[ACTION_A1, true]]);
     const link = await screen.findByRole("link", { name: `${window.location.origin}/r/${ID}` });
@@ -77,7 +81,7 @@ describe("the public link of a receipt", () => {
     [
       "409 not_publishable",
       new ApiProblem({ status: 409, code: "not_publishable" }),
-      "This receipt cannot be made public: it needs a succeeded execution, verified with stored evidence from a public address.",
+      "This receipt cannot be made public: it does not meet the conditions, which include a succeeded execution verified with stored evidence from a public address.",
     ],
     [
       "409 sandbox_receipt_not_public",
@@ -97,12 +101,12 @@ describe("the public link of a receipt", () => {
     [
       "a lost answer",
       new TypeError("network"),
-      "No answer arrived, so it is not known whether the link changed. Making it public again shows the link if it is public.",
+      "No usable answer arrived, so it is not known whether the link changed. Making it public again shows the link if it is public.",
     ],
     [
       "a 5xx",
       new ApiProblem({ status: 503, code: "service_unavailable" }),
-      "No answer arrived, so it is not known whether the link changed. Making it public again shows the link if it is public.",
+      "No usable answer arrived, so it is not known whether the link changed. Making it public again shows the link if it is public.",
     ],
   ])("%s: says so, shows no link, and keeps the button", async (_, err, text) => {
     await page(() => Promise.reject(err));
@@ -110,6 +114,46 @@ describe("the public link of a receipt", () => {
     expect(screen.getByRole("alert").textContent).toBe(text);
     expect(screen.queryByRole("link", { name: /\/r\// })).toBeNull();
     expect(screen.getByRole("button", { name: "Make public" })).toBeTruthy();
+  });
+
+  it("a refused withdrawal keeps the link that stands and Withdraw", async () => {
+    const set = vi.fn<SetPublication>((id, on) =>
+      on
+        ? Promise.resolve(answer(id, ID))
+        : Promise.reject(new ApiProblem({ status: 429, code: "rate_limited" })),
+    );
+    await page(set);
+    await click("Make public");
+    await click("Withdraw the public link");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Too many requests for now. Try again later.",
+    );
+    expect(
+      screen.getByRole("link", { name: `${window.location.origin}/r/${ID}` }).getAttribute("href"),
+    ).toBe(`/r/${ID}`);
+    expect(screen.getByRole("button", { name: "Withdraw the public link" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make public" })).toBeNull();
+  });
+
+  it("a withdrawal with no answer no longer says where it is public, and offers Withdraw again", async () => {
+    let fail = true;
+    const set = vi.fn<SetPublication>((id, on) =>
+      on || !fail
+        ? Promise.resolve(answer(id, on ? ID : null))
+        : Promise.reject(new TypeError("network")),
+    );
+    await page(set);
+    await click("Make public");
+    await click("Withdraw the public link");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "No usable answer arrived, so it is not known whether the link changed. Withdrawing again is safe if it was already withdrawn.",
+    );
+    expect(screen.queryByRole("link", { name: /\/r\// })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make public" })).toBeNull();
+    fail = false;
+    await click("Withdraw the public link");
+    expect(set.mock.calls.at(-1)).toEqual([ACTION_A1, false]);
+    expect(screen.getByRole("status").textContent).toMatch(/^The public link is withdrawn/);
   });
 
   it("a sandbox receipt has no public link section; a real one does", async () => {

@@ -4,8 +4,10 @@ import type { PublicationApi } from "./publication.js";
 
 type State =
   | { readonly kind: "idle" }
-  | { readonly kind: "busy"; readonly asked: boolean }
+  | { readonly kind: "busy"; readonly asked: boolean; readonly before: State }
   | { readonly kind: "public"; readonly publicId: string }
+  /** A withdrawal whose outcome is unknown: no "Public at", but Withdraw stays (hard rule 5). */
+  | { readonly kind: "unsure" }
   | { readonly kind: "withdrawn" };
 
 /** What a refusal or a lost answer means here; never a claim about the action's effect. */
@@ -13,7 +15,7 @@ function refusal(err: unknown, asked: boolean): string {
   if (isDefiniteRefusal(err)) {
     const { code, status } = err.problem;
     if (code === "not_publishable")
-      return "This receipt cannot be made public: it needs a succeeded execution, verified with stored evidence from a public address.";
+      return "This receipt cannot be made public: it does not meet the conditions, which include a succeeded execution verified with stored evidence from a public address.";
     if (code === "sandbox_receipt_not_public")
       return "This receipt cannot be made public: the action was proposed with a sandbox key.";
     if (status === 404) return "Not found. The action does not exist or is not visible to you.";
@@ -22,7 +24,7 @@ function refusal(err: unknown, asked: boolean): string {
   }
   // No answer, or one that cannot be read: the change may have been made (hard rule 5).
   const unread = err instanceof ApiProblem && err.problem.code === "invalid_response";
-  return `${unread ? "The answer could not be read" : "No answer arrived"}, so it is not known whether the link changed. ${
+  return `${unread ? "The answer could not be read" : "No usable answer arrived"}, so it is not known whether the link changed. ${
     asked
       ? "Making it public again shows the link if it is public."
       : "Withdrawing again is safe if it was already withdrawn."
@@ -48,8 +50,9 @@ export function PublicLink({ api, actionId }: { api: PublicationApi; actionId: s
 
   async function send(asked: boolean) {
     const mine = ++latest.current;
+    const before = state.kind === "busy" ? state.before : state;
     setError(null);
-    setState({ kind: "busy", asked });
+    setState({ kind: "busy", asked, before });
     try {
       const p = await api.setPublication(actionId, asked);
       if (mine !== latest.current) return;
@@ -58,7 +61,11 @@ export function PublicLink({ api, actionId }: { api: PublicationApi; actionId: s
       );
     } catch (err) {
       if (mine !== latest.current) return;
-      setState({ kind: "idle" });
+      // A refused withdrawal changed nothing: the link that stood still stands. An unknown one
+      // keeps Withdraw on offer and no longer says where the receipt is public.
+      if (asked) setState({ kind: "idle" });
+      else if (isDefiniteRefusal(err)) setState(before);
+      else setState({ kind: "unsure" });
       setError(refusal(err, asked));
     }
   }
@@ -69,22 +76,22 @@ export function PublicLink({ api, actionId }: { api: PublicationApi; actionId: s
     <section aria-label="Public link">
       <h2>Public link</h2>
       <p>
-        A public link shows a reduced receipt to anyone who has it: never the payload, the cost, the
-        policy, or the ids of your workspace, people, agents or keys.
+        A public link shows part of this receipt to anyone who has it. It never shows the ids of
+        your workspace, people, agents or keys, nor any credential.
       </p>
-      {path !== null && (
-        <p role="status">
-          Public at <a href={path}>{`${window.location.origin}${path}`}</a>
-        </p>
-      )}
-      {state.kind === "withdrawn" && (
-        <p role="status">
-          The public link is withdrawn; it now answers "not found". Making the receipt public again
-          gives a new link.
-        </p>
-      )}
+      {/* One live region, always present, so each change is announced. */}
+      <p role="status">
+        {busy && "Working…"}
+        {path !== null && (
+          <>
+            Public at <a href={path}>{`${window.location.origin}${path}`}</a>
+          </>
+        )}
+        {state.kind === "withdrawn" &&
+          'The public link is withdrawn; it now answers "not found". Making the receipt public again gives a new link.'}
+      </p>
       {error !== null && <p role="alert">{error}</p>}
-      {state.kind === "public" || (busy && !state.asked) ? (
+      {state.kind === "public" || state.kind === "unsure" || (busy && !state.asked) ? (
         <button type="button" disabled={busy} onClick={() => void send(false)}>
           Withdraw the public link
         </button>
