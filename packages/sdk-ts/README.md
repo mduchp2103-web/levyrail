@@ -77,7 +77,7 @@ A problem's own members come with it: `scope` of a `kill_switch_active`, and `li
   1 MiB.
 
 `tests/contract/vectors/retry.json` lists every case of the retry rule and `retry-after.json` how
-the header is read; the Python SDK must pass the same ones (it is not on `main` yet).
+the header is read; the Python SDK ([`sdks/python`](../../sdks/python/README.md)) passes the same ones.
 
 ## Options
 
