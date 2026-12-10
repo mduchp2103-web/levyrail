@@ -41,24 +41,34 @@ const MAX_CHECKS = 8;
 const RECEIPT_URL = /^https:\/\/[\x21-\x7E]{1,2040}$/;
 const UNSHOWABLE_IN_URL = /[`<>"\\^{|}]/;
 
+/** A plain absolute https link a person may open (no userinfo, nothing that breaks markup). */
+export function isAlertUrl(url: string): boolean {
+  return RECEIPT_URL.test(url) && !UNSHOWABLE_IN_URL.test(url) && !/^https:\/\/[^/]*@/.test(url);
+}
+
+/** `YYYY-MM-DD HH:MM UTC` of an ISO 8601 instant in UTC; null for anything else or an impossible one. */
+export function alertInstant(iso: string): string | null {
+  const at = ISO.test(iso) ? new Date(iso) : null;
+  // an impossible instant (30 February, 24:00) is refused, not shifted to another day
+  if (
+    at === null ||
+    Number.isNaN(at.getTime()) ||
+    at.toISOString().slice(0, 19) !== iso.slice(0, 19)
+  )
+    return null;
+  return `${at.toISOString().slice(0, 10)} ${at.toISOString().slice(11, 16)} UTC`;
+}
+
 export function buildMismatchAlert(input: MismatchAlertInput): AlertMessage {
   const { failedChecks: checks } = input;
   if (checks.length < 1) throw new RangeError("a mismatch has at least one failed check");
   // An odd name or a long list degrades, never drops the alert.
   const shown = checks.slice(0, MAX_CHECKS).map((c) => (CHECK.test(c) ? c : "(unnamed check)"));
   if (checks.length > MAX_CHECKS) shown.push(`+${String(checks.length - MAX_CHECKS)} more`);
-  const at = ISO.test(input.recordedAt) ? new Date(input.recordedAt) : null;
-  // an impossible instant (30 February, 24:00) is refused, not shifted to another day
-  if (
-    at === null ||
-    Number.isNaN(at.getTime()) ||
-    at.toISOString().slice(0, 19) !== input.recordedAt.slice(0, 19)
-  )
-    throw new RangeError("recordedAt must be an ISO 8601 instant in UTC");
+  const when = alertInstant(input.recordedAt);
+  if (when === null) throw new RangeError("recordedAt must be an ISO 8601 instant in UTC");
   const url = input.receiptUrl;
-  if (!RECEIPT_URL.test(url) || UNSHOWABLE_IN_URL.test(url) || /^https:\/\/[^/]*@/.test(url))
-    throw new RangeError("receiptUrl must be a plain absolute https URL");
-  const when = `${at.toISOString().slice(0, 10)} ${at.toISOString().slice(11, 16)} UTC`;
+  if (!isAlertUrl(url)) throw new RangeError("receiptUrl must be a plain absolute https URL");
   const fields: AlertField[] = [
     { label: "Action", value: TYPE.test(input.actionType) ? input.actionType : "(unknown type)" },
     {
