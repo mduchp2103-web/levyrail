@@ -38,7 +38,9 @@ it("keeps concurrent MCP requests isolated by agent and exports only agent tools
     const names = ((await listed.json()) as { result: { tools: { name: string }[] } }).result.tools;
     expect(names.map(({ name }) => name).sort()).toEqual([
       "check_budget",
+      "get_action",
       "get_receipt",
+      "list_actions",
       "propose_action",
       "report_result",
     ]);
