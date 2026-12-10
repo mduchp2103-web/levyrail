@@ -303,8 +303,63 @@ describePg("receipt_publications (0097, real Postgres)", () => {
     // Verified again by a later run: the same link shows the receipt again.
     await run(a, id, [PUBLIC_PAGE]);
     expect(await lookup(pa)).toEqual([{ org_id: a.org, action_id: id }]);
+    // Verified once more, this time on a development address: VERIFIED, and not public.
+    await run(a, id, [["http_check", "pass", "dev_allowed"]]);
+    expect(await lookup(pa)).toEqual([]);
+    await run(a, id, [PUBLIC_PAGE]);
+    expect(await lookup(pa)).toEqual([{ org_id: a.org, action_id: id }]);
     expect(await set(a, id, false)).toMatchObject({ is_public: false, public_id: null });
     expect(await lookup(pa)).toEqual([]);
+  });
+
+  it("the latest row is the one with the highest seq, whatever the clock says", async () => {
+    const [a, b] = await pair();
+    const id = await eligible(a);
+    const other = await eligible(b);
+    const [id1, id2, pb] = [mint(), mint(), mint()];
+    await set(a, id, true, id1);
+    await set(a, id, false);
+    await set(b, other, true, pb);
+    const retime = (expr: ReturnType<typeof sql>) =>
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(
+          sql`update receipt_publications set occurred_at = ${expr} where action_id = ${id}::uuid`,
+        );
+      });
+    // Both rows of A at one instant (two rows can share a clock value): still withdrawn.
+    await retime(sql`'2026-12-01T00:00:00Z'::timestamptz`);
+    expect(await lookup(id1)).toEqual([]);
+    expect(await set(a, id, false)).toMatchObject({ is_public: false, public_id: null });
+    expect(await rowsOf(id)).toHaveLength(2);
+    // The clock running backwards: the first row (public) now has the latest time. Still withdrawn.
+    await retime(sql`'2026-12-01T00:00:00Z'::timestamptz - seq * interval '1 hour'`);
+    expect(await lookup(id1)).toEqual([]);
+    // So publishing writes a row with the new id, and the same holds the other way round.
+    expect(await set(a, id, true, id2)).toMatchObject({ is_public: true, public_id: id2 });
+    await retime(sql`'2026-12-01T00:00:00Z'::timestamptz - seq * interval '1 hour'`);
+    expect(await lookup(id2)).toEqual([{ org_id: a.org, action_id: id }]);
+    expect(await lookup(id1)).toEqual([]);
+    expect(await set(a, id, true)).toMatchObject({ is_public: true, public_id: id2 });
+    expect(await rowsOf(id)).toHaveLength(3);
+    expect(await lookup(pb)).toEqual([{ org_id: b.org, action_id: other }]);
+  });
+
+  it("concurrent selections of one action write one row: every caller gets the same id", async () => {
+    const [a, b] = await pair();
+    for (const t of [a, b]) {
+      const id = await eligible(t);
+      const ids = Array.from({ length: 8 }, mint);
+      const got = await Promise.all(ids.map((pid) => set(t, id, true, pid)));
+      const rows = await rowsOf(id);
+      expect(rows).toHaveLength(1);
+      expect(new Set(got.map((g) => g.public_id))).toEqual(new Set([rows[0]?.public_id]));
+      expect(ids).toContain(rows[0]?.public_id);
+      // And concurrent withdrawals write one withdrawal.
+      const off = await Promise.all(ids.map(() => set(t, id, false)));
+      expect(await rowsOf(id)).toHaveLength(2);
+      expect(new Set(off.map((g) => g.occurred_at)).size).toBe(1);
+    }
   });
 
   it("an erased org has no public receipt: the link dies and no new one is made", async () => {
@@ -359,7 +414,17 @@ describePg("receipt_publications (0097, real Postgres)", () => {
       await run(t, s.action, [PUBLIC_PAGE]);
       await expectDbError(set(t, s.action, true), /^sandbox_receipt_not_public: /);
       expect(await rowsOf(s.action)).toEqual([]);
-      // A withdrawal of what was never public is still a plain answer.
+      // Even a public row put there with the triggers off shows nothing: the read has the gate.
+      const forced = mint();
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(
+          sql`insert into receipt_publications (id, org_id, action_id, public, public_id, actor_user_id)
+              values (gen_random_uuid(), ${t.org}::uuid, ${s.action}::uuid, true, ${forced}, ${t.user}::uuid)`,
+        );
+      });
+      expect(await lookup(forced)).toEqual([]);
+      // A withdrawal is still a plain answer.
       expect(await set(t, s.action, false)).toMatchObject({ is_public: false, public_id: null });
       // The real action of the same org is published as usual.
       const real = await eligible(t);
