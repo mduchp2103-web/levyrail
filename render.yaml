@@ -171,7 +171,10 @@ services:
     envVars:
       - key: LEVYRAIL_ENV
         value: production
-      - key: DATABASE_URL # the same runtime login role as the API
+      # The worker's own login role levyrail_worker_runtime (ADR-015 §2.4), same host and database as the API's,
+      # the password of LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD on levyrail-migrate. Until the release that has
+      # migration B of ADR-015 it is still the API's runtime login; after it the worker refuses to start on that.
+      - key: DATABASE_URL
         sync: false
       # The WordPress credential of the EuroVN demo site, "username:application password" (the
       # credential_ref WP_EUROVN_BLOG of infra/seed/demo.json). Internal demo only.
@@ -268,6 +271,15 @@ services:
       # this name, roles-report has no default and would list the real login as a stranger in levyrail_auth.
       - key: LEVYRAIL_AUTH_RUNTIME_ROLE
         value: levyrail_auth_runtime
+      # The password of the worker's login role levyrail_worker_runtime (ADR-015 §2.4): another value than
+      # the two above, same rule (24 to 256 printable characters, letters and digits only). Required once a
+      # migration has created the group levyrail_worker: the job then stops without it. The worker's
+      # DATABASE_URL carries the same password. Add it BEFORE the release that has that migration.
+      - key: LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD
+        sync: false
+      # The name of that role, for the job's own checks and for roles-report (as for the auth login above).
+      - key: LEVYRAIL_WORKER_RUNTIME_ROLE
+        value: levyrail_worker_runtime
       - key: LEVYRAIL_SEED_DEMO
         value: "true"
       - key: LEVYRAIL_DEMO_BLOG_URL # the public demo blog, https://… (FOUNDER: domain and WordPress)
