@@ -23,7 +23,8 @@ export class RuntimeEnvError extends Error {
       | "unknown_levyrail_env"
       | "dev_hosts_outside_development"
       | "dev_ca_outside_development"
-      | "dev_variable_outside_development",
+      | "dev_variable_outside_development"
+      | "tls_verification_switch",
     message: string,
   ) {
     super(message);
@@ -42,6 +43,9 @@ export interface RuntimeSettings {
  * - Any of `DEV_ONLY_VARIABLES` **present** outside `development` → refuse to start, also when
  *   its value is empty: a variable that is set at all shows a development configuration reached
  *   this environment. (Non-empty private hosts and a non-empty CA keep their own codes.)
+ * - `NODE_TLS_REJECT_UNAUTHORIZED` **present**, whatever its value and in every environment
+ *   (development included) → refuse to start: certificate verification has no switch
+ *   (ADR-001c §4.2, issue #307).
  * Messages name the variable, never its value.
  */
 export function checkRuntimeEnv(
@@ -57,6 +61,11 @@ export function checkRuntimeEnv(
       `LEVYRAIL_ENV must be one of ${RUNTIME_ENVS.join(", ")}`,
     );
   const mode = name as RuntimeEnv;
+  if (env.NODE_TLS_REJECT_UNAUTHORIZED !== undefined)
+    throw new RuntimeEnvError(
+      "tls_verification_switch",
+      "NODE_TLS_REJECT_UNAUTHORIZED must not be set in any environment (remove the variable; certificate verification has no switch)",
+    );
   const devPrivateHosts = (env.LEVYRAIL_DEV_PRIVATE_HOSTS ?? "")
     .split(",")
     .map((h) => h.trim().toLowerCase())
