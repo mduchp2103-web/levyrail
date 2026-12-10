@@ -31,10 +31,10 @@ describe("/about founder", () => {
     expect(html).toMatch(/<p id="founder">/);
   });
 
-  it("describes the founder in JSON-LD with the bio's first sentence and no address or links", () => {
+  it("describes the founder in JSON-LD with the bio's first sentence and no address", () => {
     expect(person).toMatchObject({
       name: "Duc Do",
-      alternateName: "Đỗ Minh Đức",
+      alternateName: ["Đỗ Minh Đức", "Do Minh Duc", "Duc Do"],
       jobTitle: "Founder",
       description:
         "Duc Do (Đỗ Minh Đức) is a Warsaw-based founder building infrastructure for AI agents.",
@@ -44,7 +44,8 @@ describe("/about founder", () => {
       homeLocation: { "@type": "Place", name: "Warsaw, Poland" },
     });
     expect(bio.startsWith(String(person.description))).toBe(true);
-    for (const k of ["address", "alumniOf", "sameAs", "image", "email"])
+    // profile links: sameAs, checked in landing-founder-seo.test.ts (#278 7581809206)
+    for (const k of ["address", "alumniOf", "image", "email"])
       expect(person, k).not.toHaveProperty(k);
     expect(org.founder).toEqual({ "@id": person["@id"] });
   });

@@ -38,8 +38,13 @@ bind an attacker's chat account.
    server key (never plain), at most 3 open per user.
 2. Telegram: the person sends `/start <code>` to the Levyrail bot **in a private chat**
    (`chat.type == "private"` and `chat.id == from.id`; anything else is refused and writes nothing,
-   so a group can never become a destination). Slack: the person presses "Connect" in the Levyrail
-   app's home tab and enters the code; Slack's `team_id` must be the org's own installation (§6).
+   so a group can never become a destination). Slack (founder 10/12, #278 7579940325): the
+   person sends the code as a direct message to the Levyrail app. Only a `message` event with
+   `channel_type: "im"`, a `D…` channel, no `subtype` and no `bot_id` is read; the workspace is the
+   signed envelope's `team_id`, the person `event.user`, and the direct message `event.channel` is
+   the destination. Nothing but the code comes from the text. The code links only when its org has
+   a live installation of that workspace (§6). The bot sends no reply: no token is read before the
+   code names the org, and the person confirms in the dashboard anyway (step 4).
 3. Guessing is limited: at most 5 wrong codes per external id per hour and 200 per hour for the
    whole system, then the bot answers nothing. The provider's identity (`telegram_user_id`, or
    Slack `team_id` + `user_id`) comes from the provider's update, never from the message text.

@@ -499,7 +499,7 @@ describePg("erase_account (0068, real Postgres)", () => {
       magic_links_deleted: 2,
       oauth_flows_deleted: 1,
       user_identities_deleted: 1,
-      chat_deliveries_deleted: 1,
+      chat_deliveries_deleted: 2,
       approval_prompts_deleted: 1,
       chat_link_codes_deleted: 1,
       chat_identities_deleted: 1,
@@ -589,6 +589,7 @@ describePg("erase_account (0068, real Postgres)", () => {
       ),
     ).toEqual([
       { t: "approval_prompts", who: B.org },
+      { t: "chat_deliveries", who: B.org },
       { t: "chat_deliveries", who: B.org },
       { t: "chat_identities", who: B.org },
       { t: "chat_link_codes", who: B.org },
