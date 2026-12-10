@@ -112,34 +112,26 @@ app from the workspace stays the workspace admin's act.
 
 ## Linking a Slack account
 
-**Coming.** `POST /v1/chat/links` accepts `slack` today, but the webhook does not handle the Slack
-side of linking yet, so a Slack code cannot be redeemed. The steps below are the design (F2 §2)
-and can still change.
-
-A press counts only from a linked Slack account. Linking goes like this:
+A press counts only from a linked Slack account. Linking goes like this (F2 §2, decided 10/12):
 
 1. The person makes a link code (route `POST /v1/chat/links` with `provider: "slack"`, api-spec
    §4.15). The route accepts Slack today; the dashboard's Notifications screen makes only Telegram
    codes so far, and its Slack button is planned. A code works once, for 10 minutes.
-2. In Slack, the Levyrail app's **Home tab** explains what the app does and shows one **Connect**
-   button (action id `lr_connect`). It shows no data of the org.
-3. Connect opens a modal, **Link to Levyrail**, with one input "Code from the dashboard" (at most
-   64 characters).
-4. On submit, Levyrail will answer within Slack's 3 seconds with one of:
-   - **pending**: the modal changes to "This Slack account is linked. Confirm it in the Levyrail
-     dashboard (Settings, Notifications) before it can approve anything.";
-   - **invalid**: an error under the input, "This code is not valid. A code works once, for 10
-     minutes: make a new one in the Levyrail dashboard.";
-   - **throttled**: the modal closes and says nothing.
-5. The person confirms the new identity in the dashboard; only then can it approve.
-
-The typed code is trimmed and length-checked in the parser; normalising it and checking its HMAC is
-the route's job (planned).
+2. In Slack, the person opens a direct message with the Levyrail app and sends the code, nothing
+   else (spaces around it and lower case are accepted).
+3. Levyrail reads only that kind of message: a direct message to the app (`channel_type: "im"`),
+   sent by a person (no bot, not an edit). The workspace comes from Slack's signed request, the
+   person from the event; the text gives the code and nothing else. If the code is valid and its
+   org has a live installation of that workspace, the Slack account becomes a **pending** identity,
+   and that direct message is where approval requests will go.
+4. **Slack shows no answer.** The app replies nothing, whether the code was valid, wrong, used or
+   expired: it holds no token before the code names the org. Too many wrong codes are limited as
+   for Telegram (5 per account per hour, 200 per hour in all).
+5. The person confirms the new identity in the dashboard (Settings, Notifications); only then can
+   it approve.
 
 ## Coming
 
-- Linking from Slack: reading the person's code in the webhook, and the Home tab and modal
-  (`views.publish`, `views.open`; only their rendering exists, in `packages/notify`).
 - Sending the approval message to Slack, and removing its buttons when the action ends. The worker
   sends Telegram only today.
 - The dashboard's Slack parts: an install button, a Slack link-code button, Slack identities
