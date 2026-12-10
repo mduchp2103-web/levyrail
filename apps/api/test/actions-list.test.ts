@@ -197,7 +197,7 @@ describe("GET /v1/actions", () => {
       "?limit=1&limit=2",
       `?org_id=${t.B.org}`,
       `?agent_id=${t.B.agent}`,
-      `?site_id=${t.A.site}`,
+      `?site_id=${t.A.sites[0] ?? ""}`,
       "?sandbox=true",
       "?state=PENDING",
     ]) {
