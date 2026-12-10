@@ -1220,7 +1220,9 @@ rounded in storage; a canonical non-negative string such as `"230000.23"` or `"7
 `"230000.230"`, `"1e3"` or a number) and `tax_display` (rounded once, for people to read only: a client
 never parses it), `vies` (`result`, `checked_at`, `consultation_number`, or `null` when VIES was not asked),
 `rates_table` (`snapshot_id`, `date`), `as_of` (the settlement time; a later version keeps it) and
-`note`. A receipt that predates the route that fills `vat` has no such field: a client reads an
+`note`. `version` and `as_of` are those of the stored row. The block is redacted with the snapshot
+(ADR-012 §2.6): the receipt of an org whose content was erased has `vat: null`. The public receipt
+(§6.6) never carries `vat`. A receipt that predates the route that fills `vat` has no such field: a client reads an
 absent `vat` as `null`. `reason`, `vies.result` and `note` are open sets: a client shows a value it
 does not know as "see the dashboard".
 
