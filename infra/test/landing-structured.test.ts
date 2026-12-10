@@ -54,7 +54,8 @@ describe("/about structured data", () => {
   });
 
   it("names the founder as the page does, in Warsaw, Poland", () => {
-    // only what the page says (#278 7552265513, 7554222732): no address, no profile links yet
+    // only what the page says (#278 7552265513, 7554222732): no address; profile links only those
+    // Đức gave (#278 7581809206), checked in landing-founder-seo.test.ts
     expect(Object.keys(person).sort()).toEqual(
       [
         "@id",
@@ -66,11 +67,12 @@ describe("/about structured data", () => {
         "jobTitle",
         "name",
         "nationality",
+        "sameAs",
         "worksFor",
       ].sort(),
     );
     expect(person.name).toBe("Duc Do");
-    expect(person.alternateName).toBe("Đỗ Minh Đức");
+    expect(person.alternateName).toEqual(["Đỗ Minh Đức", "Do Minh Duc", "Duc Do"]);
     expect(person.worksFor).toEqual({ "@id": org["@id"] });
     expect(person.homeLocation).toEqual({ "@type": "Place", name: "Warsaw, Poland" });
     expect(plain(read("about.html"))).toContain(
