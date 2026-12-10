@@ -131,3 +131,41 @@ export async function listChatDeliveries(
     reason: r.reason,
   }));
 }
+
+/** What the sender may say about the switch of a `kill_switch_on` alert (migration 0100). */
+export interface ChatAlertSwitch {
+  readonly scope: "org" | "api_key";
+  /** Never `operator`: an operator's switch has no alert. */
+  readonly actorKind: "user" | "system";
+  /** The key of an `api_key` switch. */
+  readonly apiKeyId: string | null;
+  readonly occurredAt: Date;
+}
+
+/**
+ * The switch a `kill_switch_on` delivery of the org of `tx` is about (its `sourceId`). A tenant
+ * does not read a `system` switch row, so the sender asks here. Null for another org's switch,
+ * one that is not on, a global one or an operator's.
+ */
+export async function readChatAlertSwitch(
+  tx: Db,
+  q: { readonly switchId: string },
+): Promise<ChatAlertSwitch | null> {
+  const [row] = await rowsOf<{
+    scope: "org" | "api_key";
+    actor_kind: "user" | "system";
+    api_key_id: string | null;
+    occurred_at: Date | string;
+  }>(
+    tx,
+    sql`select scope, actor_kind, api_key_id, occurred_at
+          from chat_alert_switch(${q.switchId}::uuid)`,
+  );
+  if (row === undefined) return null;
+  return {
+    scope: row.scope,
+    actorKind: row.actor_kind,
+    apiKeyId: row.api_key_id,
+    occurredAt: new Date(row.occurred_at),
+  };
+}

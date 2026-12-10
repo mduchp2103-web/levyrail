@@ -87,4 +87,11 @@ the header is read; the Python SDK ([`sdks/python`](../../sdks/python/README.md)
 request, so `baseUrl` must be `https://` (or `http://` to `localhost`, `127.0.0.1` or `[::1]`) with no
 user name, query or fragment.
 
-Not here yet: `GET /public/receipts/{public_id}` (issue #666).
+## The public receipt
+
+`getPublicReceipt(publicId, { baseUrl, fetch, maxRetries, maxWaitMs, timeoutMs })` reads
+`GET /public/receipts/{public_id}` (spec §6.6): the receipt a person chose to publish, for anyone who
+has the link. It takes **no key and no client**, and the request carries no credential (no
+`Authorization`, no cookie). The id is 22 characters of base64url; anything else throws a `TypeError`
+before a request is made. It is retried as every read is; a `404` (`not_found`) is the same for an
+id that was never public, was withdrawn or is no longer eligible, and is not retried.
