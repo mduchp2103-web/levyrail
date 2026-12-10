@@ -221,6 +221,14 @@ services:
       # The public address of levyrail-api, https, no path or query (e.g. https://api.<domain>).
       - key: LEVYRAIL_API_URL
         sync: false
+      # Proxies in front of the MCP that add to X-Forwarded-For, as LEVYRAIL_TRUSTED_PROXY_HOPS of
+      # levyrail-api (issue #871, measured on staging 7/12: [client, Render edge], so 2). With the
+      # default 0 the per-address limits count Render's edge, which changes from request to request,
+      # so they are split per edge, not per client. The MCP has no route that echoes the chain: after
+      # the first deploy a call with no key must answer 401, not 429 or 503. Re-measure when the MCP
+      # has its own domain or another proxy in front. A count, never a secret.
+      - key: LEVYRAIL_MCP_TRUSTED_PROXY_HOPS
+        value: "2"
 
   # ------------------------------------------------------------------ the release job
   # A cron service that never fires by itself (31 February): the founder triggers a run per release
