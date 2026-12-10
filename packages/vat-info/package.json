@@ -2,7 +2,7 @@
   "name": "@levyrail/vat-info",
   "version": "0.0.0",
   "private": true,
-  "description": "VAT information on the receipt (ADR-012 §2.2): the facts validator, the dated rates snapshots and the decision table of docs/debut/f7-vat-spec.md. Pure: no database, no I/O, no clock, no rounding of its own. Information, not an invoice and not a tax position.",
+  "description": "VAT information on the receipt (ADR-012 \u00a72.2): the facts validator, the dated rates snapshots and the decision table of docs/debut/f7-vat-spec.md. Pure: no database, no I/O, no clock, no rounding of its own. Information, not an invoice and not a tax position.",
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
@@ -10,6 +10,7 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
+    "@levyrail/contracts": "workspace:*",
     "@levyrail/money": "workspace:*"
   }
 }
