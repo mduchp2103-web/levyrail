@@ -97,18 +97,33 @@ export function ReceiptPage({
   }, [api, id]);
   useEffect(load, [load]);
 
-  if (state.kind === "loading") return <Loading />;
+  // The page keeps its one h1 in every state (#1033).
+  if (state.kind === "loading")
+    return (
+      <>
+        <h1>Receipt</h1>
+        <Loading />
+      </>
+    );
   if (state.kind === "missing")
     return (
-      <p role="alert">
-        Not found. The receipt does not exist or is not visible to you.{" "}
-        <Link className="go" to="/">
-          Back to approvals
-        </Link>
-      </p>
+      <>
+        <h1>Receipt</h1>
+        <p role="alert">
+          Not found. The receipt does not exist or is not visible to you.{" "}
+          <Link className="go" to="/">
+            Back to approvals
+          </Link>
+        </p>
+      </>
     );
   if (state.kind === "failed")
-    return <LoadFailed onRetry={load}>Could not load the receipt.</LoadFailed>;
+    return (
+      <>
+        <h1>Receipt</h1>
+        <LoadFailed onRetry={load}>Could not load the receipt.</LoadFailed>
+      </>
+    );
 
   const { receipt } = state;
   const { authorization, execution, verification, cost } = receipt;
