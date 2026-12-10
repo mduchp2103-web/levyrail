@@ -2,6 +2,7 @@
 
 from levyrail import schemas, tools
 from levyrail._client import Client
+from levyrail._public import get_public_receipt
 from levyrail._retry import (
     Failure,
     HttpFailure,
@@ -26,6 +27,7 @@ __all__ = [
     "RetryAfter",
     "RetryDecision",
     "decide_retry",
+    "get_public_receipt",
     "parse_retry_after",
     "schemas",
     "tools",

@@ -14,6 +14,7 @@ import {
   createTransport,
   type Attempt,
   type Call,
+  type NoCredentialTransportOptions,
   type Transport,
   type TransportOptions,
 } from "./transport.js";
@@ -27,9 +28,13 @@ export interface SenderOptions extends TransportOptions {
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
+/** A sender with no credential (`NoCredentialTransportOptions`): only for a route that takes none. */
+export type NoCredentialSenderOptions = Omit<SenderOptions, "apiKey"> &
+  Pick<NoCredentialTransportOptions, "apiKey">;
+
 const MAX_TIMER_MS = 86_400_000;
 
-export function createSender(options: SenderOptions) {
+export function createSender(options: SenderOptions | NoCredentialSenderOptions) {
   const maxRetries = options.maxRetries ?? 2;
   const maxWaitMs = options.maxWaitMs ?? 10_000;
   // A number that is not one would make the SDK resend without end, or not wait at all.

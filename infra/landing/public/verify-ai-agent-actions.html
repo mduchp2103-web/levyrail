@@ -6,7 +6,7 @@
     <title>Verify what your AI agent actually did · Levyrail</title>
     <meta
       name="description"
-      content="An agent saying “done” is not proof. Levyrail reads the result back at the source, keeps what it read and labels the receipt verified, self-reported or unknown."
+      content="An agent saying “done” is not proof. Levyrail reads the result back at the source, keeps the evidence and labels the receipt verified, self-reported or unknown."
     />
     <link rel="canonical" href="https://levyrail.com/verify-ai-agent-actions" />
     <meta property="og:type" content="article" />
@@ -14,7 +14,7 @@
     <meta property="og:title" content="Verify what your AI agent actually did · Levyrail" />
     <meta
       property="og:description"
-      content="An agent saying “done” is not proof. Levyrail reads the result back at the source, keeps what it read and labels the receipt verified, self-reported or unknown."
+      content="An agent saying “done” is not proof. Levyrail reads the result back at the source, keeps the evidence and labels the receipt verified, self-reported or unknown."
     />
     <meta property="og:url" content="https://levyrail.com/verify-ai-agent-actions" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
@@ -33,7 +33,7 @@
             "@id": "https://levyrail.com/verify-ai-agent-actions",
             "url": "https://levyrail.com/verify-ai-agent-actions",
             "name": "Verify what your AI agent actually did · Levyrail",
-            "description": "An agent saying “done” is not proof. Levyrail reads the result back at the source, keeps what it read and labels the receipt verified, self-reported or unknown.",
+            "description": "An agent saying “done” is not proof. Levyrail reads the result back at the source, keeps the evidence and labels the receipt verified, self-reported or unknown.",
             "inLanguage": "en",
             "isPartOf": {
               "@type": "WebSite",
@@ -109,10 +109,13 @@
             <strong>An independent read.</strong> After the action, Levyrail reads the result back
             from the source itself, for example the public page of the published post.
           </li>
-          <li><strong>Evidence is stored.</strong> What Levyrail read is kept with the receipt.</li>
+          <li>
+            <strong>Evidence is stored.</strong> The address, status, hash and result of each check
+            are kept with the receipt.
+          </li>
           <li>
             <strong>Verified only when it was.</strong> A receipt says VERIFIED only when every
-            planned check passed on Levyrail's own read, and that read is stored. A success reply
+            planned check passed on Levyrail's own read, and its evidence is stored. A success reply
             from the agent does not count.
           </li>
           <li>
