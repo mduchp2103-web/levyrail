@@ -1520,6 +1520,13 @@ that merges it.
 `/v1/connectors/**` are not part of v1. They leave `openapi.ts` in the same PR that removes the
 routes (LEV-005a, issue #173 point 8).
 
+### 5.4 Known gaps in the frozen status sets
+
+- **`POST /v1/workflows` and `sandbox_type_unsupported`.** The route can answer
+  `422 sandbox_type_unsupported` (§4.16), but its status list does not name it: the status set is
+  frozen (§1.9). No key reaches it today, since the route is `internal` and a sandbox key has no
+  `workflows:write`. The list names it in `/v2`, or when the route leaves `internal` (C4, #278).
+
 ## 6. Accounts, sessions, keys, usage and the public receipt (`planned`)
 
 Behaviour is ADR-005 (C2); this section fixes the public shapes, as ADR-005 §2.11 asks of C3.
