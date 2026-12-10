@@ -413,6 +413,7 @@ export function statusOf(a: typeof actions.$inferSelect): ActionStatusV1 {
       action_id: a.id,
       type: a.type,
       execution_mode: a.executionMode,
+      sandbox: a.sandbox,
       workflow_id: a.workflowId,
       site_id: a.siteId,
       post_id: a.postId,

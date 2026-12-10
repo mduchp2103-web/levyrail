@@ -685,6 +685,7 @@ class ActionStatusV1(TypedDict):
     action_id: str
     type: str
     execution_mode: Literal["managed", "delegated"]
+    sandbox: bool
     workflow_id: str | None
     site_id: str | None
     post_id: str | None

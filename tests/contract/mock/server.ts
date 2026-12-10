@@ -590,6 +590,7 @@ export class MockLevyrail {
       action_id: a.id,
       type: a.snapshot.action_type,
       execution_mode: "delegated",
+      sandbox: false,
       workflow_id: null,
       site_id: null,
       post_id: null,

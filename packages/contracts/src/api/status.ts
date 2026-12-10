@@ -89,6 +89,8 @@ export const ActionStatusV1 = z
     action_id: Uuid,
     type: ActionTypeName,
     execution_mode: z.enum(EXECUTION_MODES),
+    /** True for an action proposed with a sandbox key (ADR-014 §2.6); always present. */
+    sandbox: z.boolean(),
     workflow_id: Uuid.nullable(),
     site_id: Uuid.nullable(),
     post_id: AsciiId.nullable(),
