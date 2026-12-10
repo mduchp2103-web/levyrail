@@ -5,7 +5,7 @@
 The document (``apps/api/openapi.json``) is the source: a change of the contract is a change of this
 file in the same commit (``tests/test_schemas.py`` fails when it is stale). Only the public
 projection is written: the schemas the public operations reach (not ``x-levyrail-status:
-internal``, not ``x-levyrail-audience: dashboard``, not ``getPublicReceipt``, issue #666), and one
+internal``, not ``x-levyrail-audience: dashboard``), and one
 ``<OperationId>Query`` per operation that takes a query.
 
 An object is a ``TypedDict`` (members that are not required in a ``total=False`` part:
@@ -26,7 +26,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / "apps" / "api" / "openapi.json"
 TARGET = ROOT / "sdks" / "python" / "src" / "levyrail" / "schemas.py"
-LEFT_OUT = frozenset({"getPublicReceipt", "health"})
+LEFT_OUT = frozenset({"health"})
 HEADER = '''"""Types of the public v1 API, generated from ``apps/api/openapi.json`` by
 ``tools/generate_schemas.py``. Do not edit: run the generator.
 

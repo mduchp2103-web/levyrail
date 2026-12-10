@@ -26,8 +26,8 @@ real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at i
 ([`docs/integrations/connectors.md`](../../docs/integrations/connectors.md)). Run it with
 `LEVYRAIL_MOCK=1` against the mock.
 
-**Function calling.** `levyrail.tools` gives a model that calls functions the four tools of the MCP
-server (`propose_action`, `check_budget`, `get_receipt`, `report_result`) as Anthropic or OpenAI tool definitions, and
+**Function calling.** `levyrail.tools` gives a model that calls functions the six tools of the MCP
+server (`propose_action`, `check_budget`, `get_receipt`, `get_action`, `list_actions`, `report_result`) as Anthropic or OpenAI tool definitions, and
 `run_tool` runs the call the model made, with strict inputs and the same answers; see
 [`docs/integrations/function-calling.md`](../../docs/integrations/function-calling.md).
 
@@ -117,7 +117,12 @@ Two things you might not expect:
   proxy, set up the route at network level (or tell us in an issue); the key is never sent anywhere but
   `base_url`.
 
-Not here yet: `GET /public/receipts/{public_id}` (issue #666).
+**The public receipt.** `levyrail.get_public_receipt(public_id, base_url=..., timeout_ms=...,
+max_retries=..., max_wait_ms=...)` reads `GET /public/receipts/{public_id}` (spec §6.6): the receipt a
+person chose to publish, for anyone who has the link. It takes **no key and no client**, and the
+request carries no `Authorization` header. The id is 22 characters of base64url; anything else is a
+`ValueError` before a request is made. It is retried as every read is; a `404` (`not_found`) is the
+same for an id that was never public, was withdrawn or is no longer eligible, and is not retried.
 
 ## Checks
 

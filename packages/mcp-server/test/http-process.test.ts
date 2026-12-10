@@ -1,5 +1,5 @@
 // The real HTTP process (docs/integrations/mcp-server.md, "The HTTP entry"): it starts from the
-// environment alone, serves the four tools to a real MCP client over HTTP with the key in a header,
+// environment alone, serves the six tools to a real MCP client over HTTP with the key in a header,
 // logs no key, and stops on a bad configuration with exit code 2.
 import { spawn, type ChildProcess } from "node:child_process";
 import { createConnection, createServer } from "node:net";
@@ -81,7 +81,9 @@ describe("the HTTP process", () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "check_budget",
+      "get_action",
       "get_receipt",
+      "list_actions",
       "propose_action",
       "report_result",
     ]);
