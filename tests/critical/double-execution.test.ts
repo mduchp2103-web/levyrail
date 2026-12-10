@@ -334,10 +334,13 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
       const m = await f.prepare(side);
       const human = side === "A" ? f.keys.humanA : f.keys.humanB;
       expect((await f.decide(human, m.action_id, m.snapshot_hash)).status).toBe(201);
-      // api-spec §4.2 names 409 action_not_executable; the route answers the generic 404 (issue
-      // #772). Either way no token: that is what this case guards.
+      // api-spec §4.2: 409 action_not_executable, detail `managed` (issue #772, fixed in #1218).
       const refused = await requestToken(f, side, m.action_id, "t1");
-      expect([404, 409]).toContain(refused.status);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({
+        code: "action_not_executable",
+        detail: "managed",
+      });
       expect(await tokensOf(f, m.action_id)).toHaveLength(0);
       expect(await statusOf(f, m.action_id)).toBe("QUEUED");
     }
