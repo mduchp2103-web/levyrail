@@ -44,7 +44,7 @@ describe("receipt page: states and the parts that are easy to leave out", () => 
     await screen.findByText(/Could not load the receipt/);
     expect(screen.queryByText(/Not found/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(calls).toBe(2);
   });
 
@@ -61,7 +61,7 @@ describe("receipt page: states and the parts that are easy to leave out", () => 
         },
       })),
     );
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).not.toMatch(/Verified/);
     const execution = region("Execution");
     execution.getByText("The outcome is unknown: a manual check is required.");
@@ -78,7 +78,7 @@ describe("receipt page: states and the parts that are easy to leave out", () => 
         },
       })),
     );
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(region("Execution").getByText(/^Attempt 1 at 2026-12-01T00:00:00Z: /).textContent).toBe(
       "Attempt 1 at 2026-12-01T00:00:00Z: no outcome recorded",
     );
@@ -112,7 +112,7 @@ describe("receipt page: states and the parts that are easy to leave out", () => 
         ],
       })),
     );
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     const items = region("Events")
       .getAllByRole("listitem")
       .map((li) => li.textContent);
