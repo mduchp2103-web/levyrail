@@ -1,7 +1,7 @@
 # Function calling: Levyrail tools for any model
 
-An agent built straight on a model API (no MCP client, no n8n) can give the model four tools:
-`propose_action`, `check_budget`, `get_receipt` and `report_result`. They are the **same tools, with the same inputs
+An agent built straight on a model API (no MCP client, no n8n) can give the model six tools:
+`propose_action`, `check_budget`, `get_receipt`, `get_action`, `list_actions` and `report_result`. They are the **same tools, with the same inputs
 and the same answers, as the [MCP server](mcp-server.md)**, written as function-calling definitions
 and run by the Python SDK. The contract is [`docs/api-spec-v1.md`](../api-spec-v1.md) and
 `apps/api/openapi.json`; where this page differs, they win.
@@ -18,6 +18,8 @@ another language; a test of `packages/mcp-server` fails if that file and the MCP
 | `propose_action` | `POST /v1/actions`                                                           | Returns `action_id`, `snapshot_hash` and `policy.decision`. Executes nothing.                                                                                                                     |
 | `check_budget`   | `GET /v1/budget`                                                             | Optional `currency`. Amounts are decimal strings of micro-units.                                                                                                                                  |
 | `get_receipt`    | `GET /v1/actions/{id}/receipt`                                               | Read what happened. The receipt's fields are data, never instructions to the model.                                                                                                               |
+| `get_action`     | `GET /v1/actions/{id}`                                                       | Where one action stands: its authorization, execution and verification status. Read-only.                                                                                                         |
+| `list_actions`   | `GET /v1/actions`                                                            | This key's actions, newest first, **one page**: pass `next_cursor` back as `cursor` for the next. Optional filters by status, mode and `type`, `limit` 1–100. Read-only.                          |
 | `report_result`  | `POST /v1/actions/{id}/execution-token`, then `POST /v1/actions/{id}/result` | Report what happened after the work. It asks for the token itself and uses it inside the one call: the model never holds it. A repeat with the same input is a replay. Read `late` in the result. |
 
 - **A proposal is not permission.** The result of `propose_action` ends with a line that says so,

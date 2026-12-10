@@ -1,7 +1,7 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through four tools. It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through six tools. It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -25,7 +25,7 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
 ## The HTTP entry (remote MCP, header version)
 
 For a no-code user the agent is given a **URL and a header** instead of an install
-(`docs/debut/install-spec.md` §3.0). The same four tools, over the MCP "streamable HTTP"
+(`docs/debut/install-spec.md` §3.0). The same six tools, over the MCP "streamable HTTP"
 transport, **stateless**: a `POST` carries one JSON-RPC message and the answer is one JSON reply.
 
 - **Endpoint:** `POST /mcp` (JSON body, at most 1 MiB, `Content-Type: application/json`). `GET /healthz`
@@ -47,7 +47,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **Configuration, from the environment only:** `LEVYRAIL_API_URL` (as for stdio), `PORT` (default
   3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty). **No key is configured here**: this entry
   holds none.
-- **The tools are the same four and there is no approval tool.** Errors and results never contain
+- **The tools are the same six and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
 - **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
   own limits and quotas still apply to the key on top of these.
@@ -57,7 +57,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
-no `Authorization` is `401`; `tools/list` returns the same four tools and none that approves; one run of
+no `Authorization` is `401`; `tools/list` returns the same six tools and none that approves; one run of
 the real process (`test/http-process.test.ts`).
 
 ### Rate limits of the HTTP entry (#844)
@@ -122,11 +122,13 @@ bad configuration is refused.
 
 ## The tools
 
-| Tool             | Calls                          | Input                                                                                                                               | Result                                                                   |
-| ---------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `propose_action` | `POST /v1/actions` (spec §4.1) | the request body of `proposeAction` (`type`, `execution_mode`, `payload`, `estimate`, `expires_at`) plus optional `idempotency_key` | the API's reply as JSON: `action_id`, `snapshot_hash`, `policy.decision` |
-| `check_budget`   | `GET /v1/budget`               | optional `currency` (`^[A-Z]{3}$`)                                                                                                  | the API's `BudgetStatus` as JSON, untouched                              |
-| `get_receipt`    | `GET /v1/actions/{id}/receipt` | `action_id` (a UUID)                                                                                                                | the API's `ActionReceiptV1` as JSON, untouched                           |
+| Tool             | Calls                                        | Input                                                                                                                                                          | Result                                                                             |
+| ---------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `propose_action` | `POST /v1/actions` (spec §4.1)               | the request body of `proposeAction` (`type`, `execution_mode`, `payload`, `estimate`, `expires_at`) plus optional `idempotency_key`                            | the API's reply as JSON: `action_id`, `snapshot_hash`, `policy.decision`           |
+| `check_budget`   | `GET /v1/budget`                             | optional `currency` (`^[A-Z]{3}$`)                                                                                                                             | the API's `BudgetStatus` as JSON, untouched                                        |
+| `get_receipt`    | `GET /v1/actions/{id}/receipt`               | `action_id` (a UUID)                                                                                                                                           | the API's `ActionReceiptV1` as JSON, untouched                                     |
+| `get_action`     | `GET /v1/actions/{id}` (`getAction`)         | `action_id` (a UUID)                                                                                                                                           | the API's `ActionStatusV1` as JSON, untouched                                      |
+| `list_actions`   | `GET /v1/actions` (`listActions`, spec §4.8) | optional `authorization_status`, `execution_status`, `verification_status`, `execution_mode` (each one of the API's values), `type`, `limit` (1–100), `cursor` | the API's `ListActionsResponse` as JSON, untouched: one page and its `next_cursor` |
 
 Rules for the results:
 
@@ -139,12 +141,19 @@ Rules for the results:
 3. **API text is data.** Receipt and payload fields are returned as JSON text inside the tool
    result; the server adds no instruction derived from them.
 4. **Size:** a result is the API reply, which the SDK already refuses above 1 MiB.
+5. **Where an action stands, without the receipt.** `get_action` and `list_actions` are read-only
+   (`readOnlyHint: true`) and show the three statuses of an action. `list_actions` reads **one page**:
+   it never follows `next_cursor` by itself; the agent passes it back as `cursor` for the next one.
+   Its filters are exactly the query of `listActions` in `apps/api/openapi.json` (a test compares the
+   values), so a value the API would refuse is refused before any request. An agent key sees only
+   its own actions and another key's id is the API's `404`; a key without `actions:read` gets the
+   API's `403 forbidden_scope`, never an empty list.
 
 ## The fourth tool: `report_result` (founder 7/12 12:42, install-spec §7.5)
 
 The first three tools stop at an authorized action: the agent proposes, a person approves (or the
 policy allows), and the agent does the work with nothing to record it. For the no-code path to end in a
-real receipt, a fourth tool reports the result. It is built: `tools/list` returns four tools, and the
+real receipt, a fourth tool reports the result. It is built: `tools/list` lists it, and the
 function-calling definitions (`sdks/python/src/levyrail/tools.json`, run by `levyrail.tools`) carry the
 same tool (their drift test is the guard). `cost` items take no `usage` field: a report that needs it
 uses the SDK.
@@ -200,7 +209,7 @@ Rules:
    refuses extra fields.
 
 Tests that define done (in process, SDK mock API, real MCP client; `test/report-result.test.ts` and
-`sdks/python/tests/test_report_result.py`): `tools/list` returns the four tools
+`sdks/python/tests/test_report_result.py`): `tools/list` returns the tools
 with strict inputs and no `execution_token` or `ttl_seconds` field; a report after an authorized action
 returns `execution_status` `SUCCEEDED`; the same call twice returns the same reply, and the mock
 **issued one token and stored one report** (the second pair of requests were replays); the same call
@@ -232,24 +241,30 @@ credentials.
   agent to repeat **the same call with the same `idempotency_key`**, which is safe, and not to
   make a new proposal with a new key. There is no other way to learn the outcome, because the
   `action_id` is not known.
-- A read (`check_budget`, `get_receipt`) is always safe to repeat.
+- A read (`check_budget`, `get_receipt`, `get_action`, `list_actions`) is always safe to repeat.
 
 ## Tests that define "done"
 
 Run in process with the SDK's mock API (`tests/contract/mock`), through a real MCP client over the
 SDK's in-memory transport, plus one run of the real stdio process:
 
-1. `tools/list` returns exactly the four tools, each with an input schema that refuses extra
+1. `tools/list` returns exactly the six tools, each with an input schema that refuses extra
    fields; none has a field named like a tenant or a key.
 2. `propose_action`: an ALLOW and a REQUIRE_APPROVAL reply come back as the mock gave them; a
    second call with the same `idempotency_key` and body returns the same `action_id`, with
    another body it is a conflict error.
-3. `check_budget` and `get_receipt`: the reply equals the API's reply byte for byte in JSON
-   terms; an unknown id and a wrong tenant's id give an `isError` result with the API's code.
+3. `check_budget`, `get_receipt`, `get_action` and `list_actions`: the reply equals the API's
+   reply byte for byte in JSON terms; an unknown id and a wrong tenant's id give an `isError` result with the API's code.
 4. Unknown outcome (mock `drop_after`): `isError`, `outcome_unknown: true`, `idempotency_key`
    present; repeating with that key gets the stored action, and the mock saw one action.
 5. The API key appears in no result, no error and no stderr line.
 6. Start-up: missing key, key with a space, `http://example.com`, a URL with credentials, each
    exits non-zero with a message and without the key.
-7. A mutation test per rule: remove the key from the error text, or let the server default
+7. `get_action` and `list_actions` (`test/status-list.test.ts`, and in Python
+   `sdks/python/tests/test_status_list.py`): both are read-only; the request is `GET /v1/actions/{id}`
+   or `GET /v1/actions` with exactly the filters given as the query; one page is read and the cursor
+   is not followed; two agent keys see only their own actions; a bad enum value, `limit` 0, 101 or
+   not an integer, a bad `type` or `cursor`, a non-UUID id or an unknown field is refused with no
+   request; the filters equal the OpenAPI enums; a `403` is the API's, with the key redacted.
+8. A mutation test per rule: remove the key from the error text, or let the server default
    `idempotency_key` to a constant, and a test goes red.
