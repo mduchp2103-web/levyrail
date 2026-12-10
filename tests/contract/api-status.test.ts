@@ -26,6 +26,7 @@ const generic = {
   action_id: ID,
   type: "http.request",
   execution_mode: "delegated",
+  sandbox: false,
   workflow_id: null,
   site_id: null,
   post_id: null,
