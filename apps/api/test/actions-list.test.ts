@@ -213,4 +213,30 @@ describe("GET /v1/actions", () => {
     expect((await json(forbidden)).code).toBe("forbidden_scope");
     expect((await app.request("/v1/actions")).status).toBe(401);
   });
+
+  // Last: it adds actions to B.
+  it("a page without a limit holds 25", async () => {
+    for (let n = 0; n < 21; n++) {
+      const r = await call(
+        app,
+        "POST",
+        "/v1/actions",
+        keys.B.real,
+        {
+          type: "custom.send_note",
+          payload: { text: "hello" },
+          estimate: { amount_micros: "1000", currency: "USD" },
+          expires_at: new Date(T0.getTime() + HOUR).toISOString(),
+        },
+        `more-${String(n)}`,
+      );
+      expect(r.status).toBe(201);
+    }
+    const page = ListActionsResponse.parse(await (await list(keys.B.human)).json());
+    expect(page.data).toHaveLength(25);
+    expect(page.next_cursor).not.toBeNull();
+    expect(await all(keys.B.human, "")).toHaveLength(26);
+    // A is as it was.
+    expect(await all(keys.A.human, "")).toHaveLength(5);
+  });
 });
