@@ -1490,7 +1490,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/public/receipts/{public_id}",
     id: "getPublicReceipt",
-    status: "planned",
+    status: "implemented",
     summary: "The public receipt of a verified action; the same 404 for anything else (spec §6.6)",
     credential: "none",
     params: [pathParam("public_id", { type: "string" })],
