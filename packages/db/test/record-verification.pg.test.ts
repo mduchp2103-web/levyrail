@@ -1,4 +1,5 @@
-// REAL POSTGRES: record_verification (migration 0106, ADR-015 §2.1) under role levyrail_app.
+// REAL POSTGRES: record_verification (migration 0106, ADR-015 §2.1) under role levyrail_worker,
+// the one role that may run it since 0107 (`app` below is the worker's connection).
 // Two tenants, each with its own actions and verify jobs. The function is the one writer of a
 // verification: rows, the event that cites them and the end of the job, or nothing at all.
 import { and, eq, sql } from "drizzle-orm";
@@ -56,7 +57,7 @@ describePg("record_verification (0106, real Postgres)", () => {
 
   beforeAll(async () => {
     pgx = await freshPostgres();
-    app = pgx.app;
+    app = pgx.worker;
     for (const k of ["A", "B"] as const) {
       const org = await createOrg(pgx.admin, k);
       ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 30, org));
@@ -296,7 +297,7 @@ describePg("record_verification (0106, real Postgres)", () => {
     ]);
   });
 
-  it("is executable by levyrail_app only, for now (ADR-015 §4 step 1)", async () => {
+  it("is executable by levyrail_worker only (ADR-015 §4 step 2)", async () => {
     expect(
       await queryRows(
         pgx.admin,
@@ -310,7 +311,7 @@ describePg("record_verification (0106, real Postgres)", () => {
       {
         definer: true,
         config: '{"search_path=pg_catalog, public, pg_temp"}',
-        grantees: ["levyrail_app"],
+        grantees: ["levyrail_worker"],
       },
     ]);
   });
