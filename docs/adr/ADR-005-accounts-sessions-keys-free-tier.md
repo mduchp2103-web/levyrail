@@ -877,3 +877,69 @@ that acts in several orgs (a parent-org session): it breaks "one org per request
 session with a fresh +8 hours on every switch: a way to keep a session alive for ever. A `403` for
 a client that is not yours: it confirms the id exists. An account-wide total in v1: a second report
 meaning that needs its own spec.
+
+## 13. Amendment of 10/12/2026: through the web, every visitor was counted as one address (staging sign-in block)
+
+**Problem (measured on staging, 10/12/2026).** `app.levyrail.com` is a Render static site whose
+`/v1/*` and `/public/*` are rewrites to `levyrail-api.onrender.com`. §11 measured
+`LEVYRAIL_TRUSTED_PROXY_HOPS=2` on the **direct** API host (`X-Forwarded-For` = [client, Render
+edge]). A request through the web passes one more Render proxy (its answer carries two `rndr-id`),
+so the entry that is second from the right is a Render proxy, not the visitor. Observed on
+`GET /v1/auth/providers`: five direct calls counted 119, 118, 117, 116, 115 (one bucket, mine alone);
+the same calls through the web counted 111, 110, 109, **107**, 106 (a bucket that was already used
+and that another caller also drew from). A spoofed `X-Forwarded-For` prefix changed neither bucket
+(a left entry is never counted, §2.5, as designed). Consequence: **every visitor of the app shares
+the buckets that are keyed by address**: `ip` (120/min), `magic_ip` (10/h, shared by the e-mail
+link request and the Google/GitHub start), `verify_ip` (30/h, opening a link) and
+`LEVYRAIL_SIGNUPS_PER_IP_DAY` (5/day, a first sign-in is a sign-up). One person (or one smoke
+script) can lock every other visitor out, and a fresh phone address is refused at the first link.
+No setting of `LEVYRAIL_TRUSTED_PROXY_HOPS` fixes both paths: 3 would be right for the web and let a
+caller of the direct host choose the counted address (the case C3 pointed out for the MCP, #278
+7582229982); 2 is right for the direct host and wrong for the web.
+
+**Interim (staging only, no code).** The four limits above raised for one tester
+(`LEVYRAIL_RL_MAGIC_IP_PER_HOUR`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`,
+`LEVYRAIL_RL_IP_PER_MIN`), put back after the fix. Not a production setting: it moves the shared
+bucket, it does not give anyone their own.
+
+**Decision.**
+
+1. **A measurement before the fix.** One diagnostic route, `GET /public/diag/client-address`,
+   registered only when `LEVYRAIL_CLIENT_ADDRESS_DIAG=true` (default off: in production it does not
+   exist and answers the same `404` as any unknown path). It answers `hops`, the number of
+   `X-Forwarded-For` entries, **one keyed tag per entry** and for each of `True-Client-IP`,
+   `CF-Connecting-IP` and `X-Real-IP` the tag of its value or `null`, and `counted_tag`; tags are
+   `keyedHash(ipHashKey, "ip", ...)` cut to 8 characters, as §11: "same" or "different", never an
+   address, never a header value. It sits under `/public/*` so the web's rewrite reaches it without a
+   Blueprint change. It reads no tenant data and sets nothing. The tag of the caller's own address
+   from a direct call (counted at hops 2) is compared with the tags of a call through the web: that
+   shows which entry or header carries the visitor.
+2. **The fix is chosen by what the measurement shows, and recorded here before its code:**
+   (a) if a header that Render's edge sets itself (`True-Client-IP` or `CF-Connecting-IP`) carries
+   the visitor on **both** paths and cannot be set by a caller (a caller's value is overwritten by the
+   edge, shown by sending a fake one), the API counts that header when present and the chain count
+   otherwise; no secret, no new service. (b) Otherwise the web gets a **trusted forwarder**: the
+   front that the browser talks to (a Cloudflare Worker on `app.levyrail.com/v1/*` and `/public/*`,
+   or a small Render web service) sets `X-Levyrail-Forwarder: <secret>` and
+   `X-Levyrail-Client-Address: <its connection address>`; the API counts that address, for every
+   class keyed by address, **only** when the secret matches (SHA-256 digests,
+   `timingSafeEqual`), as the design of the MCP's header (#844) does; without a match both headers
+   are ignored, with the same answer as a call with none. The secret is one variable on the API and
+   on the front, at least 32 bytes, `sync: false`, different from every other secret (§2.13). It is
+   a different secret from the MCP's, so a leak of one front does not give the powers of the other.
+   (c) Rejected: a bigger hops value (spoofable on the direct host); an API domain of its own for
+   the web (the session cookie is `__Host-` and the page calls the API same-origin, ADR-011); raising
+   the limits (it moves the shared bucket, it does not split it).
+3. **What does not change.** The bucket names, limits and order of §2.5; the per-address rule of
+   `create_magic_link` (3 links an hour, 10 a day, 3 live: it is per e-mail address and
+   not changed here); the per-key limits; Turnstile still receives the address the API counted.
+
+**Acceptance (C2, two tenants/visitors).** The probe answers `404` with the flag off; with it on, its
+output holds no address and no header value (a canary address sent in each header never appears).
+After the fix: visitors A and B behind two addresses through the web are counted apart (A at its
+limit gets `429`, B is served), through the web and on the direct host; a caller-sent
+`True-Client-IP`/`X-Levyrail-Client-Address` changes nothing; the same two visitors on the direct
+host are counted as today.
+
+**Rejected as the whole answer.** Raising the limits for everyone: one visitor could still exhaust
+the shared bucket for all, only later.
