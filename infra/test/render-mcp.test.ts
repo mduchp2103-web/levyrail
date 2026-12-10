@@ -60,9 +60,10 @@ describe("levyrail-mcp in render.yaml", () => {
   });
 
   it("holds the API address and no secret, no database and no key", () => {
-    expect(vars.map((v) => v.key)).toEqual(["LEVYRAIL_API_URL"]);
+    expect(vars.map((v) => v.key)).toEqual(["LEVYRAIL_API_URL", "LEVYRAIL_MCP_TRUSTED_PROXY_HOPS"]);
     // entered by hand (the address exists only once the API has its domain), never a literal here
     expect(vars[0]).toEqual({ key: "LEVYRAIL_API_URL", sync: false });
+    expect(vars[1]).toEqual({ key: "LEVYRAIL_MCP_TRUSTED_PROXY_HOPS", value: "2" });
   });
 
   it("accepts the environment it is given: only the address is needed, no browser origin is allowed", () => {
