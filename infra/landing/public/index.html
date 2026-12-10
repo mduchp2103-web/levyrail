@@ -174,6 +174,29 @@
               whole story of an action is in one place.
             </p>
           </div>
+          <figure class="flow-demo" aria-labelledby="flow-cap">
+            <ol class="flow-track">
+              <li class="flow-node fn1">
+                <span class="flow-k">Propose</span>
+                <span class="flow-v">The content agent asks to publish a blog post.</span>
+              </li>
+              <li class="flow-node fn2">
+                <span class="flow-k">Approve</span>
+                <span class="flow-v">An editor approves this exact version.</span>
+              </li>
+              <li class="flow-node fn3">
+                <span class="flow-k">Verify</span>
+                <span class="flow-v">Levyrail reads the published page: expected text found.</span>
+              </li>
+              <li class="flow-node fn4">
+                <span class="flow-k">Receipt</span>
+                <span class="flow-v"><span class="badge flow-ok">VERIFIED</span></span>
+              </li>
+            </ol>
+            <figcaption id="flow-cap">
+              Illustration with sample data: one action, from the agent's question to its receipt.
+            </figcaption>
+          </figure>
           <ol class="steps">
             <li>
               <strong>Policy</strong><span>Allow, refuse or ask a person, by your own rules.</span>
@@ -200,6 +223,59 @@
               >How Levyrail works <span aria-hidden="true">→</span></a
             >
           </div>
+        </div>
+      </section>
+
+      <section id="start" class="sec white" aria-labelledby="start-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Getting started</p>
+            <h2 id="start-h">Three steps to connect an agent.</h2>
+            <p class="lead">
+              At launch, you connect the agent you already use without writing code. It sends one
+              harmless test action, and you approve it yourself.
+            </p>
+          </div>
+          <figure class="install-demo" aria-labelledby="install-cap">
+            <ol class="install-track">
+              <li class="install-step is1">
+                <span class="install-n" aria-hidden="true">1</span>
+                <strong>Copy the install prompt</strong>
+                <span>From your dashboard. It holds a new agent key, made when you press.</span>
+                <span class="mock" aria-hidden="true"
+                  ><span class="mock-btn">Copy install prompt</span
+                  ><span class="mock-chip">Copied</span></span
+                >
+              </li>
+              <li class="install-step is2">
+                <span class="install-n" aria-hidden="true">2</span>
+                <strong>Your agent adds Levyrail</strong>
+                <span
+                  >Paste it into the AI agent you already use. It adds Levyrail to its own settings
+                  and proposes the test action.</span
+                >
+                <span class="mock" aria-hidden="true"
+                  ><span class="mock-dots"><i></i><i></i><i></i></span
+                  ><span class="mock-chip">Levyrail added</span></span
+                >
+              </li>
+              <li class="install-step is3">
+                <span class="install-n" aria-hidden="true">3</span>
+                <strong>Approve its first action</strong>
+                <span
+                  >You approve it in the dashboard. The receipt records that your agent asked and
+                  you said yes.</span
+                >
+                <span class="mock" aria-hidden="true"
+                  ><span class="mock-btn">Approve</span
+                  ><span class="mock-chip">Approved</span></span
+                >
+              </li>
+            </ol>
+            <figcaption id="install-cap">
+              Illustration: what connecting an agent looks like. The agent never approves for you.
+            </figcaption>
+          </figure>
         </div>
       </section>
 
