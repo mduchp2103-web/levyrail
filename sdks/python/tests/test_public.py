@@ -111,5 +111,10 @@ def test_the_base_address_rules_of_the_client_hold(url: str) -> None:
         get_public_receipt(PUBLIC_ID, base_url=url)
 
 
-def test_the_type_is_generated_from_the_document() -> None:
-    assert "action_id" in schemas.PublicReceiptV1.__required_keys__
+def test_the_public_receipt_type_is_generated_and_the_dashboards_publication_is_not() -> None:
+    names = set(vars(schemas))
+    assert "PublicReceiptV1" in names
+    assert {"schema", "action_id", "type", "snapshot"} <= schemas.PublicReceiptV1.__required_keys__
+    # publishing is the dashboard's (a session), never the SDK's
+    for gone in ["PublicationRequest", "PublicationResponse", "MagicLinkRequest"]:
+        assert gone not in names
