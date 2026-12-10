@@ -5,7 +5,13 @@
  * session answer says "same" (they go through) or "changed" (they are discarded as stale).
  * Review of C6 on #319: rows of tenant B must never appear under tenant A's name.
  */
-import { ApiProblem, SessionTagMismatch, StaleResponse, type ApiClient } from "./api.js";
+import {
+  ApiProblem,
+  SessionTagMismatch,
+  StaleResponse,
+  type ApiClient,
+  type RequestOptions,
+} from "./api.js";
 
 export type Outcome = "same" | "changed";
 
@@ -63,14 +69,19 @@ export function createSessionGuard(
       resetScope: () => {
         client.resetScope();
       },
-      request: async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+      request: async <T>(
+        method: string,
+        path: string,
+        body?: unknown,
+        options?: RequestOptions,
+      ): Promise<T> => {
         const own = OWN.test(path);
         if (!own) {
           if (distrusted && pending === null) on.check();
           await settled(path);
         }
         try {
-          const answer = await client.request<T>(method, path, body);
+          const answer = await client.request<T>(method, path, body, options);
           if (!own) await settled(path);
           return answer;
         } catch (err) {

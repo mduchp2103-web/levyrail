@@ -54,7 +54,9 @@ export class SessionTagMismatch extends Error {
 /** The requests that ask or set the session; their tag is adopted, never compared. */
 const SESSION_ASK = (method: string, path: string) =>
   (method === "GET" && /^\/v1\/session(\?|$)/.test(path)) ||
-  (method === "POST" && path === "/v1/auth/magic-link/verify");
+  (method === "POST" && path === "/v1/auth/magic-link/verify") ||
+  // The client switch (ADR-005 §12 item 5) answers as a sign-in does: a new session, a new tag.
+  (method === "POST" && path === "/v1/session/client");
 
 /** A problem body that says `session_changed`: safe to surface, it holds no tenant data. */
 function isSessionChanged(text: string): boolean {
@@ -95,8 +97,17 @@ export function readCsrfCookie(cookie: string): string | null {
   return null;
 }
 
+/** What a request may carry besides its body. */
+export interface RequestOptions {
+  /**
+   * The `Idempotency-Key` of a create route (spec §1.6), sent as an RFC 9651 string. The caller
+   * makes it once per thing to create and sends the same one on every retry of it.
+   */
+  readonly idempotencyKey?: string;
+}
+
 export interface ApiClient {
-  request<T>(method: string, path: string, body?: unknown): Promise<T>;
+  request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T>;
   /** Call on sign-in, sign-out or org switch: answers to earlier requests are discarded. */
   resetScope(): void;
 }
@@ -114,11 +125,23 @@ export function createApiClient(
     resetScope() {
       scope += 1;
     },
-    async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    async request<T>(
+      method: string,
+      path: string,
+      body?: unknown,
+      options?: RequestOptions,
+    ): Promise<T> {
       const issuedIn = scope;
       const mine = SESSION_ASK(method, path) ? ++asked : 0;
       const headers: Record<string, string> = { Accept: "application/json" };
       if (body !== undefined) headers["Content-Type"] = "application/json";
+      const key = options?.idempotencyKey;
+      if (key !== undefined) {
+        // RFC 9651 string: printable ASCII, 1–255 characters, no quote or backslash to escape.
+        if (!/^[\x20-\x21\x23-\x5b\x5d-\x7e]{1,255}$/.test(key))
+          throw new Error("an Idempotency-Key must be 1–255 printable characters");
+        headers["Idempotency-Key"] = `"${key}"`;
+      }
       const sendsCsrf = !READS.has(method) || (method === "GET" && CSRF_READ.test(path));
       if (sendsCsrf) {
         const csrf = readCsrfCookie(cookie());
