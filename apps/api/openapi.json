@@ -16641,7 +16641,14 @@
                     },
                     "cost_status": {
                       "type": "string",
-                      "pattern": "^[A-Z_]{1,32}$"
+                      "enum": [
+                        "NOT_APPLICABLE",
+                        "RESERVED",
+                        "PENDING",
+                        "METERED",
+                        "RECONCILED",
+                        "RELEASED"
+                      ]
                     },
                     "amount": {
                       "$ref": "#/components/schemas/MoneyAmountV1"

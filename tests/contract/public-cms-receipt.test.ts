@@ -186,4 +186,50 @@ describe("the public receipt of a cms_post action (spec §6.6.1)", () => {
   it("keeps money as strings of micro-units (hard rule 1)", () => {
     expect(ok(set(cms, ["cost", "total"], { state: "known", amount_micros: 0 }))).toBe(false);
   });
+
+  // Review of C4 at 16e81ea2, blocking 1: the public line keeps the rules of `CostLineV1` on its
+  // three fields, and the total those of `CostV1`.
+  const pendingLine = { kind: "action", cost_status: "PENDING", amount: { state: "pending" } };
+  const withLines = (lines: unknown[], total: unknown) =>
+    set(cms, ["cost"], { currency: "USD", lines, total });
+
+  it("never shows a pending cost as a known 0 (hard rule 7)", () => {
+    expect(ok(withLines([pendingLine], { state: "pending", known_micros: "0" }))).toBe(true);
+    for (const cost_status of ["PENDING", "RESERVED"])
+      expect(
+        ok(
+          withLines(
+            [
+              {
+                ...pendingLine,
+                cost_status,
+                amount: { state: "known", amount_micros: "0", basis: "server_cap" },
+              },
+            ],
+            { state: "known", amount_micros: "0" },
+          ),
+        ),
+        cost_status,
+      ).toBe(false);
+  });
+
+  it("takes only a cost status of the receipt and a total pending exactly when a line is", () => {
+    expect(
+      ok(
+        withLines([{ ...pendingLine, cost_status: "SPENT" }], {
+          state: "pending",
+          known_micros: "0",
+        }),
+      ),
+    ).toBe(false);
+    expect(ok(withLines([pendingLine], { state: "known", amount_micros: "0" }))).toBe(false);
+    const metered = {
+      kind: "action",
+      cost_status: "METERED",
+      amount: { state: "known", amount_micros: "5", basis: "customer_reported" },
+    };
+    expect(ok(withLines([metered], { state: "known", amount_micros: "5" }))).toBe(true);
+    expect(ok(withLines([metered], { state: "known", amount_micros: "4" }))).toBe(false);
+    expect(ok(withLines([metered], { state: "pending", known_micros: "5" }))).toBe(false);
+  });
 });

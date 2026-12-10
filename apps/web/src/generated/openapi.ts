@@ -2065,7 +2065,8 @@ export interface components {
                 currency: string;
                 lines: {
                     kind: string;
-                    cost_status: string;
+                    /** @enum {string} */
+                    cost_status: "NOT_APPLICABLE" | "RESERVED" | "PENDING" | "METERED" | "RECONCILED" | "RELEASED";
                     amount: components["schemas"]["MoneyAmountV1"];
                 }[];
                 total: components["schemas"]["CostTotalV1"];

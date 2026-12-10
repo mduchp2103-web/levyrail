@@ -174,6 +174,36 @@ const DuplicateItem = z
   .object({ provider_id: ProviderId, provider_request_id: AsciiId, amount_micros: Micros })
   .strict();
 
+/** The part of a line that its `amount` alone decides. */
+type AmountOfLine = { kind: string; cost_status: CostStatus; amount: MoneyAmountV1 };
+
+/**
+ * The rules on a line's `amount` that need no other value of the line, so the public receipt's
+ * three-field line (spec §6.6.1) keeps them: the amount is in a state its status allows (a pending
+ * cost is never a known 0, hard rule 7); a billing level belongs to a reconciled line; a released
+ * hold spent nothing, so a cap or an estimate never stands as money spent (a charge billed after
+ * the release keeps its own label, ADR-004b §3); and an action is never a provider's figure.
+ */
+const amountIssues = (line: AmountOfLine): string[] => {
+  const issues: string[] = [];
+  const { amount, cost_status: status } = line;
+  const allowed = SHAPE[status].amount;
+  if (!allowed.includes(amount.state))
+    issues.push(`a ${status} line has a ${allowed.join(" or ")} amount`);
+  if (amount.state !== "known") return issues;
+  if (amount.level !== undefined && status !== "RECONCILED")
+    issues.push("level belongs to a reconciled amount");
+  if (status === "RELEASED" && ESTIMATE_BASES.has(amount.basis) && amount.amount_micros !== "0")
+    issues.push("a released hold spent nothing");
+  if (
+    line.kind === "action" &&
+    !ESTIMATE_BASES.has(amount.basis) &&
+    !METERED_BASES.has(amount.basis)
+  )
+    issues.push("an action line is never labelled provider_usage or provider_billing");
+  return issues;
+};
+
 export const CostLineV1 = z
   .object({
     kind: Label,
@@ -193,13 +223,14 @@ export const CostLineV1 = z
     const fail = (path: string, message: string) => {
       ctx.addIssue({ code: "custom", message, path: [path] });
     };
-    // Each value is in a state its status allows.
+    // Each value is in a state its status allows (`amount` in amountIssues).
     const shape = SHAPE[line.cost_status];
     for (const slot of SLOTS) {
       const value = line[slot];
-      if (value !== undefined && !shape[slot].includes(value.state))
+      if (slot !== "amount" && value !== undefined && !shape[slot].includes(value.state))
         fail(slot, `a ${line.cost_status} line has a ${shape[slot].join(" or ")} ${slot}`);
     }
+    for (const message of amountIssues(line)) fail("amount", message);
     // `amount` is the metered value of a METERED line and the reconciled one of a RECONCILED line,
     // so the line shows that value: an amount nothing backs would pass for a measurement.
     const slot = BEST[line.cost_status];
@@ -236,12 +267,6 @@ export const CostLineV1 = z
       if (value?.state === "known" && value.level !== undefined)
         fail(name, "level belongs to a reconciled amount");
     }
-    if (
-      line.amount.state === "known" &&
-      line.amount.level !== undefined &&
-      line.cost_status !== "RECONCILED"
-    )
-      fail("amount", "level belongs to a reconciled amount");
     if (line.reconciled?.state === "known" && line.reconciled.level === undefined)
       fail("reconciled", "a reconciled value names its billing level");
     // Only a line with nothing to meter has no operation.
@@ -260,16 +285,6 @@ export const CostLineV1 = z
       line.estimated.amount_micros !== line.reserved.amount_micros
     )
       fail("reserved", "the hold is the estimate");
-    // A released hold spent nothing: an estimate shown on it is 0, so a cap or an estimate can
-    // never stand as money spent (hard rule 7). A charge billed after the release keeps its own
-    // label (ADR-004b §3).
-    if (
-      line.cost_status === "RELEASED" &&
-      line.amount.state === "known" &&
-      ESTIMATE_BASES.has(line.amount.basis) &&
-      line.amount.amount_micros !== "0"
-    )
-      fail("amount", "a released hold spent nothing");
     if (line.duplicates !== undefined && line.kind !== "action")
       fail("duplicates", "only a line of an action lists the duplicates of a report");
     // An action is the customer's word and Levyrail's own cap: never a provider's figure, and
@@ -278,12 +293,6 @@ export const CostLineV1 = z
     if (line.kind === "action") {
       if (line.reconciled !== undefined && line.reconciled.state !== "not_applicable")
         fail("reconciled", "an action line has no billing source");
-      if (
-        line.amount.state === "known" &&
-        !ESTIMATE_BASES.has(line.amount.basis) &&
-        !METERED_BASES.has(line.amount.basis)
-      )
-        fail("amount", "an action line is never labelled provider_usage or provider_billing");
       if (line.metered?.state === "known" && !METERED_BASES.has(line.metered.basis))
         fail("metered", "an action line is metered by the customer's report or an operator");
     }
@@ -314,7 +323,7 @@ export type CostTotalV1 = z.infer<typeof CostTotalV1>;
  * both gcds are of one small number and the result stays reduced without ever taking the gcd of
  * two large ones.
  */
-const exactSum = (lines: readonly CostLineV1[]): { num: bigint; den: bigint } => {
+const exactSum = (lines: readonly { amount: MoneyAmountV1 }[]): { num: bigint; den: bigint } => {
   let num = 0n;
   let den = 1n;
   for (const { amount } of lines) {
@@ -330,6 +339,27 @@ const exactSum = (lines: readonly CostLineV1[]): { num: bigint; den: bigint } =>
   return { num, den };
 };
 
+/** The total rules of `CostV1`, shared with `PublicCostV1`. */
+const totalIssues = (
+  cost: { lines: readonly { amount: MoneyAmountV1 }[]; total: CostTotalV1 },
+  ctx: z.RefinementCtx,
+): void => {
+  const fail = (message: string) => {
+    ctx.addIssue({ code: "custom", message, path: ["total"] });
+  };
+  const { total, lines } = cost;
+  if (lines.some((l) => l.amount.state === "pending") !== (total.state === "pending"))
+    fail("the total is pending exactly when a line is pending");
+  const { num, den } = exactSum(lines);
+  const micros = total.state === "known" ? total.amount_micros : total.known_micros;
+  if (BigInt(micros) !== (num + den - 1n) / den)
+    fail("the total is the sum of the known lines, rounded up");
+  const fractional = den !== 1n;
+  const stated = total.exact;
+  if (fractional ? stated?.num !== String(num) || stated.den !== String(den) : stated !== undefined)
+    fail("a total carries its exact value exactly when the sum is fractional");
+};
+
 /**
  * `cost` of a receipt. The total is pending exactly when a line is pending (§3.2 rule 3), and it
  * is the rounded-up sum of the exact values of the known lines, never a sum of rounded lines
@@ -338,22 +368,29 @@ const exactSum = (lines: readonly CostLineV1[]): { num: bigint; den: bigint } =>
 export const CostV1 = z
   .object({ currency: Currency, lines: z.array(CostLineV1).max(200), total: CostTotalV1 })
   .strict()
-  .superRefine((cost, ctx) => {
-    const fail = (message: string) => {
-      ctx.addIssue({ code: "custom", message, path: ["total"] });
-    };
-    const { total, lines } = cost;
-    if (lines.some((l) => l.amount.state === "pending") !== (total.state === "pending"))
-      fail("the total is pending exactly when a line is pending");
-    const { num, den } = exactSum(lines);
-    const micros = total.state === "known" ? total.amount_micros : total.known_micros;
-    if (BigInt(micros) !== (num + den - 1n) / den)
-      fail("the total is the sum of the known lines, rounded up");
-    const fractional = den !== 1n;
-    const stated = total.exact;
-    if (
-      fractional ? stated?.num !== String(num) || stated.den !== String(den) : stated !== undefined
-    )
-      fail("a total carries its exact value exactly when the sum is fractional");
-  });
+  .superRefine(totalIssues);
 export type CostV1 = z.infer<typeof CostV1>;
+
+/**
+ * `cost` of a public receipt (spec §6.6.1): each line only by kind, status and amount, with every
+ * rule on those three that `CostLineV1` holds (amountIssues), and the same total as `CostV1`.
+ */
+export const PublicCostV1 = z
+  .object({
+    currency: Currency,
+    lines: z
+      .array(
+        z
+          .object({ kind: Label, cost_status: z.enum(COST_STATUS_VALUES), amount: MoneyAmountV1 })
+          .strict()
+          .superRefine((line, ctx) => {
+            for (const message of amountIssues(line))
+              ctx.addIssue({ code: "custom", message, path: ["amount"] });
+          }),
+      )
+      .max(200),
+    total: CostTotalV1,
+  })
+  .strict()
+  .superRefine(totalIssues);
+export type PublicCostV1 = z.infer<typeof PublicCostV1>;

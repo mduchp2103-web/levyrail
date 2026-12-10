@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { Currency, Hash, OutRfc3339, Uuid } from "./common.js";
-import { CostTotalV1, MoneyAmountV1 } from "./cost.js";
+import { Hash, OutRfc3339, Uuid } from "./common.js";
+import { PublicCostV1 } from "./cost.js";
 import { ActionTypeName } from "./delegated.js";
 
 /**
@@ -292,14 +292,6 @@ const PublicHost = z
     message: "a public host: a public address or a name that resolves there",
   });
 
-/**
- * What anyone with the link may read about a generic action: an allowlist copied from the private
- * receipt, never the private receipt with fields deleted (spec §6.6). No tenant, user, agent or
- * key id, payload, cost, policy, header or credential. A receipt that rests on no passing check is
- * not publishable (ADR-005 §2.11), so `checks` is never empty. The receipt of a managed
- * `cms_post` action carries more fields under the same `schema` value (spec §6.6) and has its own
- * schema.
- */
 /** A public `https` link, rebuilt from origin and path only (spec §6.6.1): no userinfo, query or fragment. */
 const PublicLink = z
   .url({ protocol: /^https$/ })
@@ -416,16 +408,7 @@ export const PublicReceiptV1 = z
           .max(50),
       })
       .strict(),
-    cost: z
-      .object({
-        currency: Currency,
-        lines: z
-          .array(z.object({ kind: Label, cost_status: Status, amount: MoneyAmountV1 }).strict())
-          .max(200),
-        total: CostTotalV1,
-      })
-      .strict()
-      .optional(),
+    cost: PublicCostV1.optional(),
     events: z
       .array(
         z
