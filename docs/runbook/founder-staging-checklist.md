@@ -127,7 +127,7 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
   | Render hỏi biến (dịch vụ)                                                                                               | Điền gì tối nay                                                                                                                                                                                                                                                        |
   | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
   | `LEVYRAIL_RUNTIME_ROLE_PASSWORD` (levyrail-migrate)                                                                     | mật khẩu `runtime role password` của D1                                                                                                                                                                                                                                |
-  | `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` (levyrail-migrate)                                                                | mật khẩu `auth runtime role password` của D1 (**không** gõ `unset` ở ô này: job release sẽ từ chối)                                                                                                                                                                    |
+  | `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` (levyrail-migrate)                                                                | mật khẩu `auth runtime role password` của D1: **ít nhất 24 ký tự** (D1 cho 48), khác mật khẩu kia (**không** gõ `unset` ở ô này: job release sẽ từ chối)                                                                                                               |
   | `DATABASE_URL` (levyrail-api **và** levyrail-worker)                                                                    | tạm: `postgres://levyrail_runtime:MATKHAU@HOST:5432/DBNAME` (thay `MATKHAU`; sửa lại ở E6)                                                                                                                                                                             |
   | `DATABASE_URL_AUTH` (levyrail-api)                                                                                      | tạm: `postgres://levyrail_auth_runtime:MATKHAU2@HOST:5432/DBNAME` (thay `MATKHAU2` bằng mật khẩu thứ hai của D1; sửa lại ở E7)                                                                                                                                         |
   | `LEVYRAIL_APP_ORIGIN` (levyrail-api)                                                                                    | `https://app.levyrail.com` (không có dấu `/` ở cuối)                                                                                                                                                                                                                   |
@@ -185,9 +185,12 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
   `production` + `resend` thường xuyên, và ở đó **không bao giờ** có `LEVYRAIL_E2E_SECRET`,
   `outbox` hay `fake`.
 
-- [ ] **E8. Cất ba khoá Render tự sinh.** `levyrail-api` → _Environment_: chép
-      `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY` vào trình quản
-      lý mật khẩu. Mất `LEVYRAIL_API_KEY_PEPPER` là mọi API key đã cấp hết dùng được.
+- [ ] **E8. Cất bốn khoá Render tự sinh.** `levyrail-api` → _Environment_: chép
+      `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY`,
+      `LEVYRAIL_CHAT_CODE_KEY` vào trình quản lý mật khẩu. Mất `LEVYRAIL_API_KEY_PEPPER` là mọi API
+      key đã cấp hết dùng được; mất `LEVYRAIL_CHAT_CODE_KEY` làm mọi mã liên kết chat đang chờ hết
+      hiệu lực. Bốn khoá này **để Render tự sinh** (nút _Generate_, dạng base64): đừng gõ tay, đừng
+      đổi. Ngoại lệ duy nhất là `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET` ở bảng E5 (gõ tay, không dùng _Generate_).
 - [ ] **E9. Tắt Auto Sync của Blueprint.** _Blueprints_ → chọn Blueprint → _Settings_ → _Auto
       Sync_ = **No**.
 - [ ] **E10. Kiểm tên API (bắt buộc).** Mở `levyrail-api`, xem địa chỉ của nó. Phải **đúng**

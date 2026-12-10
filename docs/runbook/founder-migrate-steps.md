@@ -46,6 +46,10 @@ bấm, rồi bước 4 deploy lại đúng SHA.
       hoặc `FAIL …`): **dừng**, chép các dòng lỗi vào #278, **không chạy lại, không bấm gì
       thêm**. Riêng lỗi `MigrateError: … another history` thì job từ chối _trước khi_ đổi gì;
       các lỗi khác có thể đã đổi một phần database, nên chỉ C2 quyết bước kế.
+- [ ] **Xong (xanh) thì _Suspend_ ngay `levyrail-migrate`.** Lịch của nó là `0 0 31 2 *` (ngày không
+      tồn tại) nhưng đêm 9/12 Render vẫn tự chạy nó; để _Resumed_ là có thể có một lần chạy
+      migration ngoài ý muốn. Lần sau cần chạy: _Resume_ → _Deploy a specific commit_ → _Trigger
+      Run_ → xong thì _Suspend_ lại.
 
 ## 4. Deploy lại các dịch vụ, đúng thứ tự
 
