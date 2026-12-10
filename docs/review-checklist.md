@@ -122,9 +122,9 @@ finding. Items grow from `docs/escapes.md`.
       `infra/test/landing.test.ts`), plus a tenth found 10/12: the tool count of `docs.html` in
       `infra/test/landing-scope-audit.test.ts`, and an eleventh found the same day:
       `examples/examples.test.js`, which no CI job runs, so run it by hand. Test edits go in one
-      commit of their own under a rule-9 OK, and landing-page edits need the page owner's OK. `tools.json`, which
-      `packages/mcp-server/test/tools-json.test.ts` compares with the server, changes with it, and
-      `tools.py` dispatches the new tool. This is the second time, after
+      commit of their own under a rule-9 OK, and landing-page edits need the page owner's OK.
+      `tools.json`, which `packages/mcp-server/test/tools-json.test.ts` compares with the server,
+      changes with it, and `tools.py` dispatches the new tool. This is the second time, after
       `docs/escapes/2026-12-07-mcp-report-result-pinned-tool-lists.md`.
 
 ## 10. Known bug patterns
