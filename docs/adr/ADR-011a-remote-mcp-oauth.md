@@ -1,0 +1,238 @@
+# ADR-011a — Remote MCP without a pasted key: Levyrail as an OAuth authorization server
+
+- Status: **Proposed** (C3, 10/12/2026; `core`: C4 reviews; C2 confirms §2.4 and §2.5, which are
+  `apps/api/src/auth/**`; C1 confirms §2.7, the schema)
+- Date: 2026-12-10
+- Ticket: founder, #278 7600484287 ("ADR kết nối agent không cần dán API key … ADR trước 16/12, code
+  sau audit, một lượt audit riêng"); ADR-011 §2.8 reserved this number; install-spec §3.2
+- Amends: ADR-005 §2.9 (a second kind of agent credential besides the agent key), ADR-005a §2 (the
+  functions of §2.4 for `levyrail_auth`), `docs/integrations/mcp-server.md` (the HTTP entry takes a
+  second kind of bearer), `docs/lev-010/spec-erasure.md` §3 (three more tables)
+- Read with: ADR-011 §2.1 (the one OAuth layer: `state`, PKCE, fixed callback, closed error codes),
+  ADR-005 §2.2 to §2.6 (session, CSRF, limits), ADR-014 (sandbox keys), `docs/integrations/mcp-server.md`
+  (the HTTP entry today), `docs/debut/install-spec.md` §3.0 and §3.2
+- No code before this ADR is accepted (hard rule 8). Code after the audit (19 to 23/12), with an
+  audit pass of its own (founder).
+
+## 1. Context
+
+Today a remote agent reaches Levyrail through the MCP HTTP entry with an **agent key in a header**
+(`Authorization: Bearer lr_…`). That works for Cursor and Claude Code. claude.ai and ChatGPT add a
+remote MCP server by URL and sign the person in by OAuth; a person who does not use a terminal should
+never copy a key. For that, Levyrail must be an **OAuth authorization server** that issues tokens to a
+third-party client, which ADR-011 deliberately did not decide.
+
+**What the MCP authorization rules require.** The specification's version `2025-11-25` is the one the
+MCP SDK on `main` implements (`@modelcontextprotocol/sdk` 1.32.2, `LATEST_PROTOCOL_VERSION`). The SDK's
+client (`dist/esm/client/auth.js`) is the reference read here, because the specification's site is not
+reachable from the sessions; every point below is in that code, and the PR of §5 slice 1 re-reads the
+specification text itself and stops if one differs:
+
+1. **Discovery.** The MCP server answers a request without a token with `401` and
+   `WWW-Authenticate: Bearer resource_metadata="<url>"`, optionally `scope="…"`. The client reads the
+   **protected resource metadata** (RFC 9728) from that URL, or else from
+   `/.well-known/oauth-protected-resource` (with the MCP path appended, then at the root). It names the
+   `authorization_servers` and the `resource`.
+2. **Authorization server metadata** (RFC 8414, or OpenID discovery): the client tries
+   `/.well-known/oauth-authorization-server`, then `/.well-known/openid-configuration`, path-aware.
+3. **Client identity, in this order:** a **client ID metadata document** (the `client_id` is an https
+   URL the server fetches; advertised by `client_id_metadata_document_supported: true`), else
+   **dynamic client registration** (RFC 7591), else a client id the person types.
+4. **Authorization code with PKCE `S256` only**; a server that lists `code_challenge_methods_supported`
+   without `S256` is refused by the client.
+5. **`resource` (RFC 8707)** is sent on the authorize and token requests: the MCP server's canonical
+   URL. The token is for that audience only.
+6. **Scope:** from the `401`'s `scope`, else the metadata's `scopes_supported`. `offline_access` in
+   `scopes_supported` makes the client ask for a refresh token.
+
+**What the clients do (checked or to check).** Claude (claude.ai, Desktop, Cowork): custom connector
+by URL; sign-in method OAuth with "Claude's OAuth client (CIMD)", "Automatic registration (DCR)" or
+"your own client"; callback `https://claude.ai/api/mcp/auth_callback`; the server must issue refresh
+tokens; it asks for `offline_access` when listed; reachable on port 443 from Anthropic's addresses
+(support.claude.com, "Getting started with custom connectors using remote MCP", read 10/12/2026).
+**ChatGPT: to check** (its developer documentation was not reachable from the sessions); the slice
+that lists it runs the flow with it first.
+
+## 2. Decision
+
+### 2.1 Roles and URLs
+
+- **Resource server:** the MCP HTTP entry (`levyrail-mcp`), canonical resource URL
+  `LEVYRAIL_MCP_PUBLIC_URL` (configuration, e.g. `https://mcp.levyrail.com/mcp`; never built from
+  `Host`).
+- **Authorization server:** the API, **issuer = `LEVYRAIL_APP_ORIGIN`** (the dashboard origin, where the
+  session cookie lives; ADR-002 one origin: the site already rewrites `/v1/*` to the API). Its metadata
+  is served at `<issuer>/.well-known/oauth-authorization-server` (one more rewrite, C2).
+- **The consent page** is a page of the dashboard (`/oauth/authorize`, C5): the person must be signed
+  in; the session is the credential (hard rule 2).
+
+### 2.2 Discovery documents (fixed values, no request data)
+
+- The MCP entry serves `GET /.well-known/oauth-protected-resource` and
+  `GET /.well-known/oauth-protected-resource/mcp`: `resource` = `LEVYRAIL_MCP_PUBLIC_URL`,
+  `authorization_servers` = [issuer], `scopes_supported` = §2.6, `bearer_methods_supported` = `["header"]`.
+- `POST /mcp` without a bearer answers `401` with
+  `WWW-Authenticate: Bearer resource_metadata="<public url of the document>", scope="levyrail.agent"`.
+  A bearer that is neither an agent key nor a token of §2.5 is `401` with `error="invalid_token"`.
+- The authorization server metadata: `issuer`, `authorization_endpoint`
+  (`<issuer>/oauth/authorize`), `token_endpoint` and `revocation_endpoint` (`<issuer>/v1/oauth/token`,
+  `…/revoke`), `registration_endpoint` (§2.3), `response_types_supported: ["code"]`,
+  `grant_types_supported: ["authorization_code","refresh_token"]`,
+  `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`
+  (public clients; PKCE is the proof), `client_id_metadata_document_supported: true`,
+  `scopes_supported` = §2.6.
+
+### 2.3 Client identity
+
+1. **Client ID metadata documents (first).** A `client_id` that is an https URL with a path is
+   fetched once per 24 hours through `packages/bounded-http` (public host only, no redirect, 5 s,
+   at most 16 KiB, JSON). It must name the same `client_id`, `redirect_uris` (https, or `http` to a
+   loopback address), `client_name`; `token_endpoint_auth_method` `none`. A document that fails any
+   check is `invalid_client`, and the page shows no client name from it.
+2. **Dynamic registration (second, limited).** `POST /v1/oauth/register`: public clients only,
+   `redirect_uris` as above, at most 3 redirect URIs, `client_name` 1 to 80 printable characters
+   (shown on the consent page as "says it is", never as verified). Per-IP limit 10 per hour. A
+   registered client that has no grant after 24 hours is deleted.
+3. **No pre-registered clients and no client secrets.** Every client is public.
+4. **Redirect URIs match exactly** (scheme, host, port, path; no wildcard, no query append beyond
+   `code` and `state`). A mismatch never redirects: the page shows the error itself (no open
+   redirect).
+
+### 2.4 Authorize and consent
+
+- `GET <issuer>/oauth/authorize` (web page) with `response_type=code`, `client_id`, `redirect_uri`,
+  `code_challenge`, `code_challenge_method=S256`, `state`, `resource`, `scope`. Any missing or other
+  value: an error page, no redirect, until `client_id` and `redirect_uri` are known to match; after
+  that, errors go back to the `redirect_uri` with `error` and the client's `state`.
+- `resource` **must equal** `LEVYRAIL_MCP_PUBLIC_URL` (the only resource); else `invalid_target`.
+- Not signed in: the page sends the person through the normal sign-in (magic link, Google, GitHub)
+  and back; the pending request is kept only in the browser (a `__Host-` cookie, 10 minutes), never
+  in the URL of the sign-in.
+- **The consent screen** shows: the client's name (with "says it is" when not from a CIMD host the
+  page can show), its redirect host, the **client org** the connection will act in (the session's
+  client; ADR-005 §12), the agent it will act as (§2.6), and the scopes in plain words. Buttons
+  "Allow" and "Deny". Allow is a `POST` with the session's CSRF token (ADR-005 §2.3).
+- **Allow** creates the grant in one transaction (hard rule 3): the authorization code (32 random
+  bytes; only its SHA-256 stored; 60 seconds; single use), bound to client, redirect URI,
+  `code_challenge`, resource, scopes, org, agent, user; and an `auth_events` row
+  `oauth_grant_created`. Then `303` to `redirect_uri?code=…&state=…`.
+- A session switched to another client after the page loaded is refused (`session_changed`, ADR-005
+  §9 item 4); a locked org is refused (`account_locked`).
+
+### 2.5 Tokens
+
+- `POST /v1/oauth/token` (`application/x-www-form-urlencoded`, no cookie, per-IP limit):
+  `authorization_code` checks code (constant time on the hash), client, redirect URI, PKCE verifier,
+  resource; the code is consumed by one statement (works once, also under concurrent requests); a
+  second use of a consumed code **revokes every token of that grant** (RFC 6749 §4.1.2).
+- **Opaque tokens** (no JWT): access token `lroa_<32 bytes>` (1 hour), refresh token `lror_<32 bytes>`
+  (30 days, absolute 90 days for a grant). Only SHA-256 hashes are stored. **Refresh tokens rotate**:
+  each use returns a new one; reuse of a spent one revokes the whole grant.
+- **What a token is to the API:** an agent credential of its grant's org and agent with the grant's
+  scopes, exactly as an agent key of those scopes (ADR-005 §2.9): same tenant rules, same quotas,
+  same idempotency, **never** an approval (no route that decides an approval accepts it, as no agent
+  key does). The API's key middleware gains one branch: `Bearer lroa_…` → the token's row (one
+  indexed lookup by hash; revoked, expired or wrong audience → the generic `401`).
+- **Audience and passthrough.** The token's audience is the MCP resource. The MCP entry forwards it to
+  the API, which is the same system behind that resource, not a third party; to keep it so, the API
+  accepts an `lroa_` token **only** with the MCP entry's service proof (header
+  `X-Levyrail-Mcp-Proof` = HMAC of the request line and time under `LEVYRAIL_MCP_SERVICE_SECRET`,
+  60 seconds), so a token taken from the MCP traffic is useless against the public API. Without the
+  proof: `401`. (C4 to confirm this reading of the spec's token-passthrough rule.)
+- `POST /v1/oauth/revoke` (RFC 7009): revokes a token and, for a refresh token, its grant; always
+  `200`. The dashboard lists a person's grants per client org ("Connected agents") and revokes one.
+- Errors are the RFC's codes only (`invalid_request`, `invalid_client`, `invalid_grant`,
+  `unsupported_grant_type`, `invalid_scope`, `invalid_target`), with no description text.
+
+### 2.6 Scopes and the agent
+
+- One scope for the debut: **`levyrail.agent`** = the agent key scopes `actions:write`,
+  `actions:read`, `receipts:read` (the six MCP tools need these). `offline_access` is listed so that
+  Claude asks for a refresh token. Any other scope is `invalid_scope`.
+- **Which agent.** The consent screen picks an agent of the session's client org, or creates one named
+  after the client ("Claude connection", editable later). Created in the grant's transaction, with the
+  same defaults as sign-up's agent. **Sandbox (ADR-014):** a checkbox "sandbox only" makes the grant's
+  tokens act as a sandbox key would; the default is off, like keys.
+- Free limits: a live grant counts as a key against `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9), so OAuth
+  does not multiply them.
+
+### 2.7 Stored rows (one migration, C1)
+
+- `oauth_clients`: `id`, `client_id` (the URL or the registered id, unique), `kind` (`cimd` | `dcr`),
+  `client_name`, `redirect_uris`, `fetched_at`/`created_at`, `last_grant_at`. Not tenant data (no
+  `org_id`); no runtime role reads it directly; functions only.
+- `oauth_grants`: `id`, `org_id`, `agent_id`, `user_id`, `client` (FK), `scopes`, `sandbox`,
+  `resource`, `created_at`, `revoked_at`, `revoked_reason`; RLS by org; same-org check on the agent
+  and the user.
+- `oauth_codes` and `oauth_tokens`: hash, grant (FK), kind, `expires_at`, `consumed_at`/`revoked_at`,
+  `replaced_by`; RLS by org through the grant; no runtime role writes them directly.
+- Every write goes through `SECURITY DEFINER` functions granted to `levyrail_auth` (codes, tokens,
+  registration) or `levyrail_app` (the read by hash of §2.5, revoke from the dashboard); they join
+  `AUTH_ROLE_FUNCTIONS` and its sweep test. Two-tenant tests for each.
+- Retention: codes deleted 1 hour after expiry; tokens 24 hours after expiry or revocation; grants
+  kept for the audit trail until the account is erased.
+- **Erasure** (ADR-010): `erase_account` deletes the person's grants and their tokens and codes;
+  `oauth_clients` holds no personal data.
+
+### 2.8 Limits and abuse
+
+Per IP: register 10/h, token 60/min, authorize page 30/min; per grant: refresh 60/h; per person: 20
+live grants. The MCP entry's own limits (#844) apply to `lroa_` tokens as to keys. A failed token
+request never says which part failed.
+
+## 3. Rejected
+
+- **JWT access tokens.** Revocation from the dashboard must work at once; an opaque token read by
+  hash gives that, and the API already reads a key per request.
+- **Client secrets or pre-registered clients.** Public clients with PKCE are what Claude and the SDK
+  use; a secret per client would be a secret to keep for nothing.
+- **Open dynamic registration without limits or clean-up.** Registration is the one unauthenticated
+  write; it gets a limit and a 24-hour clean-up, and its client name is shown as unverified.
+- **Letting the MCP entry hold an agent key and act for the token.** It would make the MCP entry a
+  holder of credentials; today it holds none.
+- **A token usable on the public API.** It would make a token taken from the MCP traffic a key to
+  the whole API (§2.5, the proof).
+- **An approval over OAuth.** An agent never approves its own action; the token is an agent
+  credential, nothing more.
+
+## 4. Effect on the hard rules
+
+- Rule 2: org, client and agent come from the session at consent and from the token row afterwards,
+  never from the client or a body; two-tenant tests on every table.
+- Rule 3: grant, code and its event in one transaction; revocation and its event in one.
+- Rule 4 and 5: unchanged; the token acts as a key, approvals stay with people.
+- Rule 10: no secret in the repository; tokens and codes stored as hashes; the service secret only
+  in the environment.
+- Rule 16: no code assumes one client, org or agent; `LEVYRAIL_MCP_PUBLIC_URL` and the issuer from
+  the environment.
+
+## 5. Delivery (after the audit, each slice with its tests first)
+
+1. C1: the migration and functions of §2.7 (re-read the specification text first; stop on a
+   difference from §1).
+2. C2: metadata, register, token, revoke routes and the key-middleware branch (`apps/api/src/auth/**`).
+3. C5: the consent page and "Connected agents".
+4. C3: the MCP entry (protected resource metadata, the `401`, the proof header), contracts, OpenAPI,
+   api-spec and `docs/integrations/mcp-server.md`; then Claude, and ChatGPT once checked, on the
+   install page.
+5. C4: an audit pass of its own over slices 1 to 4 (founder).
+
+## 6. Tests that define "done"
+
+Two tenants and two clients throughout. Discovery documents match §2.2 byte for byte; `401` carries
+`resource_metadata`. A CIMD document with a redirect host other than its own `client_id` host is
+accepted only if listed; an unlisted redirect never redirects. PKCE: no verifier, a wrong one, or
+`plain` fails. `resource` other than the MCP URL fails. A code works once; its second use revokes the
+grant's tokens. A refresh token works once; its reuse revokes the grant. Tenant A's token never reads
+B's actions; a token of a sandbox grant acts as a sandbox key. A revoked grant's access token is `401`
+on the next request. A token without the MCP proof is `401` on the public API. No route that decides an
+approval accepts a token. Erasure deletes grants, codes and tokens. The real flow with the SDK's client
+(`auth()` of `@modelcontextprotocol/sdk`) against a running API and MCP entry ends with `tools/list`.
+
+## 7. Open points
+
+1. ChatGPT: which client identity it uses (CIMD, DCR or a typed id) and its callback URL: run it.
+2. Whether Claude sends `resource` on the token request as the SDK does: run it.
+3. C4: the proof header of §2.5 as the reading of the token-passthrough rule.
+4. Founder: the 30-day refresh / 90-day absolute lifetime, and whether "Connected agents" may be
+   revoked by any person of the client org or only by the person who granted.
