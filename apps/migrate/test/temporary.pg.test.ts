@@ -16,6 +16,8 @@ const suffix = randomBytes(5).toString("hex");
 const dbName = `levyrail_tmpjob_${suffix}`;
 const owner = `levyrail_town_${suffix}`;
 const runtime = `levyrail_trt_${suffix}`;
+const workerLogin = `levyrail_twk_${suffix}`;
+const WORKER_PASSWORD = `wk-canary-${randomBytes(12).toString("hex")}`;
 const OWNER_PASSWORD = `own-canary-${randomBytes(12).toString("hex")}`;
 const RUNTIME_PASSWORD = `rt-canary-${randomBytes(12).toString("hex")}`;
 const urlFor = (user: string, password: string, database = dbName) => {
@@ -57,6 +59,8 @@ const env = (over: Record<string, string | undefined> = {}, database = dbName) =
   MIGRATION_DATABASE_URL: urlFor(owner, OWNER_PASSWORD, database),
   LEVYRAIL_RUNTIME_ROLE: runtime,
   LEVYRAIL_RUNTIME_ROLE_PASSWORD: RUNTIME_PASSWORD,
+  LEVYRAIL_WORKER_RUNTIME_ROLE: workerLogin,
+  LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: WORKER_PASSWORD,
   ...over,
 });
 const checkOnly = () => loadMigrateConfig(env({ LEVYRAIL_RUNTIME_ROLE_PASSWORD: undefined }));
@@ -69,13 +73,18 @@ describe.skipIf(admin === undefined)("migration job: TEMPORARY (real PostgreSQL)
       );
       await c.query(`create role ${owner} login createrole password '${OWNER_PASSWORD}'`);
       await c.query(`grant levyrail_app to ${owner} with admin option`);
+      // The group is made by migration 0107 in the first database of the cluster; the owner of this
+      // one needs ADMIN on it to make the worker login (ADR-003 check 1).
+      await c.query(
+        `do $$ begin if exists (select 1 from pg_roles where rolname = 'levyrail_worker') then execute format('grant levyrail_worker to %I with admin option', '${owner}'); end if; end $$`,
+      );
       await c.query(`create database ${dbName} owner ${owner}`);
     });
   }, 60_000);
   afterAll(async () => {
     await asAdmin(async (c) => {
       await c.query(`drop database if exists ${dbName} with (force)`);
-      for (const r of [runtime, owner]) await c.query(`drop role if exists ${r}`);
+      for (const r of [workerLogin, runtime, owner]) await c.query(`drop role if exists ${r}`);
     });
   });
 

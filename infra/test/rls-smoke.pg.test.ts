@@ -26,6 +26,8 @@ if (adminUrl === undefined && process.env.CI !== undefined)
 const suffix = randomBytes(5).toString("hex");
 const dbName = `levyrail_rls_${suffix}`;
 const runtimeRole = `levyrail_rl_${suffix}`;
+const workerLogin = `levyrail_rlwk_${suffix}`;
+const WORKER_PASSWORD = `wk-canary-${randomBytes(12).toString("hex")}`;
 const runtimePassword = `rt-${randomBytes(12).toString("hex")}`;
 const urlFor = (database: string) => {
   const u = new URL(adminUrl ?? "postgres://x@localhost/x");
@@ -91,6 +93,8 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
         MIGRATION_DATABASE_URL: urlFor(dbName),
         LEVYRAIL_RUNTIME_ROLE: runtimeRole,
         LEVYRAIL_RUNTIME_ROLE_PASSWORD: runtimePassword,
+        LEVYRAIL_WORKER_RUNTIME_ROLE: workerLogin,
+        LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: WORKER_PASSWORD,
       }),
     );
     await superuser((c) => seed(c, manifest, env));
@@ -99,6 +103,7 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     await on(urlFor("postgres"), async (c) => {
       await c.query(`drop database if exists ${dbName} with (force)`);
       await c.query(`drop role if exists ${runtimeRole}`);
+      await c.query(`drop role if exists ${workerLogin}`);
     });
   });
 

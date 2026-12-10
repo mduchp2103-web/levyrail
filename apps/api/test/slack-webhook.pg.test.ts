@@ -287,6 +287,9 @@ describePg("Slack webhook: signature, link and press (F2 §2, §4, §6, real Pos
     const pressed = pressBody(TEAM.A, person.A, o.prompt, "approve");
     const challenge = JSON.stringify({ type: "url_verification", challenge: "ch-123", token: "t" });
     const before = await written();
+    // `now` is read once, the requests go out over several seconds on a slow runner: the old and
+    // future cases sit well outside the five-minute window and the inside cases well inside it. The
+    // exact edge (300 s accepted, 301 s refused) is pinned in packages/notify/test/verify.test.ts.
     const now = nowSeconds();
     for (const raw of [link, challenge, pressed]) {
       const sig = signSlackBody(SIGN, String(now), raw);
@@ -295,8 +298,8 @@ describePg("Slack webhook: signature, link and press (F2 §2, §4, §6, real Pos
         post(raw, { sig: "v0=" + "0".repeat(64) }),
         post(raw, { sig: sig.toUpperCase() }),
         post(raw, { secret: "another-signing-secret-000000000" }),
-        post(raw, { ts: now - 301 }),
-        post(raw, { ts: now + 301 }),
+        post(raw, { ts: now - 360 }),
+        post(raw, { ts: now + 360 }),
         // Signed for one body, sent with another.
         post(`${raw} `, { sig, ts: now }),
         app.request(PATH, { method: "POST", headers: { "X-Slack-Signature": sig }, body: raw }),
@@ -312,9 +315,9 @@ describePg("Slack webhook: signature, link and press (F2 §2, §4, §6, real Pos
     expect(await written()).toEqual(before);
     expect(posted).toEqual([]);
     // Inside the window, either side, the same requests pass.
-    const ok = await post(challenge, { ts: now - 290 });
+    const ok = await post(challenge, { ts: now - 270 });
     expect([ok.status, await ok.json()]).toEqual([200, { challenge: "ch-123" }]);
-    expect((await post(challenge, { ts: now + 290 })).status).toBe(200);
+    expect((await post(challenge, { ts: now + 270 })).status).toBe(200);
   });
 
   it("a code sent to the app's direct message links <team>:<user> with that conversation, in its own org", async () => {

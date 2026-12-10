@@ -175,6 +175,19 @@ header .account {
   margin-left: auto;
   min-width: 0;
 }
+/* The agency's clients (ClientPicker): the toggle, then the list and the add form when open. */
+.client-picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.client-picker form {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
 header .account span {
   color: var(--muted);
   font-size: 13px;

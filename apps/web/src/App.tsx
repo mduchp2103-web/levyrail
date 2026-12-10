@@ -4,6 +4,8 @@ import { ActionQueue } from "./ActionQueue.js";
 import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
+import { ClientPicker } from "./ClientPicker.js";
+import { createClientsApi } from "./clients.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
 import { ApiKeys } from "./ApiKeys.js";
 import {
@@ -98,6 +100,20 @@ export function App({ client, humanCheck }: AppProps) {
     main.current.focus();
   }, [path]);
 
+  // After a client switch the picker that had the focus is gone (the page is remounted for the
+  // new client, maybe on the same path): the focus starts at the new content (WCAG 2.4.3).
+  // `focusAfterSwitch` holds the org the page showed when the switch was asked for: the focus
+  // moves only if the page now shows another one (after a switch whose answer was lost, the app
+  // asks which client the session is in, and it may be the same). If it stays set (no switch
+  // happened), the next change to another org focuses main: that page is new anyway.
+  const focusAfterSwitch = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusAfterSwitch.current === null || state.kind !== "signed-in") return;
+    const before = focusAfterSwitch.current;
+    focusAfterSwitch.current = null;
+    if (state.session.org.id !== before) main.current?.focus();
+  }, [state]);
+
   const stateNow = useRef(state);
   stateNow.current = state;
   // One channel per tab: a channel does not hear its own messages, the other tabs do.
@@ -145,6 +161,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createBrandingApi(api),
       ...createWalletsApi(api),
       ...createAnomalyApi(api),
+      ...createClientsApi(api),
     }),
     [api, planned],
   );
@@ -391,6 +408,20 @@ export function App({ client, humanCheck }: AppProps) {
             <span>
               Signed in as {session.user.email} · {session.org.name}
             </span>
+            {/* Keyed by org: after a switch the list is read again for the new session. */}
+            <ClientPicker
+              key={session.org.id}
+              api={screens}
+              current={session.org.id}
+              onSwitched={(next) => {
+                focusAfterSwitch.current = session.org.id;
+                signedIn(next);
+              }}
+              onUnknown={() => {
+                focusAfterSwitch.current = session.org.id;
+                load(true);
+              }}
+            />
             <button type="button" onClick={() => void signOut()}>
               Sign out
             </button>

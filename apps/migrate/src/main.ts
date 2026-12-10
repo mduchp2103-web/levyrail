@@ -224,7 +224,9 @@ export async function checkNoApiLoginInWorker(
   const bad: string[] = [];
   for (const role of logins) {
     const r = await c.query<{ m: boolean | null }>(
-      "select pg_has_role($1::name, $2::name, 'MEMBER') as m",
+      // A login that does not exist yet is no member of anything: checkRuntimeRoles names it.
+      `select case when exists (select 1 from pg_roles where rolname = $1::name)
+                   then pg_has_role($1::name, $2::name, 'MEMBER') else false end as m`,
       [role, WORKER_ROLE],
     );
     if (r.rows[0]?.m !== false) bad.push(`role ${role} is a member of ${WORKER_ROLE}`);

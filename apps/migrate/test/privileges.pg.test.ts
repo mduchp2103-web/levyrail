@@ -21,6 +21,8 @@ const suffix = randomBytes(5).toString("hex");
 const dbName = `levyrail_priv_${suffix}`;
 const owner = `levyrail_pown_${suffix}`;
 const runtime = `levyrail_prt_${suffix}`;
+const workerLogin = `levyrail_pwk_${suffix}`;
+const WORKER_PASSWORD = `wk-canary-${randomBytes(12).toString("hex")}`;
 const authLogin = `levyrail_pau_${suffix}`;
 const OWNER_PASSWORD = `own-canary-${randomBytes(12).toString("hex")}`;
 const RUNTIME_PASSWORD = `rt-canary-${randomBytes(12).toString("hex")}`;
@@ -52,6 +54,8 @@ const env = (over: Record<string, string | undefined> = {}) => ({
   MIGRATION_DATABASE_URL: urlFor(owner, OWNER_PASSWORD, dbName),
   LEVYRAIL_RUNTIME_ROLE: runtime,
   LEVYRAIL_RUNTIME_ROLE_PASSWORD: RUNTIME_PASSWORD,
+  LEVYRAIL_WORKER_RUNTIME_ROLE: workerLogin,
+  LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: WORKER_PASSWORD,
   LEVYRAIL_AUTH_RUNTIME_ROLE: authLogin,
   LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD: AUTH_PASSWORD,
   ...over,
@@ -87,6 +91,11 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
       );
       await c.query(`create role ${owner} login createrole password '${OWNER_PASSWORD}'`);
       await c.query(`grant levyrail_app to ${owner} with admin option`);
+      // The group is made by migration 0107 in the first database of the cluster; the owner of this
+      // one needs ADMIN on it to make the worker login (ADR-003 check 1).
+      await c.query(
+        `do $$ begin if exists (select 1 from pg_roles where rolname = 'levyrail_worker') then execute format('grant levyrail_worker to %I with admin option', '${owner}'); end if; end $$`,
+      );
       await c.query(`grant levyrail_auth to ${owner} with admin option`);
       await c.query(`create database ${dbName} owner ${owner}`);
     });
@@ -116,7 +125,8 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
   afterAll(async () => {
     await asAdmin(async (c) => {
       await c.query(`drop database if exists ${dbName} with (force)`);
-      for (const r of [authLogin, runtime, owner]) await c.query(`drop role if exists ${r}`);
+      for (const r of [workerLogin, authLogin, runtime, owner])
+        await c.query(`drop role if exists ${r}`);
     });
   });
 
