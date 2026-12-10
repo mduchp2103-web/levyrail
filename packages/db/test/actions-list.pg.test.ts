@@ -247,6 +247,30 @@ describePg("listOwnedActions (api-spec §4.8, real Postgres)", () => {
     }
   });
 
+  it("a well-formed cursor that points outside the caller's rows gives the caller's own rows or none, never an error", async () => {
+    const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+    const foreign = ten.B.made.real[0] ?? "";
+    const unknown = "00000000-0000-4000-8000-00000000dead";
+    for (const id of [foreign, unknown]) {
+      // Far in the future: everything the caller has comes after it, whatever the id is.
+      const future = await all("A", "person", 5, {}, b64(["9999-01-01 00:00:00+00", id]));
+      expect(future.ids).toEqual(await stored("A", sql`true`));
+      // Far in the past: an empty last page.
+      const past = await all("A", "person", 5, {}, b64(["1999-01-01 00:00:00+00", id]));
+      expect(past).toEqual({ ids: [], sizes: [0] });
+    }
+    // At the tie itself, an existing foreign id and a missing one position alike: by value only.
+    const tie = "2026-01-02 03:04:05.123456+00";
+    const at = async (id: string) => (await all("A", "real", 3, {}, b64([tie, id]))).ids;
+    const below = (id: string) =>
+      [...ten.A.made.real]
+        .filter((x) => x < id)
+        .sort()
+        .reverse();
+    expect(await at(foreign)).toEqual(below(foreign));
+    expect(await at(unknown)).toEqual(below(unknown));
+  });
+
   it("refuses a cursor it did not write and a limit outside 1 to 100, before any read", async () => {
     const list = (limit: number, cursor?: string) =>
       withOrg(app, ten.A.org, (tx) =>
