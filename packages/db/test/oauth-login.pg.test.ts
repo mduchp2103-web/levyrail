@@ -262,9 +262,16 @@ describePg("OAuth sign-in at the database (0072, real Postgres)", () => {
                  binding_hash as binding from magic_link_tokens where token_hash = ${c.tokenHash}`,
     );
     expect(row).toEqual({ secs: "60.000000", provider: "github", binding: c.bindingHash });
+    // 0105 (#385): the old function is the owner's only; it still knows no binding. The sign-in
+    // role reaches the token through sign_in_with_magic_link alone, which wants the binding.
     expect(
-      await queryRows(auth, sql`select email from consume_magic_link(${c.tokenHash})`),
+      await queryRows(pgx.admin, sql`select email from consume_magic_link(${c.tokenHash})`),
     ).toEqual([]);
+    await expectDbError(
+      auth.execute(sql`select email from consume_magic_link(${c.tokenHash})`),
+      /permission denied for function consume_magic_link/,
+    );
+    expect(await signIn(c.tokenHash)).toBeNull();
     await pgx.admin.execute(
       sql`update magic_link_tokens set created_at = created_at - interval '61 seconds',
             expires_at = expires_at - interval '61 seconds' where token_hash = ${c.tokenHash}`,
