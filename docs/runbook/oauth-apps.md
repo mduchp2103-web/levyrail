@@ -102,7 +102,7 @@ không bao giờ xin quyền Search Console (ADR-011b §2.2). Cùng project `lev
 ## 6. Slack (cài ứng dụng vào workspace)
 
 - [ ] **6.1.** [api.slack.com/apps](https://api.slack.com/apps) → _Create New App_ → _From scratch_, tên `Levyrail`. _OAuth & Permissions_ → _Redirect URLs_: `https://app.levyrail.com/v1/chat/slack/install/callback` (khớp từng ký tự). _Bot Token Scopes_: **chỉ** `chat:write`, `im:write`, `im:history` (không thêm _User Token Scopes_).
-- [ ] **6.2.** Render → `levyrail-api` → thêm `LEVYRAIL_SLACK_CLIENT_ID` và `LEVYRAIL_SLACK_CLIENT_SECRET` (_Basic Information → App Credentials_). _Save_ một lần. Để trống cả hai thì nút cài tắt; chỉ điền một nửa thì API không khởi động. Route cài chỉ bật khi có thêm đăng nhập và `LEVYRAIL_CONNECTOR_SECRET_KEY`.
+- [ ] **6.2.** Render → `levyrail-api` → thêm `LEVYRAIL_SLACK_CLIENT_ID` và `LEVYRAIL_SLACK_CLIENT_SECRET` (_Basic Information → App Credentials_). _Save_ một lần. Để trống cả hai thì nút cài tắt; chỉ điền một nửa thì API không khởi động. Route cài chỉ bật khi có thêm đăng nhập và `LEVYRAIL_CONNECTOR_SECRET_KEY`: biến này phải có **cùng một giá trị** ở `levyrail-api` (niêm phong) và `levyrail-worker` (mở khi đọc); sinh bằng `openssl rand -base64 32`, một dòng, không dùng nút Generate của dashboard.
 
 ## Sau khi lưu
 

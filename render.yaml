@@ -88,6 +88,12 @@ services:
         sync: false
       - key: LEVYRAIL_SLACK_CLIENT_SECRET
         sync: false
+      # Seals the secrets of the read-only connections (Slack install, Notion, Shopify, pasted keys): 32 bytes,
+      # base64, typed by the founder (`openssl rand -base64 32`, one line; never a dashboard Generate).
+      # The SAME value on levyrail-worker, which opens them on each read. Unset: nothing can be connected
+      # and every read ends `no_credential`.
+      - key: LEVYRAIL_CONNECTOR_SECRET_KEY
+        sync: false
       # The secret_token that Telegram's setWebhook is given and sends back on every call (F2 spec §6,
       # docs/runbook/telegram-bot.md). Typed, not generated: Telegram allows only A-Z a-z 0-9 _ -
       # (32 to 256 here), and Render's generator makes base64. Unset: the webhook route is off.
@@ -182,6 +188,10 @@ services:
       - key: LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_ID
         sync: false
       - key: LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_SECRET
+        sync: false
+      # Opens the sealed secrets of the read-only connections: the same value as on levyrail-api, which
+      # seals them (32 bytes, base64; a wrong value stops the worker's start-up).
+      - key: LEVYRAIL_CONNECTOR_SECRET_KEY
         sync: false
       # Where the dashboard is (https://app.<domain>, no trailing slash): the link in the invitation.
       # The same value as on levyrail-api. Required when the token is set (the worker refuses to start
