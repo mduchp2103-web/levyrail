@@ -102,7 +102,7 @@
     "input_schema": {
       "type": "object",
       "properties": {
-        "authorization_status": {
+        "approval_status": {
           "type": "string",
           "enum": [
             "PENDING",
@@ -112,7 +112,8 @@
             "EXPIRED",
             "CANCELLED",
             "INVALIDATED"
-          ]
+          ],
+          "description": "Only actions with this authorization status (the API's authorization_status)."
         },
         "execution_status": {
           "type": "string",

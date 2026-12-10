@@ -83,7 +83,11 @@ export const LIST_FILTERS = {
   execution_mode: ["managed", "delegated"],
 } as const;
 const listInput = z.strictObject({
-  authorization_status: z.enum(LIST_FILTERS.authorization_status).optional(),
+  // `authorization_status` of the API: no tool field may name auth (a tenant, a key, a token)
+  approval_status: z
+    .enum(LIST_FILTERS.authorization_status)
+    .optional()
+    .describe("Only actions with this authorization status (the API's authorization_status)."),
   execution_status: z.enum(LIST_FILTERS.execution_status).optional(),
   verification_status: z.enum(LIST_FILTERS.verification_status).optional(),
   execution_mode: z.enum(LIST_FILTERS.execution_mode).optional(),
@@ -348,10 +352,12 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
       inputSchema: listInput,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    (input) => {
+    ({ approval_status, ...rest }) => {
       // only the filters that were given (an absent filter is not sent as undefined)
       const query = Object.fromEntries(
-        Object.entries(input).filter(([, v]) => v !== undefined),
+        Object.entries({ ...rest, authorization_status: approval_status }).filter(
+          ([, v]) => v !== undefined,
+        ),
       ) as ListActionsQuery;
       return run(
         () => client.actions.list(query),

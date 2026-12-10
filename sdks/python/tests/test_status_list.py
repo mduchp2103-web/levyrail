@@ -39,12 +39,13 @@ def test_get_action_reads_one_action_and_passes_the_answer_through(fake: Fake) -
 def test_list_actions_sends_the_filters_as_the_query_and_reads_one_page(fake: Fake) -> None:
     c = client(fake, reply(200, PAGE))
     args = {"execution_status": "UNKNOWN", "type": "http.request", "limit": 1, "cursor": "MjU"}
-    r = tools.run_tool(c, "list_actions", args)
+    r = tools.run_tool(c, "list_actions", {"approval_status": "PENDING", **args})
     assert first_line(r) == PAGE
     assert len(fake.seen) == 1  # one page: the next cursor is the model's to pass back
     url = urlsplit(fake.seen[0].path)
     assert (fake.seen[0].method, url.path) == ("GET", "/v1/actions")
-    assert parse_qs(url.query) == {k: [str(v)] for k, v in args.items()}
+    sent = {k: [str(v)] for k, v in args.items()}
+    assert parse_qs(url.query) == {"authorization_status": ["PENDING"], **sent}
 
 
 def test_list_actions_with_no_filter_sends_no_query(fake: Fake) -> None:
@@ -59,7 +60,9 @@ def test_list_actions_with_no_filter_sends_no_query(fake: Fake) -> None:
         ("get_action", {}),
         ("get_action", {"action_id": "../x"}),
         ("get_action", {"action_id": ID, "org_id": ID}),
-        ("list_actions", {"authorization_status": "pending"}),
+        ("list_actions", {"approval_status": "pending"}),
+        # the API's name is not a field of the tool: no tool field may name auth
+        ("list_actions", {"authorization_status": "PENDING"}),
         ("list_actions", {"execution_status": "DONE"}),
         ("list_actions", {"verification_status": "PASSED"}),
         ("list_actions", {"execution_mode": "hosted"}),

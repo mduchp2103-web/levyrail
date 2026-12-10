@@ -377,7 +377,11 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
         elif name == "get_action":
             reply = client.actions.get(args["action_id"])
         elif name == "list_actions":
-            reply = client.actions.list(args)  # type: ignore[arg-type]
+            # the API's `authorization_status`: no tool field may name auth (tenant, key, token)
+            query = {
+                "authorization_status" if k == "approval_status" else k: v for k, v in args.items()
+            }
+            reply = client.actions.list(query)  # type: ignore[arg-type]
         else:
             reply = client.actions.receipt(args["action_id"])
     except Exception as e:

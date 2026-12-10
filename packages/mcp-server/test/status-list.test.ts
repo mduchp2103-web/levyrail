@@ -109,7 +109,7 @@ describe("get_action and list_actions", () => {
     await propose(client, "list two");
     const before = mock.requests.length;
     const r = await call(client, "list_actions", {
-      authorization_status: "PENDING",
+      approval_status: "PENDING",
       type: "http.request",
       limit: 1,
     });
@@ -161,7 +161,9 @@ describe("get_action and list_actions", () => {
     ["get_action", {}],
     ["get_action", { action_id: "not-a-uuid" }],
     ["get_action", { action_id: MISSING, extra: 1 }],
-    ["list_actions", { authorization_status: "pending" }],
+    ["list_actions", { approval_status: "pending" }],
+    // the API's name is not a field of the tool: no tool field may name auth
+    ["list_actions", { authorization_status: "PENDING" }],
     ["list_actions", { execution_status: "DONE" }],
     ["list_actions", { verification_status: "PASSED" }],
     ["list_actions", { execution_mode: "hosted" }],
