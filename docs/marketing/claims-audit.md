@@ -54,9 +54,11 @@ must be filled with real numbers or removed.
 
 The most common problem (8 rows): pages say a change after approval "ends" or "invalidates" the
 approval or the action. In delegated mode, the only customer mode, an action's snapshot cannot
-change after proposal (ADR-006 lines 129–132 and 160: `guard_actions` refuses updates). A changed version is a new proposal with its own hash, and
+change after proposal (ADR-006 lines 130–132 and 160: `guard_actions` refuses updates). A changed version is a new proposal with its own hash, and
 the old action stays `AUTHORIZED` until it expires or is cancelled. `INVALIDATED` happens to a
 customer action only when a person tightens a wallet limit before the token (api-spec §4.14).
+The broader rule (api-spec §3.4, hard rule 4: any change to content or target before dispatch
+invalidates the approval) is written for managed CMS actions, which customers do not get at launch.
 "A change needs a new approval" is the true wording, and some pages already use it.
 
 ## What happens to each fix
