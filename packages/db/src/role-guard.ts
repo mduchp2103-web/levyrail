@@ -70,6 +70,30 @@ select r.rolsuper as super, r.rolbypassrls as bypass,
   from pg_roles r
  where r.rolname in (session_user::text, current_user::text)`;
 
+/** One catalog question, bounded by `timeoutMs`; any failure is `ROLE_UNCHECKED` (fail closed). */
+async function ask<T extends object>(
+  pool: Pick<pg.Pool, "query">,
+  query: string,
+  timeoutMs: number,
+): Promise<T[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => {
+      resolve("late");
+    }, timeoutMs);
+  });
+  try {
+    const answer = await Promise.race([pool.query<T>(query), late]);
+    // The error object may carry a connection detail: it is never attached or printed.
+    if (answer === "late") throw new RoleGuardError(ROLE_UNCHECKED);
+    return answer.rows;
+  } catch {
+    throw new RoleGuardError(ROLE_UNCHECKED);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** `unknown`: a value that is not a plain boolean must not pass as `false`. */
 interface Row {
   super: unknown;
@@ -94,23 +118,7 @@ export async function assertRuntimeLogin(
   pool: Pick<pg.Pool, "query">,
   timeoutMs = 3_000,
 ): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<"late">((resolve) => {
-    timer = setTimeout(() => {
-      resolve("late");
-    }, timeoutMs);
-  });
-  let rows: Row[];
-  try {
-    const answer = await Promise.race([pool.query<Row>(QUERY), late]);
-    // The error object may carry a connection detail: it is never attached or printed.
-    if (answer === "late") throw new RoleGuardError(ROLE_UNCHECKED);
-    rows = answer.rows;
-  } catch {
-    throw new RoleGuardError(ROLE_UNCHECKED);
-  } finally {
-    clearTimeout(timer);
-  }
+  const rows = await ask<Row>(pool, QUERY, timeoutMs);
   // At least the login's own row must come back, or nothing was checked.
   if (rows.length === 0) throw new RoleGuardError(ROLE_UNCHECKED);
   // Only a plain `false` in every column passes: a null or anything else is refused.
@@ -124,4 +132,66 @@ export async function assertRuntimeLogin(
     )
   )
     throw new RoleGuardError(ROLE_REFUSED);
+}
+
+// Who records verification evidence (ADR-015 §2.4). Only `levyrail_worker` may run
+// `record_verification`; a worker on the API's login would read every verify job again on each
+// lease and record nothing, and an API on the worker's login could mark its own action VERIFIED.
+
+/** The worker's connection is not the worker's role. */
+export const WORKER_ROLE_REQUIRED =
+  "database role check failed: the worker's DATABASE_URL must be the worker login (its role in effect a member of levyrail_worker)";
+/** A process that is not the worker has the worker's role. */
+export const WORKER_ROLE_REFUSED =
+  "database role check failed: only the worker may use a login that is a member of levyrail_worker";
+
+// `effective`: the role in effect has the group's privileges now (USAGE: it is the group or
+// inherits from it; a NOINHERIT login that did not start in the group is a member and still
+// cannot run the function). `either`: the login or the role in effect could become the group
+// (MEMBER: a NOINHERIT login can SET ROLE into it). No `levyrail_worker` role yet (a database
+// before migration 0107): both are false.
+const WORKER_QUERY = `
+select exists (select 1 from pg_roles w join pg_roles r on r.rolname = current_user::text
+                where w.rolname = 'levyrail_worker' and pg_has_role(r.oid, w.oid, 'USAGE'))
+         as effective,
+       exists (select 1 from pg_roles w
+                 join pg_roles r on r.rolname in (session_user::text, current_user::text)
+                where w.rolname = 'levyrail_worker' and pg_has_role(r.oid, w.oid, 'MEMBER'))
+         as either`;
+
+interface WorkerRow {
+  effective: unknown;
+  either: unknown;
+}
+
+async function workerRow(pool: Pick<pg.Pool, "query">, timeoutMs: number): Promise<WorkerRow> {
+  const [row] = await ask<WorkerRow>(pool, WORKER_QUERY, timeoutMs);
+  if (row === undefined) throw new RoleGuardError(ROLE_UNCHECKED);
+  return row;
+}
+
+/**
+ * The worker's start-up test: throws `RoleGuardError` with `WORKER_ROLE_REQUIRED` unless the
+ * pool's role in effect is `levyrail_worker` or inherits from it, with `ROLE_UNCHECKED` when the
+ * question cannot be answered within `timeoutMs`.
+ */
+export async function assertWorkerRole(
+  pool: Pick<pg.Pool, "query">,
+  timeoutMs = 3_000,
+): Promise<void> {
+  const row = await workerRow(pool, timeoutMs);
+  if (row.effective !== true) throw new RoleGuardError(WORKER_ROLE_REQUIRED);
+}
+
+/**
+ * The start-up test of every other process (the API): throws `RoleGuardError` with
+ * `WORKER_ROLE_REFUSED` when the pool's login or its role in effect is a member of
+ * `levyrail_worker`, with `ROLE_UNCHECKED` when the question cannot be answered.
+ */
+export async function assertNotWorkerRole(
+  pool: Pick<pg.Pool, "query">,
+  timeoutMs = 3_000,
+): Promise<void> {
+  const row = await workerRow(pool, timeoutMs);
+  if (row.either !== false) throw new RoleGuardError(WORKER_ROLE_REFUSED);
 }

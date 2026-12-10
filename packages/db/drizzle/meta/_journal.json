@@ -750,6 +750,13 @@
       "when": 1796928828133,
       "tag": "0106_record_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1796932319378,
+      "tag": "0107_worker_role",
+      "breakpoints": true
     }
   ]
 }

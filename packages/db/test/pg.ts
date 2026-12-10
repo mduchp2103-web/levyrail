@@ -27,6 +27,8 @@ export interface FreshPostgres {
   adminPool: pg.Pool;
   /** Application connection: every session runs as `levyrail_app` (RLS applies). */
   app: Db;
+  /** The worker's connection: every session runs as `levyrail_worker` (ADR-015 §2.2). */
+  worker: Db;
   close: () => Promise<void>;
 }
 
@@ -52,13 +54,21 @@ export async function freshPostgres(): Promise<FreshPostgres> {
     void client.query("set role levyrail_app");
   });
   const app = drizzle(appPool, { schema });
+  const workerPool = new pg.Pool({ connectionString: dbUrl.toString(), max: 25 });
+  workerPool.on("error", ignore);
+  workerPool.on("connect", (client) => {
+    void client.query("set role levyrail_worker");
+  });
+  const worker = drizzle(workerPool, { schema });
 
   return {
     admin,
     adminPool,
     app,
+    worker,
     close: async () => {
       await appPool.end();
+      await workerPool.end();
       await adminPool.end();
       const c = new pg.Client({ connectionString: url });
       await c.connect();
