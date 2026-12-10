@@ -170,6 +170,30 @@ export function startupDiagnostic(e: unknown): string {
   return "api stopped: unexpected error (details withheld)";
 }
 
+/** The steps of `main()`, in order; the one that was running when it threw (issue #862). */
+export type StartupStep = "config" | "pools" | "role gate" | "app" | "listener";
+const failedStep = new WeakMap<object, StartupStep>();
+
+/**
+ * A second, fixed line for an error `startupDiagnostic` withholds: the step that failed and the
+ * error's class name and SQLSTATE or Node `code`, never its message or any URL (issue #862). Class
+ * and code are cut to a safe alphabet, so even an odd value prints as `error`/nothing.
+ */
+export function startupStepLine(
+  e: unknown,
+  step: StartupStep | undefined = typeof e === "object" && e !== null
+    ? failedStep.get(e)
+    : undefined,
+): string | null {
+  if (typeof e !== "object" || e === null) return null;
+  if (step === undefined || !startupDiagnostic(e).includes("details withheld")) return null;
+  const name = (e as { name?: unknown }).name;
+  const code = (e as { code?: unknown }).code;
+  const cls = typeof name === "string" && /^\w{1,64}$/.test(name) ? name : "error";
+  const sub = typeof code === "string" && /^[A-Z0-9_]{1,32}$/.test(code) ? ` ${code}` : "";
+  return `api stopped at step "${step}": ${cls}${sub}`;
+}
+
 /**
  * The bounded pool; every connection pins the session settings before it is handed out
  * (`createPinnedPool`, issues #374 and #572). An idle connection that fails (database restart, failover) emits `error` on
@@ -278,6 +302,20 @@ export async function main(
   // The end of the process after a late refusal of the database login (spec LEV-005 §1.3).
   options: { exit: (code: number) => void } = { exit: (code) => process.exit(code) },
 ): Promise<RunningApi> {
+  const progress: { step: StartupStep } = { step: "config" };
+  try {
+    return await startApi(env, options, progress);
+  } catch (e) {
+    if (typeof e === "object" && e !== null) failedStep.set(e, progress.step);
+    throw e;
+  }
+}
+
+async function startApi(
+  env: Env,
+  options: { exit: (code: number) => void },
+  progress: { step: StartupStep },
+): Promise<RunningApi> {
   const config = loadApiConfig(env);
   // All sign-in settings are checked before anything is opened (ADR-005 §2.13).
   const runtimeEnv = checkApiStartup(env).env;
@@ -296,6 +334,7 @@ export async function main(
     connectorKey: slackClient !== null && auth.signIn !== null && connectorKeyFromEnv(env) !== null,
   });
   if (slackOff !== null) console.error(slackOff);
+  progress.step = "pools";
   const pool = createPool(config);
   const signIn = auth.signIn;
   const authPool = signIn === null ? null : createAuthPool(config, signIn);
@@ -315,6 +354,7 @@ export async function main(
     roleGate?.stop();
     await Promise.all([pool.end(), authPool?.end()]);
   };
+  progress.step = "role gate";
   if (runtimeEnv !== "development") {
     try {
       roleGate = await startRoleGate(
@@ -337,6 +377,7 @@ export async function main(
       throw e;
     }
   }
+  progress.step = "app";
   const db = drizzle(pool, { schema }) as unknown as Db;
   // One outbox per process: the sign-in route sends into it and the end-to-end route reads it.
   const outbox = signIn?.email.provider === "outbox" ? new OutboxEmailSender() : null;
@@ -443,6 +484,7 @@ export async function main(
             logger,
           },
   });
+  progress.step = "listener";
   const server = serve({ fetch: app.fetch, port: config.port });
   await new Promise<void>((resolve, reject) => {
     server.once("listening", resolve);
@@ -486,6 +528,8 @@ if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
     })
     .catch((e: unknown) => {
       console.error(startupDiagnostic(e));
+      const where = startupStepLine(e);
+      if (where !== null) console.error(where);
       process.exit(1);
     });
 }
