@@ -66,6 +66,12 @@ export interface AuthConfig {
    */
   readonly telegramWebhookSecret: string | null;
   /**
+   * `LEVYRAIL_CLIENT_ADDRESS_DIAG=true` (ADR-005 §13): the diagnostic route of the client address
+   * through the web. It needs the secret `LEVYRAIL_E2E_SECRET` and is refused in production; `null`
+   * when the variable is not `true`: the route does not exist.
+   */
+  readonly clientAddressDiag: { readonly secret: string } | null;
+  /**
    * `null` when `LEVYRAIL_SIGNUPS_ENABLED=false` (docs/lev-005/deploy-spec.md §9): the magic-link
    * request answers 503, no e-mail provider, human check, origin or auth pool is needed. Sessions
    * and rate limits stay live.
@@ -314,6 +320,31 @@ function e2eSecret(env: Env): string {
 }
 
 /**
+ * `LEVYRAIL_CLIENT_ADDRESS_DIAG` (ADR-005 §13): `true` registers `GET /public/diag/client-address`,
+ * which answers only to `LEVYRAIL_E2E_SECRET` (32 bytes or more, not the session secret nor the IP
+ * hash key). Never in production, set or not by mistake: the start-up refuses. Any other value than
+ * `true`, `false` or unset is refused too, so a typo does not read as "off".
+ */
+function clientAddressDiagOf(env: Env, mode: RuntimeEnv): { readonly secret: string } | null {
+  const flag = env.LEVYRAIL_CLIENT_ADDRESS_DIAG;
+  if (flag === undefined || flag === "false") return null;
+  if (flag !== "true")
+    throw new AuthConfigError("LEVYRAIL_CLIENT_ADDRESS_DIAG must be true or false");
+  if (mode === "production")
+    throw new AuthConfigError("LEVYRAIL_CLIENT_ADDRESS_DIAG must not be set to true in production");
+  const value = env.LEVYRAIL_E2E_SECRET;
+  if (value === undefined || Buffer.byteLength(value, "utf8") < 32)
+    throw new AuthConfigError(
+      "LEVYRAIL_E2E_SECRET must be set to at least 32 bytes with LEVYRAIL_CLIENT_ADDRESS_DIAG=true",
+    );
+  if (value === env.LEVYRAIL_SESSION_SECRET || value === env.LEVYRAIL_IP_HASH_KEY)
+    throw new AuthConfigError(
+      "LEVYRAIL_E2E_SECRET must differ from LEVYRAIL_SESSION_SECRET and LEVYRAIL_IP_HASH_KEY",
+    );
+  return { secret: value };
+}
+
+/**
  * `LEVYRAIL_RESEND_API_KEY` (ADR-005 §8 item 6). It travels in an `Authorization` header, so it is
  * visible ASCII only: a pasted space, line break or quote is refused here, at start-up, instead of
  * as a failed send after the first sign-in. The message never repeats the value.
@@ -478,6 +509,7 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
       env.LEVYRAIL_API_KEY_PEPPER ?? "",
       env.LEVYRAIL_CHAT_CODE_KEY ?? "",
     ]),
+    clientAddressDiag: clientAddressDiagOf(env, mode),
     trustedProxyHops: int(env, "LEVYRAIL_TRUSTED_PROXY_HOPS", 0, 0, 5),
     oauth: oauthOf(env),
     signIn: signIn(env, mode, databaseUrl),
