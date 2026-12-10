@@ -36,7 +36,7 @@ body of the demo stays `internal`). The dashboard routes that have a route on `m
 revoke, chat links and identities (§4.15), the Slack installation (§4.15), e-mail checks (§4.15), sign-in with a provider
 (§6.2a), and the connect buttons (§6.6b). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
 own route test (`apps/api/test/openapi-routes.test.ts`) wires all of them. A dashboard route with no
-route on `main` yet (publication) stays `planned`. `planned` →
+route on `main` yet stays `planned`. `planned` →
 `implemented` is the one change of status the freeze allows.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
@@ -1486,7 +1486,7 @@ so `sandbox: true` never says that the customer's own call had no effect (ADR-01
   every row and receipt says which.
 - **Fields.** `sandbox: boolean`, always present, on `ApiKey` (§6.4), on the action status and the
   receipt (§4.9) and on each row of the policy preview (§4.5a).
-- **The public receipt** (`planned` until the publication route checks it). A sandbox receipt cannot be made public: `POST
+- **The public receipt.** A sandbox receipt cannot be made public: `POST
 /v1/actions/{id}/publication` with `"public": true` is `409 sandbox_receipt_not_public` and
   writes nothing, and `GET /public/receipts/{public_id}` never returns a sandbox action (the same
   `404` as for an unpublished one). So `PublicReceiptV1` has no `sandbox` field: every public
@@ -1717,18 +1717,34 @@ before (§1.8).
 
 ### 6.6 Publication and the public receipt
 
-`POST /v1/actions/{id}/publication` (proposal for the answer) — session only, CSRF; body
-`{ "public": true | false }`. `200 { "action_id", "public", "public_id", "occurred_at" }`, with
-`public_id` a 128-bit random value in base64url (22 characters, the last one of `A`, `Q`, `g`, `w`)
-while public and `null` after a withdrawal; publishing again
-mints a new id and the old one stays `404`. Eligible only when execution is `SUCCEEDED`,
-`evidence_level` is `verified` and every evidence row passed with `address_class = public`
-(`dev_allowed` is never public); otherwise `409 not_publishable`. An action proposed with a sandbox
-key is `409 sandbox_receipt_not_public` and nothing is written (planned, §4.16; ADR-014 §2.6). Another org's
-action is the generic `404`.
+`POST /v1/actions/{id}/publication` — session only, CSRF; body `{ "public": true | false }`,
+closed (an unknown field or a body over 1 KiB is `400 validation_failed`). The org and the user come
+from the session. `200 { "action_id", "public", "public_id", "occurred_at" }`, with
+`Cache-Control: no-store`: `public_id` is a 128-bit random value in base64url (22 characters, the
+last one of `A`, `Q`, `g`, `w`) while public and `null` otherwise; `occurred_at` is the time of the
+publication or withdrawal the answer rests on, or the server's clock for an action never published.
+The answer is the state that stands, so a second call changes nothing:
+
+| Body              | Now                       | Answer and effect                                                                                                |
+| ----------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `"public": true`  | not public, eligible      | `200`, a new `public_id`; publishing again after a withdrawal mints a new one, and an old id stays `404` forever |
+| `"public": true`  | public, still eligible    | `200`, the same `public_id`; nothing is written (a double click does not rotate the link)                        |
+| `"public": true`  | not eligible              | `409 not_publishable`; nothing is written                                                                        |
+| `"public": true`  | a sandbox action          | `409 sandbox_receipt_not_public`; nothing is written (§4.16; ADR-014 §2.6)                                       |
+| `"public": false` | public                    | `200`, `public_id: null`; the link stops working at once                                                         |
+| `"public": false` | not public (or never was) | `200`, `public_id: null`; nothing is written                                                                     |
+
+Eligible (ADR-005 §2.11, read again at every public read): execution `SUCCEEDED`, verification
+`VERIFIED` with `evidence_level` `verified`, not a sandbox action, the org's content not erased;
+every check the latest verification cites passed; every cited check that has an address class has
+`public` (`dev_allowed` is never public), and at least one has one, so an action verified only by
+reads with no address (`rest_readback`, `connector_read`) is not eligible; a `cms_post` also needs a
+passing `rest_readback` and a passing `public_url` (docs/lev-002/api-spec.md §4.3). Another org's
+action, an unknown one and a malformed id are the generic `404`.
 
 `GET /public/receipts/{public_id}` — no credential, `Cache-Control: no-store`. Unknown, withdrawn,
-never selected, ineligible, dev-allowed, a sandbox action's (planned, §4.16) or another tenant's: the **same generic `404`**. The body
+never selected, replaced by a newer one, no longer eligible, dev-allowed, a sandbox action's or another
+tenant's: the **same generic `404`**. The body
 is built by copying an allowlist, never by deleting from the private receipt (proposal for the
 generic shape):
 
