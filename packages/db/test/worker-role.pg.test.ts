@@ -227,7 +227,10 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
       // events of the set-up were written by this role.
       const job = await ready(k);
       const [made] = await pgx.admin.select().from(actions).where(eq(actions.id, job.actionId));
-      expect([made?.authorizationStatus, made?.executionStatus]).toEqual(["AUTHORIZED", "SUCCEEDED"]);
+      expect([made?.authorizationStatus, made?.executionStatus]).toEqual([
+        "AUTHORIZED",
+        "SUCCEEDED",
+      ]);
       await directWays(app, p, job);
       await expectDbError(
         withOrg(app, job.orgId, (tx) => recordVerification(tx, job, checks(), T1)),
