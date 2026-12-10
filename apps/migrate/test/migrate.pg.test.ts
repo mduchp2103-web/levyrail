@@ -17,6 +17,8 @@ const suffix = randomBytes(5).toString("hex");
 const dbName = `levyrail_migrate_${suffix}`;
 const owner = `levyrail_own_${suffix}`;
 const role = `levyrail_rt_${suffix}`;
+const workerLogin = `levyrail_mwk_${suffix}`;
+const WORKER_PASSWORD = `wk-canary-${randomBytes(12).toString("hex")}`;
 const OWNER_PASSWORD = `own-canary-${randomBytes(12).toString("hex")}`;
 const PASSWORD = `pw-canary-${randomBytes(12).toString("hex")}`;
 const urlFor = (user?: string, password?: string) => {
@@ -51,6 +53,11 @@ describe.skipIf(admin === undefined)("migration job on real PostgreSQL", () => {
       );
       await c.query(`create role ${owner} login createrole password '${OWNER_PASSWORD}'`);
       await c.query(`grant levyrail_app to ${owner} with admin option`);
+      // The group is made by migration 0107 in the first database of the cluster; the owner of this
+      // one needs ADMIN on it to make the worker login (ADR-003 check 1).
+      await c.query(
+        `do $$ begin if exists (select 1 from pg_roles where rolname = 'levyrail_worker') then execute format('grant levyrail_worker to %I with admin option', '${owner}'); end if; end $$`,
+      );
       await c.query(`create database ${dbName} owner ${owner}`);
     });
   }, 60_000);
@@ -58,6 +65,7 @@ describe.skipIf(admin === undefined)("migration job on real PostgreSQL", () => {
     await withClient(admin ?? "", async (c) => {
       await c.query(`drop database if exists ${dbName} with (force)`);
       await c.query(`drop role if exists ${role}`);
+      await c.query(`drop role if exists ${workerLogin}`);
       await c.query(`drop role if exists ${owner}`);
     });
   });
@@ -67,6 +75,8 @@ describe.skipIf(admin === undefined)("migration job on real PostgreSQL", () => {
     MIGRATION_DATABASE_URL: urlFor(owner, OWNER_PASSWORD),
     LEVYRAIL_RUNTIME_ROLE: role,
     LEVYRAIL_RUNTIME_ROLE_PASSWORD: PASSWORD,
+    LEVYRAIL_WORKER_RUNTIME_ROLE: workerLogin,
+    LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: WORKER_PASSWORD,
   });
 
   it("as a non-superuser owner: migrates, creates the runtime role, and a second run succeeds", async () => {
@@ -213,6 +223,11 @@ describe.skipIf(admin === undefined)("migration job on real PostgreSQL", () => {
     } finally {
       await withClient(admin ?? "", async (c) => {
         await c.query(`grant levyrail_app to ${owner} with admin option`);
+        // The group is made by migration 0107 in the first database of the cluster; the owner of this
+        // one needs ADMIN on it to make the worker login (ADR-003 check 1).
+        await c.query(
+          `do $$ begin if exists (select 1 from pg_roles where rolname = 'levyrail_worker') then execute format('grant levyrail_worker to %I with admin option', '${owner}'); end if; end $$`,
+        );
         await c.query(`drop role if exists ${half}`);
       });
     }
