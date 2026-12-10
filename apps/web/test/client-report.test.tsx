@@ -132,7 +132,8 @@ function fake(
 }
 const DEC_8 = () => new Date("2026-12-08T23:30:00Z");
 const text = () => document.body.textContent;
-const ready = () => screen.findByRole("heading", { level: 1 });
+const ready = () =>
+  screen.findByRole("heading", { level: 1, name: (name) => name !== "Client report" });
 const cells = (type: string) =>
   within(screen.getByText(type).closest("tr") as HTMLElement)
     .getAllByRole("cell")
