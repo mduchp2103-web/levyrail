@@ -120,3 +120,46 @@ it("Claude MCP: walks the six-tool HTTP contract with a scripted agent", async (
     });
   });
 });
+
+it("Claude MCP: reads pending actions one page at a time without making a decision", async () => {
+  await fixture(async ({ baseUrl, agent, agentKey }) => {
+    const first = await agent.actions.propose(demoProposal());
+    const second = await agent.actions.propose({
+      ...demoProposal(),
+      payload: { summary: "Another demo task" },
+    });
+    const handler = createHttpHandler({ baseUrl, allowedOrigins: [], port: 0 });
+    const read = async (name, args) => {
+      const request = new globalThis.Request("https://mcp.example.test/mcp", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${agentKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      const response = await handler(request);
+      expect(response.status).toBe(200);
+      const { result } = await response.json();
+      expect(result.isError).toBeUndefined();
+      return JSON.parse(result.content[0].text);
+    };
+    const page = await read("list_actions", { limit: 1 });
+    expect(page.data).toHaveLength(1);
+    expect(page.next_cursor).toEqual(expect.any(String));
+    const { action_id } = page.data[0];
+    expect(await read("get_action", { action_id })).toMatchObject({
+      action_id,
+      status: { authorization: "PENDING" },
+    });
+    const next = await read("list_actions", { limit: 1, cursor: page.next_cursor });
+    expect(next.data).toHaveLength(1);
+    expect(next.next_cursor).toBeNull();
+    expect([action_id, next.data[0].action_id].sort()).toEqual(
+      [first.action_id, second.action_id].sort(),
+    );
+    expect(next.data[0].status.authorization).toBe("PENDING");
+  });
+});
