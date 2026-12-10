@@ -10903,7 +10903,7 @@
       "post": {
         "operationId": "setActionPublication",
         "summary": "Publish or withdraw the public receipt of a verified action (spec §6.6)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
