@@ -41,7 +41,9 @@ Replace each one exactly, then delete it from this list. Never publish a post wi
 - Only what is true on production on the day the post goes out. Anything not live yet is either left
   out or said as "not live yet". Today that covers: approval channels other than the dashboard,
   Google and GitHub sign-in, SDK packages on npm and PyPI, and connecting agent tools without code
-  (the site says "being built for launch"). Check the list in `to-enable.md` (in this folder once its PR merges) in freeze week.
+  (the site says "being built for launch"). On the day, also check that the REST API and the MCP
+  server answer on production; if one does not, leave it out of the sentence that names it
+  ("connect through …"). Check the list in `to-enable.md` (in this folder once its PR merges) in freeze week.
 - No invented numbers, customers, logos, quotes or testimonials. Numbers are placeholders until
   they are read from GitHub or production.
 - Do not say EuroVN uses Levyrail until EuroVN's pipeline really runs through it.

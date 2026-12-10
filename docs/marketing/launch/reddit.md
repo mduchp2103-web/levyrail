@@ -4,7 +4,8 @@
 
 Before posting, read each subreddit's current rules (self-promotion, flair, link posts, account age)
 and follow them; they change. Post from Đức's own account, say plainly that he is the founder, and
-answer comments himself. Do not post both on the same day.
+answer comments himself. Do not post both on the same day. Post on launch day; if accounts are not
+open to everyone yet, say "opening for early access" instead of "now launching".
 
 ## r/AI_Agents
 
@@ -17,11 +18,11 @@ when you mention your own product.
 
 **Body**
 
-> I run agents on live systems (an AI-run news service for Vietnamese people in the EU), and the
-> part that kept biting me was not the model. It was the gap around each action:
+> I run agents on live systems (an AI-run news service for Vietnamese people in the EU), and that
+> made one gap obvious to me. It was not the model. It was the gap around each action:
 >
 > - Did a person allow this before it ran, or did it just go?
-> - Did it stay inside the budget, or did I find out the next morning?
+> - Did it stay inside the budget?
 > - Did it really happen? The agent says "published". The API returned 200. Neither is proof that
 >   the post is live with the right text.
 >
@@ -36,7 +37,7 @@ when you mention your own product.
 > 5. One receipt per action: who asked, who approved, what happened, what was checked, what it cost.
 >
 > The receipt says "verified" only when Levyrail read the result back itself. Otherwise it says
-> "self-reported", or "unknown" when the outcome is unclear and a person needs to look. It never resends an action whose outcome is unknown.
+> "self-reported", or "unknown" when the outcome is unclear and a person needs to look. It never lets an action whose outcome is unknown run again on its own: it tries to settle it by reading the result back, and otherwise leaves it for a person.
 >
 > It connects over a REST API, a Python SDK[PYPI_NOTE] or an MCP server, and approvals are given in the
 > dashboard. Free during launch: https://levyrail.com/

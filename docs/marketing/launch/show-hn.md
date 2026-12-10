@@ -33,9 +33,9 @@ https://levyrail.com/
 >
 > - **"Verified" needs evidence.** An HTTP 200 from the executor does not count. If Levyrail could not
 >   read the result back, the receipt says "self-reported" or "unknown", never "verified".
-> - **No blind retries.** The attempt is recorded before a mutating call. If the outcome is unknown,
->   Levyrail tries to settle it by reading the result back, and otherwise leaves it for a person. It
->   never resends on its own.
+> - **No blind retries.** Each attempt is recorded. If the outcome is unknown, Levyrail does not let
+>   the action run again on its own: it tries to settle it by reading the result back, and otherwise
+>   leaves it for a person.
 > - **Money is never a float.** Amounts are integers in millionths of one currency. Estimated,
 >   reserved, metered and reconciled cost are kept apart, and pending cost is never shown as 0.
 > - **Tenant isolation in the database.** PostgreSQL row-level security on tenant data, with

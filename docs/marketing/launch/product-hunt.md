@@ -53,7 +53,7 @@ Artificial Intelligence · Developer Tools · Productivity
 >
 > Receipts are honest about what was checked. **Verified** means Levyrail read the result back
 > itself. **Self-reported** means it only has the agent's (or a person's) word. **Unknown** means the outcome is not
-> clear yet, and a person reviews it. Levyrail never resends an action whose outcome is unknown.
+> clear yet, and a person reviews it. Levyrail never lets an action whose outcome is unknown run again on its own: it tries to settle it by reading the result back, and otherwise leaves it for a person.
 >
 > The demo shows an agent publishing a post on a WordPress site. Levyrail reads the post back from
 > the site and the receipt says verified, with the evidence.
