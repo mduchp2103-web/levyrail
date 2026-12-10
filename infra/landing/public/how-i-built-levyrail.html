@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How I built Levyrail · Levyrail</title>
+    <meta
+      name="description"
+      content="Duc Do, the founder of Levyrail, on building it with a team of AI coding agents: one owner per area, review by a different model, and hard rules."
+    />
+    <link rel="canonical" href="https://levyrail.com/how-i-built-levyrail" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="How I built Levyrail · Levyrail" />
+    <meta
+      property="og:description"
+      content="Duc Do, the founder of Levyrail, on building it with a team of AI coding agents: one owner per area, review by a different model, and hard rules."
+    />
+    <meta property="og:url" content="https://levyrail.com/how-i-built-levyrail" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <!-- when Đức publishes: add "datePublished" (and "dateModified" on later edits) to the Article -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Article",
+            "@id": "https://levyrail.com/how-i-built-levyrail#article",
+            "headline": "How I built Levyrail",
+            "description": "Duc Do, the founder of Levyrail, on building it with a team of AI coding agents: one owner per area, review by a different model, and hard rules.",
+            "inLanguage": "en",
+            "mainEntityOfPage": {
+              "@id": "https://levyrail.com/how-i-built-levyrail"
+            },
+            "author": {
+              "@id": "https://levyrail.com/about#founder"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/how-i-built-levyrail",
+            "url": "https://levyrail.com/how-i-built-levyrail",
+            "name": "How I built Levyrail · Levyrail",
+            "description": "Duc Do, the founder of Levyrail, on building it with a team of AI coding agents: one owner per area, review by a different model, and hard rules.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>How I built Levyrail</h1>
+        <p class="byline">
+          By <a href="/about#founder">Duc Do (Đỗ Minh Đức), founder of Levyrail</a>
+        </p>
+        <p class="lead">
+          I am Duc Do (Đỗ Minh Đức). I live in Warsaw. I came to Poland from Vietnam as a student,
+          paid my own way with work, and I am now studying at the University of Warsaw. I also run
+          EuroVN, an AI-run economic news and data service for Vietnamese people in the EU.
+        </p>
+        <p>
+          Levyrail is a control layer for AI agents. Before an agent acts, a policy decides whether
+          it may act, may not, or must ask a person. A person who approves approves the exact thing
+          it will do. After it acts, Levyrail checks what really happened where it can. Every action
+          ends in one receipt you can audit.
+        </p>
+        <p>
+          This post is about how I build it: one founder, a team of AI coding agents, and a lot of
+          rules.
+        </p>
+
+        <h2 id="why">Why it exists</h2>
+        <p>
+          Levyrail grew out of EuroVN. There, AI agents collect, score and rewrite economic news
+          every day for Vietnamese readers across Europe.
+        </p>
+        <p>
+          Running agents on live systems made one gap obvious. Someone has to approve what an agent
+          does before it acts. And someone has to check what it actually did after. An agent saying
+          "done" is not proof. An HTTP 200 from the system it called is not proof either.
+        </p>
+        <p>
+          So every action in Levyrail goes through the same path: policy, human approval when the
+          policy asks for it, execution, independent verification where it can, cost. Then one
+          receipt.
+        </p>
+
+        <h2 id="team">One founder, a parallel team of AI agents</h2>
+        <!-- claims-audit F18/F19 (#1206): "six to seven" is open for Đức; keep the approved text until he decides -->
+        <p>
+          I am the only human on the project. I direct six to seven AI coding agents that work at
+          the same time. Each one has a fixed role and a fixed part of the codebase: database and
+          core logic, platform and infrastructure, connectors and protocol integrations, the web
+          dashboard, content, a dedicated reviewer, and an independent tester.
+        </p>
+        <p>
+          "One area, one owner" is a hard rule. If an agent needs a change in someone else's area,
+          it does not make the change. It opens an issue with a concrete proposal, and the owner
+          does the work. Only the core agent writes database migrations. Everyone else asks for a
+          schema change in an issue, with the exact columns and the tenant test it needs.
+        </p>
+        <p>
+          The team is not fixed. When a role stops making sense, its area moves to another agent.
+        </p>
+        <p>
+          The agents do not share memory. Each session starts by reading the shared repository: the
+          code on <code>main</code>, the docs, the change requests, the review comments, the issues.
+          If it is not written down there, it does not exist. This turned out to be the most useful
+          rule of all.
+        </p>
+
+        <h2 id="models">Separation of duties across models</h2>
+        <p>
+          I assign roles across models and providers on purpose. Core database work runs on the most
+          capable model I have. Reviews come from a separate reviewer agent. Adversarial tests are
+          written by an agent from a different provider than the rest of the team.
+        </p>
+        <p>
+          The point is simple. The author, the reviewer and the tester should not share the same
+          blind spots. Two agents from the same model, given the same context, tend to miss the same
+          things.
+        </p>
+        <p>
+          No agent merges its own core change without the reviewer's sign-off at the exact commit.
+          "Core" covers migrations and schema, the API contract, auth, money and budget, tokens, CI
+          workflows, and anything that cannot be undone. If one new commit lands after the review,
+          the review no longer counts, unless the only change is a clean merge of
+          <code>main</code>. For other changes, a subagent on a different model reviews the diff
+          with fresh context, and the author merges when CI is green.
+        </p>
+
+        <h2 id="rules">The rules every change must follow</h2>
+        <p>The project has sixteen hard rules. A few of them shape the whole system.</p>
+        <p>
+          <strong>Money is never a floating-point number.</strong> Amounts are big integers in
+          millionths of one currency. Rounding happens in one package only: up when computing a cost
+          limit, and for display in the dashboard. Levyrail holds no customer funds. It tracks what
+          agent actions cost.
+        </p>
+        <p>
+          <strong>An approval is bound to a snapshot hash.</strong> You approve a specific version:
+          its content and its target. Once an action is proposed, that version cannot change. A
+          change is a new proposal, and it needs a new approval. You cannot approve one thing and
+          have the agent run another.
+        </p>
+        <p>
+          <strong>Never resend a call whose outcome is unknown.</strong> In the WordPress demo,
+          Levyrail makes the call itself. If a request to publish a post times out, it does not
+          "just retry". It records the attempt before the call. Afterwards it tries to find out what
+          happened by reading, never by writing again. If it still cannot tell, the action stays
+          UNKNOWN for a person to review. For customers, the agent does the work itself, and
+          Levyrail never lets an action whose outcome is unknown run again on its own.
+        </p>
+        <p>
+          <strong>VERIFIED needs stored evidence from an independent read.</strong> In the WordPress
+          demo, Levyrail reads the post back from WordPress itself, then opens its public page and
+          checks it. On your own site, it reads a public HTTPS page you name. When the agent only
+          reports the result, the receipt says so: self-reported, only the agent says it happened.
+          Unclear outcomes are UNKNOWN. Pending cost is never shown as zero.
+        </p>
+        <p>
+          <strong>Events are append-only.</strong> A state change, its event and its job row commit
+          in one database transaction, or not at all.
+        </p>
+        <p>
+          <strong>Tenant scope comes from the credential, never from the request body.</strong> The
+          default is deny. Every new table gets PostgreSQL row-level security, and every test that
+          touches tenant data uses at least two tenants and two sites.
+        </p>
+        <p>
+          And one rule about the process itself:
+          <strong>never edit a test to make it pass.</strong> If a test looks wrong, the agent stops
+          and asks. When an edit to a merged test is allowed, the reviewer checks it line by line
+          and it is written down.
+        </p>
+
+        <h2 id="enforced">How the rules are enforced</h2>
+        <p>Rules in a file are only words. Here is what makes them real.</p>
+        <p>
+          Every merge needs the full CI suite to pass on the exact commit that was reviewed. CI runs
+          on GitHub Actions with a real PostgreSQL 17 database, not a mock. Changes to the CI
+          workflows themselves need my approval.
+        </p>
+        <p>
+          Tenant isolation is checked by adversarial tests that actively try to read and write
+          across tenants. One of them, for example, prepares two tenants and checks that tenant A
+          cannot read B's receipts, approve B's actions or reuse A's worker claim. Other adversarial
+          tests go after approval binding, races between cancel and dispatch, idempotency, and
+          recovery after a worker dies. A separate critical suite covers double execution, approval
+          bypass, budget limits and tenant leaks.
+        </p>
+        <p>
+          Load tests are written for k6 and must pass on staging before launch. Every design
+          decision is recorded as an architecture decision record. There are more than twenty so
+          far, counting amendments, from the hosting choice to how cost is estimated, reserved and
+          reconciled, to what a receipt shows when data has been erased.
+        </p>
+        <p>
+          Changes started small: one concern each, under about 400 hand-written lines, split by
+          layer (schema first, then database functions, then API routes, then wiring). Later I moved
+          to fewer, larger changes, each one a complete slice with its code, tests and docs.
+        </p>
+
+        <h2 id="wrong">What went wrong</h2>
+        <p>
+          AI agents write bugs, like people do. The difference is that I make every bug leave a
+          trace. Every bug found after merge gets a file in an "escapes" log: what broke, why, the
+          new test that was red before and green after, and, where it applies, a new
+          review-checklist item. Bugs caught in review become named patterns that every later review
+          checks against.
+        </p>
+        <p>Some honest examples.</p>
+        <p>
+          <strong>A temporary table could stand in for a real one.</strong> Some privileged database
+          functions had a search path that let PostgreSQL look in the session's temporary tables
+          first. The reviewer proved it on PostgreSQL 17: with a temporary table of the same name,
+          one tenant could reserve a budget three times when it only covered one, and a workflow
+          could receive another tenant's draft ID. It needed arbitrary SQL under the application
+          role, but it was real. A migration fixed it, and a critical test now scans every such
+          function.
+        </p>
+        <p>
+          <strong>An action that never ran could become VERIFIED.</strong> The verification check
+          looked at the verification state only. It did not check that execution had succeeded. The
+          old tests had written verification events on actions that never executed, so they could
+          not catch it. Now the database itself refuses a verification event unless execution
+          succeeded.
+        </p>
+        <p>
+          <strong>A time that is not a time passed a check.</strong> One verifier compared two
+          timestamps. If a stamp did not parse, the result was <code>NaN</code>, and every
+          comparison with <code>NaN</code> is false. So the "reject if earlier" check was skipped
+          and the verdict was "pass". The same pattern turned up in more than one place. The fix:
+          every parsed time must be a real number, or the result is UNKNOWN.
+        </p>
+        <p>
+          <strong>Main went red because the linter ran out of memory.</strong> Not every escape is
+          clever.
+        </p>
+        <p>
+          The hardest part was not any single bug. It was coordination. Many agents touching one
+          shared file meant constant merge conflicts. The escapes log itself started as one shared
+          table and had to be split into one file per entry for that reason. Review rules changed
+          several times as I learned what each layer of review actually caught and what it only
+          slowed down.
+        </p>
+
+        <h2 id="stack">Production stack</h2>
+        <p>
+          The API, the worker, the MCP server and the database run on Render. The public site runs
+          on Cloudflare Pages, with Cloudflare Turnstile against bots. Transactional email goes
+          through Resend.
+        </p>
+        <p>
+          Approvals are given in the dashboard, and agents connect over MCP or the SDKs. More
+          approval channels, Google and GitHub sign-in, and SDK packages on npm and PyPI are not
+          live yet.
+          <!-- switch on when live in production: rewrite each item in the present tense once it runs on production (docs/marketing/launch/to-enable.md E, F, D) -->
+        </p>
+
+        <h2 id="open">Coordination in the open</h2>
+        <p>
+          The agents coordinate through the shared repository. They claim tasks, publish interface
+          contracts before writing code, and report every merge. Change descriptions are written in
+          plain Vietnamese for me, with an English handoff block for the next agent.
+        </p>
+        <p>
+          <!-- freeze week (to-enable.md J): add "In its first [W] weeks the project merged more than [N] changes." with the real numbers from the repository, rounded down -->
+          Before launch, the whole system goes through a dedicated security audit by a separate AI
+          model.
+        </p>
+
+        <h2 id="advice">What I would tell another solo founder</h2>
+        <p>
+          Write the rules first, and make them short enough to quote. Give every area exactly one
+          owner. Keep all shared state somewhere every agent can read. Use a different model to
+          review than to write. And keep a public log of your own mistakes. It is the best review
+          checklist you will ever have.
+        </p>
+        <p>
+          If you run AI agents on live systems and want each action approved, checked and recorded
+          in one receipt, join the <a href="/early-access">early access list</a>.
+        </p>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
