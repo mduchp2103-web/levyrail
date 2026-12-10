@@ -3,6 +3,7 @@
 // an id that does not exist (generic 404), and must change nothing.
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { OpenWorkflowResponse, ProposeActionResponse } from "@levyrail/contracts";
 import {
   actionEvents,
   actionObservations,
@@ -91,7 +92,6 @@ const sweptDelegated = new Set([
  * as soon as one is served; it then moves to a sweep table (tests/critical is C4's: ask C4).
  */
 const notServed = [
-  "GET /v1/actions",
   "POST /v1/actions/{id}/publication",
   "GET /public/receipts/{public_id}",
   // Connector sign-in (ADR-011 §2.5): its callback will bind an org, so it moves to a sweep when
@@ -625,6 +625,89 @@ describePg("tenant leak — delegated routes (LEV-012, ADR-007 §5.2, §5.10, §
     const own = await resolve(f.keys.humanA, id, "confirmed_executed");
     expect(own.status).toBe(200);
     expect(await json(own)).toMatchObject({ execution_status: "SUCCEEDED" });
+  });
+});
+
+describePg("tenant leak — the list of actions (GET /v1/actions, served since LEV-005 §3.2)", () => {
+  const fixture = useApiFixture();
+  interface Page {
+    data: { action_id: string }[];
+    next_cursor: string | null;
+  }
+
+  it("another tenant, the parent agency and the other kind of key see none of A's actions on any page, nor with A's cursor", async () => {
+    const f = fixture();
+    // A has two actions, so that its first page of one has a cursor; B has one.
+    const a1 = await f.prepare("A");
+    const w = await f.open(f.keys.agentA, f.A.site, "workflow-2");
+    expect(w.status).toBe(201);
+    const second = await f.post(
+      "/v1/actions",
+      f.keys.agentA,
+      f.proposalBody(OpenWorkflowResponse.parse(await json(w)).workflow_id),
+      "proposal-2",
+    );
+    expect(second.status).toBe(201);
+    const a2 = ProposeActionResponse.parse(await json(second));
+    const b = await f.prepare("B");
+    const ofA = [a1.action_id, a2.action_id];
+
+    const page = async (bearer: string, query: string): Promise<Page> => {
+      const r = await f.app.request(`/v1/actions${query}`, {
+        headers: { Authorization: `Bearer ${bearer}` },
+      });
+      expect(r.status, query).toBe(200);
+      return (await r.json()) as Page;
+    };
+    /** Every id of every page, one row per page, from an optional first cursor. */
+    const all = async (bearer: string, first?: string) => {
+      const ids: string[] = [];
+      let cursor = first;
+      for (let guard = 0; guard < 20; guard++) {
+        const p = await page(bearer, `?limit=1${cursor === undefined ? "" : `&cursor=${cursor}`}`);
+        ids.push(...p.data.map((row) => row.action_id));
+        if (p.next_cursor === null) return ids;
+        cursor = p.next_cursor;
+      }
+      throw new Error("the list did not end");
+    };
+
+    const read = ["actions:read"] as const;
+    const mine = await f.key(f.A.org, read, { userId: f.A.user });
+    const outsiders = {
+      "tenant B, agent key": await f.key(f.B.org, read, { agentId: f.B.agent }),
+      "tenant B, human key": await f.key(f.B.org, read, { userId: f.B.user }),
+      "parent agency": await f.key(f.parentOrg, read, { userId: f.parentUser }),
+      // The fixture has no sandbox action, so only this direction is swept here; a real key
+      // against sandbox actions is in apps/api/test/actions-list.test.ts.
+      "A's own agent, sandbox key": await f.key(f.A.org, read, {
+        agentId: f.A.agent,
+        sandbox: true,
+      }),
+    };
+    const before = await f.pg.admin.select().from(actions);
+
+    // A's own person sees both, and the first page of one carries a cursor.
+    expect((await all(mine)).sort()).toEqual([...ofA].sort());
+    const cursorOfA = (await page(mine, "?limit=1")).next_cursor;
+    expect(cursorOfA).not.toBeNull();
+
+    for (const [who, bearer] of Object.entries(outsiders)) {
+      for (const first of [undefined, cursorOfA ?? undefined]) {
+        const seen = await all(bearer, first);
+        for (const id of ofA) expect(seen, who).not.toContain(id);
+      }
+      // One unpaged read too, compared as text: no id of A anywhere in the answer.
+      const text = JSON.stringify(await page(bearer, ""));
+      for (const id of ofA) expect(text, who).not.toContain(id);
+    }
+    // The outsiders are not simply shown nothing: B's keys list B's own action.
+    expect(await all(outsiders["tenant B, agent key"])).toEqual([b.action_id]);
+    expect(await all(outsiders["tenant B, human key"])).toEqual([b.action_id]);
+    expect(await all(outsiders["parent agency"])).toEqual([]);
+    expect(await all(outsiders["A's own agent, sandbox key"])).toEqual([]);
+
+    expect(await f.pg.admin.select().from(actions)).toEqual(before);
   });
 });
 
