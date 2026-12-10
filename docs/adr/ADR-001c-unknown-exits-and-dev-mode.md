@@ -85,7 +85,10 @@
    any other value, an explicit empty string included → API and worker refuse to start.
    Unset → `production`.
 2. HTTPS and certificate verification are always on, for CMS and public-URL requests and for
-   every redirected request. There is no switch to turn them off.
+   every redirected request. There is no switch to turn them off: `NODE_TLS_REJECT_UNAUTHORIZED`
+   **present** in the environment, whatever its value and in every `LEVYRAIL_ENV` (development
+   included), → API, worker and migration job refuse to start (issue #307; code
+   `tls_verification_switch`, the message names the variable and never its value).
 3. Link-local addresses (169.254.0.0/16, fe80::/10) and the cloud metadata addresses are always
    blocked, also for hosts in `LEVYRAIL_DEV_PRIVATE_HOSTS`. The development allowance covers
    only loopback and private ranges.
