@@ -117,13 +117,14 @@ finding. Items grow from `docs/escapes.md`.
       that has no parent org?
 
 - [ ] Does a new or renamed MCP tool (`packages/mcp-server`) update every pin in the same PR? The
-      nine pins are the seven exact tool lists and the two landing tests
-      (`infra/test/landing-content.test.ts`, `infra/test/landing.test.ts`), plus the tool count in
-      `infra/test/landing-scope-audit.test.ts` (`docs.html`, found 10/12). Test edits go in one
-      commit of their own under a rule-9 OK, and landing-page edits need the page owner's OK.
-      `tools.json` and `tools.py` change with the server for the drift test. The list and the
-      reason the pins stay are in `docs/escapes/2026-12-10-mcp-status-list-pinned-tool-lists.md`
-      (the second time, after 7/12).
+      nine pins listed in `docs/escapes/2026-12-10-mcp-status-list-pinned-tool-lists.md` (the seven
+      exact tool lists and the two landing tests `infra/test/landing-content.test.ts` and
+      `infra/test/landing.test.ts`), plus a tenth found 10/12: the tool count of `docs.html` in
+      `infra/test/landing-scope-audit.test.ts`. Test edits go in one commit of their own under a
+      rule-9 OK, and landing-page edits need the page owner's OK. `tools.json`, which
+      `packages/mcp-server/test/tools-json.test.ts` compares with the server, changes with it, and
+      `tools.py` dispatches the new tool. This is the second time, after
+      `docs/escapes/2026-12-07-mcp-report-result-pinned-tool-lists.md`.
 
 ## 10. Known bug patterns
 
