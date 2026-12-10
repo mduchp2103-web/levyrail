@@ -9,7 +9,7 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadMigrateConfig } from "../src/config.js";
+import { MigrateError, loadMigrateConfig } from "../src/config.js";
 import { runMigrations } from "../src/main.js";
 
 const admin = process.env.DATABASE_URL;
@@ -227,5 +227,14 @@ describe.skipIf(admin === undefined)(
       },
       120_000,
     );
+
+    it("a runtime login that does not exist is named by the job, not a raw database error", async () => {
+      // The group exists (the test above made it): the membership check must not ask the
+      // database about a role it cannot find.
+      const none = env({ ...checkOnly, LEVYRAIL_RUNTIME_ROLE: `${runtime}_none` });
+      const error = await runMigrations(loadMigrateConfig(none)).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(MigrateError);
+      expect((error as Error).message).toMatch(/runtime role .*_none.* does not exist/);
+    }, 120_000);
   },
 );

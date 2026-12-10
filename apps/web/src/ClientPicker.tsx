@@ -1,0 +1,283 @@
+import { useEffect, useRef, useState } from "react";
+import { isDefiniteRefusal } from "./api.js";
+import { refocus } from "./focus.js";
+import { Loading, LoadFailed } from "./PageState.js";
+import type { SignedIn } from "./Callback.js";
+import type { Client, ClientsApi } from "./clients.js";
+
+/**
+ * The agency's clients in the header (ADR-005 §12, api-spec §6.3a, #278 7596319712): which one the
+ * session is in, a switch to another, and "Add a client". A switch replaces the session (the app
+ * then shows Approvals of the new client, and nothing of the old one stays: `onSwitched` is the
+ * sign-in path). The list is read only when the person opens the picker: a page load asks nothing
+ * more of the API than before.
+ *
+ * An add carries one `Idempotency-Key` per client to add, made when the form opens and kept for
+ * every retry, so a retry adds no second client (§1.6). A switch whose outcome is unknown is
+ * never sent again: `onUnknown` asks the API which client the session is in now (hard rule 5).
+ */
+export function ClientPicker({
+  api,
+  current,
+  onSwitched,
+  onUnknown,
+  newKey = () => crypto.randomUUID(),
+}: {
+  api: ClientsApi;
+  /** The org of the session the page shows. */
+  current: string;
+  onSwitched: (session: SignedIn) => void;
+  onUnknown: () => void;
+  /** Makes an Idempotency-Key; replaced in tests. */
+  newKey?: () => string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [clients, setClients] = useState<readonly Client[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  // One key per client to add. `uncertain`: a request with this key got no usable answer, so the
+  // client may exist; the key is then kept until a success or a key mismatch, whatever refusal a
+  // later try gets (a 429 is answered before the replay: it says nothing of the earlier try).
+  const key = useRef<string | null>(null);
+  const uncertain = useRef(false);
+  const reads = useRef(0);
+  // Where the focus goes after the next render if the control that had it went away or was
+  // disabled while a request was on its way (`refocus`: a person who moved on keeps their place).
+  const focusNext = useRef<"input" | "add" | "select" | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const select = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (focusNext.current === "input") refocus(input.current);
+    else if (focusNext.current === "add") refocus(addButton.current);
+    else if (focusNext.current === "select")
+      refocus(select.current ?? addButton.current ?? input.current);
+    focusNext.current = null;
+  });
+
+  const read = () => {
+    const mine = ++reads.current;
+    setFailed(false);
+    api.listClients().then(
+      (list) => {
+        if (mine === reads.current) setClients(list);
+      },
+      () => {
+        if (mine === reads.current) setFailed(true);
+      },
+    );
+  };
+
+  async function switchTo(clientId: string, afterAdd: boolean) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      onSwitched(await api.switchClient(clientId));
+      return;
+    } catch (err) {
+      // Still on this page (if the client did change, the app shows the new one, and focuses it).
+      focusNext.current = afterAdd ? "add" : "select";
+      const added = afterAdd ? "The client was added. " : "";
+      if (!isDefiniteRefusal(err)) {
+        setMessage(
+          `${added}No usable answer arrived, so it is not known whether the client changed. Levyrail is asked which client this session is in.`,
+        );
+        onUnknown();
+        if (afterAdd) read();
+      } else if (err.problem.code === "not_found") {
+        setMessage("That client is no longer available.");
+        read();
+      } else if (err.problem.code === "rate_limited") {
+        setMessage(
+          afterAdd
+            ? "The client was added, but too many changes were made. Choose it from the list later."
+            : "Too many changes for now. Try again later.",
+        );
+        if (afterAdd) read();
+      } else if (err.problem.code !== "account_locked") {
+        // A lock is shown by the app itself. Anything else was refused and changed nothing.
+        setMessage(`${added}The client was not changed (${err.problem.code}).`);
+        if (afterAdd) read();
+      }
+    }
+    setBusy(false);
+  }
+
+  async function add() {
+    if (busy) return;
+    key.current ??= newKey();
+    setBusy(true);
+    setMessage(null);
+    try {
+      const created = await api.addClient(name, key.current);
+      key.current = null;
+      uncertain.current = false;
+      setAdding(false);
+      setName("");
+      await switchTo(created.id, true);
+      return;
+    } catch (err) {
+      if (!isDefiniteRefusal(err)) {
+        // The client may exist: the same key on the next try adds no second one.
+        uncertain.current = true;
+        setMessage(
+          "No usable answer arrived, so it is not known whether the client was added. Adding it again is safe.",
+        );
+      } else {
+        const { code } = err.problem;
+        if (code === "client_limit_reached")
+          setMessage("You have reached the free plan's limit of clients.");
+        else if (code === "rate_limited") setMessage("Too many changes for now. Try again later.");
+        else if (code === "validation_failed")
+          setMessage("The name must be 1 to 80 characters, on one line.");
+        else if (code === "idempotency_key_mismatch")
+          setMessage(
+            "A client may already have been added under the earlier name: check the list before adding another.",
+          );
+        else if (code !== "account_locked")
+          setMessage(
+            uncertain.current
+              ? `It is still not known whether the client was added (${code}). The list is read again.`
+              : `The client was not added (${code}).`,
+          );
+        if (code === "idempotency_key_mismatch") {
+          // The key was used for another name: that client is in the list or never was.
+          key.current = null;
+          uncertain.current = false;
+          read();
+        } else if (!uncertain.current)
+          key.current = null; // nothing was ever added with it
+        else if (code !== "rate_limited" && code !== "account_locked") read();
+      }
+    }
+    setBusy(false);
+  }
+
+  const toggle = (
+    <button
+      type="button"
+      aria-expanded={open}
+      disabled={busy}
+      onClick={() => {
+        setOpen(!open);
+        setMessage(null);
+        if (!open && clients === null) read(); // read once, when first opened
+      }}
+    >
+      Clients
+    </button>
+  );
+  if (!open) return <div className="client-picker">{toggle}</div>;
+  if (clients === null)
+    return (
+      <div className="client-picker">
+        {toggle}
+        {failed ? (
+          <LoadFailed onRetry={read}>Could not load the clients.</LoadFailed>
+        ) : (
+          <Loading>Loading the clients…</Loading>
+        )}
+      </div>
+    );
+  return (
+    <div className="client-picker">
+      {toggle}
+      {clients.length > 1 && (
+        <label>
+          Client
+          <select
+            ref={select}
+            value={current}
+            disabled={busy}
+            onChange={(e) => {
+              if (e.target.value !== current) void switchTo(e.target.value, false);
+            }}
+          >
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!adding && (
+        <button
+          ref={addButton}
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setAdding(true);
+            setMessage(null);
+            focusNext.current = "input";
+          }}
+        >
+          Add a client
+        </button>
+      )}
+      {adding && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void add();
+          }}
+        >
+          <label>
+            Name of the client
+            <input
+              ref={input}
+              required
+              maxLength={80}
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+              }}
+            />
+          </label>
+          <button type="submit" disabled={busy}>
+            Add and switch to it
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setAdding(false);
+              focusNext.current = "add";
+              if (uncertain.current) {
+                // The client may exist: keep the name and the key for a later try, and show the
+                // list as it is now.
+                read();
+              } else {
+                setName("");
+                key.current = null;
+              }
+            }}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+      {failed && (
+        <>
+          <LoadFailed>Could not read the list of clients again.</LoadFailed>
+          {/* Not LoadFailed's retry: that one sends the focus to the page's heading, out of the
+              picker. A list is shown, so the focus stays with it. */}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              focusNext.current = "select";
+              read();
+            }}
+          >
+            Read the list again
+          </button>
+        </>
+      )}
+      {message !== null && <p role="alert">{message}</p>}
+    </div>
+  );
+}
