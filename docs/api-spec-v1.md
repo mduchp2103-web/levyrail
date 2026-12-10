@@ -254,7 +254,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/workflows`                            | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
 | `POST /v1/actions` (managed `cms.publish_post`) | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
 | `POST /v1/actions` (delegated, generic)         | agent   | `actions:write`     | `implemented` | C1 · ADR-006, ADR-007 (§4.1)         |
-| `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)             |
+| `GET /v1/actions`                               | any     | `actions:read`      | `implemented` | C1 · LEV-005 §3.2 (§4.8)             |
 | `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.3 (§4.2)             |
 | `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.5 (§4.3)             |
 | `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `implemented` | C1 · ADR-007 §2.4 (§4.7)             |
@@ -963,13 +963,16 @@ cost: if a report (live or late, with `cost.state: "reported"`) recorded it, the
 
 ### 4.8 `GET /v1/actions` — list
 
-Scope `actions:read`; agent key sees its own, human key the org's. Query, all optional:
+Scope `actions:read`; an agent key sees its own agent's actions of its own kind (§4.16: a sandbox
+key its sandbox actions, a real key its real ones), a person the org's of both kinds, each row
+with its `sandbox` (§4.9). Query, all optional:
 `authorization_status`, `execution_status`, `verification_status` (the closed lists of §3.1),
 `type`, `execution_mode`, `limit` (plain digits, 1 to 100, default 25) and `cursor` (the opaque
 `next_cursor` of the previous page). There is no tenant, agent or site filter: the scope comes
 from the key. Answer `200`: `{ "data": [<body of §3.1>], "next_cursor": string | null }`, newest
 first, ties by id; `next_cursor` is `null` on the last page. A filter value outside its list, a
-`limit` outside 1 to 100 and a query parameter this section does not name are `400 validation_failed`.
+`limit` outside 1 to 100, a query parameter this section does not name, a parameter given twice
+and a `cursor` that cannot be read are `400 validation_failed`.
 
 ### 4.9 Additions to the status and the receipt
 
@@ -985,7 +988,7 @@ first, ties by id; `next_cursor` is `null` on the last page. A filter value outs
 | `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                                                                                                                                                        |
 | `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                                                                                                  |
 | `vat`            | receipt              | VAT information of a settled action with facts (§4.13); `null`, `{ "status": "pending" }` or the block; additive, absent reads as `null`                                                                                                                                          |
-| `sandbox`        | receipt              | `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present (§4.16, ADR-014 §2.6)                                                                                                                                             |
+| `sandbox`        | status, receipt      | `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present (§4.16, ADR-014 §2.6)                                                                                                                                             |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -1481,8 +1484,8 @@ so `sandbox: true` never says that the customer's own call had no effect (ADR-01
 - **Reads of the real budget skip it.** `GET /v1/budget`, `GET /v1/report` and the anomaly alerts
   (§4.6a) count no sandbox action and no sandbox amount; a person's session sees both kinds, and
   every row and receipt says which.
-- **Fields.** `sandbox: boolean`, always present, on `ApiKey` (§6.4), on the receipt (§4.9) and on
-  each row of the policy preview (§4.5a).
+- **Fields.** `sandbox: boolean`, always present, on `ApiKey` (§6.4), on the action status and the
+  receipt (§4.9) and on each row of the policy preview (§4.5a).
 - **The public receipt** (`planned` until the publication route checks it). A sandbox receipt cannot be made public: `POST
 /v1/actions/{id}/publication` with `"public": true` is `409 sandbox_receipt_not_public` and
   writes nothing, and `GET /public/receipts/{public_id}` never returns a sandbox action (the same
@@ -1519,6 +1522,13 @@ that merges it.
 `/v1/quotes`, `/v1/quotes/{id}/bind`, `/.well-known/levyrail-jwks.json`, `/v1/receipts/{id}` and
 `/v1/connectors/**` are not part of v1. They leave `openapi.ts` in the same PR that removes the
 routes (LEV-005a, issue #173 point 8).
+
+### 5.4 Known gaps in the frozen status sets
+
+- **`POST /v1/workflows` and `sandbox_type_unsupported`.** The route can answer
+  `422 sandbox_type_unsupported` (§4.16), but its status list does not name it: the status set is
+  frozen (§1.9). No key reaches it today, since the route is `internal` and a sandbox key has no
+  `workflows:write`. The list names it in `/v2`, or when the route leaves `internal` (C4, #278).
 
 ## 6. Accounts, sessions, keys, usage and the public receipt (`planned`)
 

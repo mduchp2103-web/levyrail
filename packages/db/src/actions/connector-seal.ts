@@ -6,6 +6,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { ConnectorProvider } from "../schema.js";
 import type { SealedSecret } from "./connectors.js";
 
+/** Its messages are printed at start-up (API and worker): a message never carries a value. */
 export class ConnectorKeyError extends Error {
   override readonly name = "ConnectorKeyError";
 }

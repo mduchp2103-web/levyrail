@@ -61,7 +61,7 @@ async function setup() {
     const key = async (
       org: string,
       scopes: readonly ApiKeyScope[],
-      principal: { agentId?: string; userId?: string } = {},
+      principal: { agentId?: string; userId?: string; sandbox?: boolean } = {},
     ) => (await createApiKey(pg.admin, org, scopes, { pepper, ...principal })).key;
     const agent = (side: typeof A, agentId = side.agent) => key(side.org, writeScopes, { agentId });
     const human = (side: typeof A) => key(side.org, ["approvals:decide"], { userId: side.user });
