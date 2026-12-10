@@ -701,6 +701,13 @@
       "when": 1796891780015,
       "tag": "0099_housekeeping_checks_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796894648757,
+      "tag": "0100_chat_alert_queue",
+      "breakpoints": true
     }
   ]
 }

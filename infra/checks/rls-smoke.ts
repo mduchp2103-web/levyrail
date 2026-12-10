@@ -130,6 +130,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "assign_cms_draft(uuid, uuid, timestamp with time zone)",
   "auth_housekeeping()",
   "begin_chat_press(uuid, uuid)",
+  "chat_alert_switch(uuid)",
   "claim_chat_deliveries(integer)",
   "claim_due_deliveries(integer, timestamp with time zone, integer)",
   "claim_jobs(integer, timestamp with time zone, integer)",
