@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
-import type { PlannedApi } from "./planned.js";
+import type { PlannedApi, StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
+import { SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { LoadFailed, Loading } from "./PageState.js";
+
+/** `sandbox` on the action status (ADR-014 §2.6); only `true` is a sandbox action. */
+const isSandbox = (a: ActionStatus): boolean =>
+  (a as ActionStatus & StatusAdditions).sandbox === true;
 
 const STATES = [
   "PENDING",
@@ -106,6 +111,11 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           ))}
         </select>
       </label>
+      {shown.some(isSandbox) && (
+        <p>
+          Rows marked {SANDBOX} were proposed with a sandbox key. Open one to see what that means.
+        </p>
+      )}
       {!empty && (
         <table tabIndex={0} aria-labelledby="approvals-title">
           <thead>
@@ -126,6 +136,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                   <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
                     {a.type}
                   </Link>
+                  {isSandbox(a) && ` · ${SANDBOX}`}
                 </td>
                 <td>{a.site_id ?? "none"}</td>
                 <td>{a.post_id ?? "none"}</td>

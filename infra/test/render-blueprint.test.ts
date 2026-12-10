@@ -338,6 +338,16 @@ describe("secrets: none in the file, each one on the service that needs it", () 
         for (const key of keys) expect(names(s.name)).not.toContain(key);
   });
 
+  it("the connector secret key is typed by the founder, never generated, on the API and the worker only", () => {
+    // The API seals the secrets of the read-only connections, the worker opens them: one value, two services.
+    const key = "LEVYRAIL_CONNECTOR_SECRET_KEY";
+    for (const service of ["levyrail-api", "levyrail-worker"])
+      expect(vars(service).find((v) => v.key === key)).toEqual({ key, sync: false });
+    for (const s of blueprint.services)
+      if (s.name !== "levyrail-api" && s.name !== "levyrail-worker")
+        expect(names(s.name)).not.toContain(key);
+  });
+
   it("the Telegram webhook secret is typed by the founder, never generated, and only the API has it", () => {
     // Telegram's setWebhook refuses `+`, `/` and `=`, which Render's generated base64 can hold.
     expect(vars("levyrail-api").find((v) => v.key === "LEVYRAIL_TELEGRAM_WEBHOOK_SECRET")).toEqual({
@@ -505,6 +515,13 @@ describe("the static sites: one origin for the dashboard, security headers, no t
     expect(routes[2]?.destination).toBe("/index.html");
     expect(service("levyrail-web").staticPublishPath).toBe("apps/web/dist");
     expect(service("levyrail-web").buildCommand).toContain("pnpm install --frozen-lockfile");
+  });
+
+  it("the dashboard build never runs `corepack enable` (Render's image has a read-only pnpm in /usr/bin)", () => {
+    const cmd = service("levyrail-web").buildCommand ?? "";
+    expect(cmd).not.toContain("corepack enable");
+    expect(cmd).toContain("corepack pnpm install --frozen-lockfile --filter @levyrail/web...");
+    expect(cmd).toContain("corepack pnpm --filter @levyrail/web build");
   });
 
   it("both sites send the same strict headers; only the dashboard may load Turnstile", () => {
