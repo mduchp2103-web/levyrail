@@ -194,14 +194,16 @@ it to present tense in one pass, keeping the facts:
 
 Code: #1177 (migration 0097 `receipt_publications`, merged on 10 December), #1178 (the public
 shape of a WordPress receipt, in review), then C2's two routes. `POST /v1/actions/{id}/publication`
-and `GET /public/receipts/{public_id}` are `planned` in `docs/api-spec-v1.md` (§2 endpoint index and §6.6).
+and `GET /public/receipts/{public_id}` are `planned` in `docs/api-spec-v1.md` (§2 endpoint index
+and §6.6).
 
 - [ ] `docs-receipts.html`, "Sharing": "Public links to receipts are not available yet." Switch on
       only when both routes are `implemented` in `apps/api/openapi.json` and C2's smoke opens a public
       receipt on production.
-      Facts the new wording may use, from ADR-005 §2.11, api-spec §6.6 and, for sandbox receipts, §4.16:
-  - A signed-in person of the action's org chooses to make a receipt public, and can withdraw it. A withdrawn
-    link stays dead; publishing again makes a new link.
+      Facts the new wording may use, from ADR-005 §2.11, api-spec §6.6 and, for sandbox receipts,
+      §4.16:
+  - A signed-in person of the action's org chooses to make a receipt public, and can withdraw it.
+    A withdrawn link stays dead; publishing again makes a new link.
   - Only an action that succeeded and that Levyrail verified by its own read of a public address can
     be public. A self-reported, observed, unknown, dev-allowed or sandbox receipt cannot.
   - The public page shows the action and its passing public checks. It never shows the tenant,
@@ -211,5 +213,7 @@ and `GET /public/receipts/{public_id}` are `planned` in `docs/api-spec-v1.md` (�
 
 Tests: `landing-scope-audit.test.ts` pins the sentence (line 37), forbids "publish a/the
 receipt(s)/link(s)", "read-only link" and "auditor" in the article (lines 34–36), and requires the
-`GET /public/receipts/{public_id}` row of api-spec to be `planned` (lines 38–39). All three change
-in the switch-on PR, a merged-test edit, so `core`.
+`GET /public/receipts/{public_id}` row of api-spec to be `planned` (lines 38–39). The row check
+breaks in the PR that marks the route `implemented` in api-spec; the sentence changes in the
+switch-on PR; the forbidden words change only if the new wording uses them. Each is a merged-test
+edit, so `core`.
