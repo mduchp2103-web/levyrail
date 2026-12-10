@@ -1331,7 +1331,9 @@ own limit.
   `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
   (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
   any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic
-  strings), `updated_at` and `version` (ADR-009a §2.1: the row's own counter, an integer ≥ 1; `1`
+  strings; each fits 78 digits: a hold that would take the month to 10^78 is refused, and a spent
+  total that reports pushed beyond 10^78 − 1 reads as 10^78 − 1, while the true count still blocks
+  further holds that month; migration 0101, ADR-009), `updated_at` and `version` (ADR-009a §2.1: the row's own counter, an integer ≥ 1; `1`
   when the row is created and `+1` on every save, also of the same values; never a time, never
   shared with another wallet or org). Ordered by network, asset and wallet; a query parameter is
   `400 validation_failed`; a read needs no CSRF header.
