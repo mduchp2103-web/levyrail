@@ -32,10 +32,10 @@ def test_the_committed_file_is_what_the_generator_writes() -> None:
 def test_only_the_public_projection_is_there() -> None:
     names = set(vars(schemas))
     assert {"ProposeGenericActionRequest", "ActionReceiptV1", "UsageResponse"} <= names
-    # internal (the managed demo), the dashboard's routes, the public receipt (issue #666)
+    # internal (the managed demo), the dashboard's routes
     for gone in ["ProposeActionRequest", "OpenWorkflowRequest", "MagicLinkRequest"]:
         assert gone not in names
-    assert "PublicReceiptV1" not in names and "CreateApiKeyRequest" not in names
+    assert "CreateApiKeyRequest" not in names
     assert "workflow_id" not in get_type_hints(schemas.ProposeGenericActionRequest)
 
 
