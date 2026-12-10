@@ -1032,8 +1032,9 @@ pending, `k` known, `n` not applicable:
 - **`amount` is a value the line shows.** A `METERED` line has `metered` and a `RECONCILED` line has
   `reconciled`, and `amount` is that value: the same figure, `basis`, `level` and `exact`. The
   other values are optional (`reserved` is required on an open line, above). A `RELEASED` line spent nothing, so its `amount` is `known` or
-  `not_applicable`, never `pending`; a cap or an estimate on it is `0`, so an estimate can never
-  stand as money spent. A charge billed after the release is real and keeps its own label
+  `not_applicable`, never `pending`; a `known` amount on a cap or estimate basis is `"0"`, so an
+  estimate can never stand as money spent. Its `estimated` still shows the original estimate, as
+  what was estimated, never as what was spent (ADR-004b §4). A charge billed after the release is real and keeps its own label
   (`provider_billing`, or `operator_decision`; ADR-004b §3).
 - **A line has an operation** (`operation_id` is not null) unless its status is `NOT_APPLICABLE`.
 - **A line of kind `action` never carries `provider_usage` or `provider_billing`**, because a
