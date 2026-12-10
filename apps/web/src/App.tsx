@@ -104,7 +104,8 @@ export function App({ client, humanCheck }: AppProps) {
   // new client, maybe on the same path): the focus starts at the new content (WCAG 2.4.3).
   // `focusAfterSwitch` holds the org the page showed when the switch was asked for: the focus
   // moves only if the page now shows another one (after a switch whose answer was lost, the app
-  // asks which client the session is in, and it may be the same).
+  // asks which client the session is in, and it may be the same). If it stays set (no switch
+  // happened), the next change to another org focuses main: that page is new anyway.
   const focusAfterSwitch = useRef<string | null>(null);
   useEffect(() => {
     if (focusAfterSwitch.current === null || state.kind !== "signed-in") return;
@@ -199,7 +200,6 @@ export function App({ client, humanCheck }: AppProps) {
               now.session.user.id === session.user.id
             ) {
               outcome = "same";
-              focusAfterSwitch.current = null; // no switch happened: nothing to focus later
               return;
             }
             // Another user or org than the page was showing: nothing of the previous one may stay.

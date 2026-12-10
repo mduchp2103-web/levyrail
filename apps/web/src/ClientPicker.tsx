@@ -53,7 +53,8 @@ export function ClientPicker({
   useEffect(() => {
     if (focusNext.current === "input") refocus(input.current);
     else if (focusNext.current === "add") refocus(addButton.current);
-    else if (focusNext.current === "select") refocus(select.current ?? addButton.current);
+    else if (focusNext.current === "select")
+      refocus(select.current ?? addButton.current ?? input.current);
     focusNext.current = null;
   });
 
@@ -266,6 +267,7 @@ export function ClientPicker({
               picker. A list is shown, so the focus stays with it. */}
           <button
             type="button"
+            disabled={busy}
             onClick={() => {
               focusNext.current = "select";
               read();

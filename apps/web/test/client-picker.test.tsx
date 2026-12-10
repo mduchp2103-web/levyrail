@@ -491,4 +491,49 @@ describe("the focus is moved only if it was lost", () => {
     await screen.findByText("Too many changes for now. Try again later.");
     expect(document.activeElement).toBe(elsewhere);
   });
+
+  it("with one client and the form open, reading the list again focuses the name field", async () => {
+    let n = 0;
+    setup("b", {
+      listClients: () =>
+        ++n === 2 ? Promise.reject(new TypeError("network")) : Promise.resolve(ACCOUNTS.b),
+      addClient: (() => {
+        let k = 0;
+        return () =>
+          Promise.reject(++k === 1 ? new TypeError("network") : refusal(403, "csrf_failed"));
+      })(),
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client B2");
+    submit();
+    await screen.findByText(/Adding it again is safe\./);
+    submit();
+    const again = await screen.findByRole("button", { name: "Read the list again" });
+    again.focus();
+    fireEvent.click(again);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.activeElement).toBe(screen.getByLabelText("Name of the client"));
+  });
+
+  it("reading the list again cannot be pressed while a switch is on its way", async () => {
+    let n = 0;
+    setup("a", {
+      listClients: () =>
+        ++n === 2 ? Promise.reject(new TypeError("network")) : Promise.resolve(ACCOUNTS.a),
+      addClient: () => Promise.reject(new TypeError("network")),
+      switchClient: () => new Promise(() => undefined),
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a client" }));
+    typeName("Client A3");
+    submit();
+    await screen.findByText(/Adding it again is safe\./);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByRole("button", { name: "Read the list again" });
+    fireEvent.change(await picker(), { target: { value: A2 } });
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Read the list again" }).disabled,
+    ).toBe(true);
+  });
 });
