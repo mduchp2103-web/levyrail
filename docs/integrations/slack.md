@@ -8,11 +8,13 @@
 >   `LEVYRAIL_CHAT_CODE_KEY` are set.
 > - The database part: the installation tables and their sealed bot token (migrations 0087 and
 >   0091), and Slack in `redeem_chat_link_code` and `resolve_chat_press` (0088).
+> - The install routes of api-spec §4.15 (`implemented`): an org can install the Levyrail Slack app
+>   in one workspace, on a server that has sign-in, the connector key and the Slack app's pair
+>   (see [Installing the app in a workspace](#installing-the-app-in-a-workspace)).
 >
-> Coming: the install routes of api-spec §4.15 (still `planned`, so **no workspace can install the
-> app yet**), linking a Slack account from Slack, sending the approval message to Slack, and the
-> dashboard's Slack screens. Until install and linking ship, every press is answered "This
-> button cannot be used by you." The design is [docs/debut/f2-chat-approval-spec.md](../debut/f2-chat-approval-spec.md)
+> Coming: linking a Slack account from Slack, sending the approval message to Slack, and the
+> dashboard's Slack screens (an install button included). Until linking ships, every press is
+> answered "This button cannot be used by you." The design is [docs/debut/f2-chat-approval-spec.md](../debut/f2-chat-approval-spec.md)
 > (F2).
 
 A person who approves agent actions will be able to do it from Slack instead of the dashboard.
@@ -77,14 +79,36 @@ prompt id. Anything else answers `null`, and the route acknowledges it and does 
 `response_url` is used only if it is on `https://hooks.slack.com/actions/`. The route posts the
 answer there once, after its `200`, with redirects refused, a 2.5-second limit and no retry.
 
-## Installing the app in a workspace (coming)
+## Installing the app in a workspace
 
-An org installs the Levyrail Slack app once, for one workspace (OAuth v2). The bot asks only for
-`chat:write`, `im:write` and `im:history`. The bot token is sealed and stored per org, and a press
-or a link code counts only from the org's own live installation. The database part is on `main`.
-The routes of api-spec §4.15 (`POST /v1/chat/slack/install`, its callback, and `GET` and `DELETE`
-`/v1/chat/slack/installation`) are coming; they will need `LEVYRAIL_SLACK_CLIENT_ID` and
-`LEVYRAIL_SLACK_CLIENT_SECRET`.
+**Implemented** (api-spec §4.15), not yet offered in the dashboard. An org installs the Levyrail
+Slack app once, for one workspace (OAuth v2). The bot asks only for `chat:write`, `im:write` and
+`im:history`, and no user scope; an answer granting anything else is refused. The bot token is
+sealed with the connector key and stored per org; it is never logged or returned. A press or a
+link code counts only from the org's own live installation.
+
+The four routes are `POST /v1/chat/slack/install` (session, CSRF; answers Slack's `authorize_url`),
+its callback `GET /v1/chat/slack/install/callback`, and `GET` and `DELETE`
+`/v1/chat/slack/installation` (session, CSRF). They exist only on a server that has all of:
+
+- sign-in configured (its dashboard origin, `LEVYRAIL_APP_ORIGIN`);
+- the connector key, `LEVYRAIL_CONNECTOR_SECRET_KEY`;
+- the Slack app's pair, `LEVYRAIL_SLACK_CLIENT_ID` and `LEVYRAIL_SLACK_CLIENT_SECRET`: both or
+  neither (half a pair, a value that is not 8 to 512 printable characters without spaces, or the
+  secret equal to the id stops the start-up).
+
+With the pair set but sign-in off or no connector key, the routes are absent (`404`) and the
+start-up prints one line saying which (`slack install off: …`), never a value.
+
+The Slack app's redirect URL must be `<LEVYRAIL_APP_ORIGIN>/v1/chat/slack/install/callback`: the
+server builds it from that origin, never from the request. The dashboard serves `/v1/*` from the
+API on the same origin (ADR-002), so this is also the API's address of the callback. The callback
+ends on the dashboard's `/settings/notifications`, with `?slack=installed` or `?error=<code>`
+(`oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken` or
+`account_locked`). A second install of an org with a live installation is
+`409 slack_already_installed`; a workspace installed by another org is `slack_team_taken`.
+`DELETE` revokes the org's installation and its Slack identities of that workspace; removing the
+app from the workspace stays the workspace admin's act.
 
 ## Linking a Slack account
 
@@ -116,7 +140,6 @@ the route's job (planned).
 
 - Linking from Slack: reading the person's code in the webhook, and the Home tab and modal
   (`views.publish`, `views.open`; only their rendering exists, in `packages/notify`).
-- The install routes of api-spec §4.15 and their wiring at start-up.
 - Sending the approval message to Slack, and removing its buttons when the action ends. The worker
   sends Telegram only today.
 - The dashboard's Slack parts: an install button, a Slack link-code button, Slack identities
