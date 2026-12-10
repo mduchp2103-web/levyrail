@@ -4,6 +4,8 @@ import { ActionQueue } from "./ActionQueue.js";
 import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
+import { ClientPicker } from "./ClientPicker.js";
+import { createClientsApi } from "./clients.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
 import { ApiKeys } from "./ApiKeys.js";
 import {
@@ -145,6 +147,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createBrandingApi(api),
       ...createWalletsApi(api),
       ...createAnomalyApi(api),
+      ...createClientsApi(api),
     }),
     [api, planned],
   );
@@ -391,6 +394,16 @@ export function App({ client, humanCheck }: AppProps) {
             <span>
               Signed in as {session.user.email} · {session.org.name}
             </span>
+            {/* Keyed by org: after a switch the list is read again for the new session. */}
+            <ClientPicker
+              key={session.org.id}
+              api={screens}
+              current={session.org.id}
+              onSwitched={signedIn}
+              onUnknown={() => {
+                load(true);
+              }}
+            />
             <button type="button" onClick={() => void signOut()}>
               Sign out
             </button>
