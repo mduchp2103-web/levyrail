@@ -292,7 +292,7 @@ function Answer({
           ))}
         </tbody>
       </table>
-      {preview.data.some((r) => r.sandbox === true) && (
+      {preview.data.some((r) => r.sandbox) && (
         <p>
           Rows marked {SANDBOX} were proposed with a sandbox key. They are decided again like any
           other action.
@@ -314,7 +314,7 @@ function Answer({
               <td>{r.created_at}</td>
               <td>
                 {r.type}
-                {r.sandbox === true && ` · ${SANDBOX}`}
+                {r.sandbox && ` · ${SANDBOX}`}
               </td>
               <td>{word(r.decision_then)}</td>
               <td>{word(r.decision_draft)}</td>
