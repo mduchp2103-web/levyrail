@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
 import {
   type Db,
+  ConnectorKeyError,
   KILL_SWITCH_WAIT_MS,
   connectorKeyFromEnv,
   createPinnedPool,
@@ -161,7 +162,9 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof StartupError ||
     e instanceof RuntimeEnvError ||
     e instanceof RoleGuardError ||
-    e instanceof ConnectConfigError
+    e instanceof ConnectConfigError ||
+    // Its messages name the variable and the rule, never a value (connector-seal.ts; issue #870).
+    e instanceof ConnectorKeyError
   )
     return `${e.name}: ${e.message}`;
   return "api stopped: unexpected error (details withheld)";
