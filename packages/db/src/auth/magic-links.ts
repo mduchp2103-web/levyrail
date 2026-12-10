@@ -46,24 +46,6 @@ export async function createMagicLink(db: Db, link: NewMagicLink): Promise<boole
   return r?.created === true;
 }
 
-/**
- * Consumes a token by its hash. Returns the address it was issued for, or null when the token is
- * unknown, expired or already used (one answer for all three). A token works once.
- *
- * "Once" holds at COMMIT: if the caller's transaction rolls back, the token is live again. So the
- * verify route sets no cookie and reveals nothing derived from the address before its commit
- * succeeded, and maps a serialization failure (40001, 40P01) to the same `invalid_token`.
- * Both functions of this file are executable by the database role `levyrail_auth` only
- * (ADR-005a): pass the auth routes' own connection, never the tenant pool.
- */
-export async function consumeMagicLink(db: Db, tokenHash: string): Promise<string | null> {
-  const [r] = await rows<{ email: string }>(
-    db,
-    sql`select email from consume_magic_link(${tokenHash})`,
-  );
-  return r?.email ?? null;
-}
-
 export interface SignInInput {
   /** Hex SHA-256 of the token in the link. */
   readonly tokenHash: string;
