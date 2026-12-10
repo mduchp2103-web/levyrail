@@ -304,7 +304,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6, proposal)  |
-| `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)            |
+| `GET /public/receipts/{public_id}`              | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.

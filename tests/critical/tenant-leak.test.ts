@@ -90,11 +90,18 @@ const sweptDelegated = new Set([
   "POST /v1/actions/{id}/resolution",
 ]);
 /**
+ * The public receipt (ADR-005 §2.11, api-spec §6.6): no credential, so no tenant to cross; the
+ * id is the capability (a 22-character secret, looked up with no org in the session). Its real
+ * sweep is apps/api/test/public-receipt-route.pg.test.ts: a withdrawn or replaced id, an id that
+ * was never published, a malformed id (an action id among them) and a sandbox or ineligible
+ * action's id all give the answer of an unknown id, byte for byte, and B's id shows only B's action.
+ */
+const publicById = new Set(["GET /public/receipts/{public_id}"]);
+/**
  * Planned routes the API does not serve yet: no answer, so nothing to leak. The block below fails
  * as soon as one is served; it then moves to a sweep table (tests/critical is C4's: ask C4).
  */
 const notServed = [
-  "GET /public/receipts/{public_id}",
   // Connector sign-in (ADR-011 §2.5): its callback will bind an org, so it moves to a sweep when
   // it is served.
   "POST /v1/connectors/oauth/{provider}/start",
@@ -121,6 +128,7 @@ describePg("tenant leak — every route with a path parameter", () => {
     expect(withParameter).toEqual(expect.arrayContaining([...providerParameter]));
     for (const route of providerParameter) expect(route).toMatch(/\/\{provider\}\//);
     expect(withParameter).toEqual(expect.arrayContaining([...sweptDelegated]));
+    expect(withParameter).toEqual(expect.arrayContaining([...publicById]));
   });
 
   // No it.todo after 17 Dec 2026 (README): a new route with a path parameter fails here until it
@@ -132,6 +140,7 @@ describePg("tenant leak — every route with a path parameter", () => {
         !sweptBySession.has(r) &&
         !providerParameter.has(r) &&
         !sweptDelegated.has(r) &&
+        !publicById.has(r) &&
         !(notServed as readonly string[]).includes(r),
     );
     expect(unswept).toEqual([]);
