@@ -748,7 +748,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/actions",
     id: "listActions",
-    status: "planned",
+    status: "implemented",
     summary: "List the actions the key may see, newest first (spec §4.8)",
     credential: "any",
     scope: "actions:read",

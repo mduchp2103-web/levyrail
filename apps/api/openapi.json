@@ -784,7 +784,7 @@
       "get": {
         "operationId": "listActions",
         "summary": "List the actions the key may see, newest first (spec §4.8)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "any",
         "security": [
           {
