@@ -14,6 +14,10 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["test/**/*.test.{ts,tsx}"],
+    // CI under coverage ran two tests past the 5000 ms default (keyboard-moved-on on #1070,
+    // policy-preview "whole app over the fake" on #1174). A hung test still goes red; a flake at
+    // 15 s is a slowness to find, not a reason to raise this again (C4, #278 7574651770).
+    testTimeout: 15000,
     coverage: { provider: "v8", include: ["src/**/*.{ts,tsx}"] },
   },
 });
