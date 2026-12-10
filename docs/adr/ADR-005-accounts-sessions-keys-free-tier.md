@@ -894,11 +894,27 @@ per-caller one). The MCP already limits per key and per caller address inside it
    call to the API: `X-Levyrail-Forwarder: <secret>` and `X-Levyrail-Client-Address: <address>`,
    where the address is the one the MCP itself counted for its own limit (the element `hops` from
    the right of `X-Forwarded-For`, as `clientIp`; never a left entry). Nothing else about the caller
-   is forwarded.
+   is forwarded. The MCP sends **no** forwarding header when its own variable is unset or when its
+   address is `null` (hops 0 behind a proxy, or a chain shorter than `hops`): the API then counts
+   the MCP's egress address, as today. The values are the MCP's own and are **never** copied from
+   the caller's incoming headers: a caller-sent `X-Levyrail-Forwarder` or
+   `X-Levyrail-Client-Address` does not reach the API (C3 adds a per-client header option to the SDK
+   transport, `packages/sdk-ts/src/transport.ts`, which takes fixed values only).
+   **The MCP's own hops value must be right first:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` is not set in
+   `render.yaml` today, so the MCP counts Render's proxy address and would forward one address for
+   every tenant. It is measured on staging as §11 did for the API (the MCP is behind the same Render
+   edge, so 2 is expected, never assumed), set on `levyrail-mcp`, and only then is the secret
+   configured.
 2. **API side.** `ipRateLimit` (§2.5) uses `X-Levyrail-Client-Address` **instead of** its own
    `clientIp` result for the bucket key when, and only when, `X-Levyrail-Forwarder` equals
-   `LEVYRAIL_MCP_FORWARD_SECRET` (constant-time compare) and the address parses as an IPv4 or IPv6
-   address. In every other case both headers are ignored and the request is counted as today: a
+   `LEVYRAIL_MCP_FORWARD_SECRET` and `canonicalIp()` (identity.ts) returns an address for it; the
+   bucket is then `keyedHash(ipHashKey, "ip", ipSubject(address))` like any other, so IPv6 is counted
+   per /64 and a mapped IPv4 address as its IPv4 form. The secrets are compared as SHA-256 digests
+   with `timingSafeEqual` (equal length, so a wrong secret of another length neither throws nor
+   leaks the length). **Only the `ip` class of `ipRateLimit` honours the header.** `ip_public`
+   (the receipt route has no MCP caller), the sign-in, sign-up and verify limits (`magic_ip`,
+   `verify_ip`), the client switch and Turnstile's `remoteip` keep reading the proxy-chain address
+   and ignore both headers. In every other case both headers are ignored and the request is counted as today: a
    wrong secret is **not** an error and not a different answer (it would tell a guesser it was
    close), the caller is simply counted at the address the proxy chain shows. The bucket names and
    limits of §2.5 do not change, and the order of §2.5 does not change (per-IP before
@@ -915,15 +931,23 @@ per-caller one). The MCP already limits per key and per caller address inside it
    the per-IP limit for traffic that carries the secret; the per-key limit (§2.5), the account lock
    and the daily quota are unaffected, and rotating the secret on both services ends it. The caller
    of the MCP is still counted by the MCP's own limits, so the API's per-IP limit is no longer the
-   only IP-level limit on that path.
+   only IP-level limit on that path. The comment in `render.yaml` that the MCP "holds no key … and
+   no secret" and the MCP's threat model change with this section (C2 edits the comment, C3 the
+   MCP's own notes). The MCP refuses to start with a set value under 32 bytes, with a fixed message
+   naming the variable, never the value.
 5. **No other route, no new data.** No table, no tenant read, no key read; a log line says only
    "forwarded client address used" as a counter, never an address.
 
 **Acceptance tests (C2 for the API side, C3 for the MCP side; two tenants).** With the right secret
 and tenants A and B behind two different forwarded addresses: A at its limit gets `429`, B is
 served. With a wrong secret, a missing secret or a header without the secret: both headers are
-ignored, the bucket is the proxy-chain address, and the answer is byte-identical to a call with no
-headers. A forwarded value that is not an address is ignored. Secret unset on the API: headers
+ignored, the bucket is the proxy-chain address, and the answer has the same status and body as a call with no
+headers, from the same bucket. A forwarded value that is not an address, or a mapped IPv6 one (counted as its IPv4 form), or two
+addresses in one /64 (one bucket) are handled as `canonicalIp` and `ipSubject` do. A wrong secret
+of another length gives the same answer as one of the same length. A sign-in route still counts
+the proxy-chain address when called with a valid secret. A caller-sent `X-Levyrail-Forwarder` or
+`X-Levyrail-Client-Address` never reaches the API through the MCP. Two callers at two addresses
+behind N proxies give two different forwarded addresses. Secret unset on the API: headers
 ignored. A start-up with a secret under 32 bytes, or equal to another secret, refuses with a message
 that does not contain the value. The MCP sends the headers only when its own variable is set, and
 never forwards the address of a left `X-Forwarded-For` entry.
