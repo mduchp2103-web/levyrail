@@ -108,17 +108,28 @@ that lists it runs the flow with it first.
   that, errors go back to the `redirect_uri` with `error` and the client's `state`.
 - `resource` **must equal** `LEVYRAIL_MCP_PUBLIC_URL` (the only resource); else `invalid_target`.
 - Not signed in: the page sends the person through the normal sign-in (magic link, Google, GitHub)
-  and back; the pending request is kept only in the browser (a `__Host-` cookie, 10 minutes), never
-  in the URL of the sign-in.
+  and back; the pending request is kept only in the browser (a `__Host-` cookie: `Secure`,
+  `Path=/`, no `Domain`, 10 minutes), never in the URL of the sign-in. The sign-in page's allowlist of
+  internal return paths gains exactly `/oauth/authorize`, and nothing that leads off the origin (C2,
+  with a test that no other target is accepted).
 - **The consent screen** shows: the client's name (with "says it is" when not from a CIMD host the
   page can show), its redirect host, the **client org** the connection will act in (the session's
   client; ADR-005 §12), the agent it will act as (§2.6), and the scopes in plain words. Buttons
-  "Allow" and "Deny". Allow is a `POST` with the session's CSRF token (ADR-005 §2.3). The page keeps
-  `frame-ancestors 'none'` (it cannot be framed, so it cannot be clickjacked).
+  "Allow" and "Deny". The page keeps `frame-ancestors 'none'` (it cannot be framed, so it cannot be
+  clickjacked).
+- **Allow and Deny are `fetch` `POST`s, not form posts** (C2, #1253 B1): the site's CSP has
+  `form-action 'self' https://accounts.google.com https://github.com`, and a browser applies
+  `form-action` to the target a form post redirects to, so a `303` to `https://claude.ai/…` or to a
+  loopback client would be blocked without a clear error. The request carries the session cookie and
+  the CSRF header (ADR-005 §2.3) and is answered `200 {"redirect": "<url>"}`; the page then calls
+  `location.assign(url)`, which `form-action` does not govern. The URL is built **by the server** from
+  the stored `redirect_uri` that matched exactly, plus `code` and `state` (or `error` and `state` for
+  Deny); nothing of it comes from the request. The site's CSP is not widened; `connect-src 'self'`
+  already allows the call.
 - **Allow** creates the grant in one transaction (hard rule 3): the authorization code (32 random
   bytes; only its SHA-256 stored; 60 seconds; single use), bound to client, redirect URI,
   `code_challenge`, resource, scopes, org, agent, user; and an `auth_events` row
-  `oauth_grant_created`. Then `303` to `redirect_uri?code=…&state=…`.
+  `oauth_grant_created`. The answer is the `redirect` of the item above.
 - A session switched to another client after the page loaded is refused (`session_changed`, ADR-005
   §9 item 4); a locked org is refused (`account_locked`).
 
@@ -139,7 +150,11 @@ that lists it runs the flow with it first.
 - **What a token is to the API:** an agent credential of its grant's org and agent with the grant's
   scopes, exactly as an agent key of those scopes (ADR-005 §2.9): same tenant rules, same quotas,
   same idempotency, **never** an approval (no route that decides an approval accepts it, as no agent
-  key does). The API's key middleware gains one branch: `Bearer lroa_…` → the token's row (one
+  key does). **The bearer branch comes before the cookie branch and they exclude each other**: a
+  request that carries both a session cookie and a `Bearer lroa_…` is refused (`401`), never served
+  with the cookie's rights (no ambient authority). `/v1/oauth/token` and `/v1/oauth/revoke` take no
+  CSRF header because they take no cookie, and they **refuse** a request that carries a session
+  cookie. The API's key middleware gains one branch: `Bearer lroa_…` → the token's row (one
   indexed lookup by hash; revoked, expired, a dead basis, or a `resource` other than
   `LEVYRAIL_MCP_PUBLIC_URL` → the generic `401`). The lookup is `oauth_token_principal(hash)`, a
   `SECURITY DEFINER` function granted to `levyrail_app` that runs **before** any org is known (as
@@ -175,7 +190,11 @@ that lists it runs the flow with it first.
 
 - `oauth_clients`: `id`, `client_id` (the URL or the registered id, unique), `kind` (`cimd` | `dcr`),
   `client_name`, `redirect_uris`, `fetched_at`/`created_at`, `last_grant_at`. Not tenant data (no
-  `org_id`); no runtime role reads it directly; functions only.
+  `org_id`): row-level security on with **no policy and no grant** to any runtime role (default deny);
+  functions only. Text from outside is bounded by `CHECK`s: `client_id` at most 512 characters,
+  `client_name` 1 to 80, 1 to 3 `redirect_uris` of at most 512 characters each. A `dcr` client with no
+  grant is deleted 24 hours after `created_at` (§2.3); a `cimd` row is a cache, deleted 7 days after
+  `fetched_at` when it has no live grant.
 - `oauth_grants`: `id`, `org_id`, `agent_id`, `user_id`, `client` (FK), `scopes`, `sandbox`,
   `resource`, `created_at`, `revoked_at`, `revoked_reason`; RLS by org; same-org check on the agent
   and the user.
@@ -183,15 +202,37 @@ that lists it runs the flow with it first.
   `replaced_by`; `org_id` copied from the grant with a same-org check, RLS by org; no runtime role
   reads or writes them directly. The one read before any org is known is
   `oauth_token_principal(hash)` (§2.5).
-- Every write goes through `SECURITY DEFINER` functions granted to `levyrail_auth` (codes, tokens,
-  registration) or `levyrail_app` (the read by hash of §2.5, revoke from the dashboard); they join
-  `AUTH_ROLE_FUNCTIONS` and its sweep test. Two-tenant tests for each.
+- **Functions** (all `SECURITY DEFINER`; the `levyrail_auth` ones join `AUTH_ROLE_FUNCTIONS` and its
+  sweep test; two-tenant tests for each):
+  - `oauth_grant_create(...)` (`levyrail_auth`, called with the session's credential like
+    `switch_session_client`): grant, code, agent if new, `auth_events`, in one transaction.
+  - `oauth_code_redeem(code_hash, client_id, redirect_uri, verifier_check, resource)`
+    (`levyrail_auth`): `UPDATE … SET consumed_at = now() WHERE hash = $1 AND consumed_at IS NULL AND
+expires_at > now() RETURNING …`, then the first access and refresh token. A code already consumed
+    revokes the grant and writes `oauth_grant_revoked` (reason `code_reuse`).
+  - `oauth_refresh_rotate(refresh_hash, client_id)` (`levyrail_auth`): locks the refresh row
+    (`FOR UPDATE`), checks it is live and the client matches, marks it replaced (`replaced_by`) and
+    inserts the new pair. A refresh token already replaced revokes the whole grant and writes
+    `oauth_grant_revoked` (reason `refresh_reuse`).
+  - `oauth_token_principal(hash)` (`levyrail_app`, before any org is known): the same caller and the
+    same result shape as the API key lookup (0093), including the grant's `sandbox` flag as a sandbox
+    key's. It looks up by the full SHA-256 (unique) and returns one row or nothing: unknown, expired,
+    revoked and a dead basis are the same empty answer.
+  - `oauth_grant_revoke(grant_id)` (`levyrail_app`, from the dashboard): the org is
+    `app_current_org_id()` of the session, never an argument; another org's grant is "not found".
+  - `oauth_revoke(token_hash)` (`levyrail_auth`, RFC 7009).
 - Codes, tokens and a CIMD document's body are never logged; `auth_events` names the grant id,
   never a hash or a prefix of a token or code.
 - Retention: codes deleted 1 hour after expiry; tokens 24 hours after expiry or revocation; grants
   kept for the audit trail until the account is erased.
-- **Erasure** (ADR-010): `erase_account` deletes the person's grants and their tokens and codes;
-  `oauth_clients` holds no personal data.
+- **Deletion order:** `oauth_grants.client` is `ON DELETE RESTRICT`; `replaced_by` references
+  `oauth_tokens` itself. Every clean-up and the erasure delete tokens and codes first (`replaced_by`
+  cleared in the same statement), then grants, then clients without grants.
+- **Erasure** (ADR-010): `erase_account` deletes every grant **of the orgs it erases** (with their
+  tokens and codes) and every grant **whose `user_id` is the person's** in any org it keeps (none
+  today, since it erases every org where the person has a user; this keeps it right once
+  invitations exist). `oauth_clients` holds no personal data. The `HANDLED` register of
+  `erase-account.pg.test.ts` gains the four tables (a rule 9 change C1 asks C4 for).
 
 ### 2.8 Limits and abuse
 
@@ -199,7 +240,8 @@ claude.ai and ChatGPT call `register` and `token` **from their own servers**: ev
 platform arrives from a few addresses. So the limits count what belongs to one person, and the
 address is only a high ceiling:
 
-- `token`: per grant (refresh: 60 per hour) and per client (code exchange: 600 per hour); per
+- `token` and `revoke`: per grant, keyed by the hash of the refresh token or the code (refresh: 60
+  per hour), and per client (code exchange: 600 per hour); per
   address only a ceiling of 6000 per hour.
 - `register`: per address, sized for a platform (1000 per hour), with the 24-hour clean-up of §2.3;
   a client that registers again with the same metadata gets its existing id back rather than a new
@@ -242,7 +284,11 @@ says which part failed. The numbers are configuration and are set from measureme
 
 1. C1: the migration and functions of §2.7 (re-read the specification text first; stop on a
    difference from §1).
-2. C2: metadata, register, token, revoke routes and the key-middleware branch (`apps/api/src/auth/**`).
+2. C2: metadata, register, token, revoke routes and the key-middleware branch (`apps/api/src/auth/**`);
+   `LEVYRAIL_MCP_SERVICE_SECRET` (`sync: false`, the same value on api and mcp, 32 to 256 letters and
+   digits, different from every other secret, with a test like the Slack signing secret's) and
+   `LEVYRAIL_MCP_PUBLIC_URL` on both services in `render.yaml` and the runbook, deployed in the order
+   migrate → api → worker → web → mcp.
 3. C5: the consent page and "Connected agents".
 4. C3: the MCP entry (protected resource metadata, the `401`, the proof header), contracts, OpenAPI,
    api-spec and `docs/integrations/mcp-server.md`; then Claude, and ChatGPT once checked, on the
@@ -258,7 +304,9 @@ accepted only if listed; an unlisted redirect never redirects. PKCE: no verifier
 grant's tokens. A refresh token works once; its reuse revokes the grant. Tenant A's token never reads
 B's actions; a token of a sandbox grant acts as a sandbox key. A revoked grant's access token is `401`
 on the next request, and so is a token whose person left the client org, whose org is locked, whose
-agent is deleted or whose account is erased. B's session cannot revoke A's grant. A refresh naming
+agent is deleted or whose account is erased. B's session cannot revoke A's grant. A request with both A's session cookie and B's token is
+refused; the token route refuses a request with a session cookie. Allow answers `200` with a redirect
+built from the stored URI, and the consent page works under the site's unchanged CSP. A refresh naming
 another `client_id` fails and revokes nothing. A proof replayed with another body or another token
 fails; a token whose `resource` is not the MCP URL is `401`. Many grants of one platform address are
 not refused by an address limit below the ceiling. A token without the MCP proof is `401` on the public API. No route that decides an
