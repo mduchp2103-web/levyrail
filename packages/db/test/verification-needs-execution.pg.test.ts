@@ -261,7 +261,7 @@ describePg("a verification event needs execution SUCCEEDED (0028, real Postgres)
               values (gen_random_uuid(), ${ten.B.org}, ${b.id}, 'verification', 'NOT_CHECKED', 'VERIFIED', 'system', 'verifier', '{"results":[]}'::jsonb, now())`,
         );
       }),
-      /row-level security/,
+      /written by record_verification only/,
     );
     expect((await state(b.id)).verification).toBe("NOT_CHECKED");
   });
