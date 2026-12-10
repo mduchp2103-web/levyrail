@@ -60,6 +60,13 @@ Rules for every adapter:
 
 - **Tenant.** Every call receives the org and the target from the stored action, never from a
   request body. Secrets are named by `credential_ref` and resolved on the server (rules 2, 16).
+  For a managed WordPress site (issue #130 item 1, migration 0104) the credential is the site's
+  own sealed row (`cms_site_secrets`), bound to its org, its site and the host of its `base_url`,
+  and decrypted on the server; it is resolved by site, never by a name. `credential_ref` then
+  names only the environment fallback (`LEVYRAIL_CRED_<ref>`), which is used only for a site
+  that has **no** sealed row, until staging's demo site is sealed. A row that exists and does
+  not open fails the action and nothing is sent: the fallback is never used in its place. After
+  the fallback is removed, `credential_ref` is a contract field only.
 - **No transaction is open during any adapter call** that touches the network (ADR-001c §2).
 - **Bounded network.** Every outbound read goes through the bounded fetch (timeout, body cap,
   redirect limit, private / loopback / link-local / metadata addresses refused; ADR-001 §8,
