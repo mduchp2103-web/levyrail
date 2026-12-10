@@ -340,7 +340,9 @@ describePg("the Search Console account, one per site (0085, real Postgres)", () 
     );
     expect(granted).toEqual([
       { f: "connector_secret_for(text)", r: "levyrail_app" },
+      { f: "connector_secret_for(text)", r: "levyrail_worker" },
       { f: "connector_secret_for(text,text)", r: "levyrail_app" },
+      { f: "connector_secret_for(text,text)", r: "levyrail_worker" },
     ]);
   });
 });

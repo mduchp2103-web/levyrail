@@ -401,8 +401,11 @@ describePg("OAuth connect flows at the database (0083, real Postgres)", () => {
     );
     expect(granted).toEqual([
       { f: "oauth_begin_connect", r: "levyrail_app" },
+      { f: "oauth_begin_connect", r: "levyrail_worker" },
       { f: "oauth_complete_connect", r: "levyrail_app" },
+      { f: "oauth_complete_connect", r: "levyrail_worker" },
       { f: "oauth_find_connect", r: "levyrail_app" },
+      { f: "oauth_find_connect", r: "levyrail_worker" },
     ]);
     // Without an org in the session nothing begins.
     const r = await queryRows<{ o: string }>(

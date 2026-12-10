@@ -379,6 +379,7 @@ describePg("needs_reconnect on a Search Console account (0086, real Postgres)", 
     );
     expect(granted).toEqual([
       { f: "mark_connector_needs_reconnect(uuid,text)", r: "levyrail_app" },
+      { f: "mark_connector_needs_reconnect(uuid,text)", r: "levyrail_worker" },
     ]);
     const table = await admin<{ r: string; p: string }>(
       sql`select grantee as r, privilege_type as p from information_schema.role_table_grants
