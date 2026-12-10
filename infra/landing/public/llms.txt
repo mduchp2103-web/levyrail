@@ -1,0 +1,17 @@
+# Levyrail
+
+> Levyrail puts every agent action through the same steps: policy, approval, execution, an independent check and cost.
+
+How Levyrail works at launch: your agent does the work itself. Levyrail decides, checks and records, but never carries out the action for you. An agent key can never approve.
+
+## Product
+
+- [How Levyrail works](https://levyrail.com/how-it-works): Every action your agent proposes follows the same steps, and each step writes to the same record.
+- [Glossary](https://levyrail.com/glossary): These are the words we use for each step.
+- [Docs](https://levyrail.com/docs)
+- [FAQ](https://levyrail.com/faq)
+
+## Founder
+
+- [About](https://levyrail.com/about): Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland. Duc Do (Đỗ Minh Đức) is a Warsaw-based founder building infrastructure for AI agents.
+- [Duc Do on GitHub](https://github.com/mduchp2103-web)

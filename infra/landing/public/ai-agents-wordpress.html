@@ -52,7 +52,7 @@
                 "name": "Which WordPress sites work?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "WordPress sites served over HTTPS, so Levyrail can read the post's public page."
+                  "text": "WordPress sites served over HTTPS, with each post public at an address without a query string, such as /my-post/. Levyrail reads that page without signing in."
                 }
               },
               {
@@ -117,8 +117,8 @@
           </li>
           <li>
             <strong>Read back from the public page.</strong> Levyrail then reads the post's public
-            page and checks it against what the agent declared when it proposed. It stores what it
-            read.
+            page and checks it against what the agent declared when it proposed. It stores the
+            evidence of that read.
           </li>
           <li>
             <strong>One receipt per post.</strong> Who asked, who approved, what was published, what
@@ -139,7 +139,10 @@
         </ol>
         <h2 id="questions">Questions</h2>
         <h3>Which WordPress sites work?</h3>
-        <p>WordPress sites served over HTTPS, so Levyrail can read the post's public page.</p>
+        <p>
+          WordPress sites served over HTTPS, with each post public at an address without a query
+          string, such as /my-post/. Levyrail reads that page without signing in.
+        </p>
         <h3>What does the check compare?</h3>
         <p>
           The post's public page, against what the agent declared when it proposed: the page loads,
