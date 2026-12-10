@@ -37,6 +37,7 @@ import { PolicyScreen } from "./PolicyScreen.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
+import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { Link, navigate, usePath } from "./router.js";
 import { AuthFrame, Logo } from "./AuthFrame.js";
 import { OAuthSignIn } from "./OAuthSignIn.js";
@@ -136,6 +137,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createResolutionApi(api),
       ...createPolicyApi(api),
       ...createPolicyPreviewApi(api),
+      ...createPublicationApi(api),
       ...createEmailCheckApi(api),
       ...createNotificationsApi(api),
       ...createChatApi(api),
@@ -415,6 +417,7 @@ function route(
     PolicyApi &
     PolicyPublishApi &
     PolicyPreviewApi &
+    PublicationApi &
     EmailCheckApi &
     NotificationsApi &
     ChatApi &

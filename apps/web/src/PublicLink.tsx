@@ -1,0 +1,98 @@
+import { useEffect, useRef, useState } from "react";
+import { ApiProblem, isDefiniteRefusal } from "./api.js";
+import type { PublicationApi } from "./publication.js";
+
+type State =
+  | { readonly kind: "idle" }
+  | { readonly kind: "busy"; readonly asked: boolean }
+  | { readonly kind: "public"; readonly publicId: string }
+  | { readonly kind: "withdrawn" };
+
+/** What a refusal or a lost answer means here; never a claim about the action's effect. */
+function refusal(err: unknown, asked: boolean): string {
+  if (isDefiniteRefusal(err)) {
+    const { code, status } = err.problem;
+    if (code === "not_publishable")
+      return "This receipt cannot be made public: it needs a succeeded execution, verified with stored evidence from a public address.";
+    if (code === "sandbox_receipt_not_public")
+      return "This receipt cannot be made public: the action was proposed with a sandbox key.";
+    if (status === 404) return "Not found. The action does not exist or is not visible to you.";
+    if (code === "rate_limited") return "Too many requests for now. Try again later.";
+    return `The public link was not changed (${code}).`;
+  }
+  // No answer, or one that cannot be read: the change may have been made (hard rule 5).
+  const unread = err instanceof ApiProblem && err.problem.code === "invalid_response";
+  return `${unread ? "The answer could not be read" : "No answer arrived"}, so it is not known whether the link changed. ${
+    asked
+      ? "Making it public again shows the link if it is public."
+      : "Withdrawing again is safe if it was already withdrawn."
+  }`;
+}
+
+/**
+ * The public link of a receipt (spec §6.6). The private receipt does not say whether the action is
+ * public now, so the page never says it is not: "Make public" on an action that is already public
+ * returns the link that stands (migration 0097) and so also shows it.
+ */
+export function PublicLink({ api, actionId }: { api: PublicationApi; actionId: string }) {
+  const [state, setState] = useState<State>({ kind: "idle" });
+  const [error, setError] = useState<string | null>(null);
+  const latest = useRef(0);
+  // A late answer for an earlier action (the page was reused) is dropped.
+  useEffect(
+    () => () => {
+      latest.current++;
+    },
+    [actionId],
+  );
+
+  async function send(asked: boolean) {
+    const mine = ++latest.current;
+    setError(null);
+    setState({ kind: "busy", asked });
+    try {
+      const p = await api.setPublication(actionId, asked);
+      if (mine !== latest.current) return;
+      setState(
+        p.public_id === null ? { kind: "withdrawn" } : { kind: "public", publicId: p.public_id },
+      );
+    } catch (err) {
+      if (mine !== latest.current) return;
+      setState({ kind: "idle" });
+      setError(refusal(err, asked));
+    }
+  }
+
+  const busy = state.kind === "busy";
+  const path = state.kind === "public" ? `/r/${encodeURIComponent(state.publicId)}` : null;
+  return (
+    <section aria-label="Public link">
+      <h2>Public link</h2>
+      <p>
+        A public link shows a reduced receipt to anyone who has it: never the payload, the cost, the
+        policy, or the ids of your workspace, people, agents or keys.
+      </p>
+      {path !== null && (
+        <p role="status">
+          Public at <a href={path}>{`${window.location.origin}${path}`}</a>
+        </p>
+      )}
+      {state.kind === "withdrawn" && (
+        <p role="status">
+          The public link is withdrawn; it now answers "not found". Making the receipt public again
+          gives a new link.
+        </p>
+      )}
+      {error !== null && <p role="alert">{error}</p>}
+      {state.kind === "public" || (busy && !state.asked) ? (
+        <button type="button" disabled={busy} onClick={() => void send(false)}>
+          Withdraw the public link
+        </button>
+      ) : (
+        <button type="button" disabled={busy} onClick={() => void send(true)}>
+          Make public
+        </button>
+      )}
+    </section>
+  );
+}
