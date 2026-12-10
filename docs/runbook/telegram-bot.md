@@ -41,9 +41,29 @@ read -rs TG_SECRET       # dán bí mật ở bước 2, Enter
 curl -s "https://api.telegram.org/bot${TG_TOKEN}/setWebhook" \
   --data-urlencode "url=https://<api>/internal/chat/telegram" \
   --data-urlencode "secret_token=${TG_SECRET}" \
-  --data-urlencode 'allowed_updates=["message"]'
+  --data-urlencode 'allowed_updates=["message","callback_query"]'
 unset TG_TOKEN TG_SECRET
 ```
+
+`allowed_updates` phải có cả hai: `message` (mã liên kết trong DM) và `callback_query` (nút Approve/Reject trên lời mời duyệt). Thiếu `callback_query` thì bấm nút không tới Levyrail và nút cứ quay. Đặt lại webhook với danh sách mới là đủ, không cần đổi bí mật.
+
+Trên Windows (PowerShell 7), cùng lệnh; token và bí mật không hiện trên màn hình và không vào lịch sử:
+
+```powershell
+$tok = Read-Host -AsSecureString "Token"
+$sec = Read-Host -AsSecureString "Secret"
+$t = ConvertFrom-SecureString $tok -AsPlainText
+$s = ConvertFrom-SecureString $sec -AsPlainText
+Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$t/setWebhook" -Body @{
+  url             = "https://<api>/internal/chat/telegram"
+  secret_token    = $s
+  allowed_updates = '["message","callback_query"]'
+}
+(Invoke-RestMethod "https://api.telegram.org/bot$t/getWebhookInfo").result.allowed_updates
+Remove-Variable tok, sec, t, s
+```
+
+Dòng trước `Remove-Variable` in ra `allowed_updates` hiện tại: phải có cả `message` và `callback_query`.
 
 Telegram trả `{"ok":true,"result":true,"description":"Webhook was set"}`. Xem lại: `getWebhookInfo` (cùng dạng URL) phải cho đúng `url`, `pending_update_count` gần 0 và không có `last_error_message`.
 
