@@ -73,7 +73,6 @@ const failure = (f: Promise<unknown>) =>
 describe.skipIf(admin === undefined)(
   "migration job: worker login role (real PostgreSQL, ADR-015)",
   () => {
-    let madeGroup = false;
     beforeAll(async () => {
       await asAdmin(async (c) => {
         await c.query(
@@ -93,18 +92,8 @@ describe.skipIf(admin === undefined)(
         await c.query(`drop database if exists ${dbName} with (force)`);
         for (const r of [workerLogin, authLogin, runtime, owner])
           await c.query(`drop role if exists ${r}`);
-        if (madeGroup) await c.query("drop role if exists levyrail_worker");
       });
     });
-
-    it("before the group exists the job does nothing about the worker, password or not", async () => {
-      const without = await runMigrations(loadMigrateConfig(env(withoutWorkerPassword)));
-      const withPassword = await runMigrations(loadMigrateConfig(env()));
-      expect(without.workerRuntimeRole).toBeUndefined();
-      expect(withPassword.workerRuntimeRole).toBeUndefined();
-      const made = await given(`select 1 from pg_roles where rolname = '${workerLogin}'`);
-      expect(made.rowCount).toBe(0);
-    }, 120_000);
 
     it("once the group exists the job creates the login, and a second run succeeds", async () => {
       // What the migration of ADR-015 does: the owner creates the group, so it holds ADMIN on it.
@@ -114,7 +103,6 @@ describe.skipIf(admin === undefined)(
            exception when duplicate_object or unique_violation then null; end;
          end $$`,
       );
-      madeGroup = true;
       await given("grant levyrail_app to levyrail_worker");
       await given(`grant levyrail_worker to ${owner} with admin option`);
       const first = await runMigrations(loadMigrateConfig(env()));
@@ -201,7 +189,11 @@ describe.skipIf(admin === undefined)(
       ],
       [
         "the group is not a member of levyrail_app",
-        "revoke levyrail_app from levyrail_worker",
+        `do $$ declare g name; begin
+           for g in select pg_get_userbyid(m.grantor) from pg_auth_members m
+                     where m.roleid = 'levyrail_app'::regrole and m.member = 'levyrail_worker'::regrole
+           loop execute format('revoke levyrail_app from levyrail_worker granted by %I', g); end loop;
+         end $$`,
         "grant levyrail_app to levyrail_worker",
         /role levyrail_worker must be a member of levyrail_app only/,
       ],

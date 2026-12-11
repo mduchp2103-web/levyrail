@@ -173,7 +173,6 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "redeem_chat_link_code(text, text, text, text, text)",
   "record_provider_rejection(uuid, integer, text)",
   "record_usage(uuid, text, integer, integer)",
-  "record_verification(uuid, uuid, jsonb, timestamp with time zone)",
   "record_verification_mismatch(uuid, text[], integer)",
   "release_hold(uuid, text)",
   "report_execution_result(uuid, uuid, text, uuid, text, text, jsonb, text, text, boolean)",

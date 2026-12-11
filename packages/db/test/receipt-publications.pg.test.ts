@@ -86,7 +86,7 @@ describePg("receipt_publications (0097, real Postgres)", () => {
   };
   /** One verifier run as `recordVerification` writes it: the rows of one job and their event. */
   const run = (t: DelegatedTenant, actionId: string, rows: Row[], to = "VERIFIED") =>
-    withOrg(app, t.org, async (tx) => {
+    withOrg(pgx.admin, t.org, async (tx) => {
       const [job] = await tx
         .insert(jobs)
         .values({ orgId: t.org, kind: "verify", actionId, runAfter: T0 })

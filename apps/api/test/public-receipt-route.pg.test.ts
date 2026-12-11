@@ -150,7 +150,7 @@ describePg("GET /public/receipts/{public_id} (ADR-005 §2.11, real Postgres)", (
 
   /** One verifier run with one passing page read of this address class, and its event. */
   const verify = (t: DelegatedTenant, actionId: string, addressClass: "public" | "dev_allowed") =>
-    withOrg(pgx.app, t.org, async (tx) => {
+    withOrg(pgx.admin, t.org, async (tx) => {
       const [job] = await tx
         .insert(jobs)
         .values({ orgId: t.org, kind: "verify", actionId, runAfter: T0 })
