@@ -14,7 +14,7 @@ import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { type ChatSendSettings, runLoop } from "./loop.js";
-import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
+import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
 import { wordPressFactory } from "./wordpress.js";
 
@@ -83,7 +83,8 @@ export function createWorkerPool(
  * database. The CMS client of a site is the WordPress adapter with the credential its
  * `credential_ref` resolves to (LEV-003d); `cmsFactory` replaces it only in tests. The worker
  * runs dispatch, reconcile and verify jobs. Outside development it first tests its database
- * login (spec LEV-005 §1.3): a privileged login ends the process before any job is claimed.
+ * login (spec LEV-005 §1.3): a privileged login ends the process before any job is claimed,
+ * and so does a login whose role in effect is not `levyrail_worker` (ADR-015 §2.4).
  */
 export async function main(
   env: Record<string, string | undefined> = process.env,
@@ -104,6 +105,8 @@ export async function main(
   try {
     // Before the first claim and the first heartbeat; stopped while waiting → nothing ran.
     if (!(await awaitRuntimeLogin(oneShot(url), config.env, stop.signal))) return;
+    // ADR-015 §2.4: and only as the worker's role; the API's login records no verification.
+    if (!(await awaitWorkerRole(oneShot(url), config.env, stop.signal))) return;
     await runLoop(
       {
         db,
