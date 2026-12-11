@@ -869,3 +869,32 @@ html.no-splash #splash {
     opacity: 0.7;
   }
 }
+/* A slow page (busy.tsx): the small logo in a corner, its rails running, over the page so nothing
+   moves. No motion asked: it stands still. */
+.busy-mark {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  z-index: 50;
+  display: flex;
+  pointer-events: none;
+}
+.busy-mark .rails path {
+  stroke-dasharray: 0.35 0.65;
+  animation: rail-run 0.9s linear infinite;
+}
+@keyframes rail-run {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .busy-mark .rails path {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+  }
+}
