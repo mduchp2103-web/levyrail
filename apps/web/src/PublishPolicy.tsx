@@ -78,7 +78,12 @@ export function PublishPolicy({
       alive.current = false;
     };
   }, []);
+  // A new session or tenant: nothing typed for the earlier one stays. Not on the first mount:
+  // the form may appear with the first answer of the page, and what is typed then is kept.
+  const apiBefore = useRef(api);
   useEffect(() => {
+    if (apiBefore.current === api) return;
+    apiBefore.current = api;
     epoch.current++;
     setText("");
     setPhase({ kind: "edit" });
