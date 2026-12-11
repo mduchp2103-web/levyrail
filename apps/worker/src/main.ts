@@ -24,7 +24,7 @@ import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { type ChatSendSettings, runLoop } from "./loop.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
-import { viesClient } from "./vat.js";
+import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
 
 /**
@@ -139,7 +139,7 @@ export async function main(
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
         // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
-        vat: { vies: viesClient(), rates: RATES },
+        vat: { vies: boundedViesClient({ env }), rates: RATES },
       },
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
       // and so are the anomaly rules, once a minute (LEV-019 spec §6).

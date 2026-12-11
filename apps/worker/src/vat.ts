@@ -12,7 +12,8 @@ import {
   storeVatInfo,
   withOrg,
 } from "@levyrail/db";
-import { type ViesClient, httpViesClient, lookupVatNumber } from "@levyrail/taxid";
+import { boundedPostJson } from "@levyrail/bounded-http";
+import { VIES_CHECK_URL, type ViesClient, httpViesClient, lookupVatNumber } from "@levyrail/taxid";
 import {
   type RatesSnapshot,
   type VatBlock,
@@ -47,7 +48,8 @@ export function viesRetryDelayMs(attempts: number): number {
 }
 
 /**
- * The bounded reader of the VIES call (ADR-012 §2.4): no redirect is followed, and a reply longer
+ * Legacy, kept only for its merged tests until their removal is agreed (#1274): the entry point
+ * uses `boundedViesClient`. The first bounded reader of the VIES call: no redirect is followed, and a reply longer
  * than `maxBytes` throws, which `lookupVatNumber` reads as `unavailable`. The host is fixed in
  * `@levyrail/taxid`, never configured.
  */
@@ -73,7 +75,55 @@ export function cappedFetch(maxBytes = VIES_MAX_BYTES, base: typeof fetch = fetc
   };
 }
 
-/** The VIES client of the entry point. */
+/**
+ * The VIES client of the entry point (ADR-012 §2.4, #1274): the worker's bounded reader with a
+ * JSON body. Only the host of `url` (VIES's, fixed in `@levyrail/taxid`) is allowed, its address
+ * is checked and pinned, no redirect is followed, the reply is capped and one deadline covers the
+ * lookup, the request and the body. Any failure throws, which `lookupVatNumber` reads as
+ * `unavailable`; the request is never sent again here. `url` and the other options are test seams
+ * only: never take them from configuration (the URL alone decides the one allowed host).
+ */
+export function boundedViesClient(
+  o: Partial<Omit<Parameters<typeof boundedPostJson>[1], "allowedHosts">> & { url?: string } = {},
+): ViesClient {
+  const url = o.url ?? VIES_CHECK_URL;
+  // Picked one by one: no other option (headers, redirects) can ride along at run time.
+  const opts: Parameters<typeof boundedPostJson>[1] = {
+    allowedHosts: new Set([new URL(url).hostname.toLowerCase()]),
+    devPrivateHosts: o.devPrivateHosts ?? new Set<string>(),
+    timeoutMs: o.timeoutMs ?? VIES_TIMEOUT_MS,
+    maxBytes: o.maxBytes ?? VIES_MAX_BYTES,
+    ...(o.env === undefined ? {} : { env: o.env }),
+    ...(o.lookup === undefined ? {} : { lookup: o.lookup }),
+    ...(o.ca === undefined ? {} : { ca: o.ca }),
+  };
+  return {
+    async check(r) {
+      const json = JSON.stringify({
+        countryCode: r.countryCode,
+        vatNumber: r.vatNumber,
+        ...(r.requesterCountryCode === undefined
+          ? {}
+          : {
+              requesterMemberStateCode: r.requesterCountryCode,
+              requesterNumber: r.requesterVatNumber,
+            }),
+      });
+      const read = await boundedPostJson(url, opts, json);
+      if (read.kind !== "response") throw new Error(`vies ${read.error}`);
+      const text = read.body.toString("utf8");
+      let body: unknown = text;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // Not JSON (an HTML error page): kept as text and read as unavailable.
+      }
+      return { httpStatus: read.status, body };
+    },
+  };
+}
+
+/** The earlier VIES client over `fetch`; the entry point uses `boundedViesClient` (#1274). */
 export const viesClient = (fetchImpl?: typeof fetch): ViesClient =>
   httpViesClient({ timeoutMs: VIES_TIMEOUT_MS, fetchImpl: cappedFetch(VIES_MAX_BYTES, fetchImpl) });
 
