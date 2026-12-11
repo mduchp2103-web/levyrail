@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { createFakeApi, type FakeOrg } from "../src/fake-api.js";
+import type { ActionStatus } from "../src/levyrail-api.js";
 import { ACTION_A1, ACTION_A2, ACTION_B1, HASH_A, HASH_B, ORG_A, ORG_B } from "./fixtures.js";
 import { SITE_A, USER_A, USER_B, action, twoOrgs } from "./fixtures.js";
 
@@ -15,7 +16,11 @@ function asA(orgs: FakeOrg[] = twoOrgs(), now?: () => Date) {
   return api;
 }
 /** Org A with one more action in the given state. */
-function withAction(id: string, authorization: string, execution: string): FakeOrg[] {
+function withAction(
+  id: string,
+  authorization: ActionStatus["status"]["authorization"],
+  execution: ActionStatus["status"]["execution"],
+): FakeOrg[] {
   const orgs = twoOrgs();
   const extra = action(id, SITE_A, HASH_A, authorization);
   extra.status.status.execution = execution;
@@ -141,7 +146,7 @@ describe("fake API: cancel and invalidation only before dispatch", () => {
     expect(await api.cancelAction(ACTION_A2)).toEqual(first);
   });
 
-  it.each(["DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"])(
+  it.each(["DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"] as const)(
     "an action whose execution is %s can be neither cancelled nor invalidated",
     async (execution) => {
       const api = asA(withAction(X, "AUTHORIZED", execution));
