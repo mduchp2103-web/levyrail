@@ -10,11 +10,8 @@ import type { CostValues, Exact, ReceiptAmount } from "./planned.js";
 
 type Schemas = components["schemas"];
 /**
- * The status and the receipt as the screens read them. The API is moving from the managed
- * demo's shapes to `ActionStatusV1` / `ActionReceiptV1` (issue #351, api-spec §4.9): a delegated
- * action has no workflow, site or post, and its target is `generic`. These types accept both, so
- * the screens are ready before the OpenAPI document flips; on the flip the aliases become the
- * generated V1 schemas.
+ * The status and the receipt as the screens read them: the generated V1 schemas (issue #351,
+ * api-spec §4.9). A delegated action has no workflow, site or post, and its target is `generic`.
  */
 export type ActionStatus = Schemas["ActionStatusV1"];
 export type ReceiptTarget =
