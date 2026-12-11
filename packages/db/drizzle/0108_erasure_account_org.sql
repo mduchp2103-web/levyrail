@@ -14,8 +14,8 @@
 --
 -- The operator locks the roots before erasing: lock_account of a root locks it and its
 -- children (0042), which is exactly the set. infra/ops/erase-account.sh must lock the rows of
--- erasure_roots (C2, same deploy); until then it locks only A, and erase_account refuses a
--- signed-up person with account_not_locked (fails closed: nothing is erased).
+-- erasure_roots (C2, issue #1305; 0108 is not deployed before it). Until then it locks only A,
+-- and erase_account refuses a signed-up person with account_not_locked (fails closed).
 --
 -- erase_account: signature, results, errors and lock order are those of 0068; only the lines
 -- marked 0108 change. CREATE OR REPLACE keeps the owner and the REVOKE of 0068.

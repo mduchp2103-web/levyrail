@@ -159,14 +159,34 @@ describePg("erase_account erases the account org (0108, real Postgres)", () => {
       const sib = await sibling(a.account);
       await member(where === "a sibling client" ? sib : a.account, true);
       expect(await roots(a.person)).toEqual([a.client]);
-      await lock(a.account);
+      for (const o of await roots(a.person)) await lock(o);
       await lock(b.account);
       await erase(a.person, false);
       expect(await name(a.client)).toBe("Erased account");
       expect(await name(a.account)).toBe(`${a.local}'s account`);
       expect(await name(sib)).toBe("Sibling");
       expect(await name(b.account)).toBe(`${b.local}'s account`);
+      // The other person is untouched: their user keeps its name, their address is not erased.
+      const [guest] = await admin<{
+        display_name: string;
+        email: string;
+        deleted_at: string | null;
+      }>(
+        sql`select u.display_name, p.email, p.deleted_at from users u join people p on p.id = u.person_id
+             where u.org_id = ${where === "a sibling client" ? sib : a.account}::uuid`,
+      );
+      expect(guest?.display_name).toBe("Guest");
+      expect(guest?.email).toMatch(/^guest-\d+@example\.com$/);
+      expect(guest?.deleted_at).toBeNull();
     });
+
+  it("no runtime role can run erasure_roots", async () => {
+    const rows = await admin<{ n: string }>(
+      sql`select count(*) as n from pg_proc p, (values ('levyrail_app'), ('levyrail_auth'), ('levyrail_ops'), ('levyrail_worker'), ('public')) r(name)
+          where p.proname = 'erasure_roots' and has_function_privilege(r.name, p.oid, 'execute')`,
+    );
+    expect(rows[0]?.n).toBe("0");
+  });
 
   it("a user with no person in a sibling client does not make the account shared", async () => {
     const a = await signUp("india");
@@ -174,7 +194,7 @@ describePg("erase_account erases the account org (0108, real Postgres)", () => {
     const sib = await sibling(a.account);
     await member(sib, false);
     expect(await roots(a.person)).toEqual([a.account, a.client].sort());
-    await lock(a.account);
+    for (const o of await roots(a.person)) await lock(o);
     await lock(b.account);
     await erase(a.person, false);
     expect(await name(a.account)).toBe("Erased account");
