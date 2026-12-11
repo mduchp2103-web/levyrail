@@ -32,7 +32,8 @@ body {
   -webkit-font-smoothing: antialiased;
   /* An id or a hash in running text breaks rather than widening the page on a phone. */
   overflow-wrap: break-word;
-  /* Installed on an iPhone (viewport-fit=cover): clear of the notch and the home bar. 0 elsewhere. */
+  /* viewport-fit=cover: clear of the notch and the home bar on an iPhone, 0 elsewhere. A
+     position: fixed element does not get this padding and needs its own env(safe-area-inset-*). */
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
 }

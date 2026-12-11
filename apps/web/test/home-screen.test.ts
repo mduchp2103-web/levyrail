@@ -1,5 +1,6 @@
 // Đức 7619947422 item 3, 7620053305: the dashboard saved to a phone's home screen shows the
-// Levyrail logo (not a letter) and the short name "LR Dashboard", and opens like an app.
+// Levyrail logo (not a letter) and the short name "LR Dashboard", and opens in the browser,
+// which holds the session.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,11 +25,13 @@ describe("the dashboard on a phone's home screen", () => {
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
     expect(meta("apple-mobile-web-app-title")).toBe("LR Dashboard");
     expect(meta("application-name")).toBe("LR Dashboard");
-    expect(meta("apple-mobile-web-app-capable")).toBe("yes");
+    // Not an app of its own on iOS: there it would keep cookies apart from Safari's, where the
+    // sign-in link and OAuth leave the session (C7 on #1295). Đức decides on standalone later.
+    expect(meta("apple-mobile-web-app-capable")).toBeUndefined();
     expect(meta("theme-color")).toBe("#f5f4f0");
   });
 
-  it("the manifest: the names, standalone, the design colours and the icons", () => {
+  it("the manifest: the names, opening in the browser, the design colours and the icons", () => {
     const m = JSON.parse(file("public/manifest.webmanifest")) as {
       name: string;
       short_name: string;
@@ -41,7 +44,7 @@ describe("the dashboard on a phone's home screen", () => {
     expect(m).toMatchObject({
       name: "Levyrail Dashboard",
       short_name: "LR Dashboard",
-      display: "standalone",
+      display: "browser",
       start_url: "/",
       background_color: "#f5f4f0",
       theme_color: "#f5f4f0",
