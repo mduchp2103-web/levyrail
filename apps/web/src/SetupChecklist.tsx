@@ -36,7 +36,7 @@ const STATE: Record<Check | "manual", string> = {
  * The setup steps of the signed-in org (#278 7604429261, option A: existing reads only). Each tick
  * comes from the org's own data, read on every visit; nothing is stored, so a revoked key or a
  * removed chat account shows the step as not done again. `actionSeen` is what the page's own
- * action watch found (null while it looks), so the list asks for no action of its own. A person
+ * action watch found (null while it looks, "unknown" while its first look failed), so the list asks for no action of its own. A person
  * deciding an action cannot be read apart from a policy ALLOW today, so that step is not ticked.
  * Every step is in the list from the start with "Checking…", so nothing moves when answers come.
  */
@@ -46,7 +46,8 @@ export function SetupChecklist({
   keyMade,
 }: {
   api: SetupApi;
-  actionSeen: boolean | null;
+  /** null while the page's first look is out; "unknown" when it failed and is being retried. */
+  actionSeen: boolean | null | "unknown";
   keyMade: boolean;
 }) {
   const [reads, setReads] = useState<{
@@ -84,7 +85,14 @@ export function SetupChecklist({
       id: "action",
       label: "Your agent proposes its first action",
       to: "/install",
-      check: actionSeen === null ? "checking" : actionSeen ? "done" : "todo",
+      check:
+        actionSeen === null
+          ? "checking"
+          : actionSeen === "unknown"
+            ? "unknown"
+            : actionSeen
+              ? "done"
+              : "todo",
     },
     { id: "decide", label: "Approve or reject an action", to: "/", check: "manual" },
     {

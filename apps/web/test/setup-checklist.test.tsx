@@ -178,6 +178,31 @@ describe("setup checklist on /start", () => {
     expect(progress()).toBe("2 of 4 checked steps done.");
   });
 
+  it("says it could not check the first action while the page's look fails, then ticks it", async () => {
+    const orgs = twoOrgs();
+    orgs.signInAs(ORG_B);
+    const account = createFakeAccountApi(twoAccounts());
+    account.signInAs(ORG_B);
+    let failing = true;
+    const api = {
+      listActions: (): Promise<ActionList> =>
+        failing
+          ? Promise.reject(new TypeError("network"))
+          : Promise.resolve({ data: [OWN], next_cursor: null }),
+      createApiKey: (body: Parameters<typeof account.createApiKey>[0]) =>
+        account.createApiKey(body),
+    };
+    render(<Onboarding api={api} setup={orgs.api} userId={USER_A} workspace="Sample" pollMs={5} />);
+    await waitFor(() => {
+      expect(state("action")).toBe("unknown");
+    });
+    expect(screen.getByTestId("setup-action").textContent).toContain("Could not check");
+    failing = false;
+    await waitFor(() => {
+      expect(state("action")).toBe("done");
+    });
+  });
+
   it("is not shown without its reads", async () => {
     const account = createFakeAccountApi(twoAccounts());
     account.signInAs(ORG_A);

@@ -304,6 +304,26 @@ describe("the usage page shows the alerts with its first answers", () => {
   });
 });
 
+describe("the usage page does not hide the alerts for good behind a read that never answers", () => {
+  it.each([ORG_A, ORG_B])(
+    "for %s: they are shown after the wait, the usage still loading",
+    async (org) => {
+      const fake = createFakeAccountApi(twoAccounts());
+      fake.signInAs(org);
+      const api = {
+        ...fake,
+        getUsage: () => new Promise<never>(() => undefined), // never answers
+      };
+      render(<UsageAndSwitch api={api} alerts={api} settleMs={20} />);
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(screen.queryByRole("region", { name: "Alerts" })).toBeNull();
+      expect(await screen.findByRole("region", { name: "Alerts" })).toBeTruthy();
+    },
+  );
+});
+
 describe("the report page shows what is below the report with its first answer", () => {
   const brandingOf = (sent: string[], fail = false): BrandingApi => ({
     getReportBranding: () => {
