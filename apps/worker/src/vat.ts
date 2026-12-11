@@ -15,6 +15,7 @@ import {
 import { type ViesClient, httpViesClient, lookupVatNumber } from "@levyrail/taxid";
 import {
   type RatesSnapshot,
+  type VatBlock,
   type ViesInput,
   ratesAreFresh,
   vatInfo,
@@ -37,6 +38,8 @@ export const VIES_TIMEOUT_MS = 10_000;
 export const VIES_MAX_BYTES = 64 * 1024;
 
 const MINUTE = 60_000;
+/** Retries end 48 hours after the settlement (ADR-012 §2.4). */
+const RETRY_WINDOW_MS = 48 * 60 * MINUTE;
 
 /** Back-off of the retry after `unavailable`: 15 min × 2^attempts, at most 6 hours. */
 export function viesRetryDelayMs(attempts: number): number {
@@ -83,7 +86,9 @@ const viesOf = (block: Record<string, unknown>): ViesRecord | null =>
  * Runs one claimed `vat.info` job. `stored`: a new version; `unchanged`: the answer changed
  * nothing; `requeued` is added when VIES was unavailable and the job was queued again; `gone`: the
  * action has no VAT facts for this org any more; `rates_changed`: the table this worker carries is
- * not the one of version 1, so it cannot make a later version (the job ends, the block stays).
+ * not the one of version 1, so it cannot make a later version (the job ends, the block stays);
+ * `window_over`: a retry that runs more than 48 hours after `as_of` (ends, asks nothing);
+ * `invalid`: the block cannot be made or is not the contract's (ends, stores nothing).
  */
 export async function runVatInfo(
   deps: WorkerDeps & { readonly vat: VatDeps },
@@ -103,6 +108,12 @@ export async function runVatInfo(
     await withOrg(deps.db, job.orgId, (tx) => finishJob(tx, job, "cancelled"));
     return "rates_changed";
   }
+  // A retry runs only inside the window it was queued in (spec §6: "for up to 48 hours").
+  if (loaded.latest !== null && deps.now().getTime() > loaded.asOf.getTime() + RETRY_WINDOW_MS) {
+    log("worker vat.info: vat_retry_window_over");
+    await withOrg(deps.db, job.orgId, (tx) => finishJob(tx, job, "cancelled"));
+    return "window_over";
+  }
   if (!ratesAreFresh(rates, loaded.asOf)) log("worker vat.info: vat_rates_stale");
 
   // Outside any transaction: VIES may take seconds, and a read may be asked again.
@@ -113,22 +124,35 @@ export async function runVatInfo(
     const answer = await lookupVatNumber(vies, `${need.prefix}${need.number}`);
     const checkedAt = deps.now();
     check = { result: answer.result, checkedAt, consultationNumber: answer.consultationNumber };
-    // The same answer as the latest version keeps its time, so it stores no new version (§2.4).
+    // ADR-012 §2.4: "an answer that changes nothing stores no version". The same answer as the
+    // latest version keeps that version's time, so the block is equal and no version is stored;
+    // every try keeps its own time in `vat_checks`.
     const before = loaded.latest === null ? null : viesOf(loaded.latest.block);
+    const beforeAt = before === null ? Number.NaN : Date.parse(before.checked_at);
     const same =
       before !== null &&
+      !Number.isNaN(beforeAt) &&
       before.result === answer.result &&
       before.consultation_number === answer.consultationNumber;
     input = {
       state: "answered",
       result: answer.result,
-      checkedAt: same ? new Date(before.checked_at) : checkedAt,
+      checkedAt: same ? new Date(beforeAt) : checkedAt,
       consultationNumber: answer.consultationNumber,
     };
   }
-  const block = vatInfo(loaded.facts, rates, input, loaded.asOf);
-  // The block must be the contract's once the row adds `version` and `as_of`; never stored otherwise.
-  VatInfo.parse({ ...block, version: 1, as_of: loaded.asOf.toISOString() });
+  let block: VatBlock;
+  try {
+    block = vatInfo(loaded.facts, rates, input, loaded.asOf);
+    // The contract's block once the row adds `version` and `as_of`; never stored otherwise.
+    VatInfo.parse({ ...block, version: 1, as_of: loaded.asOf.toISOString() });
+  } catch {
+    // The same facts and table fail the same way on every run: end the job instead of asking
+    // VIES again each lease. The receipt keeps its latest version (or `pending`).
+    log("worker vat.info: vat_block_invalid");
+    await withOrg(deps.db, job.orgId, (tx) => finishJob(tx, job, "cancelled"));
+    return "invalid";
+  }
   const unavailable = check?.result === "unavailable";
   const r = await withOrg(deps.db, job.orgId, (tx) =>
     storeVatInfo(tx, {

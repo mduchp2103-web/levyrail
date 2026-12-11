@@ -15,7 +15,7 @@ import {
 import type { ViesClient, ViesRequest } from "@levyrail/taxid";
 import { RATES, type RatesSnapshot } from "@levyrail/vat-info";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { type WorkerDeps, kindsFor, tick } from "../src/index.js";
 import { hex } from "../../../packages/db/test/action-fixtures.js";
 import {
@@ -84,11 +84,28 @@ describePg("the vat.info job in the worker (real Postgres)", () => {
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
-    const [d] = await queryRows<{ d: string }>(pgx.admin, sql`select current_date::text as d`);
+    const [d] = await queryRows<{ d: string }>(
+      pgx.admin,
+      sql`select (now() at time zone 'UTC')::date::text as d`,
+    );
     fresh = { ...RATES, retrievedOn: d?.d ?? "" };
   });
   afterAll(async () => {
     await pgx.close();
+  });
+  /** Everything the process printed during a case: never a VAT number or a VIES reply. */
+  let printed: string[] = [];
+  beforeEach(() => {
+    printed = [];
+    for (const m of ["log", "warn", "error"] as const)
+      vi.spyOn(console, m).mockImplementation((...a: unknown[]) => {
+        printed.push(a.map(String).join(" "));
+      });
+  });
+  afterEach(() => {
+    expect(printed.join("\n")).not.toContain(VAT_NUMBER);
+    expect(lines.join("\n")).not.toContain(VAT_NUMBER);
+    vi.restoreAllMocks();
   });
 
   const deps = (vies: ViesClient, rates: RatesSnapshot = fresh): WorkerDeps => ({
@@ -296,8 +313,14 @@ describePg("the vat.info job in the worker (real Postgres)", () => {
     // Tenant B's domestic action was never retried and never touched VIES.
     expect((await stateOf(actB)).blocks).toHaveLength(1);
     expect(vies.asked).toHaveLength(3);
-    // No VAT number and no VIES reply in the operator log.
-    expect(lines.join("\n")).not.toContain(VAT_NUMBER);
+    // ADR-012 §2.4: the unchanged answer kept the time of version 1; each try has its own row.
+    const times = await queryRows<{ t: string }>(
+      pgx.admin,
+      sql`select checked_at as t from vat_checks where action_id = ${actA}::uuid order by attempt`,
+    );
+    const v1 = s2.blocks[0]?.block["vies"] as { checked_at: string } | null;
+    expect(v1?.checked_at).toBe(new Date(times[0]?.t ?? "").toISOString());
+    expect(new Date(times[1]?.t ?? "").getTime()).toBeGreaterThan(Date.parse(v1?.checked_at ?? ""));
   });
 
   it("a stale table: needs_review, VIES not asked, one log line with a fixed code", async () => {
@@ -343,5 +366,52 @@ describePg("the vat.info job in the worker (real Postgres)", () => {
     expect(s.blocks.map((x) => x.block["outcome"])).toEqual(["not_checked"]);
     expect(lines.slice(before)).toEqual(["worker vat.info: vat_rates_changed"]);
     expect((await stateOf(actB)).blocks.map((x) => x.org_id)).toEqual([b.org]);
+  });
+
+  it("a block the contract refuses ends the job: nothing stored, one log line, not claimed again", async () => {
+    const [a, b] = await pair();
+    const actA = await settle(a, domestic);
+    const actB = await settle(b, domestic);
+    // A table whose rate is not a decimal: the block cannot be made.
+    const broken = {
+      ...fresh,
+      rate: () => ({ iso: "PL", standard: "abc", situationOn: "2026-01-01" }),
+    };
+    const before = lines.length;
+    const r = await run(deps(fakeVies().client, broken));
+    expect([r.get(actA), r.get(actB)]).toEqual(["invalid", "invalid"]);
+    for (const act of [actA, actB]) {
+      const s = await stateOf(act);
+      expect(s.jobs).toEqual(["cancelled"]);
+      expect(s.blocks).toEqual([]);
+    }
+    expect(lines.slice(before)).toEqual([
+      "worker vat.info: vat_block_invalid",
+      "worker vat.info: vat_block_invalid",
+    ]);
+    later();
+    expect((await run(deps(fakeVies().client))).size).toBe(0);
+  });
+
+  it("a retry that runs more than 48 hours after as_of asks nothing and ends", async () => {
+    const [a, b] = await pair();
+    const actA = await settle(a, crossBorder);
+    const actB = await settle(b, crossBorder);
+    const r1 = await run(deps(fakeVies("unavailable", "unavailable").client));
+    expect([r1.get(actA), r1.get(actB)]).toEqual(["stored_requeued", "stored_requeued"]);
+    ahead += 49 * HOUR;
+    const vies = fakeVies("valid", "valid");
+    const r2 = await run(deps(vies.client));
+    expect([r2.get(actA), r2.get(actB)]).toEqual(["window_over", "window_over"]);
+    expect(vies.asked).toEqual([]);
+    for (const [act, t] of [
+      [actA, a],
+      [actB, b],
+    ] as const) {
+      const s = await stateOf(act);
+      expect(s.jobs).toEqual(["done", "cancelled"]);
+      expect(s.checks).toEqual([`unavailable@${t.org}`]);
+      expect(s.blocks.map((x) => x.block["outcome"])).toEqual(["not_checked"]);
+    }
   });
 });
