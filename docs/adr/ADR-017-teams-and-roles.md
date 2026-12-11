@@ -1,24 +1,29 @@
-# ADR-017 — Teams and roles: inviting people into a client org, and who may do what
+# ADR-017 — Roles in a client org: who may do what
 
 - Status: **Proposed** (wave 2, coordinator 10/12/2026, issue #278 comment 7602694652: "nhóm + vai
   trò (mời người, ai duyệt gì)"; the founder asked for an ADR first because it touches auth and
   RLS, 7604715563)
 - Date: 2026-12-11
 - Ticket: wave 2 · hard rules 2, 3, 4 and 16
-- Amends: ADR-005 §2.2 ("in the beta a person has exactly one `users` row", already widened by §12)
-  and §2.3 ("what a session is": every user holds every human scope); ADR-001 §10 (who may decide
-  an approval); ADR-008 §2.1 and §2.5 (who may write a policy or set a kill switch)
-- Owner of the code that follows: the migration, the database functions and their tests are C1's;
-  the routes, the e-mail and the session and key checks in `apps/api/src/auth/**` are C2's; the
-  API spec and OpenAPI are C3's; the dashboard is C5's
+- Amends: ADR-005 §2.3 ("what a session is": every user holds every human scope), §2.9 (who may
+  create and revoke keys) and §12 item 9 (who may add a client); ADR-001 §2 and §10 and migrations
+  0021/0036 (a user of the parent agency may approve for a client); ADR-008 §2.1 and §2.5 (who may
+  write a policy or set a kill switch)
+- Followed by: **ADR-017a** (inviting people, the sign-in that accepts an invitation, removing a
+  member, erasure of a shared org). Nothing of the invitation or removal code starts before
+  ADR-017a is accepted (§3 item 6).
+- Owner of the code that follows: the migrations, the database functions and their tests are
+  C1's; the scope check in `apps/api/src/auth/**` and the routes are C2's; the API spec and
+  OpenAPI are C3's; the dashboard is C5's
 
 ## 1. Context
 
 Today every `users` row of a client org can do everything a person can do in that org: decide
-approvals, write the policy, set the kill switch, create API keys, add clients (ADR-005 §2.3,
-§2.9, §12). That is right while one person is one org. Wave 2 adds **teams**: an owner invites
-other people into a client org, and each person gets a **role** that says what they may do. A
-viewer must not approve; an approver must not rewrite the policy that decides what needs approval.
+approvals, write the policy, set the kill switch, resolve an UNKNOWN outcome, set wallet limits,
+connect accounts, create API keys, add clients (ADR-005 §2.3, §2.9, §12). That is right while one
+person is one org. Wave 2 adds **teams**: several people in one client org, each with a **role**
+that says what they may change. A viewer must not approve; an approver must not rewrite the policy
+that decides what needs approval.
 
 What exists already and stays:
 
@@ -26,192 +31,214 @@ What exists already and stays:
   (`UNIQUE (person_id, org_id)`, 0027). Tenant scope is the user's org, never the person (ADR-005
   §2.2). A session is bound to exactly one user and one org (ADR-005 §2.3, §12 item 1).
 - An agency's clients are child orgs of one account org; a person moves between the clients where
-  they have a user by switching the session (ADR-005 §12).
+  they have a user by switching the session (ADR-005 §12). Users are created by the sign-in
+  functions (`sign_in_with_magic_link` and the OAuth sign-in, 0072 and later) and by
+  `add_client_org` (0089).
 - RLS separates orgs. It does not separate people inside one org, and this ADR does not change
-  that: every member sees the org's data. Roles limit **what a member may change**, not what they
-  may read (§3 item 1).
+  that: every member reads everything of the org. Roles limit **what a member may change** (§3
+  item 1).
+
+This ADR decides the roles and where they are enforced. It is useful on its own: an owner can lower
+a member's role (for example, an agency user who should only watch a client).
 
 ## 2. Decision
 
 ### 2.1 A role per user
 
-`users` gains `role text NOT NULL`, one of:
-
-| Role       | May                                                                                                                                                                                         |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `owner`    | everything of `admin`, plus: change any role, remove any member, invite an `admin` or `owner`                                                                                               |
-| `admin`    | everything of `approver`, plus: write the policy, set and clear the kill switch, create and revoke API keys, invite and remove `approver`s and `viewer`s, add a client (ADR-005 §12 item 9) |
-| `approver` | everything of `viewer`, plus: decide approvals (dashboard, API key, chat button)                                                                                                            |
-| `viewer`   | read actions, receipts, the report and the policy; nothing else                                                                                                                             |
+`users` gains `role text NOT NULL` (no default), one of `owner`, `admin`, `approver`, `viewer`.
 
 - **Existing rows become `owner`** in the migration: today each user can do everything, so the
-  change takes nothing away from anyone. New users from sign-up (`provision_account`) and from
-  "add a client" (ADR-005 §12 item 9) are `owner`.
+  change takes nothing away from anyone. The sign-in functions and `add_client_org` set `owner`
+  explicitly for the user they create.
 - **A role is per client org.** A person can be `owner` in client A1 and `viewer` in A2. A
   session's role is the role of its user, read on every request with the session row (no cache
   across requests), so a lowered role takes effect on the next request.
-- **At least one owner.** Every client org always has at least one user with role `owner` who is
-  not removed. A change that would leave none is refused by the database (§2.5), not only by the
-  API.
+- **Who may set it.** A guard trigger on `users` (like `guard_users_person`) refuses an `INSERT`
+  without an explicit role and any `UPDATE` of `role` except inside the owner functions of §2.4
+  (they set a transaction-local flag the guard reads, as the existing guards do). The runtime role
+  keeps its `INSERT` on `users` (0013) but cannot choose or change a role through it.
+- **Active owner** = `role = 'owner'` and `person_id IS NOT NULL` (a legacy row with no person
+  cannot sign in, so it cannot hold the org). ADR-017a adds `removed_at IS NULL` to this definition.
+- **Account (parent) orgs.** Today no user is created in an account org (only in its clients). The
+  migration counts users in orgs that have children and **fails** if there are any, so that case is
+  decided before it exists rather than guessed (§2.3).
 
-### 2.2 Role → scopes
+### 2.2 Every session write has a minimum role (default deny)
 
-A person's principal (session or person API key) gets the scopes of its role, intersected with the
-key's own scopes for a key:
+The API refuses a route whose minimum role the principal does not hold, with `403
+insufficient_role`, before the route runs. **A session or person-key route that is not in this
+table needs `owner`**, and a drift test (like `apps/web/test/csrf-read-drift.test.ts`) scans the
+routes of `apps/api/src` and fails when a route that takes a session or a person key has no entry
+(C2 writes it; the scan fails closed).
 
-| Scope               | owner | admin | approver | viewer |
-| ------------------- | :---: | :---: | :------: | :----: |
-| `actions:read`      |   ✓   |   ✓   |    ✓     |   ✓    |
-| `receipts:read`     |   ✓   |   ✓   |    ✓     |   ✓    |
-| `approvals:decide`  |   ✓   |   ✓   |    ✓     |        |
-| `policies:write`    |   ✓   |   ✓   |          |        |
-| `kill_switch:write` |   ✓   |   ✓   |          |        |
-| `members:write`     |   ✓   |  ✓¹   |          |        |
-| `keys:write`²       |   ✓   |   ✓   |          |        |
+| Minimum role | Routes (method and path as at `main` 11/12)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `viewer`     | every `GET` a session may read today; `DELETE /v1/session`; `POST /v1/session/client` (switching only moves to an org where the person has a user, whose own role then applies); `POST /v1/policy/preview` (writes nothing); the person's own chat link and its confirmation (`POST /v1/chat/links`, `POST /v1/chat/identities/:id/confirm`, `DELETE /v1/chat/identities/:id` of their own identity); the person's own e-mail check (`POST /v1/notifications/email-checks`, `…/confirm`)                                                                              |
+| `approver`   | `POST /v1/approvals/:action_id/decision`; `POST /v1/actions/:id/cancel` as a person                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `admin`      | `POST /v1/policy/versions`; `POST /v1/kill-switch`; `POST /v1/actions/:id/resolution` (the manual outcome of an UNKNOWN, hard rule 5); `POST /v1/actions/:id/publication`; `PUT /v1/wallets/limits`; `POST /v1/connectors/accounts`, `DELETE /v1/connectors/accounts/:id`, `POST /v1/connectors/oauth/:provider/start`; `POST /v1/workflows`; `POST /v1/chat/slack/install`, `DELETE /v1/chat/slack/installation`; `PUT /v1/notifications/settings`; `PUT /v1/anomaly/settings`; `PUT /v1/report/branding`; creating an agent key, revoking any key of the org (§2.3) |
+| `owner`      | setting roles (§2.4); `POST /v1/clients` (§2.5); anything not listed above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
-¹ an admin may invite, and remove, only `approver` and `viewer`. ² the session-only key routes of
-ADR-005 §2.9; not a scope a key can carry.
+- A **person key** carries the scopes fixed by its kind (ADR-005 §2.9, unchanged). Its effective
+  scopes are those **∩ the scopes of its user's current role**, computed **at use**. Lowering a
+  role therefore takes effect on every key of that user at once, without rewriting the key.
+- **Agent keys** are unchanged: they hold no person scope (0011, 0036). An agent never approves
+  (ADR-001 §10).
+- **Flows in several steps** (a connect callback, a chat link confirmation, a Slack install, an
+  e-mail check confirmation) check the role again when they complete, not only when they start. A
+  flow started by an admin who is a viewer by the callback is refused like a new request.
 
-- **Keys follow their person.** A person key's effective scopes are `key.scopes ∩ scopes(role of
-key.user_id)`, computed **at use**, so lowering a role takes effect on every key of that user at
-  once without rewriting the key. A key created while the person was `admin` keeps its stored
-  scopes; they simply stop working above the current role. A key whose user was removed (§2.4) is
-  revoked in the same transaction.
-- **Agent keys are unchanged.** They hold no person scope (`PERSON_ONLY_SCOPES`, 0011 checks).
-- **Creating a key** may not ask for a scope above the creator's role (`403 insufficient_role`).
+### 2.3 Keys
 
-### 2.3 Inviting a person
+- Any role may create and revoke **its own person key** (ADR-005 §2.9 kinds; the key's scopes are
+  then limited by §2.2 at use). This is how an approver decides from a script or a tool.
+- **Agent keys** are created by `admin` or `owner` only. **Revoking another user's key** (person or
+  agent) needs `admin` or `owner`: it is a safety action, so it is not reserved to the owner.
+- The key-creation function refuses an agent key whose `created_by_user_id` is not an active
+  `admin`/`owner` of the key's org (database check, not only the API).
 
-New table `invitations` (`id`, `org_id`, `email` normalised as ADR-005 §2.1, `role`,
-`token_hash` (SHA-256, the token is never stored), `invited_by_user_id`, `created_at`,
-`expires_at` = +7 days, `accepted_at`, `accepted_user_id`, `revoked_at`). RLS by `org_id`; the
-runtime role reads it, writes only through functions.
+### 2.4 Changing a role, and the last owner
 
-1. **Invite** (`members:write`; an admin only for `approver`/`viewer`): `create_invitation(email,
-role)` inside `withOrg`. At most `LEVYRAIL_MAX_OPEN_INVITES` (default 20) open invitations per
-   org (`409 invite_limit_reached`). Inviting an address that already has a user in the org is
-   `409 already_member`. A second open invitation for the same address and org replaces the first
-   (the first gets `revoked_at`). The e-mail with the link is C2's (ADR-005 §2.7 sender), sent
-   after commit; the link carries the token once.
-2. **Accept** (`accept_invitation(token)`, in the sign-in transaction, role `levyrail_auth` as
-   ADR-005a): the person signs in with the **invited address** (magic link or OAuth identity whose
-   verified e-mail is that address). The function checks the token hash, not expired, not revoked,
-   not accepted, and **the signed-in person's e-mail equals the invitation's**; then creates the
-   `users` row (`person_id`, `role` of the invitation, display name = local part) and sets
-   `accepted_at`, `accepted_user_id`. A person without a `people` row gets one as at sign-up, but
-   **no** account org or sample workspace is created for an invited person (they join, they do not
-   sign up). A wrong address, an unknown, expired, revoked or used token all give the same `404
-not_found` (ADR-005 §12 item 6).
-3. **Revoke** an open invitation (`members:write`): sets `revoked_at`.
-4. **Which org.** An invitation is to one client org. An agency that wants a person in three
-   clients sends three invitations; there is no account-wide membership in v1 (§3 item 3).
-5. **The invited person's other orgs.** Accepting does not touch any other org of the person. In
-   the session's client list (ADR-005 §12 item 8) the new org appears only if it is a client of the
-   same account as the session's org; a person invited into **another account's** client reaches
-   it by signing in again and choosing it (C2 decides the sign-in picker; it is a route question,
-   not a database one).
+- `set_member_role(actor_user_id, user_id, role)`: the actor must be an active `owner` of the org.
+  It writes the change and a `membership_events` row (§2.7) in one transaction.
+- **The race.** Owners X and Y lowering each other at the same time must not leave the org with no
+  owner. Every function that changes `role` (and, in ADR-017a, `removed_at`) first takes the org row
+  with `SELECT … FROM organizations WHERE id = $org FOR NO KEY UPDATE`. It does not use `FOR UPDATE`:
+  writers hold `FOR KEY SHARE` on the org row (0068), and `FOR NO KEY UPDATE` does not conflict with
+  it. It then counts active owners under that lock and refuses (`409 last_owner`) a change that
+  would leave none. A deferred constraint trigger on `users` repeats the count at commit as a
+  backstop.
+- An owner may lower their own role if another active owner remains.
 
-### 2.4 Changing a role, removing a member
+### 2.5 Users of the parent org, and adding a client
 
-- `set_member_role(user_id, role)` (`members:write`; an admin may set only `approver`/`viewer` on a
-  user who is not `owner`/`admin`). Refused if it leaves no owner.
-- `remove_member(user_id)` (`members:write`, same limits). A `users` row is never deleted (it is
-  referenced by approvals, events and receipts). It gets `removed_at`; in the **same
-  transaction** every session of that user gets `revoked_at`, every API key of that user gets
-  `revoked_at`, and every chat identity bound to that user is unbound (ADR-013). A removed user
-  cannot sign in to that org, is not listed, and is refused by every check of §2.5. Refused if it
-  leaves no owner. A person may remove themselves (leave), unless they are the last owner.
-- Removing is not erasing: personal data of a removed user follows ADR-005 §2.8 and the erasure
-  path as today.
+- **The parent exception closes.** Today `check_refs_same_org` (0021) lets
+  `approvals.approver_user_id` and a person key's `user_id` be a user of the **parent** (agency)
+  org, so an agency user approves for its client (0036). With roles, that user would hold a role in
+  no client and could approve in every one. From this ADR on, the approver and the person of a key
+  must be a user of **exactly** the action's or key's org, with the role that the decision needs.
+  An agency person works in a client through their own user there (ADR-005 §12). The migration
+  first counts approvals and live person keys that use the exception and **fails** if there are
+  any, so no existing decision or key is silently invalidated. On staging and in production today
+  there are none: provisioning creates no user in an account org (§2.1).
+- **Adding a client** (`POST /v1/clients`, `add_client_org`, ADR-005 §12 item 9) needs an active
+  `owner` of the current client **who is the account's holder**. The account org gets
+  `holder_person_id`, set by the sign-in function that provisions the account and backfilled from
+  the one person who has users in its clients. If there is more than one such person, it is left
+  null, and then nobody may add a client until the operator sets it. An admin or owner invited from
+  another account cannot create orgs in this one or spend its client limit.
 
-### 2.5 Where the role is enforced
+### 2.6 Where the database checks the role
 
-The API checks the scopes of §2.2 before a route runs (C2). The database checks again, so a bug
-in one route cannot give a viewer a write (defence in depth, as `api_keys_person_scopes_need_user`
-already does for agents):
+The API checks §2.2 before a route runs (C2). The database checks again, so a route that uses the
+wrong credential or forgets the check still cannot give a viewer a write:
 
-- **Approvals:** a trigger on `approvals` insert refuses a row whose `approver_user_id` is removed
-  or has role `viewer` (SQLSTATE `42501`). The chat path checks the same in `begin_chat_press`
-  (0077), so a press by a downgraded or removed person decides nothing (this is the role that
-  #995 found missing: C4 on #995, scope.md §4 item 4).
-- **Policy:** the insert of a policy version refuses a `created_by_user_id` that is removed or not
-  `owner`/`admin`.
-- **Kill switch:** `set_kill_switch` refuses an `actor_user_id` that is removed or not
-  `owner`/`admin`.
-- **Members:** the functions of §2.3 and §2.4 take the caller as `actor_user_id`, which the API
-  takes from the credential (the session's or key's user, never a body field), as it already does
-  for `approver_user_id`. The function checks that this user is of `app.org_id`, not removed, and
-  has the role the change needs.
-- **What this protects against.** These checks stop a route that uses the wrong credential or forgets
-  a scope check. They do not stop SQL run as the runtime role, which could name another user of the
-  same org as the actor. That is the same trust as `approvals.approver_user_id` today (ADR-001 §10),
-  and it stays inside one org (RLS). A per-request `app.user_id` set from the credential would close
-  it; it is noted as a follow-up for the audit (§3 item 5), not part of v1.
-- **Last owner:** a constraint trigger, deferred to commit, on `users` refuses any transaction that
-  leaves a client org with users but no active owner.
+- **Approvals:** a trigger on `approvals` insert requires that `approver_user_id` is a user of
+  exactly the action's org with `role IN ('owner', 'admin', 'approver')`. It takes that `users` row
+  `FOR SHARE`, so a concurrent change of role waits for the decision, or the decision waits for the
+  change. Otherwise it fails with SQLSTATE `42501`. It stores the role in `approvals.approver_role`.
+- **Chat:** `begin_chat_press` (0077) refuses, with the new outcome `role_not_allowed` (reply text
+  "You can no longer approve in this workspace."), a press whose identity's user does not have such
+  a role. It decides nothing and writes a refusal row, as the other refusals do. A prompt is sent
+  **with buttons** only to live identities whose user is `approver` or above; a viewer's identity
+  gets no prompt. This is the role that #995 found missing (scope.md §4 item 4).
+- **Policy, kill switch, manual resolution, wallet limits:** the insert of a policy version, and
+  the functions behind `set_kill_switch`, the manual outcome of an UNKNOWN, and the wallet limits,
+  require that the acting user (`created_by_user_id`, `actor_user_id`) is a user of exactly that org
+  with `role IN ('owner', 'admin')`. The users row is taken `FOR SHARE` as above.
+- **Allow-lists only.** Every check names the roles that may act (`IN (…)`), never the roles that
+  may not, so a role added later is denied until a decision adds it.
+- **What this protects against.** The acting user is passed by the API from the credential (the
+  session's or key's user, never a body field), as `approver_user_id` already is. These checks stop
+  a route that uses the wrong principal or forgets a scope check. They do not stop SQL run as the
+  runtime role, which could name another user of the same org as the actor. That is the same trust
+  as `approver_user_id` today, and it stays inside one org (RLS). See §3 item 5.
 
-### 2.6 Events (hard rule 3)
+### 2.7 Events and receipts
 
-Append-only `membership_events` (`org_id`, `kind` ∈ `invited`, `invitation_revoked`, `joined`,
-`role_changed`, `removed`; `subject_user_id` or `invitation_id`; `actor_user_id`; `from_role`,
-`to_role`; `at`), written in the same transaction as the change. No e-mail address in the event
-(the invitation row holds it and follows §2.8 retention). The receipt of an action records the
-approver's role at decision time (`approvals.approver_role`, set by the trigger of §2.5), so a
-later role change never rewrites what a receipt says (hard rule 4 spirit: what was true at the
-decision stays).
-
-### 2.7 What does not change
-
-- RLS is still by org only. Every member reads everything of the org (§3 item 1).
-- The approval rule is unchanged: one approval decides an action; any `owner`/`admin`/`approver`
-  may give it. "Who approves what" beyond the role (two approvers, an approver per rule) is not in
-  v1 (§3 item 2).
-- An agent never approves (ADR-001 §10).
+- Append-only `membership_events` (`org_id`, `kind` ∈ `role_changed`; ADR-017a adds the invitation
+  and removal kinds; `subject_user_id`, `actor_user_id`, `from_role`, `to_role`, `at`), with RLS by
+  org and a same-tenant check on both user columns. Written in the same transaction as the change
+  (hard rule 3).
+- `approvals.approver_role` is stored with each new decision (§2.6), so what was true when the
+  decision was made stays recorded after a later role change. Rows from before the migration get
+  `owner`, which is what every user was.
+- **The receipt does not change in this ADR.** Showing the approver's role on a receipt would change
+  what a receipt says (hard rule 8). It needs a field name, a version, a contracts and OpenAPI change
+  (C3), and a decision on whether the public and redacted receipt (ADR-010) shows it. That is a
+  later amendment, if the founder wants it.
 
 ## 3. Rejected or later
 
 1. **Row-level visibility per member** (a viewer sees only some agents): needs per-person RLS and
    breaks "one org per request is the whole scope". Later, with its own ADR.
-2. **Approvers per policy rule, or N-of-M approvals:** changes the meaning of an approval (hard rule 4) and of the receipt. Later, with its own ADR; the role column here does not block it.
-3. **Account-wide membership** (one invitation for every client of an agency): convenient, but it
-   would give a person rows in orgs added later without an act in those orgs. v1 is per client.
+2. **Approvers per policy rule, or N-of-M approvals:** changes the meaning of an approval (hard rule 4) and of the receipt. Later, with its own ADR; the role column does not block it.
+3. **Account-wide roles** (one role for every client of an agency): this would give a person power
+   in orgs added later without an act in those orgs. v1 is per client.
 4. **Custom roles:** four fixed roles cover the wave-2 ask.
-5. **The acting user set by the database session** (`app.user_id` next to `app.org_id`, set only
-   from the credential, and every actor column defaulted from it): it would also hold against SQL
-   run as the runtime role. It changes every write path that records an actor, so it is a question
-   for the 24/12 audit, not part of this ADR.
+5. **The acting user set in the database session** (`app.user_id` next to `app.org_id`, set only
+   from the credential, with every actor column checked against it): this would also hold against
+   SQL run as the runtime role. It changes every write path that records an actor, so it is a
+   question for the 24/12 audit, not part of this ADR.
+6. **ADR-017a**, before any of its code, must decide:
+   - how an invitation token reaches the sign-in transaction;
+   - that accepting creates no account or sample workspace;
+   - that the new session lands on the invited org;
+   - a sign-in target limited to orgs where the person has an active user;
+   - single use of the token (one `UPDATE … RETURNING`);
+   - the same not-found answer for every bad token;
+   - send limits per org and per address;
+   - that a demoted or removed inviter's open invitations are revoked;
+   - re-inviting a removed member (reactivate the row);
+   - `removed_at`, and that every function that picks a user by `person_id` (sign-in landing, client list and switch, `add_client_org`, OAuth sign-in) skips removed users, with a defined answer for a person with no active user;
+   - what happens on removal: sessions, keys, chat identities (`state = 'revoked'`), and agent keys the removed person created;
+   - erasure of a person in a shared org (`erase_account`, 0068; ADR-005 §12 item 13);
+   - lock (ADR-005 §2.4) for invitations;
+   - who may read invitee addresses.
 
 ## 4. Effect on the hard rules
 
-- **Rule 2:** the role is read from the credential's user, never from a body. A foreign org's user,
-  invitation or member id answers the generic 404.
-- **Rule 3:** each change and its `membership_events` row commit together.
+- **Rule 2:** the role is read from the credential's user, never from a body. A foreign org's user
+  id answers the generic 404. The parent exception is closed (§2.5), so a role is always the role
+  in exactly the org acted on.
+- **Rule 3:** each role change and its `membership_events` row commit together.
 - **Rule 4:** the approver's role is stored on the approval; a later change does not alter a
-  decided approval or its receipt.
-- **Rule 16:** every test uses two orgs (two accounts) and, for agencies, two clients of one account.
+  decided approval.
+- **Rule 16:** every test uses two accounts and, for agencies, two clients of one account.
 
 ## 5. Acceptance tests (database, two tenants)
 
-1. Migration: every existing user is `owner`; `provision_account` and "add a client" create
-   `owner`s.
-2. A `viewer` cannot insert an approval (42501), even through `decideApproval` called directly; an
-   `approver` can; a removed user cannot; `approvals.approver_role` is stored.
-3. A `viewer` or `approver` cannot write a policy version or set the kill switch; an `admin` can.
-4. Invite → accept with the right address creates a user with the invited role and a `joined`
-   event; a wrong address, an expired, revoked, used or foreign token gives the same not-found
-   answer; org B never sees org A's invitations.
-5. An admin cannot invite an `owner`/`admin`, cannot change an owner's role, cannot remove an
-   owner. The last owner can be neither lowered nor removed, nor leave.
-6. Removing a member revokes their sessions and keys and unbinds their chat identities in the same
-   transaction; their chat press decides nothing.
-7. A person key's effective scopes drop at once when the role is lowered, without touching the key.
-8. A person who is `owner` in A1 and `viewer` in A2 (same account) has the A2 limits in an A2
-   session after a switch (ADR-005 §12).
+1. **Migration:**
+   - every existing user is `owner`;
+   - old approvals get `approver_role = 'owner'`;
+   - the migration fails on a database with a user in an account org, or with an approval or live person key that uses the parent exception.
+2. **Approvals:**
+   - a `viewer` cannot insert an approval (`42501`), even through `decideApproval` called directly;
+   - an `approver` can, and `approvals.approver_role` is stored;
+   - a user of the parent org cannot approve in a child where they have no user;
+   - a person who is `owner` in A1 and `viewer` in A2 cannot approve in A2.
+3. **Concurrent role change:** a decision and a demotion of the same approver at the same time; the decision either commits with the old role or is refused, and never commits after the demotion has committed.
+4. **Admin-only writes:** a `viewer` or `approver` cannot write a policy version, set the kill switch, resolve an UNKNOWN or set wallet limits; an `admin` can.
+5. **Chat:** a chat press by a demoted identity's user decides nothing and is refused with `role_not_allowed`; a viewer's identity is sent no buttons.
+6. **Roles:**
+   - only an owner can set roles;
+   - the last active owner can be lowered by nobody;
+   - two connections where owners X and Y lower each other: exactly one commits;
+   - a row with no `person_id` does not count as an owner.
+7. **Guard:** the runtime role cannot insert a user without a role or change a role directly.
+8. **Keys:**
+   - a person key's effective scopes drop at once when the role is lowered, without touching the key;
+   - an approver can create its own person key and decide with it;
+   - an approver cannot create an agent key, in the database as well as the API.
+9. **Adding a client:** an `owner` who is not the account's holder cannot add a client; the holder can.
+10. **Routes (API, C2):** the drift test fails on a session route without a role entry; every row of §2.2 has a test that the role below the minimum gets `403 insufficient_role`.
 
-## 6. Expected migration (C1)
+## 6. Expected migrations (C1), split by layer (rule 11)
 
-One migration: `users.role` and `users.removed_at`; `invitations`; `membership_events`;
-`approvals.approver_role`; the functions of §2.3–§2.4; the triggers of §2.5; grants (runtime role:
-read `invitations` and `membership_events` of its org, execute the member functions; `levyrail_auth`:
-execute `accept_invitation`). Tests as §5. Routes, e-mail and the scope check in the API follow in
-C2's PRs after the migration is merged.
+1. `users.role` (backfill and the checks of §2.1), the guard trigger, `organizations.holder_person_id`
+   (backfill), closing the parent exception, `approvals.approver_role`, and the database checks of
+   §2.6 for approvals, policy, kill switch, resolution and wallet limits. Tests 1–4, 7 and 9.
+2. `membership_events`, `set_member_role` with the org lock and the last-owner trigger, the
+   key-creation check of §2.3, and the chat refusal of §2.6. Tests 5, 6 and 8.
+
+Then C2's API PRs (scope check, `403 insufficient_role`, the drift test, `POST /v1/members/:id/role`
+or the route C3 specifies), and C5's UI. ADR-017a's migrations come after both.
