@@ -202,6 +202,15 @@ describe("landing pages: structure", () => {
   });
 });
 
+describe("landing pages: the name under the icon on a phone home screen", () => {
+  it.each(pages)("%s: a short name, the <title> left as it is for search", (page) => {
+    const html = read(page);
+    expect(html).toContain('<meta name="apple-mobile-web-app-title" content="Levyrail" />');
+    expect(html).toContain('<meta name="application-name" content="Levyrail" />');
+    expect(html.match(/<meta name="apple-mobile-web-app-title"/g)).toHaveLength(1);
+  });
+});
+
 describe("landing pages: the early access form", () => {
   it.each(formPages)(
     "%s: email required, the agents question optional, a GDPR box, Turnstile",
