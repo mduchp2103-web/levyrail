@@ -86,6 +86,25 @@ describe.each(["a", "b"])("the ☰ menu closes by itself (workspace %s)", (org) 
     });
   });
 
+  it("does not open again by itself on coming back to the page it was opened on", async () => {
+    const { toggle, nav } = await opened(org);
+    act(() => {
+      navigate("/keys");
+    });
+    expect(nav.hasAttribute("data-open")).toBe(false);
+    act(() => {
+      window.history.back();
+    });
+    await vi.waitFor(() => {
+      expect(window.location.pathname).toBe("/");
+    });
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(nav.hasAttribute("data-open")).toBe(false);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("when the window grows past the phone width", async () => {
     const window = phoneWindow();
     const { toggle, nav } = await opened(org);

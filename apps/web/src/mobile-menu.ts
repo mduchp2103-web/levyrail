@@ -11,6 +11,9 @@ export const PHONE = "(max-width: 640px)";
  */
 export function useMobileMenu(path: string) {
   const [openOn, setOpenOn] = useState<string | null>(null);
+  // A change of page forgets where it was opened, so coming back there (Back) does not open it
+  // again (C7 on #1302). Set during render: React redraws at once, before anything is painted.
+  if (openOn !== null && openOn !== path) setOpenOn(null);
   const open = openOn === path;
   const setOpen = useCallback(
     (next: boolean | ((was: boolean) => boolean)) => {
