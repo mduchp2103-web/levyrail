@@ -59,4 +59,32 @@ describe("GET /v1/onboarding", () => {
     );
     expect(Object.keys(loadDoc().paths["/v1/onboarding"] ?? {})).toEqual(["get"]);
   });
+
+  it("says the same refusals in the spec and the OpenAPI document, and keeps the index row", () => {
+    const op = loadDoc().paths["/v1/onboarding"]?.get as
+      { responses: Record<string, { description?: string }> } | undefined;
+    expect(Object.keys(op?.responses ?? {}).sort()).toEqual(
+      ["200", "400", "401", "403", "429", "default"].sort(),
+    );
+    const forbidden = op?.responses["403"]?.description ?? "";
+    for (const code of ["wrong_principal_kind", "session_required", "account_locked"])
+      expect(forbidden).toContain(code);
+    expect(op?.responses["400"]?.description).toContain("ambiguous_credentials");
+
+    const spec = loadSpec();
+    const section = spec.slice(spec.indexOf("### 4.17 "), spec.indexOf("## 5. Still open"));
+    const flat = section.replace(/\s+/g, " ");
+    for (const s of [
+      "`403 wrong_principal_kind`",
+      "`403 session_required`",
+      "`400 ambiguous_credentials`",
+      "`org_id = <session org>`",
+      "version **2 or later**",
+    ])
+      expect(flat).toContain(s);
+    const index = specTable(spec, "## 2. Endpoint index").find((r) =>
+      r[0]?.includes("GET /v1/onboarding"),
+    );
+    expect(index?.slice(1, 4)).toEqual(["session", "–", "`planned`"]);
+  });
 });

@@ -883,6 +883,8 @@ const DEFS: readonly Def[] = [
       "The first-run checklist: six steps, each read from the data of the session's org when asked, none stored (session; spec §4.17)",
     credential: "session",
     audience: "dashboard",
+    forbiddenCodes:
+      "wrong_principal_kind (an agent key), session_required (a person's key) or account_locked",
     ok: [["200", "The steps", "OnboardingResponse"]],
   },
   {
