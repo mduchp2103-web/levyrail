@@ -15,7 +15,7 @@ import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
 import { PublicLink } from "./PublicLink.js";
 import type { PublicationApi } from "./publication.js";
-import { SANDBOX, SandboxNote } from "./SandboxNote.js";
+import { isSandboxFlag, SANDBOX, SandboxNote } from "./SandboxNote.js";
 import { Loading, LoadFailed } from "./PageState.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
@@ -145,11 +145,11 @@ export function ReceiptPage({
       <h1>Receipt</h1>
       <p>
         {receipt.type}
-        {receipt.sandbox === true && ` · ${SANDBOX}`} · action {receipt.action_id} · snapshot{" "}
+        {isSandboxFlag(receipt.sandbox) && ` · ${SANDBOX}`} · action {receipt.action_id} · snapshot{" "}
         {receipt.snapshot.hash}
         {erasedAt !== null && " (kept as a record, no longer recomputable)"}
       </p>
-      {receipt.sandbox === true && <SandboxNote />}
+      {isSandboxFlag(receipt.sandbox) && <SandboxNote />}
       {erasedAt !== null && (
         <p role="note">
           The content of this action was erased at {erasedAt} at the customer's request. The record
@@ -229,7 +229,7 @@ export function ReceiptPage({
       <CostTable cost={cost} />
 
       {/* A sandbox receipt cannot be made public (ADR-014 §2.6): its note says so, no button. */}
-      {api.setPublication !== undefined && receipt.sandbox !== true && (
+      {api.setPublication !== undefined && !isSandboxFlag(receipt.sandbox) && (
         <PublicLink api={{ setPublication: api.setPublication }} actionId={receipt.action_id} />
       )}
 

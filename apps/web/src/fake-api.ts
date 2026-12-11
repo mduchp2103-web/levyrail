@@ -289,7 +289,7 @@ export function createFakeApi(
           },
           closed_at: now().toISOString(),
           evidence_level: "self_reported",
-        } as ActionStatus;
+        };
         return answer(body.resolution);
       }),
     cancelAction: (id) =>

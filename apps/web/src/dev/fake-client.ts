@@ -71,7 +71,7 @@ function delegatedUnknown(): FakeAction {
     post_id: null,
     execution_mode: "delegated",
     evidence_level: null,
-  } as ActionStatus;
+  };
   return action;
 }
 
