@@ -208,6 +208,8 @@ const RESPONSES = {
   NotificationSettings: api.NotificationSettings,
   EmailCheckAccepted: api.EmailCheckAccepted,
   EmailCheckResult: api.EmailCheckResult,
+  OnboardingSteps: api.OnboardingSteps,
+  OnboardingResponse: api.OnboardingResponse,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -871,6 +873,17 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     query: "ReportQuery",
     ok: [["200", "The report", "MonthlyReport"]],
+  },
+  {
+    method: "get",
+    path: "/v1/onboarding",
+    id: "getOnboarding",
+    status: "planned",
+    summary:
+      "The first-run checklist: six steps, each read from the data of the session's org when asked, none stored (session; spec §4.17)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "The steps", "OnboardingResponse"]],
   },
   {
     method: "get",

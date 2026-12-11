@@ -269,6 +269,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
+| `GET /v1/onboarding`                            | session | –                   | `planned`     | C3 contract · C5 (§4.17, dashboard)  |
 | `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -1506,6 +1507,43 @@ so `sandbox: true` never says that the customer's own call had no effect (ADR-01
 | ---------------------------- | ------ | --------- | ----------------------------------------------------------------------------------------------------- |
 | `sandbox_type_unsupported`   | 422    | no        | A sandbox key proposed a type other than `http.request` or `custom.*`; nothing is written.            |
 | `sandbox_receipt_not_public` | 409    | no        | The action was proposed with a sandbox key, so its receipt cannot be made public; nothing is written. |
+
+### 4.17 `GET /v1/onboarding` — the first-run checklist (`planned`)
+
+The dashboard's checklist (`/start` and the first welcome screen, C5, #278 7604429261), answered in
+one request. Session only, any person of the org; no query parameters (any is `400
+validation_failed`); no CSRF (a read). An API key is refused like on every session route (`401`).
+Each step is computed when asked, from the data of the **session's org** (the client org when the
+session acts for a client, §6.3a), in one transaction; nothing is stored, so there is no flag to
+set or reset.
+
+```json
+{
+  "steps": {
+    "agent_key": true,
+    "agent_called": true,
+    "sandbox_action": false,
+    "person_decided": false,
+    "chat_connected": false,
+    "policy_published": true
+  }
+}
+```
+
+| Step               | `true` when                                                                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_key`        | the org has an agent key that is not revoked (real or sandbox, §6.4, §4.16)                                                                              |
+| `agent_called`     | the org has at least one action, in any state, real or sandbox                                                                                           |
+| `sandbox_action`   | the org has at least one sandbox action (§4.16)                                                                                                          |
+| `person_decided`   | a person of the org approved or rejected at least one action (§3.4). An automatic policy `ALLOW` (§4.5) is not a decision by a person and does not count |
+| `chat_connected`   | the **caller** has a `live` chat identity, or the org has a live Slack installation (§4.15)                                                              |
+| `policy_published` | the org has published a policy version (§4.5)                                                                                                            |
+
+All six keys are always present and are booleans (`OnboardingResponse`, strict). A step goes back to
+`false` only when the thing it names goes away (the last agent key revoked, the identity revoked,
+the Slack installation removed). The answer says nothing about another org, and there is no
+`404`/`403` by tenant: the route reads the session's org only. The web treats a `404` (an older API)
+as "not available" and falls back to its own reads; it never shows a step as done from a guess.
 
 ## 5. Still open
 
