@@ -269,6 +269,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
+| `GET /v1/onboarding`                            | session | –                   | `planned`     | C3 contract, C1 db (§4.17)           |
 | `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -1506,6 +1507,51 @@ so `sandbox: true` never says that the customer's own call had no effect (ADR-01
 | ---------------------------- | ------ | --------- | ----------------------------------------------------------------------------------------------------- |
 | `sandbox_type_unsupported`   | 422    | no        | A sandbox key proposed a type other than `http.request` or `custom.*`; nothing is written.            |
 | `sandbox_receipt_not_public` | 409    | no        | The action was proposed with a sandbox key, so its receipt cannot be made public; nothing is written. |
+
+### 4.17 `GET /v1/onboarding` — the first-run checklist (`planned`)
+
+The dashboard's checklist (`/start` and the first welcome screen, C5, #278 7604429261), answered in
+one request. Session only, any person of the org; no CSRF (a read). Without a session it is `401`; a
+key is refused as on the other session routes: an agent key `403 wrong_principal_kind`, a person's
+key `403 session_required` (§6.4); a cookie and a key together `400 ambiguous_credentials`.
+
+Each step is computed when asked, in one transaction, from the rows of the **session's org** only
+(the client org when the session acts for a client, §6.3a). Row-level security also shows an org
+the rows of the orgs below it (§1.4), so **every subquery filters `org_id = <session org>`**: the
+steps of an account never turn true from a client's data, nor the other way round. Nothing is
+stored, so there is no flag to set or reset.
+
+```json
+{
+  "steps": {
+    "agent_key": true,
+    "agent_called": true,
+    "sandbox_action": false,
+    "person_decided": false,
+    "chat_connected": false,
+    "policy_published": true
+  }
+}
+```
+
+| Step               | `true` when (rows of the session's org)                                                                                                                                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_key`        | an agent key that is live: not revoked and, for a trial key, not past its `expires_at` (§6.4; real or sandbox, §4.16)                                                                                                        |
+| `agent_called`     | at least one action, in any state, real or sandbox                                                                                                                                                                           |
+| `sandbox_action`   | at least one sandbox action (§4.16)                                                                                                                                                                                          |
+| `person_decided`   | at least one `approvals` row (approve or reject, §3.4). Only a person's decision writes one; an automatic policy `ALLOW` (§4.5) writes none. The deciding person may be a user of the agency, so no join on the person's org |
+| `chat_connected`   | a `live` chat identity of the **caller** in this org (the rows `GET /v1/chat/identities` lists as `live` in this session), or a Slack installation of this org that is not revoked (§4.15)                                   |
+| `policy_published` | a policy version **2 or later**: every org starts with a default policy as version 1 (sign-up, and each new client, §6.3a), so only a version a person published counts (§4.5)                                               |
+
+All six keys are always present and are booleans (`OnboardingResponse`). The server checks its own
+answer against that schema; a client ignores a step it does not know (a later step is an additive
+change, §1.9). A step goes back to `false` when the thing it names goes away: the last live agent key
+revoked or expired, the identity revoked, the Slack installation removed, or the session switched to
+a client where the caller linked no chat. The answer says nothing about another org, and there is no
+`404`/`403` by tenant. The web treats a `404` (an older API) as "not available" and falls back to its
+own reads; it never shows a step as done from a guess. An agent that will connect through remote MCP
+(ADR-011a, proposed) holds OAuth tokens rather than an API key: `agent_key` is revisited when that
+lands.
 
 ## 5. Still open
 
