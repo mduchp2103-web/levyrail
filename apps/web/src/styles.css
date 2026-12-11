@@ -32,6 +32,10 @@ body {
   -webkit-font-smoothing: antialiased;
   /* An id or a hash in running text breaks rather than widening the page on a phone. */
   overflow-wrap: break-word;
+  /* viewport-fit=cover: clear of the notch and the home bar on an iPhone, 0 elsewhere. A
+     position: fixed element does not get this padding and needs its own env(safe-area-inset-*). */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
 }
 a {
   color: inherit;
@@ -168,6 +172,10 @@ header nav a[aria-current="page"] {
   color: var(--bg);
   font-weight: 600;
 }
+/* The ☰ button of a phone (mobile-menu.ts); a wider screen shows the sections themselves. */
+.menu-toggle {
+  display: none;
+}
 header .account {
   display: flex;
   align-items: center;
@@ -200,6 +208,40 @@ header > [role="alert"] {
   margin: 0 0 8px;
 }
 @media (max-width: 640px) {
+  /* The sections open from the ☰ button at the top left, over the page: nothing below moves. */
+  header {
+    position: relative;
+  }
+  .menu-toggle {
+    display: inline-flex;
+    order: -1;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+    font-size: 22px;
+    line-height: 1;
+  }
+  header nav:not([data-open]) {
+    display: none;
+  }
+  header nav[data-open] {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 10;
+    flex-direction: column;
+    margin: 0;
+    padding: 8px 12px 12px;
+    overflow: visible;
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 12px 24px rgb(0 0 0 / 12%);
+  }
+  header nav[data-open] a {
+    border-radius: 8px;
+  }
   /* The sign-out stays beside the logo; who is signed in, and where, goes under the sections. */
   header .account {
     display: contents;
