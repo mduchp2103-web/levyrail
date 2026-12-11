@@ -210,7 +210,8 @@ describe("who may call (blocking 3): the Kind column of §2 as security", () => 
         (cookie && write) ||
         path === "/v1/api-keys" ||
         path === "/v1/clients" ||
-        path === "/v1/chat/slack/installation"
+        path === "/v1/chat/slack/installation" ||
+        path === "/v1/members"
       )) {
         expect(csrf, `${method} ${path} needs none`).toBeUndefined();
         continue;
@@ -544,7 +545,11 @@ describe("what a 403 and a 503 say, per operation (second review, findings 7 and
       const takesCookie = !["agent", "none"].includes(String((o.op as Obj)["x-levyrail-kind"]));
       // (the reads that ask for the token: ADR-005 §2.9, `GET /v1/api-keys`; ADR-005 §12 item 8,
       // `GET /v1/clients`; spec §4.15, F2 §6, `GET /v1/chat/slack/installation`)
-      const reads = id === "listApiKeys" || id === "listClients" || id === "getSlackInstallation";
+      const reads =
+        id === "listApiKeys" ||
+        id === "listClients" ||
+        id === "getSlackInstallation" ||
+        id === "listMembers";
       expect(String(forbidden.description).includes("csrf_failed"), id).toBe(
         (writes && takesCookie) || reads,
       );
