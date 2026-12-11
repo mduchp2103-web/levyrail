@@ -166,6 +166,9 @@ describePg("runtime tenant write boundaries", () => {
       for (const [service, role] of [
         ["api", runtime],
         ["worker", runtime],
+        // Since 0107 the worker has its own login in levyrail_worker (a member of levyrail_app):
+        // it must meet the same cross-tenant write boundaries as the API login.
+        ["worker_login", worker],
         ["auth_runtime", auth],
       ] as const) {
         const dsn = new URL(url);
@@ -292,7 +295,7 @@ describePg("runtime tenant write boundaries", () => {
               insertPolicyChecks,
               updateWithCheckRefusals,
             });
-            if (role.group === "levyrail_app")
+            if (role.group !== "levyrail_auth")
               expect(updateWithCheckRefusals).toBeGreaterThanOrEqual(2);
           } finally {
             client.release();
@@ -307,5 +310,5 @@ describePg("runtime tenant write boundaries", () => {
       for (const role of [runtime, auth, worker])
         await f.pg.adminPool.query(`drop role if exists ${ident(role.login)}`);
     }
-  }, 90_000);
+  }, 120_000);
 });
