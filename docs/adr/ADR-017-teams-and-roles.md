@@ -216,6 +216,7 @@ wrong credential or forgets the check still cannot give a viewer a write:
    - `removed_at`, and that every function that picks a user by `person_id` (sign-in landing, client list and switch, `add_client_org`, OAuth sign-in) skips removed users, with a defined answer for a person with no active user;
    - what happens on removal: sessions, keys, chat identities (`state = 'revoked'`), and agent keys the removed person created;
    - erasure of a person in a shared org (`erase_account`, 0068; ADR-005 §12 item 13);
+   - that every function creating a user with a person (such as `accept_invitation`) passes `role` explicitly, never relying on the default `owner` of §2.1, with a test that an accepted invitation has exactly the invited role (or a check that refuses a person row with role `owner` outside the sign-in and `add_client_org` paths);
    - lock (ADR-005 §2.4) for invitations;
    - that an owner who is not the account's holder cannot lower or remove the holder in the holder's own clients, so an invited owner cannot lock the agency out;
    - who may read invitee addresses.
@@ -273,7 +274,7 @@ this ADR does **not** approve these edits.
 - Thanks to the default (§2.1), the merged fixtures that insert users, including `tenant()` and
   `magic-links.pg.test.ts:319`, keep working unchanged.
 - **Inverted:** the cases that assert an agency (parent-org) user may act for its client, which §2.5
-  closes. Known: `packages/db/test/same-org-users.test.ts:54` and `:77`. The first code PR runs the
+  closes. Known: `packages/db/test/same-org-users.test.ts:54` and `:77`, and fixtures that insert an agency user, for example `policies.pg.test.ts:47` and `api-key-scopes.pg.test.ts`. The first code PR runs the
   suite, lists every other case that goes red for this reason (file and line), and asks C4 before
   editing any of them. No other kind of merged-test edit is expected.
 
