@@ -9,13 +9,15 @@ import {
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
+import { RATES } from "@levyrail/vat-info";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { type ChatSendSettings, runLoop } from "./loop.js";
-import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
+import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
+import { viesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
 
 /**
@@ -83,7 +85,8 @@ export function createWorkerPool(
  * database. The CMS client of a site is the WordPress adapter with the credential its
  * `credential_ref` resolves to (LEV-003d); `cmsFactory` replaces it only in tests. The worker
  * runs dispatch, reconcile and verify jobs. Outside development it first tests its database
- * login (spec LEV-005 §1.3): a privileged login ends the process before any job is claimed.
+ * login (spec LEV-005 §1.3): a privileged login ends the process before any job is claimed,
+ * and so does a login whose role in effect is not `levyrail_worker` (ADR-015 §2.4).
  */
 export async function main(
   env: Record<string, string | undefined> = process.env,
@@ -104,6 +107,8 @@ export async function main(
   try {
     // Before the first claim and the first heartbeat; stopped while waiting → nothing ran.
     if (!(await awaitRuntimeLogin(oneShot(url), config.env, stop.signal))) return;
+    // ADR-015 §2.4: and only as the worker's role; the API's login records no verification.
+    if (!(await awaitWorkerRole(oneShot(url), config.env, stop.signal))) return;
     await runLoop(
       {
         db,
@@ -116,6 +121,8 @@ export async function main(
         connector: { key: connectorKeyFromEnv(env), google: googleConnectClientFromEnv(env) },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
+        // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
+        vat: { vies: viesClient(), rates: RATES },
       },
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
       // and so are the anomaly rules, once a minute (LEV-019 spec §6).

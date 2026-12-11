@@ -50,13 +50,22 @@ export function ClientPicker({
   const input = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const select = useRef<HTMLSelectElement>(null);
+  // Runs only after the render that asked for the focus. An effect that ran after every render
+  // could be one React still owed for an earlier render, run first when the button is pressed: it
+  // would take the request while the button still has the focus, and the button's own render
+  // would then drop the focus to <body> (main red at 885cedcc).
+  const [focusAsked, setFocusAsked] = useState(0);
+  const focusOn = (where: "input" | "add" | "select") => {
+    focusNext.current = where;
+    setFocusAsked((n) => n + 1);
+  };
   useEffect(() => {
     if (focusNext.current === "input") refocus(input.current);
     else if (focusNext.current === "add") refocus(addButton.current);
     else if (focusNext.current === "select")
       refocus(select.current ?? addButton.current ?? input.current);
     focusNext.current = null;
-  });
+  }, [focusAsked]);
 
   const read = () => {
     const mine = ++reads.current;
@@ -79,7 +88,7 @@ export function ClientPicker({
       return;
     } catch (err) {
       // Still on this page (if the client did change, the app shows the new one, and focuses it).
-      focusNext.current = afterAdd ? "add" : "select";
+      focusOn(afterAdd ? "add" : "select");
       const added = afterAdd ? "The client was added. " : "";
       if (!isDefiniteRefusal(err)) {
         setMessage(
@@ -212,7 +221,7 @@ export function ClientPicker({
           onClick={() => {
             setAdding(true);
             setMessage(null);
-            focusNext.current = "input";
+            focusOn("input");
           }}
         >
           Add a client
@@ -245,7 +254,7 @@ export function ClientPicker({
             disabled={busy}
             onClick={() => {
               setAdding(false);
-              focusNext.current = "add";
+              focusOn("add");
               if (uncertain.current) {
                 // The client may exist: keep the name and the key for a later try, and show the
                 // list as it is now.
@@ -269,7 +278,7 @@ export function ClientPicker({
             type="button"
             disabled={busy}
             onClick={() => {
-              focusNext.current = "select";
+              focusOn("select");
               read();
             }}
           >
