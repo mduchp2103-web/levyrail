@@ -7,13 +7,32 @@
 import type pg from "pg";
 // One copy of the catalog test (issue #619): the worker and the API ask the same question, so a
 // test added there (#622, #674) holds here without a second edit.
-import { assertRuntimeLogin, ROLE_REFUSED, ROLE_UNCHECKED, RoleGuardError } from "@levyrail/db";
+import {
+  assertNotWorkerRole,
+  assertRuntimeLogin,
+  ROLE_REFUSED,
+  ROLE_UNCHECKED,
+  RoleGuardError,
+  WORKER_ROLE_REFUSED,
+} from "@levyrail/db";
 
-export { assertRuntimeLogin, ROLE_REFUSED, ROLE_UNCHECKED, RoleGuardError };
+export {
+  assertNotWorkerRole,
+  assertRuntimeLogin,
+  ROLE_REFUSED,
+  ROLE_UNCHECKED,
+  RoleGuardError,
+  WORKER_ROLE_REFUSED,
+};
 
-type Outcome = "ok" | "refused" | "unchecked";
+/** `refused` carries the fixed message that says why (ADR-015 §2.4: the API is not the worker). */
+type Outcome = "ok" | "unchecked" | { readonly refused: string };
 
-/** Asks every pool; a refusal beats an unchecked pool, and an unchecked one beats ok. */
+/**
+ * Asks every pool; a refusal beats an unchecked pool, and an unchecked one beats ok. Each pool
+ * must be a plain runtime login (spec LEV-005 §1.3) and must not be, or become, the worker's role
+ * (ADR-015 §2.4): the worker alone may write verification results.
+ */
 async function checkAll(
   pools: readonly Pick<pg.Pool, "query">[],
   timeoutMs: number,
@@ -22,8 +41,12 @@ async function checkAll(
   for (const pool of pools) {
     try {
       await assertRuntimeLogin(pool, timeoutMs);
+      await assertNotWorkerRole(pool, timeoutMs);
     } catch (e) {
-      if (e instanceof RoleGuardError && e.message === ROLE_REFUSED) return "refused";
+      if (e instanceof RoleGuardError && e.message === ROLE_REFUSED)
+        return { refused: ROLE_REFUSED };
+      if (e instanceof RoleGuardError && e.message === WORKER_ROLE_REFUSED)
+        return { refused: WORKER_ROLE_REFUSED };
       outcome = "unchecked";
     }
   }
@@ -58,7 +81,7 @@ export async function startRoleGate(
 ): Promise<RoleGate> {
   const timeoutMs = options.timeoutMs ?? 3_000;
   const first = await checkAll(pools, timeoutMs);
-  if (first === "refused") throw new RoleGuardError(ROLE_REFUSED);
+  if (typeof first === "object") throw new RoleGuardError(first.refused);
   let open = first === "ok";
   // Said once, in a fixed line: a database that answers but always fails the query is otherwise silent.
   if (!open) options.log(`${ROLE_UNCHECKED}: /v1 and /public stay closed until it can`);
@@ -78,7 +101,7 @@ export async function startRoleGate(
           stop();
           if (outcome === "ok") open = true;
           else {
-            options.log(ROLE_REFUSED);
+            options.log(outcome.refused);
             options.onRefused();
           }
         })
