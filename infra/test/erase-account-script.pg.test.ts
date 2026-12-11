@@ -329,6 +329,11 @@ describe.skipIf(adminUrl === undefined)("erase-account.sh (real PostgreSQL, two 
         )
       )[0]?.erased;
     expect([await erased(d), await erased(e)]).toEqual([true, false]);
+    // the script locked exactly the roots of D (and their children): the other sign-up stays unlocked
+    const locked = async (id: string) =>
+      (await rows<{ l: boolean }>("select org_locked($1::uuid) as l", [id]))[0]?.l;
+    expect([await locked(acct), await locked(client)]).toEqual([true, true]);
+    expect([await locked(acctE), await locked(clientE)]).toEqual([false, false]);
   });
 });
 

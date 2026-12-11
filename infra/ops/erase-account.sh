@@ -150,7 +150,7 @@ refuse() {
     audit "refused:$code" >&2
     echo "erase-account: refused: $code" >&2
     if [[ $code == account_not_locked ]]; then
-      echo 'erase-account: lock the account first: infra/ops/account-lock.sh lock ACCOUNT_ORG_ID LABEL REASON (a dry run never locks).' >&2
+      echo 'erase-account: lock the account first: infra/ops/account-lock.sh lock ORG_ID LABEL REASON, for each org --find-email prints, the account org included (a dry run never locks).' >&2
     fi
     exit 3
   fi
