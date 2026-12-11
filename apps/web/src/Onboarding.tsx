@@ -5,6 +5,7 @@ import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
 import { QuickstartTs } from "./QuickstartTs.js";
 import { Link } from "./router.js";
+import { type SetupApi, SetupChecklist } from "./SetupChecklist.js";
 
 type Api = Pick<AccountApi, "createApiKey"> & Pick<PlannedApi, "listActions">;
 const GOAL_SECONDS = 600;
@@ -79,6 +80,7 @@ export function Onboarding({
   now = () => new Date(),
   pollMs = 3000,
   sdkPublished,
+  setup,
 }: {
   api: Api;
   userId: string;
@@ -86,6 +88,8 @@ export function Onboarding({
   now?: () => Date;
   pollMs?: number;
   sdkPublished?: boolean;
+  /** Reads for the setup checklist; without them the page shows no checklist. */
+  setup?: SetupApi;
 }) {
   const clockNow = useRef(now);
   clockNow.current = now;
@@ -193,6 +197,13 @@ export function Onboarding({
             ? `First action proposed ${clock(phase.seconds)} after you first opened this page${phase.seconds <= GOAL_SECONDS ? ", within the ten-minute goal." : "."}`
             : `${clock(seconds)} since you first opened this page. Goal: a first proposed action within 10:00.`}
       </p>
+      {setup !== undefined && (
+        <SetupChecklist
+          api={setup}
+          actionSeen={phase.kind === "checking" ? null : phase.kind !== "waiting"}
+          keyMade={keyState === "shown" || keyState === "copied"}
+        />
+      )}
       <ol>
         <li>
           <h2>Your workspace</h2>
