@@ -158,7 +158,6 @@ The order is by risk.
 7. **CSP hardening.** `apps/web` allows `unsafe-inline` styles and `img-src https:`. Is there an HTML or CSS injection path that turns this into a data leak? (This came from the #967 review.)
 8. **Receipt `object_id`.** The receipt formatter accepts a plain SHA as `object_id`, and percent-encoding of ids is an open nit from #959. Can a crafted `object_id` mislead a reader of the printed receipt?
 9. **Auth limits.** Do the per-IP ceilings on magic link, verify and sign-up hold behind the proxy (`LEVYRAIL_TRUSTED_PROXY_HOPS=2` on staging), and can the client address be spoofed with `X-Forwarded-For`? See `docs/lev-005/runbook-staging.md`, check W: a `0` setting weakens the IP limit, and the web and direct paths have different hop counts.
-
 10. **Sealed site credentials across orgs.** Two orgs can manage the same WordPress host, and the AAD of a sealed site credential is org, site, `new URL(base_url).host` and key id. Can a row sealed for one org's site be opened for another org's site on the same host, or moved there? The org and site ids should separate them; `cms-site-secrets.pg.test.ts` covers two orgs and two sites, but check that the same-host case is among them. (C1, #278 7621419344.)
 
 ## 4a. Pre-audit of 9/12 (C4, read-only)
