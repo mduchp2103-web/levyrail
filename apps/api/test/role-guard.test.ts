@@ -310,12 +310,9 @@ describe("the API is not the worker (ADR-015 §2.4)", () => {
         [poolWith(row as Record<string, unknown>)],
         opts().opts,
       ).catch((e: unknown) => e);
-      // Fail closed: either refused at once or closed; never an open gate.
-      if (gate instanceof Error) expect(gate.message).toMatch(/database role check/);
-      else {
-        expect((gate as { open(): boolean }).open()).toBe(false);
-        (gate as { stop(): void }).stop();
-      }
+      // Fail closed and exact: a malformed answer is the worker refusal, never an open gate.
+      expect(gate).toBeInstanceOf(RoleGuardError);
+      expect((gate as Error).message).toBe(WORKER_ROLE_REFUSED);
     },
   );
 
@@ -339,7 +336,8 @@ describe("the API is not the worker (ADR-015 §2.4)", () => {
     const { opts: o, lines } = opts({ onRefused: () => (refused += 1) });
     const gate = await startRoleGate([p], o);
     state.down = false;
-    await new Promise((r) => setTimeout(r, 80));
+    // Polled, not a fixed sleep: a slow runner only takes longer.
+    for (let i = 0; i < 200 && refused === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
     expect(refused).toBe(1);
     expect(lines.at(-1)).toBe(WORKER_ROLE_REFUSED);
     expect(gate.open()).toBe(false);
