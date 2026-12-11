@@ -725,3 +725,24 @@ main.auth-card {
     padding: 24px 20px 20px;
   }
 }
+
+/* The setup checklist on /start: one line per step, the mark is decoration (the state is text). */
+.setup-checklist ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 1.5rem;
+}
+.setup-checklist li {
+  padding: 0.25rem 0;
+}
+.setup-mark {
+  display: inline-block;
+  width: 1.25rem;
+  text-align: center;
+}
+.setup-checklist li[data-state="done"] .setup-mark {
+  color: var(--ok);
+}
+.setup-state {
+  color: var(--muted);
+}
