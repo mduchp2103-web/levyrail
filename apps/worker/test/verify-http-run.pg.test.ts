@@ -86,7 +86,7 @@ describePg("verify job of a generic action: http_check (real Postgres)", () => {
   });
 
   const deps = (withRegistry = true) => ({
-    db: app,
+    db: pgx.worker,
     reader: null as never, // a generic action never reads a CMS
     now: () => new Date(),
     ...(withRegistry ? { registry } : {}),

@@ -6,6 +6,7 @@ export * from "./verify.js";
 export * from "./delivery.js";
 export * from "./destination.js";
 export * from "./alert.js";
+export * from "./alert-notice.js";
 export * from "./slack-interaction.js";
 export * from "./slack-link.js";
 export * from "./slack-payload.js";

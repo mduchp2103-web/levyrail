@@ -18,6 +18,8 @@ if (admin === undefined && process.env.CI !== undefined)
 const suffix = randomBytes(5).toString("hex");
 const owner = `levyrail_hown_${suffix}`;
 const role = `levyrail_hrt_${suffix}`;
+const workerLogin = `levyrail_hwk_${suffix}`;
+const WORKER_PASSWORD = `wk-canary-${randomBytes(12).toString("hex")}`;
 const OWNER_PASSWORD = `own-canary-${randomBytes(12).toString("hex")}`;
 const PASSWORD = `pw-canary-${randomBytes(12).toString("hex")}`;
 const FOREIGN = "f".repeat(64); // a hash no file of the build has
@@ -57,6 +59,8 @@ describe.skipIf(admin === undefined)(
       MIGRATION_DATABASE_URL: urlFor(db, owner, OWNER_PASSWORD),
       LEVYRAIL_RUNTIME_ROLE: role,
       LEVYRAIL_RUNTIME_ROLE_PASSWORD: PASSWORD,
+      LEVYRAIL_WORKER_RUNTIME_ROLE: workerLogin,
+      LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: WORKER_PASSWORD,
     });
     const run = (db: string) => runMigrations(loadMigrateConfig(env(db)));
     const asOwner = <T>(db: string, f: (c: pg.Client) => Promise<T>) =>
@@ -82,12 +86,18 @@ describe.skipIf(admin === undefined)(
         );
         await c.query(`create role ${owner} login createrole password '${OWNER_PASSWORD}'`);
         await c.query(`grant levyrail_app to ${owner} with admin option`);
+        // The group is made by migration 0107 in the first database of the cluster; the owner of this
+        // one needs ADMIN on it to make the worker login (ADR-003 check 1).
+        await c.query(
+          `do $$ begin if exists (select 1 from pg_roles where rolname = 'levyrail_worker') then execute format('grant levyrail_worker to %I with admin option', '${owner}'); end if; end $$`,
+        );
       });
     }, 60_000);
     afterAll(async () => {
       await withClient(admin ?? "", async (c) => {
         for (const db of databases) await c.query(`drop database if exists ${db} with (force)`);
         await c.query(`drop role if exists ${role}`);
+        await c.query(`drop role if exists ${workerLogin}`);
         await c.query(`drop role if exists ${owner}`);
       });
     });

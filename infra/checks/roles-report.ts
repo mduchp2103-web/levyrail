@@ -1,5 +1,6 @@
-// ADR-005a §2.5 and issue #286 (the limit of the migration job): the job checks the two configured
-// login roles; this lists EVERY member of `levyrail_app` and `levyrail_auth` and refuses
+// ADR-005a §2.5, ADR-015 §2.5 and issue #286 (the limit of the migration job): the job checks the
+// configured login roles; this lists EVERY member of `levyrail_app`, `levyrail_auth` and (once a
+// migration has created it) `levyrail_worker`, and refuses
 //   - a member that is neither the owner role nor that group's configured login,
 //   - the admin option held by anybody but the owner (it lets its holder add members),
 //   - a configured login that is not a member of its group,
@@ -12,7 +13,10 @@
 //
 // LEVYRAIL_RUNTIME_ROLE defaults to the name in render.yaml; LEVYRAIL_AUTH_RUNTIME_ROLE has no default:
 // unset, the auth login is "not configured" (as in the release job) and only the owner may be in
-// levyrail_auth. A
+// levyrail_auth. LEVYRAIL_WORKER_RUNTIME_ROLE likewise (ADR-015): the worker's login, member of
+// `levyrail_worker` only. The group `levyrail_worker` is itself a member of `levyrail_app` (it
+// inherits the tenant privileges there) and is the only group that may be; the worker's login
+// then reaches `levyrail_app` through it, and nobody else may. A
 // finding names roles, never a password or a setting.
 import pg from "pg";
 import { isMain } from "../seed/seed.js";
@@ -29,13 +33,25 @@ export interface ExpectedRoles {
   readonly runtime: string;
   /** The auth pool's login: member of `levyrail_auth` only. Absent: the sign-in pool does not exist yet. */
   readonly auth?: string | undefined;
+  /** The worker's login: member of `levyrail_worker` only. Absent: not configured (or no group yet). */
+  readonly worker?: string | undefined;
 }
 
-const GROUPS = ["levyrail_app", "levyrail_auth"] as const;
+const GROUPS = ["levyrail_app", "levyrail_auth", "levyrail_worker"] as const;
+type Group = (typeof GROUPS)[number];
+const WORKER_GROUP = "levyrail_worker";
 
 export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<Finding[]> {
   const out: Finding[] = [];
   const add = (ok: boolean, check: string, detail: string) => out.push({ ok, check, detail });
+  const present = new Set(
+    (
+      await c.query<{ rolname: string }>(
+        "select rolname::text from pg_roles where rolname = any($1::text[])",
+        [GROUPS],
+      )
+    ).rows.map((r) => r.rolname),
+  );
   const rows = await c.query<{ grp: string; member: string; admin: boolean }>(
     `select g.rolname::text as grp, m.rolname::text as member, bool_or(am.admin_option) as admin
        from pg_auth_members am
@@ -45,15 +61,26 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
       group by 1, 2 order by 1, 2`,
     [GROUPS],
   );
-  const loginOf: Record<(typeof GROUPS)[number], string | undefined> = {
+  const loginOf: Record<Group, string | undefined> = {
     levyrail_app: e.runtime,
     levyrail_auth: e.auth,
+    levyrail_worker: e.worker,
   };
+  // Besides the owner and the group's own login: the one group that is a member of `levyrail_app`
+  // (ADR-015 §2.2), and, reaching it through that group, the worker's login.
+  const mayBeMember = (group: Group, member: string): boolean =>
+    member === e.owner ||
+    member === loginOf[group] ||
+    (group === "levyrail_app" && member === WORKER_GROUP);
+  const mayReach = (group: Group, member: string): boolean =>
+    mayBeMember(group, member) ||
+    (group === "levyrail_app" && e.worker !== undefined && member === e.worker);
   for (const r of rows.rows) {
     if ((GROUPS as readonly string[]).includes(r.grp)) {
-      const group = r.grp as (typeof GROUPS)[number];
-      // A group role as a member of a group is neither the owner nor the login: refused here too.
-      if (r.member !== e.owner && r.member !== loginOf[group])
+      const group = r.grp as Group;
+      // A group role as a member of a group is neither the owner nor the login: refused here too
+      // (`levyrail_worker` in `levyrail_app` is the one exception, ADR-015 §2.2).
+      if (!mayBeMember(group, r.member))
         add(
           false,
           `${group} members`,
@@ -92,8 +119,8 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
     [GROUPS],
   );
   for (const r of reach.rows) {
-    const group = r.grp as (typeof GROUPS)[number];
-    if (r.member !== e.owner && r.member !== loginOf[group])
+    const group = r.grp as Group;
+    if (!mayReach(group, r.member))
       add(
         false,
         `${group} members`,
@@ -109,10 +136,21 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
        join pg_roles m on m.oid = am.member
        join pg_roles g on g.oid = am.roleid
       where m.rolname = any($1::text[]) order by 1, 2`,
-    [[e.runtime, ...(e.auth === undefined ? [] : [e.auth])]],
+    [
+      [
+        e.runtime,
+        ...(e.auth === undefined ? [] : [e.auth]),
+        ...(e.worker === undefined ? [] : [e.worker]),
+      ],
+    ],
   );
   for (const r of logins.rows) {
-    const own = r.member === e.runtime ? "levyrail_app" : "levyrail_auth";
+    const own =
+      r.member === e.runtime
+        ? "levyrail_app"
+        : r.member === e.worker
+          ? WORKER_GROUP
+          : "levyrail_auth";
     if (r.role !== own && !(GROUPS as readonly string[]).includes(r.role))
       add(
         false,
@@ -122,10 +160,21 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
   }
 
   for (const group of GROUPS) {
+    // The worker group is made by a migration (ADR-015): before it, there is nothing to list.
+    if (!present.has(group)) {
+      add(true, `${group} members`, "the group does not exist yet");
+      continue;
+    }
     const members = rows.rows.filter((r) => r.grp === group);
     const login = loginOf[group];
     if (login === undefined)
-      add(true, `${group} members`, "auth login not configured: only the owner may be a member");
+      add(
+        true,
+        `${group} members`,
+        group === "levyrail_worker"
+          ? "worker login not configured: only the owner may be a member"
+          : "auth login not configured: only the owner may be a member",
+      );
     else if (!members.some((r) => r.member === login))
       add(false, `${group} members`, `${login} is not a member of ${group}`);
     add(
@@ -167,6 +216,8 @@ export async function main(
       owner,
       runtime: env.LEVYRAIL_RUNTIME_ROLE ?? "levyrail_runtime",
       auth: env.LEVYRAIL_AUTH_RUNTIME_ROLE === "" ? undefined : env.LEVYRAIL_AUTH_RUNTIME_ROLE,
+      worker:
+        env.LEVYRAIL_WORKER_RUNTIME_ROLE === "" ? undefined : env.LEVYRAIL_WORKER_RUNTIME_ROLE,
     });
     const lines = findings.map((f) => `${f.ok ? "ok  " : "FAIL"} ${f.check}: ${f.detail}`);
     const bad = findings.filter((f) => !f.ok).length;

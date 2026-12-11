@@ -9,12 +9,22 @@ import {
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
+import { RATES } from "@levyrail/vat-info";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
-import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
+import {
+  type CmsFactory,
+  CredentialError,
+  cmsForJob,
+  envCredentialResolver,
+  sealedFirstSource,
+  siteCms,
+} from "./credentials.js";
+import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { type ChatSendSettings, runLoop } from "./loop.js";
-import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
+import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
+import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
 
 /**
@@ -82,7 +92,8 @@ export function createWorkerPool(
  * database. The CMS client of a site is the WordPress adapter with the credential its
  * `credential_ref` resolves to (LEV-003d); `cmsFactory` replaces it only in tests. The worker
  * runs dispatch, reconcile and verify jobs. Outside development it first tests its database
- * login (spec LEV-005 §1.3): a privileged login ends the process before any job is claimed.
+ * login (spec LEV-005 §1.3): a privileged login ends the process before any job is claimed,
+ * and so does a login whose role in effect is not `levyrail_worker` (ADR-015 §2.4).
  */
 export async function main(
   env: Record<string, string | undefined> = process.env,
@@ -93,7 +104,16 @@ export async function main(
   if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
   const pool = createWorkerPool(url, CONNECT_TIMEOUT_MS, config.poolMax);
   const db = drizzle(pool, { schema }) as unknown as Db;
-  const cms = siteCms(envCredentialResolver(env), cmsFactory ?? wordPressFactory(undefined, env));
+  const factory = cmsFactory ?? wordPressFactory(undefined, env);
+  const connectorKey = connectorKeyFromEnv(env);
+  // The process-wide client is what a job falls back to only when it has no `cmsFor`; the
+  // entry point always gives one: the site's sealed row first, the environment only without
+  // a row (#1234 step 1, ADR-006 §2.2).
+  const cms = siteCms(envCredentialResolver(env), factory);
+  const cmsFor = cmsForJob(
+    sealedFirstSource(db, connectorKey, envCredentialResolver(env)),
+    factory,
+  );
   const stop = new AbortController();
   const onSignal = () => {
     stop.abort();
@@ -103,18 +123,23 @@ export async function main(
   try {
     // Before the first claim and the first heartbeat; stopped while waiting → nothing ran.
     if (!(await awaitRuntimeLogin(oneShot(url), config.env, stop.signal))) return;
+    // ADR-015 §2.4: and only as the worker's role; the API's login records no verification.
+    if (!(await awaitWorkerRole(oneShot(url), config.env, stop.signal))) return;
     await runLoop(
       {
         db,
         reader: cms,
         writer: cms,
+        cmsFor,
         now: () => new Date(),
         publicCheck: publicCheckSettings(config, env),
         // Absent key: nothing is decrypted and a connector check ends `no_credential`.
         // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).
-        connector: { key: connectorKeyFromEnv(env), google: googleConnectClientFromEnv(env) },
+        connector: { key: connectorKey, google: googleConnectClientFromEnv(env) },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
+        // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
+        vat: { vies: boundedViesClient({ env }), rates: RATES },
       },
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
       // and so are the anomaly rules, once a minute (LEV-019 spec §6).
@@ -132,7 +157,8 @@ export async function main(
 /**
  * The chat sender of this process. With no bot token it still runs: an approval prompt for a
  * Telegram chat then ends `channel_not_available` instead of waiting for a token that may be set
- * days later, when the action it asks about is long decided.
+ * days later, when the action it asks about is long decided. The same holds for the edit of a
+ * prompt whose action is decided (0103): it ends `channel_not_available`.
  */
 export function chatSendSettings(
   config: Pick<WorkerConfig, "chatSender">,
@@ -143,8 +169,22 @@ export function chatSendSettings(
     c === null
       ? undefined
       : telegramSender(c.telegramBotToken, fetchFn === undefined ? {} : { fetch: fetchFn });
+  const editor =
+    c === null
+      ? undefined
+      : telegramEditor(c.telegramBotToken, fetchFn === undefined ? {} : { fetch: fetchFn });
   const dashboardOrigin = c?.appOrigin ?? "";
-  return { run: (db) => sendChatDeliveries({ db, telegram, dashboardOrigin }) };
+  // The edits of decided prompts (0103) ride in the same single-flight pass, after the sends:
+  // they never fail the pass and log their own counts.
+  return {
+    run: async (db) => {
+      try {
+        return await sendChatDeliveries({ db, telegram, dashboardOrigin });
+      } finally {
+        await editPassLogged({ db, telegram: editor });
+      }
+    },
+  };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */

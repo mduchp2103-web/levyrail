@@ -43,7 +43,9 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { and, eq, sql } from "drizzle-orm";
+import { type CmsFor, cmsOfJob } from "./credentials.js";
 import { runObserve } from "./observe.js";
+import { type VatDeps, runVatInfo } from "./vat.js";
 import { type VerifyDeps, runVerify } from "./verify/run.js";
 
 /**
@@ -54,6 +56,11 @@ export interface WorkerDeps {
   readonly db: Db;
   readonly reader: CmsReader;
   readonly writer: CmsWriter;
+  /**
+   * The CMS client of one job, its credential resolved once from the site's sealed row (#1234,
+   * ADR-006 §2.2). The entry point sets it; without it (tests) `reader`/`writer` are used.
+   */
+  readonly cmsFor?: CmsFor;
   readonly now: () => Date;
   /**
    * The adapters this worker may run (ADR-006 §2.4): the worker resolves the adapter of the
@@ -76,6 +83,11 @@ export interface WorkerDeps {
    * Default: 2 × the adapter deadline + 5 s.
    */
   readonly jobBudgetMs?: number;
+  /**
+   * VIES and the rates table of the `vat.info` job (ADR-012 §2.4). A worker without them does not
+   * claim that job, which then waits for one that has them; the entry point always sets them.
+   */
+  readonly vat?: VatDeps;
 }
 
 /** Default time budget of one job: two adapter deadlines (10 s each) plus 5 s for the database. */
@@ -269,9 +281,11 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
     );
     return stopped.outcome === "dispatch" ? "skipped" : stopped.outcome;
   }
+  // One credential for the read and the write; nothing is read from the database between them.
+  const cms = { ...deps, ...(await cmsOfJob(deps, job.orgId, t.site)) };
   let draft: CmsPost;
   try {
-    draft = await deps.reader.readPost(t.site, t.postId);
+    draft = await cms.reader.readPost(t.site, t.postId);
   } catch {
     // Nothing was sent. The claim lapses and claim_jobs hands the same dispatch out again.
     return "read_failed";
@@ -302,7 +316,7 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
   let result: CmsWriteResult;
   try {
     result = writeResult(
-      await adapter.execute(context(deps, job, t, decision.snapshot as unknown as AnySnapshot)),
+      await adapter.execute(context(cms, job, t, decision.snapshot as unknown as AnySnapshot)),
     );
   } catch {
     // Only the adapter can prove that nothing was written.
@@ -317,7 +331,10 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
 
 /** R1 read (no transaction) → R2 conclusion. Has no writer. */
 export async function runReconcile(
-  deps: Pick<WorkerDeps, "db" | "reader" | "now" | "registry" | "publicCheck" | "connector">,
+  deps: Pick<
+    WorkerDeps,
+    "db" | "reader" | "cmsFor" | "now" | "registry" | "publicCheck" | "connector"
+  >,
   job: ClaimedJob,
 ) {
   const t = await target(deps, job);
@@ -347,10 +364,10 @@ export async function runReconcile(
   // Without a snapshot nothing is read: recordReconcile ends the job as before.
   let read: CmsPost | null = null;
   if (t.snapshot !== null && !t.erased) {
+    // Outside the try: a database error is thrown (the claim lapses), not read as "nothing seen".
+    const { reader } = await cmsOfJob(deps, job.orgId, t.site);
     try {
-      const seen = await adapter.observe_result(
-        context({ reader: deps.reader }, job, t, t.snapshot),
-      );
+      const seen = await adapter.observe_result(context({ reader }, job, t, t.snapshot));
       read = seen.kind !== "inconclusive" && isPost(seen.detail) ? seen.detail : null;
     } catch {
       read = null;
@@ -362,11 +379,23 @@ export async function runReconcile(
 /**
  * Job kinds a worker runs: `verify` too once it has the public-check settings (LEV-003d).
  * `token_expiry` and `expire` (ADR-007 §2.4) are database work only: no network, no adapter.
+ * `vat.info` (ADR-012 §2.4) once it has VIES and the rates table.
  */
-export const WORKER_KINDS = ["dispatch", "reconcile", "verify", "token_expiry", "expire"] as const;
+export const WORKER_KINDS = [
+  "dispatch",
+  "reconcile",
+  "verify",
+  "token_expiry",
+  "expire",
+  "vat.info",
+] as const;
 
 export const kindsFor = (deps: WorkerDeps) =>
-  deps.publicCheck === undefined ? WORKER_KINDS.filter((k) => k !== "verify") : [...WORKER_KINDS];
+  WORKER_KINDS.filter(
+    (k) =>
+      (k !== "verify" || deps.publicCheck !== undefined) &&
+      (k !== "vat.info" || deps.vat !== undefined),
+  );
 
 /** Runs one claimed job of any kind; the verify job is read-only towards the CMS. */
 export async function runJob(deps: WorkerDeps, job: ClaimedJob): Promise<string> {
@@ -376,8 +405,8 @@ export async function runJob(deps: WorkerDeps, job: ClaimedJob): Promise<string>
     return withOrg(deps.db, job.orgId, (tx) => runTokenExpiry(tx, job, deps.now()));
   if (job.kind === "expire")
     return withOrg(deps.db, job.orgId, (tx) => runActionExpiry(tx, job, deps.now()));
-  // ADR-012: the job that computes VAT information is not run by this worker yet (never claimed).
-  if (job.kind === "vat.info") return "skipped";
+  if (job.kind === "vat.info")
+    return deps.vat === undefined ? "skipped" : runVatInfo({ ...deps, vat: deps.vat }, job);
   if (deps.publicCheck === undefined) return "skipped"; // never claimed without the settings
   return runVerify(
     { ...deps, publicCheck: deps.publicCheck, registry: deps.registry ?? DEFAULT_REGISTRY },

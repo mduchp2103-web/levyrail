@@ -148,7 +148,7 @@ describe("Levyrail vs human-in-the-loop in agent frameworks", () => {
       [
         "The approval covers the exact content and target",
         "Possible, with work",
-        "Yes. A change after approval ends it; the agent must propose it again",
+        "Yes. A change needs a new approval; the agent must propose it again",
       ],
       [
         "One execution token per action",

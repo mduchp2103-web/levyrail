@@ -137,7 +137,7 @@ describe("landing pages: structure", () => {
     }
   });
 
-  it("every structured data block parses, carries no markup and no sameAs or offers (C4, #278 7544694144)", () => {
+  it("every structured data block parses, carries no markup and no offers; sameAs only on the founder (C4, #278 7544694144, 7581809206)", () => {
     for (const page of pages) {
       const blocks = [
         ...read(page).matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi),
@@ -146,7 +146,9 @@ describe("landing pages: structure", () => {
       for (const raw of blocks) {
         expect(raw, page).not.toMatch(/<\/script|<!--|<script/i);
         const json = JSON.stringify(JSON.parse(raw));
-        expect(json, page).not.toMatch(/"(sameAs|offers)"/);
+        expect(json, page).not.toMatch(/"offers"/);
+        // the founder's profiles on /about only (landing-founder-seo.test.ts checks the list)
+        if (page !== "about.html") expect(json, page).not.toMatch(/"sameAs"/);
       }
     }
   });
@@ -170,7 +172,13 @@ describe("landing pages: structure", () => {
   it("sends nobody to the app before the debut, and never links GitHub", () => {
     for (const page of pages) {
       expect(read(page), page).not.toMatch(/app\.levyrail\.com/);
-      expect(read(page), page).not.toMatch(/github\.com/i);
+      // the founder's own profile in the /about Person's sameAs is not a link on the page
+      // (#278 7581809206; landing-founder-seo.test.ts checks the list)
+      const html =
+        page === "about.html"
+          ? read(page).replace(/"sameAs": \[[^\]]*\]/, '"sameAs": []')
+          : read(page);
+      expect(html, page).not.toMatch(/github\.com/i);
     }
   });
 
@@ -555,7 +563,7 @@ describe("landing pages: what the page may and may not say", () => {
         `href="/${page}"`,
       );
     }
-    expect(readdirSync(dir)).not.toContain("llms.txt");
+    // llms.txt came back on 10/12 (#278 7580618930); landing-founder-seo.test.ts checks it
     expect(read("index.html").match(/More questions and answers/g)).toHaveLength(1);
   });
 

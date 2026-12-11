@@ -60,7 +60,7 @@ describe("evidence rule with an erased receipt (evidence.ts)", () => {
 describe("receipt page of an erased action", () => {
   it("says the content was erased, in the words of ADR-010 §2.5, and prints no 'null'", async () => {
     show(fakeWith(verifiedWith(ERASED_AT)));
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).toContain(
       `The content of this action was erased at ${ERASED_AT} at the customer's request. The record of what happened is kept.`,
     );
@@ -72,13 +72,13 @@ describe("receipt page of an erased action", () => {
 
   it("keeps the hash as a record and does not offer it as a check of the content", async () => {
     show(fakeWith(verifiedWith(ERASED_AT)));
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).toMatch(/kept as a record, no longer recomputable/);
   });
 
   it("a receipt with no erased_at and a null evidence stays UNKNOWN, and says no evidence is stored", async () => {
     show(fakeWith(verifiedWith(undefined)));
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     const verification = region("Verification");
     expect(verification.getByText(/UNKNOWN/).textContent).toMatch(
       /does not carry passing evidence/,
@@ -91,7 +91,7 @@ describe("receipt page of an erased action", () => {
 
   it("an erased_at of null reads like an absent one (an action that was not erased)", async () => {
     show(fakeWith(verifiedWith(null)));
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).not.toMatch(/was erased/);
     region("Verification").getByText(/UNKNOWN/);
   });
@@ -119,7 +119,7 @@ describe("what counts as erased (one rule, erasedAtOf)", () => {
         return { ...v, snapshot: { ...v.snapshot, erased_at: bad } } as unknown as ActionReceipt;
       }),
     );
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).not.toMatch(/was erased/);
     expect(document.body.textContent).not.toMatch(/no longer recomputable/);
     region("Verification").getByText(/UNKNOWN/);
@@ -133,7 +133,7 @@ describe("what counts as erased (one rule, erasedAtOf)", () => {
         return { ...v, snapshot: { ...v.snapshot, content: { title: "still here" } } };
       }),
     );
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     region("Verification").getByText(/UNKNOWN/);
     expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the result itself/);
     expect(document.body.textContent).not.toMatch(/was erased/);

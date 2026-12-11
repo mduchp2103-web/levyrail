@@ -9,7 +9,10 @@ import {
   registerOAuthLoginCallback,
   registerOAuthLoginStart,
 } from "./auth/oauth-login.js";
-import { registerE2eClientAddressRoute } from "./auth/e2e-client-address.js";
+import {
+  registerClientAddressDiagRoute,
+  registerE2eClientAddressRoute,
+} from "./auth/e2e-client-address.js";
 import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
@@ -168,6 +171,16 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.e2eOutbox !== undefined && deps.rateLimit !== undefined)
     registerE2eClientAddressRoute(app, {
       secret: deps.e2eOutbox.secret,
+      ipHashKey: deps.rateLimit.ipHashKey,
+      trustedProxyHops: deps.rateLimit.trustedProxyHops ?? 0,
+      ...(deps.rateLimit.socketAddress === undefined
+        ? {}
+        : { socketAddress: deps.rateLimit.socketAddress }),
+    });
+  // ADR-005 §13: the same answer under `/public/*`, which the web's rewrite reaches; flag-gated.
+  if (deps.clientAddressDiag !== undefined && deps.rateLimit !== undefined)
+    registerClientAddressDiagRoute(app, {
+      secret: deps.clientAddressDiag.secret,
       ipHashKey: deps.rateLimit.ipHashKey,
       trustedProxyHops: deps.rateLimit.trustedProxyHops ?? 0,
       ...(deps.rateLimit.socketAddress === undefined

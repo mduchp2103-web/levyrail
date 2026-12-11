@@ -16,6 +16,8 @@ const suffix = randomBytes(5).toString("hex");
 const dbName = `levyrail_authjob_${suffix}`;
 const owner = `levyrail_aown_${suffix}`;
 const runtime = `levyrail_art_${suffix}`;
+const workerLogin = `levyrail_awk_${suffix}`;
+const WORKER_PASSWORD = `wk-canary-${randomBytes(12).toString("hex")}`;
 const authLogin = `levyrail_aau_${suffix}`;
 const OWNER_PASSWORD = `own-canary-${randomBytes(12).toString("hex")}`;
 const RUNTIME_PASSWORD = `rt-canary-${randomBytes(12).toString("hex")}`;
@@ -51,6 +53,8 @@ const env = (over: Record<string, string | undefined> = {}) => ({
   MIGRATION_DATABASE_URL: urlFor(owner, OWNER_PASSWORD),
   LEVYRAIL_RUNTIME_ROLE: runtime,
   LEVYRAIL_RUNTIME_ROLE_PASSWORD: RUNTIME_PASSWORD,
+  LEVYRAIL_WORKER_RUNTIME_ROLE: workerLogin,
+  LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: WORKER_PASSWORD,
   LEVYRAIL_AUTH_RUNTIME_ROLE: authLogin,
   LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD: AUTH_PASSWORD,
   ...over,
@@ -79,6 +83,11 @@ describe.skipIf(admin === undefined)(
         );
         await c.query(`create role ${owner} login createrole password '${OWNER_PASSWORD}'`);
         await c.query(`grant levyrail_app to ${owner} with admin option`);
+        // The group is made by migration 0107 in the first database of the cluster; the owner of this
+        // one needs ADMIN on it to make the worker login (ADR-003 check 1).
+        await c.query(
+          `do $$ begin if exists (select 1 from pg_roles where rolname = 'levyrail_worker') then execute format('grant levyrail_worker to %I with admin option', '${owner}'); end if; end $$`,
+        );
         await c.query(`grant levyrail_auth to ${owner} with admin option`);
         await c.query(`create database ${dbName} owner ${owner}`);
       });
@@ -86,7 +95,7 @@ describe.skipIf(admin === undefined)(
     afterAll(async () => {
       await asAdmin(async (c) => {
         await c.query(`drop database if exists ${dbName} with (force)`);
-        for (const r of [authLogin, `${authLogin}_half`, runtime, owner])
+        for (const r of [workerLogin, authLogin, `${authLogin}_half`, runtime, owner])
           await c.query(`drop role if exists ${r}`);
       });
     });
@@ -120,10 +129,15 @@ describe.skipIf(admin === undefined)(
           [email, hash(`t-${suffix}`), hash("ip")],
         );
         expect(created.rows[0]?.ok).toBe(true);
-        const consumed = await c.query<{ email: string }>("select * from consume_magic_link($1)", [
-          hash(`t-${suffix}`),
-        ]);
-        expect(consumed.rows.map((r) => r.email)).toEqual([email]);
+        // 0105 (#385): the token is spent by the sign-in step; the old consume is not the role's.
+        expect(
+          await sqlError(c, "select * from consume_magic_link($1)", [hash(`t-${suffix}`)]),
+        ).toBe("42501");
+        const signedIn = await c.query<{ created: boolean }>(
+          "select created from sign_in_with_magic_link($1, $2, $3, interval '1 hour', 1000, 1000000, 'USD', null)",
+          [hash(`t-${suffix}`), hash(`s-${suffix}`), hash("ip")],
+        );
+        expect(signedIn.rows).toEqual([{ created: true }]);
         for (const q of [
           "select 1 from people",
           "select 1 from magic_link_tokens",

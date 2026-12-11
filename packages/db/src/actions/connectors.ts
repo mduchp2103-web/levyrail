@@ -318,6 +318,9 @@ interface ConnectorCheck {
  * verified ANOTHER action of the org becomes `fail` with `verdict: mismatch`,
  * `failed: object_reused`. A transaction lock on the key makes two verifiers of one object
  * take turns, so the second one sees the first one's key; the trigger of 0059 is the last net.
+ *
+ * Since 0106 the verifier's write applies this rule inside `record_verification` (ADR-015 §2.1),
+ * with the same lock key; this function is the same look for a caller that only asks.
  */
 export async function settleConnectorObjects<C extends ConnectorCheck>(
   tx: Db,

@@ -156,7 +156,7 @@ describe("Levyrail vs API gateways for AI agents", () => {
       [
         "A person approves the exact content and target",
         "Rarely",
-        "Yes, when your policy asks. Any change after approval ends it",
+        "Yes, when your policy asks. A change needs a new approval",
       ],
       [
         "Budget checked before approval",
@@ -208,7 +208,7 @@ describe("Levyrail vs API gateways for AI agents", () => {
     expect(t).toContain("Levyrail is not in the network path of your agent's calls.");
     expect(t).toContain("There is one token per action, valid at most 10 minutes.");
     expect(t).toContain(
-      "If either changes after approval, the approval ends and the agent must propose the action again.",
+      "A change after approval needs a new approval: the agent must propose the action again.",
     );
     // The content rules of landing.test.ts and of the brief, on the whole file.
     const all = plain(html.replace(/<script[\s\S]*?<\/script>/, " ")) + " " + html;

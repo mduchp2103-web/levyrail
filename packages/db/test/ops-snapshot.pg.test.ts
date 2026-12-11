@@ -133,7 +133,7 @@ describePg("ops_snapshot() and the levyrail_ops role (0046, real Postgres)", () 
   /** A verifier run whose two checks could not be read: verification UNKNOWN. */
   const verificationUnknown = async (k: K) => {
     const a = await executed(k, "SUCCEEDED");
-    await withOrg(app, ten[k].org, async (tx) => {
+    await withOrg(pgx.admin, ten[k].org, async (tx) => {
       const [job] = await tx
         .insert(jobs)
         .values({ orgId: ten[k].org, kind: "verify", actionId: a.id, runAfter: T0 })
@@ -181,7 +181,7 @@ describePg("ops_snapshot() and the levyrail_ops role (0046, real Postgres)", () 
         sql`update jobs set status = 'done' where action_id = ${actionId} and kind = 'verify'`,
       );
     });
-    return withOrg(app, ten[k].org, async (tx) => {
+    return withOrg(pgx.admin, ten[k].org, async (tx) => {
       const [job] = await tx
         .insert(jobs)
         .values({ orgId: ten[k].org, kind: "verify", actionId, runAfter: T0 })

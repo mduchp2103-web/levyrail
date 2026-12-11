@@ -1,0 +1,11 @@
+-- LEV-006 follow-up (issue #385; founder decision of 30/11 on #278, point 3b).
+--
+-- consume_magic_link(text) (0027, rewritten in 0072) spends a token and returns its address
+-- without creating a session. Since 0035 the verify route signs in with
+-- sign_in_with_magic_link, which spends the token in the same statement; no route calls the old
+-- function. While levyrail_auth could still execute it, the sign-in role had a way to spend
+-- another person's link (no session comes of it, but their link is dead).
+--
+-- The function stays, for the owner only: nothing in the history is dropped, and 0035, 0043 and
+-- 0072 describe their own statement by its name.
+REVOKE EXECUTE ON FUNCTION consume_magic_link(text) FROM levyrail_auth;

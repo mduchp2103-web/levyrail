@@ -96,7 +96,7 @@ describePg("verify job of a delegated stripe.refund: connector_read (real Postgr
   });
 
   const deps = () => ({
-    db: app,
+    db: pgx.worker,
     reader: null as never, // a generic action never reads a CMS
     now: () => new Date(),
     registry,

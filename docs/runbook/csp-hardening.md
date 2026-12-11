@@ -10,7 +10,8 @@ Owner: C2 (render.yaml, apps/web). Origin: C4's nit on #967. Step 1 below is don
 default-src 'self'; script-src 'self' https://challenges.cloudflare.com;
 frame-src https://challenges.cloudflare.com; connect-src 'self';
 img-src 'self' data: https:; style-src 'self'; base-uri 'none';
-form-action 'self'; object-src 'none'; frame-ancestors 'none'
+form-action 'self' https://accounts.google.com https://github.com;
+object-src 'none'; frame-ancestors 'none'
 ```
 
 The landing site that is deployed on Cloudflare Pages (`infra/landing/public/_headers`) is already
@@ -75,6 +76,10 @@ defence in depth, not a bug.
 
 - `frame-src https://challenges.cloudflare.com` and `script-src https://challenges.cloudflare.com`:
   required by Turnstile (ADR-005 §2.6), the only third party.
-- `form-action 'self'` on the dashboard: OAuth sign-in posts to our own API route, which then redirects
-  to the provider. Some browsers also apply `form-action` to that redirect, so test a real Google and
-  GitHub sign-in before touching it.
+- `form-action 'self' https://accounts.google.com https://github.com` on the dashboard: OAuth sign-in
+  posts a form to our own API route, which answers `303` to the provider, and Chromium applies
+  `form-action` to the redirect target too. With `'self'` alone the Google and GitHub buttons do nothing
+  (found on staging, 10/12/2026). Add a host here before enabling another provider that signs in by a
+  form post (Apple later). The connect buttons (Slack, Notion, Shopify) are not forms: the page gets
+  `{ authorize_url }` and navigates, so `form-action` does not apply. Test a real Google and a real
+  GitHub sign-in in Edge or Chrome after any change to this line.

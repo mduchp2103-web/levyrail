@@ -34,29 +34,47 @@ const tag = (key: string, ip: string | null): string | null =>
  * shorter than the hops). The `X-Forwarded-For` entries themselves are never returned.
  */
 export function registerE2eClientAddressRoute(app: Hono<Env>, deps: E2eClientAddressDeps): void {
-  const socketAddress = deps.socketAddress ?? nodeSocketAddress;
-  app.get("/internal/e2e/client-address", (c) => {
-    const given = BEARER.exec(c.req.header("Authorization") ?? "")?.[1] ?? "";
-    if (!safeEqual(given, deps.secret)) return problemResponse(c, "not_found");
-    const forwarded = c.req.header("X-Forwarded-For");
-    const entries = (forwarded ?? "")
-      .split(",")
-      .map((p) => p.trim())
-      .filter((p) => p !== "");
-    const socket = canonicalIp(socketAddress(c));
-    return c.json(
-      {
-        hops: deps.trustedProxyHops,
-        socket,
-        forwarded_for_count: entries.length,
-        forwarded_for_tags: entries.map((e) => tag(deps.ipHashKey, canonicalIp(e))),
-        counted_tag: tag(
-          deps.ipHashKey,
-          clientIp(forwarded, socketAddress(c), deps.trustedProxyHops),
-        ),
-      },
-      200,
-      { "Cache-Control": "no-store" },
-    );
-  });
+  app.get("/internal/e2e/client-address", (c) => answer(c, deps, false));
 }
+
+/**
+ * `GET /public/diag/client-address` (ADR-005 §13): the same answer as above, plus the tag of each
+ * of `True-Client-IP`, `CF-Connecting-IP` and `X-Real-IP` (or null when the header is absent or
+ * not an address), so the founder can see which entry or header carries the visitor on a path (the
+ * direct host, or the web's rewrite). It sits under `/public/*` only so that the web's rewrite
+ * reaches it. Same secret, same `404` for anything else; the caller registers it only with
+ * `LEVYRAIL_CLIENT_ADDRESS_DIAG=true` outside production. No header value is ever returned.
+ */
+export function registerClientAddressDiagRoute(app: Hono<Env>, deps: E2eClientAddressDeps): void {
+  app.get("/public/diag/client-address", (c) => answer(c, deps, true));
+}
+
+function answer(c: Context<Env>, deps: E2eClientAddressDeps, withHeaders: boolean): Response {
+  const socketAddress = deps.socketAddress ?? nodeSocketAddress;
+  const given = BEARER.exec(c.req.header("Authorization") ?? "")?.[1] ?? "";
+  if (!safeEqual(given, deps.secret)) return problemResponse(c, "not_found");
+  const forwarded = c.req.header("X-Forwarded-For");
+  const entries = (forwarded ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+  const socket = canonicalIp(socketAddress(c));
+  const base = {
+    hops: deps.trustedProxyHops,
+    socket,
+    forwarded_for_count: entries.length,
+    forwarded_for_tags: entries.map((e) => tag(deps.ipHashKey, canonicalIp(e))),
+    counted_tag: tag(deps.ipHashKey, clientIp(forwarded, socketAddress(c), deps.trustedProxyHops)),
+  };
+  const body = withHeaders
+    ? {
+        ...base,
+        header_tags: Object.fromEntries(
+          ADDRESS_HEADERS.map((h) => [h, tag(deps.ipHashKey, canonicalIp(c.req.header(h)))]),
+        ),
+      }
+    : base;
+  return c.json(body, 200, { "Cache-Control": "no-store" });
+}
+
+const ADDRESS_HEADERS = ["True-Client-IP", "CF-Connecting-IP", "X-Real-IP"] as const;

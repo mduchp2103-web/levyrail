@@ -16,3 +16,7 @@ https://:version.:project.pages.dev/*
 
 /styles.css
   Cache-Control: public, max-age=3600
+
+# llms.txt names the founder in Vietnamese letters.
+/llms.txt
+  Content-Type: text/plain; charset=utf-8

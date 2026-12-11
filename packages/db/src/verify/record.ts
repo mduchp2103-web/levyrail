@@ -1,8 +1,5 @@
-import { and, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { actions, verificationResults } from "../schema.js";
-import { settleConnectorObjects } from "../actions/connectors.js";
-import { lockAction, transition } from "../actions/transitions.js";
 import { contentErasedAt } from "../actions/erasure.js";
 import { type HeldJob, finish } from "../jobs/outcome.js";
 
@@ -44,9 +41,14 @@ export function conclude(
 }
 
 /**
- * V3 of the verify job, one transaction under the live claim: every check is stored as a
- * verification_results row, then one verification event cites those rows, then the job ends.
- * The status therefore never changes without its stored evidence. A lost claim writes nothing.
+ * V3 of the verify job, under the live claim: `record_verification` (ADR-015 §2.1) stores every
+ * check as a verification_results row, writes one verification event that cites those rows and
+ * ends the job, in one transaction. The status therefore never changes without its stored
+ * evidence. A lost claim writes nothing.
+ *
+ * The database reads the org and the action from the job row; `job.orgId` and `job.actionId` are
+ * not sent. It also applies "one provider object verifies one action per org" (F1 spec §4a.3)
+ * and concludes by the rule of `conclude`. Call it inside the org's session, as before.
  */
 export async function recordVerification(
   db: Db,
@@ -54,53 +56,21 @@ export async function recordVerification(
   found: readonly CheckOutcome[],
   now: Date,
 ): Promise<Verification | "claim_lost"> {
+  const checks = found.map((c) => ({
+    check: c.check,
+    result: c.result,
+    address_class: c.addressClass ?? null,
+    evidence: c.evidence,
+    checked_at: c.checkedAt.toISOString(),
+  }));
   try {
     return await db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select assert_job_claim(${job.jobId}::uuid, ${job.claimToken}::uuid, 'verify', ${job.actionId}::uuid, ${job.orgId}::uuid, ${now.toISOString()}::timestamptz)`,
+      const r: unknown = await tx.execute(
+        sql`select record_verification(${job.jobId}::uuid, ${job.claimToken}::uuid,
+              ${JSON.stringify(checks)}::jsonb, ${now.toISOString()}::timestamptz) as verification`,
       );
-      await lockAction(tx, job.actionId);
-      const [a] = await tx
-        .select({
-          status: actions.verificationStatus,
-          plan: actions.plannedChecks,
-          targetKind: actions.targetKind,
-        })
-        .from(actions)
-        .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId)));
-      if (a === undefined) throw new Error("action not found for its verify job");
-      // One provider object verifies one action per org (F1 spec §4a.3): looked up before storing.
-      const checks = await settleConnectorObjects(tx, job.orgId, job.actionId, found);
-      const rows = await tx
-        .insert(verificationResults)
-        .values(
-          checks.map((c) => ({
-            orgId: job.orgId,
-            actionId: job.actionId,
-            jobId: job.jobId,
-            check: c.check,
-            result: c.result,
-            addressClass: c.addressClass ?? null,
-            evidence: c.evidence,
-            checkedAt: c.checkedAt,
-          })),
-        )
-        .returning({ id: verificationResults.id });
-      const to = conclude(checks, a.plan ?? (a.targetKind === "cms_post" ? WORDPRESS_PLAN : []));
-      await transition(
-        tx,
-        job.orgId,
-        job.actionId,
-        "verification",
-        a.status,
-        to,
-        { kind: "system" },
-        "verifier",
-        now,
-        null,
-        { results: rows.map((r) => r.id) },
-      );
-      await tx.execute(sql`select finish_job(${job.jobId}::uuid, 'done', ${job.claimToken}::uuid)`);
+      const to = (r as { rows: { verification: Verification }[] }).rows[0]?.verification;
+      if (to === undefined) throw new Error("record_verification returned no row");
       return to;
     });
   } catch (e) {

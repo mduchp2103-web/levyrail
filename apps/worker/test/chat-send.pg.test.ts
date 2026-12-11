@@ -454,4 +454,29 @@ describePg("the worker sends chat deliveries (real Postgres)", () => {
       ["failed", "channel_not_available"],
     ]);
   });
+  // Last on purpose: the marker of an erased org is permanent, and this case erases tenant B.
+  it("an erased org's prompt is never built from its content: it ends unrenderable, nothing is sent, the other tenant is unaffected (ADR-010 §2.4)", async () => {
+    const a = await propose("A");
+    const b = await propose("B");
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select erasure_lock($1::uuid)", [ten.B.org]);
+      await c.query(
+        `with p as (insert into people (id, email) values (gen_random_uuid(), 'gone-' || $1 || '@example.test') returning id),
+              r as (insert into erasure_requests (id, person_id, org_ids, email_sha256, requested_by, reason, counts)
+                    select gen_random_uuid(), p.id, array[$1]::uuid[], $2, 'op', 'asked', '{}'::jsonb from p returning id)
+         insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+         select $1::uuid, now(), r.id from r`,
+        [ten.B.org, "ef".repeat(32)],
+      );
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    expect(await run(provider(() => ok(1)))).toMatchObject({ sent: 1, failed: 1 });
+    expect(calls.map((x) => x.chatId)).toEqual([CHAT.A]);
+    expect((await rows(a))[0]).toMatchObject({ status: "sent" });
+    expect((await rows(b))[0]).toMatchObject({ status: "failed", reason: "unrenderable" });
+  });
 });

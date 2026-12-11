@@ -419,9 +419,10 @@ describePg("approval bypass — delegated mode and policy (LEV-012, ADR-006 to A
       expect(p.code, id).toBe("action_not_executable");
       expect(p.detail, id).toMatch(why);
     }
-    // DENIED has no hold, so the route finds no binding and answers the generic 404 where the
-    // spec names 409 (the same escape as #772). No token either way.
-    expect([404, 409]).toContain((await noToken(f, "A", denied.action_id)).status);
+    // DENIED has no hold: the route names the state all the same (issue #772, fixed in #1218).
+    const d = await noToken(f, "A", denied.action_id);
+    expect(d.status).toBe(409);
+    expect(await json(d)).toMatchObject({ code: "action_not_executable", detail: "DENIED" });
     // B's live action is not affected.
     expect((await requestToken(f, "B", fine.action_id, "t1")).status).toBe(201);
   });

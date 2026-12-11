@@ -1,8 +1,9 @@
+import { createHash, randomBytes } from "node:crypto";
 // REAL POSTGRES: ADR-005 §8 item 1, the whole path the end-to-end test walks — the wired process
 // takes a sign-in request, keeps the message in its outbox, the route hands it to the test, and
 // the token in its link is consumed exactly once (reading the outbox consumes nothing).
 // Two addresses stand for two people: each reads only their own message and token.
-import { type Db, consumeMagicLink } from "@levyrail/db";
+import { type Db, signInWithMagicLink } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -96,14 +97,27 @@ describePg("the e2e outbox route in the wired process (real Postgres)", () => {
         // The secret is required: without it the message is not reachable at all.
         expect((await read(origin, "ann@example.com", null)).status).toBe(404);
         expect((await read(origin, "ann@example.com", `${E2E}x`)).status).toBe(404);
-        // The token of each address works once, and only for that address.
-        expect(await consumeMagicLink(auth, tokenHash(tokenOf(ann.text)) ?? "")).toBe(
-          "ann@example.com",
-        );
-        expect(await consumeMagicLink(auth, tokenHash(tokenOf(ann.text)) ?? "")).toBeNull();
-        expect(await consumeMagicLink(auth, tokenHash(tokenOf(bob.text)) ?? "")).toBe(
-          "bob@example.com",
-        );
+        // The token of each address works once, and only for that address. 0105 (#385): a token
+        // is spent by the sign-in step, so "it is real" means it signs that person in.
+        const signIn = async (token: string | undefined) => {
+          const s = await signInWithMagicLink(auth, {
+            tokenHash: tokenHash(token) ?? "",
+            sessionSecretHash: createHash("sha256").update(randomBytes(32)).digest("hex"),
+            ipHmac: createHash("sha256").update("ip").digest("hex"),
+            sessionTtlSeconds: 3600,
+            signupsPerIpDay: 1000,
+            budgetLimitMicros: 1_000_000n,
+            budgetCurrency: "USD",
+          });
+          if (s === null) return null;
+          const r: unknown = await pg.admin.execute(
+            sql`select email from people where id = ${s.personId}`,
+          );
+          return (r as { rows: { email: string }[] }).rows[0]?.email ?? null;
+        };
+        expect(await signIn(tokenOf(ann.text))).toBe("ann@example.com");
+        expect(await signIn(tokenOf(ann.text))).toBeNull();
+        expect(await signIn(tokenOf(bob.text))).toBe("bob@example.com");
       });
     } finally {
       await authPool.end();

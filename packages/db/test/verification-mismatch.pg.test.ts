@@ -92,7 +92,7 @@ describePg("verification_mismatches (real Postgres)", () => {
    */
   const run = async (k: K, actionId: string, results: [string, string][], to: string) => {
     const org = ten[k].org;
-    return withOrg(app, org, async (tx) => {
+    return withOrg(pgx.admin, org, async (tx) => {
       const [open] = await tx
         .select()
         .from(jobs)

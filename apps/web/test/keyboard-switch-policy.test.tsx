@@ -133,7 +133,7 @@ describe("saves elsewhere by keyboard: the answer takes the focus", () => {
     const fake = createFakeAccountApi(twoAccounts());
     fake.signInAs(ORG_A);
     render(<UsageAndSwitch api={fake} alerts={fake} />);
-    const alerts = within(screen.getByRole("region", { name: "Alerts" }));
+    const alerts = within(await screen.findByRole("region", { name: "Alerts" }));
     await alerts.findByTestId("stored-settings");
     fireEvent.change(alerts.getByLabelText("Spending fast: threshold, in % of the budget"), {
       target: { value: "60" },

@@ -14,6 +14,11 @@ export interface PrivilegeRoles {
   readonly runtimeRole: string;
   /** The auth pool's login role; absent when the job was not given one (the group is still checked). */
   readonly authRuntimeRole?: string | undefined;
+  /**
+   * ADR-015: `levyrail_worker` and the worker's login, when the group exists. They take the place
+   * of the runtime roles here: no sign-in function, no CREATE, no grant option.
+   */
+  readonly workerRoles?: readonly string[] | undefined;
 }
 
 /** A report longer than this is cut: the first findings are enough to act on. */
@@ -50,7 +55,7 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
     AUTH_ROLE,
     ...(roles.authRuntimeRole === undefined ? [] : [roles.authRuntimeRole]),
   ];
-  const appRoles = [APP_ROLE, roles.runtimeRole];
+  const appRoles = [APP_ROLE, roles.runtimeRole, ...(roles.workerRoles ?? [])];
   const everyRole = [...authRoles, ...appRoles];
   const findings: string[] = [];
 

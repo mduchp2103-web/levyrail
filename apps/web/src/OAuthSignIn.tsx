@@ -9,6 +9,21 @@ import {
 import type { HumanCheck } from "./turnstile.js";
 
 /**
+ * The list of providers, asked for early (`prefetchProviders`) so that it travels alongside the
+ * session check instead of after it; the sign-in screen then uses that answer once. Kept per
+ * client: a list asked for by one client is never handed to another.
+ */
+const early = new WeakMap<ApiClient, Promise<unknown>>();
+
+/** Starts the read of the provider list now; the next `OAuthSignIn` of this client uses it. */
+export function prefetchProviders(api: ApiClient): void {
+  if (early.has(api)) return;
+  const asked = api.request<unknown>("GET", "/v1/auth/providers");
+  asked.catch(() => undefined); // not an unhandled rejection if no sign-in screen comes
+  early.set(api, asked);
+}
+
+/**
  * Under the e-mail form: one button for each provider the API has switched on (ADR-011 §2.6), and
  * the sentence for a provider sign-in that failed (`oauthError`, the code of `/sign-in?error=…`).
  * The buttons are an addition: a page that cannot ask the API shows the e-mail form alone.
@@ -35,8 +50,12 @@ export function OAuthSignIn({
 
   useEffect(() => {
     let current = true;
-    api
-      .request<unknown>("GET", "/v1/auth/providers")
+    const asked = early.get(api);
+    early.delete(api); // used once: a later sign-in screen asks again
+    const ask = () => api.request<unknown>("GET", "/v1/auth/providers");
+    // An early answer that came after the session check ended this scope (a 401 resets it) is
+    // discarded by the client: the list is then asked for again, as without the early read.
+    (asked === undefined ? ask() : asked.catch(ask))
       .then((answer) => {
         if (current) setProviders(providerButtons(answer));
       })

@@ -26,7 +26,9 @@ That is the threat model the database is the last line of defence for (issue #20
 1. **A second group role, `levyrail_auth`** (`NOLOGIN NOSUPERUSER NOBYPASSRLS`, created by the
    migration like `levyrail_app`). It is the **only** role with `EXECUTE` on the sign-in
    functions:
-   - `create_magic_link`, `consume_magic_link` (migration 0027);
+   - `create_magic_link`, `consume_magic_link` (migration 0027; `consume_magic_link` lost this right
+     in migration 0105, nothing calls it, so the sign-in role now holds `create_magic_link` and
+     `sign_in_with_magic_link`);
    - account provisioning and session creation (later slices of #191). They arrive as **one**
      function that takes the token hash and, in one transaction, consumes the token, provisions
      the account when the address is new, and creates the session. No function takes a bare
@@ -61,7 +63,8 @@ That is the threat model the database is the last line of defence for (issue #20
   a sign-in link or a session for another person.
 - **Does not:** a full compromise of the API process, which holds both URLs. Nor does it replace
   the limits and the constant-answer rules of ADR-005 §2.1.
-- The e-mail address returned by `consume_magic_link` is proof of mailbox control only because
+- The e-mail address returned by `consume_magic_link` (since 0105 by `sign_in_with_magic_link`, which
+  spends the token in its own statement) is proof of mailbox control only because
   the caller is `levyrail_auth`; that is why provisioning and session creation move inside the
   same function instead of trusting an address passed in.
 
@@ -88,7 +91,8 @@ That is the threat model the database is the last line of defence for (issue #20
 Real PostgreSQL; the role tests run from fresh connections.
 
 1. As `levyrail_app`, with and without a tenant: `create_magic_link` and `consume_magic_link` →
-   permission denied; as `levyrail_auth` they work.
+   permission denied; as `levyrail_auth` `create_magic_link` works (and, since 0105, `consume_magic_link`
+   is denied to it too: `sign_in_with_magic_link` is its way in).
 2. As `levyrail_auth`: every table (`people`, `magic_link_tokens`, `users`, `actions`, …) →
    permission denied for `SELECT`, `INSERT`, `UPDATE`, `DELETE`; no other function of schema
    `public` is executable except the sign-in functions.

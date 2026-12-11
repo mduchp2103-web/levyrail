@@ -245,6 +245,67 @@ describe("the execution token", () => {
     expect((await token(app, key, pending, "t1")).status).toBe(201);
   });
 
+  it("a managed action, and a delegated action closed before it held anything (DENIED), are 409 action_not_executable naming the state, not the generic 404 (#772)", async () => {
+    await budget(t.A);
+    await budget(t.B);
+    await allow(t.A);
+    await allow(t.B);
+    const app = appWith(K1);
+    // a managed WordPress action of A (workflow, then publish), proposed with the agent's key
+    const agent = await t.agentKey(t.A);
+    const w = (await (
+      await call(t.app, "POST", "/v1/workflows", agent, { site_id: t.A.sites[0] }, "w-m1")
+    ).json()) as { workflow_id: string };
+    const proposed = (await (
+      await call(
+        t.app,
+        "POST",
+        "/v1/actions",
+        agent,
+        {
+          workflow_id: w.workflow_id,
+          title: "Title",
+          content: "Body",
+          expires_at: new Date(T0.getTime() + HOUR).toISOString(),
+        },
+        "m1",
+      )
+    ).json()) as { action_id: string };
+    const managed = proposed.action_id;
+    const m = await token(app, await t.agentKey(t.A), managed, "t1");
+    expect(m.status).toBe(409);
+    expect(await json(m)).toMatchObject({ code: "action_not_executable", detail: "managed" });
+    // DENIED: a policy version 2 that denies the type
+    await withOrg(t.db, t.A.org, (tx) =>
+      insertPolicyVersion(tx, {
+        orgId: t.A.org,
+        document: {
+          schema: "levyrail.policy.v1",
+          default: "REQUIRE_APPROVAL",
+          rules: [{ id: "deny-custom", effect: "DENY", when: { action_type: ["custom.*"] } }],
+        },
+        documentHash: "b".repeat(64),
+        createdByUserId: t.A.user,
+      }),
+    );
+    const denied = await authorized(t.A, "d1");
+    const d = await token(app, await t.agentKey(t.A), denied, "t2");
+    expect(d.status).toBe(409);
+    expect(await json(d)).toMatchObject({ code: "action_not_executable", detail: "DENIED" });
+    // Another agent of A and tenant B still get the generic 404 for both ids, as for an unknown id.
+    const unknown = "00000000-0000-4000-8000-000000000000";
+    const baseline = await token(app, await t.agentKey(t.A), unknown, "t3");
+    expect(baseline.status).toBe(404);
+    const body = await baseline.text();
+    for (const id of [managed, denied])
+      for (const key of [await t.agentKey(t.A, t.A.agent2), await t.agentKey(t.B)]) {
+        const r = await token(app, key, id, "t-x");
+        expect(r.status).toBe(404);
+        expect(await r.text()).toBe(body);
+      }
+    expect(await t.db.select().from(executionTokens)).toHaveLength(0);
+  });
+
   it("a kill switch refuses a new token (403, scope only); a replay is the stored token", async () => {
     await budget(t.A);
     await allow(t.A);

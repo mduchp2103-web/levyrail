@@ -100,6 +100,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       <label>
         Site (among the actions loaded)
         <select
+          className="site-filter"
           value={site}
           onChange={(e) => {
             setSite(e.target.value);

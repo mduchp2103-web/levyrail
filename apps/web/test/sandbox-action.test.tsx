@@ -36,7 +36,7 @@ function apiFor(org: string, sandboxed: string, other: Flag = false) {
 describe("the receipt of a sandbox action", () => {
   it("is labelled in the summary line and says what the label means", async () => {
     render(<ReceiptPage api={apiFor(ORG_A, ACTION_A1)} id={ACTION_A1} />);
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(screen.getByText(/· action /).textContent).toMatch(/ · SANDBOX · action /);
     expect(screen.getByRole("note").textContent).toBe(NOTE);
   });
@@ -48,19 +48,19 @@ describe("the receipt of a sandbox action", () => {
     ["1", 1],
   ])("with the flag %s shows no label", async (_, other) => {
     render(<ReceiptPage api={apiFor(ORG_A, ACTION_A1, other)} id={ACTION_A2} />);
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).not.toContain("SANDBOX");
     expect(screen.queryByRole("note")).toBeNull();
   });
 
   it("in the second workspace, only its own sandbox action is labelled", async () => {
     render(<ReceiptPage api={apiFor(ORG_B, ACTION_B1)} id={ACTION_B1} />);
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(screen.getByRole("note").textContent).toBe(NOTE);
     cleanup();
     // Org A's action, read with Org A's session while Org B has a sandbox action: no label.
     render(<ReceiptPage api={apiFor(ORG_A, ACTION_B1)} id={ACTION_A1} />);
-    await screen.findByRole("heading", { name: "Receipt" });
+    await screen.findByRole("region", { name: "Execution" });
     expect(document.body.textContent).not.toContain("SANDBOX");
   });
 });

@@ -75,6 +75,11 @@ export function Report({
   const months = lastMonths(now());
   const [month, setMonth] = useState(months[0] ?? "");
   const [state, setState] = useState<State>({ kind: "loading" });
+  // What sits below the report is shown once the first read has an answer (or failed): the report
+  // would push it down (layout shift). The branding section is mounted at once, so its own read
+  // runs alongside; a later month keeps the page as it is.
+  const [settled, setSettled] = useState(false);
+  if (!settled && state.kind !== "loading") setSettled(true);
   const latest = useRef(0);
 
   const read = useCallback(
@@ -128,7 +133,7 @@ export function Report({
       {state.kind === "ready" && (
         <ReportBody report={state.report} current={state.report.month === months[0]} />
       )}
-      {branding !== undefined && (
+      {branding !== undefined && settled && (
         <p>
           <Link className="go" to={CLIENT_REPORT_PATH}>
             Client version
@@ -136,7 +141,11 @@ export function Report({
           : this month under your name, to print or save as a PDF.
         </p>
       )}
-      {branding !== undefined && <BrandingSettings api={branding} />}
+      {branding !== undefined && (
+        <div hidden={!settled}>
+          <BrandingSettings api={branding} visible={settled} />
+        </div>
+      )}
     </section>
   );
 }

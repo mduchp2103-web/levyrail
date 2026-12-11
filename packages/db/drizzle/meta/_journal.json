@@ -708,6 +708,55 @@
       "when": 1796894648757,
       "tag": "0100_chat_alert_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796896942089,
+      "tag": "0101_wallet_total_bound",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796905589552,
+      "tag": "0102_chat_linked_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796908026597,
+      "tag": "0103_chat_prompt_edits",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796914596511,
+      "tag": "0104_cms_site_secrets",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796925746052,
+      "tag": "0105_revoke_consume_magic_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796928828133,
+      "tag": "0106_record_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1796932319378,
+      "tag": "0107_worker_role",
+      "breakpoints": true
     }
   ]
 }

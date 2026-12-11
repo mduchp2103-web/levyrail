@@ -44,7 +44,7 @@ async function receiptWith(extra: DelegatedExecution) {
     },
   };
   render(<ReceiptPage api={api} id={ACTION_A1} />);
-  await screen.findByRole("heading", { name: "Receipt" });
+  await screen.findByRole("region", { name: "Execution" });
   return within(screen.getByRole("region", { name: "Execution" }));
 }
 

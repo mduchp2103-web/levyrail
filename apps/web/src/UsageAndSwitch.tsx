@@ -31,7 +31,16 @@ type Loaded<T> =
  * workspace and of each of its keys (ADR-008 §2.5, api-spec §4.6). The switch shown is always what the API last answered: after a change, also
  * one whose answer was lost, the state is read again and never assumed.
  */
-export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi }) {
+export function UsageAndSwitch({
+  api,
+  alerts,
+  settleMs = 3000,
+}: {
+  api: Api;
+  alerts?: AnomalyApi;
+  /** How long the alerts wait for the first reads above before they are shown anyway. */
+  settleMs?: number;
+}) {
   const [usage, setUsage] = useState<Loaded<Usage>>({ kind: "loading" });
   const [status, setStatus] = useState<Loaded<KillSwitchStatus>>({ kind: "loading" });
   const [reason, setReason] = useState("");
@@ -40,6 +49,23 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
   const [keyReason, setKeyReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // The alerts below are shown once the first reads above have an answer (or failed): what those
+  // bring would push the alerts down (layout shift). They are mounted at once, so their own reads
+  // run alongside; later reads keep the page as it is.
+  const [settled, setSettled] = useState(false);
+  if (!settled && usage.kind !== "loading" && status.kind !== "loading" && keys.kind !== "loading")
+    setSettled(true);
+  // A read above that never answers (no error, no timeout) must not hide the anomaly alerts for
+  // good: after `settleMs` they are shown whatever is still loading.
+  useEffect(() => {
+    if (settled) return;
+    const timer = window.setTimeout(() => {
+      setSettled(true);
+    }, settleMs);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [settled, settleMs]);
   const latest = useRef(0);
   // Keyboard focus (WCAG 2.4.3): the forms are hidden while a change is in flight, so the button
   // that was pressed is gone. Once the state is read again, the line it changed takes the focus.
@@ -286,7 +312,11 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
           </>
         )}
       </section>
-      {alerts !== undefined && <AnomalyAlerts api={alerts} keys={keys} />}
+      {alerts !== undefined && (
+        <div hidden={!settled}>
+          <AnomalyAlerts api={alerts} keys={keys} visible={settled} />
+        </div>
+      )}
     </section>
   );
 }

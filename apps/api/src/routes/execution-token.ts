@@ -59,8 +59,15 @@ export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void
         // The agent's own action only (api-spec §1.4): the same 404 as an unknown id.
         const owned = await findOwnedAction(tx, agentPrincipal(key, agentId), id);
         if (owned === undefined) return null;
+        // Spec §4.2: a managed action never gets a token; and a delegated action that was closed
+        // before it held anything (DENIED, rejected) has no hold to bind. Both are the caller's own
+        // action, so the answer is 409 naming the state, never the generic 404 (issue #772).
+        if (owned.executionMode !== "delegated") return { refused: "managed" };
         const binding = await readExecutionTokenBinding(tx, id);
-        if (binding === null) return null;
+        if (binding === null)
+          return owned.authorizationStatus === "AUTHORIZED"
+            ? null
+            : { refused: owned.authorizationStatus };
         // The lifetime counts from the database clock, in whole seconds (a day's clock skew of
         // the API server must not break the database's own window check).
         const clock: unknown = await tx.execute(
@@ -70,6 +77,7 @@ export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void
         return { binding, nowSeconds: Number((rows[0] as { s: string | number }).s) };
       });
       if (read === null) return notFound();
+      if ("refused" in read) return fail(c, "action_not_executable", read.refused);
       const { binding, nowSeconds } = read;
       // The deployment's cap (ADR-007 §2.3) only lowers what a request may ask for.
       const cap = Math.min(deps.tokenTtlSeconds ?? MAX_TTL_SECONDS, MAX_TTL_SECONDS);

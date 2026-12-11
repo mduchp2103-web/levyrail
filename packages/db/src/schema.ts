@@ -1968,6 +1968,35 @@ export const cmsSites = pgTable(
   ],
 );
 
+/**
+ * The WordPress credential of one managed site (issue #130 item 1, ADR-006 §2.2): sealed for
+ * exactly its org, its site and the host of its `base_url`, so it opens nowhere else. Written by
+ * the operator only; the tenant role has no privilege on the table and reads its own site's row
+ * through `cms_site_secret_for()`. Deleted with the account (LEV-010).
+ */
+export const cmsSiteSecrets = pgTable(
+  "cms_site_secrets",
+  {
+    siteId: uuid("site_id")
+      .primaryKey()
+      .references(() => cmsSites.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    keyId: text("key_id").notNull(),
+    nonce: bytea("nonce").notNull(),
+    ciphertext: bytea("ciphertext").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("cms_site_secrets_key_id", sql`${t.keyId} ~ '^[a-z0-9_-]{1,32}$'`),
+    check(
+      "cms_site_secrets_sizes",
+      sql`octet_length(${t.nonce}) = 12 AND octet_length(${t.ciphertext}) BETWEEN 17 AND 4112`,
+    ),
+  ],
+);
+
 /** Pre-created drafts with known post ids; each is handed to one workflow, once. */
 export const cmsDrafts = pgTable(
   "cms_drafts",
@@ -4155,6 +4184,7 @@ export const CHAT_DELIVERY_KINDS = [
   "anomaly_alert",
   "kill_switch_on",
   "verification_mismatch",
+  "chat_linked",
 ] as const;
 export type ChatDeliveryKind = (typeof CHAT_DELIVERY_KINDS)[number];
 export const CHAT_DELIVERY_STATUSES = ["pending", "sent", "retry", "failed", "unknown"] as const;
@@ -4208,6 +4238,50 @@ export const chatDeliveries = pgTable(
     check(
       "chat_deliveries_shape",
       sql`${t.destination} ~ '^[\x21-\x7e]{1,254}$' AND ${t.attempt} BETWEEN 0 AND 5 AND ((${t.kind} = 'approval_pending') = (${t.promptId} IS NOT NULL)) AND (${t.promptId} IS NULL OR ${t.promptId} = ${t.sourceId})`,
+    ),
+  ],
+);
+
+export const CHAT_PROMPT_EDIT_STATUSES = ["pending", "done", "failed"] as const;
+export type ChatPromptEditStatus = (typeof CHAT_PROMPT_EDIT_STATUSES)[number];
+
+/**
+ * A sent approval prompt whose action is no longer pending is edited once, so its buttons and
+ * "waiting" wording do not outlive the decision (f2 §4). One row per sent delivery, written in
+ * the transaction that ends the wait. An edit states the action's status as it is and is the
+ * same whenever it is repeated, so a claim is a lease, not a single shot. Goes with its delivery
+ * (ON DELETE CASCADE), which the erasure of an account deletes. No tenant grant.
+ */
+export const chatPromptEdits = pgTable(
+  "chat_prompt_edits",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    deliveryId: uuid("delivery_id")
+      .notNull()
+      .references(() => chatDeliveries.id, { onDelete: "cascade" }),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    status: text("status").notNull(),
+    attempt: integer("attempt").notNull(),
+    nextAttemptAt: tstz("next_attempt_at").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    finishedAt: tstz("finished_at"),
+    failureReason: text("failure_reason"),
+  },
+  (t) => [
+    unique("chat_prompt_edits_delivery_id_key").on(t.deliveryId),
+    index("chat_prompt_edits_due_idx")
+      .on(t.nextAttemptAt)
+      .where(sql`${t.status} = 'pending'`),
+    index("chat_prompt_edits_org_idx").on(t.orgId, t.createdAt),
+    oneOf("chat_prompt_edits", t.status, "status", CHAT_PROMPT_EDIT_STATUSES),
+    check(
+      "chat_prompt_edits_shape",
+      sql`${t.attempt} BETWEEN 0 AND 5 AND ((${t.status} = 'pending') = (${t.finishedAt} IS NULL)) AND ((${t.status} = 'failed') = (${t.failureReason} IS NOT NULL)) AND (${t.failureReason} IS NULL OR ${t.failureReason} ~ '^[a-z_]{1,40}$')`,
     ),
   ],
 );
