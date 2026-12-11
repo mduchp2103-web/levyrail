@@ -188,8 +188,12 @@ describePg("worker: start-up only as the worker's database role (real Postgres)"
     }
   });
 
-  it("development: nothing is asked, the API's login starts", async () => {
-    const role = await apiLogin("api_dev");
+  it("development: nothing is asked; a login refused in production starts as the worker's role", async () => {
+    const role = await makeLogin(
+      "dev_member",
+      "noinherit in role levyrail_app, levyrail_worker",
+      "alter role $ROLE set role = 'levyrail_app'",
+    );
     await runsAndStops("development", urlFor(role), "dev-worker");
   });
 });

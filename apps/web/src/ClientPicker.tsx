@@ -54,12 +54,19 @@ export function ClientPicker({
   // could be one React still owed for an earlier render, run first when the button is pressed: it
   // would take the request while the button still has the focus, and the button's own render
   // would then drop the focus to <body> (main red at 885cedcc).
+  // Each request has a number; only the effect of the render that carries the latest one acts. A
+  // render for an earlier request that commits after a later one was made (a list answer that
+  // came before React rendered the refusal) must not take the later request while the select is
+  // still on the page: the render that removes it would then find nothing to do.
   const [focusAsked, setFocusAsked] = useState(0);
+  const asks = useRef(0);
   const focusOn = (where: "input" | "add" | "select") => {
     focusNext.current = where;
-    setFocusAsked((n) => n + 1);
+    asks.current += 1;
+    setFocusAsked(asks.current);
   };
   useEffect(() => {
+    if (focusAsked !== asks.current) return;
     if (focusNext.current === "input") refocus(input.current);
     else if (focusNext.current === "add") refocus(addButton.current);
     else if (focusNext.current === "select")
