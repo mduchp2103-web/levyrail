@@ -207,8 +207,8 @@ that lists it runs the flow with it first.
   - `oauth_grant_create(...)` (`levyrail_auth`, called with the session's credential like
     `switch_session_client`): grant, code, agent if new, `auth_events`, in one transaction.
   - `oauth_code_redeem(code_hash, client_id, redirect_uri, verifier_check, resource)`
-    (`levyrail_auth`): `UPDATE … SET consumed_at = now() WHERE hash = $1 AND consumed_at IS NULL AND
-expires_at > now() RETURNING …`, then the first access and refresh token. A code already consumed
+    (`levyrail_auth`): `UPDATE … SET consumed_at = now() WHERE hash = $1 AND consumed_at IS NULL`
+    `AND expires_at > now() RETURNING …`, then the first access and refresh token. A code already consumed
     revokes the grant and writes `oauth_grant_revoked` (reason `code_reuse`).
   - `oauth_refresh_rotate(refresh_hash, client_id)` (`levyrail_auth`): locks the refresh row
     (`FOR UPDATE`), checks it is live and the client matches, marks it replaced (`replaced_by`) and

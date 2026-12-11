@@ -127,6 +127,9 @@ services:
       LEVYRAIL_ENV: ${LEVYRAIL_ENV:?set development explicitly in .env}
       MIGRATION_DATABASE_URL: postgres://levyrail:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/levyrail
       LEVYRAIL_RUNTIME_ROLE_PASSWORD: ${LEVYRAIL_RUNTIME_ROLE_PASSWORD:-}
+      # The worker's own login (ADR-015 §2.4): member of levyrail_worker only, named
+      # levyrail_worker_runtime. The API's login must stay out of that group.
+      LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: ${LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -179,7 +182,8 @@ services:
     restart: on-failure:5
     environment:
       <<: *action-control-env
-      DATABASE_URL: postgres://levyrail_runtime:${LEVYRAIL_RUNTIME_ROLE_PASSWORD:-}@postgres:5432/levyrail
+      # Not the API's login: only the worker may write verification evidence (ADR-015 §2.4).
+      DATABASE_URL: postgres://levyrail_worker_runtime:${LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD:-}@postgres:5432/levyrail
     volumes:
       - type: bind
         source: ${LEVYRAIL_DEV_CA_PATH:?set absolute host CA path in .env}

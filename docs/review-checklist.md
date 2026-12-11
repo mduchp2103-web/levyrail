@@ -98,6 +98,10 @@ finding. Items grow from `docs/escapes.md`.
       silently (escape of 30/11/2026, issue #285)?
 - [ ] Does every change of API, schema or receipt meaning have an ADR first?
 - [ ] Does the OpenAPI document match the routes?
+- [ ] Does a change to erasure or retention, or to a function that writes personal data
+      (sign-up, invite, OAuth), list every row and column derived from the person's address or
+      name (parent orgs and generated names included), with an erasure test that none of them
+      still holds it (escape of 11/12/2026, #1297)?
 
 ## 9. Tests
 
