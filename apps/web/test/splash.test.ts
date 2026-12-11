@@ -53,6 +53,8 @@ describe("the logo while the dashboard opens", () => {
 
   it("never on a public receipt, nor without storage", () => {
     expect(run("/r/abc", new Map())).toBe(true);
+    expect(run("/r", new Map())).toBe(true); // Root treats exactly /r as the public page too
+    expect(run("/rx", new Map())).toBe(false);
     expect(run("/", "broken")).toBe(true);
   });
 
@@ -64,10 +66,11 @@ describe("the logo while the dashboard opens", () => {
     expect(html.match(/class="sleepers"[\s\S]*?<\/g>/)?.[0].match(/<path/g)).toHaveLength(7);
   });
 
-  it("takes no click, fades out about 2 s in, and is gone when turned off", () => {
+  it("swallows taps while it covers the page, fades out about 2 s in, and is gone when turned off", () => {
     const splash = /\n#splash \{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(splash).toMatch(/position: fixed;/);
-    expect(splash).toMatch(/pointer-events: none;/);
+    // A tap on the logo must not land on a page the person cannot see yet (e.g. Approve on /actions/<id>).
+    expect(splash).not.toMatch(/pointer-events/);
     expect(splash).toMatch(/animation: splash-out 0\.4s ease-in 1\.7s forwards;/);
     expect(css).toMatch(/html\.no-splash #splash \{\s*display: none;\s*\}/);
     expect(css).toMatch(/@keyframes splash-out \{\s*to \{\s*opacity: 0;\s*visibility: hidden;/);

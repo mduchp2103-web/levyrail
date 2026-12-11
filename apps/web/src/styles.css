@@ -800,7 +800,6 @@ main.auth-card {
   align-items: center;
   justify-content: center;
   background: var(--bg);
-  pointer-events: none;
   animation: splash-out 0.4s ease-in 1.7s forwards;
 }
 html.no-splash #splash {
