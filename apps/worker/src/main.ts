@@ -60,6 +60,10 @@ export function createWorkerPool(
   max = 10,
   env?: RuntimeEnv,
 ): pg.Pool {
+  // node-postgres lets the URL's own `options` replace the one below: the worker would then run
+  // as the login (often a superuser in development) and nothing would say so. Refused instead.
+  if (env === "development" && /[?&]options=/i.test(url))
+    throw new ConfigError("DATABASE_URL must not set options in development (ADR-015 §2.4)");
   // Without a bound, a connect to a host that accepts and never answers (a failover half-way)
   // waits for ever: no claim, no heartbeat, no line in the log. With it the query that needed
   // the connection rejects, the loop says so and asks again one poll later (issue #237). The

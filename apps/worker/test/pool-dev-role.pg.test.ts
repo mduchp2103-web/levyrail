@@ -103,4 +103,15 @@ describePg("the worker pool takes the worker's role in development (ADR-015 §2.
     // The same login without the dev option connects as itself: the refusal is the option's.
     expect(await roleOf(pool(u.toString(), "staging"))).toBe(plain);
   });
+
+  it("development: a URL that sets its own options is refused, since it would replace the role", () => {
+    const u = new URL(url);
+    u.searchParams.set("options", "-c search_path=public");
+    expect(() => createWorkerPool(u.toString(), 5_000, 3, "development")).toThrow(
+      /must not set options in development/,
+    );
+    // Elsewhere the URL is the operator's: unchanged.
+    const p = pool(u.toString(), "staging");
+    expect(p).toBeDefined();
+  });
 });
