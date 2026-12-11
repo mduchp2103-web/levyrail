@@ -96,6 +96,7 @@ describePg("the vat.info job in the worker (real Postgres)", () => {
   /** Everything the process printed during a case: never a VAT number or a VIES reply. */
   let printed: string[] = [];
   beforeEach(() => {
+    ahead = 0; // each case settles its actions now: its worker clock starts at the real time
     printed = [];
     for (const m of ["log", "warn", "error"] as const)
       vi.spyOn(console, m).mockImplementation((...a: unknown[]) => {
@@ -321,6 +322,42 @@ describePg("the vat.info job in the worker (real Postgres)", () => {
     const v1 = s2.blocks[0]?.block["vies"] as { checked_at: string } | null;
     expect(v1?.checked_at).toBe(new Date(times[0]?.t ?? "").toISOString());
     expect(new Date(times[1]?.t ?? "").getTime()).toBeGreaterThan(Date.parse(v1?.checked_at ?? ""));
+  });
+
+  it("as_of is the settlement, never the worker's clock: a retry a day later decides as of the settlement", async () => {
+    const [a, b] = await pair();
+    const actA = await settle(a, crossBorder);
+    const actB = await settle(b, crossBorder);
+    // Retrieved 120 days before the settlement day: still fresh at as_of, stale a day later.
+    const edge = {
+      ...fresh,
+      retrievedOn: new Date(Date.parse(fresh.retrievedOn) - 120 * 24 * HOUR)
+        .toISOString()
+        .slice(0, 10),
+    };
+    const settledBy = Date.now();
+    const r1 = await run(deps(fakeVies("unavailable", "unavailable").client, edge));
+    expect([r1.get(actA), r1.get(actB)]).toEqual(["stored_requeued", "stored_requeued"]);
+    ahead += 24 * HOUR;
+    const r2 = await run(deps(fakeVies("unavailable", "valid").client, edge));
+    for (const [act, t] of [
+      [actA, a],
+      [actB, b],
+    ] as const) {
+      const s = await stateOf(act);
+      expect(s.blocks.every((x) => x.org_id === t.org)).toBe(true);
+      expect(s.blocks.map((x) => x.block["outcome"])).not.toContain("needs_review");
+      expect(new Set(s.blocks.map((x) => x.as_of)).size).toBe(1);
+      expect(Date.parse(s.blocks[0]?.as_of ?? "")).toBeLessThanOrEqual(settledBy);
+    }
+    // The same answer a day later is the same block: no new version.
+    expect(r2.get(actA)).toBe("unchanged_requeued");
+    expect((await stateOf(actA)).blocks).toHaveLength(1);
+    expect(r2.get(actB)).toBe("stored");
+    expect((await stateOf(actB)).blocks.map((x) => x.block["outcome"])).toEqual([
+      "not_checked",
+      "reverse_charge",
+    ]);
   });
 
   it("a stale table: needs_review, VIES not asked, one log line with a fixed code", async () => {
