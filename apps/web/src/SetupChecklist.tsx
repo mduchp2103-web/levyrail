@@ -68,7 +68,11 @@ export function SetupChecklist({
     void fromRead(api.listChatIdentities(), (list) =>
       list.identities.some((identity) => identity.state === "live"),
     ).then(set("chat"));
-    void fromRead(api.getPolicy(), (policy) => policy.version !== null).then(set("policy"));
+    // Every org starts with a default version 1 (C3 7618721116, spec §4.17): published means a
+    // version the org made itself, 2 or later.
+    void fromRead(api.getPolicy(), (policy) => policy.version !== null && policy.version >= 2).then(
+      set("policy"),
+    );
     return () => {
       current = false;
     };

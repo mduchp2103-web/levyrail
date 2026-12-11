@@ -37,7 +37,7 @@ async function receiptPage(
   const fake = createFakeApi(orgs);
   fake.signInAs(ORG_A);
   const api = {
-    getActionReceipt: async (id: string) => {
+    getActionReceipt: async (id: string): Promise<ActionReceipt> => {
       const r = await fake.getActionReceipt(id);
       return {
         ...r,
@@ -48,7 +48,7 @@ async function receiptPage(
           manual_check_required: execution === "UNKNOWN",
         },
         verification: { ...r.verification, status: verification ?? r.verification.status },
-      };
+      } as ActionReceipt;
     },
   };
   render(<ReceiptPage api={api} id={ACTION_A1} />);

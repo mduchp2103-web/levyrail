@@ -24,6 +24,7 @@ import {
   type NotificationsApi,
 } from "./notifications.js";
 import { mcpEndpoint } from "./install-prompt.js";
+import { useMobileMenu } from "./mobile-menu.js";
 import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
@@ -306,6 +307,8 @@ export function App({ client, humanCheck }: AppProps) {
     announce();
   }
 
+  const menu = useMobileMenu(path);
+
   // Every page outside the signed-in screens still has one landmark and one heading (axe).
   if (state.kind === "loading")
     return (
@@ -396,7 +399,24 @@ export function App({ client, humanCheck }: AppProps) {
             <Logo size={28} />
             Levyrail
           </Link>
-          <nav>
+          {/* On a phone the sections open from here (styles.css hides it on a wider screen). */}
+          <button
+            type="button"
+            className="menu-toggle"
+            ref={menu.button}
+            aria-label="Menu"
+            aria-expanded={menu.open}
+            aria-controls="sections"
+            onClick={menu.toggle}
+          >
+            <span aria-hidden="true">☰</span>
+          </button>
+          <nav
+            id="sections"
+            ref={menu.nav}
+            data-open={menu.open || undefined}
+            onClick={menu.chosen}
+          >
             <Link to="/start">Get started</Link>{" "}
             {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
               <>

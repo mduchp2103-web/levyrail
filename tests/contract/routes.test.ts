@@ -171,6 +171,11 @@ describe("the routes of the app, every dependency wired", () => {
         "completeSlackInstall",
         "getSlackInstallation",
         "revokeSlackInstallation",
+        // §4.17: the first-run checklist
+        "getOnboarding",
+        // ADR-017 (§6.3b): the members and their roles
+        "listMembers",
+        "setMemberRole",
       ].sort(),
     );
     // a dashboard operation answers to a session or to no one (a magic link is asked for signed out)

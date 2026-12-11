@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { App, type AppProps } from "./App.js";
+import { BusyMark } from "./busy.js";
 import { createApiClient } from "./api.js";
 import { PublicReceiptFrame, PublicReceiptPage } from "./PublicReceipt.js";
 import { usePath } from "./router.js";
@@ -24,6 +25,7 @@ export function Root({ client, humanCheck, notice }: AppProps & { readonly notic
         {...(client === undefined ? {} : { client })}
         {...(humanCheck === undefined ? {} : { humanCheck })}
       />
+      <BusyMark />
     </>
   );
 }
