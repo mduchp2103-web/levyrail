@@ -12,6 +12,10 @@
 // - Notifications: the settings forms arrived above "Your chat accounts" (0.053 / 0.071). That
 //   section is mounted at once, so its own read runs alongside, and shown with the first answer
 //   of the settings (0.000, and the page is ready no later than before).
+// - Usage: the alerts were pushed down as the usage, the switch and the keys came (CLS 0.090 on a
+//   desktop, 0.472 on a phone). Report: the client link and branding were pushed down by the
+//   report (0.170 / 0.274). Both are now shown with the first answers; their own reads still run
+//   at once, and a failed read's alert is inserted once shown.
 // The layout itself runs in a browser, not in jsdom: these cases pin the rules that do it.
 // Two-tenant data: each case is checked with each of two workspaces.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -24,6 +28,13 @@ import { NotificationSettings } from "../src/NotificationSettings.js";
 import type { ChatApi, NotificationsApi } from "../src/notifications.js";
 import type { PolicyApi, PolicyVersion } from "../src/policy.js";
 import { PolicyScreen } from "../src/PolicyScreen.js";
+import { createFakeClient } from "../src/dev/fake-client.js";
+import { createFakeAccountApi } from "../src/fake-account.js";
+import { Report } from "../src/Report.js";
+import { createReportApi, type MonthlyReport, type ReportApi } from "../src/report.js";
+import type { BrandingApi } from "../src/branding.js";
+import { UsageAndSwitch } from "../src/UsageAndSwitch.js";
+import { twoAccounts } from "./fixtures-account.js";
 import { ORG_A, ORG_B, SITE_A, SITE_B, twoOrgs } from "./fixtures.js";
 
 afterEach(cleanup);
@@ -239,5 +250,105 @@ describe("the publish form is reset for another publisher, not only by the page"
     });
     expect(screen.queryByRole("button", { name: "Publish this version" })).toBeNull();
     expect(screen.getByLabelText<HTMLTextAreaElement>(/^Policy document/).value).toBe("");
+  });
+});
+
+describe("the usage page shows the alerts with its first answers", () => {
+  it.each([ORG_A, ORG_B])(
+    "for %s: the alert list is read at once, and shown once usage, switch and keys answer",
+    async (org) => {
+      const fake = createFakeAccountApi(twoAccounts());
+      fake.signInAs(org);
+      const usage = deferred<Awaited<ReturnType<typeof fake.getUsage>>>();
+      const sent: string[] = [];
+      const api = {
+        ...fake,
+        getUsage: () => usage.promise,
+        listAnomalyAlerts: () => {
+          sent.push("alerts");
+          return fake.listAnomalyAlerts();
+        },
+      };
+      render(<UsageAndSwitch api={api} alerts={api} />);
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(sent).toEqual(["alerts"]);
+      expect(screen.queryByRole("region", { name: "Alerts" })).toBeNull();
+      await act(async () => {
+        usage.resolve(await fake.getUsage());
+      });
+      expect(await screen.findByRole("region", { name: "Alerts" })).toBeTruthy();
+    },
+  );
+
+  it("a failed alert read while held back is inserted when shown, so its alert is read out", async () => {
+    const fake = createFakeAccountApi(twoAccounts());
+    fake.signInAs(ORG_A);
+    const usage = deferred<Awaited<ReturnType<typeof fake.getUsage>>>();
+    const api = {
+      ...fake,
+      getUsage: () => usage.promise,
+      listAnomalyAlerts: () => Promise.reject(new TypeError("network")),
+    };
+    render(<UsageAndSwitch api={api} alerts={api} />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(document.body.textContent).not.toContain("Could not load the alerts.");
+    await act(async () => {
+      usage.resolve(await fake.getUsage());
+    });
+    const alert = await screen.findByText(/^Could not load the alerts\./);
+    expect(alert.closest('[role="alert"]')).not.toBeNull();
+  });
+});
+
+describe("the report page shows what is below the report with its first answer", () => {
+  const brandingOf = (sent: string[], fail = false): BrandingApi => ({
+    getReportBranding: () => {
+      sent.push("branding");
+      return fail ? Promise.reject(new TypeError("network")) : Promise.resolve(null);
+    },
+    setReportBranding: unused,
+  });
+
+  it("the branding is read at once and shown, with the client link, once the report answers", async () => {
+    const real = createReportApi(createFakeClient());
+    const read = deferred<MonthlyReport>();
+    const api: ReportApi = { getReport: () => read.promise };
+    const sent: string[] = [];
+    render(<Report api={api} branding={brandingOf(sent)} />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(sent).toEqual(["branding"]);
+    expect(screen.queryByRole("region", { name: "Your brand on the client version" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Client version" })).toBeNull();
+    const month = new Date().toISOString().slice(0, 7);
+    const answer = await real.getReport(month);
+    await act(async () => {
+      read.resolve(answer);
+      await read.promise;
+    });
+    expect(screen.getByRole("region", { name: "Your brand on the client version" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Client version" })).toBeTruthy();
+  });
+
+  it("a failed report read shows them too, and a failed branding read is inserted then", async () => {
+    const sent: string[] = [];
+    const read = deferred<MonthlyReport>();
+    render(<Report api={{ getReport: () => read.promise }} branding={brandingOf(sent, true)} />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(document.body.textContent).not.toContain("Could not read the branding");
+    await act(async () => {
+      read.reject(new TypeError("network"));
+      await read.promise.catch(() => undefined);
+    });
+    expect(await screen.findByRole("link", { name: "Client version" })).toBeTruthy();
+    const alert = await screen.findByText(/^Could not read the branding/);
+    expect(alert.closest('[role="alert"]')).not.toBeNull();
   });
 });
