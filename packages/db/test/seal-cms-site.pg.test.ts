@@ -4,6 +4,9 @@
 // can store one; nothing printed contains the value; the value is never taken from argv.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
@@ -13,6 +16,8 @@ import {
   cmsSiteSecretFor,
   cmsSites,
   openCmsSiteSecret,
+  sealCmsSiteSecret,
+  setCmsSiteSecret,
   withOrg,
 } from "../src/index.js";
 import { runSealCli, sealCmsSiteCredential } from "../src/ops/seal-cms-site.js";
@@ -126,9 +131,84 @@ describePg("sealing a managed site's credential (#1234 step 2, real Postgres)", 
     expect(await rows()).toBe(0);
   });
 
-  it("neither runtime role can store a site credential (only the owner)", async () => {
-    for (const db of [pgx.app, pgx.worker])
-      await expect(sealCmsSiteCredential(db, key, ten.A.site, VALUE.A)).rejects.toThrow();
+  it("neither runtime role can store a site credential, even under the site's own org (only the owner)", async () => {
+    const sealed = sealCmsSiteSecret(
+      key,
+      cmsSiteSealBinding({ orgId: ten.A.org, siteId: ten.A.site, baseUrl: ten.A.url }),
+      VALUE.A,
+    );
+    const code = async (p: Promise<unknown>) => {
+      const e = await p.then(
+        () => null,
+        (x: unknown) => x,
+      );
+      let c: unknown;
+      for (let x: unknown = e; x instanceof Error && c === undefined; x = x.cause)
+        c = (x as { code?: unknown }).code;
+      return c;
+    };
+    for (const db of [pgx.app, pgx.worker]) {
+      expect(await code(setCmsSiteSecret(db, ten.A.site, sealed))).toBe("42501");
+      expect(
+        await code(withOrg(db, ten.A.org, (tx) => setCmsSiteSecret(tx, ten.A.site, sealed))),
+      ).toBe("42501");
+    }
+    expect(await rows()).toBe(0);
+  });
+
+  it("a value that does not read back is rolled back: the site keeps its row and value", async () => {
+    await sealCmsSiteCredential(admin, key, ten.A.site, VALUE.A);
+    // Between the write and the read-back the row is replaced by a value sealed for another
+    // site (cms_sites is append-only, so the binding itself cannot move): it would not open.
+    const foreign = sealCmsSiteSecret(
+      key,
+      cmsSiteSealBinding({ orgId: ten.B.org, siteId: ten.B.site, baseUrl: ten.B.url }),
+      VALUE.B,
+    );
+    const moved = (tx: Db) => setCmsSiteSecret(tx, ten.A.site, foreign).then(() => undefined);
+    await expect(
+      sealCmsSiteCredential(admin, key, ten.A.site, "x-editor:x-password", moved),
+    ).rejects.toMatchObject({ name: "SealReadBackError" });
+    expect(await open(ten.A.org, ten.A.site)).toBe(VALUE.A);
+    expect(await rows()).toBe(1);
+  });
+
+  it("a password with ':' is kept whole; one CRLF line end is cut; a BOM is refused", async () => {
+    expect((await cli([ten.A.site], "a-editor:a-pass:word\r\n")).code).toBe(0);
+    expect(await open(ten.A.org, ten.A.site)).toBe("a-editor:a-pass:word");
+    const bom = await cli([ten.B.site], `\uFEFF${VALUE.B}`);
+    expect(bom.code).toBe(2);
+    expect(await open(ten.B.org, ten.B.site)).toBeNull();
+  });
+
+  it("CLI: a database error → exit 1 with fixed text, no value", async () => {
+    const out: string[] = [];
+    const broken = {
+      execute: () => Promise.reject(new Error(`boom ${VALUE.A}`)),
+    } as unknown as Db;
+    const code = await runSealCli({
+      argv: [ten.A.site],
+      env: KEY_ENV,
+      stdin: () => Promise.resolve(VALUE.A),
+      out: (l) => out.push(l),
+      err: (l) => out.push(l),
+      owner: broken,
+    });
+    expect(code).toBe(1);
+    expect(out).toEqual(["not sealed: database or input error"]);
+  });
+
+  it("CLI: an error while reading stdin → exit 1 with fixed text, no value", async () => {
+    const out: string[] = [];
+    const code = await runSealCli({
+      argv: [ten.A.site],
+      env: KEY_ENV,
+      stdin: () => Promise.reject(new Error(`read failed near ${VALUE.A}`)),
+      out: (l) => out.push(l),
+      err: (l) => out.push(l),
+      owner: admin,
+    });
+    expect({ code, out }).toEqual({ code: 1, out: ["not sealed: database or input error"] });
     expect(await rows()).toBe(0);
   });
 
@@ -209,6 +289,22 @@ describePg("sealing a managed site's credential (#1234 step 2, real Postgres)", 
     });
     expect(`${ok.stdout}${ok.stderr}`).not.toMatch(SECRET);
     expect(await open(ten.B.org, ten.B.second)).toBe(VALUE.B);
+    // Through a symlink in a directory whose name has a space: still the program.
+    const dir = mkdtempSync(join(tmpdir(), "seal dir "));
+    try {
+      symlinkSync(script, join(dir, "seal.ts"));
+      const viaLink = spawnSync("pnpm", ["exec", "tsx", join(dir, "seal.ts"), ten.B.site], {
+        input: VALUE.B,
+        env,
+        encoding: "utf8",
+      });
+      expect({ status: viaLink.status, out: viaLink.stdout.trim() }).toEqual({
+        status: 0,
+        out: `sealed site=${ten.B.site} org=${ten.B.org} host=b.example key=k1`,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     const bad = run([ten.A.site, VALUE.A], "");
     expect(bad.status).toBe(2);
     expect(`${bad.stdout}${bad.stderr}`).not.toMatch(SECRET);

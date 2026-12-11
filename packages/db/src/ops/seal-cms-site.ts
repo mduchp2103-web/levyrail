@@ -8,12 +8,13 @@
 // The credential (`user:application password`) is read from stdin only, so it is never in argv or
 // a shell history; nothing printed ever contains it. The key must be the worker's: a row sealed
 // with another key is refused by the worker (`credential_unopenable`), never replaced by env.
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Db } from "../db.js";
 import * as schema from "../schema.js";
 import { createPinnedPool } from "../session-settings.js";
-import { withOrg } from "../tenancy.js";
 import { cmsSiteSecretFor, setCmsSiteSecret } from "../actions/cms-site-secrets.js";
 import {
   CONNECTOR_SECRET_MAX_BYTES,
@@ -30,6 +31,14 @@ export class SealUsageError extends Error {
   override readonly name = "SealUsageError";
 }
 
+/** The stored row did not open to the same value: rolled back, the site keeps what it had. */
+export class SealReadBackError extends Error {
+  override readonly name = "SealReadBackError";
+  constructor() {
+    super("the stored credential does not read back; nothing was changed");
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** `user:application password`, both parts non-empty, one line, within the seal's limit. */
@@ -38,9 +47,12 @@ function checkCredential(credential: string): void {
   if (colon <= 0 || colon === credential.length - 1)
     throw new SealUsageError("the credential must be user:application-password");
   // A control character (a second line, a tab) is a paste mistake, not part of a password.
+  // A byte order mark (U+FEFF) is an editor's, not the user name's.
   for (const ch of credential)
-    if (ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)
-      throw new SealUsageError("the credential must be one line without control characters");
+    if (ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f || ch.charCodeAt(0) === 0xfeff)
+      throw new SealUsageError(
+        "the credential must be one line without control characters or a byte order mark",
+      );
   if (Buffer.byteLength(credential) > CONNECTOR_SECRET_MAX_BYTES)
     throw new SealUsageError("the credential is too long");
 }
@@ -63,6 +75,8 @@ export async function sealCmsSiteCredential(
   key: ConnectorKey,
   siteId: string,
   credential: string,
+  /** Test seam only: runs inside the transaction between the write and the read-back. */
+  beforeReadBack?: (tx: Db) => Promise<void>,
 ): Promise<SealedSite> {
   if (!UUID.test(siteId)) throw new SealUsageError("the site id must be a uuid");
   checkCredential(credential);
@@ -72,17 +86,24 @@ export async function sealCmsSiteCredential(
   const [site] = (result as { rows: { org_id: string; base_url: string }[] }).rows;
   if (site === undefined) throw new SealUsageError("no such site");
   const binding = cmsSiteSealBinding({ orgId: site.org_id, siteId, baseUrl: site.base_url });
-  await setCmsSiteSecret(owner, siteId, sealCmsSiteSecret(key, binding, credential));
-  const back = await withOrg(owner, site.org_id, (tx) => cmsSiteSecretFor(tx, siteId));
-  const opened =
-    back === null
-      ? null
-      : openCmsSiteSecret(
-          key,
-          cmsSiteSealBinding({ orgId: back.orgId, siteId: back.siteId, baseUrl: back.baseUrl }),
-          back.sealed,
-        );
-  if (opened !== credential) throw new Error("the stored credential does not read back");
+  // The write and the read-back in one transaction: a value that does not open as the worker
+  // would open it is rolled back, and the site keeps the row it had.
+  await owner.transaction(async (tx) => {
+    await setCmsSiteSecret(tx, siteId, sealCmsSiteSecret(key, binding, credential));
+    if (beforeReadBack !== undefined) await beforeReadBack(tx);
+    // As the worker reads it: under the site's org (SET LOCAL, this transaction only).
+    await tx.execute(sql`select set_config('app.org_id', ${site.org_id}, true)`);
+    const back = await cmsSiteSecretFor(tx, siteId);
+    const opened =
+      back === null
+        ? null
+        : openCmsSiteSecret(
+            key,
+            cmsSiteSealBinding({ orgId: back.orgId, siteId: back.siteId, baseUrl: back.baseUrl }),
+            back.sealed,
+          );
+    if (opened !== credential) throw new SealReadBackError();
+  });
   return { siteId, orgId: site.org_id, host: binding.host, keyId: key.id };
 }
 
@@ -121,11 +142,12 @@ export async function runSealCli(io: SealCliIo): Promise<number> {
     io.err("MIGRATION_DATABASE_URL is required (only the owner may store a site credential)");
     return 2;
   }
-  // One trailing line end is the terminal's, not the password's.
-  const credential = (await io.stdin()).replace(/\r?\n$/, "");
-  const pool = io.owner === undefined ? createPinnedPool({ connectionString: url, max: 1 }) : null;
-  const owner = io.owner ?? drizzle(pool as NonNullable<typeof pool>, { schema });
+  let pool: ReturnType<typeof createPinnedPool> | null = null;
   try {
+    // One trailing line end is the terminal's, not the password's.
+    const credential = (await io.stdin()).replace(/\r?\n$/, "");
+    pool = io.owner === undefined ? createPinnedPool({ connectionString: url, max: 1 }) : null;
+    const owner = io.owner ?? drizzle(pool as NonNullable<typeof pool>, { schema });
     const s = await sealCmsSiteCredential(owner, key, io.argv[0] ?? "", credential);
     io.out(`sealed site=${s.siteId} org=${s.orgId} host=${s.host} key=${s.keyId}`);
     return 0;
@@ -134,23 +156,41 @@ export async function runSealCli(io: SealCliIo): Promise<number> {
       io.err(e.message);
       return 2;
     }
-    // A database error can quote the statement and its parameters: only the class is printed.
-    io.err(
-      `not sealed: ${e instanceof Error && e.message === "the stored credential does not read back" ? e.message : "database error"}`,
-    );
+    // A database or stdin error can quote values: only fixed text is printed.
+    io.err(`not sealed: ${e instanceof SealReadBackError ? e.message : "database or input error"}`);
     return 1;
   } finally {
-    await pool?.end();
+    await pool?.end().catch(() => undefined);
   }
 }
 
 const readStdin = async (): Promise<string> => {
+  // Typed at a terminal the value is echoed and stays in the scrollback: pipe it instead.
+  if (process.stdin.isTTY)
+    throw new SealUsageError(
+      "pipe the credential on stdin (read -rs C; printf '%s' \"$C\" | …), never type it here",
+    );
   const chunks: Buffer[] = [];
   for await (const c of process.stdin) chunks.push(c as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+  } catch {
+    throw new SealUsageError("the credential is not valid UTF-8");
+  }
 };
 
-if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
+/** True when this file is the program run (also through a symlink or a path with spaces). */
+const isMain = (): boolean => {
+  const arg = process.argv[1];
+  if (arg === undefined) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(arg)).href;
+  } catch {
+    return false;
+  }
+};
+
+if (isMain()) {
   process.exitCode = await runSealCli({
     argv: process.argv.slice(2),
     env: process.env,
