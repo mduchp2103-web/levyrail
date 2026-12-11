@@ -725,3 +725,53 @@ main.auth-card {
     padding: 24px 20px 20px;
   }
 }
+
+/* "Verified by Levyrail" on the public receipt (C8, #278 7604538603). The status line keeps one
+   line of height while empty, so "Copied." moves nothing below it. */
+.verified-badge {
+  margin: 16px 0 24px;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--ok);
+  border-radius: 8px;
+}
+.verified-badge-mark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  color: var(--ok);
+  font-size: 18px;
+}
+.verified-badge-mark svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.verified-badge textarea {
+  display: block;
+  width: 100%;
+  font-family: var(--mono); /* 16px from the base rule: no zoom on focus in mobile Safari */
+  overflow-wrap: anywhere;
+  resize: none;
+}
+.verified-badge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+.verified-badge-actions > span {
+  min-height: 1.55em;
+  color: var(--muted);
+}
+@media (max-width: 640px) {
+  .verified-badge textarea {
+    min-height: calc(4 * 1.3em + 18px); /* the whole code in four lines on a 320–640px phone */
+  }
+}
