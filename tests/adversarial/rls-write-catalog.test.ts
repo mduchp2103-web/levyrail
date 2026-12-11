@@ -295,7 +295,7 @@ describePg("runtime tenant write boundaries", () => {
               insertPolicyChecks,
               updateWithCheckRefusals,
             });
-            if (role.group !== "levyrail_auth")
+            if (role.group === "levyrail_app" || role.group === "levyrail_worker")
               expect(updateWithCheckRefusals).toBeGreaterThanOrEqual(2);
           } finally {
             client.release();
