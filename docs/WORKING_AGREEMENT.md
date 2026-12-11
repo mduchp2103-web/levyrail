@@ -84,7 +84,7 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 Không chắc thì là core.
 
-**Luật 9: kiểu sửa test đã merge được OK trước.**
+**Luật 9: kiểu sửa test đã merge được OK trước (A–G).**
 
 Kiểu trong bảng thì không phải hỏi riêng, với điều kiện:
 - sửa trong **một commit riêng**;
@@ -101,6 +101,7 @@ Sai kiểu là finding chặn.
 | D. Danh sách đăng ký (`HANDLED`, `DEFINER_CALLABLE_REVIEWED`, `AUTH_ROLE_FUNCTIONS`, …) | Thêm tên mà cùng PR tạo; bỏ tên mà cùng PR thu hồi hay xoá | Không bỏ vì lý do khác |
 | E. Cô lập | Thu hẹp assertion về đúng đối tượng của file khi trạng thái chung của cluster làm test chập chờn | Ý định giữ nguyên; vẫn đỏ khi đối tượng của file sai |
 | F. Chờ nội dung (7607831743) | `await`/`findBy…` cho nội dung nay hiện sau lần đọc đầu | Assertion giữ nguyên; test kiểm "vắng mặt" vẫn chờ đủ để chứng minh |
+| G. Chỉ sửa kiểu (7618765024) | Đổi chú thích kiểu, thêm `as const`/`satisfies`, ép kiểu `as T` **chỉ trên dữ liệu giả** (không bao giờ trên giá trị mà ca đó đọc hay so sánh; #1290), hoặc thêm trường bắt buộc của schema mới vào dữ liệu giả | Không đổi `expect`; không đổi giá trị mà ca đó hiển thị, đọc hay so sánh; không đổi hành vi chạy của dữ liệu giả |
 
 **Không bao giờ OK trước** (hỏi riêng như cũ):
 - xoá ca test, `skip`/`todo`/`only`;

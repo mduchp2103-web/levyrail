@@ -326,10 +326,13 @@ describe("infra/docker-compose.yml, profile action-control", () => {
         ]);
       }
     }
-    for (const name of ["api", "worker"])
-      expect(String(service(name).environment?.DATABASE_URL)).toMatch(
-        /^postgres:\/\/levyrail_runtime:\$\{LEVYRAIL_RUNTIME_ROLE_PASSWORD/,
-      );
+    // The worker has its own login (ADR-015 §2.4): the API's may not be in its group.
+    expect(String(service("api").environment?.DATABASE_URL)).toMatch(
+      /^postgres:\/\/levyrail_runtime:\$\{LEVYRAIL_RUNTIME_ROLE_PASSWORD/,
+    );
+    expect(String(service("worker").environment?.DATABASE_URL)).toMatch(
+      /^postgres:\/\/levyrail_worker_runtime:\$\{LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD/,
+    );
   });
 
   it("never carries the development CA or hosts into the migration job", () => {
@@ -391,11 +394,12 @@ describe.skipIf(!hasCompose)("docker compose config (no daemon needed)", () => {
   it("resolves the action-control profile and gives each service only its own database URL", () => {
     const run = composeConfig(["--profile", "action-control"], {
       LEVYRAIL_RUNTIME_ROLE_PASSWORD: "rolepass0000",
+      LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: "workpass0000",
     });
     expect([run.status, run.stderr.slice(0, 300)]).toEqual([0, expect.any(String)]);
     const resolved = JSON.parse(run.stdout) as { services: Record<string, Service> };
     expect(resolved.services.worker?.environment?.DATABASE_URL).toBe(
-      "postgres://levyrail_runtime:rolepass0000@postgres:5432/levyrail",
+      "postgres://levyrail_worker_runtime:workpass0000@postgres:5432/levyrail",
     );
     expect(resolved.services.migrate?.environment?.MIGRATION_DATABASE_URL).toBe(
       "postgres://levyrail:pgpass0000@postgres:5432/levyrail",

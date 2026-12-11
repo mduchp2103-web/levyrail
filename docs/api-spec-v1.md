@@ -149,9 +149,9 @@ cancel are idempotent by their natural key (the action): they take no `Idempoten
 ### 1.7 Errors
 
 RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/problems/<code>`),
-`title`, `status`, `code`, `retryable`, optional `detail`, `instance`, `remediation` and
-`errors[]` (`{path, message}`, for `validation_failed`). Clients branch on `code`, never on
-`title` or `detail`.
+`title`, `status`, `code`, `retryable`, optional `detail`, `instance`, `remediation`,
+`errors[]` (`{path, message}`, for `validation_failed`) and `required_role` (for
+`insufficient_role`, §6.3b). Clients branch on `code`, never on `title` or `detail`.
 
 | Code                       | Status | Retryable | Meaning                                                           |
 | -------------------------- | ------ | --------- | ----------------------------------------------------------------- |
@@ -269,6 +269,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
+| `GET /v1/onboarding`                            | session | –                   | `planned`     | C3 contract, C1 db (§4.17)           |
 | `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -296,6 +297,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/clients`                               | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `POST /v1/clients`                              | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `POST /v1/session/client`                       | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `GET /v1/members`                               | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
+| `PUT /v1/members/{user_id}/role`                | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
 | `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                             | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -1448,8 +1451,9 @@ key is wired and sign-in is configured; they are absent (404) until they are.
   `install_slack_workspace` in the call that checks the flow's session is still live. In every case
   it can, it answers `303` to `/settings/notifications?slack=installed` or
   `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`,
-  `slack_already_installed`, `slack_team_taken` (the workspace is installed by another org) or
-  `account_locked`. The token is never logged or returned.
+  `slack_already_installed`, `slack_team_taken` (the workspace is installed by another org),
+  `account_locked` or `insufficient_role` (`planned`, ADR-017 §2.2: the user is no longer an admin
+  or owner when the install completes, §6.3b). The token is never logged or returned.
 - `GET /v1/chat/slack/installation` (session, CSRF on this read, as it names a workspace) →
   `200 { "installation": { "id", "team_id", "installed_at" } | null }`, the org's live one.
 - `DELETE /v1/chat/slack/installation` (session, CSRF) → `200 { "installation": null }`: revokes the
@@ -1507,6 +1511,51 @@ so `sandbox: true` never says that the customer's own call had no effect (ADR-01
 | `sandbox_type_unsupported`   | 422    | no        | A sandbox key proposed a type other than `http.request` or `custom.*`; nothing is written.            |
 | `sandbox_receipt_not_public` | 409    | no        | The action was proposed with a sandbox key, so its receipt cannot be made public; nothing is written. |
 
+### 4.17 `GET /v1/onboarding` — the first-run checklist (`planned`)
+
+The dashboard's checklist (`/start` and the first welcome screen, C5, #278 7604429261), answered in
+one request. Session only, any person of the org; no CSRF (a read). Without a session it is `401`; a
+key is refused as on the other session routes: an agent key `403 wrong_principal_kind`, a person's
+key `403 session_required` (§6.4); a cookie and a key together `400 ambiguous_credentials`.
+
+Each step is computed when asked, in one transaction, from the rows of the **session's org** only
+(the client org when the session acts for a client, §6.3a). Row-level security also shows an org
+the rows of the orgs below it (§1.4), so **every subquery filters `org_id = <session org>`**: the
+steps of an account never turn true from a client's data, nor the other way round. Nothing is
+stored, so there is no flag to set or reset.
+
+```json
+{
+  "steps": {
+    "agent_key": true,
+    "agent_called": true,
+    "sandbox_action": false,
+    "person_decided": false,
+    "chat_connected": false,
+    "policy_published": true
+  }
+}
+```
+
+| Step               | `true` when (rows of the session's org)                                                                                                                                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_key`        | an agent key that is live: not revoked and, for a trial key, not past its `expires_at` (§6.4; real or sandbox, §4.16)                                                                                                        |
+| `agent_called`     | at least one action, in any state, real or sandbox                                                                                                                                                                           |
+| `sandbox_action`   | at least one sandbox action (§4.16)                                                                                                                                                                                          |
+| `person_decided`   | at least one `approvals` row (approve or reject, §3.4). Only a person's decision writes one; an automatic policy `ALLOW` (§4.5) writes none. The deciding person may be a user of the agency, so no join on the person's org |
+| `chat_connected`   | a `live` chat identity of the **caller** in this org (the rows `GET /v1/chat/identities` lists as `live` in this session), or a Slack installation of this org that is not revoked (§4.15)                                   |
+| `policy_published` | a policy version **2 or later**: every org starts with a default policy as version 1 (sign-up, and each new client, §6.3a), so only a version a person published counts (§4.5)                                               |
+
+All six keys are always present and are booleans (`OnboardingResponse`). The server checks its own
+answer against that schema; a client ignores a step it does not know (a later step is an additive
+change, §1.9). A step goes back to `false` when the thing it names goes away: the last live agent key
+revoked or expired, the identity revoked, the Slack installation removed, or the session switched to
+a client where the caller linked no chat. The answer says nothing about another org, and there is no
+`404`/`403` by tenant. The web treats a `404` (an older API) as "not available" and falls back to its
+own reads; it never shows a step as done from a guess. An agent that will connect through remote MCP
+(ADR-011a, proposed) holds OAuth tokens rather than an API key: `agent_key` is revisited when that
+lands.
+
 ## 5. Still open
 
 ### 5.1 From C1
@@ -1554,6 +1603,7 @@ those operations carry `x-levyrail-audience: dashboard` (§0) and SDKs do not ex
 | `POST /v1/auth/magic-link`, `POST /v1/auth/magic-link/verify`               | none (Turnstile on request) |
 | `GET /v1/session`, `DELETE /v1/session`, `/v1/api-keys/**`, `…/publication` | session only                |
 | `/v1/clients`, `POST /v1/session/client`                                    | session only                |
+| `/v1/members/**` (§6.3b)                                                    | session only                |
 | `GET /v1/usage`                                                             | session or any API key      |
 | every route a human key may call (§3.4, §4.5–§4.8)                          | session or human key        |
 | agent routes: propose, token, result                                        | agent key only              |
@@ -1563,7 +1613,7 @@ A **session** is a cookie `__Host-levyrail_session` (`HttpOnly`, `Secure`, `Same
 hours, no renewal). It acts as a human key of its user's org with the scopes `actions:read`,
 `receipts:read`, `approvals:decide`, `policies:write`, `kill_switch:write`, plus the session-only
 routes below; the approver recorded is the session's user. Every request with a session cookie and
-a method other than `GET` or `HEAD` sends `X-CSRF-Token` (and `GET /v1/api-keys` and `GET /v1/clients` too, §6.4, §6.3a) (the `csrf_token` of sign-in); missing or
+a method other than `GET` or `HEAD` sends `X-CSRF-Token` (and `GET /v1/api-keys`, `GET /v1/clients` and `GET /v1/members` too, §6.4, §6.3a, §6.3b) (the `csrf_token` of sign-in); missing or
 wrong is `403 csrf_failed`. A request with a cookie **and** an `Authorization` header is
 `400 ambiguous_credentials`. A locked org (ADR-005 §2.4) answers `403 account_locked` to every key
 and session.
@@ -1617,8 +1667,11 @@ the one existing sign-in path makes it.
 
 ### 6.3 Session
 
-`GET /v1/session` → `{ "user": { "id", "display_name", "email" }, "org": { "id", "name" },
-"expires_at", "locked" }`. `DELETE /v1/session` → `204`, also for an ended session (needs CSRF).
+`GET /v1/session` → `{ "user": { "id", "display_name", "email", "role" }, "org": { "id", "name" },
+"expires_at", "locked" }`. `role` (`planned`, ADR-017, §6.3b) is the user's role in the session's
+org, read on this request; it is also in the `200` of `POST /v1/session/client`. The sign-in answer
+(`POST /v1/auth/magic-link/verify`, §6.2) carries no role: the dashboard reads it here. It is additive
+(§1.9): until the route sends it, a client treats a missing `role` as unknown, never as `owner`. `DELETE /v1/session` → `204`, also for an ended session (needs CSRF).
 No cookie, or a revoked or expired one, is `401 unauthorized`.
 
 **Session tag (ADR-005 §9, issue #340; additive, §1.9).** The cookie is shared by every tab of a
@@ -1682,6 +1735,65 @@ is `409 client_limit_reached`, and nothing is written.
 | Code                   | Status | Retryable | Meaning                                                                                    |
 | ---------------------- | ------ | --------- | ------------------------------------------------------------------------------------------ |
 | `client_limit_reached` | 409    | no        | The account already has `LEVYRAIL_FREE_MAX_CLIENTS` clients, the sample workspace counted. |
+
+### 6.3b Roles and members (ADR-017, `planned`)
+
+Each user of a client org has one **role**: `viewer`, `approver`, `admin` or `owner`, from least to
+most (ADR-017 §2.1). A role is per client org, so a person can be `owner` in one client and `viewer`
+in another. Every member reads everything of the org; a role limits what the member may **change**.
+The minimum role of each route is the table of ADR-017 §2.2, which is the one source: this file
+does not copy it. A session or person-key route that the table does not list needs `owner`.
+
+**The check.** The role is the role of the credential's user in the credential's org, read on every
+request (no cache across requests), so a lowered role applies to the next request and to every key
+of that user at once. A request below the minimum is `403 insufficient_role` (below), nothing is
+written, and the problem carries `required_role`, the least role the route needs. The order is:
+credential → lock → `session_changed` → CSRF → limits → scope → **role** → body → route. Two
+routes need a role that depends on the request, so they check it later:
+
+- `POST /v1/api-keys`: an agent key needs `admin`; the role is checked after the body is valid.
+- `POST /v1/api-keys/{id}/revoke` of another user's key needs `admin`; the role is checked after
+  the key is found, so another org's key is still the generic `404` of §1.4, never a `403`.
+
+The two callbacks that finish a connect or an install (`GET /v1/connectors/oauth/{provider}/callback`,
+`GET /v1/chat/slack/install/callback`) check the role when they complete and answer
+`303 …?error=insufficient_role` (§6.6b, §4.15), not a problem body. An agent key holds no role and
+is unchanged: it never approves (ADR-001 §10). Today's operations do not answer `insufficient_role`
+yet, so their OpenAPI `403` text does not name it: it is added to each gated operation with C2's
+route PR, which turns this section `implemented`.
+
+**Adding a client** (`POST /v1/clients`, §6.3a) needs an `owner` **who is the account's holder**
+(ADR-017 §2.5). An owner who is not the holder (every owner, while the account has no holder) is
+`403 not_account_holder`: the role is enough, the holding is not, so `insufficient_role` would
+mislead.
+
+**Members.** Both routes are session only and need the CSRF header, the read too (it lists the org's
+people): an agent key is `403 wrong_principal_kind`, a person's key `403 session_required`. The org
+is the session's; no body names one.
+
+| Route                            | Min. role | Answer                                                                                                                                                                                                                          |
+| -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/members`                | `viewer`  | `{ "members": [{ "user_id", "display_name", "role", "you" }] }`: the org's users that have a person, ordered by `display_name` (nulls last) then `user_id`; `you` is `true` for the session's own user only. No e-mail address. |
+| `PUT /v1/members/{user_id}/role` | `owner`   | Body `{ "role" }`, closed. `200` the member, as in the list, with the role now held. The same role again is `200` and changes nothing (no `membership_events` row).                                                             |
+
+A legacy user with no person is not a member: it is not listed, and naming it is the generic `404`,
+the same body as another org's user or an id that does not exist. A role outside the four, an
+unknown field or a malformed id is `400 validation_failed`. A change that would leave the org with
+no active owner is `409 last_owner`, and nothing is written; the check runs under the org lock of
+ADR-017 §2.4, so two owners lowering each other at once leave one of them. An owner may lower their
+own role while another active owner remains. A change and its `membership_events` row commit
+together (hard rule 3).
+
+Problem answers (added to `PROBLEMS` by C2 with the routes):
+
+| Code                 | Status | Retryable | Meaning                                                                   |
+| -------------------- | ------ | --------- | ------------------------------------------------------------------------- |
+| `insufficient_role`  | 403    | no        | The caller's role is below the route's minimum; `required_role` names it. |
+| `last_owner`         | 409    | no        | The change would leave the org with no active owner. Nothing is written.  |
+| `not_account_holder` | 403    | no        | `POST /v1/clients` by an owner who is not the account's holder.           |
+
+Later, with ADR-017a: the members' e-mail addresses (who may read them), invitations, removal and
+their codes. The receipt does not change (ADR-017 §2.7).
 
 ### 6.4 API keys (session only, every call needs CSRF)
 

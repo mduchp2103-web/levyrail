@@ -89,12 +89,23 @@ Every row is reachable from the internet on staging. "Generic 404" means that a 
   - The magic link and email checks go through `auth/email-sender.ts` and `auth/resend-sender.ts`.
   - Audit points: the link's token is single-use and bound to the address, and the per-IP and per-address ceilings hold.
 - **Database (RLS)**
-  - Login roles are created by the migrate job (`apps/migrate`) as NOINHERIT (`apps/migrate/src/main.ts:53`) and take `levyrail_app` or `levyrail_auth` (ADR-005a) with `SET ROLE`.
-  - RLS on every tenant table; migrations are in `packages/db/drizzle/` (0000–0078 at the time of writing).
+  - Login roles are created by the migrate job (`apps/migrate`) as NOINHERIT (`apps/migrate/src/main.ts:55`). They take one of three roles with `SET ROLE`:
+    - `levyrail_app`;
+    - `levyrail_auth` (ADR-005a);
+    - for the worker, `levyrail_worker` (ADR-015, `0107_worker_role.sql`; login `levyrail_worker_runtime`).
+  - The worker refuses to start unless its connection runs as `levyrail_worker` (`apps/worker/src/role-guard.ts`, #1268). In development its pool sets the role itself and refuses a `DATABASE_URL` with its own `options` (#1283). The API refuses to start on a login that is or can become `levyrail_worker` (#1269).
+  - RLS on every tenant table; migrations are in `packages/db/drizzle/` (0000–0107 at the time of writing).
   - Tests: `rls-catalog`, `rls-write-catalog`, `tenant-isolation`.
 - **Worker** (`apps/worker`)
   - Claims jobs, dispatches executions, runs verification and housekeeping, and sends chat deliveries.
   - It acts on stored state only, so the audit reads it for rules 3, 5 and 6, not as an entry point.
+  - WordPress credentials (#1234):
+    - The worker first reads the site's sealed row in `cms_site_secrets` (0104, ADR-006 §2.2), through `cms_site_secret_for` (SECURITY DEFINER, filtered on the current org).
+    - `LEVYRAIL_CRED_<ref>` is used only when the site has no row (#1272, `apps/worker/src/credentials.ts`).
+    - A row that does not open fails the job (`credential_unopenable`) and never falls back to env.
+    - Until #1234 step 3, deleting a site's row re-enables env.
+    - Rows are written only by the owner, with the operator script `packages/db/src/ops/seal-cms-site.ts` (#1284: stdin only, read back in the same transaction).
+  - VAT information (`vat.info`, ADR-012 §2.4, #1270): VIES is asked through `packages/bounded-http` (`boundedPostJson`, #1275), never resent inside the client.
 
 ## 2. Invariants that must hold
 
@@ -127,7 +138,8 @@ The order is by risk.
 4. `apps/api/src/routes/telegram-webhook.ts` and `routes/chat*.ts`, plus `packages/notify/**`.
 5. The worker and outbound calls:
    - `apps/worker/src/**`: dispatch, recovery, the verifier;
-   - `packages/bounded-http/src/**`, `packages/cms-wordpress/**`.
+   - `packages/bounded-http/src/**`, `packages/cms-wordpress/**`;
+   - `apps/worker/src/credentials.ts`, `apps/worker/src/role-guard.ts`, `packages/db/src/actions/connector-seal.ts` (AES-GCM, AAD = org, site, host, key id).
 6. Money and budget:
    - `packages/money/**`, `packages/x402-payment/**`;
    - `apps/api/src/routes/budget.ts`, `apps/api/src/routes/wallets.ts`;
@@ -146,6 +158,9 @@ The order is by risk.
 7. **CSP hardening.** `apps/web` allows `unsafe-inline` styles and `img-src https:`. Is there an HTML or CSS injection path that turns this into a data leak? (This came from the #967 review.)
 8. **Receipt `object_id`.** The receipt formatter accepts a plain SHA as `object_id`, and percent-encoding of ids is an open nit from #959. Can a crafted `object_id` mislead a reader of the printed receipt?
 9. **Auth limits.** Do the per-IP ceilings on magic link, verify and sign-up hold behind the proxy (`LEVYRAIL_TRUSTED_PROXY_HOPS=2` on staging), and can the client address be spoofed with `X-Forwarded-For`? See `docs/lev-005/runbook-staging.md`, check W: a `0` setting weakens the IP limit, and the web and direct paths have different hop counts.
+10. **Sealed site credentials across orgs.** Two orgs can manage the same WordPress host, and the AAD of a sealed site credential is org, site, `new URL(base_url).host` and key id. Can a row sealed for one org's site be opened for another org's site on the same host, or moved there? The org and site ids should separate them; `cms-site-secrets.pg.test.ts` covers two orgs and two sites, but check that the same-host case is among them. (C1, #278 7621419344.)
+11. **Write-capable credentials held read-only by the adapter.** Mailchimp, QuickBooks and Google `drive.file` issue no read-only credential, so Levyrail holds a credential that can write. The founder accepted read-only enforced in Levyrail's adapter (decision relayed by the coordinator, #278 7626503868): a fixed allowlist of read endpoints (method and path), anything else refused before it is sent, and a CI test that goes red on any `POST`/`PUT`/`PATCH`/`DELETE` or unlisted endpoint. C4 gates each such adapter as core. Can any path (redirect, pagination URL taken from a response, a base URL from configuration, a retry wrapper) send a request that bypasses the allowlist? Does the connector screen tell the customer that the credential is broader than what Levyrail uses?
+12. **A personless "owner" can approve.** ADR-017 gives `users.role` the default `owner`, and the runtime role keeps `INSERT` on `users`. A row it inserts has no person (0027), so it cannot sign in or count as an active owner. ADR-017's approvals trigger still accepts it as an approver; ADR-017 §2.1 and §2.6 accept this as the same trust as naming an existing owner, inside one org, and §3 item 5 defers `app.user_id` to this audit. ADR-017a §2.1 (proposed in #1298) would close it by requiring an active member (`person_id IS NOT NULL`) in every role check, but the shared fixture `tenant()` (`packages/db/test/action-fixtures.ts:36`) inserts its approver with no `person_id` (C4 on #1298, S2). ADR-017a §2.1 as proposed in #1298 chooses "not removed" (`removed_at IS NULL`) for the actor checks and "active member" only for owners, landing and switching, so the gap stays open for personless rows. Check that no role check was relaxed further for fixtures. Should the audit also require the acting user to be set in the database session (`app.user_id`, from the credential), with every actor column checked against it?
 
 ## 4a. Pre-audit of 9/12 (C4, read-only)
 

@@ -8,7 +8,7 @@ import {
   createPinnedPool,
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
-import { RuntimeEnvError } from "@levyrail/contracts";
+import { type RuntimeEnv, RuntimeEnvError } from "@levyrail/contracts";
 import { RATES } from "@levyrail/vat-info";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import {
@@ -58,7 +58,12 @@ export function createWorkerPool(
   url: string,
   connectTimeoutMs = CONNECT_TIMEOUT_MS,
   max = 10,
+  env?: RuntimeEnv,
 ): pg.Pool {
+  // node-postgres lets the URL's own `options` replace the one below: the worker would then run
+  // as the login (often a superuser in development) and nothing would say so. Refused instead.
+  if (env === "development" && /[?&]options=/i.test(url))
+    throw new ConfigError("DATABASE_URL must not set options in development (ADR-015 §2.4)");
   // Without a bound, a connect to a host that accepts and never answers (a failover half-way)
   // waits for ever: no claim, no heartbeat, no line in the log. With it the query that needed
   // the connection rejects, the loop says so and asks again one poll later (issue #237). The
@@ -68,6 +73,11 @@ export function createWorkerPool(
     connectionString: url,
     connectionTimeoutMillis: connectTimeoutMs,
     max,
+    // ADR-015 §2.4, development only: one URL for every process, so each connection takes the
+    // worker's role before any query runs (as the API's auth pool does with levyrail_auth). A
+    // login that may not take it fails to connect. Elsewhere the worker's own login already
+    // starts in that role (`ALTER ROLE … SET role`).
+    ...(env === "development" ? { options: "-c role=levyrail_worker" } : {}),
   });
   // An idle pooled connection that the server ends (restart, failover) emits 'error' on the
   // pool; with no listener Node ends the process and prints the client object (issue #237).
@@ -102,7 +112,7 @@ export async function main(
   const config = loadConfig(env);
   const url = env.DATABASE_URL;
   if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
-  const pool = createWorkerPool(url, CONNECT_TIMEOUT_MS, config.poolMax);
+  const pool = createWorkerPool(url, CONNECT_TIMEOUT_MS, config.poolMax, config.env);
   const db = drizzle(pool, { schema }) as unknown as Db;
   const factory = cmsFactory ?? wordPressFactory(undefined, env);
   const connectorKey = connectorKeyFromEnv(env);

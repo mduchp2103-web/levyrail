@@ -11,16 +11,20 @@ import type { HumanCheck } from "./turnstile.js";
 /**
  * The list of providers, asked for early (`prefetchProviders`) so that it travels alongside the
  * session check instead of after it; the sign-in screen then uses that answer once. Kept per
- * client: a list asked for by one client is never handed to another.
+ * client: a list asked for by one client is never handed to another. An answer older than
+ * `EARLY_MS` is not used: no sign-in screen came then (the session was still valid), and the list
+ * may have changed by the time one does, after a sign-out hours later.
  */
-const early = new WeakMap<ApiClient, Promise<unknown>>();
+const early = new WeakMap<ApiClient, { readonly asked: Promise<unknown>; readonly at: number }>();
+export const EARLY_MS = 60_000;
 
 /** Starts the read of the provider list now; the next `OAuthSignIn` of this client uses it. */
-export function prefetchProviders(api: ApiClient): void {
-  if (early.has(api)) return;
+export function prefetchProviders(api: ApiClient, now: () => number = Date.now): void {
+  const before = early.get(api);
+  if (before !== undefined && now() - before.at <= EARLY_MS) return;
   const asked = api.request<unknown>("GET", "/v1/auth/providers");
   asked.catch(() => undefined); // not an unhandled rejection if no sign-in screen comes
-  early.set(api, asked);
+  early.set(api, { asked, at: now() });
 }
 
 /**
@@ -33,12 +37,15 @@ export function OAuthSignIn({
   humanCheck,
   oauthError = null,
   startOAuth = submitOAuthForm,
+  now = Date.now,
 }: {
   api: ApiClient;
   humanCheck: HumanCheck;
   oauthError?: string | null;
   /** Hands the browser to the API's start route; replaced in tests. */
   startOAuth?: (provider: string, turnstileToken: string) => void;
+  /** The clock that dates an early answer; replaced in tests. */
+  now?: () => number;
 }) {
   const [providers, setProviders] = useState<{ id: string; label: string }[]>([]);
   // What a click that went wrong says; a click also drops the sentence of an earlier failure.
@@ -50,8 +57,9 @@ export function OAuthSignIn({
 
   useEffect(() => {
     let current = true;
-    const asked = early.get(api);
+    const kept = early.get(api);
     early.delete(api); // used once: a later sign-in screen asks again
+    const asked = kept !== undefined && now() - kept.at <= EARLY_MS ? kept.asked : undefined;
     const ask = () => api.request<unknown>("GET", "/v1/auth/providers");
     // An early answer that came after the session check ended this scope (a 401 resets it) is
     // discarded by the client: the list is then asked for again, as without the early read.
@@ -63,7 +71,7 @@ export function OAuthSignIn({
     return () => {
       current = false;
     };
-  }, [api]);
+  }, [api, now]);
 
   async function viaProvider(provider: string) {
     setSending(true);

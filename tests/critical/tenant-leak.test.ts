@@ -106,6 +106,9 @@ const notServed = [
   // it is served.
   "POST /v1/connectors/oauth/{provider}/start",
   "GET /v1/connectors/oauth/{provider}/callback",
+  // ADR-017 (spec §6.3b): planned by C3 in #1306; C2's route PR moves it to `sweptBySession`
+  // (another org's user id, a personless user and an unknown id give the same generic 404).
+  "PUT /v1/members/{user_id}/role",
 ] as const;
 
 const spec = JSON.parse(

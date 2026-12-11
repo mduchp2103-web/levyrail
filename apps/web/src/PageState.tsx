@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useReading } from "./busy.js";
 import { refocus } from "./focus.js";
 
 /**
@@ -83,6 +84,7 @@ function useShown(shown: Map<HTMLElement, number>) {
 
 export function Loading({ children = "Loading…" }: { children?: ReactNode }) {
   const ref = useShown(loadingShown);
+  useReading(); // the logo of a slow page (busy.tsx)
   return (
     <p role="status" ref={ref}>
       {children}
