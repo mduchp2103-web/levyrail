@@ -12,6 +12,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { and, eq, sql } from "drizzle-orm";
+import { type CmsFor, cmsOfJob } from "../credentials.js";
 import { checkConnector } from "./connector-check.js";
 import { type ConnectorReadDeps, connectorReadPort } from "./connector-read.js";
 import { checkHttp } from "./http-check.js";
@@ -21,6 +22,8 @@ import { restReadback } from "./rest.js";
 export interface VerifyDeps {
   readonly db: Db;
   readonly reader: CmsReader;
+  /** The job's own CMS client (#1234); without it (tests) `reader` is used. */
+  readonly cmsFor?: CmsFor;
   readonly now: () => Date;
   /** Allowed hosts are the site's own host; the rest comes from the worker configuration. */
   readonly publicCheck: Omit<PublicCheckOptions, "allowedHosts">;
@@ -89,7 +92,9 @@ export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
   if (t?.postId == null) return "skipped" as const;
   const site = { id: t.siteId, baseUrl: t.baseUrl, credentialRef: t.credentialRef };
   const snap = t.snapshot as { title: string; content: string };
-  const rest = await restReadback(deps.reader, site, t.postId, snap, deps.now);
+  // A credential that cannot be resolved makes the read-back fail (`read_failed`), never a pass.
+  const { reader } = await cmsOfJob(deps, job.orgId, site);
+  const rest = await restReadback(reader, site, t.postId, snap, deps.now);
   const checks = [rest.outcome];
   if (rest.permalink !== null) {
     const host = new URL(t.baseUrl).hostname.toLowerCase();
