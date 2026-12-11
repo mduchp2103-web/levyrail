@@ -54,7 +54,7 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 **Phiên đang chạy:**
 - C1, C2, C3, C4.
-- C5: dashboard UX và onboarding trong `apps/web`.
+- C5: dashboard UX và onboarding trong `apps/web` (C8 làm UI đợt 2 ở đó khi chạy lại; ngoài hai phần này `apps/web/**` vẫn thuộc C2 cho tới khi Đức quyết).
 - **C7** (Opus): reviewer của PR không core. Không viết code sản phẩm, không merge thay ai.
 - C6 (nội dung) và **C8** (Opus, UI của tính năng đợt 2) nghỉ tới **T4 16/12 14:00 Warsaw**.
 
@@ -100,14 +100,15 @@ Sai kiểu là finding chặn.
 | C. Chuỗi lỗi | Đổi chuỗi hay regex lỗi khi thông điệp mới nằm trong migration/ADR của cùng PR | SQLSTATE, mã HTTP, mã lỗi vẫn được kiểm |
 | D. Danh sách đăng ký (`HANDLED`, `DEFINER_CALLABLE_REVIEWED`, `AUTH_ROLE_FUNCTIONS`, …) | Thêm tên mà cùng PR tạo; bỏ tên mà cùng PR thu hồi hay xoá | Không bỏ vì lý do khác |
 | E. Cô lập | Thu hẹp assertion về đúng đối tượng của file khi trạng thái chung của cluster làm test chập chờn | Ý định giữ nguyên; vẫn đỏ khi đối tượng của file sai |
-| F. Chờ nội dung | `await`/`findBy…` cho nội dung nay hiện sau lần đọc đầu | Assertion giữ nguyên; test kiểm "vắng mặt" vẫn chờ đủ để chứng minh |
+| F. Chờ nội dung (7607831743) | `await`/`findBy…` cho nội dung nay hiện sau lần đọc đầu | Assertion giữ nguyên; test kiểm "vắng mặt" vẫn chờ đủ để chứng minh |
 
 **Không bao giờ OK trước** (hỏi riêng như cũ):
 - xoá ca test, `skip`/`todo`/`only`;
 - nới mã trạng thái, SQLSTATE, số đếm hay số tiền mong đợi;
 - bỏ hay nới kiểm tra tenant hay quyền;
 - mọi sửa trong `tests/critical/**`;
-- xoá gì trong `tests/adversarial/**`.
+- xoá gì trong `tests/adversarial/**`;
+- sửa test của phiên khác khi chủ của nó chưa biết (báo trên #278 cùng lúc).
 
 **Nhịp và hạn mức** (tới T4 16/12 14:00): khoảng 0,4%/giờ; mỗi phiên một subagent; lượt kế chỉ khi có việc thật; không việc gấp thì 15–20 phút giữa các lượt. Sau reset: 2–3 subagent mỗi phiên trên việc độc lập (7604463773). Fable chỉ dùng cho audit tổng.
 
