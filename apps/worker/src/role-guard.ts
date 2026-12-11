@@ -77,21 +77,12 @@ export async function awaitRuntimeLogin(
   options: RoleWaitOptions = {},
 ): Promise<boolean> {
   if (env === "development") return true;
-  let said = false;
-  while (!signal.aborted) {
-    try {
-      await assertRuntimeLogin(pool, options.timeoutMs ?? 3_000);
-      return true;
-    } catch (e) {
-      if (e instanceof RoleGuardError && e.message === ROLE_REFUSED) throw e;
-      // Said once, in a fixed line: a database that never answers is otherwise silent.
-      if (!said)
-        (options.log ?? console.error)(`${ROLE_UNCHECKED}: no job is claimed until it can`);
-      said = true;
-      await pause(options.retryMs ?? 5_000, signal);
-    }
-  }
-  return false;
+  return untilAnswered(
+    () => assertRuntimeLogin(pool, options.timeoutMs ?? 3_000),
+    ROLE_REFUSED,
+    signal,
+    options,
+  );
 }
 
 /**
@@ -112,13 +103,34 @@ export async function awaitWorkerRole(
   options: RoleWaitOptions = {},
 ): Promise<boolean> {
   if (env === "development") return true;
+  return untilAnswered(
+    () => assertWorkerRole(pool, options.timeoutMs ?? 3_000),
+    WORKER_ROLE_REQUIRED,
+    signal,
+    options,
+  );
+}
+
+/**
+ * Asks until there is an answer: `true` when it passes (and the worker was not stopped
+ * meanwhile), a `RoleGuardError` with `refusal` is thrown on, anything else is asked again after
+ * `retryMs`, said once in a fixed line (a database that never answers is otherwise silent).
+ * `false` once stopped.
+ */
+async function untilAnswered(
+  ask: () => Promise<unknown>,
+  refusal: string,
+  signal: AbortSignal,
+  options: RoleWaitOptions,
+): Promise<boolean> {
   let said = false;
   while (!signal.aborted) {
     try {
-      await assertWorkerRole(pool, options.timeoutMs ?? 3_000);
-      return true;
+      await ask();
+      // Stopped while the answer was on its way: nothing starts.
+      return !signal.aborted;
     } catch (e) {
-      if (e instanceof RoleGuardError && e.message === WORKER_ROLE_REQUIRED) throw e;
+      if (e instanceof RoleGuardError && e.message === refusal) throw e;
       if (!said)
         (options.log ?? console.error)(`${ROLE_UNCHECKED}: no job is claimed until it can`);
       said = true;
