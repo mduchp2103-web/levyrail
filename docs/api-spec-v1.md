@@ -1451,8 +1451,9 @@ key is wired and sign-in is configured; they are absent (404) until they are.
   `install_slack_workspace` in the call that checks the flow's session is still live. In every case
   it can, it answers `303` to `/settings/notifications?slack=installed` or
   `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`,
-  `slack_already_installed`, `slack_team_taken` (the workspace is installed by another org) or
-  `account_locked`. The token is never logged or returned.
+  `slack_already_installed`, `slack_team_taken` (the workspace is installed by another org),
+  `account_locked` or `insufficient_role` (`planned`, ADR-017 §2.2: the user is no longer an admin
+  or owner when the install completes, §6.3b). The token is never logged or returned.
 - `GET /v1/chat/slack/installation` (session, CSRF on this read, as it names a workspace) →
   `200 { "installation": { "id", "team_id", "installed_at" } | null }`, the org's live one.
 - `DELETE /v1/chat/slack/installation` (session, CSRF) → `200 { "installation": null }`: revokes the
@@ -1668,7 +1669,8 @@ the one existing sign-in path makes it.
 
 `GET /v1/session` → `{ "user": { "id", "display_name", "email", "role" }, "org": { "id", "name" },
 "expires_at", "locked" }`. `role` (`planned`, ADR-017, §6.3b) is the user's role in the session's
-org, read on this request; it is also in the `200` of `POST /v1/session/client`. It is additive
+org, read on this request; it is also in the `200` of `POST /v1/session/client`. The sign-in answer
+(`POST /v1/auth/magic-link/verify`, §6.2) carries no role: the dashboard reads it here. It is additive
 (§1.9): until the route sends it, a client treats a missing `role` as unknown, never as `owner`. `DELETE /v1/session` → `204`, also for an ended session (needs CSRF).
 No cookie, or a revoked or expired one, is `401 unauthorized`.
 
@@ -1756,7 +1758,14 @@ routes need a role that depends on the request, so they check it later:
 The two callbacks that finish a connect or an install (`GET /v1/connectors/oauth/{provider}/callback`,
 `GET /v1/chat/slack/install/callback`) check the role when they complete and answer
 `303 …?error=insufficient_role` (§6.6b, §4.15), not a problem body. An agent key holds no role and
-is unchanged: it never approves (ADR-001 §10).
+is unchanged: it never approves (ADR-001 §10). Today's operations do not answer `insufficient_role`
+yet, so their OpenAPI `403` text does not name it: it is added to each gated operation with C2's
+route PR, which turns this section `implemented`.
+
+**Adding a client** (`POST /v1/clients`, §6.3a) needs an `owner` **who is the account's holder**
+(ADR-017 §2.5). An owner who is not the holder (every owner, while the account has no holder) is
+`403 not_account_holder`: the role is enough, the holding is not, so `insufficient_role` would
+mislead.
 
 **Members.** Both routes are session only and need the CSRF header, the read too (it lists the org's
 people): an agent key is `403 wrong_principal_kind`, a person's key `403 session_required`. The org
@@ -1777,10 +1786,11 @@ together (hard rule 3).
 
 Problem answers (added to `PROBLEMS` by C2 with the routes):
 
-| Code                | Status | Retryable | Meaning                                                                   |
-| ------------------- | ------ | --------- | ------------------------------------------------------------------------- |
-| `insufficient_role` | 403    | no        | The caller's role is below the route's minimum; `required_role` names it. |
-| `last_owner`        | 409    | no        | The change would leave the org with no active owner. Nothing is written.  |
+| Code                 | Status | Retryable | Meaning                                                                   |
+| -------------------- | ------ | --------- | ------------------------------------------------------------------------- |
+| `insufficient_role`  | 403    | no        | The caller's role is below the route's minimum; `required_role` names it. |
+| `last_owner`         | 409    | no        | The change would leave the org with no active owner. Nothing is written.  |
+| `not_account_holder` | 403    | no        | `POST /v1/clients` by an owner who is not the account's holder.           |
 
 Later, with ADR-017a: the members' e-mail addresses (who may read them), invitations, removal and
 their codes. The receipt does not change (ADR-017 §2.7).

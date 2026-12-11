@@ -3720,7 +3720,7 @@
             }
           },
           "404": {
-            "description": "not_found (generic body: other tenant, other agent or no such id)",
+            "description": "not_found (generic body: another org's user, a user with no person, or no such id)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10269,7 +10269,7 @@
         ],
         "responses": {
           "303": {
-            "description": "To `/settings/notifications?slack=installed` or `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken` or `account_locked`",
+            "description": "To `/settings/notifications?slack=installed` or `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken`, `account_locked` or `insufficient_role` (planned, ADR-017 §2.2)",
             "headers": {
               "Location": {
                 "description": "The web's notification settings page.",

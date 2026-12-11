@@ -934,6 +934,7 @@ const DEFS: readonly Def[] = [
       ["200", "The member, with the role now held (the same role again changes nothing)", "Member"],
     ],
     errors: {
+      "404": "not_found (generic body: another org's user, a user with no person, or no such id)",
       "409": "last_owner (no active owner would be left; nothing was written)",
     },
   },
@@ -1451,7 +1452,7 @@ const DEFS: readonly Def[] = [
     ok: [
       [
         "303",
-        "To `/settings/notifications?slack=installed` or `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken` or `account_locked`",
+        "To `/settings/notifications?slack=installed` or `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken`, `account_locked` or `insufficient_role` (planned, ADR-017 §2.2)",
         undefined,
         LOCATION("The web's notification settings page."),
       ],

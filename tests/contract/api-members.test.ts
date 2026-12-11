@@ -123,6 +123,13 @@ describe("the member routes in the OpenAPI document", () => {
     expect(set?.responses["400"]?.description).toContain("validation_failed");
   });
 
+  it("the setMemberRole 404 names a user with no person; the Slack callback may say insufficient_role", () => {
+    const set = op("/v1/members/{user_id}/role", "put");
+    expect(set?.responses["404"]?.description).toContain("a user with no person");
+    const cb = op("/v1/chat/slack/install/callback", "get");
+    expect(JSON.stringify(cb?.responses)).toContain("insufficient_role");
+  });
+
   it("the problem names `required_role` for an insufficient_role", () => {
     const problem = loadDoc().components.schemas["Problem"] as
       { properties: Record<string, { description?: string }> } | undefined;
@@ -165,10 +172,23 @@ describe("the spec (§6.3b and the index)", () => {
 
   it("names insufficient_role (403) and last_owner (409) in the codes of §6.3b", () => {
     const rows = specTable(spec, "### 6.3b Roles and members (ADR-017, `planned`)");
-    const byCode = Object.fromEntries(rows.map((r) => [r[0], [r[1], r[2]]]));
-    expect(byCode["`insufficient_role`"]).toEqual(["403", "no"]);
-    expect(byCode["`last_owner`"]).toEqual(["409", "no"]);
+    const byCode = new Map(rows.map((r) => [r[0] ?? "", [r[1], r[2]]]));
+    expect(byCode.get("`insufficient_role`")).toEqual(["403", "no"]);
+    expect(byCode.get("`last_owner`")).toEqual(["409", "no"]);
     expect(flat).toContain("`required_role` (for `insufficient_role`, §6.3b)");
+  });
+
+  it("answers an owner who is not the account's holder with not_account_holder, not a role", () => {
+    const rows = specTable(spec, "### 6.3b Roles and members (ADR-017, `planned`)");
+    const byCode = new Map(rows.map((r) => [r[0] ?? "", [r[1], r[2]]]));
+    expect(byCode.get("`not_account_holder`")).toEqual(["403", "no"]);
+    expect(flat).toContain("is `403 not_account_holder`");
+    // §4.15's closed list of the Slack callback's codes names it too
+    const slack = spec.slice(spec.indexOf("### 4.15 "), spec.indexOf("### 4.16 "));
+    expect(slack.replace(/\s+/g, " ")).toContain("`insufficient_role` (`planned`, ADR-017 §2.2");
+    expect(flat).toContain(
+      "The sign-in answer (`POST /v1/auth/magic-link/verify`, §6.2) carries no role",
+    );
   });
 
   it("says a missing `user.role` is unknown, never `owner`", () => {
