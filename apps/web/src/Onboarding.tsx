@@ -102,6 +102,8 @@ export function Onboarding({
   const script = scripts(window.location.origin, visit.expiresAt, visit.run);
   const [seconds, setSeconds] = useState(0);
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
+  // The first look failed and the watch is asking again: the checklist says it could not check.
+  const [lookFailed, setLookFailed] = useState(false);
   const [key, setKey] = useState<CreatedApiKey | null>(null);
   const [keyState, setKeyState] = useState<"none" | "creating" | "shown" | "copied">("none");
   const [message, setMessage] = useState<string | null>(null);
@@ -129,6 +131,7 @@ export function Onboarding({
       api.listActions({ limit: 1 }).then(
         (page) => {
           if (stopped) return;
+          setLookFailed(false);
           const action = page.data[0];
           if (action !== undefined)
             setPhase(
@@ -146,6 +149,7 @@ export function Onboarding({
         () => {
           // Refused or unreachable (a 429 too): ask again later, each time less often.
           if (stopped) return;
+          setLookFailed(true);
           wait = Math.min(wait * 2, 60_000);
           pollTimer = window.setTimeout(look, wait);
         },
@@ -200,7 +204,9 @@ export function Onboarding({
       {setup !== undefined && (
         <SetupChecklist
           api={setup}
-          actionSeen={phase.kind === "checking" ? null : phase.kind !== "waiting"}
+          actionSeen={
+            phase.kind === "checking" ? (lookFailed ? "unknown" : null) : phase.kind !== "waiting"
+          }
           keyMade={keyState === "shown" || keyState === "copied"}
         />
       )}
