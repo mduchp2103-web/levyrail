@@ -16,14 +16,7 @@ type Schemas = components["schemas"];
  * the screens are ready before the OpenAPI document flips; on the flip the aliases become the
  * generated V1 schemas.
  */
-export type ActionStatus = Omit<
-  Schemas["ActionStatusResponse"],
-  "workflow_id" | "site_id" | "post_id"
-> & {
-  workflow_id: string | null;
-  site_id: string | null;
-  post_id: string | null;
-};
+export type ActionStatus = Schemas["ActionStatusV1"];
 export type ReceiptTarget =
   | { kind?: "cms_post"; site_id: string; post_id: string; draft_version: string }
   | { kind: "generic"; host?: string; url?: string };
@@ -59,20 +52,7 @@ export interface ReceiptApproval {
   approver: { user_id: string; display_name: string | null };
   decided_at: string;
 }
-export type ActionReceipt = Omit<
-  Schemas["ActionReceipt"],
-  "workflow_id" | "target" | "verification" | "cost" | "authorization" | "snapshot"
-> & {
-  /** `snapshot.erased_at` comes from the document now (ADR-010 §2.5, spec §3.2). */
-  snapshot: Schemas["ActionReceipt"]["snapshot"];
-  workflow_id: string | null;
-  authorization: Omit<Schemas["ActionReceipt"]["authorization"], "approval"> & {
-    approval: ReceiptApproval | null;
-  };
-  target: ReceiptTarget;
-  verification: { status: string; results: VerificationResult[] };
-  cost: ReceiptCost;
-};
+export type ActionReceipt = Schemas["ActionReceiptV1"];
 
 /**
  * The two delegated parts of the real answer's execution (`ActionReceiptV1`, ADR-007 §2.3, §2.4).
