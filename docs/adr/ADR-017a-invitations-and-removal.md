@@ -11,7 +11,7 @@
   - ADR-005 §2.8: retention of an invitation's address.
   - ADR-005 §12 item 2: which orgs a session may switch to.
   - ADR-005 §12 item 13: erasure of a shared org.
-  - ADR-017 §2.1 and §2.6: "active member" replaces the bare role checks.
+  - ADR-017 §2.1 and §2.6: "not removed" joins the bare role checks; "active member" is defined for owners, landing and switching.
   - The append-only rule on `users` (0013), narrowed for removal and reactivation (§2.5).
 - Owner of the code that follows: migrations, database functions and their tests are C1's; the
   invitation e-mail, the sign-in routes and the session check are C2's; the API spec is C3's; the
@@ -39,9 +39,11 @@ or to take one out. The code of today makes three things hard:
 
 ### 2.1 Active member, and where every check reads it
 
+- **Not removed** = a `users` row with `removed_at IS NULL`.
 - **Active member** = a `users` row with `person_id IS NOT NULL AND removed_at IS NULL`. ADR-017's
-  "active owner" becomes an active member with `role = 'owner'`.
-- **Every role check of ADR-017 now requires an active member**, not only a role. That covers:
+  "active owner" becomes an active member with `role = 'owner'`. Counting owners, landing, the
+  switch list, the inviter's check and `already_member` read **active member**.
+- **Every actor check of ADR-017 now requires a user that is not removed**, not only a role. That covers:
   - the approvals insert trigger;
   - `begin_chat_press`;
   - `check_policy_own_org`;
@@ -52,7 +54,11 @@ or to take one out. The code of today makes three things hard:
   - the role checks at the end of multi-step flows (ADR-017 §2.2).
 
   A removed user's id is refused by each of them, even if a live chat identity or key for it still
-  existed.
+  existed. These checks do **not** require `person_id IS NOT NULL`: a personless row can never be
+  removed (removal and leaving act only on rows with a person, §2.5), so for real users "not
+  removed" and "active member" are the same, and the shared test fixture's personless approver
+  (`packages/db/test/action-fixtures.ts`, `tenant()`) keeps working unchanged. The personless
+  runtime "owner" stays the open gap of ADR-017 §3 item 5 (audit list of 24/12).
 
 - **Which org.** Every function of this ADR that acts in an org (create, revoke and list
   invitations; set a role; remove a member) is `SECURITY DEFINER` and takes the org **only from
@@ -139,11 +145,15 @@ sign-in already refuses an unverified address, `email_not_verified`).
    time. The accept is for that existing person, and their stored address does not change.
 5. **The sign-in transaction** (`sign_in_with_magic_link`, extended). When the consumed token
    carries an `invitation_id`, the function takes the accept path **instead of** provisioning.
-   **Lock order**, the same in every function of this ADR and in erasure: the **erasure gate** of
+   **Lock order**, the same in every function of this ADR and in erasure. **The erasure gate is
+   always the first lock taken, in every function of this ADR**: the **erasure gate** of
    the org (`erasure_pass(org)`, 0064, which takes the org's gate row `FOR UPDATE` for a moment and keeps `erasure_holds` `FOR SHARE`, so it conflicts with `erase_account`'s `erasure_lock` exactly where it must), then `people`, then `organizations` by id, then `users`, then
    `invitations`. `remove_member`, `set_member_role` and the accept path call `erasure_pass` on the
-   org before they take its row, so they never wait on the org row while holding nothing an erasure
-   needs, and an erasure never waits on them while holding the gate.
+   org before they take any other lock, so an erasure never waits on them while holding the gate,
+   and they never hold `people` or the org row while waiting on the gate. **Step 0**, before step 1: the accept path calls `erasure_pass(invited org)` first. At sign-in there is no credential
+   org: the invited org comes from the invitation row the consumed token names. This is the one
+   place where §2.1's `app_current_org_id()` rule does not apply; the token itself, stored only
+   as a hash, is the proof.
    1. It takes the `people` row of the token's address (or of the known OAuth identity) `FOR SHARE`,
       when one exists. An erased person (`deleted_at` set) is refused.
    2. It takes the invited org's row `FOR NO KEY UPDATE`, as ADR-017 §2.4. The org must not be
@@ -210,6 +220,9 @@ UPDATE` and re-checks "no active member, no account held" under that lock. A uni
 - `remove_member(actor_user_id, user_id, revoke_agent_keys boolean DEFAULT true)`:
   - It follows the lock order of §2.3, with the org row `FOR NO KEY UPDATE`, and the role rules of
     ADR-017 §2.2.
+  - The target must have a person (`person_id IS NOT NULL`); a personless row answers `not_found`,
+    as an unknown id. The guard also refuses setting `removed_at` on a row without a person, so a
+    personless row can never be removed (§2.1 relies on this).
   - In the **same transaction**, it:
     - sets `removed_at`;
     - revokes every session of that user (which also ends any connect or Slack-install flow the user
@@ -384,8 +397,9 @@ one, under that org's row `FOR NO KEY UPDATE` (lock order of §2.3):
 
 ## 6. Expected migrations (C1), after ADR-017's two, each under ~400 hand-written lines (rule 11)
 
-1. **Active member.** `users.removed_at`, the narrow append-only exception, and "active member" in
-   every ADR-017 check (each a `CREATE OR REPLACE` of an existing function). Test 1.
+1. **Active member.** `users.removed_at`, the narrow append-only exception, and "not removed" in
+   every ADR-017 actor check (each a `CREATE OR REPLACE` of an existing function). Test 1. The shared
+   fixture `tenant()` is not changed (§2.1).
 2. **Removal.** `remove_member`, leave, the holder protection, landing skips removed users and locked
    orgs, and `resolve_session`. Tests 6 (removals) and 9. This PR rewrites `sign_in_with_magic_link`
    for landing; PR 5 rewrites it again for the accept path. Splitting there keeps each under the limit.
