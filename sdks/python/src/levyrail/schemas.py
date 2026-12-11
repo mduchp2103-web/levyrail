@@ -50,6 +50,7 @@ class _ProblemOptional(TypedDict, total=False):
     remediation: str
     errors: list[ProblemErrors]
     scope: str
+    required_role: str
     limit: str
     held: str
 
