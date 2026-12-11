@@ -358,8 +358,9 @@ export async function runReconcile(
   // Without a snapshot nothing is read: recordReconcile ends the job as before.
   let read: CmsPost | null = null;
   if (t.snapshot !== null && !t.erased) {
+    // Outside the try: a database error is thrown (the claim lapses), not read as "nothing seen".
+    const { reader } = await cmsOfJob(deps, job.orgId, t.site);
     try {
-      const { reader } = await cmsOfJob(deps, job.orgId, t.site);
       const seen = await adapter.observe_result(context({ reader }, job, t, t.snapshot));
       read = seen.kind !== "inconclusive" && isPost(seen.detail) ? seen.detail : null;
     } catch {

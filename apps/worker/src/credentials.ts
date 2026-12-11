@@ -167,7 +167,8 @@ export function cmsForJob(source: SiteCredentialSource, factory: CmsFactory): Cm
  * The reader and writer a job uses. Without `cmsFor` (tests): the process-wide ones. With it: the
  * job's own client; when its credential cannot be resolved, a reader and writer that reject
  * without any request, so the job stops where a missing credential always stopped it (the
- * draft read of a dispatch, the read-back of a reconcile or verify), before any attempt.
+ * draft read of a dispatch, the read-back of a reconcile or verify), before any attempt. Any
+ * other error (the database) rejects here.
  */
 export async function cmsOfJob(
   deps: { readonly reader: CmsReader; readonly writer?: CmsWriter; readonly cmsFor?: CmsFor },
@@ -182,7 +183,11 @@ export async function cmsOfJob(
     const cms = await deps.cmsFor(orgId, site);
     return { reader: cms, writer: cms };
   } catch (e) {
-    const fail = () => Promise.reject(e instanceof Error ? e : new Error("credential_failed"));
+    // Only a refusal stops the job as a missing credential does. Anything else (the database
+    // away for a moment) is thrown on: the job fails, its claim lapses and it runs again, and
+    // no verify result is stored for a blip.
+    if (!(e instanceof CredentialError)) throw e;
+    const fail = () => Promise.reject(e);
     return { reader: { readPost: fail }, writer: { publishPost: fail } };
   }
 }

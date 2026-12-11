@@ -157,7 +157,9 @@ describePg("the worker reads the sealed site credential first (#1234, real Postg
     await store("A", ten.A.first, "a-editor:a-password");
     // Under B's org the row of A's site is not visible (RLS): it is not A's credential.
     const got = await source().credentialFor(ten.B.org, ten.A.first);
-    expect(got).not.toEqual({ username: "a-editor", applicationPassword: "a-password" });
+    // RLS hides the row, which reads as "no row": B gets the environment of the ref, never A's.
+    // (A job's site always comes from its own org's action, so this is a second guard.)
+    expect(got).toEqual({ username: "env-user", applicationPassword: "env-password" });
   });
 
   it("a row that does not open is refused and the environment is not used: no key, another key, another org, another host, not user:password", async () => {

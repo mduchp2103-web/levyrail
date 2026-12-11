@@ -112,4 +112,14 @@ describe("cmsOfJob", () => {
     expect(f.built).toEqual([]);
     expect(unused.writes + f.memory.writes).toBe(0);
   });
+
+  it("an error that is not a refusal (the database away) is thrown, not turned into a failed read", async () => {
+    const memory = new MemoryCms();
+    const down = new Error("connection terminated");
+    const cmsFor = () => Promise.reject(down);
+    await expect(cmsOfJob({ reader: memory, writer: memory, cmsFor }, "org-a", A)).rejects.toBe(
+      down,
+    );
+    expect(memory.writes).toBe(0);
+  });
 });
