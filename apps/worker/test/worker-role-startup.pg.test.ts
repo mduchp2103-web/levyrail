@@ -165,9 +165,11 @@ describePg("worker: start-up only as the worker's database role (real Postgres)"
     },
   );
 
-  it("production: an API login whose URL sets the worker's role (options -c role=) cannot connect as it", async () => {
-    // Not a member: PostgreSQL refuses the start-up setting, so the question is never answered
-    // "yes". The worker waits (nothing claimed) and ends when it is stopped.
+  it("production: an API login whose URL sets the worker's role (options -c role=) never gets a session", async () => {
+    // Not a member: PostgreSQL refuses the start-up setting itself, so no connection of this URL
+    // is ever made. The runtime-login wait (before awaitWorkerRole) is what holds this case: it
+    // cannot ask, claims nothing and ends when stopped. This pins that the URL cannot be used to
+    // borrow the worker's role; the refusal of awaitWorkerRole is tested by the cases above.
     const role = await apiLogin("api_switch");
     const url = `${urlFor(role)}?options=${encodeURIComponent("-c role=levyrail_worker")}`;
     const id = "switch-worker";
@@ -176,6 +178,7 @@ describePg("worker: start-up only as the worker's database role (real Postgres)"
     try {
       const running = main(env("production", url, id));
       await expect.poll(() => lines.length, { timeout: 8_000, interval: 50 }).toBe(1);
+      expect(await sessions(role)).toBe(0);
       process.emit("SIGTERM");
       await running;
       expect(lines).toEqual([`${ROLE_UNCHECKED}: no job is claimed until it can`]);
