@@ -5,12 +5,23 @@ import {
   ROLE_REFUSED,
   ROLE_UNCHECKED,
   RoleGuardError,
+  WORKER_ROLE_REFUSED,
+  assertNotWorkerRole,
   assertRuntimeLogin,
   startRoleGate,
 } from "../src/role-guard.js";
 import { startupDiagnostic } from "../src/main.js";
 
-const plain = { super: false, bypass: false, owner_member: false, privileged_member: false };
+// One row answers both catalog questions of the gate: the runtime login's (first four) and the
+// worker's (ADR-015 §2.4: `effective`, `either`).
+const plain = {
+  super: false,
+  bypass: false,
+  owner_member: false,
+  privileged_member: false,
+  effective: false,
+  either: false,
+};
 const pool = (rows: unknown[]) => {
   const seen: string[] = [];
   return {
@@ -239,5 +250,104 @@ describe("startupDiagnostic and the gate's lifecycle", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(refused).toBe(0);
     expect(gate.open()).toBe(false);
+  });
+});
+
+// ADR-015 §2.4: only the worker may use a login that is a member of `levyrail_worker`. The API's
+// gate asks it of every pool next to the runtime-login test; an unclear answer is not "ok".
+describe("the API is not the worker (ADR-015 §2.4)", () => {
+  const asWorker = { ...plain, either: true };
+  /** A pool that answers the runtime-login question with `plain` and the worker question with `row`. */
+  const poolWith = (row: Record<string, unknown>) => {
+    const seen: string[] = [];
+    return {
+      seen,
+      query: (q: string) => {
+        seen.push(q);
+        return Promise.resolve({ rows: [q.includes("levyrail_worker") ? row : plain] });
+      },
+    } as never;
+  };
+  const opts = (extra: { onRefused?: () => void } = {}) => {
+    const lines: string[] = [];
+    return {
+      lines,
+      opts: {
+        retryMs: 10,
+        timeoutMs: 50,
+        log: (l: string) => lines.push(l),
+        onRefused: extra.onRefused ?? (() => undefined),
+      },
+    };
+  };
+
+  it("a login that is or can become levyrail_worker is refused at start with the fixed worker message", async () => {
+    const err = await startRoleGate([poolWith(asWorker)], opts().opts).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RoleGuardError);
+    expect((err as Error).message).toBe(WORKER_ROLE_REFUSED);
+  });
+
+  it("the auth pool is asked too: a plain app pool and a worker auth pool still refuse", async () => {
+    await expect(startRoleGate([poolWith(plain), poolWith(asWorker)], opts().opts)).rejects.toThrow(
+      WORKER_ROLE_REFUSED,
+    );
+  });
+
+  it("a refusal beats an unchecked pool", async () => {
+    const down = { query: () => Promise.reject(new Error("down")) } as never;
+    await expect(startRoleGate([down, poolWith(asWorker)], opts().opts)).rejects.toThrow(
+      WORKER_ROLE_REFUSED,
+    );
+  });
+
+  it.each([
+    ["null", { ...plain, either: null }],
+    ["missing", { super: false }],
+  ])(
+    "an answer that is not a plain false (%s) is not ok: the gate stays closed",
+    async (_n, row) => {
+      const gate = await startRoleGate(
+        [poolWith(row as Record<string, unknown>)],
+        opts().opts,
+      ).catch((e: unknown) => e);
+      // Fail closed and exact: a malformed answer is the worker refusal, never an open gate.
+      expect(gate).toBeInstanceOf(RoleGuardError);
+      expect((gate as Error).message).toBe(WORKER_ROLE_REFUSED);
+    },
+  );
+
+  it("a plain login passes both questions and the gate opens", async () => {
+    const p = poolWith({ ...plain });
+    const gate = await startRoleGate([p], opts().opts);
+    expect(gate.open()).toBe(true);
+    expect((p as unknown as { seen: string[] }).seen).toHaveLength(2);
+    gate.stop();
+  });
+
+  it("a retry that finds the worker's role logs the fixed worker line and calls onRefused once", async () => {
+    const state = { down: true };
+    const p = {
+      query: (q: string) =>
+        state.down
+          ? Promise.reject(new Error("down"))
+          : Promise.resolve({ rows: [q.includes("levyrail_worker") ? asWorker : plain] }),
+    } as never;
+    let refused = 0;
+    const { opts: o, lines } = opts({ onRefused: () => (refused += 1) });
+    const gate = await startRoleGate([p], o);
+    state.down = false;
+    // Polled, not a fixed sleep: a slow runner only takes longer.
+    for (let i = 0; i < 200 && refused === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
+    expect(refused).toBe(1);
+    expect(lines.at(-1)).toBe(WORKER_ROLE_REFUSED);
+    expect(gate.open()).toBe(false);
+    gate.stop();
+  });
+
+  it("the entry point prints the worker refusal, and the db function is the one the gate uses", async () => {
+    expect(startupDiagnostic(new RoleGuardError(WORKER_ROLE_REFUSED))).toBe(
+      `RoleGuardError: ${WORKER_ROLE_REFUSED}`,
+    );
+    await expect(assertNotWorkerRole(poolWith(asWorker))).rejects.toThrow(WORKER_ROLE_REFUSED);
   });
 });
