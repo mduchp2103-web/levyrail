@@ -91,8 +91,8 @@ export type BoundedRead = Trace &
         readonly status: number;
       }
     /**
-     * A final 2xx response whose whole body was read within the cap. From `boundedPostForm`, a
-     * final response of any status.
+     * A final 2xx response whose whole body was read within the cap. From `boundedPostForm` and
+     * `boundedPostJson`, a final response of any status.
      */
     | {
         readonly kind: "response";

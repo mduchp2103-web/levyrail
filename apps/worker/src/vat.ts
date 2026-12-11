@@ -48,7 +48,8 @@ export function viesRetryDelayMs(attempts: number): number {
 }
 
 /**
- * The bounded reader of the VIES call (ADR-012 §2.4): no redirect is followed, and a reply longer
+ * Legacy, kept only for its merged tests until their removal is agreed (#1274): the entry point
+ * uses `boundedViesClient`. The first bounded reader of the VIES call: no redirect is followed, and a reply longer
  * than `maxBytes` throws, which `lookupVatNumber` reads as `unavailable`. The host is fixed in
  * `@levyrail/taxid`, never configured.
  */
@@ -79,18 +80,22 @@ export function cappedFetch(maxBytes = VIES_MAX_BYTES, base: typeof fetch = fetc
  * JSON body. Only the host of `url` (VIES's, fixed in `@levyrail/taxid`) is allowed, its address
  * is checked and pinned, no redirect is followed, the reply is capped and one deadline covers the
  * lookup, the request and the body. Any failure throws, which `lookupVatNumber` reads as
- * `unavailable`; the request is never sent again here.
+ * `unavailable`; the request is never sent again here. `url` and the other options are test seams
+ * only: never take them from configuration (the URL alone decides the one allowed host).
  */
 export function boundedViesClient(
   o: Partial<Omit<Parameters<typeof boundedPostJson>[1], "allowedHosts">> & { url?: string } = {},
 ): ViesClient {
-  const { url = VIES_CHECK_URL, ...bounded } = o;
-  const opts = {
-    devPrivateHosts: new Set<string>(),
-    timeoutMs: VIES_TIMEOUT_MS,
-    maxBytes: VIES_MAX_BYTES,
-    ...bounded,
+  const url = o.url ?? VIES_CHECK_URL;
+  // Picked one by one: no other option (headers, redirects) can ride along at run time.
+  const opts: Parameters<typeof boundedPostJson>[1] = {
     allowedHosts: new Set([new URL(url).hostname.toLowerCase()]),
+    devPrivateHosts: o.devPrivateHosts ?? new Set<string>(),
+    timeoutMs: o.timeoutMs ?? VIES_TIMEOUT_MS,
+    maxBytes: o.maxBytes ?? VIES_MAX_BYTES,
+    ...(o.env === undefined ? {} : { env: o.env }),
+    ...(o.lookup === undefined ? {} : { lookup: o.lookup }),
+    ...(o.ca === undefined ? {} : { ca: o.ca }),
   };
   return {
     async check(r) {

@@ -59,6 +59,8 @@ describe("boundedViesClient", () => {
         if (path === "/redirect") res.writeHead(302, { location: "/check" }).end();
         else if (path === "/big")
           res.writeHead(200).end(`{"valid":true,"p":"${"x".repeat(70_000)}"}`);
+        else if (path === "/hang")
+          res.writeHead(200).write("{"); // never ends
         else if (path === "/html") res.writeHead(200).end("<html>busy</html>");
         else {
           const q = JSON.parse(body) as { countryCode: string; vatNumber: string };
@@ -123,5 +125,19 @@ describe("boundedViesClient", () => {
     });
     expect(await lookupVatNumber(prod, "DE123456789")).toEqual(unavailable);
     expect(seen).toEqual([]);
+  });
+
+  it("a VIES that never finishes is unavailable within the deadline", async () => {
+    const slow = boundedViesClient({
+      url: `https://${HOST}:${String(port)}/hang`,
+      devPrivateHosts: new Set([HOST]),
+      env: { LEVYRAIL_ENV: "development" },
+      ca: cert,
+      timeoutMs: 300,
+      lookup: () => Promise.resolve([{ address: "127.0.0.1", family: 4 }]),
+    });
+    const t0 = Date.now();
+    expect(await lookupVatNumber(slow, "DE123456789")).toEqual(unavailable);
+    expect(Date.now() - t0).toBeLessThan(5_000);
   });
 });
