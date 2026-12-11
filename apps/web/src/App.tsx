@@ -307,7 +307,7 @@ export function App({ client, humanCheck }: AppProps) {
     announce();
   }
 
-  const menu = useMobileMenu();
+  const menu = useMobileMenu(path);
 
   // Every page outside the signed-in screens still has one landmark and one heading (axe).
   if (state.kind === "loading")

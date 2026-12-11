@@ -6,16 +6,30 @@ export const PHONE = "(max-width: 640px)";
 /**
  * The ☰ menu of a narrow screen (Đức 7619947422 item 2). Open, it keeps the keyboard between the
  * button and the sections (Tab and Shift+Tab wrap), and Esc, a press outside, a chosen section or
- * a wider window close it. Esc gives the focus back to the button.
+ * a wider window close it. Esc gives the focus back to the button. It is open only on the page it
+ * was opened on, so any change of page (Back, a redirect) closes it too.
  */
-export function useMobileMenu() {
-  const [open, setOpen] = useState(false);
+export function useMobileMenu(path: string) {
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const open = openOn === path;
+  const setOpen = useCallback(
+    (next: boolean | ((was: boolean) => boolean)) => {
+      setOpenOn((on) => {
+        const was = on === path;
+        return (typeof next === "function" ? next(was) : next) ? path : null;
+      });
+    },
+    [path],
+  );
   const button = useRef<HTMLButtonElement>(null);
   const nav = useRef<HTMLElement>(null);
-  const close = useCallback((refocus: boolean) => {
-    setOpen(false);
-    if (refocus) button.current?.focus();
-  }, []);
+  const close = useCallback(
+    (refocus: boolean) => {
+      setOpen(false);
+      if (refocus) button.current?.focus();
+    },
+    [setOpen],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -55,7 +69,7 @@ export function useMobileMenu() {
       document.removeEventListener("pointerdown", onPress);
       wide?.removeEventListener("change", onWidth);
     };
-  }, [open, close]);
+  }, [open, close, setOpen]);
 
   return {
     open,
