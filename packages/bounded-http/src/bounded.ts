@@ -133,11 +133,26 @@ export function boundedPostForm(
   return bounded(link, { ...opts, maxRedirects: 0 }, "application/json", form.toString());
 }
 
+/**
+ * One bounded `POST` of a JSON body (ADR-012 §2.4: the VIES question of the `vat.info` job), under
+ * the same rules as `boundedPostForm`: allowed host, checked and pinned address, verified
+ * certificate, one deadline, the size cap, never a redirect (`redirect_limit`) and no caller
+ * headers. A final answer of any status is a `response`. Never retried here.
+ */
+export function boundedPostJson(
+  link: string,
+  opts: Omit<BoundedGetOptions, "maxRedirects" | "headers">,
+  json: string,
+): Promise<BoundedRead> {
+  return bounded(link, { ...opts, maxRedirects: 0 }, "application/json", json, "application/json");
+}
+
 async function bounded(
   link: string,
   opts: BoundedGetOptions,
   accept: string,
   form: string | null,
+  bodyType = "application/x-www-form-urlencoded",
 ): Promise<BoundedRead> {
   const env = opts.env ?? process.env;
   const development = env.LEVYRAIL_ENV === "development";
@@ -201,7 +216,7 @@ async function bounded(
               ...(form === null
                 ? {}
                 : {
-                    "content-type": "application/x-www-form-urlencoded",
+                    "content-type": bodyType,
                     "content-length": String(Buffer.byteLength(form)),
                   }),
             },
