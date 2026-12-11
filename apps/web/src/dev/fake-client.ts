@@ -30,12 +30,20 @@ const USER_B = { id: "00000000-0000-4000-8000-0000000000bb", display_name: "dev-
 export const FAKE_ORGS = [ORG, ORG_B] as const;
 const SITE = "00000000-0000-4000-8000-0000000000a1";
 
-function sample(n: number, authorization: string, execution: string, more: Partial<FakeAction>) {
+function sample(
+  n: number,
+  authorization: ActionStatus["status"]["authorization"],
+  execution: ActionStatus["status"]["execution"],
+  more: Partial<FakeAction>,
+) {
   const action: FakeAction = {
     status: {
       action_id: `00000000-0000-4000-8000-000000000a0${n}`,
       workflow_id: "00000000-0000-4000-8000-0000000000f1",
       type: "cms.publish_post",
+      execution_mode: "managed",
+      sandbox: false,
+      evidence_level: null,
       site_id: SITE,
       post_id: String(40 + n),
       status: { authorization, execution, verification: "NOT_CHECKED" },
@@ -63,7 +71,7 @@ function delegatedUnknown(): FakeAction {
     post_id: null,
     execution_mode: "delegated",
     evidence_level: null,
-  } as ActionStatus;
+  };
   return action;
 }
 
