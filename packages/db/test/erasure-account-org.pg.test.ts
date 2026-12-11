@@ -77,6 +77,32 @@ describePg("erase_account erases the account org (0108, real Postgres)", () => {
   const name = async (org: string) =>
     (await admin<{ name: string }>(sql`select name from organizations where id = ${org}::uuid`))[0]
       ?.name;
+  /** The roots the operator locks (erasure_roots, 0108). */
+  const roots = async (person: string) =>
+    (
+      await admin<{ org_id: string }>(
+        sql`select org_id from erasure_roots(${person}::uuid) order by org_id`,
+      )
+    ).map((r) => r.org_id);
+  /** A user in `org`, of a new person or of none. Separate statements: a trigger on users must see the org. */
+  const member = (org: string, withPerson: boolean) =>
+    withPerson
+      ? admin(
+          sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`guest-${String(++n)}@example.com`}) returning id)
+              insert into users (id, org_id, display_name, person_id)
+              select gen_random_uuid(), ${org}::uuid, 'Guest', p.id from p`,
+        )
+      : admin(
+          sql`insert into users (id, org_id, display_name) values (gen_random_uuid(), ${org}::uuid, 'Robot')`,
+        );
+  const sibling = async (account: string) => {
+    const [o] = await admin<{ id: string }>(
+      sql`insert into organizations (id, kind, parent_org_id, name)
+          values (gen_random_uuid(), 'seller', ${account}::uuid, 'Sibling') returning id`,
+    );
+    if (o === undefined) throw new Error("no sibling");
+    return o.id;
+  };
   /** Every org and user name that still carries the address' local part. */
   const traces = async (local: string) =>
     admin<{ name: string }>(
@@ -88,7 +114,9 @@ describePg("erase_account erases the account org (0108, real Postgres)", () => {
     const a = await signUp("alpha");
     const b = await signUp("bravo");
     expect(await name(a.account)).toBe(`${a.local}'s account`);
-    await lock(a.account);
+    // The operator's flow: lock exactly the roots, then erase.
+    expect(await roots(a.person)).toEqual([a.account, a.client].sort());
+    for (const o of await roots(a.person)) await lock(o);
     await erase(a.person, false);
     expect(await name(a.account)).toBe("Erased account");
     expect(await name(a.client)).toBe("Erased account");
@@ -124,26 +152,33 @@ describePg("erase_account erases the account org (0108, real Postgres)", () => {
     expect(await name(a.client)).toBe("Sample workspace");
   });
 
-  it("an account with another person in a sibling client is the shared case: the account org is left out", async () => {
-    const a = await signUp("golf");
-    const b = await signUp("hotel");
-    // Separate statements: a trigger on users must see the new org.
-    const [sib] = await admin<{ id: string }>(
-      sql`insert into organizations (id, kind, parent_org_id, name)
-          values (gen_random_uuid(), 'seller', ${a.account}::uuid, 'Sibling') returning id`,
-    );
-    if (sib === undefined) throw new Error("no sibling");
-    await admin(
-      sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`guest-${String(++n)}@example.com`}) returning id)
-          insert into users (id, org_id, display_name, person_id)
-          select gen_random_uuid(), ${sib.id}::uuid, 'Guest', p.id from p`,
-    );
+  for (const where of ["a sibling client", "the account org itself"] as const)
+    it(`another person in ${where} makes the account shared: the account org is left out`, async () => {
+      const a = await signUp("golf");
+      const b = await signUp("hotel");
+      const sib = await sibling(a.account);
+      await member(where === "a sibling client" ? sib : a.account, true);
+      expect(await roots(a.person)).toEqual([a.client]);
+      await lock(a.account);
+      await lock(b.account);
+      await erase(a.person, false);
+      expect(await name(a.client)).toBe("Erased account");
+      expect(await name(a.account)).toBe(`${a.local}'s account`);
+      expect(await name(sib)).toBe("Sibling");
+      expect(await name(b.account)).toBe(`${b.local}'s account`);
+    });
+
+  it("a user with no person in a sibling client does not make the account shared", async () => {
+    const a = await signUp("india");
+    const b = await signUp("juliet");
+    const sib = await sibling(a.account);
+    await member(sib, false);
+    expect(await roots(a.person)).toEqual([a.account, a.client].sort());
     await lock(a.account);
     await lock(b.account);
     await erase(a.person, false);
-    expect(await name(a.client)).toBe("Erased account");
-    expect(await name(a.account)).toBe(`${a.local}'s account`);
-    expect(await name(sib.id)).toBe("Sibling");
+    expect(await name(a.account)).toBe("Erased account");
+    expect(await name(sib)).toBe("Erased account");
     expect(await name(b.account)).toBe(`${b.local}'s account`);
   });
 });

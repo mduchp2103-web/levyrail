@@ -5,14 +5,36 @@
 -- 0068 erased the orgs where the person has a user plus their children, so the account org,
 -- the parent, was never in the set and kept a name made from the address.
 --
--- The set is now: the orgs where the person has a user (A), the account orgs that are parents
--- of A and where no other person has a user in the account org or any of its children (B), and
--- the children of A and of B. An account org with another person in any child is the shared
--- case of ADR-017a §2.7 and is left out. Every check after the locks (account_not_locked,
--- refused_shared_account, legal hold, active actions) runs on the larger set; lock_account of
--- the account org locks the account org and every child (0042), so the operator's flow is
--- unchanged. Signature, results, errors and lock order are those of 0068; only the line marked
--- 0108 changes. CREATE OR REPLACE keeps the owner and the REVOKE of 0068.
+-- erasure_roots(person) returns the roots of the set: the orgs where the person has a user (A)
+-- and the account orgs that are parents of A where no other person has a user in the account
+-- org or any of its children (B). The set is the roots and their children. An account org with
+-- another person in itself or any child is the shared case of ADR-017a §2.7 and is left out.
+-- Every check after the locks (account_not_locked, refused_shared_account, legal hold, active
+-- actions) runs on the larger set.
+--
+-- The operator locks the roots before erasing: lock_account of a root locks it and its
+-- children (0042), which is exactly the set. infra/ops/erase-account.sh must lock the rows of
+-- erasure_roots (C2, same deploy); until then it locks only A, and erase_account refuses a
+-- signed-up person with account_not_locked (fails closed: nothing is erased).
+--
+-- erase_account: signature, results, errors and lock order are those of 0068; only the lines
+-- marked 0108 change. CREATE OR REPLACE keeps the owner and the REVOKE of 0068.
+CREATE FUNCTION erasure_roots(p_person_id uuid)
+RETURNS TABLE (org_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  WITH mine AS (SELECT u.org_id AS id FROM public.users u WHERE u.person_id = p_person_id),
+       accounts AS (
+         SELECT a.id FROM public.organizations a
+          WHERE a.kind = 'platform'
+            AND a.id IN (SELECT c.parent_org_id FROM public.organizations c WHERE c.id IN (SELECT m.id FROM mine m))
+            AND NOT EXISTS (SELECT 1 FROM public.users u JOIN public.organizations c ON c.id = u.org_id
+                             WHERE (c.id = a.id OR c.parent_org_id = a.id)
+                               AND u.person_id IS NOT NULL AND u.person_id <> p_person_id))
+  SELECT r.id FROM (SELECT m.id FROM mine m UNION SELECT a.id FROM accounts a) AS r ORDER BY r.id
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION erasure_roots(uuid) FROM PUBLIC;
+--> statement-breakpoint
 CREATE OR REPLACE FUNCTION erase_account(p_person_id uuid, p_requested_by text, p_reason text, p_dry_run boolean DEFAULT true)
 RETURNS TABLE (class text, rows bigint)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -33,19 +55,11 @@ BEGIN
   IF p_person_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.people p WHERE p.id = p_person_id) THEN
     RAISE EXCEPTION 'erase_account: no_such_person' USING ERRCODE = 'no_data_found';
   END IF;
-  -- 0108: the account orgs of the person (B) join the roots of the set.
-  WITH mine AS (SELECT u.org_id AS id FROM public.users u WHERE u.person_id = p_person_id),
-       accounts AS (
-         SELECT a.id FROM public.organizations a
-          WHERE a.kind = 'platform'
-            AND a.id IN (SELECT c.parent_org_id FROM public.organizations c WHERE c.id IN (SELECT m.id FROM mine m))
-            AND NOT EXISTS (SELECT 1 FROM public.users u JOIN public.organizations c ON c.id = u.org_id
-                             WHERE (c.id = a.id OR c.parent_org_id = a.id)
-                               AND u.person_id IS NOT NULL AND u.person_id <> p_person_id)),
-       roots AS (SELECT m.id FROM mine m UNION SELECT a.id FROM accounts a)
+  -- 0108: the roots are erasure_roots (A and B), not only A.
   SELECT coalesce(array_agg(g.id ORDER BY g.id), '{}') INTO orgs
     FROM public.organizations g
-    WHERE g.id IN (SELECT r.id FROM roots r) OR g.parent_org_id IN (SELECT r.id FROM roots r);
+    WHERE g.id IN (SELECT r.org_id FROM public.erasure_roots(p_person_id) r)
+       OR g.parent_org_id IN (SELECT r.org_id FROM public.erasure_roots(p_person_id) r);
 
   FOREACH o IN ARRAY orgs LOOP
     PERFORM public.erasure_lock(o);
