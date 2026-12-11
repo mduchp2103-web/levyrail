@@ -140,8 +140,7 @@ sign-in already refuses an unverified address, `email_not_verified`).
 5. **The sign-in transaction** (`sign_in_with_magic_link`, extended). When the consumed token
    carries an `invitation_id`, the function takes the accept path **instead of** provisioning.
    **Lock order**, the same in every function of this ADR and in erasure: the **erasure gate** of
-   the org (`erasure_pass(org)`, 0064, which takes `erasure_gates` and `erasure_holds` as
-   `erase_account` does first), then `people`, then `organizations` by id, then `users`, then
+   the org (`erasure_pass(org)`, 0064, which takes the org's gate row `FOR UPDATE` for a moment and keeps `erasure_holds` `FOR SHARE`, so it conflicts with `erase_account`'s `erasure_lock` exactly where it must), then `people`, then `organizations` by id, then `users`, then
    `invitations`. `remove_member`, `set_member_role` and the accept path call `erasure_pass` on the
    org before they take its row, so they never wait on the org row while holding nothing an erasure
    needs, and an erasure never waits on them while holding the gate.
@@ -176,8 +175,7 @@ expires_at > now() AND email = $token_email RETURNING …`.
   provisioned for their existing `people` row, behind the sign-up limit per IP of ADR-005 §2.2.
   - An erased person (`deleted_at` set) is refused before this branch and never provisioned.
   - Two parallel sign-ins must not provision twice. The function takes the `people` row `FOR NO KEY
-UPDATE` and re-checks "no active member, no account held" under that lock. A unique index on
-    `organizations.holder_person_id` is the backstop.
+UPDATE` and re-checks "no active member, no account held" under that lock. A unique index on `organizations.holder_person_id` is the backstop; the migration first checks that the ADR-017 backfill left no person holding two accounts, and fails on a duplicate instead of guessing.
   - They are never locked out of Levyrail for having been removed.
 - **Switching (amends ADR-005 §12 item 2):** `session_client_targets` lists every `seller` org where
   the person is an **active member**, in **any** account, not only the session's own account.
@@ -249,7 +247,7 @@ has already proved their address.
 `erase_account(person)` divides the person's orgs into two sets.
 
 **Own orgs** are the account org whose `holder_person_id` is the person, and all its clients.
-Including the account org is new. #1297 fixes that part first, on its own (§6 item 6), and this design keeps it.
+Including the account org is new. #1297 fixes that part first, on its own, before §6 item 6, and this design keeps it.
 
 - They are erased as today, with today's preconditions (`erasure_lock`, all locked,
   `refused_active_actions`, legal hold), applied to **own orgs only**.
