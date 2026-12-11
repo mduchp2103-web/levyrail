@@ -119,8 +119,13 @@ sign-in already refuses an unverified address, `email_not_verified`).
    is stored**, and the answer is the same `202` as for any request (no oracle on invitations).
    - The link's lifetime stays 15 minutes (ADR-005 §2.1). The invitation's 7 days only bound when a
      link may be requested.
-   - **`LEVYRAIL_SIGNUPS_ENABLED=false`** closes sign-up, not membership: a request that carries a
-     valid invitation is served even then. Without an invitation, the route answers `503` as today.
+   - **`LEVYRAIL_SIGNUPS_ENABLED=false`** keeps its meaning of today: no sign-in route exists, and the
+     e-mail provider may be `console` or `fake`, which print links into logs. So with sign-ups
+     disabled, `create_invitation` (which needs its e-mail) and accepting both answer `503`, like
+     every sign-in. Membership while sign-ups are closed would need a separate flag that requires a
+     real provider; that is an ADR-005 amendment, not part of this ADR.
+   - The request goes through the Turnstile check and the per-IP limits of ADR-005 §2.5–§2.6 like
+     any magic-link request.
 3. **OAuth:** `oauth_begin_login` takes the same optional token and stores the invitation id on the
    flow (the `oauth_flows` columns and their checks change accordingly). `oauth_complete_login`
    copies it to the minted token only if the provider's **verified** address equals the
@@ -134,8 +139,12 @@ sign-in already refuses an unverified address, `email_not_verified`).
    time. The accept is for that existing person, and their stored address does not change.
 5. **The sign-in transaction** (`sign_in_with_magic_link`, extended). When the consumed token
    carries an `invitation_id`, the function takes the accept path **instead of** provisioning.
-   **Lock order**, the same in every function of this ADR and in erasure: `people`, then
-   `organizations` by id, then `users`, then `invitations`.
+   **Lock order**, the same in every function of this ADR and in erasure: the **erasure gate** of
+   the org (`erasure_pass(org)`, 0064, which takes `erasure_gates` and `erasure_holds` as
+   `erase_account` does first), then `people`, then `organizations` by id, then `users`, then
+   `invitations`. `remove_member`, `set_member_role` and the accept path call `erasure_pass` on the
+   org before they take its row, so they never wait on the org row while holding nothing an erasure
+   needs, and an erasure never waits on them while holding the gate.
    1. It takes the `people` row of the token's address (or of the known OAuth identity) `FOR SHARE`,
       when one exists. An erased person (`deleted_at` set) is refused.
    2. It takes the invited org's row `FOR NO KEY UPDATE`, as ADR-017 §2.4. The org must not be
@@ -164,13 +173,21 @@ expires_at > now() AND email = $token_email RETURNING …`.
   locked**. If every such org is locked, the sign-in raises `LRS02` as today.
 - **A person with no active member row and no account they hold** (they were invited, then removed
   or left everywhere) is treated as a **new sign-up**: an account and a sample workspace are
-  provisioned for their existing `people` row, behind the sign-up limit per IP of ADR-005 §2.2. They
-  are never locked out of Levyrail for having been removed. The same applies while
-  `LEVYRAIL_SIGNUPS_ENABLED` is true only.
+  provisioned for their existing `people` row, behind the sign-up limit per IP of ADR-005 §2.2.
+  - An erased person (`deleted_at` set) is refused before this branch and never provisioned.
+  - Two parallel sign-ins must not provision twice. The function takes the `people` row `FOR NO KEY
+UPDATE` and re-checks "no active member, no account held" under that lock. A unique index on
+    `organizations.holder_person_id` is the backstop.
+  - They are never locked out of Levyrail for having been removed.
 - **Switching (amends ADR-005 §12 item 2):** `session_client_targets` lists every `seller` org where
   the person is an **active member**, in **any** account, not only the session's own account.
   - It returns the **client's** name only, never the account org's name: the default account name
     holds the holder's address local part.
+  - With each entry it returns `own_account` (the person is the holder of that client's account) and
+    an opaque group key per account (not the account id). The dashboard (C5) marks every client that
+    is not the person's own, for example "shared with you by «inviter»". A look-alike client from
+    another account ("Acme prod", or a second "Sample workspace") is therefore never shown as if it
+    were the person's own.
   - A session is still bound to exactly one org, and the switch still replaces the session (§12 items
     1 and 3 to 7 unchanged).
   - This is how a person invited into another account's client reaches it after an ordinary sign-in.
@@ -232,7 +249,7 @@ has already proved their address.
 `erase_account(person)` divides the person's orgs into two sets.
 
 **Own orgs** are the account org whose `holder_person_id` is the person, and all its clients.
-Including the account org is new: it also fixes #1297.
+Including the account org is new. #1297 fixes that part first, on its own (§6 item 6), and this design keeps it.
 
 - They are erased as today, with today's preconditions (`erasure_lock`, all locked,
   `refused_active_actions`, legal hold), applied to **own orgs only**.
@@ -262,7 +279,8 @@ one, under that org's row `FOR NO KEY UPDATE` (lock order of §2.3):
 **Everywhere else:**
 
 - Every **open invitation addressed to the person**, in any org, is revoked, and its address
-  redacted.
+  redacted. An `invitation_revoked` event is written in each of those orgs in the same transaction
+  (rule 3).
 - The `people` row is erased as today. The erasure request records both sets.
 - An erasure test asserts that, after it, no table of a joined org still holds the address, the chat
   id or the old display name.
@@ -325,7 +343,7 @@ one, under that org's row `FOR NO KEY UPDATE` (lock order of §2.3):
 4. **Magic link with an invitation:**
    - the right address stores `invitation_id`;
    - a wrong address, a foreign, expired, revoked or used token sends nothing and stores nothing, with the same answer as success;
-   - with sign-ups disabled, an invitation is still served.
+   - with sign-ups disabled, creating and accepting an invitation both answer `503`.
 5. **Accept:**
    - a new address gets a user with exactly the invited role, a session on the invited org, and **no** account or sample workspace;
    - an existing person lands on the invited org;
@@ -336,6 +354,8 @@ one, under that org's row `FOR NO KEY UPDATE` (lock order of §2.3):
 6. **Concurrency:**
    - accept in parallel with `remove_member` of the inviter: either the accept commits first or it is refused;
    - accept in parallel with `erase_account` of the person: never an erased person with an active member row;
+   - accept into a holder's client in parallel with `erase_account` of that holder: no deadlock, one of the two wins;
+   - two parallel sign-ins of a removed-everywhere person provision exactly one account;
    - two concurrent removals never leave an org with no owner.
 7. **OAuth:**
    - a verified address equal to the invitation's accepts, including for a known identity whose stored address differs;
@@ -344,7 +364,7 @@ one, under that org's row `FOR NO KEY UPDATE` (lock order of §2.3):
    - a removed-everywhere person is provisioned as a new sign-up (within the IP limit);
    - a person whose own account is locked lands on another account's client where they are a member;
    - removed users are never landed on or listed;
-   - a member of clients of two accounts sees both (client names only) and can switch to each;
+   - a member of clients of two accounts sees both (client names only, with `own_account` and the group key) and can switch to each;
    - nobody sees an org where they are not an active member;
    - the `add_client_org` replay works with clients of two accounts.
 9. **Remove:**
@@ -366,21 +386,23 @@ one, under that org's row `FOR NO KEY UPDATE` (lock order of §2.3):
 
 ## 6. Expected migrations (C1), after ADR-017's two, each under ~400 hand-written lines (rule 11)
 
-1. **Removal.** `users.removed_at`, the narrow append-only exception, "active member" in every
-   ADR-017 check, `remove_member`, leave, the holder protection, landing skips removed users and
-   locked orgs, and `resolve_session`. Tests 1, 6 (removals) and 9.
-2. **Switch list.** The widened switch list (client names only) and the `add_client_org` replay test.
+1. **Active member.** `users.removed_at`, the narrow append-only exception, and "active member" in
+   every ADR-017 check (each a `CREATE OR REPLACE` of an existing function). Test 1.
+2. **Removal.** `remove_member`, leave, the holder protection, landing skips removed users and locked
+   orgs, and `resolve_session`. Tests 6 (removals) and 9. This PR rewrites `sign_in_with_magic_link`
+   for landing; PR 5 rewrites it again for the accept path. Splitting there keeps each under the limit.
+3. **Switch list.** The widened switch list (client names only) and the `add_client_org` replay test.
    This PR reverses merged tests of ADR-005 §12 item 2, listed by file and line for C4 first. Test 8
    (switch).
-3. **Invitations.** `invitations`, create, revoke and list, the limits, `membership_events.invitation_id`,
+4. **Invitations.** `invitations`, create, revoke and list, the limits, `membership_events.invitation_id`,
    and the retention step. Tests 2, 3 and 11.
-4. **Accept.** The invitation on `magic_link_tokens` and `oauth_flows`, the accept path in
+5. **Accept.** The invitation on `magic_link_tokens` and `oauth_flows`, the accept path in
    `create_magic_link`, `oauth_begin_login`, `oauth_complete_login` and `sign_in_with_magic_link`,
    the mismatch answer, and provisioning the removed-everywhere person. Tests 4, 5, 6 (accept), 7 and
    8 (landing).
-5. **Erasure.** `erase_account` in two sets and the joined-org redaction. Test 10. #1297 is fixed
+6. **Erasure.** `erase_account` in two sets and the joined-org redaction. Test 10. #1297 is fixed
    before this, on its own, and this PR builds on it.
 
 Merged tests that change are expected only where today's behaviour is reversed on purpose: the
-same-account-only switch list (PR 2) and the refusal of every shared org in the erasure tests (PR
-5). Each code PR lists the red cases by file and line and asks C4 before editing them (hard rule 9).
+same-account-only switch list (PR 3) and the refusal of every shared org in the erasure tests (PR
+6). Each code PR lists the red cases by file and line and asks C4 before editing them (hard rule 9).
