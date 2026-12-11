@@ -143,6 +143,7 @@ const REQUESTS = {
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   SwitchClientRequest: api.SwitchClientRequest,
   CreateClientRequest: api.CreateClientRequest,
+  SetMemberRoleRequest: api.SetMemberRoleRequest,
   PublicationRequest: api.PublicationRequest,
   VatFacts: api.VatFacts,
   SetWalletLimitRequest: api.SetWalletLimitRequest,
@@ -210,6 +211,8 @@ const RESPONSES = {
   EmailCheckResult: api.EmailCheckResult,
   OnboardingSteps: api.OnboardingSteps,
   OnboardingResponse: api.OnboardingResponse,
+  Member: api.Member,
+  MembersResponse: api.MembersResponse,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -327,6 +330,11 @@ const PROBLEM: Json = {
     scope: {
       type: "string",
       description: "Of a `kill_switch_active`: which switch applies, `global`, `org` or `api_key`.",
+    },
+    required_role: {
+      type: "string",
+      description:
+        "Of an `insufficient_role`: the least role the route needs, `viewer`, `approver`, `admin` or `owner` (ADR-017 §2.2; spec §6.3b).",
     },
     limit: {
       type: "string",
@@ -645,6 +653,14 @@ const clientRoute403 = (locked: string) =>
   `csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (${locked})`;
 const CLIENT_ROUTE_429 =
   "rate_limited (per session and per IP; the add and the switch also share one bucket of 30 per person per hour)";
+/** The member routes of ADR-017 (spec §6.3b): who is refused before the role is looked at. */
+const MEMBERS_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
+const MEMBER_USER_ID = pathParam(
+  "user_id",
+  undefined,
+  "The user id of a member of the session's org (`user_id` of `GET /v1/members`).",
+);
 /** The Slack installation routes of the session (spec §4.15; F2 §6): who is refused. */
 const SLACK_INSTALL_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
@@ -886,6 +902,41 @@ const DEFS: readonly Def[] = [
     forbiddenCodes:
       "wrong_principal_kind (an agent key), session_required (a person's key) or account_locked",
     ok: [["200", "The steps", "OnboardingResponse"]],
+  },
+  // ADR-017: the members of the session's org and their roles (spec §6.3b). Session only, and every
+  // call asks for the CSRF token, the read too (it lists the org's people), as §6.3a.
+  {
+    method: "get",
+    path: "/v1/members",
+    id: "listMembers",
+    status: "planned",
+    summary:
+      "The members of the session's org and the role of each; no e-mail address (session; spec §6.3b)",
+    credential: "session",
+    audience: "dashboard",
+    csrfOnRead: true,
+    forbiddenCodes: MEMBERS_403,
+    ok: [["200", "The members", "MembersResponse"]],
+  },
+  {
+    method: "put",
+    path: "/v1/members/{user_id}/role",
+    id: "setMemberRole",
+    status: "planned",
+    summary:
+      "Set a member's role; an owner only, and never the last active owner's (session; spec §6.3b)",
+    credential: "session",
+    audience: "dashboard",
+    params: [MEMBER_USER_ID],
+    request: "SetMemberRoleRequest",
+    forbiddenCodes: `${MEMBERS_403}, or insufficient_role (the caller is not an owner; required_role names it)`,
+    ok: [
+      ["200", "The member, with the role now held (the same role again changes nothing)", "Member"],
+    ],
+    errors: {
+      "404": "not_found (generic body: another org's user, a user with no person, or no such id)",
+      "409": "last_owner (no active owner would be left; nothing was written)",
+    },
   },
   {
     method: "get",
@@ -1401,7 +1452,7 @@ const DEFS: readonly Def[] = [
     ok: [
       [
         "303",
-        "To `/settings/notifications?slack=installed` or `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken` or `account_locked`",
+        "To `/settings/notifications?slack=installed` or `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken`, `account_locked` or `insufficient_role` (planned, ADR-017 §2.2)",
         undefined,
         LOCATION("The web's notification settings page."),
       ],
