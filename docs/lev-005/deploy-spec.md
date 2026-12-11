@@ -94,6 +94,11 @@ lists each one). Non-secret values are plain `value:` entries.
 | `LEVYRAIL_FREE_BUDGET_MICROS`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR`                             | api                         | no                                       | not set: ADR-005 defaults `5000000` (bigint, micro-units) and `30` (#512)                                                                                           |
 | `LEVYRAIL_MODEL_ID`, `LEVYRAIL_GEN_*`, `LEVYRAIL_COST_CURRENCY`, worker timings             | as LEV-005 §1.4             | no                                       | as in LEV-005 §1.4                                                                                                                                                  |
 
+**The worker's login (ADR-015 §2.4):** in the table, `DATABASE_URL` is the API's runtime login `levyrail_runtime`. The worker uses its
+own login `levyrail_worker_runtime` from migration 0107, with a third password, `LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD` on
+`levyrail-migrate` (different from the runtime, auth and owner passwords; required from 0107, the job stops without it). The API
+never gets the worker login (`docs/runbook/worker-db-login.md`).
+
 **Never in `render.yaml`:** `LEVYRAIL_DEV_PRIVATE_HOSTS`, `NODE_EXTRA_CA_CERTS`,
 `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `LEVYRAIL_HUMAN_CHECK=fake`,
 `LEVYRAIL_EMAIL_PROVIDER=console|fake|outbox`, `LEVYRAIL_E2E_SECRET`.
