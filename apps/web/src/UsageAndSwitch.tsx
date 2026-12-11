@@ -40,6 +40,12 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
   const [keyReason, setKeyReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // The alerts below are shown once the first reads above have an answer (or failed): what those
+  // bring would push the alerts down (layout shift). They are mounted at once, so their own reads
+  // run alongside; later reads keep the page as it is.
+  const [settled, setSettled] = useState(false);
+  if (!settled && usage.kind !== "loading" && status.kind !== "loading" && keys.kind !== "loading")
+    setSettled(true);
   const latest = useRef(0);
   // Keyboard focus (WCAG 2.4.3): the forms are hidden while a change is in flight, so the button
   // that was pressed is gone. Once the state is read again, the line it changed takes the focus.
@@ -286,7 +292,11 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
           </>
         )}
       </section>
-      {alerts !== undefined && <AnomalyAlerts api={alerts} keys={keys} />}
+      {alerts !== undefined && (
+        <div hidden={!settled}>
+          <AnomalyAlerts api={alerts} keys={keys} visible={settled} />
+        </div>
+      )}
     </section>
   );
 }

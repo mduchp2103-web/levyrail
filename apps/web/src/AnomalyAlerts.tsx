@@ -133,7 +133,19 @@ const onOff = (b: boolean) => (b ? "on" : "off");
  * Levyrail holds; the page names no cause and never says that all is well. The settings shown are
  * always the server's: after every save, also one whose answer was lost, they are read again.
  */
-export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<readonly ApiKey[]> }) {
+export function AnomalyAlerts({
+  api,
+  keys,
+  visible = true,
+}: {
+  api: AnomalyApi;
+  keys: Loaded<readonly ApiKey[]>;
+  /**
+   * False while the page holds this section back (it reads at once, but is shown later). A failed
+   * read is then inserted only once shown, so that its alert is announced.
+   */
+  visible?: boolean;
+}) {
   const [alerts, setAlerts] = useState<Loaded<AnomalyAlertList>>({ kind: "loading" });
   const [settings, setSettings] = useState<Loaded<AnomalySettings>>({ kind: "loading" });
   const [form, setForm] = useState<Form | null>(null);
@@ -284,7 +296,7 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
       </p>
       {off.length > 0 && <p>Rules that are off, so they give no alert: {off.join(", ")}.</p>}
       {alerts.kind === "loading" && <Loading>Loading the alerts…</Loading>}
-      {alerts.kind === "failed" && (
+      {alerts.kind === "failed" && visible && (
         <LoadFailed onRetry={readAlerts}>Could not load the alerts.</LoadFailed>
       )}
       {alerts.kind === "ready" && alerts.value.data.length === 0 && (
@@ -306,7 +318,7 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
 
       <h3>Alert settings</h3>
       {settings.kind === "loading" && <Loading>Reading the settings…</Loading>}
-      {settings.kind === "failed" && (
+      {settings.kind === "failed" && visible && (
         <LoadFailed onRetry={() => void readSettings(form === null)}>
           Could not read the settings, so they are not shown.
         </LoadFailed>
