@@ -23,6 +23,7 @@ export function ChatAccounts({
   api,
   bot,
   onList,
+  shown = true,
 }: {
   api: ChatApi;
   bot?: string | undefined;
@@ -31,6 +32,12 @@ export function ChatAccounts({
    * the linked chats as destinations.
    */
   onList?: (list: readonly ChatIdentity[] | null) => void;
+  /**
+   * False while the page holds this section back (it reads at once, but is shown later). A failed
+   * read is then inserted only once shown, so that its alert is announced (an alert that only
+   * becomes visible is not reliably read out).
+   */
+  shown?: boolean;
 }) {
   const [load, setLoad] = useState<Load>("loading");
   const [identities, setIdentities] = useState<readonly ChatIdentity[]>([]);
@@ -241,7 +248,7 @@ export function ChatAccounts({
           (hiding it does not cancel it: it works until it expires)
         </div>
       )}
-      {load === "failed" && (
+      {load === "failed" && shown && (
         <LoadFailed onRetry={() => void reload()}>Could not load your chat accounts.</LoadFailed>
       )}
       {message !== null && (

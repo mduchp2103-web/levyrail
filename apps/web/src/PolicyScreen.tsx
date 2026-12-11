@@ -38,6 +38,9 @@ export function PolicyScreen({
   const [state, setState] = useState<Loaded>({ kind: "loading" });
   const [readAt, setReadAt] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedPolicy | null>(null);
+  // Until the first read has an answer, nothing is shown below it: what it brings would push it
+  // down (layout shift). A later read keeps the page as it is.
+  const [settled, setSettled] = useState(false);
   const latest = useRef(0);
   // The Publish button is gone once a version is published: the answer takes the focus.
   const publishedRef = useRef<HTMLParagraphElement>(null);
@@ -53,16 +56,21 @@ export function PolicyScreen({
         if (mine !== latest.current) return false;
         setReadAt(now().toISOString());
         setState({ kind: "ready", value });
+        setSettled(true);
         return true;
       },
       () => {
-        if (mine === latest.current) setState({ kind: "failed" });
+        if (mine === latest.current) {
+          setState({ kind: "failed" });
+          setSettled(true);
+        }
         return false;
       },
     );
   }, [api, now]);
   useEffect(() => {
     setPublished(null); // a new session or tenant: nothing of the earlier one stays
+    setSettled(false);
     void read();
     return () => {
       latest.current++; // an answer that arrives after unmount is dropped
@@ -84,14 +92,14 @@ export function PolicyScreen({
         />
       )}
       {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
-      {publish !== undefined && (
+      {publish !== undefined && settled && (
         <p>
           <Link className="go" to={PREVIEW_PATH}>
             Preview a draft on your past actions
           </Link>
         </p>
       )}
-      {publish !== undefined && (
+      {publish !== undefined && settled && (
         <PublishPolicy
           api={publish}
           read={read}
