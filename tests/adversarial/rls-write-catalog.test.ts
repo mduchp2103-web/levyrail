@@ -135,6 +135,11 @@ describePg("runtime tenant write boundaries", () => {
       group: "levyrail_auth",
       password: randomBytes(24).toString("hex"),
     };
+    const worker = {
+      login: `rls_worker_${serial}`,
+      group: "levyrail_worker",
+      password: randomBytes(24).toString("hex"),
+    };
     const unexpected: { context: string; observed: Awaited<ReturnType<typeof attempt>> }[] = [];
     const coverage: {
       service: string;
@@ -153,6 +158,8 @@ describePg("runtime tenant write boundaries", () => {
           LEVYRAIL_RUNTIME_ROLE_PASSWORD: runtime.password,
           LEVYRAIL_AUTH_RUNTIME_ROLE: auth.login,
           LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD: auth.password,
+          LEVYRAIL_WORKER_RUNTIME_ROLE: worker.login,
+          LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: worker.password,
         }),
       );
 
@@ -297,7 +304,7 @@ describePg("runtime tenant write boundaries", () => {
       expect(unexpected).toEqual([]);
       console.info("RLS write coverage, both tenant directions", coverage);
     } finally {
-      for (const role of [runtime, auth])
+      for (const role of [runtime, auth, worker])
         await f.pg.adminPool.query(`drop role if exists ${ident(role.login)}`);
     }
   }, 90_000);
