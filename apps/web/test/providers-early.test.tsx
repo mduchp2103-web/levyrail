@@ -129,3 +129,32 @@ describe("the client's session-cookie hint", () => {
     expect(hint("a=1; __Host-levyrail_csrf=t")).toBe(true);
   });
 });
+
+describe("an early list that answers after the session", () => {
+  it("still gives the buttons when the session said 401 first (real client)", async () => {
+    const sent: string[] = [];
+    let answerProviders: () => void = () => undefined;
+    let open = false; // once answered, every later ask is answered at once
+    const fetchImpl = (url: RequestInfo | URL, init?: RequestInit) => {
+      const path = (url instanceof Request ? url.url : url.toString()).split("?")[0] ?? "";
+      sent.push(`${init?.method ?? "GET"} ${path}`);
+      if (path === "/v1/session") return Promise.resolve(json(401, { code: "unauthenticated" }));
+      if (path === "/v1/auth/providers" && open)
+        return Promise.resolve(json(200, { providers: ["github"] }));
+      if (path === "/v1/auth/providers")
+        return new Promise<Response>((ok) => {
+          answerProviders = () => {
+            open = true;
+            ok(json(200, { providers: ["github"] }));
+          };
+        });
+      return Promise.reject(new TypeError("network"));
+    };
+    render(<App client={createApiClient(fetchImpl, () => "")} humanCheck={noHumanCheck} />);
+    await screen.findByLabelText("E-mail");
+    answerProviders();
+    await screen.findByRole("button", { name: "Continue with GitHub" });
+    // The early answer came after the 401 reset the scope: asked once more, never more.
+    expect(sent.filter((r) => r === "GET /v1/auth/providers")).toHaveLength(2);
+  });
+});

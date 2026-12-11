@@ -52,7 +52,10 @@ export function OAuthSignIn({
     let current = true;
     const asked = early.get(api);
     early.delete(api); // used once: a later sign-in screen asks again
-    (asked ?? api.request<unknown>("GET", "/v1/auth/providers"))
+    const ask = () => api.request<unknown>("GET", "/v1/auth/providers");
+    // An early answer that came after the session check ended this scope (a 401 resets it) is
+    // discarded by the client: the list is then asked for again, as without the early read.
+    (asked === undefined ? ask() : asked.catch(ask))
       .then((answer) => {
         if (current) setProviders(providerButtons(answer));
       })
