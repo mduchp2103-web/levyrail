@@ -10,7 +10,16 @@ import {
 } from "../src/role-guard.js";
 import { startupDiagnostic } from "../src/main.js";
 
-const plain = { super: false, bypass: false, owner_member: false, privileged_member: false };
+// One row answers both catalog questions of the gate: the runtime login's (first four) and the
+// worker's (ADR-015 §2.4: `effective`, `either`).
+const plain = {
+  super: false,
+  bypass: false,
+  owner_member: false,
+  privileged_member: false,
+  effective: false,
+  either: false,
+};
 const pool = (rows: unknown[]) => {
   const seen: string[] = [];
   return {
