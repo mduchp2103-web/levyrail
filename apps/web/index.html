@@ -5,14 +5,74 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
     <title>Levyrail</title>
+    <script src="/splash.js"></script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash-1170x2532.png"
+      media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash-1179x2556.png"
+      media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash-1290x2796.png"
+      media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash-1284x2778.png"
+      media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash-1125x2436.png"
+      media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash-828x1792.png"
+      media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="/splash-750x1334.png"
+      media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)"
+    />
     <meta name="application-name" content="LR Dashboard" />
     <meta name="apple-mobile-web-app-title" content="LR Dashboard" />
     <meta name="theme-color" content="#f5f4f0" />
   </head>
   <body>
+    <!-- The logo while the dashboard opens (styles.css #splash, public/splash.js). -->
+    <div id="splash" aria-hidden="true">
+      <svg viewBox="0 0 120 120" width="96" height="96" focusable="false">
+        <defs>
+          <clipPath id="splash-clip"><circle cx="60" cy="60" r="52" /></clipPath>
+        </defs>
+        <circle cx="60" cy="60" r="52" fill="#111" />
+        <g clip-path="url(#splash-clip)" stroke="#fff" stroke-linecap="round" fill="none">
+          <g class="rails" stroke-width="5">
+            <path pathLength="1" d="M44.3 120.8A108.2 108.2 0 0 1 120.8 44.3" />
+            <path pathLength="1" d="M22.2 114.9A131 131 0 0 1 114.9 22.2" />
+          </g>
+          <g class="sleepers" stroke-width="4.4">
+            <path d="M51.6 114.8 20.2 103.8" />
+            <path d="M57.8 100.7 28.3 85.1" />
+            <path d="M65.9 87.6 39.2 67.9" />
+            <path d="M76 76 52.4 52.4" />
+            <path d="M87.6 65.9 67.9 39.2" />
+            <path d="M100.7 57.8 85.1 28.3" />
+            <path d="M114.8 51.6 103.8 20.2" />
+          </g>
+        </g>
+      </svg>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
