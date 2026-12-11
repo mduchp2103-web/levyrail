@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
-import type { PlannedApi, StatusAdditions } from "./planned.js";
+import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
-import { SANDBOX } from "./SandboxNote.js";
+import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { LoadFailed, Loading } from "./PageState.js";
 
 /** `sandbox` on the action status (ADR-014 §2.6); only `true` is a sandbox action. */
-const isSandbox = (a: ActionStatus): boolean =>
-  (a as ActionStatus & StatusAdditions).sandbox === true;
+const isSandbox = (a: ActionStatus): boolean => isSandboxFlag(a.sandbox);
 
 const STATES = [
   "PENDING",
