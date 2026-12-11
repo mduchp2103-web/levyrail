@@ -38,8 +38,9 @@ What exists already and stays:
   that: every member reads everything of the org. Roles limit **what a member may change** (§3
   item 1).
 
-This ADR decides the roles and where they are enforced. It is useful on its own: an owner can lower
-a member's role (for example, an agency user who should only watch a client).
+This ADR decides the roles and where they are enforced. On its own it delivers two things: the
+parent exception is closed (§2.5), and every write is checked against a role. A second person in an
+org, and so a role other than `owner`, only becomes possible with ADR-017a (invitations).
 
 ## 2. Decision
 
@@ -53,10 +54,13 @@ a member's role (for example, an agency user who should only watch a client).
 - **A role is per client org.** A person can be `owner` in client A1 and `viewer` in A2. A
   session's role is the role of its user, read on every request with the session row (no cache
   across requests), so a lowered role takes effect on the next request.
-- **Who may set it.** A guard trigger on `users` (like `guard_users_person`) refuses an `INSERT`
-  without an explicit role and any `UPDATE` of `role` except inside the owner functions of §2.4
-  (they set a transaction-local flag the guard reads, as the existing guards do). The runtime role
-  keeps its `INSERT` on `users` (0013) but cannot choose or change a role through it.
+- **Who may set it.** A guard trigger on `users`, of the same shape as `guard_users_person`
+  (0027), lets only the table owner write the row: `current_user` must be the owner of `users`, which
+  is true inside the `SECURITY DEFINER` functions (sign-in, `add_client_org`, §2.4) and for
+  migrations. It is not a session flag: `set_config` is open to every role, so a flag would not stop
+  the runtime role. The migration also revokes `INSERT` on `users` from `levyrail_app`, since no
+  product code inserts users as the runtime role (users come only from the functions named in §1).
+  The guard covers `INSERT` and every `UPDATE` of `role`.
 - **Active owner** = `role = 'owner'` and `person_id IS NOT NULL` (a legacy row with no person
   cannot sign in, so it cannot hold the org). ADR-017a adds `removed_at IS NULL` to this definition.
 - **Account (parent) orgs.** Today no user is created in an account org (only in its clients). The
@@ -71,16 +75,19 @@ table needs `owner`**, and a drift test (like `apps/web/test/csrf-read-drift.tes
 routes of `apps/api/src` and fails when a route that takes a session or a person key has no entry
 (C2 writes it; the scan fails closed).
 
-| Minimum role | Routes (method and path as at `main` 11/12)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `viewer`     | every `GET` a session may read today; `DELETE /v1/session`; `POST /v1/session/client` (switching only moves to an org where the person has a user, whose own role then applies); `POST /v1/policy/preview` (writes nothing); the person's own chat link and its confirmation (`POST /v1/chat/links`, `POST /v1/chat/identities/:id/confirm`, `DELETE /v1/chat/identities/:id` of their own identity); the person's own e-mail check (`POST /v1/notifications/email-checks`, `…/confirm`)                                                                              |
-| `approver`   | `POST /v1/approvals/:action_id/decision`; `POST /v1/actions/:id/cancel` as a person                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `admin`      | `POST /v1/policy/versions`; `POST /v1/kill-switch`; `POST /v1/actions/:id/resolution` (the manual outcome of an UNKNOWN, hard rule 5); `POST /v1/actions/:id/publication`; `PUT /v1/wallets/limits`; `POST /v1/connectors/accounts`, `DELETE /v1/connectors/accounts/:id`, `POST /v1/connectors/oauth/:provider/start`; `POST /v1/workflows`; `POST /v1/chat/slack/install`, `DELETE /v1/chat/slack/installation`; `PUT /v1/notifications/settings`; `PUT /v1/anomaly/settings`; `PUT /v1/report/branding`; creating an agent key, revoking any key of the org (§2.3) |
-| `owner`      | setting roles (§2.4); `POST /v1/clients` (§2.5); anything not listed above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Minimum role | Routes (method and path as at `main` 11/12)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `viewer`     | every `GET` a session may read today, except the two callbacks listed under `admin`; `DELETE /v1/session`; `POST /v1/session/client` (switching only moves to an org where the person has a user, whose own role then applies); `POST /v1/policy/preview` (writes nothing); the person's own chat link and its confirmation (`POST /v1/chat/links`, `POST /v1/chat/identities/:id/confirm`, `DELETE /v1/chat/identities/:id` of their own identity); the person's own e-mail check (`POST /v1/notifications/email-checks`, `…/confirm`); `POST /v1/api-keys` for the caller's own person key and `POST /v1/api-keys/:id/revoke` of the caller's own key (§2.3)                                                                                                             |
+| `approver`   | `POST /v1/approvals/:action_id/decision`; `POST /v1/actions/:id/cancel` as a person                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `admin`      | `POST /v1/policy/versions`; `POST /v1/kill-switch`; `POST /v1/actions/:id/resolution` (the manual outcome of an UNKNOWN, hard rule 5); `POST /v1/actions/:id/publication`; `PUT /v1/wallets/limits`; `POST /v1/connectors/accounts`, `DELETE /v1/connectors/accounts/:id`, `POST /v1/connectors/oauth/:provider/start`; `POST /v1/workflows`; `POST /v1/chat/slack/install`, `DELETE /v1/chat/slack/installation`; `PUT /v1/notifications/settings`; `PUT /v1/anomaly/settings`; `PUT /v1/report/branding`; `GET /v1/connectors/oauth/:provider/callback` and `GET /v1/chat/slack/install/callback` (they finish a connect or an install, so they are writes); `POST /v1/api-keys` for an agent key; `POST /v1/api-keys/:id/revoke` for a key that is not the caller's own |
+| `owner`      | setting roles (§2.4); `POST /v1/clients` (§2.5); anything not listed above                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
-- A **person key** carries the scopes fixed by its kind (ADR-005 §2.9, unchanged). Its effective
-  scopes are those **∩ the scopes of its user's current role**, computed **at use**. Lowering a
-  role therefore takes effect on every key of that user at once, without rewriting the key.
+- A **person key** carries the scopes fixed by its kind (ADR-005 §2.9, unchanged), and a route
+  still requires its scope. In addition, a request with a person key is checked against **this same
+  table with its user's current role**, read at use. Lowering a role therefore takes effect on every
+  key of that user at once, without rewriting the key. (There is no separate role-to-scope map: the
+  table is the one source.)
+- **The drift test classifies by path, not by method:** the two callback `GET`s above are writes.
 - **Agent keys** are unchanged: they hold no person scope (0011, 0036). An agent never approves
   (ADR-001 §10).
 - **Flows in several steps** (a connect callback, a chat link confirmation, a Slack install, an
@@ -111,21 +118,27 @@ routes of `apps/api/src` and fails when a route that takes a session or a person
 
 ### 2.5 Users of the parent org, and adding a client
 
-- **The parent exception closes.** Today `check_refs_same_org` (0021) lets
-  `approvals.approver_user_id` and a person key's `user_id` be a user of the **parent** (agency)
-  org, so an agency user approves for its client (0036). With roles, that user would hold a role in
-  no client and could approve in every one. From this ADR on, the approver and the person of a key
-  must be a user of **exactly** the action's or key's org, with the role that the decision needs.
-  An agency person works in a client through their own user there (ADR-005 §12). The migration
-  first counts approvals and live person keys that use the exception and **fails** if there are
-  any, so no existing decision or key is silently invalidated. On staging and in production today
-  there are none: provisioning creates no user in an account org (§2.1).
+- **The parent exception closes.** Today `check_refs_same_org` (0021) lets a `users` reference be a
+  user of the **parent** (agency) org, so an agency user approves for its client (0036). The same
+  function serves every column that references `users`: `approvals.approver_user_id`,
+  `api_keys.user_id`, `chat_identities.user_id`, `chat_link_codes`, `auth_events`,
+  `cost_events.actor_user_id`, and the `updated_by` columns. With roles, a parent user would hold a role
+  in no client and could act in every one. From this ADR on, the exception is removed **in the shared
+  function**, so every such column must name a user of exactly the row's org. An agency person works
+  in a client through their own user there (ADR-005 §12). The migration first counts, for **every**
+  column that goes through the `users` branch of `check_refs_same_org`, the rows that use the
+  exception, and **fails** if there are any. No existing row is silently invalidated. On staging and
+  in production today there are none: provisioning creates no user in an account org (§2.1).
 - **Adding a client** (`POST /v1/clients`, `add_client_org`, ADR-005 §12 item 9) needs an active
   `owner` of the current client **who is the account's holder**. The account org gets
-  `holder_person_id`, set by the sign-in function that provisions the account and backfilled from
-  the one person who has users in its clients. If there is more than one such person, it is left
-  null, and then nobody may add a client until the operator sets it. An admin or owner invited from
-  another account cannot create orgs in this one or spend its client limit.
+  `holder_person_id`:
+  - It is set by the sign-in function that provisions the account, and backfilled from the one
+    person who has users in its clients. If there is more than one such person, it is left null.
+  - The same table-owner guard as §2.1 makes it writable only by those functions and by an operator
+    command `set_account_holder(org, person)`. That command is the way out when the backfill leaves
+    it null; until then nobody may add a client.
+  - An admin or owner invited from another account therefore cannot create orgs in this one or
+    spend its client limit.
 
 ### 2.6 Where the database checks the role
 
@@ -141,10 +154,15 @@ wrong credential or forgets the check still cannot give a viewer a write:
   a role. It decides nothing and writes a refusal row, as the other refusals do. A prompt is sent
   **with buttons** only to live identities whose user is `approver` or above; a viewer's identity
   gets no prompt. This is the role that #995 found missing (scope.md §4 item 4).
-- **Policy, kill switch, manual resolution, wallet limits:** the insert of a policy version, and
-  the functions behind `set_kill_switch`, the manual outcome of an UNKNOWN, and the wallet limits,
-  require that the acting user (`created_by_user_id`, `actor_user_id`) is a user of exactly that org
-  with `role IN ('owner', 'admin')`. The users row is taken `FOR SHARE` as above.
+- **Policy, kill switch, manual resolution, wallet limits:** the acting user must be a user of
+  exactly that org with `role IN ('owner', 'admin')`, its `users` row taken `FOR SHARE` as above.
+  Where each check goes:
+  - **Policy:** `check_policy_own_org` (the policy-version insert check), on `created_by_user_id`.
+  - **Kill switch:** `set_kill_switch`, on `actor_user_id`.
+  - **Wallet limits:** `set_wallet_limit(p_actor_user, …)` (0081).
+  - **Manual resolution:** there is no database function behind it today (`routes/resolution.ts`
+    calls `transition(...)` with a user actor). So the check is a new trigger on `action_events`
+    insert, for a transition out of `UNKNOWN` whose actor is a user.
 - **Allow-lists only.** Every check names the roles that may act (`IN (…)`), never the roles that
   may not, so a role added later is denied until a decision adds it.
 - **What this protects against.** The acting user is passed by the API from the credential (the
@@ -193,6 +211,7 @@ wrong credential or forgets the check still cannot give a viewer a write:
    - what happens on removal: sessions, keys, chat identities (`state = 'revoked'`), and agent keys the removed person created;
    - erasure of a person in a shared org (`erase_account`, 0068; ADR-005 §12 item 13);
    - lock (ADR-005 §2.4) for invitations;
+   - that an owner who is not the account's holder cannot lower or remove the holder in the holder's own clients, so an invited owner cannot lock the agency out;
    - who may read invitee addresses.
 
 ## 4. Effect on the hard rules
@@ -224,15 +243,36 @@ wrong credential or forgets the check still cannot give a viewer a write:
    - the last active owner can be lowered by nobody;
    - two connections where owners X and Y lower each other: exactly one commits;
    - a row with no `person_id` does not count as an owner.
-7. **Guard:** the runtime role cannot insert a user without a role or change a role directly.
+7. **Guards:**
+   - the runtime role cannot insert a user at all, nor change a role, even after setting any session variable;
+   - it cannot set or change `holder_person_id`;
+   - the parent exception is closed for `chat_identities.user_id` as well as for approvals and keys.
 8. **Keys:**
    - a person key's effective scopes drop at once when the role is lowered, without touching the key;
    - an approver can create its own person key and decide with it;
    - an approver cannot create an agent key, in the database as well as the API.
 9. **Adding a client:** an `owner` who is not the account's holder cannot add a client; the holder can.
-10. **Routes (API, C2):** the drift test fails on a session route without a role entry; every row of §2.2 has a test that the role below the minimum gets `403 insufficient_role`.
+10. **Routes (API, C2):**
+    - the drift test fails on a session route without a role entry, and classifies the two callbacks by path;
+    - every row of §2.2 has a test that the role below the minimum gets `403 insufficient_role`;
+    - a demoted admin's connect or install callback is refused.
+11. **Migration safety:** each fail-on-legacy check of test 1 has a test on a database seeded with such a row.
 
 ## 6. Expected migrations (C1), split by layer (rule 11)
+
+**Merged tests that change (hard rule 9), to be approved by C4 as one named kind before the first
+code PR.** About 26 merged test files insert into `users` directly, and the `role` column has no
+default, so each needs an explicit role. The approval of this ADR does **not** approve these edits.
+
+- **Fixtures:** every direct insert into `users` in a test gets `role: 'owner'`. That is what every
+  user is today, so no assertion changes meaning. The inserts run as the table owner, as they do
+  now.
+- **The parent exception:** the two cases of `packages/db/test/same-org-users.test.ts` (:54 and
+  :77) that assert "an agency user may still act for its client" are inverted to assert the refusal
+  that §2.5 decides.
+- **Approvals in tests:** a test that approves with such a user keeps working, since `owner` may
+  approve.
+- The code PR lists every file and line of these edits, in its own commit.
 
 1. `users.role` (backfill and the checks of §2.1), the guard trigger, `organizations.holder_person_id`
    (backfill), closing the parent exception, `approvals.approver_role`, and the database checks of
