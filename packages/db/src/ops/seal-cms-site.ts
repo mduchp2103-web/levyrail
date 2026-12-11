@@ -46,13 +46,12 @@ function checkCredential(credential: string): void {
   const colon = credential.indexOf(":");
   if (colon <= 0 || colon === credential.length - 1)
     throw new SealUsageError("the credential must be user:application-password");
-  // A control character (a second line, a tab) is a paste mistake, not part of a password.
-  // A byte order mark (U+FEFF) is an editor's, not the user name's.
-  for (const ch of credential)
-    if (ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f || ch.charCodeAt(0) === 0xfeff)
-      throw new SealUsageError(
-        "the credential must be one line without control characters or a byte order mark",
-      );
+  // A control or format character (a second line, a tab, DEL, a zero-width space, a byte order
+  // mark) or a line/paragraph separator is a paste mistake, not part of a password.
+  if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(credential))
+    throw new SealUsageError(
+      "the credential must be one line without control, invisible or byte order mark characters",
+    );
   if (Buffer.byteLength(credential) > CONNECTOR_SECRET_MAX_BYTES)
     throw new SealUsageError("the credential is too long");
 }
@@ -117,6 +116,9 @@ export interface SealCliIo {
   readonly owner?: Db;
 }
 
+export const UNKNOWN_OR_NOT_SEALED =
+  "not sealed: database or input error (if the connection was lost while committing, the outcome is unknown; sealing again is safe)";
+
 const USAGE =
   "usage: seal-cms-site.ts <site-uuid>  (credential user:application-password on stdin)";
 
@@ -147,6 +149,8 @@ export async function runSealCli(io: SealCliIo): Promise<number> {
     // One trailing line end is the terminal's, not the password's.
     const credential = (await io.stdin()).replace(/\r?\n$/, "");
     pool = io.owner === undefined ? createPinnedPool({ connectionString: url, max: 1 }) : null;
+    // An idle client's error would otherwise crash the run with pg's own text.
+    pool?.on("error", () => undefined);
     const owner = io.owner ?? drizzle(pool as NonNullable<typeof pool>, { schema });
     const s = await sealCmsSiteCredential(owner, key, io.argv[0] ?? "", credential);
     io.out(`sealed site=${s.siteId} org=${s.orgId} host=${s.host} key=${s.keyId}`);
@@ -156,22 +160,26 @@ export async function runSealCli(io: SealCliIo): Promise<number> {
       io.err(e.message);
       return 2;
     }
-    // A database or stdin error can quote values: only fixed text is printed.
-    io.err(`not sealed: ${e instanceof SealReadBackError ? e.message : "database or input error"}`);
+    // A database or stdin error can quote values: only fixed text is printed. A read-back
+    // failure is rolled back for sure; a lost connection during COMMIT is not known (rule 5).
+    io.err(e instanceof SealReadBackError ? `not sealed: ${e.message}` : UNKNOWN_OR_NOT_SEALED);
     return 1;
   } finally {
     await pool?.end().catch(() => undefined);
   }
 }
 
-const readStdin = async (): Promise<string> => {
+/** The credential as piped on stdin: never from a terminal, and valid UTF-8 only. */
+export const readCredential = async (
+  input: AsyncIterable<Buffer | string> & { readonly isTTY?: boolean },
+): Promise<string> => {
   // Typed at a terminal the value is echoed and stays in the scrollback: pipe it instead.
-  if (process.stdin.isTTY)
+  if (input.isTTY === true)
     throw new SealUsageError(
       "pipe the credential on stdin (read -rs C; printf '%s' \"$C\" | …), never type it here",
     );
   const chunks: Buffer[] = [];
-  for await (const c of process.stdin) chunks.push(c as Buffer);
+  for await (const c of input) chunks.push(typeof c === "string" ? Buffer.from(c) : c);
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
   } catch {
@@ -194,7 +202,7 @@ if (isMain()) {
   process.exitCode = await runSealCli({
     argv: process.argv.slice(2),
     env: process.env,
-    stdin: readStdin,
+    stdin: () => readCredential(process.stdin),
     out: (l) => {
       console.log(l);
     },

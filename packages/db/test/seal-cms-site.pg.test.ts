@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
@@ -20,7 +21,12 @@ import {
   setCmsSiteSecret,
   withOrg,
 } from "../src/index.js";
-import { runSealCli, sealCmsSiteCredential } from "../src/ops/seal-cms-site.js";
+import {
+  UNKNOWN_OR_NOT_SEALED,
+  readCredential,
+  runSealCli,
+  sealCmsSiteCredential,
+} from "../src/ops/seal-cms-site.js";
 import { type Tenant, tenant } from "./action-fixtures.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
@@ -113,6 +119,9 @@ describePg("sealing a managed site's credential (#1234 step 2, real Postgres)", 
     ["no password", "user:"],
     ["two lines", "user:pass\nword"],
     ["a tab", "user:pa\tss"],
+    ["a C1 control", "user:pa\u0085ss"],
+    ["a zero-width space", "user\u200b:pass"],
+    ["a line separator", "user:pa\u2028ss"],
     ["too long", `user:${"p".repeat(5000)}`],
   ])("a credential with %s is refused and nothing is written", async (_what, value) => {
     await expect(sealCmsSiteCredential(admin, key, ten.A.site, value)).rejects.toMatchObject({
@@ -177,8 +186,33 @@ describePg("sealing a managed site's credential (#1234 step 2, real Postgres)", 
     expect((await cli([ten.A.site], "a-editor:a-pass:word\r\n")).code).toBe(0);
     expect(await open(ten.A.org, ten.A.site)).toBe("a-editor:a-pass:word");
     const bom = await cli([ten.B.site], `\uFEFF${VALUE.B}`);
-    expect(bom.code).toBe(2);
+    expect(bom).toEqual({
+      code: 2,
+      out: [],
+      err: [
+        "the credential must be one line without control, invisible or byte order mark characters",
+      ],
+    });
     expect(await open(ten.B.org, ten.B.site)).toBeNull();
+  });
+
+  it("stdin: a terminal is refused before reading; invalid UTF-8 is refused; a pipe is read whole", async () => {
+    let read = false;
+    const tty = {
+      isTTY: true,
+      [Symbol.asyncIterator]: () => {
+        read = true;
+        return Readable.from([Buffer.from(VALUE.A)])[Symbol.asyncIterator]();
+      },
+    };
+    await expect(readCredential(tty)).rejects.toMatchObject({ name: "SealUsageError" });
+    expect(read).toBe(false);
+    const pipe = (...parts: Buffer[]) => Readable.from(parts);
+    await expect(readCredential(pipe(Buffer.from([0x61, 0x3a, 0xff, 0x62])))).rejects.toThrow(
+      "the credential is not valid UTF-8",
+    );
+    const é = Buffer.from("u:pé", "utf8");
+    expect(await readCredential(pipe(é.subarray(0, 4), é.subarray(4)))).toBe("u:pé");
   });
 
   it("CLI: a database error → exit 1 with fixed text, no value", async () => {
@@ -195,7 +229,7 @@ describePg("sealing a managed site's credential (#1234 step 2, real Postgres)", 
       owner: broken,
     });
     expect(code).toBe(1);
-    expect(out).toEqual(["not sealed: database or input error"]);
+    expect(out).toEqual([UNKNOWN_OR_NOT_SEALED]);
   });
 
   it("CLI: an error while reading stdin → exit 1 with fixed text, no value", async () => {
@@ -208,7 +242,7 @@ describePg("sealing a managed site's credential (#1234 step 2, real Postgres)", 
       err: (l) => out.push(l),
       owner: admin,
     });
-    expect({ code, out }).toEqual({ code: 1, out: ["not sealed: database or input error"] });
+    expect({ code, out }).toEqual({ code: 1, out: [UNKNOWN_OR_NOT_SEALED] });
     expect(await rows()).toBe(0);
   });
 
