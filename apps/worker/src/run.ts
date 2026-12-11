@@ -43,6 +43,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { and, eq, sql } from "drizzle-orm";
+import { type CmsFor, cmsOfJob } from "./credentials.js";
 import { runObserve } from "./observe.js";
 import { type VatDeps, runVatInfo } from "./vat.js";
 import { type VerifyDeps, runVerify } from "./verify/run.js";
@@ -55,6 +56,11 @@ export interface WorkerDeps {
   readonly db: Db;
   readonly reader: CmsReader;
   readonly writer: CmsWriter;
+  /**
+   * The CMS client of one job, its credential resolved once from the site's sealed row (#1234,
+   * ADR-006 §2.2). The entry point sets it; without it (tests) `reader`/`writer` are used.
+   */
+  readonly cmsFor?: CmsFor;
   readonly now: () => Date;
   /**
    * The adapters this worker may run (ADR-006 §2.4): the worker resolves the adapter of the
@@ -275,9 +281,11 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
     );
     return stopped.outcome === "dispatch" ? "skipped" : stopped.outcome;
   }
+  // One credential for the read and the write; nothing is read from the database between them.
+  const cms = { ...deps, ...(await cmsOfJob(deps, job.orgId, t.site)) };
   let draft: CmsPost;
   try {
-    draft = await deps.reader.readPost(t.site, t.postId);
+    draft = await cms.reader.readPost(t.site, t.postId);
   } catch {
     // Nothing was sent. The claim lapses and claim_jobs hands the same dispatch out again.
     return "read_failed";
@@ -308,7 +316,7 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
   let result: CmsWriteResult;
   try {
     result = writeResult(
-      await adapter.execute(context(deps, job, t, decision.snapshot as unknown as AnySnapshot)),
+      await adapter.execute(context(cms, job, t, decision.snapshot as unknown as AnySnapshot)),
     );
   } catch {
     // Only the adapter can prove that nothing was written.
@@ -323,7 +331,10 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
 
 /** R1 read (no transaction) → R2 conclusion. Has no writer. */
 export async function runReconcile(
-  deps: Pick<WorkerDeps, "db" | "reader" | "now" | "registry" | "publicCheck" | "connector">,
+  deps: Pick<
+    WorkerDeps,
+    "db" | "reader" | "cmsFor" | "now" | "registry" | "publicCheck" | "connector"
+  >,
   job: ClaimedJob,
 ) {
   const t = await target(deps, job);
@@ -353,10 +364,10 @@ export async function runReconcile(
   // Without a snapshot nothing is read: recordReconcile ends the job as before.
   let read: CmsPost | null = null;
   if (t.snapshot !== null && !t.erased) {
+    // Outside the try: a database error is thrown (the claim lapses), not read as "nothing seen".
+    const { reader } = await cmsOfJob(deps, job.orgId, t.site);
     try {
-      const seen = await adapter.observe_result(
-        context({ reader: deps.reader }, job, t, t.snapshot),
-      );
+      const seen = await adapter.observe_result(context({ reader }, job, t, t.snapshot));
       read = seen.kind !== "inconclusive" && isPost(seen.detail) ? seen.detail : null;
     } catch {
       read = null;

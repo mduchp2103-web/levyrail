@@ -11,7 +11,14 @@ import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
 import { RATES } from "@levyrail/vat-info";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
-import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
+import {
+  type CmsFactory,
+  CredentialError,
+  cmsForJob,
+  envCredentialResolver,
+  sealedFirstSource,
+  siteCms,
+} from "./credentials.js";
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { type ChatSendSettings, runLoop } from "./loop.js";
@@ -97,7 +104,16 @@ export async function main(
   if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
   const pool = createWorkerPool(url, CONNECT_TIMEOUT_MS, config.poolMax);
   const db = drizzle(pool, { schema }) as unknown as Db;
-  const cms = siteCms(envCredentialResolver(env), cmsFactory ?? wordPressFactory(undefined, env));
+  const factory = cmsFactory ?? wordPressFactory(undefined, env);
+  const connectorKey = connectorKeyFromEnv(env);
+  // The process-wide client is what a job falls back to only when it has no `cmsFor`; the
+  // entry point always gives one: the site's sealed row first, the environment only without
+  // a row (#1234 step 1, ADR-006 §2.2).
+  const cms = siteCms(envCredentialResolver(env), factory);
+  const cmsFor = cmsForJob(
+    sealedFirstSource(db, connectorKey, envCredentialResolver(env)),
+    factory,
+  );
   const stop = new AbortController();
   const onSignal = () => {
     stop.abort();
@@ -114,11 +130,12 @@ export async function main(
         db,
         reader: cms,
         writer: cms,
+        cmsFor,
         now: () => new Date(),
         publicCheck: publicCheckSettings(config, env),
         // Absent key: nothing is decrypted and a connector check ends `no_credential`.
         // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).
-        connector: { key: connectorKeyFromEnv(env), google: googleConnectClientFromEnv(env) },
+        connector: { key: connectorKey, google: googleConnectClientFromEnv(env) },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
         // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
