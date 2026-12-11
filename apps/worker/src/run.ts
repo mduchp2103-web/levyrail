@@ -45,6 +45,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { type CmsFor, cmsOfJob } from "./credentials.js";
 import { runObserve } from "./observe.js";
+import { type VatDeps, runVatInfo } from "./vat.js";
 import { type VerifyDeps, runVerify } from "./verify/run.js";
 
 /**
@@ -82,6 +83,11 @@ export interface WorkerDeps {
    * Default: 2 × the adapter deadline + 5 s.
    */
   readonly jobBudgetMs?: number;
+  /**
+   * VIES and the rates table of the `vat.info` job (ADR-012 §2.4). A worker without them does not
+   * claim that job, which then waits for one that has them; the entry point always sets them.
+   */
+  readonly vat?: VatDeps;
 }
 
 /** Default time budget of one job: two adapter deadlines (10 s each) plus 5 s for the database. */
@@ -373,11 +379,23 @@ export async function runReconcile(
 /**
  * Job kinds a worker runs: `verify` too once it has the public-check settings (LEV-003d).
  * `token_expiry` and `expire` (ADR-007 §2.4) are database work only: no network, no adapter.
+ * `vat.info` (ADR-012 §2.4) once it has VIES and the rates table.
  */
-export const WORKER_KINDS = ["dispatch", "reconcile", "verify", "token_expiry", "expire"] as const;
+export const WORKER_KINDS = [
+  "dispatch",
+  "reconcile",
+  "verify",
+  "token_expiry",
+  "expire",
+  "vat.info",
+] as const;
 
 export const kindsFor = (deps: WorkerDeps) =>
-  deps.publicCheck === undefined ? WORKER_KINDS.filter((k) => k !== "verify") : [...WORKER_KINDS];
+  WORKER_KINDS.filter(
+    (k) =>
+      (k !== "verify" || deps.publicCheck !== undefined) &&
+      (k !== "vat.info" || deps.vat !== undefined),
+  );
 
 /** Runs one claimed job of any kind; the verify job is read-only towards the CMS. */
 export async function runJob(deps: WorkerDeps, job: ClaimedJob): Promise<string> {
@@ -387,8 +405,8 @@ export async function runJob(deps: WorkerDeps, job: ClaimedJob): Promise<string>
     return withOrg(deps.db, job.orgId, (tx) => runTokenExpiry(tx, job, deps.now()));
   if (job.kind === "expire")
     return withOrg(deps.db, job.orgId, (tx) => runActionExpiry(tx, job, deps.now()));
-  // ADR-012: the job that computes VAT information is not run by this worker yet (never claimed).
-  if (job.kind === "vat.info") return "skipped";
+  if (job.kind === "vat.info")
+    return deps.vat === undefined ? "skipped" : runVatInfo({ ...deps, vat: deps.vat }, job);
   if (deps.publicCheck === undefined) return "skipped"; // never claimed without the settings
   return runVerify(
     { ...deps, publicCheck: deps.publicCheck, registry: deps.registry ?? DEFAULT_REGISTRY },

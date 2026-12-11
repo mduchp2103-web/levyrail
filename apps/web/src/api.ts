@@ -110,6 +110,11 @@ export interface ApiClient {
   request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T>;
   /** Call on sign-in, sign-out or org switch: answers to earlier requests are discarded. */
   resetScope(): void;
+  /**
+   * Whether the browser holds a session's CSRF cookie: a hint only (a session may still have
+   * ended), used to decide what to ask for early. Absent: not known.
+   */
+  hasSessionCookie?(): boolean;
 }
 
 export function createApiClient(
@@ -122,6 +127,7 @@ export function createApiClient(
   let tag: string | null = null;
   let asked = 0; // how many session questions have been issued
   return {
+    hasSessionCookie: () => readCsrfCookie(cookie()) !== null,
     resetScope() {
       scope += 1;
     },

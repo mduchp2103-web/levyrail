@@ -42,7 +42,7 @@ import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { Link, navigate, usePath } from "./router.js";
 import { AuthFrame, Logo } from "./AuthFrame.js";
-import { OAuthSignIn } from "./OAuthSignIn.js";
+import { OAuthSignIn, prefetchProviders } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
 import { forgetSignInError, takeSignInError } from "./oauth-login.js";
 import { Budget } from "./Budget.js";
@@ -237,8 +237,13 @@ export function App({ client, humanCheck }: AppProps) {
     if (started.current) return;
     started.current = true;
     if (signingIn()) setState({ kind: "signed-out" });
-    else load();
-  }, [load]);
+    else {
+      // No session cookie: most likely signed out, so the sign-in buttons will be needed. Their
+      // list is asked for alongside the session check rather than after it.
+      if (base.hasSessionCookie?.() === false) prefetchProviders(api);
+      load();
+    }
+  }, [load, api, base]);
 
   useEffect(() => {
     const recheck = () => {
