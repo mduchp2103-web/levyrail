@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Hash, OutRfc3339, Uuid } from "./common.js";
 import { PublicCostV1 } from "./cost.js";
 import { ActionTypeName } from "./delegated.js";
+import { MemberRole } from "./members.js";
 
 /**
  * The public shapes of ADR-005 (docs/api-spec-v1.md §6): magic link, session, API keys, usage,
@@ -71,8 +72,14 @@ export const VerifyResponse = z
   .strict();
 export type VerifyResponse = z.infer<typeof VerifyResponse>;
 
+/**
+ * The session's user, with `role`: the user's role in the session's org, read on this request
+ * (ADR-017 §2.1). Optional until the route sends it (spec §6.3b); the route's PR makes it required.
+ */
+const SessionMember = SessionUser.extend({ role: MemberRole.optional() }).strict();
+
 export const SessionResponse = z
-  .object({ user: SessionUser, org: SessionOrg, expires_at: OutRfc3339, locked: z.boolean() })
+  .object({ user: SessionMember, org: SessionOrg, expires_at: OutRfc3339, locked: z.boolean() })
   .strict();
 export type SessionResponse = z.infer<typeof SessionResponse>;
 
