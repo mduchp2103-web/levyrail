@@ -263,6 +263,73 @@ describe.skipIf(adminUrl === undefined)("erase-account.sh (real PostgreSQL, two 
     )[0];
     expect(req).toEqual({ requested_by: "ops:'q'", reason: hostile });
   });
+
+  // The shape sign-up makes (0072): the person's user is in a client org (seller) whose parent is the
+  // account org (platform). After 0108 the account org is a root of the erasure set too; the script must
+  // print and lock it, or the function refuses with account_not_locked.
+  it("a signed-up person: --find-email prints the account org and --execute erases it (0108)", async () => {
+    const one = async (text: string, params: unknown[]) =>
+      ((await rows<{ id: string }>(text, params))[0] as { id: string }).id;
+    const acct = await one(
+      "insert into organizations (id, name, kind, parent_org_id) values (gen_random_uuid(), $1, 'platform', null) returning id",
+      [`sign-up-d-${suffix}'s account`],
+    );
+    const client = await one(
+      "insert into organizations (id, name, kind, parent_org_id) values (gen_random_uuid(), $1, 'seller', $2) returning id",
+      [`client D ${suffix}`, acct],
+    );
+    const d = await one(
+      "insert into people (id, email) values (gen_random_uuid(), $1) returning id",
+      [`signup-d-${suffix}@example.test`],
+    );
+    await rows(
+      "insert into users (id, org_id, display_name, person_id) values (gen_random_uuid(), $1, 'Owner D', $2)",
+      [client, d],
+    );
+    // a second sign-up (E) in its own account must stay exactly as it was
+    const acctE = await one(
+      "insert into organizations (id, name, kind, parent_org_id) values (gen_random_uuid(), $1, 'platform', null) returning id",
+      [`sign-up-e-${suffix}'s account`],
+    );
+    const clientE = await one(
+      "insert into organizations (id, name, kind, parent_org_id) values (gen_random_uuid(), $1, 'seller', $2) returning id",
+      [`client E ${suffix}`, acctE],
+    );
+    const e = await one(
+      "insert into people (id, email) values (gen_random_uuid(), $1) returning id",
+      [`signup-e-${suffix}@example.test`],
+    );
+    await rows(
+      "insert into users (id, org_id, display_name, person_id) values (gen_random_uuid(), $1, 'Owner E', $2)",
+      [clientE, e],
+    );
+
+    const found = run(["--find-email", `signup-d-${suffix}@example.test`]);
+    expect(found.code, found.out).toBe(0);
+    const roots = [acct, client].sort();
+    expect(found.stdout.trim()).toBe(`person=${d} orgs=${roots.join(",")}`);
+
+    const r = run(["--person", d, "--by", BY, "--reason", WHY, "--execute"]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("erased. erasure_requests id:");
+    const names = await rows<{ id: string; name: string }>(
+      "select id, name from organizations where id = any($1::uuid[]) order by name",
+      [[acct, client, acctE, clientE]],
+    );
+    const nameOf = (id: string) => names.find((n) => n.id === id)?.name;
+    expect(nameOf(acct)).toBe("Erased account");
+    expect(nameOf(client)).toBe("Erased account");
+    expect(nameOf(acctE)).toBe(`sign-up-e-${suffix}'s account`);
+    expect(nameOf(clientE)).toBe(`client E ${suffix}`);
+    const erased = async (id: string) =>
+      (
+        await rows<{ erased: boolean }>(
+          "select deleted_at is not null as erased from people where id = $1",
+          [id],
+        )
+      )[0]?.erased;
+    expect([await erased(d), await erased(e)]).toEqual([true, false]);
+  });
 });
 
 // No database needed: a stand-in psql records what the script hands it. The owner URL carries the
