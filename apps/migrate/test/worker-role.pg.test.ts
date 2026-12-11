@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MigrateError, loadMigrateConfig } from "../src/config.js";
-import { runMigrations } from "../src/main.js";
+import { checkWorkerGroup, runMigrations } from "../src/main.js";
 
 const admin = process.env.DATABASE_URL;
 if (admin === undefined && process.env.CI !== undefined)
@@ -182,28 +182,6 @@ describe.skipIf(admin === undefined)(
         /role .* is a member of levyrail_worker/,
       ],
       [
-        "the group can log in",
-        "alter role levyrail_worker login",
-        "alter role levyrail_worker nologin",
-        /role levyrail_worker can log in/,
-      ],
-      [
-        "the group is not a member of levyrail_app",
-        `do $$ declare g name; begin
-           for g in select pg_get_userbyid(m.grantor) from pg_auth_members m
-                     where m.roleid = 'levyrail_app'::regrole and m.member = 'levyrail_worker'::regrole
-           loop execute format('revoke levyrail_app from levyrail_worker granted by %I', g); end loop;
-         end $$`,
-        "grant levyrail_app to levyrail_worker",
-        /role levyrail_worker must be a member of levyrail_app only/,
-      ],
-      [
-        "the group is also a member of levyrail_auth",
-        "grant levyrail_auth to levyrail_worker",
-        "revoke levyrail_auth from levyrail_worker",
-        /role levyrail_worker must be a member of levyrail_app only/,
-      ],
-      [
         "the worker login can bypass row-level security",
         `alter role ${workerLogin} bypassrls`,
         `alter role ${workerLogin} nobypassrls`,
@@ -222,6 +200,55 @@ describe.skipIf(admin === undefined)(
         } finally {
           await given(repair);
         }
+        const after = await runMigrations(loadMigrateConfig(env(checkOnly)));
+        expect(after.workerRuntimeRole).toBe(workerLogin);
+      },
+      120_000,
+    );
+
+    // Wrecks of the GROUP `levyrail_worker`. A role lives in the cluster, not in one database, and
+    // every other test file that migrates a database runs 0107 again (it grants `levyrail_app` to
+    // the group) and checks the group after its own migration. A wreck COMMITTED here for the time
+    // of a job run was repaired under this test (a false "no error") or seen by another file's
+    // job (a false failure). So the wreck is made inside one transaction, the job's own check of
+    // the group (`checkWorkerGroup`) is asked on the same connection, and the transaction is rolled
+    // back: nothing is committed, so no other file sees it.
+    // [what is broken, how, what the check says]
+    const groupBroken: [string, string, RegExp][] = [
+      [
+        "the group can log in",
+        "alter role levyrail_worker login",
+        /role levyrail_worker can log in/,
+      ],
+      [
+        "the group is not a member of levyrail_app",
+        `do $$ declare g name; begin
+           for g in select pg_get_userbyid(m.grantor) from pg_auth_members m
+                     where m.roleid = 'levyrail_app'::regrole and m.member = 'levyrail_worker'::regrole
+           loop execute format('revoke levyrail_app from levyrail_worker granted by %I', g); end loop;
+         end $$`,
+        /role levyrail_worker must be a member of levyrail_app only/,
+      ],
+      [
+        "the group is also a member of levyrail_auth",
+        "grant levyrail_auth to levyrail_worker",
+        /role levyrail_worker must be a member of levyrail_app only/,
+      ],
+    ];
+    it.each(groupBroken)(
+      "fails the release when %s (the job's group check, in a transaction that is rolled back)",
+      async (_what, wreck, want) => {
+        const text = await asAdmin(async (c) => {
+          await c.query("begin");
+          try {
+            await c.query(wreck);
+            return await failure(checkWorkerGroup(c));
+          } finally {
+            await c.query("rollback");
+          }
+        });
+        expect([text]).toEqual([expect.stringMatching(want)]);
+        // Nothing stayed: the whole job still passes on the group as the migration left it.
         const after = await runMigrations(loadMigrateConfig(env(checkOnly)));
         expect(after.workerRuntimeRole).toBe(workerLogin);
       },
