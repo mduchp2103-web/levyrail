@@ -1,4 +1,4 @@
-# Levyrail – Quy tắc làm việc chung (v3.5: bốn phiên Claude hoạt động và Codex; Brief 40)
+# Levyrail – Quy tắc làm việc chung (v3.6: C7 review không core, luật mới cho PR core; §4f)
 
 **Bản v3 (Brief 34, founder duyệt 29/11/2026); v3.2: Brief 34c (founder chốt 29/11/2026 23:10) thay mọi chỉ dẫn trước về review, CI và Codex (§4, §4b, §4c); v3.3: Brief 34d (founder chốt 30/11/2026 00:30) thêm C5, C6, C7 và chia đôi cổng `core`.** Thay bản v2 (Brief 20, 22, 31). File này trong repo là bản chuẩn cho bảy phiên Claude (C1–C7) và Codex; brief nào khác với file này thì file này đúng, trừ khi brief ghi rõ là sửa nó.
 
@@ -47,6 +47,70 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 **Đóng băng hợp đồng API (7–8/12).** Sau 8/12, OpenAPI và `docs/api-spec-v1.md` chỉ được thêm endpoint hoặc trường tuỳ chọn; đổi nghĩa thì sang `/v2`. Không cần nhãn: `tests/contract/freeze.test.ts` chặn trong CI mọi thay đổi phá vỡ hợp đồng (founder 30/11, #278 câu 10 (b); spec §1.9).
 
 ## 4. Review và merge (v3)
+
+### 4f. Đợt 2 và C7 (11/12; #278 7602845182, 7604463773, 7604715563, 7604831512, 7607831743)
+
+**Mục này thắng §4e và mọi mục dưới ở điểm trái ngược.** 16 luật cứng giữ nguyên.
+
+**Phiên đang chạy:**
+- C1, C2, C3, C4.
+- C5: dashboard UX và onboarding trong `apps/web` (C8 làm UI đợt 2 ở đó khi chạy lại; ngoài hai phần này `apps/web/**` vẫn thuộc C2 cho tới khi Đức quyết).
+- **C7** (Opus): reviewer của PR không core. Không viết code sản phẩm, không merge thay ai.
+- C6 (nội dung) và **C8** (Opus, UI của tính năng đợt 2) nghỉ tới **T4 16/12 14:00 Warsaw**.
+
+**Review: mỗi PR vẫn đúng một cổng.**
+- **PR `core`:** tác giả tự chạy checklist và test. Sau đó tác giả chạy **một subagent Opus review trên đúng head**, sửa hết finding blocking, rồi dán tóm tắt finding vào mô tả PR. Chỉ khi đó mới ghi "CHỜ REVIEW @C4". C4 kiểm lần cuối một lượt; lượt sau chỉ đọc phần chênh; nit không chặn. Merge khi có `[C4] No blocking findings at <SHA>` trên đúng head và CI xanh (carry như §4d).
+- **PR không core:** C7 review và ghi `[C7] OK at <SHA>` hoặc finding (blocking / should-fix / nit). CI xanh trên đúng head thì tác giả tự merge.
+- **PR của C4 và PR chỉ có docs:** một subagent khác model như §4e.
+- Có OK đúng head, CI xanh đúng head, và danh sách file cấm của §4d rỗng: merge ngay trong lượt, không chờ lượt sau.
+
+**PR `core` là PR đụng một trong các chỗ sau:**
+- `packages/db/**` (mọi migration) và `apps/migrate/**`.
+- `packages/contracts/**`, `apps/api/openapi.json`, `apps/api/src/openapi*.ts`, `docs/api-spec-v1.md`.
+- `apps/api/src/**`: auth, session, key, mọi route và việc đăng ký route; mọi route chạm dữ liệu tenant.
+- `apps/worker/**`, `packages/core/**`, `packages/actions-core/**`, verifier.
+- Tiền, ngân sách và thuế: `packages/money`, `fx`, `quote-service`, `x402-*`, `taxid`, `vat-info`.
+- Token và lời gọi ra ngoài: `packages/oauth-core`, `bounded-http`, `connectors*`, `cms-wordpress`, `model-gateway`, `notify`, `mcp-server`.
+- `.github/workflows/**` (CẦN ĐỨC DUYỆT), `render.yaml`, `infra/checks/**`.
+- ADR mới hoặc ADR được sửa.
+- Sửa test đã merge ở bất cứ đâu, và mọi sửa trong `tests/critical/**`.
+- Việc không đảo ngược được.
+
+**Không core:**
+- `apps/web/**`, trừ khi đổi cách gửi credential, cookie, CSRF hay tenant scope.
+- `infra/landing/**`, `docs/**` ngoài ADR và api-spec, `README.md`.
+- `sdks/python/**`, `packages/sdk-ts/**`, `integrations/n8n/**`, `templates/**`, `packages/wordpress-fake/**`.
+- Test mới không sửa test cũ.
+
+Không chắc thì là core.
+
+**Luật 9: kiểu sửa test đã merge được OK trước.**
+
+Kiểu trong bảng thì không phải hỏi riêng, với điều kiện:
+- sửa trong **một commit riêng**;
+- mô tả PR ghi "luật 9 – kiểu X" kèm file:dòng;
+- reviewer kiểm commit đó đúng kiểu.
+
+Sai kiểu là finding chặn.
+
+| Kiểu | Được làm | Điều kiện |
+|---|---|---|
+| A. Set-up | Thêm env, role, login, grant, fixture mà job migrate hay DB test cần vì migration/ADR mới | Không đổi assertion |
+| B. Kết nối | Chuyển insert/fixture sang role mà quyền mới bắt buộc | Assertion giữ nguyên; không dùng role mạnh hơn cho phần được kiểm |
+| C. Chuỗi lỗi | Đổi chuỗi hay regex lỗi khi thông điệp mới nằm trong migration/ADR của cùng PR | SQLSTATE, mã HTTP, mã lỗi vẫn được kiểm |
+| D. Danh sách đăng ký (`HANDLED`, `DEFINER_CALLABLE_REVIEWED`, `AUTH_ROLE_FUNCTIONS`, …) | Thêm tên mà cùng PR tạo; bỏ tên mà cùng PR thu hồi hay xoá | Không bỏ vì lý do khác |
+| E. Cô lập | Thu hẹp assertion về đúng đối tượng của file khi trạng thái chung của cluster làm test chập chờn | Ý định giữ nguyên; vẫn đỏ khi đối tượng của file sai |
+| F. Chờ nội dung (7607831743) | `await`/`findBy…` cho nội dung nay hiện sau lần đọc đầu | Assertion giữ nguyên; test kiểm "vắng mặt" vẫn chờ đủ để chứng minh |
+
+**Không bao giờ OK trước** (hỏi riêng như cũ):
+- xoá ca test, `skip`/`todo`/`only`;
+- nới mã trạng thái, SQLSTATE, số đếm hay số tiền mong đợi;
+- bỏ hay nới kiểm tra tenant hay quyền;
+- mọi sửa trong `tests/critical/**`;
+- xoá gì trong `tests/adversarial/**`;
+- sửa test của phiên khác khi chủ của nó chưa biết (báo trên #278 cùng lúc).
+
+**Nhịp và hạn mức** (tới T4 16/12 14:00): khoảng 0,4%/giờ; mỗi phiên một subagent; lượt kế chỉ khi có việc thật; không việc gấp thì 15–20 phút giữa các lượt. Sau reset: 2–3 subagent mỗi phiên trên việc độc lập (7604463773). Fable chỉ dùng cho audit tổng.
 
 ### 4e. Brief 40 (founder xác nhận 3/12, #278 comment 7390521569)
 

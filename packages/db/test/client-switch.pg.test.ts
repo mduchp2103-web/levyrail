@@ -596,6 +596,7 @@ describePg("the clients of a session: list, switch, add (0089, real Postgres)", 
     expect(granted).toEqual([
       { f: "add_client_org", r: "levyrail_auth" },
       { f: "list_session_clients", r: "levyrail_app" },
+      { f: "list_session_clients", r: "levyrail_worker" },
       { f: "switch_session_client", r: "levyrail_auth" },
     ]);
     await expectDbError(auth.execute(sql`select 1 from sessions`), /permission denied/);

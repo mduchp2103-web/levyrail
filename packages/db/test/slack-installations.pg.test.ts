@@ -391,8 +391,11 @@ describePg("Slack installations (0087, real Postgres)", () => {
     );
     expect(granted).toEqual([
       { f: "install_slack_workspace(uuid,uuid,text,text,bytea,bytea)", r: "levyrail_app" },
+      { f: "install_slack_workspace(uuid,uuid,text,text,bytea,bytea)", r: "levyrail_worker" },
       { f: "revoke_slack_installation(uuid,uuid)", r: "levyrail_app" },
+      { f: "revoke_slack_installation(uuid,uuid)", r: "levyrail_worker" },
       { f: "slack_installation_secret_for()", r: "levyrail_app" },
+      { f: "slack_installation_secret_for()", r: "levyrail_worker" },
     ]);
     const table = await admin<{ t: string; r: string; p: string }>(
       sql`select table_name as t, grantee as r, privilege_type as p from information_schema.role_table_grants

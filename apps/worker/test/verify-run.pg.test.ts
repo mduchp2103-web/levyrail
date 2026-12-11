@@ -71,7 +71,7 @@ describePg("verify job (real Postgres)", () => {
   });
 
   const deps = () => ({
-    db: app,
+    db: pgx.worker,
     reader: cms,
     now,
     publicCheck: {

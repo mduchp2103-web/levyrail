@@ -471,7 +471,9 @@ function route(
       />
     );
   if (path === "/start")
-    return <Onboarding api={api} userId={session.user.id} workspace={session.org.name} />;
+    return (
+      <Onboarding api={api} setup={api} userId={session.user.id} workspace={session.org.name} />
+    );
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
   if (path === "/usage") return <UsageAndSwitch api={api} alerts={api} />;

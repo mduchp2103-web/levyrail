@@ -82,7 +82,7 @@ describePg("public receipt revocation and account erasure", () => {
     expect(claimed.map((j) => j.actionId).sort()).toEqual([a.action_id, b.action_id].sort());
     for (const job of claimed) {
       expect(
-        await withOrg(f.pg.app, job.orgId, (tx) =>
+        await withOrg(f.pg.worker, job.orgId, (tx) =>
           recordVerification(
             tx,
             job,

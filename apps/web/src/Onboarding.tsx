@@ -5,6 +5,7 @@ import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
 import { QuickstartTs } from "./QuickstartTs.js";
 import { Link } from "./router.js";
+import { type SetupApi, SetupChecklist } from "./SetupChecklist.js";
 
 type Api = Pick<AccountApi, "createApiKey"> & Pick<PlannedApi, "listActions">;
 const GOAL_SECONDS = 600;
@@ -79,6 +80,7 @@ export function Onboarding({
   now = () => new Date(),
   pollMs = 3000,
   sdkPublished,
+  setup,
 }: {
   api: Api;
   userId: string;
@@ -86,6 +88,8 @@ export function Onboarding({
   now?: () => Date;
   pollMs?: number;
   sdkPublished?: boolean;
+  /** Reads for the setup checklist; without them the page shows no checklist. */
+  setup?: SetupApi;
 }) {
   const clockNow = useRef(now);
   clockNow.current = now;
@@ -98,6 +102,8 @@ export function Onboarding({
   const script = scripts(window.location.origin, visit.expiresAt, visit.run);
   const [seconds, setSeconds] = useState(0);
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
+  // The first look failed and the watch is asking again: the checklist says it could not check.
+  const [lookFailed, setLookFailed] = useState(false);
   const [key, setKey] = useState<CreatedApiKey | null>(null);
   const [keyState, setKeyState] = useState<"none" | "creating" | "shown" | "copied">("none");
   const [message, setMessage] = useState<string | null>(null);
@@ -125,6 +131,7 @@ export function Onboarding({
       api.listActions({ limit: 1 }).then(
         (page) => {
           if (stopped) return;
+          setLookFailed(false);
           const action = page.data[0];
           if (action !== undefined)
             setPhase(
@@ -142,6 +149,7 @@ export function Onboarding({
         () => {
           // Refused or unreachable (a 429 too): ask again later, each time less often.
           if (stopped) return;
+          setLookFailed(true);
           wait = Math.min(wait * 2, 60_000);
           pollTimer = window.setTimeout(look, wait);
         },
@@ -193,6 +201,15 @@ export function Onboarding({
             ? `First action proposed ${clock(phase.seconds)} after you first opened this page${phase.seconds <= GOAL_SECONDS ? ", within the ten-minute goal." : "."}`
             : `${clock(seconds)} since you first opened this page. Goal: a first proposed action within 10:00.`}
       </p>
+      {setup !== undefined && (
+        <SetupChecklist
+          api={setup}
+          actionSeen={
+            phase.kind === "checking" ? (lookFailed ? "unknown" : null) : phase.kind !== "waiting"
+          }
+          keyMade={keyState === "shown" || keyState === "copied"}
+        />
+      )}
       <ol>
         <li>
           <h2>Your workspace</h2>

@@ -29,7 +29,17 @@ type Loaded =
  * also one whose answer was lost, they are read again. A save is never sent again by itself
  * (hard rule 5), although the API says a repeat is harmless.
  */
-export function BrandingSettings({ api }: { api: BrandingApi }) {
+export function BrandingSettings({
+  api,
+  visible = true,
+}: {
+  api: BrandingApi;
+  /**
+   * False while the page holds this section back (it reads at once, but is shown later). A failed
+   * read is then inserted only once shown, so that its alert is announced.
+   */
+  visible?: boolean;
+}) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const [form, setForm] = useState<BrandingForm | null>(null);
   const [error, setError] = useState<{ text: string; field: BrandingField } | null>(null);
@@ -136,7 +146,7 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
       </p>
       {loaded.kind === "loading" && <Loading>Reading the branding…</Loading>}
       {loaded.kind === "unavailable" && <p>Branding is not available on this server yet.</p>}
-      {loaded.kind === "failed" && (
+      {loaded.kind === "failed" && visible && (
         <LoadFailed onRetry={() => void read(form === null)}>
           Could not read the branding, so it is not shown.
         </LoadFailed>

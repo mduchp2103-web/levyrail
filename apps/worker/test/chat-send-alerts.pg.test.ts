@@ -140,7 +140,9 @@ describePg("the worker sends the chat alerts of 0100 (real Postgres)", () => {
   const mismatch = async (t: DelegatedTenant) => {
     const s = await startDelegated(app, t, t.keys[1], { plan: ["http_check"] });
     await reportDelegated(app, s, "succeeded");
-    await withOrg(app, t.org, async (tx) => {
+    // The evidence is written by the owner (0107: the app's role cannot); the mismatch itself
+    // is recorded by the app's role, as before.
+    const seq = await withOrg(admin, t.org, async (tx) => {
       const [job] = await tx
         .select()
         .from(jobs)
@@ -185,11 +187,14 @@ describePg("the worker sends the chat alerts of 0100 (real Postgres)", () => {
         })
         .returning();
       await tx.execute(sql`select finish_job(${jobId}::uuid, 'cancelled', null)`);
+      return ev?.seq ?? -1;
+    });
+    await withOrg(app, t.org, async (tx) => {
       expect(
         await recordVerificationMismatch(tx, {
           actionId: s.action,
           failedChecks: ["http_check"],
-          verificationEventSeq: ev?.seq ?? -1,
+          verificationEventSeq: seq,
           receiptUrl: `https://app.levyrail.test/actions/${s.action}`,
         }),
       ).toBe("recorded");

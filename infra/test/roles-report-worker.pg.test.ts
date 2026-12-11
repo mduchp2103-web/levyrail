@@ -68,7 +68,11 @@ describe.skipIf(adminUrl === undefined)("roles-report and levyrail_worker (ADR-0
   it("accepts the shape the migration and the job leave: the group in levyrail_app, the login in the group", async () => {
     expect(await failures("")).toEqual([]);
     const all = (await findings("")).map((f) => `${f.check}: ${f.detail}`);
-    expect(all.join("\n")).toContain(`levyrail_worker members: ${owner} (admin option), ${worker}`);
+    // The group is cluster-wide: the login of another suite running at the same time may be a
+    // member too. Only the line that names this file's worker login is read, and it must list
+    // this file's owner with the admin option; other members are ignored.
+    const members = all.find((l) => l.includes("levyrail_worker members: ") && l.includes(worker));
+    expect(members).toContain(`${owner} (admin option)`);
   });
 
   it("before the group exists (the migration is later) there is nothing to list", async () => {
