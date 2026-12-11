@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { describePg, freshPostgres } from "../../packages/db/test/pg.js";
 
 const roles = [
@@ -11,12 +11,10 @@ describePg("verification evidence privileges (ADR-015, #689)", () => {
   let pg: Awaited<ReturnType<typeof freshPostgres>>;
   beforeAll(async () => {
     pg = await freshPostgres();
-  });
-  afterAll(async () => {
-    await pg?.close();
+    return () => pg.close();
   });
 
-  it.each(roles)("$role can record through the function: $canRecord", async ({ role, canRecord }) => {
+  it.each(roles)("$role function execution is $canRecord", async ({ role, canRecord }) => {
     const { rows } = await pg.adminPool.query<{ can_record: boolean }>(
       `select has_function_privilege($1, 'public.record_verification(uuid,uuid,jsonb,timestamptz)',
                                      'EXECUTE') as can_record`,
