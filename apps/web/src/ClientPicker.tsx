@@ -72,7 +72,11 @@ export function ClientPicker({
     setFailed(false);
     api.listClients().then(
       (list) => {
-        if (mine === reads.current) setClients(list);
+        if (mine !== reads.current) return;
+        // A list that loses the select (one client left) must not drop the focus it had.
+        const hadFocus = select.current !== null && document.activeElement === select.current;
+        setClients(list);
+        if (hadFocus) focusOn("select");
       },
       () => {
         if (mine === reads.current) setFailed(true);
