@@ -1,0 +1,148 @@
+// The `vat.info` job (ADR-012 §2.4, docs/debut/f7-vat-spec.md §6): VAT information for a settled
+// action. The facts and the settlement time are read, VIES is asked when rows 4 to 7 need it (a
+// read, so it may be asked again), the pure package decides, and the check, the block version and
+// the end (or retry) of the job are stored in one transaction. Nothing here decides a treatment,
+// and nothing here writes a VAT number or a VIES reply to the log.
+import { VatInfo } from "@levyrail/contracts/api";
+import {
+  type ClaimedJob,
+  type StoreVatInfoInput,
+  finishJob,
+  readVatJob,
+  storeVatInfo,
+  withOrg,
+} from "@levyrail/db";
+import { type ViesClient, httpViesClient, lookupVatNumber } from "@levyrail/taxid";
+import {
+  type RatesSnapshot,
+  type ViesInput,
+  ratesAreFresh,
+  vatInfo,
+  viesNeeded,
+} from "@levyrail/vat-info";
+import type { WorkerDeps } from "./run.js";
+
+/** What the `vat.info` job needs; a worker without it does not claim the job. */
+export interface VatDeps {
+  readonly vies: ViesClient;
+  /** The rates table the blocks are computed from (the package's `RATES` in production). */
+  readonly rates: RatesSnapshot;
+  /** Operator log; one line per event, fixed codes only. Default: `console.log`. */
+  readonly log?: (line: string) => void;
+}
+
+/** The deadline of one VIES question: well inside the default job budget (25 s). */
+export const VIES_TIMEOUT_MS = 10_000;
+/** The most of a VIES reply that is read; a longer one is `unavailable`. */
+export const VIES_MAX_BYTES = 64 * 1024;
+
+const MINUTE = 60_000;
+
+/** Back-off of the retry after `unavailable`: 15 min × 2^attempts, at most 6 hours. */
+export function viesRetryDelayMs(attempts: number): number {
+  return Math.min(15 * MINUTE * 2 ** Math.min(attempts, 10), 6 * 60 * MINUTE);
+}
+
+/**
+ * The bounded reader of the VIES call (ADR-012 §2.4): no redirect is followed, and a reply longer
+ * than `maxBytes` throws, which `lookupVatNumber` reads as `unavailable`. The host is fixed in
+ * `@levyrail/taxid`, never configured.
+ */
+export function cappedFetch(maxBytes = VIES_MAX_BYTES, base: typeof fetch = fetch): typeof fetch {
+  return async (input, init) => {
+    const res = await base(input, { ...init, redirect: "error" });
+    const reader = res.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    if (reader !== undefined) {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxBytes) {
+          await reader.cancel();
+          throw new Error("vies reply too large");
+        }
+        chunks.push(value);
+      }
+    }
+    return new Response(Buffer.concat(chunks), { status: res.status, headers: res.headers });
+  };
+}
+
+/** The VIES client of the entry point. */
+export const viesClient = (fetchImpl?: typeof fetch): ViesClient =>
+  httpViesClient({ timeoutMs: VIES_TIMEOUT_MS, fetchImpl: cappedFetch(VIES_MAX_BYTES, fetchImpl) });
+
+type ViesRecord = { result: string; checked_at: string; consultation_number: string | null };
+
+const viesOf = (block: Record<string, unknown>): ViesRecord | null =>
+  (block["vies"] as ViesRecord | null | undefined) ?? null;
+
+/**
+ * Runs one claimed `vat.info` job. `stored`: a new version; `unchanged`: the answer changed
+ * nothing; `requeued` is added when VIES was unavailable and the job was queued again; `gone`: the
+ * action has no VAT facts for this org any more; `rates_changed`: the table this worker carries is
+ * not the one of version 1, so it cannot make a later version (the job ends, the block stays).
+ */
+export async function runVatInfo(
+  deps: WorkerDeps & { readonly vat: VatDeps },
+  job: ClaimedJob,
+): Promise<string> {
+  const { vies, rates } = deps.vat;
+  const log = deps.vat.log ?? console.log;
+  const actionId = job.actionId;
+  const loaded = await withOrg(deps.db, job.orgId, async (tx) => {
+    const j = await readVatJob(tx, actionId);
+    if (j === null) await finishJob(tx, job, "cancelled");
+    return j;
+  });
+  if (loaded === null) return "gone";
+  if (loaded.latest !== null && loaded.latest.ratesSnapshotId !== rates.id) {
+    log("worker vat.info: vat_rates_changed");
+    await withOrg(deps.db, job.orgId, (tx) => finishJob(tx, job, "cancelled"));
+    return "rates_changed";
+  }
+  if (!ratesAreFresh(rates, loaded.asOf)) log("worker vat.info: vat_rates_stale");
+
+  // Outside any transaction: VIES may take seconds, and a read may be asked again.
+  const need = viesNeeded(loaded.facts, rates, loaded.asOf);
+  let input: ViesInput = { state: "not_asked" };
+  let check: StoreVatInfoInput["check"] = null;
+  if (need !== null) {
+    const answer = await lookupVatNumber(vies, `${need.prefix}${need.number}`);
+    const checkedAt = deps.now();
+    check = { result: answer.result, checkedAt, consultationNumber: answer.consultationNumber };
+    // The same answer as the latest version keeps its time, so it stores no new version (§2.4).
+    const before = loaded.latest === null ? null : viesOf(loaded.latest.block);
+    const same =
+      before !== null &&
+      before.result === answer.result &&
+      before.consultation_number === answer.consultationNumber;
+    input = {
+      state: "answered",
+      result: answer.result,
+      checkedAt: same ? new Date(before.checked_at) : checkedAt,
+      consultationNumber: answer.consultationNumber,
+    };
+  }
+  const block = vatInfo(loaded.facts, rates, input, loaded.asOf);
+  // The block must be the contract's once the row adds `version` and `as_of`; never stored otherwise.
+  VatInfo.parse({ ...block, version: 1, as_of: loaded.asOf.toISOString() });
+  const unavailable = check?.result === "unavailable";
+  const r = await withOrg(deps.db, job.orgId, (tx) =>
+    storeVatInfo(tx, {
+      jobId: job.jobId,
+      claimToken: job.claimToken,
+      actionId,
+      check,
+      block: block as unknown as Record<string, unknown>,
+      ratesSnapshotId: rates.id,
+      retryAfter: unavailable
+        ? new Date(deps.now().getTime() + viesRetryDelayMs(loaded.attempts))
+        : null,
+    }),
+  );
+  const out = r.version === null ? "unchanged" : "stored";
+  return r.requeued ? `${out}_requeued` : out;
+}

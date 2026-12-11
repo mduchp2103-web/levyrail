@@ -9,6 +9,7 @@ import {
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
+import { RATES } from "@levyrail/vat-info";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
@@ -16,6 +17,7 @@ import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { type ChatSendSettings, runLoop } from "./loop.js";
 import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
+import { viesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
 
 /**
@@ -116,6 +118,8 @@ export async function main(
         connector: { key: connectorKeyFromEnv(env), google: googleConnectClientFromEnv(env) },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
+        // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
+        vat: { vies: viesClient(), rates: RATES },
       },
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
       // and so are the anomaly rules, once a minute (LEV-019 spec §6).
