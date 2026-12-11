@@ -46,7 +46,7 @@ org, and so a role other than `owner`, only becomes possible with ADR-017a (invi
 
 ### 2.1 A role per user
 
-`users` gains `role text NOT NULL` (no default), one of `owner`, `admin`, `approver`, `viewer`.
+`users` gains `role text NOT NULL DEFAULT 'owner'`, one of `owner`, `admin`, `approver`, `viewer`.
 
 - **Existing rows become `owner`** in the migration: today each user can do everything, so the
   change takes nothing away from anyone. The sign-in functions and `add_client_org` set `owner`
@@ -54,13 +54,19 @@ org, and so a role other than `owner`, only becomes possible with ADR-017a (invi
 - **A role is per client org.** A person can be `owner` in client A1 and `viewer` in A2. A
   session's role is the role of its user, read on every request with the session row (no cache
   across requests), so a lowered role takes effect on the next request.
-- **Who may set it.** A guard trigger on `users`, of the same shape as `guard_users_person`
-  (0027), lets only the table owner write the row: `current_user` must be the owner of `users`, which
+- **Who may change it.** A guard trigger on `users`, of the same shape as `guard_users_person`
+  (0027), lets only the table owner change `role`: `current_user` must be the owner of `users`, which
   is true inside the `SECURITY DEFINER` functions (sign-in, `add_client_org`, §2.4) and for
-  migrations. It is not a session flag: `set_config` is open to every role, so a flag would not stop
-  the runtime role. The migration also revokes `INSERT` on `users` from `levyrail_app`, since no
-  product code inserts users as the runtime role (users come only from the functions named in §1).
-  The guard covers `INSERT` and every `UPDATE` of `role`.
+  migrations. It is not a session flag, because `set_config` is open to every role. The sign-in
+  functions and `add_client_org` set the role explicitly.
+- **Why the runtime role keeps `INSERT` on `users`, with the default `owner`.** A row the runtime
+  role inserts can never have a `person_id` (0027 already refuses it), so it can never sign in and
+  never counts as an active owner (below). Naming such a row as an approver or actor gives SQL run as
+  the runtime role nothing it does not have today: it can already name an existing owner (§2.6, "What
+  this protects against"). No product code inserts users as the runtime role. Revoking the privilege
+  or removing the default would protect nothing more, and it would turn about 177 merged test files
+  red (118 import the shared `tenant()` fixture, which inserts its approver as the runtime role; 82
+  insert into `users` directly). The default is today's meaning: every user may do everything.
 - **Active owner** = `role = 'owner'` and `person_id IS NOT NULL` (a legacy row with no person
   cannot sign in, so it cannot hold the org). ADR-017a adds `removed_at IS NULL` to this definition.
 - **Account (parent) orgs.** Today no user is created in an account org (only in its clients). The
@@ -244,7 +250,8 @@ wrong credential or forgets the check still cannot give a viewer a write:
    - two connections where owners X and Y lower each other: exactly one commits;
    - a row with no `person_id` does not count as an owner.
 7. **Guards:**
-   - the runtime role cannot insert a user at all, nor change a role, even after setting any session variable;
+   - the runtime role cannot change a role, even after setting any session variable;
+   - a user it inserts has no person, so it cannot sign in and does not count as an owner;
    - it cannot set or change `holder_person_id`;
    - the parent exception is closed for `chat_identities.user_id` as well as for approvals and keys.
 8. **Keys:**
@@ -260,19 +267,15 @@ wrong credential or forgets the check still cannot give a viewer a write:
 
 ## 6. Expected migrations (C1), split by layer (rule 11)
 
-**Merged tests that change (hard rule 9), to be approved by C4 as one named kind before the first
-code PR.** About 26 merged test files insert into `users` directly, and the `role` column has no
-default, so each needs an explicit role. The approval of this ADR does **not** approve these edits.
+**Merged tests that change (hard rule 9), approved by C4 before the first code PR.** The approval of
+this ADR does **not** approve these edits.
 
-- **Fixtures:** every direct insert into `users` in a test gets `role: 'owner'`. That is what every
-  user is today, so no assertion changes meaning. The inserts run as the table owner, as they do
-  now.
-- **The parent exception:** the two cases of `packages/db/test/same-org-users.test.ts` (:54 and
-  :77) that assert "an agency user may still act for its client" are inverted to assert the refusal
-  that §2.5 decides.
-- **Approvals in tests:** a test that approves with such a user keeps working, since `owner` may
-  approve.
-- The code PR lists every file and line of these edits, in its own commit.
+- Thanks to the default (§2.1), the merged fixtures that insert users, including `tenant()` and
+  `magic-links.pg.test.ts:319`, keep working unchanged.
+- **Inverted:** the cases that assert an agency (parent-org) user may act for its client, which §2.5
+  closes. Known: `packages/db/test/same-org-users.test.ts:54` and `:77`. The first code PR runs the
+  suite, lists every other case that goes red for this reason (file and line), and asks C4 before
+  editing any of them. No other kind of merged-test edit is expected.
 
 1. `users.role` (backfill and the checks of §2.1), the guard trigger, `organizations.holder_person_id`
    (backfill), closing the parent exception, `approvals.approver_role`, and the database checks of
