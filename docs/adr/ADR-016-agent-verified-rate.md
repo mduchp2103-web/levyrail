@@ -36,22 +36,34 @@ it; v1 does not.
 Each action of the agent is counted in **exactly one** class, from its current state. The classes
 are checked in this order and the first match wins:
 
-| #   | Class                 | Condition                                                                                                    |
-| --- | --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| 1   | `denied_by_policy`    | `authorization_status = DENIED` (only the policy's `DENY` produces it, ADR-008 §2.1)                         |
-| 2   | `rejected`            | `authorization_status = REJECTED` (a person said no)                                                         |
-| 3   | `invalidated`         | `authorization_status = INVALIDATED` (rule 4)                                                                |
-| 4   | `execution_failed`    | `execution_status = FAILED`                                                                                  |
-| 5   | `unknown`             | `execution_status = UNKNOWN`, or `verification_status = UNKNOWN`                                             |
-| 6   | `verification_failed` | `verification_status = FAILED`                                                                               |
-| 7   | `verified`            | `verification_status = VERIFIED`                                                                             |
-| 8   | `pending`             | execution `SUCCEEDED`, verification `NOT_CHECKED`, and a `verify` job of the action is `queued` or `claimed` |
-| 9   | `not_checked`         | execution `SUCCEEDED`, verification `NOT_CHECKED`, and no open `verify` job                                  |
-| 10  | `lapsed`              | `authorization_status IN (EXPIRED, CANCELLED)`                                                               |
-| 11  | `pending`             | everything else: `PENDING`, or `AUTHORIZED` with execution `NOT_STARTED`, `QUEUED` or `DISPATCHING`          |
+| #   | Class                 | Condition                                                                                                                                     |
+| --- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `denied_by_policy`    | `authorization_status = DENIED` (only the policy's `DENY` produces it, ADR-008 §2.1)                                                          |
+| 2   | `rejected`            | `authorization_status = REJECTED` (a person said no)                                                                                          |
+| 3   | `invalidated`         | `authorization_status = INVALIDATED` (rule 4)                                                                                                 |
+| 4   | `execution_failed`    | `execution_status = FAILED`                                                                                                                   |
+| 5   | `unknown`             | `verification_status = UNKNOWN`; or `execution_status = UNKNOWN` with no recent open `reconcile` job (below)                                  |
+| 6   | `verification_failed` | `verification_status = FAILED`                                                                                                                |
+| 7   | `verified`            | `verification_status = VERIFIED`                                                                                                              |
+| 8   | `pending`             | execution `UNKNOWN` with a recent open `reconcile` job; or execution `SUCCEEDED`, verification `NOT_CHECKED`, with a recent open `verify` job |
+| 9   | `not_checked`         | execution `SUCCEEDED`, verification `NOT_CHECKED`, and no recent open `verify` job                                                            |
+| 10  | `lapsed`              | `authorization_status IN (EXPIRED, CANCELLED)`                                                                                                |
+| 11  | `pending`             | everything else: `PENDING`, or `AUTHORIZED` with execution `NOT_STARTED`, `QUEUED` or `DISPATCHING`                                           |
 
-The outcome classes (4–9) come before `lapsed`. An action that was executed is counted by its
-outcome, whatever later happened to its authorization, so an expiry can never hide a failure.
+- **A recent open job** is a job of that kind and action, `queued` or `claimed`, created less than
+  24 hours before `until` (§2.4). The age is measured from `until`, not `now()`, so the result
+  repeats.
+  - An UNKNOWN outcome that reconciliation is still reading counts as `pending`, as a success
+    still being verified does. Both are treated alike: neither the good nor the bad outcome counts
+    before it is settled.
+  - The 24 h bound stops an action from staying out of the denominator for ever. Today the worker
+    can leave a `verify` job open and claim it again without limit, when the plan is empty or does
+    not match (`apps/worker/src/verify/run.ts`, `claim_jobs` of 0039). After 24 h such an action
+    counts as `not_checked`, and an execution UNKNOWN counts as `unknown`.
+- **The ordering is defensive.** The outcome classes (4–9) come before `lapsed`. The database
+  already refuses an expiry, cancellation or invalidation once execution has started (0080
+  `apply_action_event`), and verification needs execution `SUCCEEDED` (0028). The order keeps the
+  classes exclusive even if those rules change.
 
 `proposed` is the total of the ten classes. A test checks that every combination of the three
 status columns that the state machine allows falls into exactly one class.
@@ -106,7 +118,9 @@ scoreBp  = finished < 5 ? null : floor(10000 * verified / finished)
 - An agency org sees only its own agents. A client org's agents are never mixed into the agency's
   list, and the reverse. Switching to the client is a different session (ADR-005 §12).
 - The org comes from the credential, never from the request. An `agentId` filter that is not one
-  of the org's agents returns an empty list, not an error, so it tells nothing about other orgs.
+  of the org's agents returns an empty list, not an error, so it tells nothing about other orgs. A
+  value that is not a UUID is checked in TypeScript before the query and also returns an empty
+  list: it never reaches a cast that would raise `22P02`.
 - Every agent of the org is listed, also those with no action in the window: zero counts and a
   `null` score.
 
@@ -151,12 +165,15 @@ export async function agentVerifiedRates(
 ): Promise<AgentVerifiedRate[]>;
 ```
 
-- **Query:** one SQL statement. `action_agents` of the org `LEFT JOIN` the org's actions in the
-  window, grouped by agent, with one `count(*) FILTER (…)` per class. It uses
-  `actions_org_created_idx`.
-- **The open-`verify` test** is an `EXISTS` on `jobs`, with the same org filter.
-- **No new index or migration.** If the query plan on staging shows a sequential scan of `jobs`,
-  an index is proposed then, with its own `need-migration` issue.
+- **Query:** one SQL statement.
+  - `action_agents` of the org `LEFT JOIN` the org's actions. The action's org filter and window
+    filter sit in the join's `ON` clause, not in `WHERE`, so an agent with no actions still has a
+    row.
+  - Results are grouped by agent, with one `count(*) FILTER (…)` per class. Sandbox is excluded
+    inside each class's `FILTER`, and only `sandbox` counts it.
+  - It uses `actions_org_created_idx`.
+- **The recent-open-job test** is an `EXISTS` on `jobs`, with the same org filter. The partial
+  unique index `jobs_one_open_per_action_kind` (0013) serves it, so no migration is needed.
 - **Compared with 7622192242:**
   - the names change: "trust" becomes "verified rate";
   - three fields are added: `lapsed`, `notChecked` and `sandbox`;
@@ -166,7 +183,18 @@ export async function agentVerifiedRates(
 
 1. **Classes:**
    - every allowed state combination maps to exactly one class (§2.1);
-   - a `SUCCEEDED` + `NOT_CHECKED` action is `pending` with an open `verify` job and `not_checked`
+   - the fixed list of allowed combinations:
+     - `DENIED`, `REJECTED`;
+     - `INVALIDATED`, `EXPIRED` or `CANCELLED`, each with execution `NOT_STARTED` or `QUEUED`;
+     - `PENDING`;
+     - `AUTHORIZED` with execution `NOT_STARTED`, `QUEUED`, `DISPATCHING`, `FAILED` or
+       `UNKNOWN`;
+     - `AUTHORIZED` + `SUCCEEDED` with verification `NOT_CHECKED`, `VERIFIED`, `FAILED` or
+       `UNKNOWN`.
+   - each of these lands in exactly one class;
+   - a `SUCCEEDED` + `NOT_CHECKED` action is `pending` with a recent open `verify` job, and
+     `not_checked` with none or with one created 24 h or more before `until`;
+   - an execution `UNKNOWN` is `pending` with a recent open `reconcile` job, and `unknown`
      without one.
 2. **Score:**
    - `null` at 4 finished actions, a number at 5;
@@ -176,13 +204,14 @@ export async function agentVerifiedRates(
 3. **Sandbox:** sandbox actions change no class and no score; only `sandbox` counts them.
 4. **Window:**
    - an action at exactly `since` is counted, and one at exactly `until` is not;
-   - `since >= until` and 367 days are refused;
+   - exactly 366 days is accepted, while `since >= until` and 367 days are refused;
    - two runs with the same window give the same result.
 5. **Tenants:**
    - org B's actions are never counted for org A, even with an agent of the same name;
    - an agency never sees its client's agents, and the reverse;
    - org B's agent id given by org A → empty list.
-6. **Agents with no action:** listed with zeros and `null`.
+6. **Agents with no action:** listed with zeros and `null`. Also:
+   - an `agentId` that is not a UUID → empty list, no error.
 
 ## 4. Rejected
 
