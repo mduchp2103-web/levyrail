@@ -208,7 +208,7 @@ JSON-RPC uses `POST`, so the GET-only connector port does not fit. A separate po
 - **Public receipt (mainnet only):** a `chain_payment` row carries `address_class` `public` (ADR-015
   `p_checks`), so a `pass` counts for eligibility under spec §6.6. The public receipt and the signed
   payload carry **no** transaction hash, address, amount, block or reason code (the signed payload has
-  the check name and its result only): those stay in the private
+  the check name, result and time only, ADR-018 §2): those stay in the private
   evidence. This adds to what §6.6 makes public, so the spec PR lists it (rule 8).
 - **Residual link, stated:** the public receipt still shows `target.host` (the paid resource's host)
   and the check's time, and the resource's `pay_to` is public in its 402 answer, so a reader may find
