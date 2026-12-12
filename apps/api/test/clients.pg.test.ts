@@ -61,6 +61,8 @@ describePg("the client routes over dbClientsStore (ADR-005 §12, real Postgres)"
   beforeAll(async () => {
     pgx = await freshPostgres();
     authPool = new pg.Pool({ ...pgx.adminPool.options, max: 10 });
+    // Idle clients are terminated when the test database is dropped; that is expected.
+    authPool.on("error", () => undefined);
     authPool.on("connect", (client) => {
       void client.query("set role levyrail_auth");
     });

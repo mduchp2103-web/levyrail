@@ -891,6 +891,13 @@ html.no-splash #splash {
     stroke-dashoffset: 0;
   }
 }
+@media (max-width: 640px) {
+  /* The header's top right holds Sign out on a phone: the mark goes to the bottom instead. */
+  .busy-mark {
+    top: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .busy-mark .rails path {
     animation: none;
