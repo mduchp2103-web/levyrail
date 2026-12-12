@@ -170,6 +170,8 @@ describePg("start-up refusal on a privileged database login (real Postgres)", ()
     }
     // The same login, as the API uses it: each tenant context sees only its own organisation.
     const pool = new pg.Pool({ connectionString: urlFor(role), max: 1 });
+    // Idle clients are terminated when the test database is dropped; that is expected.
+    pool.on("error", () => undefined);
     try {
       const db = drizzle(pool) as unknown as Db;
       const seen = async (org: string) =>
