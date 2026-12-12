@@ -1585,11 +1585,11 @@ export const orgDailyUsage = pgTable(
   ],
 );
 
-/** A person who may approve (ADR-001 §2); `person_id` links a signed-in person (ADR-005 §2.2). */
 /** A member's role in one client org (ADR-017 §2.1); the same list as the API contract's. */
 export const MEMBER_ROLES = ["viewer", "approver", "admin", "owner"] as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 
+/** A person who may approve (ADR-001 §2); `person_id` links a signed-in person (ADR-005 §2.2). */
 export const users = pgTable(
   "users",
   {

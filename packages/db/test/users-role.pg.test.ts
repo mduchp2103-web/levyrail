@@ -108,6 +108,35 @@ describePg("users.role (0109, real Postgres)", () => {
     expect(await roleOf(A.user)).toBe("owner");
   });
 
+  it("the guard refuses a role change by a non-owner role that has UPDATE and bypasses RLS", async () => {
+    // levyrail_app has no UPDATE on users, so the guard's UPDATE branch is tested with a role
+    // that has it: only users_role_guard can refuse here.
+    const probe = `role_probe_${randomBytes(4).toString("hex")}`;
+    await admin(sql.raw(`create role ${probe} nologin bypassrls`));
+    await admin(sql.raw(`grant select, update on users to ${probe}`));
+    try {
+      await expectDbError(
+        pgx.admin.transaction(async (tx) => {
+          await tx.execute(sql.raw(`set local role ${probe}`));
+          await tx.execute(sql`update users set role = 'viewer' where id = ${A.user}::uuid`);
+        }),
+        /role is set only by the owner's functions/,
+      );
+      // A no-op update is still refused by append-only: the exception is only for a real change.
+      await expectDbError(
+        pgx.admin.transaction(async (tx) => {
+          await tx.execute(sql.raw(`set local role ${probe}`));
+          await tx.execute(sql`update users set role = role where id = ${A.user}::uuid`);
+        }),
+        /table users is append-only: UPDATE/,
+      );
+    } finally {
+      await admin(sql.raw(`revoke all on users from ${probe}`));
+      await admin(sql.raw(`drop role ${probe}`));
+    }
+    expect(await roleOf(A.user)).toBe("owner");
+  });
+
   it("the runtime role may insert a user only with the default owner role, and that user has no person", async () => {
     await expectDbError(
       pgx.app.transaction(async (tx) => {
@@ -192,5 +221,24 @@ describePg("users.role (0109, real Postgres)", () => {
       sql`insert into users (id, org_id, display_name) values (gen_random_uuid(), ${p.parent}::uuid, 'Agency user')`,
     );
     await expectDbError(pgx.admin.execute(sql.raw(check)), /a user exists in an account org/);
+  });
+
+  it("a person key of a parent-org user (the open parent exception) reads as viewer, keeping its user", async () => {
+    const parent = await createOrg(pgx.admin, "Agency", "platform");
+    const child = await createOrg(pgx.admin, "Client", "seller", parent);
+    const [u] = await admin<{ id: string }>(
+      sql`insert into users (id, org_id, display_name) values (gen_random_uuid(), ${parent}::uuid, 'Agency approver') returning id`,
+    );
+    if (u === undefined) throw new Error("no agency user");
+    const key = await createApiKey(pgx.admin, child, ["approvals:decide"], {
+      pepper,
+      userId: u.id,
+    });
+    const k = await verifyApiKey(pgx.app, key.key, { pepper });
+    expect(k.orgId).toBe(child);
+    expect(k.userId).toBe(u.id);
+    expect(k.role).toBe("viewer");
+    // Org A's own key is unaffected.
+    expect((await verifyApiKey(pgx.app, A.personKey, { pepper })).role).toBe("owner");
   });
 });

@@ -56,9 +56,12 @@ BEGIN
         RETURN NEW;
       END IF;
     END IF;
-    IF TG_TABLE_SCHEMA = 'public' AND TG_TABLE_NAME = 'users'
-       AND (to_jsonb(NEW) - 'role') = (to_jsonb(OLD) - 'role') THEN
-      RETURN NEW;
+    -- Nested, and read through jsonb: other tables have no `role` column.
+    IF TG_TABLE_SCHEMA = 'public' AND TG_TABLE_NAME = 'users' THEN
+      IF (to_jsonb(NEW) - 'role') = (to_jsonb(OLD) - 'role')
+         AND (to_jsonb(NEW) -> 'role') IS DISTINCT FROM (to_jsonb(OLD) -> 'role') THEN
+        RETURN NEW;
+      END IF;
     END IF;
   END IF;
   RAISE EXCEPTION 'table % is append-only: % is not allowed', TG_TABLE_NAME, TG_OP
