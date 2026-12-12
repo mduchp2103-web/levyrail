@@ -25,7 +25,6 @@ export function Root({ client, humanCheck, notice }: AppProps & { readonly notic
         {...(client === undefined ? {} : { client })}
         {...(humanCheck === undefined ? {} : { humanCheck })}
       />
-      <BusyMark />
     </>
   );
 }
@@ -53,5 +52,11 @@ function Screens({ client, humanCheck }: AppProps) {
       </PublicReceiptFrame>
     );
   }
-  return <App client={api} {...(humanCheck === undefined ? {} : { humanCheck })} />;
+  // The slow-page logo is for the signed-in app only: a public receipt may carry an agency's brand.
+  return (
+    <>
+      <App client={api} {...(humanCheck === undefined ? {} : { humanCheck })} />
+      <BusyMark />
+    </>
+  );
 }

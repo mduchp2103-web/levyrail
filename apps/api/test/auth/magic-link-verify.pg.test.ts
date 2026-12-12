@@ -27,6 +27,8 @@ describePg("POST /v1/auth/magic-link/verify on real Postgres", () => {
     pgx = await freshPostgres();
     // Every connection of the auth pool is a member of levyrail_auth only (ADR-005a).
     authPool = new pg.Pool({ ...pgx.adminPool.options, max: 20 });
+    // Idle clients are terminated when the test database is dropped; that is expected.
+    authPool.on("error", () => undefined);
     authPool.on("connect", (client) => {
       void client.query("set role levyrail_auth");
     });
