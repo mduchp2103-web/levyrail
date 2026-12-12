@@ -87,18 +87,18 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
 
 ### 2.4 Signatures: `receipt_signatures`
 
-| Column            | Notes                                                                            |
-| ----------------- | -------------------------------------------------------------------------------- |
-| `id`              | primary key                                                                      |
-| `org_id`          | tenant; row-level security as every tenant table                                 |
-| `action_id`       | the action; same-tenant check against `actions`                                  |
-| `receipt_version` | integer ≥ 1, as in the payload                                                   |
-| `kid`             | references `receipt_signing_keys`                                                |
-| `payload`         | `bytea`, the exact JCS bytes that were signed (public data only, at most 16 KiB) |
-| `payload_sha256`  | `bytea`, 32 bytes, `sha256(payload)` (checked)                                   |
-| `signature`       | `bytea`, exactly 64 bytes                                                        |
-| `basis`           | the action's content generation when the payload was built (§2.5)                |
-| `signed_at`       | `statement_timestamp()` of the write; not part of the payload (ADR-018 §2)       |
+| Column                                  | Notes                                                                            |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| `id`                                    | primary key                                                                      |
+| `org_id`                                | tenant; row-level security as every tenant table                                 |
+| `action_id`                             | the action; same-tenant check against `actions`                                  |
+| `receipt_version`                       | integer ≥ 1, as in the payload                                                   |
+| `kid`                                   | references `receipt_signing_keys`                                                |
+| `payload`                               | `bytea`, the exact JCS bytes that were signed (public data only, at most 16 KiB) |
+| `payload_sha256`                        | `bytea`, 32 bytes, `sha256(payload)` (checked)                                   |
+| `signature`                             | `bytea`, exactly 64 bytes                                                        |
+| `basis_event_seq`, `basis_report_count` | integers: the action's content generation when the payload was built (§2.5)      |
+| `signed_at`                             | `statement_timestamp()` of the write; not part of the payload (ADR-018 §2)       |
 
 - Unique `(action_id, receipt_version, kid)`. Append-only (no `UPDATE`; `DELETE` only by erasure,
   §2.8). The protected header is not stored: it is fixed by the `kid` (ADR-018 §1), so the API
@@ -143,14 +143,15 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
      - **already signed**: the same version, bytes and `kid` are already stored (a reclaimed job
        after an expired lease);
   7. inserts the row (with its `basis`) and ends the job (`finish_job`).
-- Each refusal raises one of five codes (as `MESSAGE` with a fixed SQLSTATE per class), and the
+- Each refusal raises one of six codes (as `MESSAGE` with a fixed SQLSTATE per class), and the
   worker acts on the class:
-  - `receipt_already_signed` (step 6): the worker ends the job as done;
+  - `receipt_already_signed` (step 6) and `receipt_org_erased` (§2.8): the worker ends the job as
+    done;
   - `receipt_content_changed` (step 5 differs: the action's content moved between the worker's read
     and the call): the worker ends the job without a signature; the change that moved the content
     has queued a new job (§2.5);
   - `receipt_key_unusable` (step 4): signing off (§2.2), the job is deferred;
-  - `receipt_drift` (step 6, content changed without an event; or a `receipt_resign` job whose
+  - `receipt_drift` (step 6, content changed without a newer `basis`; or a `receipt_resign` job whose
     bytes differ): the job ends without a signature, the worker logs `receipt_drift` with the action
     id, and the ops script lists these for manual review;
   - anything else (claim lost, malformed input): an error as for every job.
@@ -181,8 +182,12 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
     `UNKNOWN` (every verification conclusion, 0013);
   - `execution_reports`: `note_execution_report` (0056) sets `evidence_level` to `self_reported`
     without an event, so an insert into `execution_reports` enqueues too.
-    The action's **content generation** (`basis`) is the pair (the `seq` of its latest
-    `action_events` row, the number of its `execution_reports` rows), compared in that order. PR 2
+    The action's **content generation** (`basis`) is the pair (`basis_event_seq`: the `seq` of its
+    latest `action_events` row; `basis_report_count`: the number of its `execution_reports` rows),
+    compared in that order; both only grow, the two tables being append-only. A report that changes
+    no field (a second report) still raises `basis`, so a drift on a path no trigger covers, coming
+    after it, would be signed as a new version; the catalog test below is what keeps such paths from
+    existing. PR 2
     adds a test per source: each change leaves exactly one queued job and a newer `basis`; and a
     catalog test that fails if a later migration writes a payload field from anywhere else.
 - `jobs_one_open_per_action_kind` (0013: one queued or claimed job per action and kind) leaves out the
@@ -198,8 +203,9 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   so no API session can drop a signing.
 - `defer_job(job, claim, run_after)` (owner function, `EXECUTE` for `levyrail_worker` only, these two
   kinds only) puts a claimed signing job back to queued with a later `run_after`, for
-  `receipt_key_unusable`. If a job of the same kind is already queued for the action (an event
-  arrived meanwhile), it ends the claimed job as `done` instead, since the queued one covers it and
+  `receipt_key_unusable`. It first locks the action row `FOR UPDATE`, which every writer that
+  enqueues holds (§2.4 step 2), so it sees any queued job. If a job of the same kind is already
+  queued for the action (an event arrived meanwhile), it ends the claimed job as `done` instead, since the queued one covers it and
   the one-queued index would refuse a second. It is the only way a claimed job goes back to queued
   (the job guard of 0013 otherwise allows only `claim_jobs` and `finish_job`).
 - `receipt_sign_input(job, claim)` (owner function, `EXECUTE` for `levyrail_worker` only) returns the
@@ -248,10 +254,15 @@ Old signatures stay valid; verifiers report `valid_key_retired` (ADR-018 §6).
 ### 2.8 Erasure
 
 `erasure_apply` deletes the org's `receipt_signatures` rows (their payload holds the target host and
-check times) and cancels its queued or claimed `receipt_sign` and `receipt_resign` jobs (owner path).
+check times). `receipt_signatures` carries the erasure guard `zz_erasure_guard('refuse')` (0065,
+`erasure_pass`) like every other content table, so a signature insert and an erasure of the same org
+are serialised the same way: an insert that would commit after the erasure is refused, and no
+signature of an erased org survives. The table joins the erasure completeness test.
 `erase_account`'s refusal `refused_active_actions` (0068, 0108: any queued or claimed job) leaves
 these two kinds out, so an erasure is never blocked by signing, for example while signing is off for
-days. A JWS already given out stays verifiable off-line; that is inherent in a signature.
+days. The erasure does not touch jobs (0068's lock order keeps no row of `jobs` or `actions` in it):
+a signing job of an erased org stays queued or claimed until the worker runs it, `receipt_sign_input`
+refuses it (`receipt_org_erased`), and the worker ends it as done. A JWS already given out stays verifiable off-line; that is inherent in a signature.
 
 ### 2.9 Wording
 
@@ -299,21 +310,24 @@ that is not `VERIFIED` (rule 6); no compliance, tax or legal claim (rule 10).
    commits, a second job is queued, the claimed job is refused with `receipt_content_changed`, and
    the newest content ends up signed. A late `execution_reports` row after signing at `UNKNOWN`
    enqueues a job and signs a new version (no false drift). No API session can cancel a signing job.
-   `defer_job` with a job already queued behind ends the claimed one as done.
+   `defer_job` with a job already queued behind, also one whose transaction commits while
+   `defer_job` runs, ends the claimed one as done and raises no error.
 7. Revocation: the re-sign function enqueues only actions that were signed, only by revoked keys,
    in orgs not erased; re-sign with equal bytes stores a new row at the same version; with different
    bytes stores nothing and logs `receipt_drift`.
 8. Erasure removes the org's signatures and leaves the other org's; it succeeds while signing jobs
-   are queued or claimed and signing is off, and cancels those jobs.
+   are queued or claimed and signing is off; a signature insert concurrent with the erasure leaves
+   no row (erasure guard); erasure while a signing job is claimed does not deadlock; the job of an
+   erased org is then ended by the worker with `receipt_org_erased`.
 
 ## 5. Plan (each PR is `core`; C4 is the gate)
 
 1. Migration: `receipt_signing_keys`, its guard and three key functions; `receipt_signatures` with
-   row-level security, same-tenant check and append-only guard; erasure. Tests 1, 4 (table part), 8.
+   row-level security, same-tenant check, append-only guard and erasure guard; erasure. Tests 1, 4 (table part), 8.
 2. Migration: job kinds `receipt_sign` and `receipt_resign` with their unique index, the enqueue
    trigger, `finish_job`'s refusal, `defer_job`, `receipt_sign_input`, `record_receipt_signature`,
-   the public lookup's signatures, the re-sign ops function, erasure's cancel of these jobs and its narrowed `refused_active_actions`
-   check. Tests 2, 3
+   the public lookup's signatures, the re-sign ops function and the narrowed
+   `refused_active_actions` check. Tests 2, 3
    (database part), 4, 6.
 3. Worker: config and key check (§2.2), the signing job with self-verification. Tests 3, 5, 7.
 
