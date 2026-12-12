@@ -80,7 +80,10 @@ A payer check alone proves only that the authorizer equals the wallet the org na
 org controls it. Org A could name org B's wallet and payee and report B's public transaction. So a
 payment must prove **which action it pays for**:
 
-- **The payment nonce.** Drawn **once per action**, the first time its execution token is issued:
+- **The payment nonce.** Only for `x402.payment` actions. Drawn **once per action**, the first time
+  its execution token is issued, in the token-issue transaction under the action row lock
+  (`payment_nonce = coalesce(payment_nonce, gen_random_bytes(32))`, with `payment_nonce_at` set
+  the same way, so two concurrent issues return the same value; C1 7656565622):
   32 bytes from `gen_random_bytes`, stored with the action under a global `UNIQUE` index (C1).
   Every token response for the action, including a replay with the same `Idempotency-Key` (ADR-007
   §2.3), returns the same value as `x402.nonce` (0x and 64 hex; C3's contract, an additive field).
@@ -109,20 +112,29 @@ value)`, both from the token's proxy address. The check pairs a `Transfer` only 
   a block that was reorged out is refused as `sources_disagree`). A source that does not answer the
   `finalized` tag is `source_unusable`.
 - **Time:** the block's `timestamp` (from that block read) must be after the moment the action's
-  nonce was drawn (the database clock). With a matching nonce an earlier block is impossible, so a
+  nonce was drawn (`payment_nonce_at`, the database clock). With a matching nonce an earlier block is impossible, so a
   block before, or within 5 seconds of, that moment means a clock or source error: `unknown`
   `clock_anomaly`, never `fail` and never `pass`.
 
 ### 2.5 Re-checks (C1 7653466900; amends ADR-015 §2.1)
 
-- `record_verification` gains two things, in its one transaction (rule 3):
+- `record_verification` gains three things, in its one transaction (rule 3):
   - when the `chain_payment` result is `unknown` with a re-checked reason (§2.2), it queues the next
     `verify` job with `run_after`: from 1 minute, doubling, at most 1 hour between tries, until 24
     hours after the first read; the read at or after that limit records `finality_timeout`;
   - when the verdict it would write equals the action's current verification status (an
     `UNKNOWN` read again as `UNKNOWN`), it stores the result row and ends the job **without** a
     new event. So a receipt gets a new version (and a new signature, ADR-018a §2.5) only when the
-    verdict changes: at most two versions per payment from this check.
+    verdict changes: at most two versions per payment from this check. The signed `checks[]`
+    (ADR-018 §2) are those cited by the latest verification event, so a row written without an
+    event never changes the signed payload, and a deferred signing job is not refused as drift;
+  - it applies the per-org evidence key of 0106 (today only for `connector_read`) to a
+    `chain_payment` `pass` too: `provider` `base`, `object_id` = chain id + tx hash + `Transfer`
+    log index.
+- **Order and limits** (C1 7656565622): the next `verify` job is inserted **after** `finish_job` ends
+  the claimed one, in the same transaction (`jobs_one_open_per_action_kind`, 0013, is not deferred).
+  The limits below are counted under one advisory lock, so two verifiers cannot both take the last
+  slot.
 - **Cost limits:** at most 20 open re-check jobs per org and 500 in all; beyond that the read ends as
   `unknown` `recheck_limit`, listed for manual review. A hash that is not found within one hour ends
   as `not_found` (terminal). The report accepts any short ASCII id as `transaction` (ADR-009 §2.6),
@@ -195,7 +207,8 @@ JSON-RPC uses `POST`, so the GET-only connector port does not fit. A separate po
   receipt would look like a mainnet one.
 - **Public receipt (mainnet only):** a `chain_payment` row carries `address_class` `public` (ADR-015
   `p_checks`), so a `pass` counts for eligibility under spec §6.6. The public receipt and the signed
-  payload carry **no** transaction hash, address, amount or block: those stay in the private
+  payload carry **no** transaction hash, address, amount, block or reason code (the signed payload has
+  the check name and its result only): those stay in the private
   evidence. This adds to what §6.6 makes public, so the spec PR lists it (rule 8).
 - **Residual link, stated:** the public receipt still shows `target.host` (the paid resource's host)
   and the check's time, and the resource's `pay_to` is public in its 402 answer, so a reader may find
