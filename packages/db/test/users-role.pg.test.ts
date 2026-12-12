@@ -206,6 +206,30 @@ describePg("users.role (0109, real Postgres)", () => {
     expect(agent).not.toHaveProperty("userId");
   });
 
+  it("a person key of a user with no person (insertable by the runtime role) reads as viewer, in either org", async () => {
+    // C4 7661669893: the runtime role may insert a user with the default `owner` and no person
+    // (0027). A key of such a user must never carry `owner`.
+    const lone: Record<string, string> = {};
+    for (const m of [A, B]) {
+      const id = crypto.randomUUID();
+      await pgx.app.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('app.org_id', ${m.org}, true)`);
+        await tx.execute(
+          sql`insert into users (id, org_id, display_name) values (${id}::uuid, ${m.org}::uuid, 'No person')`,
+        );
+      });
+      expect(await roleOf(id)).toBe("owner");
+      lone[m.org] = (await createApiKey(pgx.admin, m.org, ["approvals:decide"], { pepper, userId: id })).key; // prettier-ignore
+    }
+    for (const m of [A, B]) {
+      const k = await verifyApiKey(pgx.app, lone[m.org] ?? "", { pepper });
+      expect(k.orgId).toBe(m.org);
+      expect(k.role).toBe("viewer");
+      // The org's signed-in user keeps its role.
+      expect((await verifyApiKey(pgx.app, m.personKey, { pepper })).role).toBe("owner");
+    }
+  });
+
   it("the migration stops when a user exists in an account org (a database seeded with one)", async () => {
     const p = { parent: await createOrg(pgx.admin, "Account", "platform") };
     await admin(

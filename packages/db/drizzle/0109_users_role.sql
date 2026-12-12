@@ -71,6 +71,8 @@ $$;
 --> statement-breakpoint
 -- resolve_session of 0030 with the role of the session's user, read with the session row on
 -- every request (§2.1: no cache across requests, so a lowered role applies to the next request).
+-- Both lookups fail closed (C4 7661669893): a user with no person (one the runtime role may insert,
+-- with the default `owner`, 0027) reads as `viewer`, the least role, never as its stored role.
 -- The return type changes, so the function is made anew with the same owner rights and grant.
 DROP FUNCTION resolve_session(uuid, text);
 --> statement-breakpoint
@@ -82,7 +84,7 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_
          s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
            AND NOT EXISTS (SELECT 1 FROM public.people p
                            WHERE p.id = s.person_id AND p.deleted_at IS NOT NULL),
-         u.role
+         CASE WHEN u.person_id IS NULL THEN 'viewer' ELSE u.role END
   FROM public.sessions s
   JOIN public.users u ON u.id = s.user_id AND u.org_id = s.org_id
   WHERE s.id = p_id AND s.secret_hash = p_secret_hash
@@ -92,8 +94,8 @@ REVOKE ALL ON FUNCTION resolve_session(uuid, text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION resolve_session(uuid, text) TO levyrail_app;
 --> statement-breakpoint
--- find_api_key of 0094 with `role`: the role of the key's user for a person key, null for an
--- agent key (an agent holds no role; its scopes are its key's). Same owner rights and grant.
+-- find_api_key of 0094 with `role`: the role of the key's user for a person key (`viewer` when
+-- that user has no person, as above), null for an agent key (an agent holds no role; its scopes are its key's). Same owner rights and grant.
 DROP FUNCTION find_api_key(text);
 --> statement-breakpoint
 CREATE FUNCTION find_api_key(p_prefix text)
@@ -105,7 +107,8 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_
          public.org_locked(k.org_id),
          k.expires_at IS NOT NULL AND k.expires_at <= statement_timestamp(),
          k.sandbox,
-         (SELECT u.role FROM public.users u WHERE u.id = k.user_id AND u.org_id = k.org_id)
+         (SELECT CASE WHEN u.person_id IS NULL THEN 'viewer' ELSE u.role END
+            FROM public.users u WHERE u.id = k.user_id AND u.org_id = k.org_id)
   FROM public.api_keys k WHERE k.prefix = p_prefix
 $$;
 --> statement-breakpoint
