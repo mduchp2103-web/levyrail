@@ -34,18 +34,18 @@ The payload is a JSON object built by copying an allowlist from the database (AD
 `receipt_sign_input`, is the only builder), never by deleting from the private receipt. Its
 top-level keys are exactly these (C4 point 2; ADR-018a §2.4 step 5 refuses any other):
 
-| Key                     | Value                                                                                                                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `iss`                   | The API's public origin, as configured for the key (ADR-018a §2.1), e.g. `https://api.levyrail.com`; no path, no trailing slash                                   |
-| `schema`                | `levyrail.signed_receipt.v1`                                                                                                                                      |
-| `action_id`             | The action's id (UUID, lower case); the public receipt shows it too (§6.6)                                                                                        |
-| `receipt_version`       | Integer ≥ 1 (ADR-018a §2.4 step 6). The only number in the payload                                                                                                |
-| `type`                  | The action type, as on the receipt: an ASCII label of the action contract's type pattern; `custom.<verb>` is allowed, a short label, not free text                |
-| `snapshot`              | `{ "hash" }`, 64 lower-case hex: the approved snapshot (rule 4)                                                                                                   |
-| `target`                | `{ "host" }`, lower-case ASCII (an IDN as its A-label), only under the public-host rule of spec §6.6; otherwise absent, never `{}` or `null`                      |
-| `execution`             | `{ "status", "closed_at" }`: `SUCCEEDED`, `FAILED` or `UNKNOWN` (a closed state, §3), and the time it closed                                                      |
-| `verification`          | `{ "status", "evidence_level", "checks" }`: `status` of `VERIFIED`, `FAILED`, `UNKNOWN`, `NOT_CHECKED`; `evidence_level` of the receipt, or `null`                |
-| `verification.checks[]` | `{ "check", "result", "checked_at" }` for every check the latest verification cites: `check` a label (`^[a-z][a-z0-9_]{0,63}$`), `result` `pass`/`fail`/`unknown` |
+| Key                     | Value                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `iss`                   | The API's public origin, as configured for the key (ADR-018a §2.1), e.g. `https://api.levyrail.com`; no path, no trailing slash                                                            |
+| `schema`                | `levyrail.signed_receipt.v1`                                                                                                                                                               |
+| `action_id`             | The action's id (UUID, lower case); the public receipt shows it too (§6.6)                                                                                                                 |
+| `receipt_version`       | Integer ≥ 1 (ADR-018a §2.4 step 6). The only number in the payload                                                                                                                         |
+| `type`                  | The action type, as on the receipt: an ASCII label of the action contract's type pattern; `custom.<verb>` is allowed, a short label, not free text                                         |
+| `snapshot`              | `{ "hash" }`, 64 lower-case hex: the approved snapshot (rule 4)                                                                                                                            |
+| `target`                | `{ "host" }`, lower-case ASCII (an IDN as its A-label), only under the public-host rule of spec §6.6; otherwise absent, never `{}` or `null`                                               |
+| `execution`             | `{ "status", "closed_at" }`: `SUCCEEDED`, `FAILED` or `UNKNOWN` (a closed state, §3); `closed_at` the time it closed, `null` while `UNKNOWN` (the database sets it only for the other two) |
+| `verification`          | `{ "status", "evidence_level", "checks" }`: `status` of `VERIFIED`, `FAILED`, `UNKNOWN`, `NOT_CHECKED`; `evidence_level` of the receipt, or `null`                                         |
+| `verification.checks[]` | `{ "check", "result", "checked_at" }` for every check the latest verification cites: `check` a label (`^[a-z][a-z0-9_]{0,63}$`), `result` `pass`/`fail`/`unknown`                          |
 
 - **Times** are RFC 3339 strings in UTC with exactly three fractional digits and `Z`
   (`2026-12-16T14:00:00.000Z`; C4 (a), C1 7647388573), formatted in `receipt_sign_input`; the
@@ -216,7 +216,7 @@ No credential, `Cache-Control: public, max-age=300`, never `no-store`. Reads onl
 | `invalid_signature`, `malformed`, `wrong_issuer`, `unknown_kid`, `payload_mismatch` | "This signature does not check out"                                                                                                                  |
 | `[]`, a sandbox action                                                              | "Sandbox actions are not signed"                                                                                                                     |
 | `[]`, the receipt is held for manual review (too large, drift)                      | "Not signed: held for review by Levyrail"                                                                                                            |
-| `[]`, action closed before the first key's `activated_at`, unchanged since          | "Not signed: issued before receipt signing started"                                                                                                  |
+| `[]`, last change before the first key's `activated_at`, none since                 | "Not signed: issued before receipt signing started"                                                                                                  |
 | `[]`, otherwise                                                                     | "Not signed yet"                                                                                                                                     |
 | an older version, only `key_revoked`, newer one valid                               | the newer version's verdict, and "an earlier version's signature used a revoked key"                                                                 |
 
