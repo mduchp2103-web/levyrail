@@ -61,18 +61,30 @@ CREATE TABLE budget_spent_months (
 
 ### 2.2 Kept by the entry's own transaction
 
-An `AFTER INSERT` trigger on `cost_entries` (`cost_entries_month_spent`, SECURITY DEFINER, pinned
-search_path) changes the row of the entry's budget and month in the same transaction as the entry
-(rule 3). The budget is the one of the operation's reservation: there is at most one
-(`cost_reservations_operation_id_unique`, 0019), and its budget never changes (`guard_cost_rows`,
-0054). **An entry whose operation has no reservation is refused** (`check_violation`). The scan
-reaches entries only through a reservation, so such an entry would be counted later, once a
-reservation appears, while the total skipped it. No real path writes one: `stamp_cost_rows` lets an
-`adjustment` through whatever the operation's status, so the refusal closes that gap. The month is
-`date_trunc('month', occurred_at AT TIME ZONE 'UTC')::date`, whatever the session's time zone.
-`occurred_at` has been stamped by the database since 0054.
+A **statement-level** trigger on `cost_entries`
+(`AFTER INSERT … REFERENCING NEW TABLE AS ins FOR EACH STATEMENT`, `cost_entries_month_spent`,
+SECURITY DEFINER, pinned search_path) changes the rows of the touched budgets and months in the same
+transaction as the entries (rule 3). The budget is the one of the operation's reservation: there is
+at most one (`cost_reservations_operation_id_unique`, 0019), and its budget never changes
+(`guard_cost_rows`, 0054). **An entry whose operation has no reservation is refused**
+(`check_violation`). The scan reaches entries only through a reservation, so such an entry would be
+counted later, once a reservation appears, while the total skipped it. No real path writes one:
+`stamp_cost_rows` lets an `adjustment` through whatever the operation's status, so the refusal
+closes that gap. The month is `date_trunc('month', occurred_at AT TIME ZONE 'UTC')::date`, whatever
+the session's time zone. `occurred_at` has been stamped by the database since 0054.
 
-For an entry `e` of operation `o` in month `m`, the change `Δ` is:
+**What the trigger computes.** Let `c(o, m)` be an operation's contribution to a month, as the scan
+counts it: its adjustments plus its reconciled entries if it has any in `m`, else its metered
+entries (`overage` never counts). For each `(o, m)` touched by the statement, the trigger adds
+`Δ = c(o, m) over all of o's entries − c(o, m) over o's entries not in ins` to the row of o's budget
+and month `m`. This is correct for any batch, including one statement with several entries of one
+operation. A row-level trigger is not: an `AFTER ROW` trigger fires at the end of the statement and
+sees every row of it, so two `reconciled` rows inserted together would each see the other as
+"already there", and the metered sum would never be subtracted (C4's review of be066e8b). Every
+writer on main inserts one row per statement today. The total is an invariant for every future
+writer anyway.
+
+For a single entry `e` of operation `o` in month `m`, that `Δ` is (the explanation, not the code):
 
 | `e.kind`     | `Δ`                                                                                                         |
 | ------------ | ----------------------------------------------------------------------------------------------------------- |
@@ -81,14 +93,13 @@ For an entry `e` of operation `o` in month `m`, the change `Δ` is:
 | `reconciled` | `e.amount` if `o` already has a `reconciled` entry in `m`; otherwise `e.amount − (sum of o's metered in m)` |
 | `overage`    | `0`                                                                                                         |
 
-The scan counts, for each operation and month, the adjustments plus either the reconciled entries
-(if there is at least one) or the metered ones. Each row above changes that count by exactly `Δ`, so
-the running total equals the scan after every insert. `stamp_cost_rows` (0054) accepts `metered`
-only while the operation is PENDING and `reconciled` only while it is METERED, so a metered entry
-never follows a reconciled one. An operation metered in one month and reconciled in the next gets
-the full reconciled amount in the later month, because its metered sum there is 0, exactly as the
-scan counts it. The trigger reads only `o`'s own entries, through
-`cost_entries_operation_kind_source_key`, so its cost does not grow with the budget.
+Each row above changes `c(o, m)` by exactly `Δ`, so the running total equals the scan after every
+insert. `stamp_cost_rows` (0054) accepts `metered` only while the operation is PENDING and
+`reconciled` only while it is METERED, so a metered entry never follows a reconciled one. An
+operation metered in one month and reconciled in the next gets the full reconciled amount in the
+later month, because its metered sum there is 0, exactly as the scan counts it. The trigger reads
+only `o`'s own entries, through `cost_entries_operation_kind_source_key`, so its cost does not grow
+with the budget.
 
 The row is written with `INSERT … ON CONFLICT (budget_id, month) DO UPDATE`. Every writer of
 `cost_entries` already holds the budget `FOR UPDATE` before it writes, in the lock order budget →
@@ -118,12 +129,15 @@ is out of scope.
 
 ### 2.4 Backfill and drift
 
-- **Backfill.** The migration first takes `LOCK cost_entries IN SHARE ROW EXCLUSIVE MODE` (the level
-  `CREATE TRIGGER` needs, so there is no lock upgrade later) and
-  `LOCK cost_reservations IN SHARE MODE`. It then fills the table from the oracle, for every budget
-  and every month that has entries, and creates the trigger in the same transaction. No entry can
-  land between the two. Before that, it checks that no stored entry lacks a reservation, and stops
-  if one does.
+- **Backfill.** The migration sets a `lock_timeout` (e.g. 10 s) and is safe to rerun: it runs in one
+  transaction, and a timeout rolls all of it back. It takes `LOCK cost_reservations IN SHARE MODE`
+  **first**, then `LOCK cost_entries IN SHARE ROW EXCLUSIVE MODE` (the level `CREATE TRIGGER` needs,
+  so there is no lock upgrade later). The writers' order is budget → reservation → entry, so a
+  writer that already holds `cost_reservations` blocks the migration's first lock while the
+  migration holds nothing, and no deadlock can abort a deploy. It then checks that no stored entry
+  lacks a reservation (and stops if one does), fills the table from the raw oracle for every budget
+  and month that has entries, and creates the trigger, all in the same transaction, so no entry can
+  land between the fill and the trigger.
 - **The old scan becomes the oracle.** 0096 already has the same scan as
   `budget_month_spent(budget, at)`, floored at 0. It is split:
   `budget_month_spent_raw(budget, month date)` returns the value before the floor (the drift check
@@ -188,6 +202,9 @@ is out of scope.
    kind `stamp_cost_rows` would let through), and the backfill stops on such a stored entry.
    - **4a.** With a session time zone other than UTC (e.g. `Pacific/Kiritimati`), an entry and a
      reserve near a month boundary use the UTC month.
+   - **4b.** **Several entries in one statement:** one owner-inserted multi-row `INSERT` of two
+     `reconciled` rows of one operation in a month that had only metered entries, and another of a
+     `metered` and a `reconciled` row. The oracle holds after each.
 5. Tenant: B cannot read A's rows. No app or worker role can insert, update or delete a row. A row
    whose `org_id` is not its budget's is refused.
 6. Backfill: a database with entries written before the migration has, after it, exactly the
@@ -209,7 +226,8 @@ metered reservations must stay within 2× its time at 0. A second run with N exp
 2. Later and optional: `budget-read.ts` and the ops snapshot read the table, plus the drift count in
    the snapshot.
 
-## 7. Open question (C4 at the gate)
+## 7. Decided at the gate
 
-- Should the drift check also run in CI's tests/critical, as a database-wide invariant after the
-  full suite, or only in the ops snapshot? Proposal: both.
+- The drift check runs in both places (C4, #1342 7676933347). C4 adds a tests/critical case that
+  runs `budget_month_spent_drift()` after a mixed cost workload, once the migration is merged. Test
+  1 stays the migration PR's own proof.
