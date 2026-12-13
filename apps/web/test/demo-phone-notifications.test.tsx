@@ -111,7 +111,18 @@ describe("phone rules for these cards", () => {
   it("leaves room for a two-line label beside a check box, so labels do not overlap", () => {
     const rule =
       /table\.cards td:has\(> input\[type="checkbox"\]\)\s*\{([^}]*)\}/.exec(phone)?.[1] ?? "";
-    expect(rule).toMatch(/min-height:\s*calc\(2 \* 1\.6 \* 13px \+ 8px\)/);
+    // One size for the label and the room it gets (C7's nit on #1343; C4 OK 7680514768): the
+    // custom properties, put back in, give exactly the old value, and the label uses them.
+    const declared = (name: string) =>
+      new RegExp(`${name}:\\s*([^;]+);`).exec(phone)?.[1]?.trim() ?? "";
+    const resolved = (/min-height:\s*([^;]+);/.exec(rule)?.[1] ?? "").replace(
+      /var\((--[\w-]+)\)/g,
+      (_, name: string) => declared(name),
+    );
+    expect(resolved).toBe("calc(2 * 1.6 * 13px + 8px)");
+    const label = /table\.cards td::before\s*\{([^}]*)\}/.exec(phone)?.[1] ?? "";
+    expect(label).toMatch(/font-size:\s*var\(--card-label-size\);/);
+    expect(label).toMatch(/line-height:\s*var\(--card-label-line\);/);
   });
 
   it("gives a check box in a card a 24px target (WCAG 2.5.8)", () => {
