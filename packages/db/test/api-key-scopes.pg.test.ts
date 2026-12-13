@@ -144,7 +144,7 @@ describePg("person-only API key scopes of ADR-008", () => {
       }
     }
     expect(await count(client.org)).toBe(0);
-    // ADR-017 §2.5: the parent exception is closed, so an agency user may not hold a client's
+    // ADR-017 §2.6 (and §2.5): the parent exception is closed, so an agency user may not hold a client's
     // key even with approvals:decide alone; the refusal is the same-org check's.
     await expectDbError(
       onClient(["approvals:decide"], agency.user),

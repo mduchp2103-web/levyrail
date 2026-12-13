@@ -191,6 +191,48 @@ describePg("approvals.approver_role and the role check (0110, real Postgres)", (
     await setRole(t.user, "owner");
   });
 
+  it("an approval written without the trigger (as rows before 0110) reads approver_role owner", async () => {
+    // ADR-017 §5 item 1: the column default is what every earlier row got when 0110 added it.
+    const a = await pending(ten.A);
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("alter table approvals disable trigger approvals_tenant_role");
+      await c.query(
+        `insert into approvals (id, org_id, action_id, decision, approver_user_id, snapshot_hash, decided_at)
+         values (gen_random_uuid(), $1, $2, 'approve', $3, $4, $5)`,
+        [ten.A.org, a.id, ten.A.user, a.snapshotHash, T0],
+      );
+      await c.query("rollback");
+    } finally {
+      c.release();
+    }
+    const [col] = await admin<{ d: string }>(
+      sql`select column_default as d from information_schema.columns
+          where table_name = 'approvals' and column_name = 'approver_role'`,
+    );
+    expect(col?.d).toBe("'owner'::text");
+  });
+
+  it("the parent exception is closed for chat_identities.user_id too, in two agencies", async () => {
+    for (const tag of ["Agency X", "Agency Y"]) {
+      const agency = await createOrg(pgx.admin, tag, "platform");
+      const childOrg = await createOrg(pgx.admin, `Client of ${tag}`, "seller", agency);
+      const [u] = await admin<{ id: string }>(
+        sql`insert into users (id, org_id, display_name) values (gen_random_uuid(), ${agency}::uuid, 'Agency approver') returning id`,
+      );
+      if (u === undefined) throw new Error("no agency user");
+      const word = `${String(++n)}x`;
+      await expectDbError(
+        admin(
+          sql`insert into chat_identities (id, org_id, user_id, provider, external_id, destination, destination_label, state, linked_at)
+              values (gen_random_uuid(), ${childOrg}::uuid, ${u.id}::uuid, 'telegram', ${`tg-${word}`}, ${`chat-${word}`}, ${`@${word}`}, 'pending', now())`,
+        ),
+        /cross-tenant reference: user_id/,
+      );
+    }
+  });
+
   it("the role check is an allow-list: a role nobody listed is refused", async () => {
     // Every value the column allows is covered above; the check names the deciding roles, so
     // `viewer`, the only other one, is the refusal. The function's text holds no deny-list.

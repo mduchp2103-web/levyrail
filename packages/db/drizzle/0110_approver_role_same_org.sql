@@ -7,7 +7,8 @@ ALTER TABLE "approvals" ADD CONSTRAINT "approvals_approver_role_known" CHECK ("a
 -- §2.5: the parent exception of check_refs_same_org (0021) closes. Before it does, every
 -- column that goes through the users branch is counted for rows that use the exception (a user
 -- of another org, which can only be the row org's parent). If there is one, the migration stops:
--- no existing row is silently invalidated. The columns are read from the catalog, so a column
+-- no existing row is silently invalidated. Every row counts, a revoked key's too: stricter than
+-- ADR-017 §5 item 1 ("live"), so a row is decided by a person, never assumed harmless. The columns are read from the catalog, so a column
 -- added later is never missed.
 DO $$
 DECLARE
@@ -22,6 +23,9 @@ BEGIN
        AND NOT t.tgisinternal
        AND split_part(a.arg, ':', 2) = 'users'
   LOOP
+    -- Held until the migration commits, so no row that uses the exception can be inserted
+    -- between this count and the replacement of the function below.
+    EXECUTE format('LOCK TABLE %s IN SHARE MODE', r.tbl);
     EXECUTE format(
       'SELECT EXISTS (SELECT 1 FROM %s x JOIN public.users u ON u.id = x.%I WHERE u.org_id <> x.org_id)',
       r.tbl, r.col) INTO hit;
