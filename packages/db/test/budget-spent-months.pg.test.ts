@@ -447,7 +447,7 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
       hold("A", 1_000n),
       ...ops.map((op, i) => entry("A", op, BigInt(10 + i), 1n)),
       hold("A", 1_000n),
-      entry("A", ops[0] ?? "", -3n, 1n, { kind: "adjustment" }),
+      entry("A", ops[0], -3n, 1n, { kind: "adjustment" }),
     ]);
     expect(await drift()).toEqual([]);
   });
