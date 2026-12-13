@@ -1,19 +1,40 @@
 -- Hand-written, first (ADR-004c §2.4): every table lock this migration needs, before any DDL.
--- Writers take them in two orders (a reserve: reservation, then budget; a usage write: budget,
--- reservation, entry; a signup: organization, then budget), so no fixed order is safe. Each try
--- takes all four with a 200 ms lock_timeout, below deadlock_timeout (1 s): a writer waits on this
--- migration less than that and is never a deadlock victim. A try that times out rolls back what it
--- took (a subtransaction) and the next starts after a short pause. Held until commit: no entry
--- lands between the fill and the trigger. After 100 tries the whole migration rolls back; it is
--- safe to rerun.
+-- Writers take them in more than one order (a reserve: reservation, then budget; a usage write:
+-- budget, reservation, entry; a signup: organization, then budget), so no fixed order is safe.
+-- * 0112 must be the first pending migration of its run: the migrator runs every pending
+--   migration in one transaction, and a lock an earlier one still holds (e.g. 0111's triggers on
+--   cost_events) could make a writer wait on this transaction without limit. If this transaction
+--   already holds a SHARE or stronger lock on a table it did not create, 0112 stops before it
+--   locks anything (the whole run rolls back: release the earlier migrations in a deploy without
+--   0112 first). A fresh database passes: its tables are all created in this transaction.
+-- * Each try takes all four locks with a lock_timeout of at most deadlock_timeout / 5 (200 ms at
+--   the default 1 s). A try that times out rolls back what it took (a subtransaction) and the next
+--   starts after a short pause. So this migration never waits on a writer longer than that at a
+--   time, a writer waits on it at most about three tries' timeouts, under deadlock_timeout, and is
+--   never a deadlock victim; once the four are held the migration waits on no writer.
+-- * Held until commit: no entry lands between the fill and the trigger. After 100 tries the
+--   whole migration rolls back; it is safe to rerun.
 DO $$
 DECLARE
   was text := current_setting('lock_timeout');
+  try_ms integer := least(200, floor(extract(epoch FROM current_setting('deadlock_timeout')::interval) * 1000 / 5));
   tries integer := 0;
 BEGIN
+  IF EXISTS (SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.granted
+                AND l.mode IN ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock',
+                               'AccessExclusiveLock')
+                AND n.nspname <> 'drizzle' AND c.xmin <> pg_current_xact_id()::xid) THEN
+    RAISE EXCEPTION '0112: an earlier migration of this run holds table locks; release it in a deploy without 0112 first'
+      USING ERRCODE = 'lock_not_available';
+  END IF;
+  IF try_ms < 20 THEN
+    RAISE EXCEPTION '0112: deadlock_timeout is too short (%) for the lock tries', current_setting('deadlock_timeout');
+  END IF;
   LOOP
     BEGIN
-      PERFORM set_config('lock_timeout', '200ms', true);
+      PERFORM set_config('lock_timeout', try_ms || 'ms', true);
       LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE;
       LOCK TABLE budgets IN EXCLUSIVE MODE;
       LOCK TABLE cost_reservations IN SHARE MODE;
