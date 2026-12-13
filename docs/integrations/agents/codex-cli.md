@@ -1,0 +1,88 @@
+# Connect OpenAI Codex CLI to Levyrail
+
+Codex CLI connects to Levyrail's remote MCP server over HTTP. Nothing to install.
+
+## Before you start
+
+- In the Levyrail dashboard, open the **Keys** page and create an **agent** key. It starts with `lr_`
+  and is shown only once.
+- The server address is `https://mcp.levyrail.com/mcp`. Your dashboard shows the exact address; use
+  that one if it differs.
+
+## Add the server (remote, recommended)
+
+Codex can read the key from an environment variable, so the key is never written to a file.
+
+1. Add the server once. This writes only the address and the variable's name to
+   `~/.codex/config.toml`, not the key:
+
+   ```bash
+   codex mcp add levyrail --url https://mcp.levyrail.com/mcp \
+     --bearer-token-env-var LEVYRAIL_API_KEY
+   ```
+
+   The entry it writes looks like this:
+
+   ```toml
+   [mcp_servers.levyrail]
+   url = "https://mcp.levyrail.com/mcp"
+   bearer_token_env_var = "LEVYRAIL_API_KEY"
+   ```
+
+2. Each time you start Codex, set the key for that terminal only (macOS or Linux, bash or zsh). Paste
+   the key and press Enter; nothing appears on screen and nothing goes into your shell history:
+
+   ```bash
+   read -rs LEVYRAIL_API_KEY && export LEVYRAIL_API_KEY
+   codex
+   ```
+
+3. Check the server with `codex mcp list`.
+
+Do not put the key in your shell profile to save this step.
+
+## Fallback: run the server on your computer (stdio)
+
+Available once the package `@levyrail/mcp-server` is published. It is not published yet; do not use
+this block until then. It needs Node.js 20 or later. This form writes the key into
+`~/.codex/config.toml`, your user file:
+
+```bash
+read -rs LEVYRAIL_API_KEY
+codex mcp add levyrail --env LEVYRAIL_API_URL=https://api.levyrail.com \
+  --env LEVYRAIL_API_KEY="$LEVYRAIL_API_KEY" -- npx -y @levyrail/mcp-server
+unset LEVYRAIL_API_KEY
+```
+
+## Keep the key safe
+
+- Keep the key in an environment variable set for one terminal, or in your user file
+  `~/.codex/config.toml`.
+- Never put it in a project file that may be committed to git (a project's `.codex/config.toml`,
+  `.env`), never in a shell profile, and never paste it into the chat.
+- When you are done trying, revoke the key on the **Keys** page.
+
+## What the agent can do
+
+Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_receipt` and
+`report_result`. None of them approves an action. A person approves in the dashboard.
+
+## Check that it works
+
+1. Ask Codex: "Propose a custom.hello action with Levyrail."
+2. Open the Levyrail dashboard and approve the action yourself. Never let the agent click for you.
+3. Ask Codex to read the receipt of that action.
+
+## Sources
+
+- OpenAI Codex docs, "Model Context Protocol": https://developers.openai.com/codex/mcp (checked
+  2026-12-13). The page was not reachable from our session; we read only its search summary, which
+  gives `~/.codex/config.toml`, project `.codex/config.toml` for trusted projects, `url`,
+  `bearer_token_env_var` and `http_headers`. **Not confirmed from the page itself; do not publish
+  this page until the steps are run.**
+- Codex CLI source, the `codex mcp` command:
+  https://github.com/openai/codex/blob/main/codex-rs/cli/src/mcp_cmd.rs (checked 2026-12-13).
+  Confirms `codex mcp add [OPTIONS] <NAME> (--url <URL> | -- <COMMAND>...)`, `--bearer-token-env-var`
+  (HTTP only), `--env KEY=VALUE` (stdio only), `codex mcp list`, and that `add` writes to
+  `~/.codex/config.toml`.
+- Not yet run against Levyrail's server.
