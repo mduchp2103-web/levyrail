@@ -267,7 +267,7 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
     await entry("B", op, 7n, 1n, { kind: "reconciled", level: "request", occurredAt: now.at });
     expect(await stored("B", now.day)).toBe(add(before.now, 57n));
     // A metered entry after a reconciled one adds nothing. stamp_cost_rows takes metered only
-    // while PENDING, so it is written as the owner with that trigger off, in this transaction.
+    // while PENDING, so it is written as the owner with that trigger off, and on again before commit.
     const c = await pgx.adminPool.connect();
     try {
       await c.query("begin");
@@ -278,12 +278,18 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
          values (gen_random_uuid(), $1, $2, 'metered', 900, 1, 'USD', 'fixture:late', $3)`,
         [ten.B.org, op, now.at],
       );
+      await c.query("alter table cost_entries enable trigger cost_entries_stamp");
       await c.query("commit");
     } finally {
       c.release();
     }
     expect(await stored("B", now.day)).toBe(add(before.now, 57n));
     expect(await drift()).toEqual([]);
+    const [trig] = await queryRows<{ on: string }>(
+      pgx.admin,
+      sql`select tgenabled as on from pg_trigger where tgname = 'cost_entries_stamp'`,
+    );
+    expect(trig?.on).toBe("O");
   });
 
   it("test 3: credits take the total below 0, and the reserve step still counts spent as 0", async () => {
