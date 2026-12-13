@@ -144,10 +144,12 @@ is out of scope.
   pending migration in one transaction, so 0112 must be the first pending migration of its run; a
   lock an earlier one still holds could make a writer wait on it without limit. 0112 checks this and
   stops before it locks anything if the transaction already holds a SHARE or stronger lock on a
-  table it did not create; the earlier migrations are then released in a deploy without 0112. It
-  then checks that no stored entry lacks a reservation (and stops if one does), fills the table from
-  the raw oracle for every budget and month that has entries, and creates the trigger, all in the
-  same transaction, so no entry can land between the fill and the trigger.
+  table it did not create while another client session is connected to the database; the earlier
+  migrations are then released in a deploy without 0112. An upgrade of several migrations with no
+  other session connected (no live writer) goes through. It then checks that no stored entry lacks a
+  reservation (and stops if one does), fills the table from the raw oracle for every budget and
+  month that has entries, and creates the trigger, all in the same transaction, so no entry can land
+  between the fill and the trigger.
 - **The old scan becomes the oracle.** 0096 already has the same scan as
   `budget_month_spent(budget, at)`, floored at 0. It is split:
   `budget_month_spent_raw(budget, month date)` returns the value before the floor (the drift check

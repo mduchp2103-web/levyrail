@@ -4,9 +4,11 @@
 -- * 0112 must be the first pending migration of its run: the migrator runs every pending
 --   migration in one transaction, and a lock an earlier one still holds (e.g. 0111's triggers on
 --   cost_events) could make a writer wait on this transaction without limit. If this transaction
---   already holds a SHARE or stronger lock on a table it did not create, 0112 stops before it
---   locks anything (the whole run rolls back: release the earlier migrations in a deploy without
---   0112 first). A fresh database passes: its tables are all created in this transaction.
+--   already holds a SHARE or stronger lock on a table it did not create while another client
+--   session is connected to the database (a writer may be live), 0112 stops before it locks
+--   anything (the whole run rolls back: release the earlier migrations in a deploy without 0112
+--   first). A fresh database passes (its tables are all created in this transaction), and so does
+--   an upgrade of several migrations with no other session connected.
 -- * Each try takes all four locks with a lock_timeout of at most deadlock_timeout / 5 (200 ms at
 --   the default 1 s). A try that times out rolls back what it took (a subtransaction) and the next
 --   starts after a short pause. So this migration never waits on a writer longer than that at a
@@ -25,7 +27,10 @@ BEGIN
               WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.granted
                 AND l.mode IN ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock',
                                'AccessExclusiveLock')
-                AND n.nspname <> 'drizzle' AND c.xmin <> pg_current_xact_id()::xid) THEN
+                AND n.nspname <> 'drizzle' AND c.xmin <> pg_current_xact_id()::xid)
+     AND EXISTS (SELECT 1 FROM pg_stat_activity a
+                  WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()
+                    AND a.backend_type = 'client backend') THEN
     RAISE EXCEPTION '0112: an earlier migration of this run holds table locks; release it in a deploy without 0112 first'
       USING ERRCODE = 'lock_not_available';
   END IF;
