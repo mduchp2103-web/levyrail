@@ -312,6 +312,9 @@ header > [role="alert"] {
   }
   table.cards td::before {
     content: attr(data-label);
+    /* Empty alternative text: a reader already says the column's name (C7 on #1328). A browser
+       that does not know the form drops the line and keeps the one above. */
+    content: attr(data-label) / "";
     position: absolute;
     left: 16px;
     width: 7em;
@@ -864,7 +867,8 @@ main.auth-card {
 
 /* The logo while the dashboard opens (index.html #splash; public/splash.js shows it on the first
    open of a session only): the rails draw, the sleepers come one by one, then it fades into the
-   page. It never takes a click: the page under it is already usable. */
+   page. While it covers the page it takes the taps meant for what is under it (#1309: no tap on
+   a button unseen); the fade ends hidden, so it takes none afterwards. */
 #splash {
   position: fixed;
   inset: 0;

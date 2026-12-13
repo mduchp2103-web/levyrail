@@ -121,33 +121,45 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       )}
       {!empty && (
         // `cards`: on a phone each row is a card, each value under its column's name (data-label).
-        <table className="cards" tabIndex={0} aria-labelledby="approvals-title">
-          <thead>
-            <tr>
-              <th>Action</th>
-              <th>Site</th>
-              <th>Post</th>
-              <th>Authorization</th>
-              <th>Execution</th>
-              <th>Verification</th>
-              <th>Offer ends</th>
+        <table role="table" className="cards" tabIndex={0} aria-labelledby="approvals-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader">Action</th>
+              <th role="columnheader">Site</th>
+              <th role="columnheader">Post</th>
+              <th role="columnheader">Authorization</th>
+              <th role="columnheader">Execution</th>
+              <th role="columnheader">Verification</th>
+              <th role="columnheader">Offer ends</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {shown.map((a) => (
-              <tr key={a.action_id}>
-                <td data-label="Action">
+              <tr role="row" key={a.action_id}>
+                <td role="cell" data-label="Action">
                   <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
                     {a.type}
                   </Link>
                   {isSandbox(a) && ` · ${SANDBOX}`}
                 </td>
-                <td data-label="Site">{a.site_id ?? "none"}</td>
-                <td data-label="Post">{a.post_id ?? "none"}</td>
-                <td data-label="Authorization">{a.status.authorization}</td>
-                <td data-label="Execution">{a.status.execution}</td>
-                <td data-label="Verification">{a.status.verification}</td>
-                <td data-label="Offer ends">{a.expires_at}</td>
+                <td role="cell" data-label="Site">
+                  {a.site_id ?? "none"}
+                </td>
+                <td role="cell" data-label="Post">
+                  {a.post_id ?? "none"}
+                </td>
+                <td role="cell" data-label="Authorization">
+                  {a.status.authorization}
+                </td>
+                <td role="cell" data-label="Execution">
+                  {a.status.execution}
+                </td>
+                <td role="cell" data-label="Verification">
+                  {a.status.verification}
+                </td>
+                <td role="cell" data-label="Offer ends">
+                  {a.expires_at}
+                </td>
               </tr>
             ))}
           </tbody>
