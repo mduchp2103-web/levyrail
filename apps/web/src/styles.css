@@ -254,6 +254,82 @@ header > [role="alert"] {
     flex: 1 0 100%;
     padding-bottom: 8px;
   }
+  /* ☰, the logo, Clients and Sign out on one row down to 360px (#278 7667927629): with the
+     wider gaps and buttons they needed about 416px, so Sign out went to a second row. */
+  header {
+    column-gap: 8px;
+    padding: 8px 12px 0;
+  }
+  header > a:first-child {
+    gap: 8px;
+  }
+  header .account button,
+  header .client-picker > button {
+    padding: 10px 12px;
+  }
+  /* A filter that wraps under its name would keep the margin meant for beside it: one line each. */
+  .filters label {
+    display: block;
+  }
+  .filters label > select {
+    display: block;
+    width: 100%;
+    margin: 4px 0 0;
+  }
+  /* A table of `cards`: one card per row, each value after its column's name (data-label), so a
+     phone shows every column without scrolling sideways. The header row stays for readers. */
+  table.cards {
+    width: 100%;
+    overflow-x: visible;
+    background: none;
+    border: 0;
+  }
+  table.cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  table.cards tbody,
+  table.cards tr,
+  table.cards td {
+    display: block;
+  }
+  table.cards tr {
+    margin: 0 0 12px;
+    padding: 8px 0;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  table.cards td {
+    position: relative;
+    padding: 4px 16px 4px calc(16px + 7.5em);
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  table.cards td::before {
+    content: attr(data-label);
+    /* Empty alternative text: a reader already says the column's name (C7 on #1328). A browser
+       that does not know the form drops the line and keeps the one above. */
+    content: attr(data-label) / "";
+    position: absolute;
+    left: 16px;
+    width: 7em;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  /* The first cell names the action: the card's title, without a name before it. */
+  table.cards td:first-child {
+    padding-left: 16px;
+    font-weight: 600;
+  }
+  table.cards td:first-child::before {
+    content: none;
+  }
 }
 @media (min-width: 641px) and (max-width: 959px) {
   /* A small laptop window: no swipe and no scrollbar, so the sections wrap instead. */
@@ -791,7 +867,8 @@ main.auth-card {
 
 /* The logo while the dashboard opens (index.html #splash; public/splash.js shows it on the first
    open of a session only): the rails draw, the sleepers come one by one, then it fades into the
-   page. It never takes a click: the page under it is already usable. */
+   page. While it covers the page it takes the taps meant for what is under it (#1309: no tap on
+   a button unseen); the fade ends hidden, so it takes none afterwards. */
 #splash {
   position: fixed;
   inset: 0;
@@ -904,4 +981,21 @@ html.no-splash #splash {
     stroke-dasharray: none;
     stroke-dashoffset: 0;
   }
+}
+
+/* The place of a receipt's signature (SignatureNote, ADR-018 §7): a quiet frame. A signature says
+   Levyrail recorded the receipt as shown, not that its result was checked, so it is never green
+   (only a VERIFIED is); one that cannot be trusted is a warning. */
+.signature-note {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.signature-note[data-tone="warning"] {
+  border-left-color: var(--warn);
+  color: var(--warn);
 }
