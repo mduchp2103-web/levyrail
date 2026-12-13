@@ -161,10 +161,16 @@ describePg("owner/admin checks on the admin-only writes (0111, real Postgres)", 
   });
 
   it("an admin of the other tenant cannot act here", async () => {
-    await expectDbError(policy("A", ten.B.by.admin), /.+/);
-    await expectDbError(killSwitch("A", ten.B.by.admin, "on"), /.+/);
-    await expectDbError(wallet("A", ten.B.by.admin), /.+/);
-    await expectDbError(resolve("A", unknown.A[1] ?? "", ten.B.by.admin), /.+/);
+    await expectDbError(policy("A", ten.B.by.admin), /cross-tenant reference: created_by_user_id/);
+    await expectDbError(killSwitch("A", ten.B.by.admin, "on"), SWITCH_REFUSED);
+    await expectDbError(
+      wallet("A", ten.B.by.admin),
+      /wallet limit: the actor is not a user of the organization of this session/,
+    );
+    await expectDbError(
+      resolve("A", unknown.A[1] ?? "", ten.B.by.admin),
+      /execution UNKNOWN → FAILED is not allowed/,
+    );
     // As the table owner, so only the role trigger stands between B's admin and A's rows.
     await expectDbError(
       pgx.admin
@@ -172,6 +178,33 @@ describePg("owner/admin checks on the admin-only writes (0111, real Postgres)", 
         values (gen_random_uuid(), ${ten.A.org}::uuid, ${BASE}, ${USDC}, ${USDC}, ${ten.B.by.admin}::uuid, '{}'::jsonb)`),
       REFUSED,
     );
+  });
+
+  it("a person settling an UNKNOWN cost hold must be an owner or admin (operator_settle_unknown)", async () => {
+    // The trigger runs first on cost_events, so a bare row shows it alone: a viewer or approver
+    // is refused before anything else is checked; an admin passes it and fails later, elsewhere.
+    const row = async (user: string): Promise<void> => {
+      const c = await pgx.adminPool.connect();
+      try {
+        await c.query("begin");
+        for (const t of ["cost_events_same_org", "cost_events_apply", "zz_erasure_guard"])
+          await c.query(`alter table cost_events disable trigger ${t}`);
+        await c.query(
+          `insert into cost_events (id, org_id, operation_id, from_status, to_status, occurred_at,
+             actor_kind, actor_user_id)
+           values (gen_random_uuid(), $1, gen_random_uuid(), 'PENDING', 'RELEASED', now(), 'user', $2)`,
+          [ten.A.org, user],
+        );
+      } finally {
+        await c.query("rollback");
+        c.release();
+      }
+    };
+    for (const role of ["viewer", "approver"] as const)
+      await expectDbError(row(ten.A.by[role]), REFUSED);
+    await expectDbError(row(ten.B.by.admin), REFUSED);
+    // An admin passes the trigger; the bare row then fails its foreign key, checked after it.
+    await expectDbError(row(ten.A.by.admin), /cost_events_operation_id_model_operations_id_fk/);
   });
 
   it("a demotion that commits first refuses the write that waited for it", async () => {
