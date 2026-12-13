@@ -1,3 +1,37 @@
+-- Hand-written, first (ADR-004c §2.4): every table lock this migration needs, before any DDL.
+-- Writers take them in two orders (a reserve: reservation, then budget; a usage write: budget,
+-- reservation, entry; a signup: organization, then budget), so no fixed order is safe. Each try
+-- takes all four with a 200 ms lock_timeout, below deadlock_timeout (1 s): a writer waits on this
+-- migration less than that and is never a deadlock victim. A try that times out rolls back what it
+-- took (a subtransaction) and the next starts after a short pause. Held until commit: no entry
+-- lands between the fill and the trigger. After 100 tries the whole migration rolls back; it is
+-- safe to rerun.
+DO $$
+DECLARE
+  was text := current_setting('lock_timeout');
+  tries integer := 0;
+BEGIN
+  LOOP
+    BEGIN
+      PERFORM set_config('lock_timeout', '200ms', true);
+      LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE;
+      LOCK TABLE budgets IN EXCLUSIVE MODE;
+      LOCK TABLE cost_reservations IN SHARE MODE;
+      LOCK TABLE cost_entries IN SHARE ROW EXCLUSIVE MODE;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      tries := tries + 1;
+      IF tries >= 100 THEN
+        RAISE EXCEPTION '0112: the cost tables stayed busy for % tries; rerun later', tries
+          USING ERRCODE = 'lock_not_available';
+      END IF;
+      PERFORM pg_sleep(0.05 + random() * 0.1);
+    END;
+  END LOOP;
+  PERFORM set_config('lock_timeout', was, true);
+END
+$$;
+--> statement-breakpoint
 CREATE TABLE "budget_spent_months" (
 	"org_id" uuid NOT NULL,
 	"budget_id" uuid NOT NULL,
@@ -27,15 +61,6 @@ CREATE INDEX "budget_spent_months_org_idx" ON "budget_spent_months" USING btree 
 -- * The reserve step (check_reservation_start) still scans; it reads the table in a later migration
 --   (ADR-004c §6: this PR proves equality only).
 -- * An entry whose operation has no reservation is refused (the scan would count it later).
-SET LOCAL lock_timeout = '10s';
---> statement-breakpoint
--- The writers lock budget → reservation → entry; this takes the same order and holds the two
--- tables until commit, so no entry lands between the fill and the trigger. A timeout rolls the
--- whole migration back; it is safe to rerun.
-LOCK TABLE cost_reservations IN SHARE MODE;
---> statement-breakpoint
-LOCK TABLE cost_entries IN SHARE ROW EXCLUSIVE MODE;
---> statement-breakpoint
 REVOKE ALL ON budget_spent_months FROM PUBLIC;
 --> statement-breakpoint
 GRANT SELECT ON budget_spent_months TO levyrail_app;

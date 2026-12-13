@@ -129,15 +129,19 @@ is out of scope.
 
 ### 2.4 Backfill and drift
 
-- **Backfill.** The migration sets a `lock_timeout` (e.g. 10 s) and is safe to rerun: it runs in one
-  transaction, and a timeout rolls all of it back. It takes `LOCK cost_reservations IN SHARE MODE`
-  **first**, then `LOCK cost_entries IN SHARE ROW EXCLUSIVE MODE` (the level `CREATE TRIGGER` needs,
-  so there is no lock upgrade later). The writers' order is budget → reservation → entry, so a
-  writer that already holds `cost_reservations` blocks the migration's first lock while the
-  migration holds nothing, and no deadlock can abort a deploy. It then checks that no stored entry
-  lacks a reservation (and stops if one does), fills the table from the raw oracle for every budget
-  and month that has entries, and creates the trigger, all in the same transaction, so no entry can
-  land between the fill and the trigger.
+- **Backfill.** The migration is safe to rerun: it runs in one transaction, and a failure rolls all
+  of it back. _Amended at the code PR (independent review, finding B1):_ writers take the cost
+  tables in more than one order (a reserve: reservation, then budget; a usage write: budget,
+  reservation, entry; a signup: organization, then budget), and the backfill's foreign-key checks
+  lock budget rows, so no fixed lock order is deadlock-free. Before any DDL the migration takes
+  every table lock it needs, `organizations` SHARE ROW EXCLUSIVE, `budgets` EXCLUSIVE,
+  `cost_reservations` SHARE and `cost_entries` SHARE ROW EXCLUSIVE, in tries of 200 ms
+  `lock_timeout` each (below `deadlock_timeout`), rolling a failed try back and retrying, up to 100
+  tries. A writer then waits on the migration for less than `deadlock_timeout` and is never a
+  deadlock victim; a busy database fails the deploy, which is safe to rerun. It then checks that no
+  stored entry lacks a reservation (and stops if one does), fills the table from the raw oracle for
+  every budget and month that has entries, and creates the trigger, all in the same transaction, so
+  no entry can land between the fill and the trigger.
 - **The old scan becomes the oracle.** 0096 already has the same scan as
   `budget_month_spent(budget, at)`, floored at 0. It is split:
   `budget_month_spent_raw(budget, month date)` returns the value before the floor (the drift check
