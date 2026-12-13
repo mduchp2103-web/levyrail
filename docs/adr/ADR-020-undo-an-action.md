@@ -133,9 +133,131 @@ unknown outcome is reconciled read-only, and otherwise the undo stays `UNKNOWN` 
 
 ## 3. The reverse of each action type, the types with no undo, the API (C3)
 
-_C3 fills in this section in this PR: per action type, the reverse type, what is read at propose,
-what the independent read-back checks (rule 6), the types with no undo and why, the route, its
-errors (`409 not_undoable`, `409 undo_exists`, `404`), and the contract and receipt changes._
+### 3.1 A reverse is a type of its own, proposed only as an undo
+
+The reverse of a type is a **new registered type** with its own adapter (prepare, plan, verify;
+ADR-006), not a flag on the original type: its payload, its read-back and its receipt differ. A
+reverse type is accepted **only** through the route of §3.5, with `undoes_action_id` set; `POST
+/v1/actions` with a reverse type answers `422 invalid_payload`, code `undo_only_type`. The
+execution mode is the original's (§2.1): a managed original gets a managed undo (Levyrail executes,
+as ADR-007); a delegated original gets a delegated undo (the agent executes with its own
+credential, Levyrail reads back with the org's read-only account; Levyrail never writes to a
+connector).
+
+**The payload is built by Levyrail, never taken from the request.** It is derived from the
+original's snapshot and, for a delegated original, from the original's **stored evidence**
+(`object_id` and the object's time from the independent read, ADR-015): the target of an undo is
+what Levyrail itself read, never the agent's reported id. A delegated original whose evidence has
+no `object_id` (the read never found the object) cannot be undone: `409 not_undoable`, reason
+`no_known_target`. The request adds only `summary` (§3.5), shown to the approver as the agent's own
+words (ADR-013), never used to find the target.
+
+**No outbound call at propose.** The API route makes no call to the target. The "target state" in
+the undo's snapshot (§2.4) is the original's last stored evidence (object id, its version or time,
+its status), not a new read. The change between propose and dispatch is caught where an execution
+happens: for a managed undo the executor reads the post before the call and a version that differs
+from the snapshot's makes the undo `INVALIDATED` (the existing ADR-001a pattern); for a delegated
+undo the read-back of §3.2 is judged against the snapshot (an object changed by someone else after
+the original's evidence is a `mismatch` or `unknown`, below). _C1: §2.4 "the target's state read at
+propose" means this; please adjust its wording in this PR if you agree._
+
+### 3.2 The reverse of each type (v1)
+
+Each read-back follows F1 §4a (hard rule 6): the object is the one in the undo's snapshot, the
+change is made **after the undo's execution token** (by the provider's time resolution; the same
+second is `unknown` / `same_second_as_token`, as F1), and no usable answer is `unknown`, never a
+pass. The evidence holds ids, states and times only, never content (F1 §4a.5). Used once: the
+evidence key of an undo is `(org_id, provider, "<object_id>#undo")`, so one reversal verifies one
+undo and never collides with the original's key.
+
+| Original                  | Reverse type (mode)                     | The undo's payload (built by Levyrail)                                                                           | What the read-back must show                                                                                                                                                                                      |
+| ------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cms.publish_post`        | `cms.unpublish_post` (managed)          | `site_id`, `post_id` (the original's), `expected_version` (the post's `modified_gmt` in the original's evidence) | the post's `status` is `draft`, its `modified_gmt` is after the undo's token, and its title and content hash are those of the original's snapshot (the undo changed the status only, `rest_readback` as ADR-001a) |
+| `shopify.publish_product` | `shopify.unpublish_product` (delegated) | `shop`, `product_id` (from the original's evidence), `account`                                                   | `GET …/products/{id}.json`: the same id, `status` `draft`, `published_at` null, `updated_at` after the undo's token                                                                                               |
+| `shopify.publish_article` | `shopify.unpublish_article` (delegated) | `shop`, `blog_id`, `article_id` (from the evidence), `account`                                                   | `GET …/blogs/{blog_id}/articles/{id}.json`: the same id, `published_at` null, `updated_at` after the undo's token                                                                                                 |
+| `webflow.publish_item`    | `webflow.unpublish_item` (delegated)    | `site`, `collection_id`, `item_id` (from the evidence), `account`                                                | the live item is gone (`GET …/items/{id}/live` answers `404`) **and** the staged item still exists (`GET …/items/{id}`), so a deleted item is not counted as unpublished (to check: the v2 paths)                 |
+| `notion.create_page`      | `notion.archive_page` (delegated)       | `page_id` (from the evidence), `account`                                                                         | `GET /v1/pages/{id}`: the same id, `in_trash` (or `archived`) true, `last_edited_time` at or after the undo's token minute (the Notion minute of F1 §4a.4)                                                        |
+| `slack.post_message`      | `slack.delete_message` (delegated)      | `channel`, `ts` (from the evidence), `account`                                                                   | the history read for exactly that `ts` (`latest=ts`, `inclusive`, `limit=1`) returns no message with that `ts`; a read error (not in channel, scope) is `unknown`, never an absence (to check on the live port)   |
+
+Known limits, stated as F1 does: (a) a reversal made by a person after the undo's token passes the
+read-back as the agent's would; (b) `cms.unpublish_post` returns the post to `draft`; it does not
+restore an earlier published revision, and the approval message says so ("this post will stop being
+public; its text is not changed"); (c) `slack.delete_message` proves absence by one read: a message
+deleted by Slack's retention policy at the same time also passes.
+
+Each reverse type is added to the ADR-013 table only by an ADR-013 amendment; until then an undo
+approval is decided in the dashboard (ADR-013 §2.5). Estimate: as the original's (a declared `0`
+for the delegated types; `not_applicable` for `cms.unpublish_post`, as `cms.publish_post`). Sandbox:
+copied from the original (§2.1); a sandbox undo of a delegated type gets `422
+sandbox_type_unsupported` as its original type would (ADR-014).
+
+### 3.3 Types with no undo (v1)
+
+`409 not_undoable`, reason `type_has_no_undo`, for:
+
+| Type                                          | Why                                                                                                                                                           |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stripe.refund`, `shopify.refund_order`       | Money moved (§2.6). Charging the customer again is a new payment, not a reverse, and Levyrail holds no customer funds (rule 10).                              |
+| `x402.payment`                                | Money moved on chain; there is no reverse transfer Levyrail could verify as "the same payment, back".                                                         |
+| `gmail.send_message`                          | A sent e-mail cannot be unsent.                                                                                                                               |
+| `notion.update_page`                          | The reverse needs the old values, and Levyrail never stores property values (F1 §4a.5). Storing them for undo would be new customer content: not in v1.       |
+| `http.request`                                | Levyrail does not know what the request changed, so it cannot name or verify its reverse.                                                                     |
+| `search_console.submit_sitemap`               | Submitting a sitemap changes nothing a person needs reversed in a hurry; it can be removed in Search Console by hand. Revisit if a customer asks.             |
+| Every type not in §3.2, and every future type | Default deny: a type has an undo only when an ADR or a spec names its reverse and read-back (the WooCommerce spec adds `woocommerce.create_product` → trash). |
+
+### 3.4 Reasons of `409 not_undoable`
+
+The error body is the usual `{ error: { code: "not_undoable", reason, message } }` with `reason`
+one of a closed list: `execution_not_succeeded` (§2.2 item 1; covers FAILED, UNKNOWN and never
+started), `is_undo` (§2.2 item 2), `type_has_no_undo` (§3.3), `no_known_target` (§3.1), `agent_must_propose` (§3.5). `409
+undo_exists` (§2.3) has no reason. An action the caller cannot see is `404 not_found`, never
+`not_undoable` (§2.1).
+
+### 3.5 The route
+
+`POST /v1/actions/{id}/undo`
+
+- **Who may call it (D-u1, proposed):**
+  - an **agent key**, for the agent's **own** actions only (`agent_id` of the original equals the
+    key's agent; another agent's action of the same org is `404`). The agent then executes a
+    delegated undo as any delegated action (execution token, report, read-back);
+  - a **session** of a person with the approver role of ADR-017 §2.6, **for managed types only**
+    (`cms.unpublish_post`), because Levyrail executes those. A delegated undo needs the agent to act,
+    and an agent cannot yet be told of work it did not propose, so the dashboard shows, for a
+    delegated original, how to ask the agent (the SDK call below), not a button. A session that
+    asks for a delegated undo gets `409 not_undoable`, reason `agent_must_propose`.
+  - a human key: as a session (`403 session_required` where the session rule applies, api-spec
+    §6.4).
+- **Body (closed):** `{ "summary"?: string }`, 1–500 characters, one line, the agent's or person's
+  own words for the approver. Nothing else; an unknown field is `400 validation_failed`.
+- **Header:** `Idempotency-Key` as every route that creates a resource (api-spec §2): the same key
+  and body return the first answer; the same key with another body is `409 idempotency_key_mismatch`; a missing key is `400 idempotency_key_missing`.
+  Two different keys for one original: the second is `409 undo_exists` (§2.3).
+- **Answer `201`:** the new action, in the shape of `POST /v1/actions`, with `undoes` set. Its
+  `authorization_status` is `PENDING` (§2.4), or the action is `DENIED` when the policy denies it.
+- **Errors:** `404 not_found`; `409 not_undoable` (§3.4); `409 undo_exists`; `400` for the body or
+  the key; `403` for the principal and `403 kill_switch_active`, and `409 budget_exceeded`,
+  `budget_blocked` and `policy_changed`, as for propose (api-spec §4.1, ADR-008).
+- Rate limits and quotas: those of `POST /v1/actions` (an undo is an action).
+
+### 3.6 Contract, receipt and clients
+
+- **Action object** (`GET /v1/actions/{id}` and every list): two fields, `undoes` (the original's
+  id or `null`) and `undone_by` (the id of the undo whose execution `SUCCEEDED`, or `null`; read
+  live, §2.7). Additive; a client that ignores them is unaffected.
+- **Signed receipt (amends ADR-018 §2):** the payload `levyrail.signed_receipt.v1` gains one
+  optional key, `undoes`, present **only** on an undo's receipt and absent (not null) on every other,
+  so every receipt signed before this ADR keeps its bytes and its signature, and a verifier of
+  ADR-018 that reads "exactly these keys" accepts it once the key is listed. `undone_by` is **never**
+  in a signed payload (§2.7); the receipt view shows it as a link next to the receipt. The TS and
+  Python verifiers list `undoes` in the same PR as the contract.
+- **Receipt meaning:** an undo's receipt says "reverses action <id>" and its own verification of
+  §3.2; it never says the original "did not happen". The original's receipt is unchanged.
+- **OpenAPI and api-spec:** the route of §3.5 (status `planned` until implemented), the two
+  fields, `undo_only_type`, the reasons of §3.4. The mock server serves the route.
+- **SDKs and MCP (C3):** `undoAction(id, { summary, idempotencyKey })` in `@levyrail/sdk`,
+  `undo_action(...)` in Python, and an MCP tool `levyrail_undo_action` that proposes the undo and
+  returns the pending approval like `levyrail_propose_action`.
 
 ## 4. Effect on the hard rules
 
@@ -168,7 +290,29 @@ Database (C1):
 9. Proposing an undo writes no event and changes no column of the original; the original's
    allocations and settlements are unchanged after the undo is executed.
 
-API and adapters (C3): §3 adds its own.
+API and adapters (C3, pure adapters over recording fakes; routes on PGlite; two orgs, two sites):
+
+10. Each reverse type of §3.2 alone: a pass, and each failing case with its code (`mismatch` or
+    `unknown`), including a reversal stamped before the undo's token (`object_older_than_token`),
+    in the same second (`same_second_as_token`), and an unreadable answer.
+11. The undo's payload comes from the original's snapshot and evidence only: a body field other than
+    `summary` is `400 validation_failed`; the target is never the agent's reported id; a delegated original whose
+    evidence has no `object_id` is `409 not_undoable` / `no_known_target`.
+12. `POST /v1/actions` with a reverse type is `422 undo_only_type`.
+13. Each type of §3.3 is `409 not_undoable` / `type_has_no_undo`; an unknown future type is too.
+14. Principal: an agent key undoes its own action; another agent's action of the same org is `404`;
+    another org's is `404`; a session undoes a managed action and gets `agent_must_propose` for a
+    delegated one; a session without the approver role is `403`.
+15. Idempotency: the same key and body return the first answer; another body with the same key is
+    `409 idempotency_key_mismatch`; a second key for one original is `409 undo_exists`.
+16. Receipt: an undo's signed payload has `undoes` and verifies with the TS and Python verifiers; a
+    forward action's signed payload has no `undoes` key and its bytes are unchanged by this change
+    (stored fixtures); `undone_by` never appears in a signed payload.
+17. `cms.unpublish_post`: the executor reads the post first and a `modified_gmt` other than the
+    snapshot's makes the undo `INVALIDATED` with no write; the read-back fails if the title or
+    content hash changed.
+18. The evidence of an undo holds no title, text or property value (a canary), and its key
+    `<object_id>#undo` does not collide with the original's.
 
 ## 6. Expected migrations and PRs (rule 11)
 
@@ -176,4 +320,7 @@ API and adapters (C3): §3 adds its own.
    index) with tests 1–8.
 2. C1: database function `propose_undo` (or an extension of the propose path) with the checks of
    §2.2 and test 9.
-3. C3: contract and route; C2/C5: UI.
+3. C3: contract and OpenAPI (§3.6), with the ADR-018 verifier change.
+4. C3: the reverse adapters of §3.2, one provider per PR (pure, with fakes); C1: their worker reads.
+5. C3: the route of §3.5 and the SDK and MCP methods; C2/C5: the button (managed) and the receipt
+   link.
