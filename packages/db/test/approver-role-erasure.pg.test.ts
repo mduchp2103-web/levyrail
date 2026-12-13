@@ -19,6 +19,20 @@ describePg("an approval and a concurrent erasure (0110, real Postgres)", () => {
   const decide = (t: Tenant, a: { id: string; snapshotHash: string }) =>
     withOrg(app, t.org, (tx) => authorize(tx, t, a));
 
+  /** Waits until a backend other than `pid` is waiting on a lock in this database. */
+  const lockWaitBesides = async (pid: number | undefined) => {
+    for (let i = 0; i < 250; i++) {
+      const r = await pgx.adminPool.query<{ n: number }>(
+        `select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock' and pid <> $1`,
+        [pid],
+      );
+      if ((r.rows[0]?.n ?? 0) > 0) return;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error("the write never waited on a lock");
+  };
+
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
@@ -35,6 +49,8 @@ describePg("an approval and a concurrent erasure (0110, real Postgres)", () => {
     const e = await pgx.adminPool.connect();
     try {
       await e.query("begin");
+      const erasurePid = (await e.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]
+        ?.pid;
       await e.query("set local deadlock_timeout = '100ms'");
       await e.query("select erasure_lock($1::uuid)", [ten.A.org]);
       await e.query(
@@ -53,7 +69,9 @@ describePg("an approval and a concurrent erasure (0110, real Postgres)", () => {
           return m.join(" <- ");
         },
       );
-      await new Promise((r) => setTimeout(r, 300));
+      // Until the write is blocked at A's gate (a lock wait), not a guess of time: only then is
+      // the users row already held when the redact runs, if the trigger takes it first.
+      await lockWaitBesides(erasurePid);
       // B is not behind A's gate.
       await decide(ten.B, b);
       // The erasure rewrites A's users rows, the approver's among them.
