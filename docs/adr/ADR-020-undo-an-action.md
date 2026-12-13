@@ -319,6 +319,20 @@ undo_exists` (§2.3) has no reason. An action the caller cannot see is `404 not_
   §3.2; it never says the original "did not happen". The original's receipt is unchanged.
 - **OpenAPI and api-spec:** the route of §3.5 (status `planned` until implemented), the three
   fields, `undo_only_type`, the reasons of §3.4. The mock server serves the route.
+- **api-spec §2, `Idempotency-Key` (amended, §2.3):** the header rules of api-spec lines
+  134–147 gain two sentences, in the same contract PR:
+  - "A key sent with an **API key** must not start with `user:`; such a key is `400
+validation_failed` on every route that takes `Idempotency-Key`. That prefix is reserved for
+    keys sent by a dashboard session, which Levyrail stores as `user:<user id>:<key>`."
+  - "A key sent by a **session** is 1–213 characters."
+
+  The change narrows what an agent may send. A key already stored is not touched and is still
+  replayed as before. A client that happens to send a `user:` key gets `400` instead of `201`, and
+  the changelog of the contract PR says so. The OpenAPI description of the header and the SDKs'
+  key check (TS and Python, which generate keys without that prefix) change in the same PR. A
+  contract test sends `user:x` with an agent key on `POST /v1/actions`, `POST /v1/actions/{id}/undo`
+  and one other create route, and expects `400 validation_failed`.
+
 - **SDKs and MCP (C3):** `undoAction(id, { summary, idempotencyKey })` in `@levyrail/sdk`,
   `undo_action(...)` in Python, and an MCP tool `levyrail_undo_action` that proposes the undo and
   returns the pending approval like `levyrail_propose_action`.
