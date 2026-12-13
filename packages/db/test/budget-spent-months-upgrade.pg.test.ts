@@ -2,13 +2,14 @@
 // - It fills budget_spent_months from the entries already stored (two orgs, two UTC months,
 //   credits, a reconciled operation, overage), and the oracle then agrees.
 // - It stops, and changes nothing, on a stored entry whose operation has no reservation.
-// - It deadlocks with no live writer in these orders: a writer holding a budget row (a usage
-//   write: red against the first 0112, finding B1 of the PR's review), a reservation (a reserve:
-//   guards against taking budgets first) or an organization (a signup) while the migration starts
-//   finishes without an error, and so does the migration.
-// - Run after an earlier pending migration that still holds table locks (0111 in the same run),
-//   it stops at once instead, and a writer that holds a budget and then writes cost_events
-//   finishes (finding B1' of the delta review: red before the guard, the writer was the victim).
+// - It deadlocks with no live writer: a writer holding a budget row (a usage write: red against
+//   the first 0112, finding B1 of the PR's review), a reservation (a reserve: guards against
+//   taking budgets first) or an organization (a signup) while the migration starts finishes
+//   without an error, and so does the migration.
+// - Run in one transaction after 0111, whose trigger locks on cost_events it still holds: a writer
+//   that holds a budget and then writes cost_events is not a deadlock victim; the run fails as
+//   busy and the writer then finishes (finding B1' of the delta review: red with lock_timeout
+//   tries, the writer was the victim).
 import { randomBytes } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -99,18 +100,18 @@ async function before0112(stop: keyof typeof BEFORE = "0112") {
   };
 }
 
-/** Waits until some session of the test database waits on a lock (the migration, here). */
-const lockWait = async (admin: Db) => {
-  for (let i = 0; i < 200; i++) {
+/** Waits until the migration has failed a try and pauses before the next (NOWAIT tries). */
+const retrying = async (admin: Db) => {
+  for (let i = 0; i < 400; i++) {
     const [w] = await queryRows<{ n: number }>(
       admin,
-      sql`select count(*)::int as n from pg_locks l join pg_stat_activity a using (pid)
-          where not l.granted and a.datname = current_database()`,
+      sql`select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event = 'PgSleep'`,
     );
     if ((w?.n ?? 0) > 0) return;
-    await new Promise((r) => setTimeout(r, 25));
+    await new Promise((r) => setTimeout(r, 10));
   }
-  throw new Error("the migration never waited on the writer");
+  throw new Error("the migration never retried");
 };
 /** Past deadlock_timeout: a deadlock would have been found by then. */
 const pastDeadlockCheck = async (admin: Db) => {
@@ -229,7 +230,7 @@ describePg("migration 0112 on a database that has entries (real Postgres)", () =
         const [first, second] = steps(c, d.ten.A.budget, op);
         await first?.();
         const upgrading = d.upgrade();
-        await lockWait(d.admin);
+        await retrying(d.admin);
         await second?.();
         await c.query(
           `insert into cost_entries (id, org_id, operation_id, kind, amount_num, amount_den,
@@ -247,7 +248,7 @@ describePg("migration 0112 on a database that has entries (real Postgres)", () =
       }
     });
 
-  it("run in one transaction after 0111, it stops at once; a writer holding a budget, then writing cost_events, finishes", async () => {
+  it("run in one transaction after 0111: a writer holding a budget, then writing cost_events, is no deadlock victim; the run fails as busy", async () => {
     const d = await before0112("0111");
     const c = await d.adminPool.connect();
     try {
@@ -255,30 +256,14 @@ describePg("migration 0112 on a database that has entries (real Postgres)", () =
       await d.kit.entry("A", op, 1n, 1n);
       await c.query("begin");
       await c.query(`select 1 from budgets where id = $1 for update`, [d.ten.A.budget]);
-      const upgrading = d.upgrade().then(
-        () => "migrated",
-        (e: unknown) => e,
-      );
-      // 0111 runs and holds its trigger locks on cost_events (and others) until the run ends.
-      await new Promise((r) => setTimeout(r, 300));
-      const done = await Promise.race([
-        upgrading.then(() => "ended"),
-        new Promise((r) =>
-          setTimeout(() => {
-            r("waiting");
-          }, 2_000),
-        ),
-      ]);
-      expect(done).toBe("ended"); // it did not wait on this writer
-      await c.query(`lock table cost_events in row exclusive mode`); // as record_usage's insert
+      const upgrading = d.upgrade();
+      // 0111 has run (its trigger locks on cost_events are held) and 0112 is retrying.
+      await retrying(d.admin);
+      // As record_usage's insert: waits on the run's cost_events lock until the run ends.
+      const write = c.query(`lock table cost_events in row exclusive mode`);
+      await expectDbError(upgrading, /the cost tables stayed busy/);
+      await write; // no deadlock_detected
       await c.query("commit");
-      await expectDbError(
-        upgrading.then((r) => {
-          if (r === "migrated") return;
-          throw r;
-        }),
-        /an earlier migration of this run holds table locks/,
-      );
       const [t] = await queryRows<{ t: string | null }>(
         d.admin,
         sql`select to_regclass('budget_spent_months')::text as t`,
@@ -288,5 +273,5 @@ describePg("migration 0112 on a database that has entries (real Postgres)", () =
       c.release();
       await d.close();
     }
-  });
+  }, 60_000);
 });

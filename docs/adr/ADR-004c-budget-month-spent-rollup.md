@@ -135,21 +135,17 @@ is out of scope.
   reservation, entry; a signup: organization, then budget), and the backfill's foreign-key checks
   lock budget rows, so no fixed lock order is deadlock-free. Before any DDL the migration takes
   every table lock it needs, `organizations` SHARE ROW EXCLUSIVE, `budgets` EXCLUSIVE,
-  `cost_reservations` SHARE and `cost_entries` SHARE ROW EXCLUSIVE, in tries whose `lock_timeout` is
-  at most `deadlock_timeout` / 5 (200 ms at the default 1 s), rolling a failed try back and
-  retrying, up to 100 tries. So the migration never waits on a writer longer than one try's timeout
-  at a time, and once it holds the four locks it waits on no writer: a cycle with a writer cannot
-  outlast `deadlock_timeout`, and no writer is a deadlock victim. A busy database fails the deploy,
-  which is safe to rerun. **Precondition (delta review, finding B1'):** the migrator runs every
-  pending migration in one transaction, so 0112 must be the first pending migration of its run; a
-  lock an earlier one still holds could make a writer wait on it without limit. 0112 checks this and
-  stops before it locks anything if the transaction already holds a SHARE or stronger lock on a
-  table it did not create while another client session is connected to the database; the earlier
-  migrations are then released in a deploy without 0112. An upgrade of several migrations with no
-  other session connected (no live writer) goes through. It then checks that no stored entry lacks a
-  reservation (and stops if one does), fills the table from the raw oracle for every budget and
-  month that has entries, and creates the trigger, all in the same transaction, so no entry can land
-  between the fill and the trigger.
+  `cost_reservations` SHARE and `cost_entries` SHARE ROW EXCLUSIVE, each with `NOWAIT`, in tries: a
+  try that fails rolls back what it took (a subtransaction), the next starts after a short pause, up
+  to 100 tries (about 10 s). The migration never waits on a lock before it holds all four, and after
+  that it only touches tables it holds, so it is never part of a wait-for cycle: no writer can be a
+  deadlock victim, whatever earlier migrations of the same run still hold (the migrator runs every
+  pending migration in one transaction; delta review, finding B1'). A writer that waits on such an
+  earlier lock waits until the run commits or fails. A busy database fails the deploy ("stayed
+  busy"), which is safe to rerun. It then checks that no stored entry lacks a reservation (and stops
+  if one does), fills the table from the raw oracle for every budget and month that has entries, and
+  creates the trigger, all in the same transaction, so no entry can land between the fill and the
+  trigger.
 - **The old scan becomes the oracle.** 0096 already has the same scan as
   `budget_month_spent(budget, at)`, floored at 0. It is split:
   `budget_month_spent_raw(budget, month date)` returns the value before the floor (the drift check
