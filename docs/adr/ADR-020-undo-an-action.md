@@ -11,9 +11,9 @@
   (two receipt fields, §2.7). Code starts on 17/12, after this ADR merges (rule 8).
 - Owners of the code that follows:
   - C1: the migration, the column, its checks and index, the database functions and their tests
-    (§2, §4, §5 items 1–9).
+    (§2, §4, §5 items 1–12).
   - C3: the reverse of each action type and what verifies it, the types with no undo, the route
-    `POST /v1/actions/{id}/undo`, the contract and the receipt fields (§3, §5 items 10–).
+    `POST /v1/actions/{id}/undo`, the contract and the receipt fields (§3, §5 items 20–28).
   - C2 and C5: the button and the receipt view.
 
 ## 1. Context
@@ -37,18 +37,37 @@ An undo is an ordinary row of `actions`, proposed, approved, executed and verifi
 with its own events, cost and receipt. It differs from a forward action in one column:
 
 - `actions.undoes_action_id uuid NULL`: the action it reverses. Set at insert, never changed: the
-  existing `actions_guard` trigger (0024) already refuses a change to any column but the statuses. Null for every forward action and for every row
-  from before the column.
+  existing `actions_guard` trigger (0024) already refuses a change to any column but the statuses.
+  Null for every forward action and for every row from before the column.
+- `actions.proposed_by_user_id uuid NULL`: the person who proposed an undo from a session (§3.5),
+  set from the credential, never the body; null when the agent proposed it. Immutable the same way.
+  The receipt and the action view show it ("proposed by <person> for <agent>"), so a person's undo
+  is never recorded as the agent's own act.
 
 The undo copies from the original, and the database checks at insert that they are equal:
-`org_id`, `agent_id`, `sandbox`, `execution_mode`, `target_kind`, and `site_id` when the original
-has one. Its `type` is the reverse type named in §3 for the original's type (the database checks
-only that it is not null; the mapping is the adapter's, §3).
+`org_id`, `agent_id`, `api_key_id`, `sandbox`, `execution_mode`, `target_kind`, and `site_id` when
+the original has one. `api_key_id` is copied for every principal, so an `api_key` kill switch on
+the agent's key covers its undos too, whoever proposed them. Its `type` is the reverse type named in
+§3 for the original's type (the database checks only that it is not null; the mapping is the
+adapter's, §3).
 
-Tenant (rule 2): `undoes_action_id` is a parent reference, so it gets the same-org trigger
-(`check_refs_same_org`, after 0110 without the parent-org exception). The original is found by
-id **under the caller's RLS**, from the credential: an action of another org, or of a client org
-seen from its agency, is "not found", never "not undoable".
+A `cms_post` undo (`cms.unpublish_post`, §3.2) keeps `target_kind = 'cms_post'`, so
+`actions_target_shape` applies. It takes `workflow_id`, `site_id`, `post_id` and
+`source_draft_digest` from the original, and `draft_version` is the post's `modified_gmt` in the
+original's stored evidence: the version the executor expects to find before it unpublishes
+(§3.1). `actions_one_open_per_post` also applies: an undo cannot be proposed while another action
+on the same post is open, and the API answers that `409 target_busy`, not `undo_exists`. Every
+unique violation is mapped by its constraint name, never as a class.
+
+Idempotency: an undo proposed by a session stores its `Idempotency-Key` as
+`user:<proposed_by_user_id>:<key>`, so a person's key never shares the agent's namespace
+(`(org_id, agent_id, sandbox, idempotency_key)` is unique). An agent's key is stored as it is today.
+
+Tenant (rule 2): `undoes_action_id` and `proposed_by_user_id` are parent references, so they get
+the same-org trigger (`check_refs_same_org`, which has no parent-org exception since 0110). The
+original is found by id in the org of the credential only (`org_id = <session or key org>`, not
+merely visible under RLS): an action outside the bound org, including a client's action from an
+agency session bound to another client (api-spec §6.3a), is "not found", never "not undoable".
 
 ### 2.2 What can be undone
 
@@ -78,6 +97,10 @@ UNKNOWN stays live for ever: the first means "already undone", the second blocks
 until a person resolves it (rule 5: never a blind retry, here in the form of a second reverse
 call).
 
+An undo whose execution SUCCEEDED but whose verification is `FAILED` or `UNKNOWN` also stays live:
+the executor said it acted, the read-back did not confirm it, so the target's state is unknown and
+a second reverse call is the blind retry rule 5 forbids. A person resolves it (D-u4, §7).
+
 The database enforces it with a partial unique index:
 
 ```sql
@@ -96,7 +119,9 @@ with a unique violation, which the API maps to `409 undo_exists`.
 An undo always needs a person's approval in v1:
 
 - At insert, a trigger refuses an undo with `policy_decision = 'ALLOW'`. The policy evaluation
-  turns ALLOW into REQUIRE_APPROVAL for an undo; DENY stays DENY (a policy may forbid undo of a
+  turns ALLOW into REQUIRE_APPROVAL for an undo (the matched rules are kept as evaluated; the
+  receipt states "an undo always needs approval" as the reason the ALLOW did not apply); DENY stays
+  DENY (a policy may forbid undo of a
   type, and the kill switch applies as to any action).
 - The approver needs the same role as for any approval (ADR-017 §2.6: owner, admin or approver of
   the action's own org).
@@ -124,13 +149,17 @@ unknown outcome is reconciled read-only, and otherwise the undo stays `UNKNOWN` 
 
 ### 2.7 Receipts and events
 
-- The undo's receipt carries `undoes: <original action id>`, part of its signed body (ADR-018 needs
-  the field added; C3 writes the contract change in §3).
+- The undo's receipt carries `undoes: <original action id>`, part of its signed body. ADR-018 v1 is
+  closed (ADR-018 §2: a new field is a new `schema`), so an undo's receipt is signed as
+  `levyrail.signed_receipt.v2` (v1 plus `undoes`, §3.6); every other receipt stays v1, byte for
+  byte, and a v1 verifier never meets a key it does not know.
 - The original's receipt is not edited. `undone_by: <undo action id>` is the id of the original's
-  undo whose execution `SUCCEEDED`, if there is one (by §2.3 at most one). It is read at request
-  time, so it appears as a link next to the receipt and is **not** part of the original's already
-  signed body. (Whether a new `receipt_version` of the original should carry it signed is a
-  question for C4 at the gate: proposal no, because the original's state did not change.)
+  live undo (§2.3, at most one) **only when that undo's verification is `VERIFIED`** (rule 6: the
+  executor's or agent's SUCCEEDED is not enough). Until then the action view shows the live undo
+  as `undo: <id>` with its own execution and verification status, never as "undone". Both are read
+  at request time, shown as a link next to the receipt, and **never** part of the original's signed
+  body. (Whether a new `receipt_version` of the original should carry it signed is a question for
+  C4 at the gate: proposal no, because the original's state did not change.)
 - Every state change of the undo is an `action_events` row in the same transaction as the change
   (rule 3), as for any action. Proposing an undo writes no event on the original.
 
@@ -161,8 +190,7 @@ its status), not a new read. The change between propose and dispatch is caught w
 happens: for a managed undo the executor reads the post before the call and a version that differs
 from the snapshot's makes the undo `INVALIDATED` (the existing ADR-001a pattern); for a delegated
 undo the read-back of §3.2 is judged against the snapshot (an object changed by someone else after
-the original's evidence is a `mismatch` or `unknown`, below). _C1: §2.4 "the target's state read at
-propose" means this; please adjust its wording in this PR if you agree._
+the original's evidence is a `mismatch` or `unknown`, below). §2.4 says the same.
 
 ### 3.2 The reverse of each type (v1)
 
@@ -245,13 +273,15 @@ undo_exists` (§2.3) has no reason. An action the caller cannot see is `404 not_
 
 ### 3.6 Contract, receipt and clients
 
-- **Action object** (`GET /v1/actions/{id}` and every list): two fields, `undoes` (the original's
-  id or `null`) and `undone_by` (the id of the undo whose execution `SUCCEEDED`, or `null`; read
-  live, §2.7). Additive; a client that ignores them is unaffected.
-- **Signed receipt (amends ADR-018 §2):** the payload `levyrail.signed_receipt.v1` gains one
-  optional key, `undoes`, present **only** on an undo's receipt and absent (not null) on every other,
-  so every receipt signed before this ADR keeps its bytes and its signature, and a verifier of
-  ADR-018 that reads "exactly these keys" accepts it once the key is listed. `undone_by` is **never**
+- **Action object** (`GET /v1/actions/{id}` and every list): three fields: `undoes` (the original's
+  id or `null`), `undo` (the id of the original's live undo, §2.3, or `null`) and `undone_by` (that
+  undo's id only once its verification is `VERIFIED`, else `null`); `undo` and `undone_by` are read
+  live (§2.7). Additive; a client that ignores them is unaffected.
+- **Signed receipt (a new schema, per ADR-018 §2):** an undo's receipt is signed as
+  `levyrail.signed_receipt.v2`, which is v1 plus one key, `undoes`; `undoes` is a new source in
+  ADR-018a §2.5 and in its catalog test. Every other receipt stays `v1`, so every receipt signed
+  before or after this ADR that is not an undo keeps its bytes, and a v1 verifier never meets an
+  unknown key. `undone_by` is **never**
   in a signed payload (§2.7); the receipt view shows it as a link next to the receipt. The TS and
   Python verifiers list `undoes` in the same PR as the contract.
 - **Receipt meaning:** an undo's receipt says "reverses action <id>" and its own verification of
@@ -281,8 +311,9 @@ Database (C1):
 1. An undo of a SUCCEEDED action of the caller's org is accepted and stores `undoes_action_id`.
 2. An undo naming an action of another org, or of a client org from its agency, fails as not
    found (RLS) and, inserted directly, as `cross-tenant reference: undoes_action_id`.
-3. An undo whose `agent_id`, `sandbox`, `execution_mode`, `target_kind` or `site_id` differs from
-   the original's is refused.
+3. An undo whose `agent_id`, `api_key_id`, `sandbox`, `execution_mode`, `target_kind` or `site_id`
+   differs from the original's is refused; `proposed_by_user_id` of another org is refused as
+   `cross-tenant reference: proposed_by_user_id`.
 4. An undo of a FAILED, UNKNOWN, NOT_STARTED or QUEUED action is refused; so is an undo of an undo.
 5. Two live undos of one action cannot both exist, also when proposed concurrently (the second gets
    a unique violation).
@@ -292,38 +323,68 @@ Database (C1):
 8. `undoes_action_id` cannot be changed after insert.
 9. Proposing an undo writes no event and changes no column of the original; the original's
    allocations and settlements are unchanged after the undo is executed.
+10. A `cms_post` undo has the original's workflow, site, post and digest and the evidence's
+    version; while another action on the post is open the propose fails on
+    `actions_one_open_per_post` (mapped to `target_busy`), and on `actions_one_live_undo` (mapped to
+    `undo_exists`) when a live undo exists: the two are told apart by constraint name.
+11. A session's `Idempotency-Key` equal to one the agent used does not return the agent's action.
+12. An undo with execution SUCCEEDED and verification FAILED or UNKNOWN is live (a new undo is
+    refused); `undone_by` is null for it and set only once it is VERIFIED.
 
-API and adapters (C3, pure adapters over recording fakes; routes on PGlite; two orgs, two sites):
+API and adapters (C3, pure adapters over recording fakes; routes on PGlite; two orgs, two sites;
+numbered from 20):
 
-10. Each reverse type of §3.2 alone: a pass, and each failing case with its code (`mismatch` or
+20. Each reverse type of §3.2 alone: a pass, and each failing case with its code (`mismatch` or
     `unknown`), including a reversal stamped before the undo's token (`object_older_than_token`),
     in the same second (`same_second_as_token`), and an unreadable answer.
-11. The undo's payload comes from the original's snapshot and evidence only: a body field other than
+21. The undo's payload comes from the original's snapshot and evidence only: a body field other than
     `summary` is `400 validation_failed`; the target is never the agent's reported id; a delegated original whose
     evidence has no `object_id` is `409 not_undoable` / `no_known_target`.
-12. `POST /v1/actions` with a reverse type is `422 undo_only_type`.
-13. Each type of §3.3 is `409 not_undoable` / `type_has_no_undo`; an unknown future type is too.
-14. Principal: an agent key undoes its own action; another agent's action of the same org is `404`;
+22. `POST /v1/actions` with a reverse type is `422 undo_only_type`.
+23. Each type of §3.3 is `409 not_undoable` / `type_has_no_undo`; an unknown future type is too.
+24. Principal: an agent key undoes its own action; another agent's action of the same org is `404`;
     another org's is `404`; a session undoes a managed action and gets `agent_must_propose` for a
     delegated one; a session without the approver role is `403`.
-15. Idempotency: the same key and body return the first answer; another body with the same key is
+25. Idempotency: the same key and body return the first answer; another body with the same key is
     `409 idempotency_key_mismatch`; a second key for one original is `409 undo_exists`.
-16. Receipt: an undo's signed payload has `undoes` and verifies with the TS and Python verifiers; a
-    forward action's signed payload has no `undoes` key and its bytes are unchanged by this change
+26. Receipt: an undo's signed payload is `levyrail.signed_receipt.v2` with `undoes` and verifies
+    with the TS and Python verifiers; a v1 verifier refuses it by its schema, not by a key; a
+    forward action's signed payload is v1 with no `undoes` key and its bytes are unchanged by this change
     (stored fixtures); `undone_by` never appears in a signed payload.
-17. `cms.unpublish_post`: the executor reads the post first and a `modified_gmt` other than the
+27. `cms.unpublish_post`: the executor reads the post first and a `modified_gmt` other than the
     snapshot's makes the undo `INVALIDATED` with no write; the read-back fails if the title or
     content hash changed.
-18. The evidence of an undo holds no title, text or property value (a canary), and its key
+28. The evidence of an undo holds no title, text or property value (a canary), and its key
     `<object_id>#undo` does not collide with the original's.
 
 ## 6. Expected migrations and PRs (rule 11)
 
-1. C1: migration (column, same-org trigger, scope-equality and ALLOW triggers, partial unique
-   index) with tests 1–8.
+1. C1: migration (the two columns, same-org triggers, scope-equality and ALLOW triggers, partial
+   unique index) with tests 1–8 and 12.
 2. C1: database function `propose_undo` (or an extension of the propose path) with the checks of
-   §2.2 and test 9.
+   §2.2, the `cms_post` columns, the constraint-name mapping and the idempotency namespace; tests 9–11.
+   2a. C1: the worker dispatches `cms.unpublish_post`: it reads the post, INVALIDATES on a version
+   other than the snapshot's, else sets the status to `draft` (record before the call, rule 5),
+   then reads back (§3.2). Test 27.
 3. C3: contract and OpenAPI (§3.6), with the ADR-018 verifier change.
 4. C3: the reverse adapters of §3.2, one provider per PR (pure, with fakes); C1: their worker reads.
 5. C3: the route of §3.5 and the SDK and MCP methods; C2/C5: the button (managed) and the receipt
    link.
+
+## 7. Open questions for the founder (Đức)
+
+- **D-u1 (C3, §3.5): who may propose an undo.** Proposal: the agent, for its own actions; a person
+  with the approver role, for managed types only.
+- **D-u2 (§2.4, §2.6): does the kill switch, the budget or a policy DENY also block an undo?**
+  Proposal: yes in v1. An undo is a mutating external call like any other, and the switch means
+  "Levyrail makes no external call for this org". While it is on, the person undoes by hand in
+  the target system, and the dashboard says so. The alternative, an undo exempt from the switch,
+  would let a compromised agent key act during the stop.
+- **D-u3 (§2.4): may the person who proposed an undo also approve it?** Proposal: yes in v1, because
+  many orgs have one person. The receipt shows that the proposer and the approver were the same
+  person. A per-org "four eyes" option comes in a later ADR.
+- **D-u4 (§2.3): an undo that executed but was not verified** (verification `FAILED` or `UNKNOWN`)
+  stays live and blocks a second undo. Proposal: a person (admin or owner, ADR-017 §2.6) checks the
+  target and records the result. That needs a new manual resolution on the undo's verification
+  axis, which C1 adds with the migration of §6 item 1. Until then there is no automatic second
+  reverse call (rule 5).
