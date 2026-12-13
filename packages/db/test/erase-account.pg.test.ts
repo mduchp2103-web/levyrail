@@ -86,6 +86,7 @@ const KEPT = [
   "anomaly_settings_events",
   "approvals",
   "auth_events",
+  "budget_spent_months",
   "budgets",
   "chat_press_refusals",
   "cms_drafts",
