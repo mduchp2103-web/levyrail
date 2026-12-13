@@ -80,8 +80,8 @@ BEGIN
     den := den * e.amount_den;
     g := gcd(num, den);
     IF g > 1 THEN
-      num := num / g;
-      den := den / g;
+      num := div(num, g);
+      den := div(den, g);
     END IF;
   END LOOP;
 END
@@ -132,8 +132,8 @@ BEGIN
     den := den * e.amount_den;
     g := gcd(num, den);
     IF g > 1 THEN
-      num := num / g;
-      den := den / g;
+      num := div(num, g);
+      den := div(den, g);
     END IF;
   END LOOP;
 END
@@ -193,8 +193,8 @@ BEGIN
     IF sn = 0 THEN
       sd := 1;
     ELSIF g > 1 THEN
-      sn := sn / g;
-      sd := sd / g;
+      sn := div(sn, g);
+      sd := div(sd, g);
     END IF;
     UPDATE public.budget_spent_months
        SET spent_num = sn, spent_den = sd, updated_at = clock_timestamp()
