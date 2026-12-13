@@ -1,14 +1,16 @@
 # Connect Claude Desktop to Levyrail
 
 Claude Desktop runs Levyrail's MCP server on your computer (stdio). This needs Node.js 20 or later
-and the package `@levyrail/mcp-server`, which is **not published yet**. This page is ready for the
-day it is published; until then, Claude Desktop cannot connect to Levyrail.
+and the package `@levyrail/mcp-server`, which is **not published yet**. Until it is published, Claude
+Desktop cannot connect to Levyrail.
 
 ## Before you start
 
-- In the Levyrail dashboard, open the **Keys** page and create an **agent** key. It starts with `lr_`
-  and is shown only once.
+- In the Levyrail dashboard, open the **API keys** page and create an **Agent key**. It starts with
+  `lr_` and is shown only once.
 - Install Node.js 20 or later.
+- Find the API address in the code examples on your dashboard's **Get started** page (for example
+  `https://api.levyrail.com` once live).
 
 ## Add the server (stdio, once the package is published)
 
@@ -17,7 +19,8 @@ day it is published; until then, Claude Desktop cannot connect to Levyrail.
    - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
    - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 2. Quit Claude Desktop. If the app is open while you edit, it can overwrite your changes.
-3. Add this entry and replace `lr_your_agent_key` with your key:
+3. Open the file in a text editor, add this entry, and replace `lr_your_agent_key` with your key and
+   the API address with the one from your dashboard:
 
    ```json
    {
@@ -36,14 +39,17 @@ day it is published; until then, Claude Desktop cannot connect to Levyrail.
 
 4. Save the file and open Claude Desktop again.
 
+If Claude Desktop reports that `npx` is not found, replace `"npx"` with the full path that
+`which npx` prints in a terminal.
+
 ## Why there is no remote option here yet
 
 - Claude's docs add remote servers in **Customize > Connectors > Add custom connector**, not in
   `claude_desktop_config.json`.
-- That dialog can send a fixed key in a request header. We do not offer it yet: we have not run it,
+- That dialog can send a fixed key in a request header. We do not offer it yet: we have not tried it,
   the key is stored by Anthropic and the requests come from Anthropic's servers, and on Team and
   Enterprise plans one key is shared by everyone in the organization.
-- A sign-in (OAuth) connector, where you never copy a key, is planned but not live.
+- A sign-in connector, where you never copy a key, is planned but not live.
 - We do not recommend third-party bridges such as `mcp-remote`. It is not made by Levyrail or
   Anthropic, and it also needs Node.js.
 
@@ -56,7 +62,8 @@ None.
 - Keep the key only in `claude_desktop_config.json`, your user file.
 - Never put it in a project file that may be committed to git (`.mcp.json`, `.env`), never in a
   shell profile, and never paste it into the chat.
-- When you are done trying, revoke the key on the **Keys** page.
+- Do not open this file in the agent's own chat or attach it to a chat.
+- When you are done trying, revoke the key on the **API keys** page.
 
 ## What the agent can do
 
@@ -65,9 +72,14 @@ Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_
 
 ## Check that it works
 
-1. Ask Claude: "Propose a custom.hello action with Levyrail."
-2. Open the Levyrail dashboard and approve the action yourself. Never let the agent click for you.
-3. Ask Claude to read the receipt of that action.
+1. Ask Claude: "Propose a custom.hello action with Levyrail." It should tell you that the action needs
+   approval and give you the action's ID.
+2. Open the **Approvals** page of your dashboard and approve that action yourself. Never let the agent
+   click for you.
+3. Ask Claude to read the receipt of that action. It should show the action as approved and, until the
+   agent reports a result, not yet executed.
+
+<!-- INTERNAL (not for the public site): sources -->
 
 ## Sources
 
@@ -86,4 +98,8 @@ Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_
 - File paths: VS Code docs, MCP configuration reference, discovery table:
   https://github.com/microsoft/vscode-docs/blob/main/docs/agents/reference/mcp-configuration.md
   (checked 2026-12-13). **Not confirmed on Claude's own docs**; check before publishing.
+- The `which npx` advice is general Node.js practice, not from Claude's docs.
+- `api.levyrail.com` is not confirmed as the live API address.
 - Not yet run against Levyrail's server (the package is not published).
+
+<!-- /INTERNAL -->

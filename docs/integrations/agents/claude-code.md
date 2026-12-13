@@ -4,14 +4,14 @@ Claude Code connects to Levyrail's remote MCP server over HTTP. Nothing to insta
 
 ## Before you start
 
-- In the Levyrail dashboard, open the **Keys** page and create an **agent** key. It starts with `lr_`
-  and is shown only once.
-- The server address is `https://mcp.levyrail.com/mcp`. Your dashboard shows the exact address; use
-  that one if it differs.
+- In the Levyrail dashboard, open the **API keys** page and create an **Agent key**. It starts with
+  `lr_` and is shown only once.
+- The server address is `https://mcp.levyrail.com/mcp`. The install prompt on your dashboard's
+  **Install** page shows the exact address; use that one if it differs.
 
 ## Add the server (remote, recommended)
 
-Run these lines in a terminal on macOS or Linux (bash or zsh).
+Run these lines in a terminal on macOS or Linux (bash or zsh). Windows is not covered yet: use WSL.
 
 1. Read the key into this terminal without showing it or saving it in your shell history. Paste the
    key and press Enter; nothing appears on screen:
@@ -36,13 +36,19 @@ Run these lines in a terminal on macOS or Linux (bash or zsh).
 4. Check the connection with `claude mcp list` in the terminal, or `/mcp` inside Claude Code.
    `levyrail` should show as connected.
 
-`--scope user` stores the server in `~/.claude.json`, which is yours alone. Do not use
-`--scope project`: it writes `.mcp.json` in the project, which is often committed to git.
+While the command in step 2 runs, other users of the same computer can see the key in the process
+list. Do not run it on a shared computer. We have not found a documented way to add the header that
+avoids this.
+
+`--scope user` stores the server, key included, in plain text in your user file `~/.claude.json`. Do
+not use `--scope project`: it writes `.mcp.json` in the project, which is often committed to git.
 
 ## Fallback: run the server on your computer (stdio)
 
 Available once the package `@levyrail/mcp-server` is published. It is not published yet; do not use
-this block until then. It needs Node.js 20 or later.
+this block until then. It needs Node.js 20 or later. For `LEVYRAIL_API_URL`, use the API address shown
+in the code examples on your dashboard's **Get started** page (for example `https://api.levyrail.com`
+once live).
 
 ```bash
 read -rs LEVYRAIL_API_KEY
@@ -53,14 +59,16 @@ unset LEVYRAIL_API_KEY
 ```
 
 Keep an option such as `--transport stdio` between the last `--env` and the server name; Claude
-Code's docs say a name placed right after `--env` is rejected.
+Code's docs say a name placed right after `--env` is rejected. As above, the key is visible in the
+process list while the command runs: do not run it on a shared computer.
 
 ## Keep the key safe
 
 - Keep the key only in Claude Code's user configuration (`--scope user`).
 - Never put it in a project file that may be committed to git (`.mcp.json`, `.env`), never in a
   shell profile, and never paste it into the chat.
-- When you are done trying, revoke the key on the **Keys** page.
+- Do not open `~/.claude.json` in the agent's own chat or attach it to a chat.
+- When you are done trying, revoke the key on the **API keys** page.
 
 ## What the agent can do
 
@@ -69,9 +77,14 @@ Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_
 
 ## Check that it works
 
-1. Ask Claude Code: "Propose a custom.hello action with Levyrail."
-2. Open the Levyrail dashboard and approve the action yourself. Never let the agent click for you.
-3. Ask Claude Code to read the receipt of that action.
+1. Ask Claude Code: "Propose a custom.hello action with Levyrail." It should tell you that the action needs
+   approval and give you the action's ID.
+2. Open the **Approvals** page of your dashboard and approve that action yourself. Never let the agent
+   click for you.
+3. Ask Claude Code to read the receipt of that action. It should show the action as approved and, until the
+   agent reports a result, not yet executed.
+
+<!-- INTERNAL (not for the public site): sources -->
 
 ## Sources
 
@@ -79,4 +92,7 @@ Six tools: `propose_action`, `check_budget`, `get_action`, `list_actions`, `get_
   https://code.claude.com/docs/en/mcp (checked 2026-12-13). Confirms `--transport http`,
   `--header`, `--scope user`, the scopes and their files, `--env` and the `--` separator,
   `claude mcp list` and `/mcp`.
+- `api.levyrail.com` is not confirmed as the live API address.
 - Not yet run against Levyrail's server. Run the steps once before publishing this page.
+
+<!-- /INTERNAL -->

@@ -4,17 +4,18 @@ Levyrail is not offered for claude.ai or ChatGPT yet.
 
 Both add a remote MCP server inside the web app, and the connection starts from the provider's
 servers, not from your computer. The safe way for them is a sign-in: you add Levyrail's address, sign
-in to Levyrail, and never copy a key. That sign-in (OAuth) for the MCP server is planned but not
-live.
+in to Levyrail, and never copy a key. That sign-in for the MCP server is planned but not live.
 
-- **ChatGPT:** its custom MCP connectors take OAuth or no sign-in. We found no way to send a fixed key,
-  so it waits for the sign-in.
+- **ChatGPT:** as far as we found, its custom MCP connectors take a sign-in (OAuth) or no sign-in, and
+  no fixed key. So it waits for the sign-in.
 - **claude.ai:** its custom connectors can also send a fixed key in a request header. We do not offer
-  that yet: we have not run it, the key is stored by Anthropic, and on Team and Enterprise plans one
+  that yet: we have not tried it, the key is stored by Anthropic, and on Team and Enterprise plans one
   key is shared by everyone in the organization.
 
 Until then, use an agent that runs on your computer, such as Claude Code, Cursor or Gemini CLI. See
 the list in [README.md](README.md).
+
+<!-- INTERNAL (not for the public site): sources -->
 
 ## Sources
 
@@ -29,3 +30,5 @@ the list in [README.md](README.md).
 - OpenAI docs, "ChatGPT Developer mode": https://developers.openai.com/api/docs/guides/developer-mode
   (checked 2026-12-13; search summary only).
 - Levyrail: `docs/adr/ADR-011a-remote-mcp-oauth.md` (status Proposed).
+
+<!-- /INTERNAL -->
