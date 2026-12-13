@@ -2,8 +2,10 @@
 // a running total kept by cost_entries_month_spent; budget_month_spent_raw (the old scan) is the
 // oracle and budget_month_spent_drift() must stay empty. Tenants A and B (two orgs, two budgets,
 // a site each) for the property test and isolation; C (limit 1 000) for the floor.
-// Entries are inserted by the owner where no runtime path writes that kind or month (adjustments,
-// a previous month, several rows in one statement), as budget-read.pg.test.ts does.
+// The property test (1) inserts entries as the owner, as budget-read.pg.test.ts does: the real
+// paths stamp now() and amounts in micro-units, so they reach neither a previous month nor any
+// fraction, and no runtime path writes adjustments or several rows in one statement. Tests 1b and 7
+// write through the real paths (record_reported_usage, record_reconciliation).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
@@ -14,19 +16,23 @@ import {
   actions,
   budgets,
   costEntries,
-  costEvents,
   costReservations,
   modelOperations,
+  recordUsage,
+  startCall,
   withOrg,
 } from "../src/index.js";
-import { T0, type Tenant, hex, tenant } from "./action-fixtures.js";
+import { T0, type Tenant, hex, tenant, workflow } from "./action-fixtures.js";
+import { spentKit } from "./budget-spent-fixtures.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 const MIGRATION = join(import.meta.dirname, "../drizzle/0112_budget_spent_months.sql");
 const BEFORE = join(import.meta.dirname, "../drizzle/0096_ops_budget_pressure.sql");
 const HOUR = 3_600_000;
-const LIMITS = { A: 10n ** 12n, B: 10n ** 12n, C: 1_000n } as const;
+const LIMITS = { A: 10n ** 12n, B: 10n ** 12n, C: 1_000n, D: 10n ** 12n, E: 10n ** 12n } as const;
+const PRICE = "anthropic/claude-haiku-5-5/2026-11-25";
+const GEN_CAP = 510_000n; // the cap of 1,000,000 input and 4,000 output tokens
 type K = keyof typeof LIMITS;
 const KS = Object.keys(LIMITS) as K[];
 
@@ -49,6 +55,7 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
   let pgx: FreshPostgres;
   let app: Db;
   const ten = {} as Record<K, Tenant & { budget: string }>;
+  const wf = {} as Record<K, string[]>;
   let n = 0;
 
   beforeAll(async () => {
@@ -56,106 +63,23 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
     app = pgx.app;
     for (const k of KS) {
       const org = await createOrg(pgx.admin, k);
-      const t = await withOrg(app, org, (tx) => tenant(tx, k, 1, org));
+      const t = await withOrg(app, org, (tx) => tenant(tx, k, k === "D" || k === "E" ? 2 : 1, org));
       const [b] = await pgx.admin
         .insert(budgets)
         .values({ orgId: org, currency: "USD", limitMicros: LIMITS[k] })
         .returning();
       ten[k] = { ...t, budget: b?.id ?? "" };
+      wf[k] = [];
+      if (k === "D" || k === "E")
+        for (let i = 0; i < 2; i++)
+          wf[k].push((await withOrg(app, org, (tx) => workflow(tx, t, `w${String(i)}`))).id);
     }
   });
   afterAll(async () => {
     await pgx.close();
   });
 
-  /** A delegated action's operation and its hold, as the app (the reserve step runs). */
-  const hold = (k: K, cap: bigint) =>
-    withOrg(app, ten[k].org, async (tx) => {
-      const key = `s${String(++n)}`;
-      const [a] = await tx
-        .insert(actions)
-        .values({
-          orgId: ten[k].org,
-          type: "http.request",
-          agentId: ten[k].agent,
-          idempotencyKey: key,
-          fingerprint: hex(key),
-          targetKind: "generic",
-          executionMode: "delegated",
-          snapshotSchema: "levyrail.action.v1",
-          snapshotHash: hex(`snap:${key}`),
-          expiresAt: new Date(T0.getTime() + HOUR),
-        })
-        .returning();
-      const [op] = await tx
-        .insert(modelOperations)
-        .values({
-          orgId: ten[k].org,
-          kind: "action",
-          actionId: a?.id ?? "",
-          currency: "USD",
-          costCapMicros: cap,
-        })
-        .returning();
-      await tx.insert(costReservations).values({
-        orgId: ten[k].org,
-        budgetId: ten[k].budget,
-        operationId: op?.id ?? "",
-        amountMicros: cap,
-        expiresAt: new Date(Date.now() + HOUR),
-      });
-      return op?.id ?? "";
-    });
-  const pending = async (k: K, cap = 1_000n) => {
-    const op = await hold(k, cap);
-    await pgx.admin.insert(costEvents).values({
-      orgId: ten[k].org,
-      operationId: op,
-      fromStatus: "RESERVED",
-      toStatus: "PENDING",
-      occurredAt: new Date(),
-    });
-    return op;
-  };
-  const entry = (k: K, op: string, num: bigint, den: bigint, over: Record<string, unknown> = {}) =>
-    pgx.admin.insert(costEntries).values({
-      orgId: ten[k].org,
-      operationId: op,
-      kind: "metered",
-      amountNum: num,
-      amountDen: den,
-      currency: "USD",
-      sourceRef: `fixture:${String(++n)}`,
-      occurredAt: new Date(),
-      ...over,
-    });
-  /** PENDING → METERED by an operator's charge at the cap, with its entry (as budget-read does). */
-  const meter = (k: K, op: string, num: bigint, at: Date) =>
-    pgx.admin.transaction(async (tx) => {
-      const id = crypto.randomUUID();
-      await tx.insert(costEntries).values({
-        orgId: ten[k].org,
-        operationId: op,
-        kind: "metered",
-        amountNum: num,
-        amountDen: 1n,
-        currency: "USD",
-        sourceRef: `operator:${id}`,
-        occurredAt: at,
-      });
-      await tx.insert(costEvents).values({
-        id,
-        orgId: ten[k].org,
-        operationId: op,
-        fromStatus: "PENDING",
-        toStatus: "METERED",
-        occurredAt: new Date(),
-        actorKind: "user",
-        actorUserId: ten[k].user,
-        reason: "operator_charged_at_cap",
-        data: { note: "fixture" },
-      });
-    });
+  const { hold, pending, entry, meter } = spentKit(() => pgx, ten);
   const drift = () =>
     queryRows<{ budget_id: string }>(pgx.admin, sql`select * from budget_month_spent_drift()`);
   const stored = async (k: K, day: string) =>
@@ -248,7 +172,83 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
     expect(kinds).toEqual({ adj: true, rec: true, neg: true, prev: true });
   });
 
-  it("test 2: a reconciled entry replaces the metered ones of its month only; a second one adds", async () => {
+  /** The real write paths, as their callers run them: the owner's rights, the session's tenant. */
+  const report = (k: K, op: string, micros: bigint) =>
+    withOrg(pgx.admin, ten[k].org, (tx) =>
+      tx.execute(
+        sql`select * from record_reported_usage(${op}::uuid, ${JSON.stringify([
+          { provider: "p", provider_request_id: `r${String(++n)}`, amount_micros: String(micros) },
+        ])}::jsonb)`,
+      ),
+    );
+  const reconcile = (k: K, op: string, num: bigint, den: bigint) =>
+    withOrg(pgx.admin, ten[k].org, (tx) =>
+      tx.execute(
+        sql`select record_reconciliation(${op}::uuid, ${String(num)}::numeric, ${String(den)}::numeric,
+              'request', ${`invoice:${String(++n)}`})`,
+      ),
+    );
+
+  /** A `generate` operation with its hold, PENDING, as the app (the model gateway's path). */
+  const gen = (k: K) =>
+    withOrg(app, ten[k].org, async (tx) => {
+      const [op] = await tx
+        .insert(modelOperations)
+        .values({
+          orgId: ten[k].org,
+          workflowId: wf[k].pop() ?? "",
+          provider: "anthropic",
+          model: "claude-haiku-5-5",
+          priceVersionId: PRICE,
+          maxInputTokens: 1_000_000,
+          maxOutputTokens: 4_000,
+          costCapMicros: GEN_CAP,
+        })
+        .returning();
+      await tx.insert(costReservations).values({
+        orgId: ten[k].org,
+        budgetId: ten[k].budget,
+        operationId: op?.id ?? "",
+        amountMicros: GEN_CAP,
+        expiresAt: new Date(Date.now() + HOUR),
+      });
+      await startCall(tx, op?.id ?? "");
+      return op?.id ?? "";
+    });
+
+  it("test 1b: the real write paths (model usage, reconciliations, reported usage below and above the cap) keep the oracle in two orgs", async () => {
+    for (const k of ["D", "E"] as const) {
+      const g = await gen(k);
+      await withOrg(app, ten[k].org, (tx) =>
+        recordUsage(tx, {
+          operationId: g,
+          providerRequestId: `req-${k}`,
+          inputTokens: 1_200,
+          outputTokens: 300,
+        }),
+      );
+      expect(await drift()).toEqual([]);
+      await reconcile(k, g, 4_000n, 3n); // replaces the metered usage (once: METERED → RECONCILED)
+      expect(await drift()).toEqual([]);
+      const [under, over] = [await pending(k), await pending(k)];
+      await report(k, under, 500n);
+      expect(await drift()).toEqual([]);
+      await report(k, over, 1_500n); // metered at the cap, an overage note; blocks the budget: last
+      expect(await drift()).toEqual([]);
+    }
+    const [seen] = await queryRows<{ rec: number; over: number; usage: number }>(
+      pgx.admin,
+      sql`select count(*) filter (where kind = 'reconciled')::int as rec,
+                 count(*) filter (where kind = 'overage')::int as over,
+                 count(*) filter (where kind = 'metered' and source_ref not like 'fixture:%'
+                                    and source_ref not like 'operator:%')::int as usage
+          from cost_entries ce join cost_reservations cr using (operation_id)
+          where cr.budget_id in (${ten.D.budget}::uuid, ${ten.E.budget}::uuid)`,
+    );
+    expect(seen).toEqual({ rec: 2, over: 2, usage: 6 });
+  });
+
+  it("test 2: a reconciled entry replaces the metered ones of its month only; a second one adds; a later metered one adds nothing", async () => {
     const now = monthOf(0);
     const prev = monthOf(1);
     const before = { now: await stored("B", now.day), prev: await stored("B", prev.day) };
@@ -265,6 +265,23 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
     expect(await stored("B", now.day)).toBe(add(before.now, 50n)); // replaces 200
     expect(await stored("B", prev.day)).toBe(add(before.prev, 100n)); // the other month is unchanged
     await entry("B", op, 7n, 1n, { kind: "reconciled", level: "request", occurredAt: now.at });
+    expect(await stored("B", now.day)).toBe(add(before.now, 57n));
+    // A metered entry after a reconciled one adds nothing. stamp_cost_rows takes metered only
+    // while PENDING, so it is written as the owner with that trigger off, in this transaction.
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("alter table cost_entries disable trigger cost_entries_stamp");
+      await c.query(
+        `insert into cost_entries (id, org_id, operation_id, kind, amount_num, amount_den,
+           currency, source_ref, occurred_at)
+         values (gen_random_uuid(), $1, $2, 'metered', 900, 1, 'USD', 'fixture:late', $3)`,
+        [ten.B.org, op, now.at],
+      );
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
     expect(await stored("B", now.day)).toBe(add(before.now, 57n));
     expect(await drift()).toEqual([]);
   });
@@ -285,7 +302,7 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
     // reservation appeared, so the running total refuses it now.
     await expectDbError(
       withOrg(pgx.admin, ten.A.org, async (tx) => {
-        const key = `s${String(++n)}`;
+        const key = `t${String(++n)}`;
         const [a] = await tx
           .insert(actions)
           .values({
@@ -340,6 +357,17 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
          values (gen_random_uuid(), $1, $2, 'metered', 9, 1, 'USD', 'fixture:tz', $3::date::timestamp at time zone 'UTC' - interval '1 hour')`,
         [ten.A.org, op, now.day],
       );
+      // The oracle and the drift check, from the same session, also count it in the UTC month.
+      const tz = await c.query<{ drift: number; raw: string; spent: string }>(
+        `select (select count(*)::int from budget_month_spent_drift()) as drift,
+                (select num::text || '/' || den::text from budget_month_spent_raw($1, $2::date)) as raw,
+                (select num::text || '/' || den::text
+                   from budget_month_spent($1, $2::date::timestamp at time zone 'UTC')) as spent`,
+        [ten.A.budget, prev.day],
+      );
+      expect(tz.rows[0]?.drift).toBe(0);
+      expect(tz.rows[0]?.raw).toBe(await raw("A", prev.day));
+      expect(tz.rows[0]?.spent).toBe(await raw("A", prev.day));
     } finally {
       await c.end();
     }
@@ -468,7 +496,7 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
     const ops = await Promise.all([pending("A"), pending("A"), pending("A")]);
     await Promise.all([
       hold("A", 1_000n),
-      ...ops.map((op, i) => entry("A", op, BigInt(10 + i), 1n)),
+      ...ops.map((op, i) => report("A", op, BigInt(10 + i))),
       hold("A", 1_000n),
       entry("A", ops[0], -3n, 1n, { kind: "adjustment" }),
     ]);
