@@ -13,6 +13,13 @@ DECLARE
   uid uuid := (to_jsonb(NEW) ->> TG_ARGV[0])::uuid;
   r text;
 BEGIN
+  -- The org's erasure gate before the users row, as in check_approver_role (0110): erasure takes
+  -- the gate and then updates users rows, and these tables are erasure-guarded after this.
+  -- Not for the kill switch: its setter never comes to the gate (its guard takes none, 0065,
+  -- so a running erasure never holds up a switch), so it has no lock order to keep.
+  IF TG_TABLE_NAME <> 'kill_switches' THEN
+    PERFORM public.erasure_pass(NEW.org_id);
+  END IF;
   SELECT u.role INTO r FROM public.users u
    WHERE u.id = uid AND u.org_id = NEW.org_id
    FOR SHARE;
