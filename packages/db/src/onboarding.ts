@@ -34,7 +34,7 @@ export async function readOnboarding(
       exists (
         select 1 from api_keys k
         where k.org_id = app_current_org_id() and k.agent_id is not null
-          and k.revoked_at is null and (k.expires_at is null or k.expires_at > now())
+          and k.revoked_at is null and (k.expires_at is null or k.expires_at > statement_timestamp())
       ) as agent_key,
       exists (select 1 from actions a where a.org_id = app_current_org_id()) as agent_called,
       exists (

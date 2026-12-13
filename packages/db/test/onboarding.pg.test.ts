@@ -19,6 +19,8 @@ const NONE = {
   policy_published: false,
 };
 
+// The tests run in order and build on each other: B gains its key (2nd test) and its Slack
+// installation (3rd) before the 4th checks all six steps.
 describePg("readOnboarding (api-spec §4.17, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
@@ -99,7 +101,8 @@ describePg("readOnboarding (api-spec §4.17, real Postgres)", () => {
     await slack("B", true);
     expect((await read("B")).chat_connected).toBe(false);
     expect((await read("B", other)).chat_connected).toBe(true);
-    // The caller's own live identity in another org does not count here.
+    // A user id of an unrelated org reads nothing true in A (RLS alone hides B; the agency case
+    // in the last test pins the org filter itself).
     expect((await read("A", other)).chat_connected).toBe(false);
     await slack("B", false);
     expect((await read("B")).chat_connected).toBe(true);
@@ -128,6 +131,9 @@ describePg("readOnboarding (api-spec §4.17, real Postgres)", () => {
   });
 
   it("an agency and its client never read each other's steps, although RLS shows the agency its client", async () => {
+    // The agency's key first, while the client has none: it is not the client's.
+    await agentKey("A");
+    expect((await read("C")).agent_key).toBe(false);
     const c = await anAction("C", "c-1", true);
     await agentKey("C");
     await slack("C", false);
@@ -144,8 +150,8 @@ describePg("readOnboarding (api-spec §4.17, real Postgres)", () => {
     expect(seen[0]?.n).toBe(1);
     // An agency user's live identity in the client is the client's, not the agency's.
     await identity("C", ten.A.user, "live");
-    // ... yet its steps stay false; the client's are its own.
-    expect(await read("A")).toEqual(NONE);
+    // ... yet its steps stay false but its own key; the client's are its own.
+    expect(await read("A")).toEqual({ ...NONE, agent_key: true });
     expect(await read("C")).toEqual({
       agent_key: true,
       agent_called: true,
@@ -154,8 +160,6 @@ describePg("readOnboarding (api-spec §4.17, real Postgres)", () => {
       chat_connected: true,
       policy_published: true,
     });
-    await agentKey("A");
-    expect(await read("C")).toMatchObject({ agent_key: true });
     expect(await read("A")).toEqual({ ...NONE, agent_key: true });
   });
 });
