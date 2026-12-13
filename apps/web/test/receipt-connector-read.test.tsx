@@ -36,14 +36,14 @@ describe.each([
   [ORG_A, ACTION_A1, "USD", "1500"],
   [ORG_B, ACTION_B1, "EUR", "999"],
 ])("org %s", (org, action, currency, amount) => {
-  const show = (evidence: Evidence) => {
+  const show = (evidence: Evidence, rowResult?: "pass" | "fail" | "unknown") => {
     const fake = createFakeApi(twoOrgs());
     fake.signInAs(org);
     const verdict = String(evidence["verdict"]);
     // A verdict the page does not know is stored as an unknown result.
-    const result = Object.hasOwn(RESULT, verdict)
-      ? RESULT[verdict as keyof typeof RESULT]
-      : "unknown";
+    const result =
+      rowResult ??
+      (Object.hasOwn(RESULT, verdict) ? RESULT[verdict as keyof typeof RESULT] : "unknown");
     const api = {
       getActionReceipt: async (id: string): Promise<ActionReceipt> => {
         const r = await fake.getActionReceipt(id);
@@ -152,6 +152,19 @@ describe.each([
     show(ev({ verdict: "unknown", error: "brand_new_reason", object_id: null }));
     const { line } = await read();
     expect(line("Result")).toBe("Unknown: unrecognised");
+  });
+
+  // C7 at 14311b94: the row's result is what the receipt stands on; the evidence alone never
+  // makes the page say more than it.
+  it.each([
+    ["pass", "unknown"],
+    ["pass", "fail"],
+    ["mismatch", "pass"],
+    ["mismatch", "unknown"],
+  ] as const)("a %s verdict beside a %s result is 'unrecognised'", async (verdict, rowResult) => {
+    show(ev({ verdict, failed: verdict === "mismatch" ? "amount" : null }), rowResult);
+    const { line } = await read();
+    expect(line("Result")).toBe("unrecognised");
   });
 
   it("nothing in the read's lines is marked as good", async () => {

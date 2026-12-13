@@ -6,7 +6,7 @@
  * as a pass, and nothing here is coloured as good. The amount is the stored digit string in the
  * provider's minor unit (hard rule 1: never a JS number, nothing rounded).
  */
-const PROVIDERS: Readonly<Record<string, string>> = {
+export const PROVIDERS: Readonly<Record<string, string>> = {
   stripe: "Stripe",
   shopify: "Shopify",
   notion: "Notion",
@@ -71,8 +71,23 @@ const from = (words: Readonly<Record<string, string>>) => (v: string) =>
   Object.hasOwn(words, v) ? words[v] : undefined;
 const matching = (pattern: RegExp) => (v: string) => (pattern.test(v) ? v : undefined);
 
-function result(e: Readonly<Record<string, unknown>>): string {
-  switch (e["verdict"]) {
+/** The row's result each verdict must sit beside (the contract's `superRefine`, receipt.ts). */
+const RESULT_OF: Readonly<Record<string, string>> = {
+  pass: "pass",
+  mismatch: "fail",
+  unknown: "unknown",
+};
+
+/**
+ * The read's result in words. The row's result is what the receipt stands on, and the page does
+ * not parse the receipt with the contract: a verdict that disagrees with it is `unrecognised`, so
+ * the evidence alone never makes the page say more than the result does (C7 at 14311b94).
+ */
+function result(e: Readonly<Record<string, unknown>>, rowResult: string): string {
+  const verdict = e["verdict"];
+  if (typeof verdict !== "string" || !Object.hasOwn(RESULT_OF, verdict)) return UNRECOGNISED;
+  if (RESULT_OF[verdict] !== rowResult) return UNRECOGNISED;
+  switch (verdict) {
     case "pass":
       return "Pass: what was read matches this action";
     case "mismatch":
@@ -93,11 +108,18 @@ function amount(e: Readonly<Record<string, unknown>>): string | null {
   return `${minor} ${currency}, in minor units as stored`;
 }
 
-export function ConnectorRead({ evidence }: { evidence: Readonly<Record<string, unknown>> }) {
+export function ConnectorRead({
+  evidence,
+  result: rowResult,
+}: {
+  evidence: Readonly<Record<string, unknown>>;
+  /** The result of the verification row this evidence belongs to. */
+  result: string;
+}) {
   const time = matching(RFC3339);
   const lines: [string, string | null][] = [
     ["Read from", shown(evidence["provider"], from(PROVIDERS)) ?? UNRECOGNISED],
-    ["Result", result(evidence)],
+    ["Result", result(evidence, rowResult)],
     ["Object", shown(evidence["object_id"], matching(/^[\x21-\x7e]{1,255}$/))],
     ["Status", shown(evidence["object_status"], matching(/^[a-z0-9_-]{1,32}$/))],
     ["Amount", amount(evidence)],

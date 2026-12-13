@@ -218,7 +218,7 @@ export function ReceiptPage({
                     : "No evidence is stored for this check."}
                 </p>
               ) : r.check === "connector_read" ? (
-                <ConnectorRead evidence={r.evidence} />
+                <ConnectorRead evidence={r.evidence} result={r.result} />
               ) : (
                 <pre role="region" tabIndex={0} aria-label="Evidence">
                   {JSON.stringify(r.evidence, null, 2)}
