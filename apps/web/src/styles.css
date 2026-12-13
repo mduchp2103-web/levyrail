@@ -982,3 +982,20 @@ html.no-splash #splash {
     stroke-dashoffset: 0;
   }
 }
+
+/* The place of a receipt's signature (SignatureNote, ADR-018 §7): a quiet frame. A signature says
+   Levyrail recorded the receipt as shown, not that its result was checked, so it is never green
+   (only a VERIFIED is); one that cannot be trusted is a warning. */
+.signature-note {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.signature-note[data-tone="warning"] {
+  border-left-color: var(--warn);
+  color: var(--warn);
+}
