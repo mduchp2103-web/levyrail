@@ -72,10 +72,28 @@ export async function freshPostgres(): Promise<FreshPostgres> {
       await adminPool.end();
       const c = new pg.Client({ connectionString: url });
       await c.connect();
+      await waitForNoBackends(c, name);
       await c.query(`drop database ${name} with (force)`);
       await c.end();
     },
   };
+}
+
+/**
+ * pool.end() resolves once its clients are removed, before their backends have gone. Dropping the
+ * database `with (force)` then terminates a backend whose client is already ending and has no
+ * error listener left: an unhandled 57P01 in vitest (issue #1348). So wait, up to 5 s, until no
+ * backend of the test database is left; `force` stays for anything a test leaked.
+ */
+async function waitForNoBackends(c: pg.Client, name: string): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    const r = await c.query<{ n: number }>(
+      "select count(*)::int as n from pg_stat_activity where datname = $1",
+      [name],
+    );
+    if ((r.rows[0]?.n ?? 0) === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
 }
 
 // Idle clients are terminated when the test database is dropped; that is expected.
