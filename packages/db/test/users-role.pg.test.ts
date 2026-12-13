@@ -247,21 +247,20 @@ describePg("users.role (0109, real Postgres)", () => {
     await expectDbError(pgx.admin.execute(sql.raw(check)), /a user exists in an account org/);
   });
 
-  it("a person key of a parent-org user (the open parent exception) reads as viewer, keeping its user", async () => {
-    const parent = await createOrg(pgx.admin, "Agency", "platform");
-    const child = await createOrg(pgx.admin, "Client", "seller", parent);
-    const [u] = await admin<{ id: string }>(
-      sql`insert into users (id, org_id, display_name) values (gen_random_uuid(), ${parent}::uuid, 'Agency approver') returning id`,
-    );
-    if (u === undefined) throw new Error("no agency user");
-    const key = await createApiKey(pgx.admin, child, ["approvals:decide"], {
-      pepper,
-      userId: u.id,
-    });
-    const k = await verifyApiKey(pgx.app, key.key, { pepper });
-    expect(k.orgId).toBe(child);
-    expect(k.userId).toBe(u.id);
-    expect(k.role).toBe("viewer");
+  it("a key for a parent-org user cannot be made, in two tenants", async () => {
+    // ADR-017 §2.5 (0110): the parent exception is closed.
+    for (const tag of ["Agency 1", "Agency 2"]) {
+      const parent = await createOrg(pgx.admin, tag, "platform");
+      const child = await createOrg(pgx.admin, `Client of ${tag}`, "seller", parent);
+      const [u] = await admin<{ id: string }>(
+        sql`insert into users (id, org_id, display_name) values (gen_random_uuid(), ${parent}::uuid, 'Agency approver') returning id`,
+      );
+      if (u === undefined) throw new Error("no agency user");
+      await expectDbError(
+        createApiKey(pgx.admin, child, ["approvals:decide"], { pepper, userId: u.id }),
+        /cross-tenant reference: user_id/,
+      );
+    }
     // Org A's own key is unaffected.
     expect((await verifyApiKey(pgx.app, A.personKey, { pepper })).role).toBe("owner");
   });
