@@ -1585,6 +1585,10 @@ export const orgDailyUsage = pgTable(
   ],
 );
 
+/** A member's role in one client org (ADR-017 §2.1); the same list as the API contract's. */
+export const MEMBER_ROLES = ["viewer", "approver", "admin", "owner"] as const;
+export type MemberRole = (typeof MEMBER_ROLES)[number];
+
 /** A person who may approve (ADR-001 §2); `person_id` links a signed-in person (ADR-005 §2.2). */
 export const users = pgTable(
   "users",
@@ -1597,8 +1601,16 @@ export const users = pgTable(
     createdAt: createdAt(),
     /** Set only by account provisioning (ADR-005 §2.2); null for users created before it. */
     personId: uuid("person_id").references(() => people.id),
+    /**
+     * ADR-017 §2.1: changed only by the table owner (guard trigger of 0109). The default is
+     * today's meaning: every user may do everything.
+     */
+    role: text("role").notNull().default("owner"),
   },
-  (t) => [unique("users_person_id_org_id_key").on(t.personId, t.orgId)],
+  (t) => [
+    unique("users_person_id_org_id_key").on(t.personId, t.orgId),
+    oneOf("users", t.role, "role", MEMBER_ROLES),
+  ],
 );
 
 /**
