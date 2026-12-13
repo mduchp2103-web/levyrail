@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
@@ -59,6 +59,8 @@ export function ClientPicker({
   // render for an earlier request that commits after a later one was made (a list answer that
   // came before React rendered the refusal) must not take the later request while the select is
   // still on the page: the render that removes it would then find nothing to do.
+  // A layout effect (#1351): the focus is set in the commit that shows the message, so nothing
+  // (a screen reader, a quick key press) sees the page with the focus still on <body>.
   const [focusAsked, setFocusAsked] = useState(0);
   const asks = useRef(0);
   const focusOn = (where: "input" | "add" | "select") => {
@@ -66,7 +68,7 @@ export function ClientPicker({
     asks.current += 1;
     setFocusAsked(asks.current);
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (focusAsked !== asks.current) return;
     if (focusNext.current === "input") refocus(input.current);
     else if (focusNext.current === "add") refocus(addButton.current);
