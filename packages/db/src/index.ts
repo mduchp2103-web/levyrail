@@ -25,6 +25,7 @@ export * from "./chat/prompts.js";
 export * from "./chat/settings.js";
 export * from "./chat/slack.js";
 export * from "./report-branding.js";
+export * from "./onboarding.js";
 export * from "./health.js";
 export * from "./auth/index.js";
 export * from "./session-settings.js";
