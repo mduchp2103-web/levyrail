@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
@@ -32,6 +32,7 @@ export function ClientPicker({
   newKey?: () => string;
 }) {
   const [open, setOpen] = useState(false);
+  const toggleButton = useRef<HTMLButtonElement>(null);
   const [clients, setClients] = useState<readonly Client[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -176,8 +177,22 @@ export function ClientPicker({
     setBusy(false);
   }
 
+  /**
+   * Escape closes the open list and gives the focus back to its button, as the ☰ menu does. What
+   * is being typed stays (the picker keeps its state), and nothing closes while a switch or an add
+   * is on its way: its answer still has to be shown.
+   */
+  const closeOnEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || busy) return;
+    e.preventDefault();
+    setOpen(false);
+    setMessage(null);
+    toggleButton.current?.focus();
+  };
+
   const toggle = (
     <button
+      ref={toggleButton}
       type="button"
       aria-expanded={open}
       disabled={busy}
@@ -193,7 +208,7 @@ export function ClientPicker({
   if (!open) return <div className="client-picker">{toggle}</div>;
   if (clients === null)
     return (
-      <div className="client-picker">
+      <div className="client-picker" onKeyDown={closeOnEscape}>
         {toggle}
         {failed ? (
           <LoadFailed onRetry={read}>Could not load the clients.</LoadFailed>
@@ -203,7 +218,7 @@ export function ClientPicker({
       </div>
     );
   return (
-    <div className="client-picker">
+    <div className="client-picker" onKeyDown={closeOnEscape}>
       {toggle}
       {clients.length > 1 && (
         <label>
