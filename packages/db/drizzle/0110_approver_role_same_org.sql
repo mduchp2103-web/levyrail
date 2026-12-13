@@ -73,6 +73,11 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
   r text;
 BEGIN
+  -- The org's erasure gate before the users row (ADR-017a: the gate is always the first lock).
+  -- Erasure takes the gate and then updates users rows (erasure_redact); a decision that held
+  -- the row and then met the gate on a later guarded write (its action_events row) would
+  -- deadlock with it. The result is not read here: the guarded writes refuse an erased org.
+  PERFORM public.erasure_pass(NEW.org_id);
   SELECT u.role INTO r FROM public.users u
    WHERE u.id = NEW.approver_user_id AND u.org_id = NEW.org_id
    FOR SHARE;
