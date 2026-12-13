@@ -34,6 +34,11 @@ describe("phone header with the Clients list open", () => {
     expect(rule).toMatch(/flex:\s*1 0 100%/);
   });
 
+  it("pushes only Sign out to the right, so Clients stays beside the logo (C7 at 7402e72f)", () => {
+    expect(phone).not.toMatch(/header \.account button\s*\{[^}]*margin-left:\s*auto/);
+    expect(body("header .account > button")).toMatch(/margin-left:\s*auto/);
+  });
+
   it("keeps those lines after who is signed in (order 5), not before", () => {
     expect(body("header .account span")).toMatch(/order:\s*5/);
   });
