@@ -267,6 +267,14 @@ header > [role="alert"] {
   header .client-picker > button {
     padding: 10px 12px;
   }
+  /* An open Clients list goes on lines under the row, so Sign out stays on it (#278 7667927629). */
+  header .client-picker {
+    display: contents;
+  }
+  header .client-picker > :not(:first-child) {
+    order: 6;
+    flex: 1 0 100%;
+  }
   /* A filter that wraps under its name would keep the margin meant for beside it: one line each. */
   .filters label {
     display: block;
