@@ -280,6 +280,9 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
       );
       await c.query("alter table cost_entries enable trigger cost_entries_stamp");
       await c.query("commit");
+    } catch (e) {
+      await c.query("rollback");
+      throw e;
     } finally {
       c.release();
     }
