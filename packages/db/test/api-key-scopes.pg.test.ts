@@ -127,7 +127,7 @@ describePg("person-only API key scopes of ADR-008", () => {
     expect(await count(ten.A.org)).toBe(before);
   });
 
-  it("a user of the parent agency is not the person of a client's key with these scopes; approvals:decide still is", async () => {
+  it("a user of the parent agency is not the person of a client's key with these scopes", async () => {
     const agency = await tenant("Agency", null, "platform");
     const client = await tenant("Client", agency.org);
     const onClient = (scopes: readonly ApiKeyScope[], userId: string, db: Db = app) =>
@@ -144,14 +144,18 @@ describePg("person-only API key scopes of ADR-008", () => {
       }
     }
     expect(await count(client.org)).toBe(0);
-    // ADR-001 §2: an agency user may approve for its client. Unchanged.
-    await onClient(["approvals:decide"], agency.user);
+    // ADR-017 §2.5: the parent exception is closed, so an agency user may not hold a client's
+    // key even with approvals:decide alone; the refusal is the same-org check's.
+    await expectDbError(
+      onClient(["approvals:decide"], agency.user),
+      /cross-tenant reference: user_id/,
+    );
     // The client's own user holds all three; the agency's user holds them in the agency.
     await onClient(["approvals:decide", ...NEW], client.user);
     await withOrg(app, agency.org, (tx) =>
       createApiKey(tx, agency.org, [...NEW], { pepper: PEPPER, userId: agency.user }),
     );
-    expect(await count(client.org)).toBe(2);
+    expect(await count(client.org)).toBe(1);
     // And the other way round: a client's user is not a person of the agency.
     await expectDbError(
       withOrg(app, agency.org, (tx) =>

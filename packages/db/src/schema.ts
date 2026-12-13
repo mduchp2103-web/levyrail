@@ -2267,9 +2267,15 @@ export const approvals = pgTable(
     snapshotHash: text("snapshot_hash").notNull(),
     decidedAt: tstz("decided_at").notNull(),
     recordedAt: recordedAt(),
+    /**
+     * The approver's role when the decision was made (ADR-017 §2.6, §2.7), set by the insert
+     * trigger of 0110 from the `users` row, whatever the caller passes. Rows before 0110: `owner`.
+     */
+    approverRole: text("approver_role").notNull().default("owner"),
   },
   (t) => [
     oneOf("approvals", t.decision, "decision", ["approve", "reject"]),
+    oneOf("approvals", t.approverRole, "approver_role", ["approver", "admin", "owner"]),
     hexSha256Check("approvals", t.snapshotHash, "snapshot_hash"),
   ],
 );
