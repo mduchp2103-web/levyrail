@@ -138,12 +138,18 @@ is out of scope.
   `cost_reservations` SHARE and `cost_entries` SHARE ROW EXCLUSIVE, each with `NOWAIT`, in tries: a
   try that fails rolls back what it took (a subtransaction), the next starts after a short pause, up
   to 100 tries (about 10 s). The migration never waits on a lock before it holds all four, and after
-  that it only touches tables it holds, so it is never part of a wait-for cycle: no writer can be a
-  deadlock victim, whatever earlier migrations of the same run still hold (the migrator runs every
-  pending migration in one transaction; delta review, finding B1'). A writer that waits on such an
-  earlier lock waits until the run commits or fails. A busy database fails the deploy ("stayed
-  busy"), which is safe to rerun. It then checks that no stored entry lacks a reservation (and stops
-  if one does), fills the table from the raw oracle for every budget and month that has entries, and
+  that it only touches tables it holds; the only row locks it takes are on `budget_spent_months`
+  rows it creates, because the table's foreign keys are added after the fill (validated by one
+  anti-join, as the owner of both tables, with no row locks; final review, finding S1: before, the
+  fill's foreign-key checks took `FOR KEY SHARE` on organization rows, which a writer's `FOR UPDATE`
+  could hold). So it is never part of a wait-for cycle: no writer can be a deadlock victim, whatever
+  earlier migrations of the same run still hold (the migrator runs every pending migration in one
+  transaction; delta review, finding B1'). A writer that waits on such an earlier lock waits until
+  the run commits or fails (at most about 10 s, or its own `lock_timeout`). A busy database fails
+  the deploy ("stayed busy"), which is safe to rerun. If earlier migrations were pending in the same
+  run and their locks keep a writer holding a budget, retrying cannot succeed: they are then
+  deployed without 0112 first. It then checks that no stored entry lacks a reservation (and stops if
+  one does), fills the table from the raw oracle for every budget and month that has entries, and
   creates the trigger, all in the same transaction, so no entry can land between the fill and the
   trigger.
 - **The old scan becomes the oracle.** 0096 already has the same scan as

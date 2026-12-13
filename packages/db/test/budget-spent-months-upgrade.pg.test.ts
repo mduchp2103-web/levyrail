@@ -2,10 +2,12 @@
 // - It fills budget_spent_months from the entries already stored (two orgs, two UTC months,
 //   credits, a reconciled operation, overage), and the oracle then agrees.
 // - It stops, and changes nothing, on a stored entry whose operation has no reservation.
-// - It deadlocks with no live writer: a writer holding a budget row (a usage write: red against
-//   the first 0112, finding B1 of the PR's review), a reservation (a reserve: guards against
-//   taking budgets first) or an organization (a signup) while the migration starts finishes
-//   without an error, and so does the migration.
+// - It never deadlocks with a live writer: a writer holding a budget row (a usage write: red
+//   against the first 0112, finding B1 of the PR's review), a reservation (a reserve: guards
+//   against taking budgets first) or an organization (a signup) while the migration starts
+//   finishes without an error, and so does the migration. So does a writer holding an
+//   organization row FOR UPDATE and then inserting an organization (final review S1: red while
+//   the fill's foreign-key checks locked organization rows).
 // - Run in one transaction after 0111, whose trigger locks on cost_events it still holds: a writer
 //   that holds a budget and then writes cost_events is not a deadlock victim; the run fails as
 //   busy and the writer then finishes (finding B1' of the delta review: red with lock_timeout
@@ -261,6 +263,17 @@ describePg("migration 0112 on a database that has entries (real Postgres)", () =
       await retrying(d.admin);
       // As record_usage's insert: waits on the run's cost_events lock until the run ends.
       const write = c.query(`lock table cost_events in row exclusive mode`);
+      // The writer does wait on the run (0111's lock), not on nothing.
+      for (let i = 0; ; i++) {
+        const [w] = await queryRows<{ n: number }>(
+          d.admin,
+          sql`select count(*)::int as n from pg_locks
+              where not granted and relation = 'cost_events'::regclass`,
+        );
+        if ((w?.n ?? 0) > 0) break;
+        if (i > 200) throw new Error("the writer never waited on cost_events");
+        await new Promise((r) => setTimeout(r, 10));
+      }
       await expectDbError(upgrading, /the cost tables stayed busy/);
       await write; // no deadlock_detected
       await c.query("commit");
@@ -274,4 +287,44 @@ describePg("migration 0112 on a database that has entries (real Postgres)", () =
       await d.close();
     }
   }, 60_000);
+
+  it("no deadlock with a writer holding an organization row FOR UPDATE, then inserting an organization", async () => {
+    const d = await before0112();
+    const c = await d.adminPool.connect();
+    try {
+      const op = await d.kit.pending("A");
+      await d.kit.entry("A", op, 1n, 1n); // the fill then has a row of org A
+      await c.query("begin");
+      await c.query(`select 1 from organizations where id = $1 for update`, [d.ten.A.org]);
+      const run = { settled: false };
+      const upgrading = d.upgrade().then(
+        () => "migrated",
+        (e: unknown) => e,
+      );
+      void upgrading.finally(() => {
+        run.settled = true;
+      });
+      // Until the run ends, or waits on a lock (as the fill's row checks once did on org A).
+      for (let i = 0; !run.settled; i++) {
+        const [w] = await queryRows<{ n: number }>(
+          d.admin,
+          sql`select count(*)::int as n from pg_locks l join pg_stat_activity a using (pid)
+              where not l.granted and a.datname = current_database()`,
+        );
+        if ((w?.n ?? 0) > 0 || i > 500) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const write = c.query(
+        `insert into organizations (id, name, kind) values (gen_random_uuid(), 'W', 'seller')`,
+      );
+      await pastDeadlockCheck(d.admin);
+      expect(await upgrading).toBe("migrated");
+      await write; // no deadlock_detected
+      await c.query("commit");
+      expect(await queryRows(d.admin, sql`select * from budget_month_spent_drift()`)).toEqual([]);
+    } finally {
+      c.release();
+      await d.close();
+    }
+  });
 });

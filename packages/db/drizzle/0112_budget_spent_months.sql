@@ -3,11 +3,12 @@
 -- budget, reservation, entry; a signup: organization, then budget), so no fixed order is safe, and
 -- the migrator runs every pending migration in one transaction, so earlier migrations of the run
 -- may still hold locks (relation or row) that a writer waits on. Each try therefore takes all four
--- with NOWAIT: this migration never waits on a lock before it holds them, and after that it only
--- touches tables it holds. It is never part of a wait-for cycle, so no writer can be a deadlock
--- victim. A try that fails rolls back what it took (a subtransaction) and the next starts after a
--- short pause. Held until commit: no entry lands between the fill and the trigger. After 100
--- tries the whole run rolls back ("busy": safe to rerun).
+-- with NOWAIT: this migration never waits on a lock before it holds them; after that it only
+-- touches tables it holds, and the only row locks it takes are on budget_spent_months rows it
+-- creates (its foreign keys are added after the fill). It is never part of a wait-for cycle, so no
+-- writer can be a deadlock victim. A try that fails rolls back what it took (a subtransaction)
+-- and the next starts after a short pause. Held until commit: no entry lands between the fill and
+-- the trigger. After 100 tries (about 10 s) the whole run rolls back ("busy": safe to rerun).
 DO $$
 DECLARE
   tries integer := 0;
@@ -22,7 +23,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '0112: the cost tables stayed busy for % tries; rerun later', tries
+        RAISE EXCEPTION '0112: the cost tables stayed busy for % tries; rerun later, and if earlier migrations were pending in this run, deploy them without 0112 first', tries
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(0.05 + random() * 0.1);
@@ -46,8 +47,6 @@ CREATE TABLE "budget_spent_months" (
 	CONSTRAINT "budget_spent_months_first_day" CHECK (extract(day FROM "budget_spent_months"."month") = 1)
 );
 --> statement-breakpoint
-ALTER TABLE "budget_spent_months" ADD CONSTRAINT "budget_spent_months_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "budget_spent_months" ADD CONSTRAINT "budget_spent_months_budget_id_budgets_id_fk" FOREIGN KEY ("budget_id") REFERENCES "public"."budgets"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "budget_spent_months_org_idx" ON "budget_spent_months" USING btree ("org_id");--> statement-breakpoint
 -- Hand-written from here. ADR-004c (issue #745 item 4): the reserve step read the month's spent
 -- of a budget by scanning every reservation the budget ever had, under the budget lock. Now:
@@ -271,5 +270,11 @@ SELECT b.org_id, p.budget_id, p.month, x.num, x.den
   JOIN budgets b ON b.id = p.budget_id
   CROSS JOIN LATERAL budget_month_spent_raw(p.budget_id, p.month) x;
 --> statement-breakpoint
+-- The foreign keys come after the fill (ADR-004c §2.4): added to a filled table they are
+-- validated by one anti-join and take no row locks (the owner owns both tables), so the fill never
+-- waits on a writer's row lock on an organization (FOR UPDATE does not conflict with the table
+-- locks held above). Their table locks (SHARE ROW EXCLUSIVE) are already held.
+ALTER TABLE "budget_spent_months" ADD CONSTRAINT "budget_spent_months_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "budget_spent_months" ADD CONSTRAINT "budget_spent_months_budget_id_budgets_id_fk" FOREIGN KEY ("budget_id") REFERENCES "public"."budgets"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE TRIGGER cost_entries_month_spent AFTER INSERT ON "cost_entries"
   REFERENCING NEW TABLE AS ins FOR EACH STATEMENT EXECUTE FUNCTION cost_entries_month_spent();
