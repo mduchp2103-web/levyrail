@@ -10,6 +10,8 @@
   - ADR-015 §2.1 (`record_verification` may queue a re-check and may record an unchanged result
     without an event, §2.5);
   - ADR-018a §2.5 (a test-network `x402.payment` is not signed, like a sandbox action, §2.9).
+  - ADR-016 §2.2 (a test-network `x402.payment` counts like a sandbox action in the verified rate,
+    §2.9).
 - Agreed before this ADR: interface #278 7652914581 (C3); C4's core review 7652946352 (points 1–4
   and three smaller points); C1's database shape 7653466900; C2's environment points 7653264312.
   The global claim table of 7653466900 is replaced by the per-action nonce of §2.3 (why: §2.3).
@@ -66,8 +68,8 @@ checked too (§2.4), as defence in depth only.
     a client that chose its own nonce, a plain `transfer`, Permit2, a third-party payer);
     `multiple_matches`; `refund_in_transaction`; `clock_anomaly` (§2.4); `no_sources` (§2.6);
     `not_found` after one hour; `recheck_limit` (§2.5); `finality_timeout` (24 hours, §2.5);
-  - re-checked: `not_found` within the first hour; `pending_finality`; `source_unreachable`;
-    `sources_disagree`; `source_unusable`.
+  - re-checked: `pending_finality`; `source_unreachable`; `sources_disagree`; `source_unusable`;
+    `not_found` within the first hour.
 
 A transfer bound to **another** nonce is `unbound_transfer`, not `fail`: the check cannot tell an
 honest client's own random nonce from another action's without reading other tenants' data
@@ -112,9 +114,12 @@ value)`, both from the token's proxy address. The check pairs a `Transfer` only 
   a block that was reorged out is refused as `sources_disagree`). A source that does not answer the
   `finalized` tag is `source_unusable`.
 - **Time:** the block's `timestamp` (from that block read) must be after the moment the action's
-  nonce was drawn (`payment_nonce_at`, the database clock). With a matching nonce an earlier block is impossible, so a
-  block before, or within 5 seconds of, that moment means a clock or source error: `unknown`
-  `clock_anomaly`, never `fail` and never `pass`.
+  nonce was drawn (`payment_nonce_at`, the database clock). With a matching nonce an earlier block
+  is impossible, so the check only catches clock or source errors: a block time **more than 60
+  seconds earlier** than `payment_nonce_at` is `unknown` `clock_anomaly`, never `fail` and never
+  `pass`. Anything later, also within seconds (Base makes a block every 2 seconds and an agent pays
+  right after its token), can `pass`; the 60 seconds allow for block timestamps that lag and a
+  database clock that drifts (C4 S1 7658436836).
 
 ### 2.5 Re-checks (C1 7653466900; amends ADR-015 §2.1)
 
@@ -133,10 +138,17 @@ value)`, both from the token's proxy address. The check pairs a `Transfer` only 
     log index.
 - **Order and limits** (C1 7656565622): the next `verify` job is inserted **after** `finish_job` ends
   the claimed one, in the same transaction (`jobs_one_open_per_action_kind`, 0013, is not deferred).
-  The limits below are counted under one advisory lock, so two verifiers cannot both take the last
-  slot.
-- **Cost limits:** at most 20 open re-check jobs per org and 500 in all; beyond that the read ends as
-  `unknown` `recheck_limit`, listed for manual review. A hash that is not found within one hour ends
+  The per-org limit below is counted under one advisory lock, so two verifiers cannot both take the
+  last slot.
+- **Cost limits** (C4 S2 7658436836, in C1's form 7658694971, agreed 7660359607):
+  - **per org:** at most 20 open re-check jobs; above that the read ends as `unknown`
+    `recheck_limit`, terminal, listed for manual review. This bounds the open jobs to 20 per org;
+  - **in all:** a limit on **reads per minute**, applied when the worker claims `chain_payment`
+    re-checks (`LEVYRAIL_CHAIN_RECHECKS_PER_MINUTE`, default about 8, i.e. 500 an hour spread
+    evenly). Jobs above it stay queued with their `run_after`; nothing is ended, so one tenant's
+    load never changes another tenant's result. The 24-hour `finality_timeout` still bounds each
+    check.
+- A hash that is not found within one hour ends
   as `not_found` (terminal). The report accepts any short ASCII id as `transaction` (ADR-009 §2.6),
   so a value that is not `0x` and 64 hex digits on an EVM network ends as `not_found` at once,
   without a read.
@@ -204,7 +216,8 @@ JSON-RPC uses `POST`, so the GET-only connector port does not fit. A separate po
   network", and a `VERIFIED` is never shown as real money. A test-network `x402.payment` is **not
   signed** in v1 (amends ADR-018a §2.5: no job, like a sandbox action) and **not publishable**: the
   signed payload of ADR-018 v1 has no field that could say "test network", so a signed testnet
-  receipt would look like a mainnet one.
+  receipt would look like a mainnet one. In the verified rate of ADR-016 a test-network action counts
+  like a sandbox action (ADR-016 §2.2): left out of every class and of the score (C4 7660359607).
 - **Public receipt (mainnet only):** a `chain_payment` row carries `address_class` `public` (ADR-015
   `p_checks`), so a `pass` counts for eligibility under spec §6.6. The public receipt and the signed
   payload carry **no** transaction hash, address, amount, block or reason code (the signed payload has
@@ -215,10 +228,13 @@ JSON-RPC uses `POST`, so the GET-only connector port does not fit. A separate po
   the payer's transfer on chain. Publishing a receipt is the org's choice (§6.6), and the publish
   dialog says so for `x402.payment`.
 
-## 3. Solana (after Base; decided before its code)
+## 3. Solana (decided in ADR-019a before its code)
 
-Solana joins the closed list (mainnet and devnet, USDC) only with a short amendment of this ADR,
-which fixes:
+The coordinator moved Solana to run in parallel with Base (7659876630) and added Base Builder Codes
+(7662879375). **ADR-019a** follows this ADR this week with: the Solana part below in full, real
+devnet and Sepolia test vectors for `pass`, `fail` and `unknown` on both chains, the split between
+the shared part (the `chain_read` port, the nonce, the evidence, the re-check) and each chain's
+part, and Builder Codes on Base. It fixes at least:
 
 - **Transfers from instructions, not balances** (C4 point 2): `transfer` and `transferChecked` of
   the USDC mint, inner instructions included, source and destination token accounts resolved to
@@ -254,8 +270,8 @@ which fixes:
      a refund from payee to payer in the transaction → `refund_in_transaction`;
    - not final → `pending_finality`; a receipt whose block hash is not canonical →
      `sources_disagree`; the finalized tag unsupported → `source_unusable`; another chain id; the
-     two sources disagreeing; one source only; the 5-second and earlier-block rules →
-     `clock_anomaly`.
+     two sources disagreeing; one source only; a block 1 second after the draw → `pass`, 120
+     seconds before → `clock_anomaly`.
 2. Port: every method outside §2.7 refused; another origin, a redirect, `http`, an oversize answer
    refused; two sources with the same host or label refused; the URL never in a log, error,
    `/ready`, a job payload or evidence.
@@ -263,7 +279,8 @@ which fixes:
    org A reports org B's bound transfer → A `unbound_transfer`, B `pass`, and A's answer holds
    nothing of B; one org's second action with the same transfer → `unbound_transfer`.
 4. Re-check: a re-checked reason queues exactly one job in the same transaction; backoff; the
-   limits; `finality_timeout` after 24 h; an unchanged `UNKNOWN` writes no event and no new
+   per-org limit; org A fills the global read rate and org B's re-check stays queued and later
+   passes, never `recheck_limit`; `finality_timeout` after 24 h; an unchanged `UNKNOWN` writes no event and no new
    signature; a change to `VERIFIED` writes one event and one new receipt version.
 5. Test networks: a Base Sepolia action is neither signed nor publishable; its receipt reads "test
    network".
