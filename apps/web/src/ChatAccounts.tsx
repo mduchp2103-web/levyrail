@@ -63,6 +63,8 @@ export function ChatAccounts({
   const reload = useCallback(
     (fromRefresh = false) => {
       const mine = ++latest.current;
+      // A newer request overtakes the refresh: its number then matches no later answer, as each
+      // request has a larger one, so the focus is placed only by that request's own handling.
       if (fromRefresh) refreshed.current = mine;
       return api.listChatIdentities().then(
         ({ identities: list }) => {
