@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { refocus } from "./focus.js";
 import type { PolicyApi } from "./policy.js";
@@ -75,7 +75,9 @@ export function PolicyPreview({
   const latest = useRef(0);
   /** Counts the reads of the current policy: only a change to the text or the session drops one. */
   const readSeq = useRef(0);
-  useEffect(() => {
+  // A layout effect (#1337): it runs in the commit that puts the buttons on the page, so no press
+  // can start a read before it; a passive effect could run after one and drop it as stale.
+  useLayoutEffect(() => {
     latest.current++; // another api (a new session or tenant): nothing of the earlier one stays
     readSeq.current++;
     setResult({ kind: "none" });
