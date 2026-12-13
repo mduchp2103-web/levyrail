@@ -246,7 +246,7 @@ header > [role="alert"] {
   header .account {
     display: contents;
   }
-  header .account button {
+  header .account > button {
     margin-left: auto;
   }
   header .account span {
@@ -266,6 +266,16 @@ header > [role="alert"] {
   header .account button,
   header .client-picker > button {
     padding: 10px 12px;
+  }
+  /* An open Clients list goes on lines under the row, so Sign out stays on it (#278 7667927629).
+     Tab still goes Clients → list → Sign out, the DOM order; that keeps the meaning (WCAG 2.4.3),
+     so leave the DOM as it is. */
+  header .client-picker {
+    display: contents;
+  }
+  header .client-picker > :not(:first-child) {
+    order: 6;
+    flex: 1 0 100%;
   }
   /* A filter that wraps under its name would keep the margin meant for beside it: one line each. */
   .filters label {
