@@ -340,6 +340,17 @@ header > [role="alert"] {
   table.cards td:first-child::before {
     content: none;
   }
+  /* A check box in a card is the whole control of its line: a 24px target (WCAG 2.5.8). */
+  table.cards input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+  }
+  /* Its label ("Kill switch turned on") can take two lines beside it; the label is placed out of
+     the flow, so the line keeps room for both and the next label does not overlap it. */
+  table.cards td:has(> input[type="checkbox"]) {
+    min-height: calc(2 * 1.6 * 13px + 8px);
+  }
 }
 @media (min-width: 641px) and (max-width: 959px) {
   /* A small laptop window: no swipe and no scrollbar, so the sections wrap instead. */
