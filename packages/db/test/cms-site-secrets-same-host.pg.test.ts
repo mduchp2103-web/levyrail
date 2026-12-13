@@ -1,6 +1,8 @@
 // REAL POSTGRES: migration 0104 (ADR-006 §2.2), audit scope §4 question 10. Two orgs manage the
 // same WordPress host. A credential sealed for one org's site never opens on the other org's site
-// on that host: the AAD binds org and site, not only the host.
+// on that host: the AAD binds org and site, not only the host. This is the test that goes red if
+// the AAD drops the org alone or the site alone (cms-site-secrets.pg.test.ts always changes the
+// org or the host together with the site, so it does not); keep it separate from that file.
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -54,6 +56,9 @@ describePg("a sealed site credential on a host two orgs share (0104, real Postgr
 
   const read = (k: K, siteId: string) =>
     withOrg(app, ten[k].org, (tx) => cmsSiteSecretFor(tx, siteId));
+  // Opens with the binding built from the row's own org and site. The worker opens with the job's
+  // org and site id (apps/worker/src/credentials.ts), which equal the row's only because it checks
+  // `row.siteId === site.id` and `row.orgId === orgId` first; this test relies on that check.
   const opened = async (k: K, siteId: string) => {
     const row = await read(k, siteId);
     if (row === null) throw new Error("no row");
