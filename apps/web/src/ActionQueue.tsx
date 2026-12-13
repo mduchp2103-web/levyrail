@@ -82,42 +82,46 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   return (
     <section>
       <h1 id="approvals-title">Approvals</h1>
-      <label>
-        State
-        <select
-          value={state}
-          onChange={(e) => {
-            setState(e.target.value);
-          }}
-        >
-          <option value="">All</option>
-          {STATES.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Site (among the actions loaded)
-        <select
-          className="site-filter"
-          value={site}
-          onChange={(e) => {
-            setSite(e.target.value);
-          }}
-        >
-          <option value="">All</option>
-          {sites.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-      </label>
+      {/* A phone stacks the two filters, one full-width line each (styles.css). */}
+      <div className="filters">
+        <label>
+          State
+          <select
+            value={state}
+            onChange={(e) => {
+              setState(e.target.value);
+            }}
+          >
+            <option value="">All</option>
+            {STATES.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Site (among the actions loaded)
+          <select
+            className="site-filter"
+            value={site}
+            onChange={(e) => {
+              setSite(e.target.value);
+            }}
+          >
+            <option value="">All</option>
+            {sites.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+      </div>
       {shown.some(isSandbox) && (
         <p>
           Rows marked {SANDBOX} were proposed with a sandbox key. Open one to see what that means.
         </p>
       )}
       {!empty && (
-        <table tabIndex={0} aria-labelledby="approvals-title">
+        // `cards`: on a phone each row is a card, each value under its column's name (data-label).
+        <table className="cards" tabIndex={0} aria-labelledby="approvals-title">
           <thead>
             <tr>
               <th>Action</th>
@@ -132,18 +136,18 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           <tbody>
             {shown.map((a) => (
               <tr key={a.action_id}>
-                <td>
+                <td data-label="Action">
                   <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
                     {a.type}
                   </Link>
                   {isSandbox(a) && ` · ${SANDBOX}`}
                 </td>
-                <td>{a.site_id ?? "none"}</td>
-                <td>{a.post_id ?? "none"}</td>
-                <td>{a.status.authorization}</td>
-                <td>{a.status.execution}</td>
-                <td>{a.status.verification}</td>
-                <td>{a.expires_at}</td>
+                <td data-label="Site">{a.site_id ?? "none"}</td>
+                <td data-label="Post">{a.post_id ?? "none"}</td>
+                <td data-label="Authorization">{a.status.authorization}</td>
+                <td data-label="Execution">{a.status.execution}</td>
+                <td data-label="Verification">{a.status.verification}</td>
+                <td data-label="Offer ends">{a.expires_at}</td>
               </tr>
             ))}
           </tbody>
