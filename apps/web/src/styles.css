@@ -289,6 +289,10 @@ header > [role="alert"] {
   /* A table of `cards`: one card per row, each value after its column's name (data-label), so a
      phone shows every column without scrolling sideways. The header row stays for readers. */
   table.cards {
+    /* The size of a value's name (the label before it), kept in one place: the room a two-line
+       label needs beside a check box is worked out from it (C7's nit on #1343). */
+    --card-label-size: 13px;
+    --card-label-line: 1.6;
     width: 100%;
     overflow-x: visible;
     background: none;
@@ -329,8 +333,8 @@ header > [role="alert"] {
     left: 16px;
     width: 7em;
     color: var(--muted);
-    font-size: 13px;
-    line-height: 1.6;
+    font-size: var(--card-label-size);
+    line-height: var(--card-label-line);
   }
   /* The first cell names the action: the card's title, without a name before it. */
   table.cards td:first-child {
@@ -349,7 +353,7 @@ header > [role="alert"] {
   /* Its label ("Kill switch turned on") can take two lines beside it; the label is placed out of
      the flow, so the line keeps room for both and the next label does not overlap it. */
   table.cards td:has(> input[type="checkbox"]) {
-    min-height: calc(2 * 1.6 * 13px + 8px);
+    min-height: calc(2 * var(--card-label-line) * var(--card-label-size) + 8px);
   }
 }
 @media (min-width: 641px) and (max-width: 959px) {
