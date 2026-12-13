@@ -484,6 +484,15 @@ input[type="radio"] {
   accent-color: var(--ink);
   vertical-align: middle;
 }
+/* A finger, not a pointer: every check box and radio is a 24px target (WCAG 2.5.8). After the
+   rule above, which has the same weight, so that it wins on a phone. */
+@media (max-width: 640px) {
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 24px;
+    height: 24px;
+  }
+}
 label {
   display: inline-block;
   max-width: 100%;
