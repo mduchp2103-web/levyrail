@@ -24,6 +24,7 @@ import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 const MIGRATION = join(import.meta.dirname, "../drizzle/0112_budget_spent_months.sql");
+const BEFORE = join(import.meta.dirname, "../drizzle/0096_ops_budget_pressure.sql");
 const HOUR = 3_600_000;
 const LIMITS = { A: 10n ** 12n, B: 10n ** 12n, C: 1_000n } as const;
 type K = keyof typeof LIMITS;
@@ -177,6 +178,27 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
   it("test 1: random sequences of entries in two months and two orgs keep the total equal to the oracle after every write", async () => {
     const rnd = prng(745);
     const months = [monthOf(0), monthOf(1)];
+    // budget_month_spent as it was before 0112 (0096), under another name, to compare with.
+    const was = readFileSync(BEFORE, "utf8")
+      .split("--> statement-breakpoint")
+      .find((c) => c.includes("CREATE FUNCTION budget_month_spent("));
+    if (was === undefined) throw new Error("budget_month_spent not in 0096");
+    await pgx.admin.execute(
+      sql.raw(
+        was.replace(
+          "CREATE FUNCTION budget_month_spent(",
+          "CREATE FUNCTION budget_month_spent_0096(",
+        ),
+      ),
+    );
+    const changed = async () =>
+      queryRows<{ b: string; m: string }>(
+        pgx.admin,
+        sql`select b.id::text as b, m.at::text as m
+            from budgets b, (values (${months[0]?.at.toISOString()}::timestamptz), (${months[1]?.at.toISOString()}::timestamptz)) m(at),
+                 budget_month_spent(b.id, m.at) n, budget_month_spent_0096(b.id, m.at) o
+            where n.num * o.den <> o.num * n.den`,
+      );
     const ops: { k: K; op: string; state: "PENDING" | "METERED" }[] = [];
     for (const k of ["A", "B"] as const)
       for (let i = 0; i < 3; i++) ops.push({ k, op: await pending(k), state: "PENDING" });
@@ -212,6 +234,7 @@ describePg("the running total of a budget's month (0112, real Postgres)", () => 
         await entry(o.k, o.op, num, den, { kind: "reconciled", level: "request", occurredAt: at });
       }
       expect(await drift(), `step ${String(step)}`).toEqual([]);
+      expect(await changed(), `step ${String(step)}`).toEqual([]);
     }
     for (const k of ["A", "B"] as const)
       for (const m of months) expect(await stored(k, m.day)).toBe(await raw(k, m.day));
