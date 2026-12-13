@@ -23,7 +23,7 @@ export interface OnboardingStepsRow {
  * its clients, and a step must never turn true from another org's data (§4.17). `userId` is the
  * session's user in that org, as `resolveSession` returned it; only `chat_connected` reads it, and
  * only together with the org, so a user id of another org makes that step false, never true.
- * `person_decided` does not join the approver's org: an agency user may decide in a client.
+ * `person_decided` is any decided approval row of the org, whoever decided it.
  */
 export async function readOnboarding(
   tx: Db,
