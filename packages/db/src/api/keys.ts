@@ -157,7 +157,7 @@ export interface VerifiedApiKey {
   /**
    * The role of the key's user in the key's org (ADR-017 §2.1), read with the key on every
    * request, so a lowered role applies at once. Present exactly when `userId` is; an agent key
-   * holds no role.
+   * holds no role (the lookup's SQL `null` becomes an absent property here).
    */
   readonly role?: MemberRole;
   /**
