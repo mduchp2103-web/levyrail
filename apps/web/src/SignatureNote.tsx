@@ -9,7 +9,10 @@
 export type SignatureVerdict =
   | {
       readonly kind: "valid";
-      /** The receipt version the signature covers (ADR-018 §6). */
+      /**
+       * The receipt version the signature covers (ADR-018 §6). `version` and `kid` come from the
+       * checked JWS payload and protected header, never from the unsigned `signatures[]` labels.
+       */
       readonly version: number;
       readonly kid: string;
       /** When Levyrail recorded the signature: not part of what is signed. */
