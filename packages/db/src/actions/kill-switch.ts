@@ -131,7 +131,7 @@ export async function setKillSwitch(
       case "02000":
         throw new ActionError("not_found", "kill switch: api key not found");
       case "42501":
-        throw new ActionError("forbidden", "kill switch: not a user of this organization");
+        throw new ActionError("forbidden", "kill switch: not a user of this organization with a role that may set it");
       case "LRW02":
         throw new AccountLocked("kill switch: the account is locked");
       case "23514":
