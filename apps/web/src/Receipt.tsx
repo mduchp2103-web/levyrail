@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
+import { ConnectorRead } from "./ConnectorRead.js";
 import { CostTable } from "./CostTable.js";
 import {
   approverLabel,
@@ -216,6 +217,8 @@ export function ReceiptPage({
                     ? "The evidence was erased with the content."
                     : "No evidence is stored for this check."}
                 </p>
+              ) : r.check === "connector_read" ? (
+                <ConnectorRead evidence={r.evidence} />
               ) : (
                 <pre role="region" tabIndex={0} aria-label="Evidence">
                   {JSON.stringify(r.evidence, null, 2)}
