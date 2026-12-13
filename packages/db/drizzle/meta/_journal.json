@@ -771,6 +771,13 @@
       "when": 1797112041804,
       "tag": "0109_users_role",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1797136275951,
+      "tag": "0110_approver_role_same_org",
+      "breakpoints": true
     }
   ]
 }
