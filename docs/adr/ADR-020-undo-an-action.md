@@ -101,8 +101,11 @@ An undo always needs a person's approval in v1:
 - The approver needs the same role as for any approval (ADR-017 §2.6: owner, admin or approver of
   the action's own org).
 - The approval is bound to the undo's own snapshot hash (rule 4). The snapshot includes
-  `undoes_action_id`, the original's snapshot hash and the target's state read at propose (§3), so a
-  change to the target between propose and dispatch INVALIDATES the undo like any action.
+  `undoes_action_id`, the original's snapshot hash and the target's last known state: the
+  original's last stored evidence (object id, version or time, status), not a new read, since the
+  propose route calls no target (§3.1). A change to the target between propose and dispatch is
+  caught where the undo executes: a managed undo is INVALIDATED when the executor's read before the
+  call differs from the snapshot; a delegated undo's read-back is judged against it (§3.1, §3.2).
 
 ### 2.5 Execution and unknown outcome
 
@@ -265,7 +268,7 @@ undo_exists` (§2.3) has no reason. An action the caller cannot see is `404 not_
 | --------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | 2 tenant        | The original is found under the caller's RLS; same-org trigger on `undoes_action_id`; copied scope columns checked equal. |
 | 3 events        | Nothing rolled back; the undo is a new action with its own events.                                                        |
-| 4 approval      | Always approval in v1; bound to the undo's snapshot, which includes the target state read at propose.                     |
+| 4 approval      | Always approval in v1; bound to the undo's snapshot, which includes the target's last known state (§2.4).                 |
 | 5 unknown       | An UNKNOWN original cannot be undone; an UNKNOWN undo blocks a second one.                                                |
 | 6 verified      | The undo is verified by its own independent read (§3).                                                                    |
 | 7 cost          | Own cost; the original's cost never changes.                                                                              |
