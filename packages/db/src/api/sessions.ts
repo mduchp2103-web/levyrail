@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
+import type { MemberRole } from "../schema.js";
+import { memberRole } from "./roles.js";
 
 const rows = async <T>(db: Db, query: ReturnType<typeof sql>): Promise<T[]> => {
   const result: unknown = await db.execute(query);
@@ -21,6 +23,11 @@ export interface ResolvedSession {
   readonly revokedAt: Date | null;
   /** Not revoked, not expired, person not deleted: decided on the database clock. */
   readonly active: boolean;
+  /**
+   * The role of the session's user in the session's org (ADR-017 §2.1), read with the session
+   * on every request: no cache across requests, so a lowered role applies to the next one.
+   */
+  readonly role: MemberRole;
   /**
    * Present (and true) only when the session's org is locked by the operator (ADR-005 §2.4):
    * the caller answers `403 account_locked`. Read with the session, on every request.
@@ -53,12 +60,13 @@ export async function resolveSession(
     expires_at: Date | string;
     revoked_at: Date | string | null;
     active: boolean;
+    role: string | null;
     locked: unknown;
   }>(
     db,
     // One statement, two functions: `session_locked` (0043) is separate because the row of
     // `resolve_session` is pinned; it takes the same credential.
-    sql`select r.org_id, r.user_id, r.person_id, r.created_at, r.expires_at, r.revoked_at, r.active, session_locked(${id}::uuid, ${secretHash}) as locked from resolve_session(${id}::uuid, ${secretHash}) r`,
+    sql`select r.org_id, r.user_id, r.person_id, r.created_at, r.expires_at, r.revoked_at, r.active, r.role, session_locked(${id}::uuid, ${secretHash}) as locked from resolve_session(${id}::uuid, ${secretHash}) r`,
   );
   if (r === undefined) return null;
   return {
@@ -69,6 +77,7 @@ export async function resolveSession(
     expiresAt: date(r.expires_at),
     revokedAt: r.revoked_at === null ? null : date(r.revoked_at),
     active: r.active,
+    role: memberRole(r.role),
     // Anything but a plain `false` counts as locked: an unreadable answer must not unlock.
     ...(r.locked === false ? {} : { locked: true as const }),
   };
