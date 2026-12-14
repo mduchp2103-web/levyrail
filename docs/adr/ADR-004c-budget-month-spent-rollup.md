@@ -132,8 +132,9 @@ is out of scope.
 - **Backfill.** The migration is safe to rerun: it runs in one transaction, and a failure rolls all
   of it back. _Amended at the code PR (independent review, finding B1):_ writers take the cost
   tables in more than one order (a reserve: reservation, then budget; a usage write: budget,
-  reservation, entry; a signup: organization, then budget), and the backfill's foreign-key checks
-  lock budget rows, so no fixed lock order is deadlock-free. Before any DDL the migration takes
+  reservation, entry; a signup: organization, then budget), and writers lock budget and
+  organization rows, so no fixed lock order is deadlock-free (before the final review's S1 the
+  backfill's foreign-key checks also locked rows; the keys are now added after the fill). Before any DDL the migration takes
   every table lock it needs, `organizations` SHARE ROW EXCLUSIVE, `budgets` EXCLUSIVE,
   `cost_reservations` SHARE and `cost_entries` SHARE ROW EXCLUSIVE, each with `NOWAIT`, in tries: a
   try that fails rolls back what it took (a subtransaction), the next starts after a short pause, up

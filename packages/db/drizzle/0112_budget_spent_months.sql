@@ -271,9 +271,12 @@ SELECT b.org_id, p.budget_id, p.month, x.num, x.den
   CROSS JOIN LATERAL budget_month_spent_raw(p.budget_id, p.month) x;
 --> statement-breakpoint
 -- The foreign keys come after the fill (ADR-004c §2.4): added to a filled table they are
--- validated by one anti-join and take no row locks (the owner owns both tables), so the fill never
+-- validated by one anti-join and take no row locks, so the fill never
 -- waits on a writer's row lock on an organization (FOR UPDATE does not conflict with the table
 -- locks held above). Their table locks (SHARE ROW EXCLUSIVE) are already held.
+-- This assumes the migration runs as the owner of organizations and budgets (production:
+-- levyrail_owner) or a role with BYPASSRLS; any other role makes PostgreSQL check row by row
+-- with FOR KEY SHARE, which brings the row locks back.
 ALTER TABLE "budget_spent_months" ADD CONSTRAINT "budget_spent_months_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "budget_spent_months" ADD CONSTRAINT "budget_spent_months_budget_id_budgets_id_fk" FOREIGN KEY ("budget_id") REFERENCES "public"."budgets"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE TRIGGER cost_entries_month_spent AFTER INSERT ON "cost_entries"
