@@ -49,21 +49,29 @@ const LIMIT = 2_000_000n; // three holds fit (1 530 000), a fourth would not (2 
 const RACERS = 12;
 
 /** ADR-004c §2.4: every (budget, month) where the running total and the raw scan differ. */
-const drift = async (pg: FreshPostgres) =>
-  (
-    await queryRows<{ budget_id: string }>(
-      pg.admin,
-      sql`select budget_id from budget_month_spent_drift()`,
-    )
-  ).length;
-/** The running total of one budget for the current UTC month, as "num/den" ("0/1" if no row). */
-const storedSpent = async (pg: FreshPostgres, budget: string) => {
-  const rows = await queryRows<{ v: string }>(
+const drift = (pg: FreshPostgres) =>
+  queryRows<{ budget_id: string; month: string }>(
     pg.admin,
-    sql`select spent_num::text || '/' || spent_den::text as v from budget_spent_months
-        where budget_id = ${budget} and month = date_trunc('month', now() at time zone 'UTC')::date`,
+    sql`select budget_id, month::text from budget_month_spent_drift()`,
   );
-  return rows[0]?.v ?? "0/1";
+/**
+ * The UTC month of a budget's latest cost entry (not of `now()`, so a run across a month boundary
+ * reads the month the flows wrote), with the stored running total and the raw scan for it.
+ */
+const spentPair = async (pg: FreshPostgres, budget: string) => {
+  const [row] = await queryRows<{ stored: string | null; raw: string }>(
+    pg.admin,
+    sql`with m as (
+          select date_trunc('month', max(ce.occurred_at) at time zone 'UTC')::date as month
+            from cost_entries ce join cost_reservations cr on cr.operation_id = ce.operation_id
+           where cr.budget_id = ${budget})
+        select (select s.spent_num::text || '/' || s.spent_den::text from budget_spent_months s
+                 where s.budget_id = ${budget} and s.month = m.month) as stored,
+               (select r.num::text || '/' || r.den::text
+                  from budget_month_spent_raw(${budget}, m.month) r) as raw
+          from m where m.month is not null`,
+  );
+  return row;
 };
 
 describePg("budget — concurrent reservations at the limit", () => {
@@ -559,11 +567,6 @@ describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)"
     expect(await everything()).toBe(before);
     expect(await heldBy(f.A.org)).toBeGreaterThan(0n);
   });
-
-  it("ADR-004c (#745 item 4): after the delegated flows above (overage, duplicates, expiry), the running total equals the raw scan", async () => {
-    const f = get();
-    expect(await drift(f.pg)).toBe(0);
-  });
 });
 
 describePg("budget — LEV-004 write paths of a generate operation (ADR-004b)", () => {
@@ -694,16 +697,15 @@ describePg("budget — LEV-004 write paths of a generate operation (ADR-004b)", 
   });
 
   it("ADR-004c (#745 item 4): after every write path above, the running total equals the raw scan, per tenant", async () => {
-    // The tests above wrote metered entries for both tenants (and a duplicate that must not count).
-    expect(await drift(pg)).toBe(0);
+    // Runs after the tests above in this block (they metered entries for both tenants, and a
+    // duplicate that must not count); alone it fails on the non-zero check by design.
+    expect(await drift(pg)).toEqual([]);
     for (const k of ["A", "B"] as const) {
-      const raw = await queryRows<{ v: string }>(
-        pg.admin,
-        sql`select num::text || '/' || den::text as v from budget_month_spent_raw(
-              ${ten[k].budget}, date_trunc('month', now() at time zone 'UTC')::date)`,
-      );
-      expect(await storedSpent(pg, ten[k].budget), k).toBe(raw[0]?.v);
-      expect(await storedSpent(pg, ten[k].budget), k).not.toBe("0/1");
+      const pair = await spentPair(pg, ten[k].budget);
+      // The flows above wrote entries for this tenant, and the stored total is that month's scan.
+      expect(pair, k).toBeDefined();
+      expect(pair?.stored, k).toBe(pair?.raw);
+      expect(pair?.stored, k).not.toBe("0/1");
     }
   });
 });
