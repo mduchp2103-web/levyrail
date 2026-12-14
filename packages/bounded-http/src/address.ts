@@ -44,16 +44,62 @@ const RESERVED = ranges([
  */
 const METADATA = new Set(["169.254.169.254", "169.254.170.2", "fd00:ec2::254", "100.100.100.200"]);
 
-/** True for a cloud metadata address (IPv4-mapped forms included). Checked before any allowance. */
-export function isMetadataAddress(address: string): boolean {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
-  return METADATA.has((mapped?.[1] ?? address).toLowerCase());
+/** The eight 16-bit groups of an IPv6 address (a trailing dotted IPv4 part allowed), or null. */
+function hextets(address: string): number[] | null {
+  if (isIP(address) !== 6) return null;
+  let text = address.toLowerCase();
+  const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
+  if (dotted) {
+    const [b0, b1, b2, b3] = dotted.slice(1).map(Number) as [number, number, number, number];
+    text = `${text.slice(0, dotted.index)}${((b0 << 8) | b1).toString(16)}:${((b2 << 8) | b3).toString(16)}`;
+  }
+  const [head = "", tail] = text.split("::");
+  const left = head === "" ? [] : head.split(":");
+  const right = tail === undefined || tail === "" ? [] : tail.split(":");
+  const zeros = tail === undefined ? 0 : 8 - left.length - right.length;
+  const groups = [...left, ...Array<string>(zeros).fill("0"), ...right].map((g) => parseInt(g, 16));
+  return groups.length === 8 ? groups : null;
 }
 
-/** Classifies a resolved address; IPv4-mapped IPv6 is judged as its IPv4 address. */
+const v4 = (hi: number, lo: number) =>
+  `${String(hi >> 8)}.${String(hi & 255)}.${String(lo >> 8)}.${String(lo & 255)}`;
+
+/**
+ * The IPv4 address an IPv6 address carries, and whether it is only a way of writing that IPv4
+ * address (mapped ::ffff:0:0/96, SIIT ::ffff:0:0:0/96) or a translation form (IPv4-compatible
+ * ::/96, 6to4 2002::/16, NAT64 64:ff9b::/96 and 64:ff9b:1::/48, Teredo 2001::/32, whose client
+ * address is inverted). C4-ADDR (#1358). Null for every other address.
+ */
+function embeddedIPv4(address: string): { v4: string; mapped: boolean } | null {
+  const g = hextets(address);
+  if (g === null) return null;
+  const [g0, g1, g2, g3, g4, g5, g6 = 0, g7 = 0] = g;
+  const zero = (xs: (number | undefined)[]) => xs.every((x) => x === 0);
+  if (zero([g0, g1, g2, g3, g4]) && g5 === 0xffff) return { v4: v4(g6, g7), mapped: true };
+  if (zero([g0, g1, g2, g3]) && g4 === 0xffff && g5 === 0) return { v4: v4(g6, g7), mapped: true };
+  if (zero([g0, g1, g2, g3, g4, g5]) && !(g6 === 0 && g7 <= 1))
+    return { v4: v4(g6, g7), mapped: false };
+  if (g0 === 0x2002) return { v4: v4(g1 ?? 0, g2 ?? 0), mapped: false };
+  if (g0 === 0x64 && g1 === 0xff9b && (zero([g2, g3, g4, g5]) || g2 === 1))
+    return { v4: v4(g6, g7), mapped: false };
+  if (g0 === 0x2001 && g1 === 0) return { v4: v4(g6 ^ 0xffff, g7 ^ 0xffff), mapped: false };
+  return null;
+}
+
+/** True for a cloud metadata address, in any IPv6 form that carries one. Checked before any allowance. */
+export function isMetadataAddress(address: string): boolean {
+  const a = embeddedIPv4(address)?.v4 ?? address;
+  return METADATA.has(a.toLowerCase());
+}
+
+/**
+ * Classifies a resolved address. A mapped or SIIT IPv6 address is judged as its IPv4 address; every
+ * other IPv6 form that carries an IPv4 address is "reserved", whatever that address is.
+ */
 export function classifyAddress(address: string): AddressClass {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
-  const a = mapped?.[1] ?? address;
+  const embedded = embeddedIPv4(address);
+  if (embedded !== null && !embedded.mapped) return "reserved";
+  const a = embedded?.v4 ?? address;
   const family = isIP(a);
   if (family === 0) return "reserved";
   const type = family === 4 ? "ipv4" : "ipv6";
