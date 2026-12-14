@@ -3,8 +3,12 @@ Copyright (c) 2026 Levyrail. All rights reserved.
 This repository is public so that its code can be read and checked. Being
 public does not make it open source.
 
-Some directories are open source. Each of them holds its own LICENSE file, and
-that file governs everything inside that directory. LICENSING.md lists them.
+Only the directories listed in LICENSING.md, at the root of this repository,
+are open source, each under the licence named there and given in the LICENSE
+file of that directory. LICENSING.md is the authority on which directories
+those are.
 
-Everything else in this repository is proprietary. No licence to use, copy,
-modify or distribute it is granted, unless Levyrail has given one in writing.
+Everything else in this repository is proprietary. You may not use, copy,
+modify or distribute it, unless Levyrail has given you a licence in writing.
+Viewing this repository on GitHub gives you no right beyond those in GitHub's
+Terms of Service.
