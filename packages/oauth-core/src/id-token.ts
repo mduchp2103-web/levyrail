@@ -69,6 +69,8 @@ export function verifyIdToken(token: unknown, check: IdTokenCheck): IdTokenIdent
   if (!ok) return fail();
 
   const now = Math.floor(check.now.getTime() / 1000);
+  // An invalid Date gives NaN, and every comparison below would then be false (C4-IDTOKEN, #1361).
+  if (!Number.isFinite(now)) return fail();
   if (typeof claims.iss !== "string" || !check.issuers.includes(claims.iss)) return fail();
   // `aud` may be a list; then ours must be in it and `azp` must be ours (OpenID Core §3.1.3.7).
   const aud = claims.aud;

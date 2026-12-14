@@ -2,7 +2,7 @@
   "name": "@levyrail/mcp-server",
   "version": "0.1.0",
   "description": "Levyrail MCP server (stdio): propose_action, check_budget and get_receipt over the public v1 API, through @levyrail/sdk.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mduchp2103-web/levyrail.git",
@@ -23,7 +23,8 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=20"
