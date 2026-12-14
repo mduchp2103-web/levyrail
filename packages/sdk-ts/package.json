@@ -2,7 +2,7 @@
   "name": "@levyrail/sdk",
   "version": "0.1.0",
   "description": "Levyrail TypeScript SDK: typed calls of the public v1 API with the retry rule of docs/api-spec-v1.md \u00a71.8.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mduchp2103-web/levyrail.git",
@@ -22,7 +22,8 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=20"

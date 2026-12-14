@@ -135,6 +135,8 @@ scoreBp  = finished < 5 ? null : floor(10000 * verified / finished)
   - anything public.
 - It is not a guarantee, a certification or a compliance claim, and the dashboard says so in one
   line beside it.
+- Amended by ADR-022 §2.8: the public page may show plain counts of the four outcomes (no rate, no
+  percentage, never `verified` alone). The rate itself stays private.
 
 ### 2.7 Interface (C1, posted 7622192242; amended by §2.1–§2.3)
 

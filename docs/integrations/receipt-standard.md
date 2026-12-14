@@ -1,0 +1,333 @@
+# Levyrail receipt standard: signed receipts and anchoring
+
+- Status: **specified, not live.** Neither signing nor anchoring runs on production yet. Every
+  "Levyrail does" below means "Levyrail will do, as specified", until the status line of each part
+  says otherwise. The verifier libraries named here are specified and not published.
+- Sources: ADR-018 (the signed payload and the verifier), ADR-018a (keys and signatures), ADR-020
+  §2.7 and §3.6 (`v2`), ADR-023 (anchoring). When this document and an ADR disagree, the ADR wins
+  and this document is fixed.
+- Audience: anyone who wants to check a Levyrail receipt without Levyrail's help, or to write a
+  verifier in another language.
+- Licence: the verifier libraries will be open source under Apache-2.0 (`LICENSING.md`); this
+  document describes formats anyone may implement.
+
+## 1. What a receipt proves, and what it does not
+
+A Levyrail receipt records one action of an AI agent: what was approved, whether it ran, and what
+an independent read found afterwards. A **signed** receipt adds that Levyrail recorded exactly
+these fields, and a later change would break the signature. An **anchored** receipt adds that the
+signature existed no later than a block on a public chain.
+
+It does **not** prove:
+
+- that what Levyrail recorded is true: it attests what Levyrail recorded;
+- that the action happened at a given time: only that the signed receipt existed by the anchoring
+  block's time;
+- that no receipt was left out of a day's batch;
+- anything for a receipt that is not signed or not anchored yet;
+- anything if the reader trusts the wrong anchor address;
+- anything legal, tax or compliance related.
+
+"Signed" never means "verified". A signed receipt may show `FAILED`, `UNKNOWN` or `NOT_CHECKED`;
+only a `verification.status` of `VERIFIED` means an independent read confirmed the result.
+
+Two more things a reader should know: the `tree_size` written on chain shows the day's number of
+signatures, across all customers, only up to a power-of-two bucket; and after an org's data is
+erased, Levyrail can no longer rebuild that org's leaves, though a copy of a receipt that holds its
+salt still verifies.
+
+## 2. The signed payload
+
+### 2.1 `levyrail.signed_receipt.v1`
+
+A JSON object with exactly these top-level keys. A v1 verifier refuses any other key.
+
+| Key                     | Value                                                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `iss`                   | The issuer: the API's public origin, e.g. `https://api.levyrail.com`, no path, no trailing slash                                                                  |
+| `schema`                | `levyrail.signed_receipt.v1`                                                                                                                                      |
+| `action_id`             | The action's id, a lower-case UUID                                                                                                                                |
+| `receipt_version`       | An integer ≥ 1; the only number in the payload                                                                                                                    |
+| `type`                  | The action type, a short ASCII label (e.g. `wordpress.publish_post`)                                                                                              |
+| `snapshot`              | `{ "hash" }`: 64 lower-case hex, the hash of the approved snapshot                                                                                                |
+| `target`                | `{ "host" }`: a lower-case public host name, only when the public-host rule allows (an IDN as its A-label); otherwise the key is **absent**, never `{}` or `null` |
+| `execution`             | `{ "status", "closed_at" }`: `SUCCEEDED`, `FAILED` or `UNKNOWN`; `closed_at` is `null` while `UNKNOWN`                                                            |
+| `verification`          | `{ "status", "evidence_level", "checks" }`: `status` is `VERIFIED`, `FAILED`, `UNKNOWN` or `NOT_CHECKED`; `evidence_level` or `null`                              |
+| `verification.checks[]` | `{ "check", "result", "checked_at" }`: `check` matches `^[a-z][a-z0-9_]{0,63}$`; `result` is `pass`, `fail` or `unknown`                                          |
+
+- **Times** are RFC 3339 in UTC with exactly three fractional digits and `Z`
+  (`2026-12-16T14:00:00.000Z`).
+- **`checks[]` order:** sorted byte-wise by `checked_at`, then `check`, then `result`.
+- **Never in it:** tenant, user, agent, key, site or wallet ids; names or e-mail addresses; the
+  content of the action; URLs with a path; cost or budget; free text. No signing time is in it.
+- **All ASCII.** Every value is a string, `null` or the one integer.
+
+### 2.2 `levyrail.signed_receipt.v2`
+
+v1 plus one key, `undoes`: the lower-case UUID of the action this one reverses. Only the receipt
+of an undo is v2; every other receipt stays v1, byte for byte. A verifier accepts both, each with
+exactly its own keys: a v1 payload holding `undoes`, or a v2 payload without it, is `malformed`.
+
+### 2.3 Canonical bytes
+
+The signed bytes are the JCS (RFC 8785) of the object, in UTF-8, at most 16 KiB. A verifier
+re-canonicalizes the payload it decoded and requires byte equality: valid JSON with the same
+content in another form is `malformed`, even with a good signature.
+
+## 3. The signature (JWS)
+
+- **Compact JWS** (RFC 7515), not detached: `header.payload.signature`, base64url without padding,
+  canonical (no non-zero trailing bits).
+- **The protected header** is exactly the JCS of
+  `{"alg":"EdDSA","kid":"<kid>","typ":"levyrail-receipt+jws"}` (Ed25519, RFC 8037). No other member:
+  `jku`, `x5u`, `jwk`, `crit` or `b64` make it `malformed`. A verifier never fetches a key from a URL
+  a JWS names.
+- **`kid`** is `lr-<yyyymm>-<h>`: the month the key was generated (UTC) and the first 8 hex
+  characters of SHA-256 of the raw 32-byte public key.
+- **Ed25519** is verified strictly (RFC 8032: `S` < `L`; a non-canonical `R` or key encoding is
+  refused).
+
+### 3.1 Where a receipt carries it
+
+`signatures: [{ "receipt_version", "kid", "jws", "signed_at" }]`, on the private receipt and, for
+an action whose receipt is public, on the public receipt. `receipt_version`, `kid` and `signed_at`
+beside the JWS are **labels, not signed**: a verifier trusts only what is inside the JWS and refuses
+an entry whose labels differ from it. `signed_at` is when Levyrail recorded the signature. `[]`
+means "not signed", never "invalid".
+
+## 4. Public keys
+
+`GET <issuer>/.well-known/levyrail-receipt-keys.json`, no credential. A JWKS (RFC 7517) with
+Levyrail members:
+
+```json
+{
+  "issuer": "https://api.levyrail.com",
+  "keys": [
+    {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "alg": "EdDSA",
+      "use": "sig",
+      "kid": "lr-202612-1a2b3c4d",
+      "x": "<base64url, 32 bytes>",
+      "status": "active",
+      "created_at": "…",
+      "activated_at": "…",
+      "retired_at": null,
+      "revoked_at": null
+    }
+  ]
+}
+```
+
+- `status` is `revoked` if `revoked_at` is set, else `retired` if `retired_at` is set, else
+  `active`. An `active` key may have an `activated_at` in the future, so a cached JWKS knows it
+  before its first signature. Every revoked key also carries `untrusted_from` (§6.4). No private
+  member (`d`) is ever listed.
+- Retired and revoked keys stay listed for ever. Only a JWK with `kty` `OKP`, `crv` `Ed25519`, `alg`
+  `EdDSA` and a 32-byte `x` is used; any other is treated as absent. A `status` a verifier does not
+  know counts as `revoked`.
+- Staging and production never share a key: each key belongs to one issuer.
+
+## 5. Verifying one JWS
+
+Inputs: the JWS, a JWKS the reader chose (a saved copy works off-line), and **`expectedIssuer`**,
+which is required. (Levyrail's own libraries default it to the production origin; a verifier
+written elsewhere must make the caller state it.) In this order:
+
+1. Parse the compact form: exactly three parts, canonical base64url, the header exactly as §3.
+2. Find the `kid` in the JWKS (§4 rules).
+3. Verify the Ed25519 signature over the received bytes.
+4. Parse the payload: UTF-8 JSON, no duplicate key, a known `schema`, the keys of §2.
+5. Re-canonicalize and require byte equality (§2.3).
+6. Require the payload's `iss` and the JWKS's `issuer` to equal `expectedIssuer`.
+7. Apply the key's status.
+
+| Result              | Meaning                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `valid`             | The signature checks out with an active key                                                                                                     |
+| `valid_key_retired` | Valid; the key has since been retired. Off-line, a verifier cannot check that the signing came before the retirement: no signing time is signed |
+| `key_revoked`       | The key was revoked: no longer trusted, whatever the receipt's date (see §6.4)                                                                  |
+| `unknown_kid`       | No usable key with that `kid`                                                                                                                   |
+| `invalid_signature` | The signature does not match                                                                                                                    |
+| `malformed`         | Anything else wrong with the form                                                                                                               |
+| `wrong_issuer`      | The issuer is not the one the reader expected                                                                                                   |
+
+The payload is returned only for `valid` and `valid_key_retired`. For the other results a
+diagnostic `untrusted_payload` may be returned, which must never be shown as signed. `unsigned` and
+`payload_mismatch` (below) are receipt-level results, not results of one JWS.
+
+### 5.1 A whole receipt
+
+1. `signatures: []` is `unsigned`, never invalid.
+2. Each entry is verified; labels that differ from the JWS, or an `action_id` that differs from
+   the receipt's, are `malformed`.
+3. Entries are grouped by the payload's `receipt_version`; the newest version decides, and within it
+   the best result wins: `valid` > `valid_key_retired` > `key_revoked_anchored_before` (§6.4) >
+   `key_revoked` > `unknown_kid` > `invalid_signature` = `malformed` = `wrong_issuer`. All valid
+   entries of one version must carry byte-identical payloads.
+4. A valid verdict is compared with the receipt shown; any differing field is `payload_mismatch`:
+   - times are compared as instants at millisecond precision, never as strings;
+   - `action_id`, `type`, `snapshot.hash` and `target.host` on both shapes (both absent is equal);
+   - the private receipt: the execution and verification statuses, `closed_at`, `evidence_level`,
+     `receipt_version` when shown, and its verification results as an **exact set** of checks
+     (one more or one less is a mismatch);
+   - the public receipt: the fields it shows, and each passing check it shows must be in the
+     payload (the payload may hold more, since the public receipt shows passing checks only).
+
+   An older version signed only by a revoked key stays `key_revoked`. Removing newer entries from a
+   copied receipt cannot be detected off-line, so a verdict always names the version it checked.
+
+## 6. Anchoring
+
+Once a day, Levyrail commits the signatures that are not yet in a batch and were made before the
+day's cut to one Merkle root, and writes the root on Base and on Solana. No customer data goes on
+chain. A day with no signature writes nothing.
+
+### 6.1 Leaves and the tree
+
+- **One leaf per signature.** Leaf data is `salt ‖ jws_ascii`: 32 secret random bytes, then the
+  compact JWS as ASCII. The salt is served only in that receipt's own anchor entry; without it
+  nobody can link a leaf to an action, even by guessing a payload and holding the key. When an org's
+  data is erased, its salts are deleted.
+- **The tree is RFC 9162 §2.1** (Certificate Transparency 2.0) with SHA-256: leaf hash
+  `SHA-256(0x00 ‖ salt ‖ jws_ascii)`, inner node `SHA-256(0x01 ‖ left ‖ right)`, split at the largest
+  power of two smaller than the size.
+- **Order:** leaves sorted by leaf hash, byte by byte.
+- **Padding:** random 32-byte dummy leaves fill the tree up to `tree_size`, the smallest power of two
+  that is at least 16 and at least the number of real leaves. A dummy can never equal a real leaf
+  (a real leaf's data is longer than 32 bytes).
+- **One batch per UTC day** (`period` = `YYYY-MM-DD`), cut at 00:00 UTC and built from 00:15 UTC. A signature that commits
+  late joins the next day's batch. At most 2^20 real leaves per batch.
+
+### 6.2 The anchor entry on a receipt
+
+`anchors[]`, one entry per signature that is in a batch, schema `levyrail.receipt_anchor.v1`:
+
+```json
+{
+  "schema": "levyrail.receipt_anchor.v1",
+  "receipt_version": 2,
+  "kid": "lr-202612-1a2b3c4d",
+  "period": "2026-12-16",
+  "tree_size": 64,
+  "leaf_index": 17,
+  "salt": "<64 lower-case hex>",
+  "path": ["<64 lower-case hex>", "…"],
+  "root": "<64 lower-case hex>",
+  "chains": [
+    {
+      "chain": "eip155:8453",
+      "tx": "0x<64 hex>",
+      "status": "anchored",
+      "block": "24681012",
+      "block_time": "2026-12-17T00:16:04.000Z"
+    },
+    {
+      "chain": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      "tx": null,
+      "status": "pending",
+      "block": null,
+      "block_time": null
+    }
+  ]
+}
+```
+
+- Nothing here is signed by the receipt key: `path` and `root` are checked by recomputing them,
+  `chains[]` by reading the chain.
+- `status` is `pending`, `anchored` or `unknown` (held for review). `tx`, `block` and `block_time`
+  are `null` unless `anchored`.
+- `period` is a label, never a time claim. Only the block's time is one.
+- `[]` means "not anchored yet", never an error.
+- `anchors[]` follows the order of `signatures[]`; `chains[]` is sorted by `chain`, byte-wise.
+- `block` is a decimal string; `tree_size` and `leaf_index` are the only numbers (both below 2^31).
+  On Solana, `block_time` is in whole seconds (`.000`).
+
+### 6.3 The record on chain
+
+- **Base (EVM):** a transaction of value 0 from the anchor address to itself, whose `input` is
+  exactly 44 bytes: `"LRA1"` (ASCII) ‖ `period` as `uint32` big-endian `YYYYMMDD` ‖ `tree_size`
+  `uint32` big-endian ‖ `root` (32 bytes).
+- **Solana:** one SPL Memo v2 instruction (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`), the
+  only one besides compute-budget instructions, signed by the anchor address as fee payer, with the
+  ASCII memo `LRA1:<YYYYMMDD>:<tree_size in decimal, no leading zero>:<root, 64 lower-case hex>`.
+- **Networks** are named by CAIP-2: Base `eip155:8453`, Base Sepolia `eip155:84532` (test network),
+  Solana `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, Solana devnet
+  `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (test network). A test-network anchor is always named as
+  one.
+- **Anchor addresses** are published at `GET <issuer>/.well-known/levyrail-anchor-addresses.json`:
+  per chain, the address and its validity window `from` and `until`. A reader decides to trust
+  them; libraries never fetch them on their own.
+
+### 6.4 Verifying an anchor
+
+**Off-line, `verifyAnchorProof(jws, anchor)`:** the schema; `0 ≤ leaf_index < tree_size`; the path
+length RFC 9162 gives; the leaf hash from `salt ‖ jws` and the path give `root` (RFC 9162
+§2.1.3.2); the entry's `kid` and `receipt_version` equal the JWS's. Results: `included`,
+`not_included`, `label_mismatch`, `malformed`. It does **not** check the signature: a caller also
+runs §5. An anchor never turns an invalid signature into a valid one.
+
+**On-line, `checkAnchorOnChain(anchor, chainEntry, options)`**, on an RPC URL the reader chooses,
+with a required `expectedAnchorAddress` and its window: the transaction exists and is final (Base
+`finalized`, Solana `finalized` commitment); it succeeded; it was sent by the expected address
+inside its window (the block's time at or after `from` and, when `until` is given, before
+`until`); its data is exactly the record of §6.3. Results: `anchored` (with the block
+time), `not_found`, `not_final`, `wrong_sender`, `wrong_data`, `failed_tx`, `source_error`.
+
+**A revoked key.** A JWS whose key is revoked normally gives `key_revoked`. It gives
+`key_revoked_anchored_before` instead only when `checkAnchorOnChain` passed on the reader's own RPC
+with the reader's expected address, for an anchor in a block older than the key's
+`untrusted_from`. `untrusted_from` is Levyrail's own estimate of the earliest time the key may have
+been in other hands; when nobody knows, it is the key's `created_at`, and the result never applies.
+
+- It is never shown as `valid`, and never overrides `invalid_signature`, `malformed` or
+  `wrong_issuer`.
+- `chains[]` read from the receipt alone never gives it: only the reader's own on-chain check does.
+- `untrusted_from` is never later than `revoked_at`. The result says only that the anchor is older
+  than Levyrail's own estimate, never when a leak really began.
+
+### 6.5 Checking by hand on a block explorer
+
+No library is needed to check the on-chain part:
+
+1. Compute the leaf hash from the receipt's `salt` and JWS, then fold the `path` (any SHA-256 tool
+   and the RFC 9162 rule) and compare with `root`.
+2. Open the `tx` on a Base explorer: the sender equals the recipient equals the published anchor
+   address; value 0; status success; the input data's first 4 bytes are `4c524131` (`LRA1`), then
+   the period and size in hex, then the root.
+3. Or open the Solana signature on a Solana explorer: the fee payer is the published address, the
+   memo reads `LRA1:<period>:<size>:<root>`, and the transaction succeeded.
+4. The block's time on the explorer is the "existed by" time.
+
+## 7. Test vectors
+
+Planned, shared by both libraries (not merged yet):
+
+- `tests/contract/fixtures/signed-receipts/`: one valid JWS and each failing case of §5, with test
+  keys made for the vectors and marked so;
+- `tests/contract/fixtures/receipt-anchors/`: proofs for `included`, `not_included`,
+  `label_mismatch` and `malformed`, plus the transparency-dev Merkle reference vectors.
+
+A verifier in another language should pass both sets.
+
+## 8. Versions
+
+- A new or changed payload field is a new `schema` (v3, …), never a change to an existing one. A v1
+  verifier refuses keys it does not know.
+- A new anchor record format is a new tag (`LRA2`).
+- This document follows the ADRs; each change to it names the ADR it follows.
+
+## 9. Status of each part
+
+| Part                                                    | Status                          |
+| ------------------------------------------------------- | ------------------------------- |
+| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020)    | Specified; signing not live     |
+| `verifyReceipt` (TypeScript), `verify_receipt` (Python) | Specified; not written          |
+| Anchoring (ADR-023)                                     | Specified; not live             |
+| Anchor addresses document                               | Specified; no address published |
+| Test vectors                                            | Planned                         |
+
+This table is updated in the same PR that makes a part live. Public pages say "signed" or "anchored"
+only once that part runs on production.
