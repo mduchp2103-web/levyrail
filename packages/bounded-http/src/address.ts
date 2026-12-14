@@ -37,6 +37,8 @@ const RESERVED = ranges([
   ["2001:db8::", 32, "ipv6"],
   ["ff00::", 8, "ipv6"],
 ]);
+/** Global unicast: the only IPv6 space that can be public (default deny, C4-ADDR delta n2). */
+const GLOBAL_V6 = ranges([["2000::", 3, "ipv6"]]);
 
 /**
  * Cloud instance-metadata endpoints (AWS/GCP/Azure 169.254.169.254, AWS ECS 169.254.170.2, AWS
@@ -103,14 +105,15 @@ function embeddedIPv4(address: string): { v4: string; mapped: boolean } | null {
 }
 
 /**
- * True for a cloud metadata address, however its IPv6 text is written and in any IPv6 form that
- * carries one (64:ff9b:1::/48 at /96 only, see `embeddedIPv4`). Checked before any allowance.
+ * True for a cloud metadata address, however its IPv6 text is written (a zone id is ignored) and in
+ * any IPv6 form that carries one (64:ff9b:1::/48 at /96 only, see `embeddedIPv4`). Checked before any allowance.
  */
 export function isMetadataAddress(address: string): boolean {
-  const embedded = embeddedIPv4(address);
+  const bare = address.split("%")[0] ?? "";
+  const embedded = embeddedIPv4(bare);
   if (embedded !== null) return METADATA.has(embedded.v4);
-  const g = hextets(address);
-  return g === null ? METADATA.has(address) : METADATA_V6.has(spelled(g));
+  const g = hextets(bare);
+  return g === null ? METADATA.has(bare) : METADATA_V6.has(spelled(g));
 }
 
 /**
@@ -129,5 +132,6 @@ export function classifyAddress(address: string): AddressClass {
   if (LOOPBACK.check(a, type)) return "loopback";
   if (PRIVATE.check(a, type)) return "private";
   if (RESERVED.check(a, type)) return "reserved";
+  if (type === "ipv6" && !GLOBAL_V6.check(a, type)) return "reserved";
   return "public";
 }

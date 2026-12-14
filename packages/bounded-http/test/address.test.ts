@@ -82,8 +82,24 @@ describe("address classes", () => {
 
   // C4-ADDR (#1358), review N1: a metadata address is found however its IPv6 text is written.
   it("a metadata IPv6 address is found in any spelling", () => {
-    for (const a of ["fd00:ec2:0::254", "fd00:0ec2::254", "fd00:ec2:0:0:0:0:0:254", "FD00:EC2::0254"])
+    for (const a of [
+      "fd00:ec2:0::254",
+      "fd00:0ec2::254",
+      "fd00:ec2:0:0:0:0:0:254",
+      "FD00:EC2::0254",
+      "fd00:ec2::254%eth0", // delta review n1: with a zone id
+      "::ffff:169.254.169.254%a",
+    ])
       expect(isMetadataAddress(a), a).toBe(true);
+  });
+
+  // C4-ADDR (#1358), delta review n2: default deny, only global unicast 2000::/3 can be public.
+  it("an IPv6 address outside global unicast is never public", () => {
+    for (const a of ["fe7f:ffff::1", "1::", "4000::1", "e000::1"])
+      expect(classifyAddress(a), a).toBe("reserved");
+    expect(classifyAddress("2606:4700:4700::1111")).toBe("public");
+    expect(classifyAddress("3fff:ffff::1")).toBe("public");
+    expect(classifyAddress("::ffff:8.8.8.8")).toBe("public");
   });
 
   it("cloud metadata addresses are named, in any letter case", () => {
