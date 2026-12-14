@@ -1,6 +1,6 @@
 # Connector: Telegram (post to a channel)
 
-- Status: **Draft**: interface for #278, waiting for objections and the founder decisions of §8.
+- Status: **Draft**: interface for #278, waiting for objections and the open decisions of §8.
   No code before the debut (founder, #278 7683090459: code in early January). No code before the
   decisions are answered, and, if D-g1 is taken, its ADR is accepted (hard rule 8).
 - Owner: C3 (spec, the ADR, adapter, contract, docs). C1: the provider in the database and the
@@ -69,12 +69,12 @@ check); after that the action is `unknown` / `item_not_found`, counted from the 
   `credential_can_write`, a new code the ADR adds) when any right is on. The token sits in the
   Bot API's URL path: `bounded-http` redacts it from every log and error, and `getChatMember` is
   sent as `GET`.
-- **`setWebhook` is a write**, so Levyrail's worker never calls it: Đức sets the webhook once by
+- **`setWebhook` is a write**, so Levyrail's worker never calls it: the maintainer sets the webhook once by
   hand (runbook), and the ADR records it.
 - Tenant scope: the channel is connected by the org through a one-time code the person posts in
   the channel, which the webhook sees; never from the payload.
 - This is a credential that could write, for a **fourth provider** under template §2 item 1: a new
-  founder decision (D-g1) and all of that item's list (`core`, `docs/audit/scope.md`, the scope
+  maintainer decision (D-g1) and all of that item's list (`core`, `docs/audit/scope.md`, the scope
   sentence).
 
 ## 6. What the receipt says
@@ -90,7 +90,7 @@ execution token."
 
 A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `approval_required`.
 
-## 8. Founder decisions
+## 8. Open decisions (needs maintainer approval)
 
 - **D-g1: verify from Telegram's `channel_post` update (new webhook route and ADR), or leave the
   type `self_reported`?** Proposal: `self_reported` in January, the webhook later only if a
@@ -105,7 +105,7 @@ verdict; the bot with any admin right is
 `credential_can_write`. If not: a test that the type ends `self_reported` with its reason, and
 that no Telegram webhook route exists.
 
-## 10. Runbook for Đức
+## 10. Runbook for the maintainer
 
 `docs/runbook/telegram.md`: BotFather, the verifier bot, adding it as an admin with all rights off,
 a test channel, what the receipt says.

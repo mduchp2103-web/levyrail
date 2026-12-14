@@ -1,6 +1,6 @@
 # Connector: Discord (post a message to a channel)
 
-- Status: **Draft**: interface for #278, waiting for objections and the founder decisions of §8.
+- Status: **Draft**: interface for #278, waiting for objections and the open decisions of §8.
   No code before the debut (founder, #278 7683090459: code in early January). No code before the
   decisions are answered and the two ADRs of §5 are accepted (hard rule 8).
 - Owner: C3 (spec, the ADR of §5, adapter, contract, connect, docs). C1: the provider in the
@@ -69,7 +69,7 @@ the token passes; the read does not check the author. An edit after the read is 
   3. the token is shared by all tenants, so tenant scope comes from the connected `guild_id`
      (OAuth `bot` install returns it), never from the payload.
 - This is the template §2 item 1 exception (a credential that could write, guarded), for a
-  **fourth provider**: a new founder decision (D-d1), and all of its list: the PR is `core` with C4
+  **fourth provider**: a new maintainer decision (D-d1), and all of its list: the PR is `core` with C4
   as gate, `docs/audit/scope.md` lists the connector, and the sentence "the bot could be given more
   rights than Levyrail uses; Levyrail only reads" ships in or before the connect PR.
 - **The `bot` install** is an OAuth flow, so it needs the OAuth ADR too (ADR-011b is Search
@@ -91,12 +91,12 @@ token and not edited."
 
 A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `approval_required`.
 
-## 8. Founder decisions
+## 8. Open decisions (needs maintainer approval)
 
 - **D-d1: one shared Levyrail verifier bot, with the permission check of §5.** Proposal: yes, with
   the ADR; alternative: the type stays `self_reported`.
 - **D-d2: an edited message fails.** Proposal: yes.
-- **D-d3: bot verification at 100 servers** (an identity check of Đức). Proposal: accept; until
+- **D-d3: bot verification at 100 servers** (an identity check of the maintainer). Proposal: accept; until
   then, at most 75 servers.
 
 ## 9. Tests (written first)
@@ -109,7 +109,7 @@ Template §5 items 1–10, and:
 3. Empty `content` from a bot without the intent: `scope_missing`, never a pass.
 4. The snowflake time decides, not the `timestamp` string.
 
-## 10. Runbook for Đức
+## 10. Runbook for the maintainer
 
 `docs/runbook/discord.md`: creating the Levyrail application and bot, the Message Content intent,
 the install URL with the two permissions, a test server, what the receipt says, removing the bot,

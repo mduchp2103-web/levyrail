@@ -35,10 +35,10 @@ since no credential ties the `fid` to the org (rule 2); low priority.
 | Legal entity          | **Yes** (to check on the live page). LinkedIn's migration guide says the Community Management APIs are only for **registered legal organisations**, for commercial use cases.                                                                                     |
 
 **Verdict:** technically clean (a real read-only scope), but blocked on a registered legal entity
-and a long review. Proposal: no spec until Đức has a legal entity that LinkedIn accepts; then a
+and a long review. Proposal: no spec until there is a legal entity that LinkedIn accepts; then a
 spec like `docs/connectors/meta.md`.
 
-## 3. For Đức
+## 3. Summary
 
 - **Farcaster:** possible from January, no paperwork; weak time proof.
 - **LinkedIn company page:** needs a registered company first. Personal profiles are a different

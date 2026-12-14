@@ -1,6 +1,6 @@
 # Connector: Bluesky (publish a post)
 
-- Status: **Draft**: interface for #278, waiting for objections and the founder decisions of §8.
+- Status: **Draft**: interface for #278, waiting for objections and the open decisions of §8.
   No code before the debut (founder, #278 7683090459: code in early January). No code before the
   decisions are answered and the connect ADR of §5 is accepted (hard rule 8).
 - Owner: C3 (spec, adapter in `packages/connectors-verified`, contract, connect, docs). C1: the
@@ -85,7 +85,7 @@ on the account, first indexed after the execution token. Images and links were n
 
 A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `approval_required`.
 
-## 8. Founder decisions
+## 8. Open decisions (needs maintainer approval)
 
 - **D-b1: connect by a one-time code in the profile** (no credential stored). Proposal: yes.
 - **D-b2: `indexedAt` as the time, with the lag limit stated.** Proposal: yes.
@@ -102,7 +102,7 @@ Template §5 items 1–10 (item 4 and item 9 read as "no credential exists"), an
 4. The connect code is read once, expires after 30 minutes, and another DID's profile with the
    same code does not connect.
 
-## 10. Runbook for Đức
+## 10. Runbook for the maintainer
 
 `docs/runbook/bluesky.md`: a test account, an app password for the agent (never for Levyrail),
 connecting with the profile code, a test post and what the receipt says, disconnecting.
