@@ -1,7 +1,7 @@
 import { describe, it } from "vitest";
 
-// #278 comment 7651788057. Base first, Solana second.
-// Activation needs C3's published interface and the implemented operation.
+// ADR-019 (#1321) and ADR-019a (#1325). Base first, Solana second.
+// Activation needs the implemented chain reader, worker and any relevant API operation.
 describe.each(["Base", "Solana"])("x402 %s chain verification (#278)", () => {
   it.todo("#278 transaction absence, wrong chain or wrong token never yields VERIFIED");
   it.todo("#278 an amount below the approved amount by one minor unit never yields VERIFIED");
@@ -14,4 +14,17 @@ describe.each(["Base", "Solana"])("x402 %s chain verification (#278)", () => {
   );
   it.todo("#278 RPC credentials are absent from errors, logs, receipts and responses");
   it.todo("#278 settled spend and wallet limits remain correct across split payments");
+});
+
+describe("implemented x402 chain contracts (ADR-019, ADR-019a, ADR-004c)", () => {
+  it.todo("#1321 token issue and replay reuse the unique nonce stored for the action");
+  it.todo("#1321 accepts only a final Base transfer bound to the action's stored nonce");
+  it.todo("#1325 binds the Solana transfer to the action memo and the approved amount");
+  it.todo("#1321 a transfer bound to another nonce is UNKNOWN unbound_transfer");
+  it.todo("#1321 two independent sources must agree before positive verification");
+  it.todo("#1321 recheckable results stop at the documented time and attempt limits");
+  it.todo("#1325 recognizes a valid Base Builder Code suffix without changing payment matching");
+  it.todo("#1325 attribution metadata does not satisfy the payment binding");
+  it.todo("#1342 concurrent and split payments respect wallet and cumulative budget limits");
+  it.todo("#1342 records a late settlement against the ADR's correct accounting month");
 });
