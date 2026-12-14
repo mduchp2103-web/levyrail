@@ -13,10 +13,17 @@
   unauthenticated write route, a table of personal data, a table of daily snapshots and a flag on
   `organizations`, which is why it is an ADR (rule 8). The PR adds a one-line "see ADR-022" note
   under ADR-016 §2.6.
+- Amends ADR-015 §2.5: `levyrail_worker`'s own privileges become `EXECUTE` on `record_verification`
+  **and** on `take_public_metrics_snapshot`. PR 2c updates the reviewed list in
+  `apps/migrate/src/privileges.ts` and `config.ts` (`workerGroupProblems`) and the `own` assertion
+  of `packages/db/test/worker-role.pg.test.ts`: a named edit of a merged test that C4 approves with
+  the gate of this ADR (rule 9, §4f). C2 adds `public_metrics()` and `reserve_plan(<signature>)` to
+  `DEFINER_CALLABLE_REVIEWED` in `infra/checks/rls-smoke.ts` before 3a and 3b are deployed.
 - Owners of the code that follows:
-  - C1: the migrations, the functions, the daily snapshot job and their tests (§5 items 1–12).
+  - C1: the migrations, the functions, the daily snapshot job and their tests (§5 items 1–9, 12).
   - C3: the contract and the spec (`PublicMetricsResponse`, `PlanReservationRequest`, spec §6.6b).
-  - C2: the two public routes, the operator scripts and their runbook.
+  - C2: the two public routes (§5 item 10), the operator scripts and their runbook (§5 item 11),
+    the operator login of the funnel group (§2.7) and the `rls-smoke` list (below).
   - C8: the page and the form (`apps/web`).
   - C6 (with the founder's approval): the privacy text and the consent wording ids (§4).
 - Gate: this ADR is a `core` PR; C4 reviews it. Status flips to Accepted only on "[C4] No blocking
@@ -48,22 +55,27 @@ from a file, from the web build or from a hand-edited constant.
 
 The numbers are a **daily snapshot** (§2.3):
 
-- `take_public_metrics_snapshot(p_as_of timestamptz)` computes the numbers of §2.2 and stores one row
-  in `public_metrics_snapshots` (global table, primary key `as_of`, `INSERT … ON CONFLICT DO NOTHING`,
-  so a day has one row and a rerun changes nothing). `p_as_of` must equal the start of the
-  **current** UTC day (`date_trunc('day', now() at time zone 'UTC')`); any other value, an earlier
-  day included, is refused. A day the job missed simply has no row; a late or manual run can never
-  store today's state under an old date. It is **not** granted to the app role; the daily job and
-  the tests (which run it at a fixed clock) call it. The "null until the table exists" branches of
-  §2.2 need `LANGUAGE plpgsql` (C1: a `sql` body is checked against its tables at creation).
+- `public_metrics_compute(p_as_of timestamptz)` computes the numbers of §2.2. It is owner-only (no
+  grant to anyone), has no side effects and is what the tests call for any day. The "null until the
+  table exists" branches of §2.2 need `LANGUAGE plpgsql` (C1: a `sql` body is checked against its
+  tables at creation).
+- `take_public_metrics_snapshot(p_as_of timestamptz)` checks the day and stores the result of
+  `public_metrics_compute` as one row in `public_metrics_snapshots` (global table, primary key
+  `as_of timestamptz`, `INSERT … ON CONFLICT DO NOTHING`, so a day has one row and a rerun changes
+  nothing). `p_as_of` must equal `date_trunc('day', now(), 'UTC')` (PostgreSQL 14 and later; the
+  function also pins `SET timezone = 'UTC'`); any other value, an earlier day included, is refused.
+  A day the job missed simply has no row; a late or manual run can never store today's state under
+  an old date. It is **not** granted to the app role; the daily job calls it. Tests that need
+  "yesterday" or "the next day" insert snapshot rows as the owner and call the compute function.
 - `public_metrics()` returns the newest snapshot row and nothing else. It never computes. With no
   snapshot yet it returns no row and the route answers `503`.
 
 ### 2.2 What is counted (C4 S2)
 
 The population is **exactly ADR-016 §2.2's** (sandbox actions and test-network actions excluded,
-ADR-019 §2.9 counts a testnet `x402.payment` like a sandbox action), over counted orgs (§2.4), by
-the class of ADR-016 §2.1.
+ADR-019 §2.9 counts a testnet `x402.payment` like a sandbox action), over **eligible** orgs (§2.4),
+by the class of ADR-016 §2.1. Both count windows select `created_at < as_of` and compute the class
+with `until = as_of` (ADR-016 §2.1, §2.4), from the states as read when the job runs.
 
 | Field                                | Meaning                                                                   |
 | ------------------------------------ | ------------------------------------------------------------------------- |
@@ -84,9 +96,11 @@ the class of ADR-016 §2.1.
   `null` as a whole (`outcomes_30d` is `null` as one object, not field by field).
 - `chain_verified_payments` and `signed_receipts` are `null` until the migration of ADR-019 or
   ADR-018a exists: the first version of the function checks `to_regclass(...) IS NULL` and returns
-  `null`, and the later migration `CREATE OR REPLACE`s it to count. Once the table exists, 0 is a
-  real 0. "Mainnet" is the network class on the `chain_payment` row, not a deployment flag
-  (a SQL function cannot read environment variables, rule 16). `signed_receipts` counts
+  `null`, and the later migration `CREATE OR REPLACE`s it to count. "Mainnet" is the network class
+  on the `chain_payment` row, not a deployment flag (a SQL function cannot read environment
+  variables, rule 16). `chain_verified_payments` stays `null` until at least **3 distinct counted
+  orgs** have a passed mainnet check (C4 n2; for a long time one org would produce every mainnet
+  payment, and its daily change would show that org's payments); `signed_receipts` counts
   (action, version) pairs, so a revised version counts again; the page says "signed receipt
   versions".
 - Actions that are pending, rejected, denied, lapsed or invalidated are not finished outcomes and
@@ -106,12 +120,13 @@ the class of ADR-016 §2.1.
   would still move when an old action verifies at 14:00 and would differ between replicas. So the
   numbers are taken once, by the daily job (C1, in the worker; fallback `infra/ops/metrics-snapshot.sh`
   run by hand), at or after 00:05 UTC, and then **do not change for 24 hours**.
-- `as_of` is the start of the UTC day of the snapshot; the numbers are the state when the job ran.
+- `as_of` is the start of the UTC day of the snapshot; the numbers are the states as read when the
+  job ran (§2.2).
   A reader sees a change at most once a day, so polling cannot show when one customer's action
   finished.
 - If today's snapshot is not there yet, the route serves the newest older row with its own `as_of`
   (the page shows the date, so it is never an old number labelled as new).
-- **Threshold.** Counted orgs (§2.4) fewer than **10**: **all five** numbers (`outcomes_all_time`,
+- **Threshold.** Fewer than **10** counted orgs (§2.4): **all five** numbers (`outcomes_all_time`,
   `outcomes_30d`, `organizations_with_verified_action`, `chain_verified_payments`,
   `signed_receipts`) are `null` ("not measured yet"). With one to three customers even a lifetime
   count would show one customer's daily activity as a day-to-day difference. The threshold is a
@@ -121,25 +136,29 @@ the class of ADR-016 §2.1.
 
 ### 2.4 Which orgs count
 
-A **counted org** is: not internal, not erased, created at least 14 days before `as_of`, and with at
-least one action of the population of §2.2 on each of at least 3 distinct UTC days. Sign-up is
-self-service, so a count of orgs alone is not a promise that no single customer's numbers can be
-read; this definition raises the cost of unlocking the numbers with throw-away accounts, and the
-page wording (§2.6) states what remains. The constants live in the function and are tested.
+An **eligible org** is: not internal, created at least 14 days before `as_of`, and with at least
+one action of the population of §2.2 on each of at least 3 distinct UTC days. **Erasure does not
+change eligibility**, so an erasure never lowers a lifetime count (that would show on the day one
+customer left). A **counted org** is an eligible org that is not erased; counted orgs drive the
+threshold (§2.3) and `organizations_with_verified_action`. Sign-up is self-service, so a count of
+orgs alone is not a promise that no single customer's numbers can be read; this definition raises
+the cost of unlocking the numbers with throw-away accounts, and the page wording (§2.6) states
+what remains. The constants live in the function and are tested.
 
 `organizations.internal boolean not null default false` marks Levyrail's own demo account and
 staging seeds:
 
 - written only by the table owner through an ops script (`infra/ops`, no runtime login can write
-  it): a guard trigger `BEFORE INSERT OR UPDATE OF internal` like `users_role_guard` (0109), SECURITY
-  **INVOKER**, that **refuses unless `current_user` is the table owner** (a definer guard would see
-  the owner; "refuse the app role" would let the worker, which inherits it, and any later role
-  through; C4 n1). Tests: the app role's and the worker role's `UPDATE organizations SET internal
-= …` are refused; the existing sign-up and erasure SECURITY DEFINER paths, which run as the
-  owner, still work.
-- **Erasure:** an erased org's actions stay in the counts as ADR-017a and the erasure functions
-  leave them (anonymised, not deleted); the org is **not counted** for the threshold and for
-  `organizations_with_verified_action`. A test pins both.
+  it). The guard trigger `BEFORE INSERT OR UPDATE OF internal` is SECURITY **INVOKER** (a definer
+  guard would see the owner) and, as `guard_users_role` (0109) does, refuses only when (INSERT and
+  `NEW.internal`) or (UPDATE and `NEW.internal IS DISTINCT FROM OLD.internal`), unless
+  `current_user` is the owner read from `pg_class.relowner` of `TG_RELID`, or a superuser; it is
+  `REVOKE ALL … FROM PUBLIC`. "Refuse the app role" would let the worker, which inherits it, and any
+  later role through (C4 n1, S1). An insert with the default `false` by any role keeps working, as
+  today's tests and sign-up need.
+- **Erasure:** an erased org's actions stay in `outcomes_all_time` and `outcomes_30d` as ADR-017a
+  and the erasure functions leave them (anonymised, not deleted); the org is **not counted** for the
+  threshold and for `organizations_with_verified_action`. A test pins both.
 
 ### 2.5 Route behaviour
 
@@ -159,24 +178,29 @@ staging seeds:
 The page shows each number with `as_of`, one line of definition, and the sentence "counted from
 Levyrail's database; sandbox and test-network actions and accounts Levyrail marked internal are
 excluded. The numbers include every other account that meets the minimum in §2.4, including test
-accounts of people we know; this is not a count of customers." A number is not a guarantee, a certification or a compliance claim.
-"Signed" never reads as "verified", and a count of `unknown` or `failed` is never hidden or shown
+accounts of people we know; this is not a count of customers; a small number of accounts can
+still make up most of a number." A number is not a guarantee, a certification or a compliance
+claim. "Signed" never reads as "verified", and a count of `unknown` or `failed` is never hidden or shown
 smaller than `verified`.
 
 ### 2.7 Hardening of every new function
 
-`take_public_metrics_snapshot`, `public_metrics`, `reserve_plan` and `funnel_counts`:
+`take_public_metrics_snapshot`, `public_metrics`, `reserve_plan` and `funnel_counts`
+(`public_metrics_compute` too, as far as it applies):
 
 - `SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp` (as `rate_limit_hit` does),
   schema-qualified names, no dynamic SQL, a fixed column list, owned by a non-superuser.
 - `REVOKE ALL … FROM PUBLIC`, then `GRANT EXECUTE`: `public_metrics` and `reserve_plan` to the app
-  role; `take_public_metrics_snapshot` to the worker role **and not to the app role**. The worker
+  role; `take_public_metrics_snapshot` to the worker role **and not to the app role** (this changes
+  ADR-015 §2.5, header); `public_metrics_compute` to nobody. The worker
   inherits the app role's grants (ADR-015 §2.2, `INHERIT TRUE`), so it holds `public_metrics` and
   `reserve_plan` as well, which is harmless; the API's login (`levyrail_runtime`) cannot reach
   `take_public_metrics_snapshot`. `funnel_counts` goes to one NOLOGIN group that holds exactly
   this function (the pattern of migration 0046, `levyrail_ops` / `ops_snapshot()`), a new group
   because the funnel includes reservation counts; the operator logs in as a member of it, not as
-  the table owner. The auth role (ADR-005a) gets none.
+  the table owner. C2 creates that login in the migrate job (its password is a new secret
+  `LEVYRAIL_…_PASSWORD` set in Render, never in the repo) and teaches the migrate role checks
+  (`groupProblems`) about the new group, in PR 2d. The auth role (ADR-005a) gets none.
 - `public_metrics_snapshots` and `plan_reservations`: RLS on, **no policy and no table grant** to
   any runtime role. They are global tables, a deliberate exception to rule 2's tenant-scope form;
   §5 items 5 and 8 take the place of a two-tenant test, and the two-org fixtures of §5 items 1–4
@@ -206,7 +230,7 @@ period. Non-internal orgs only; erased people and orgs are not counted.
 
 Rules:
 
-- **Owner-only EXECUTE**, no per-person or per-org output. It is separate from `public_metrics()`:
+- **EXECUTE for the ops group of §2.7 only**, no per-person or per-org output. It is separate from `public_metrics()`:
   a different audience and a different EXECUTE (C4 agreed).
 - Read by `infra/ops/funnel.sh` (C2): it prints to the operator's terminal, plus the count of
   `plan_reservations` rows older than 12 months so an overdue purge is visible (§4). Nothing is
@@ -228,15 +252,19 @@ Not a payment. Nothing is charged and nothing is promised.
   check is unconfigured; `fake` is development and staging only, as `config.ts` already enforces.
   The Turnstile call sends the visitor's IP to Cloudflare; the privacy text says so.
 - **Limits** (numbers are the v1 values, a constant each): per IP 5 per hour; per e-mail 3 per day;
-  and a global ceiling of 500 new rows per UTC day, then `503`, so a distributed bot cannot fill the
-  table. The ceiling is checked before the insert and does not depend on the address, so it answers
-  the same for a new and a known one. Every attempt counts, not only new rows, so a limit never reveals an existing row. Bucket
-  keys are `ip:<hmac>` and `email:<hmac>`, the keyed hash of `LEVYRAIL_IP_HASH_KEY`, never the raw
-  address.
+  and a global ceiling of 500 **attempts** (calls that pass the human check) per UTC day, counted
+  before `reserve_plan` runs, then `503`, so a distributed bot cannot fill the table. The ceiling
+  does not depend on the address and counts repeats too, so it answers the same for a new and a
+  known one (counting only new rows would let an attacker fill the day to the edge and learn from
+  the next answer whether a target address was already there). Every attempt counts, not only
+  new rows, so a limit never reveals an existing row. Bucket keys are `ip:<hmac>` and
+  `email:<hmac>`, the keyed hash of `LEVYRAIL_IP_HASH_KEY`, never the raw address; a bucket expires
+  with its window (at most one day) and `erase-reservation.sh` need not touch it. Anyone can use
+  up a victim's 3 attempts per day; that is accepted.
 - **Table `plan_reservations`** (global, not tenant data; §2.7): `id`, `email` (lower-cased only, the
   `people_email_format` check, plus `CHECK (email = lower(email))` and `unique (email, plan)` on the
-  table as well as in the function), `plan`, `clients`, `consent_text_version`, `consented_at`,
-  `created_at` (C4 S4). **Not stored: IP address, user agent, any other header.** Written only by
+  table as well as in the function), `plan`, `clients`, `consent_text_version`, `consented_at`
+  (set by `reserve_plan` from `now()`, never from the body), `created_at` (C4 S4). **Not stored: IP address, user agent, any other header.** Written only by
   `reserve_plan(...)`: `INSERT … ON CONFLICT (email, plan) DO NOTHING`. The first row's `clients`,
   version and `consented_at` stay; the function returns nothing and the route never branches on
   whether a row was inserted.
@@ -247,7 +275,9 @@ Not a payment. Nothing is charged and nothing is promised.
   consent sentence **and** the privacy text shown beside it (including the 12 months); the API
   refuses an unknown id (`400`) and the function checks the format. The wording is a placeholder
   until C6 and the founder approve it (§7): "Levyrail stores my e-mail and chosen plan for up to 12
-  months so it can tell me once about this plan. Nothing is charged."
+  months so it can e-mail me to confirm the address and then tell me once about this plan. Nothing
+  is charged." (It covers the confirmation mail of the later double opt-in, so old rows can be
+  mailed then.) The privacy text makes no compliance claim, for example not "GDPR compliant".
 - **Response:** `202` with an empty object, the same for a new and for a repeated address (no way to
   learn who reserved).
 - **No e-mail is sent in v1.** Sending to an address nobody has confirmed would turn the form into
@@ -264,31 +294,39 @@ Not a payment. Nothing is charged and nothing is promised.
 
 ## 5. Acceptance tests (two orgs, two sites, PostgreSQL)
 
-1. The snapshot counts only the population of §2.2 and only counted orgs; a second org's actions
+1. The snapshot counts only the population of §2.2 and only eligible orgs; a second org's actions
    are added, never listed; no org or action identifier appears in the row. A testnet action is in
    no outcome count.
 2. An org marked internal is left out; the app role's and the worker role's UPDATE of
-   `organizations.internal` are refused; sign-up and erasure (owner-run definer paths) still work; an erased org is not counted
-   for the threshold and for `organizations_with_verified_action`.
+   `organizations.internal` are refused; an insert with the default `false` still works; sign-up
+   and erasure (owner-run definer paths) still work; an erased org's actions stay in
+   `outcomes_all_time`, and it is not counted for the threshold and for
+   `organizations_with_verified_action` (needs 2c).
 3. The four outcome counts equal the ADR-016 classes `verified`, `execution_failed` +
    `verification_failed`, `unknown`, `not_checked` for a fixture with one action of each class;
-   pending, rejected, denied, lapsed and invalidated actions are in none of them.
-4. With 9 counted orgs all five numbers are `null`; with 10 they are numbers. An org with no action,
-   an org younger than 14 days and an org with actions on fewer than 3 distinct days does not
-   count.
+   pending, rejected, denied, lapsed and invalidated actions are in none of them; a
+   pending/not_checked pair around the 24 h edge of ADR-016 §2.1 is classed with `until = as_of`.
+4. With 9 counted orgs all five numbers are `null`; with 10 the three outcome and org fields are
+   numbers and the other two are as item 6. An org with no action, an org younger than 14 days and
+   an org with actions on fewer than 3 distinct days is not eligible.
 5. A day has one snapshot: a second `take_public_metrics_snapshot` for the same `as_of` changes
    nothing; an action verified after the snapshot is not in `public_metrics()` until the next
-   day's snapshot; any `p_as_of` other than the start of the current UTC day (a future, an earlier
-   or a non-midnight one) is refused; `public_metrics()` never
-   computes (an empty table gives no row).
-6. `chain_verified_payments` and `signed_receipts`: in a scratch schema without the tables, `null`;
-   with the table and no mainnet row, `0`; a testnet row is never counted.
-7. Privileges (`has_function_privilege`): false for PUBLIC and the auth role on all four functions;
+   day's snapshot (tested with owner-inserted rows and `public_metrics_compute`); any `p_as_of`
+   other than the start of the current UTC day (a future, an earlier or a non-midnight one) is
+   refused, also with a session `TimeZone` other than UTC; `public_metrics()` never computes (an
+   empty table gives no row).
+6. `chain_verified_payments` and `signed_receipts` (fixture with at least 10 counted orgs): in a
+   scratch schema without the tables, `null`; `signed_receipts` with the table and no row is `0`;
+   `chain_verified_payments` is `null` until 3 distinct counted orgs have a passed mainnet check,
+   then the count; a testnet row is never counted.
+7. Split by PR: 7a `reserve_plan` (PR 2b), 7b snapshot, compute and `public_metrics` (PR 2c, with
+   the ADR-015 list and test edit of the header), 7c `funnel_counts` and the ops group (PR 2d).
+   Privileges (`has_function_privilege`): false for PUBLIC and the auth role on all four functions;
    the app role has `public_metrics` and `reserve_plan` and not `take_public_metrics_snapshot`; the
    worker role has `take_public_metrics_snapshot` (and the other two by inheritance); the API's
    login cannot reach `take_public_metrics_snapshot`; `funnel_counts` is executable by the
-   NOLOGIN ops group and by nobody else but the owner. A shadowing table in `pg_temp` changes no
-   result.
+   NOLOGIN ops group and by nobody else but the owner; `public_metrics_compute` by nobody. A
+   shadowing table in `pg_temp` changes no result.
 8. `reserve_plan` is the only writer: the app role's INSERT, UPDATE and SELECT on
    `plan_reservations` and `public_metrics_snapshots` are refused; a repeat of (`email`, `plan`)
    leaves the first row byte-identical; a plan outside the list, `clients` outside 1–1000,
@@ -300,7 +338,8 @@ Not a payment. Nothing is charged and nothing is promised.
     fields; `405` on POST; `503` on a database error and with no snapshot, never a stale number
     labelled as new; the reservation route answers the same `202` for a new and a repeated
     address; a missing human check, a bad plan and a missing consent are `400`/`403` problems with
-    no stack and no echo of the address; the three limits fire, and no bucket key holds an `@`.
+    no stack and no echo of the address; the three limits fire (the global ceiling can be reached by
+    repeats of one known address), and no bucket key holds an `@`.
 11. Scripts (CI Postgres job): `erase-reservation.sh` is a dry run by default, `--execute` deletes
     exactly the rows of that address and leaves a second address untouched, the older-than mode
     deletes only expired rows, and the two modes together are refused; the runbook says an erasure
@@ -311,17 +350,20 @@ Not a payment. Nothing is charged and nothing is promised.
 
 ## 6. Expected PRs (rule 11)
 
-Each merges to `main` before the next opens; never more than two stacked. Dependencies are named.
+At most two PRs of one author are open at a time (rule 11); dependencies are named and a PR that
+needs another opens after that one has merged.
 
 1. C3: contract and spec (`PublicMetricsResponse`, `PlanReservationRequest`, §6.6b), docs.
 2. C1, migrations and functions, one concern each:
-   - 2a: `organizations.internal` and its guard (§5 item 2);
-   - 2b: `plan_reservations` and `reserve_plan` (§5 items 7–8);
-   - 2c: `public_metrics_snapshots`, `take_public_metrics_snapshot`, `public_metrics` and the daily
-     job (§5 items 1, 3–7, 12; needs 2a);
-   - 2d: `funnel_counts` (§5 item 9; needs 2b).
-3. C2: 3a the metrics route (needs 2c); 3b the reservation route (needs 2b); 3c the scripts and the
-   runbook (§5 items 10–11).
+   - 2a: `organizations.internal` and its guard (§5 item 2, without its erased-org half);
+   - 2b: `plan_reservations` and `reserve_plan` (§5 items 7a, 8);
+   - 2c: `public_metrics_snapshots`, `public_metrics_compute`, `take_public_metrics_snapshot`,
+     `public_metrics`, the daily job, and the ADR-015 reviewed-list and merged-test edit of the
+     header (§5 items 1, 2 erased-org half, 3–6, 7b, 12; needs 2a);
+   - 2d: `funnel_counts` and the ops group (§5 items 7c, 9; needs 2a and 2b).
+3. C2: before 3a, the `rls-smoke` list (header); 3a the metrics route (needs 2c); 3b the
+   reservation route (needs 2b); 3c the scripts and the runbook (needs 2b, 2c and 2d; §5 items
+   10–11).
 4. C8: the page and the form.
 5. C6 with the founder: the privacy text and the consent wording ids, before 3b is deployed.
 
@@ -334,5 +376,5 @@ Each merges to `main` before the next opens; never more than two stacked. Depend
 - Whether `reservations` may ever be public (§2.2): only with the threshold and label named there.
 - The snapshot job's home: the worker (C1 agrees: single flight like the sign-in sweep in
   `apps/worker/src/loop.ts`, result logged with the heartbeat; a second run is harmless because of
-  `ON CONFLICT DO NOTHING`); `infra/ops/metrics-snapshot.sh` stays the fallback.
+  `ON CONFLICT DO NOTHING`); `infra/ops/metrics-snapshot.sh` stays the fallback and runs as the worker login.
 - Who runs the monthly retention step (§4) if the founder is the only operator.
