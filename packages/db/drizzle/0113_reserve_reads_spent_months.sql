@@ -47,11 +47,14 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
   -- Spent of the UTC month of t: one row of the running total (ADR-004c §2.3), kept by
-  -- cost_entries_month_spent in each entry's own transaction. The row is created at 0 if missing
-  -- and read with a row lock, so a REPEATABLE READ or SERIALIZABLE caller whose snapshot predates
-  -- an entry's commit fails with a serialization error (on the insert if that entry created the
-  -- row, else on the lock) instead of counting a stale total. Entry writers do not write the
-  -- budget row, so its lock above does not give that error (ADR-004a's rule for holds).
+  -- cost_entries_month_spent in each entry's own transaction. The row is created at 0 if missing,
+  -- then read FOR SHARE. A REPEATABLE READ or SERIALIZABLE caller whose snapshot predates an
+  -- entry's commit fails with a serialization error instead of counting a stale total: the guard is
+  -- the INSERT ... ON CONFLICT, which raises it whenever the row's latest version is not visible to
+  -- the snapshot (created or updated by that entry). FOR SHARE raises it too on a row updated after
+  -- the snapshot (FOR KEY SHARE would not: the entry writes only non-key columns), so the read
+  -- stays guarded if the insert is ever skipped. Entry writers do not write the budget row, so its
+  -- lock above does not give that error (ADR-004a's rule for holds).
   -- Same lock order as the entry writers: budget, then the month row.
   mon := date_trunc('month', t AT TIME ZONE 'UTC')::date;
   INSERT INTO public.budget_spent_months (org_id, budget_id, month, spent_num, spent_den)
@@ -59,7 +62,7 @@ BEGIN
     ON CONFLICT (budget_id, month) DO NOTHING;
   SELECT s.spent_num, s.spent_den INTO STRICT sn, sd
     FROM public.budget_spent_months s WHERE s.budget_id = b.id AND s.month = mon
-    FOR KEY SHARE;
+    FOR SHARE;
   -- A credit never buys room above the limit (issue #745 item 2): spent is at least 0.
   IF sn < 0 THEN
     sn := 0;

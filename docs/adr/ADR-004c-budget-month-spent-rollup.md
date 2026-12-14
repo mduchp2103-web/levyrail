@@ -117,15 +117,17 @@ locks budget → reservation. The review of a new writer checks this.
 row means 0. It keeps everything else: one wall-clock instant `t` after the lock, the floor at 0,
 and `held`.
 
-The read takes a row lock (amended with step 2 of §6, migration 0113). The step inserts the row at
-0 if it is missing (`ON CONFLICT DO NOTHING`) and reads it `FOR KEY SHARE`, after the budget lock, in
-the entry writers' order (budget, then month row). Entry writers lock the budget row but do not
-write it, so ADR-004a's no-op budget write alone does not stop a REPEATABLE READ or SERIALIZABLE
-caller whose snapshot predates an entry's commit from counting a stale total. The old scan had the
-same gap. With the row lock such a caller fails with a serialization error: on the insert if that
-entry created the row, otherwise on the lock. Under READ COMMITTED the read sees the latest commit,
-as before. A reserve may leave a row at 0 for a month with no entries, which the drift check counts
-as equal (a missing row is 0).
+The read is guarded against stale snapshots (amended with step 2 of §6, migration 0113). The step
+inserts the row at 0 if it is missing (`ON CONFLICT DO NOTHING`) and reads it `FOR SHARE`, after
+the budget lock, in the entry writers' order (budget, then month row). Entry writers lock the budget
+row but do not write it, so ADR-004a's no-op budget write alone does not stop a REPEATABLE READ or
+SERIALIZABLE caller whose snapshot predates an entry's commit from counting a stale total. The old
+scan had the same gap. Now such a caller fails with a serialization error: the insert raises it
+whenever the row's latest version is not visible to the snapshot, whether that entry created or
+updated the row. `FOR SHARE` raises it too on a row updated after the snapshot (`FOR KEY SHARE`
+would not, since entry writers change only non-key columns), a second guard if the insert is ever
+skipped. Under READ COMMITTED the read sees the latest commit, as before. A reserve may leave a row
+at 0 for a month with no entries, which the drift check counts as equal (a missing row is 0).
 
 `held` today is a `FILTER` over **every** reservation of the budget, so it also grows with the
 lifetime. It becomes a `WHERE budget_id = b.id AND status IN ('RESERVED', 'PENDING')` with the same

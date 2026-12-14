@@ -45,11 +45,27 @@ describePg("the reserve step reads the running total (0113, real Postgres)", () 
   const month = () => new Date().toISOString().slice(0, 7) + "-01";
   const drift = () =>
     queryRows<{ budget_id: string }>(pgx.admin, sql`select * from budget_month_spent_drift()`);
+  const pids = new Map<pg.Client, number>();
   const client = async () => {
     const c = new pg.Client({ connectionString: pgx.adminPool.options.connectionString });
     c.on("error", () => undefined);
     await c.connect();
+    const [r] = (await c.query("select pg_backend_pid() as pid")).rows as { pid: number }[];
+    pids.set(c, r?.pid ?? 0);
     return c;
+  };
+  /** Until `c`'s backend waits on a lock. */
+  const waitsOnLock = async (c: pg.Client) => {
+    for (let i = 0; i < 500; i++) {
+      const [w] = await queryRows<{ n: number }>(
+        pgx.admin,
+        sql`select count(*)::int as n from pg_stat_activity
+            where pid = ${pids.get(c) ?? 0} and wait_event_type = 'Lock'`,
+      );
+      if ((w?.n ?? 0) > 0) return;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error("the transaction never waited on a lock");
   };
   /** A metered entry of `op` (micro-units), as the owner, in `c`'s open transaction. */
   const entrySql = (c: pg.Client, k: K, op: string, amount: bigint) =>
@@ -91,10 +107,13 @@ describePg("the reserve step reads the running total (0113, real Postgres)", () 
       const [op1, op2] = [await pending(k, 0n), await pending(k, 0n)];
       if (existed) {
         const c0 = await client();
-        await c0.query("begin");
-        await entrySql(c0, k, op1, 1n);
-        await c0.query("commit");
-        await c0.end();
+        try {
+          await c0.query("begin");
+          await entrySql(c0, k, op1, 1n);
+          await c0.query("commit");
+        } finally {
+          await c0.end();
+        }
       }
       const [c1, c2] = [await client(), await client()];
       try {
@@ -106,7 +125,7 @@ describePg("the reserve step reads the running total (0113, real Postgres)", () 
           () => "written",
           (e: unknown) => (e as { code?: string }).code,
         );
-        await new Promise((r) => setTimeout(r, 200)); // c2 now waits on the budget row
+        await waitsOnLock(c2); // c2 now waits on the budget row
         await c1.query("commit");
         expect(await waiting).toBe("40001");
         await c2.query("rollback");
