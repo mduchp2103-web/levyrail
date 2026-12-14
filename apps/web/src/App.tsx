@@ -41,6 +41,7 @@ import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
+import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
 import { Link, navigate, usePath } from "./router.js";
 import { AuthFrame, Logo } from "./AuthFrame.js";
 import { OAuthSignIn, prefetchProviders } from "./OAuthSignIn.js";
@@ -100,6 +101,14 @@ export function App({ client, humanCheck }: AppProps) {
     if (main.current === null || main.current.contains(document.activeElement)) return;
     main.current.focus();
   }, [path]);
+
+  // WCAG 2.4.2: the tab names the page shown. The client version keeps the title it sets itself
+  // (this effect runs after the screen's own, so it must not overwrite it).
+  useEffect(() => {
+    if (state.kind === "signed-in" && path !== CLIENT_REPORT_PATH) document.title = titleOf(path);
+    else if (state.kind === "signed-out") document.title = SIGNED_OUT_TITLE;
+    else if (path !== CLIENT_REPORT_PATH) document.title = "Levyrail";
+  }, [state.kind, path]);
 
   // After a client switch the picker that had the focus is gone (the page is remounted for the
   // new client, maybe on the same path): the focus starts at the new content (WCAG 2.4.3).
