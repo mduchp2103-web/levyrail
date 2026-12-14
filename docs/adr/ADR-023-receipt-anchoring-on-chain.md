@@ -8,6 +8,8 @@
 - Amends:
   - ADR-018 §6 and §7: one more verifier result, `key_revoked_anchored_before`, with its place in
     the order of results and its text (§4.3);
+  - ADR-018 §5 (the JWKS) and ADR-018a §2.3 and §2.7 (`receipt_signing_keys`,
+    `revoke_receipt_signing_key`): a revoked key gains `untrusted_from` (§4.3, §6);
   - ADR-019 §2.7: `chain_read` may send three more read methods (§5.3);
   - spec §6.6 and the private receipt: a new field `anchors[]` beside `signatures[]` (§4).
     Rule 8: this changes what both receipts say, so the spec PR lists it.
@@ -45,19 +47,28 @@ the grant applications (7685784813). The method:
 - **One leaf per stored signature.** A leaf is one row of `receipt_signatures`, that is one
   `(action_id, receipt_version, kid)`. A receipt re-signed after a revocation (ADR-018a §2.7)
   gets a new leaf in the batch of the day it was re-signed. Its earlier leaf stays.
-- **The leaf's data is the compact JWS**, exactly as the API serves it (ADR-018 §4): the ASCII
-  bytes of `header.payload.signature`. The API rebuilds it from `kid`, `payload` and `signature`,
-  and the header is fixed by the `kid`, so the bytes are the same every time.
-- **A reader who holds the JWS can compute the leaf**, and needs nothing else. A reader who does
-  not hold it learns nothing from the leaf. The JWS carries 64 bytes of signature that nobody can
-  guess without the private key, so the leaf cannot be matched to an action by guessing its
-  fields.
+- **The leaf's data is a secret salt followed by the compact JWS:** `salt ‖ jws_ascii`.
+  - `jws_ascii` is the JWS exactly as the API serves it (ADR-018 §4): the ASCII bytes of
+    `header.payload.signature`. The API rebuilds it from `kid`, `payload` and `signature`, and the
+    header is fixed by the `kid`, so the bytes are the same every time.
+  - `salt` is 32 bytes from a CSPRNG, made once per signature when its leaf is built. It is
+    stored in `receipt_anchor_leaves` (tenant RLS, §6) and served only inside that receipt's own
+    anchor entry (§4.1).
+- **Why the salt.** Ed25519 is deterministic. Without a salt, whoever holds the receipt key could
+  rebuild the JWS of a guessed low-entropy payload and compare its leaf with the sibling hashes in
+  published paths. That is Levyrail itself after an erasure, or anyone after a key leak. With the
+  salt, a leaf is a hash over 32 secret random bytes, and nobody can match it by guessing,
+  key or no key.
+- **Erasure deletes the salt** (crypto-shredding, §6). A copy of the receipt the holder kept,
+  salt included, still verifies. Levyrail can no longer rebuild that leaf or prove it (§8).
+- **A reader who holds the receipt can compute the leaf**: the JWS and the salt are both in it.
 
 ### 2.2 The tree
 
 - **RFC 9162 §2.1, unchanged** (the Merkle Tree Hash of Certificate Transparency 2.0), with
   SHA-256:
-  - leaf hash: `SHA-256(0x00 ‖ jws_ascii)`;
+  - leaf hash: `SHA-256(0x00 ‖ salt ‖ jws_ascii)`, that is RFC 9162's leaf hash over the leaf
+    data `salt ‖ jws_ascii`;
   - inner node: `SHA-256(0x01 ‖ left ‖ right)`;
   - a tree of `n` leaves splits at the largest power of two smaller than `n`, so no leaf is
     duplicated and no odd-node rule is needed.
@@ -68,11 +79,11 @@ the grant applications (7685784813). The method:
   data of Certificate Transparency apply as they are. No home-made tree.
 - **Leaf order:** ascending by leaf hash, compared byte by byte. The order then depends on no
   database id or clock. Two leaves cannot be equal, because each JWS is unique by
-  `(action_id, receipt_version, kid)`.
+  `(action_id, receipt_version, kid)` and each salt is fresh.
 - **Padding.** The real leaves are padded with dummy leaves up to `tree_size`, the smallest power of
   two that is at least 16 and at least the number of real leaves.
   - A dummy leaf's data is 32 random bytes from a CSPRNG, made fresh for each batch. It can never be
-    a JWS, because a JWS always holds two `.` characters.
+    a real leaf's data, which is 32 bytes of salt followed by a non-empty JWS, so always longer.
   - Dummy leaves get no row and no proof. Only their hashes appear, as siblings in the real leaves'
     paths.
   - Why: the count on chain then shows only a power-of-two bucket, not the exact number of
@@ -89,6 +100,9 @@ the grant applications (7685784813). The method:
   `signed_at` before the batch's cut time. `signed_at` is `statement_timestamp()` of the signature's
   insert (ADR-018a §2.4), not its commit time, which is why a late commit can happen. Its label
   `period` is the UTC date of the day before the cut.
+- **The database's clock sets both.** `cut_at` is midnight UTC of the database's `now()`, and
+  `period` is derived from `cut_at` in UTC, both inside `record_anchor_batch` (§6), as `signed_at`
+  is. The worker's clock never sets either.
 - **Which signatures, exactly.** The worker reads the eligible signatures ordered by
   `(signed_at, id)` and takes at most 2^20 of them, the oldest first. Any rest waits for the next
   batch, with an alert. Only after that choice are the leaves sorted by hash (§2.2).
@@ -100,7 +114,8 @@ the grant applications (7685784813). The method:
   appears twice: membership is recorded once per signature (a unique index), never derived from
   `signed_at` alone.
 - **The batch records** `period`, `cut_at`, `tree_size` and `root`, and, per leaf, `leaf_index`,
-  `leaf_hash` and the inclusion path. All of these are hashes and counts; none is tenant data.
+  `leaf_hash`, the salt and the inclusion path. The batch row holds only hashes and counts. The
+  salt is secret and lives only in the tenant's leaf row (§6).
 - **What `tree_size` discloses.** It is public on chain, and it shows the day's number of
   signatures, across every tenant, only up to a power-of-two bucket (§2.2).
   - At debut scale one or two tenants make most signatures, so the bucket is close to their
@@ -148,8 +163,9 @@ a JSON object of the schema `levyrail.receipt_anchor.v1`:
   "receipt_version": 2,
   "kid": "lr-202612-1a2b3c4d",
   "period": "2026-12-16",
-  "tree_size": 42,
+  "tree_size": 64,
   "leaf_index": 17,
+  "salt": "<64 lower-case hex>",
   "path": ["<64 lower-case hex>", "…"],
   "root": "<64 lower-case hex>",
   "chains": [
@@ -162,7 +178,7 @@ a JSON object of the schema `levyrail.receipt_anchor.v1`:
     },
     {
       "chain": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
-      "tx": "<base58 signature>",
+      "tx": null,
       "status": "pending",
       "block": null,
       "block_time": null
@@ -172,8 +188,10 @@ a JSON object of the schema `levyrail.receipt_anchor.v1`:
 ```
 
 - **What is outside the signature.** Nothing in this object is signed by the receipt key, and none
-  of it needs to be. `path` and `root` are checked by recomputing them from the JWS. `chains[]` is
-  checked by reading the chain (§4.2).
+  of it needs to be. `path` and `root` are checked by recomputing them from the salt and the JWS.
+  `chains[]` is checked by reading the chain (§4.2).
+- **`salt`** is the leaf's 32-byte salt (§2.1), in lower-case hex. It is served only in this
+  receipt's own entry. After an erasure there is no entry, so nothing is served.
 - **`receipt_version` and `kid`** are labels that point at the matching entry of `signatures[]`.
   The verifier refuses an entry whose labels differ from its JWS (as ADR-018 §6 step 2).
 - **Order.** `anchors[]` follows the order of `signatures[]` (ADR-018 §4). `chains[]` is sorted by
@@ -186,12 +204,19 @@ a JSON object of the schema `levyrail.receipt_anchor.v1`:
   - Solana: `getBlockTime` of the slot at `finalized`, in whole seconds, so the milliseconds are
     `.000`.
   - Until Solana returns a time, the chain's status stays `pending`.
-- **`status`:**
-  - `pending`: not yet final on that chain, or not yet sent;
-  - `anchored`: final, and confirmed by two independent sources (§5.2);
-  - `unknown`: held for review (§5.3).
+- **`status`** is public, and maps the internal state of the `(batch, chain)` (§6) like this:
 
-  `block` (a decimal string) and `block_time` are `null` unless the status is `anchored`.
+  | Internal state (latest attempt)                        | Public `status` | `tx`, `block`, `block_time` |
+  | ------------------------------------------------------ | --------------- | --------------------------- |
+  | no attempt yet (incl. `insufficient_funds`, `fee_cap`) | `pending`       | `null`                      |
+  | `sent`                                                 | `pending`       | `null`                      |
+  | `expired` or `failed` (a new attempt follows, §5.3)    | `pending`       | `null`                      |
+  | `anchored`                                             | `anchored`      | the landed attempt's values |
+  | `unknown`                                              | `unknown`       | `null`                      |
+  - `anchored` means final, and confirmed by two independent sources (§5.2).
+  - `tx` is `null` until `anchored`, so a reader is never shown a transaction that may never land.
+    When it is set, it is the attempt that landed.
+  - `block` is a decimal string.
 
 - **Numbers.** `tree_size` and `leaf_index` are the only numbers. Both are below 2^31 (a batch is
   capped at 2^20 leaves, §6), so every JSON reader parses them exactly.
@@ -206,10 +231,10 @@ Both libraries do the same thing: TypeScript in `@levyrail/sdk`, and Python behi
 
 **`verifyAnchorProof(jws, anchor)` is off-line.** It needs no network and checks, in this order:
 
-1. the schema;
+1. the schema (including a 32-byte `salt`);
 2. that `0 ≤ leaf_index < tree_size`;
 3. that `path` has exactly the length RFC 9162 gives for that index and size;
-4. that the leaf hash computed from `jws` and `path` gives `root` (RFC 9162 §2.1.3.2);
+4. that the leaf hash computed from `salt ‖ jws` and `path` gives `root` (RFC 9162 §2.1.3.2);
 5. that the JWS's `kid` and `receipt_version` match the entry's labels.
 
 Results:
@@ -232,10 +257,13 @@ receipt-level helper below does.
   - It compares the transaction with `expectedAnchorAddress`, which is **required**, as
     `expectedIssuer` is in ADR-018 §6. Levyrail publishes its addresses (§5.4), and the caller
     chooses to trust them.
+  - The options also take that address's validity window, `from` and `until` (`until` may be
+    absent), as published in §5.4. The block's time must be at or after `from` and, when `until`
+    is given, before `until`.
 - **It checks four things:**
   1. the transaction exists on the named chain and is final (Base: the `finalized` tag; Solana:
      `finalized` commitment);
-  2. it was sent by the expected address;
+  2. it was sent by the expected address, in a block whose time is inside that address's window;
   3. its data is exactly the anchor record of §5.1 for this `period`, `tree_size` and `root`;
   4. the transaction succeeded: on Base, `status` `0x1`; on Solana, `meta.err` is `null`.
 
@@ -247,15 +275,15 @@ receipt-level helper below does.
 
 - **Results:**
 
-  | Result         | Meaning                          |
-  | -------------- | -------------------------------- |
-  | `anchored`     | Returned with the block's time   |
-  | `not_found`    | The transaction cannot be found  |
-  | `not_final`    | The transaction is not final yet |
-  | `wrong_sender` | Sent by another address          |
-  | `wrong_data`   | The data does not match          |
-  | `failed_tx`    | The transaction did not succeed  |
-  | `source_error` | The RPC did not answer usably    |
+  | Result         | Meaning                                                                |
+  | -------------- | ---------------------------------------------------------------------- |
+  | `anchored`     | Returned with the block's time                                         |
+  | `not_found`    | The transaction cannot be found                                        |
+  | `not_final`    | The transaction is not final yet                                       |
+  | `wrong_sender` | Sent by another address, or by the expected address outside its window |
+  | `wrong_data`   | The data does not match                                                |
+  | `failed_tx`    | The transaction did not succeed                                        |
+  | `source_error` | The RPC did not answer usably                                          |
 
 - **No RPC needed.** A reader may also compare the transaction on any block explorer, by hand. The
   spec document (7685784813 point 2) shows how.
@@ -283,20 +311,30 @@ that Levyrail has not changed it since, because any change gives another leaf.
 
 - **When it applies.** The JWS's key is revoked, and `checkAnchorOnChain` passed on the reader's
   own RPC with the reader's `expectedAnchorAddress` for an anchor of these payload bytes, in a
-  block older than the key's `revoked_at` in the JWKS. The result is then
+  block older than the key's `untrusted_from` in the JWKS. The result is then
   `key_revoked_anchored_before`.
+- **`untrusted_from` (amends ADR-018 §5 and ADR-018a §2.3, §2.7).** Every revoked key in the JWKS carries
+  it, next to `revoked_at`. It is the earliest time the private key may have been in other hands,
+  and is never later than `revoked_at`.
+  - `revoke_receipt_signing_key(kid, reason, untrusted_from)` takes it, set once with
+    `revoked_at`.
+  - For `lost`, it is `revoked_at`.
+  - For `compromised` and `other`, the person revoking sets it. When nobody can say when a leak
+    began, it is the key's `created_at`, and then the result never applies.
+  - Why not `revoked_at` alone: the receipt key and the anchor keys are both on the worker (§8). An
+    attacker holding both could sign a forged JWS and anchor it, all before anyone revokes the
+    key. Only a time before the leak shuts that out.
 - **The text:** "Signed with a key Levyrail later revoked; this receipt was anchored on <chain> on
-  <date>, before the revocation."
+  <date>, before the key was at risk."
 - **Without the on-chain check**, the result stays `key_revoked`. `chains[]` from the receipt alone
   never gives it.
 - **Its place in ADR-018 §6's order:** `valid` > `valid_key_retired` >
   `key_revoked_anchored_before` > `key_revoked` > ….
 - It is never shown as `valid`. It never overrides `invalid_signature`, `malformed` or
   `wrong_issuer`.
-- **What it does not say.** The revocation date comes from Levyrail's own JWKS. A key revoked as
-  `compromised` may have leaked before `revoked_at`. The result says only that the anchor is older
-  than `revoked_at`, never when the leak happened. The spec document says so, and the reader
-  decides what weight it has.
+- **What it does not say.** `untrusted_from` comes from Levyrail's own JWKS, and is Levyrail's
+  own estimate. The result says only that the anchor is older than that estimate, never when the
+  leak really began. The spec document says so, and the reader decides what weight it has.
 
 **It does not prove** five things:
 
@@ -308,12 +346,17 @@ that Levyrail has not changed it since, because any change gives another leaf.
 
 **Wording** (English; the UI translates):
 
-| Case       | Text                                                                    |
-| ---------- | ----------------------------------------------------------------------- |
-| `anchored` | "Anchored on Base on 17 Dec 2026" (and "on Solana" when anchored there) |
-| `pending`  | "Anchoring on <chain>: in progress"                                     |
-| `unknown`  | "Anchoring on <chain>: held for review"                                 |
-| `[]`       | "Not anchored yet"                                                      |
+| Case       | Text                                                         |
+| ---------- | ------------------------------------------------------------ |
+| `anchored` | "Anchored on <chain> on <date>", one line per chain anchored |
+| `pending`  | "Anchoring on <chain>: in progress"                          |
+| `unknown`  | "Anchoring on <chain>: held for review"                      |
+| `[]`       | "Not anchored yet"                                           |
+
+- `<chain>` is the name of the CAIP-2 id, and a test network is always named as one: "Base Sepolia
+  (test network)", "Solana devnet (test network)". Staging therefore never says "Anchored on
+  Base". The UI and the libraries' text take the name from the chain id, never from the
+  environment.
 
 - No text says "verified on chain", "immutable", "tamper-proof", "certified", "notarized",
   "timestamp proof" or anything that reads as a legal, tax or compliance claim (rule 10).
@@ -355,10 +398,12 @@ that Levyrail has not changed it since, because any change gives another leaf.
   - `LEVYRAIL_ANCHOR_CHAINS`, e.g. `eip155:8453,solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`
     (production) or `eip155:84532,solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (staging: Base Sepolia
     and Solana devnet).
-  - **Production refuses a test network**, and staging refuses a mainnet. The check runs at
-    start-up against the issuer: an origin of `api.levyrail.com` counts as production. A refused
-    configuration turns anchoring off, with a log line and a `/ready` detail; it never falls back
-    to another network.
+  - **Production refuses a test network**, and every other environment refuses a mainnet. The
+    check runs at start-up on `LEVYRAIL_ENV`, matched exactly (`production`, `staging`,
+    `development`; docs/review-checklist.md §7). Only `production` may anchor on a mainnet, and it
+    may anchor only there. An unset or unknown value turns anchoring off. A refused configuration
+    turns anchoring off, with a log line and a `/ready` detail; it never falls back to another
+    network.
   - A proof names its chain by CAIP-2, so a test-network anchor is never shown as mainnet.
 
 ### 5.2 Sources and finality (reused from ADR-019 §2.4, §2.6 and ADR-019a §3)
@@ -385,9 +430,10 @@ that Levyrail has not changed it since, because any change gives another leaf.
 Sending a transaction is a mutating external call. **Rule 5 applies in full:**
 
 1. **Record the attempt first.** The `anchor_send` job first checks the balance and the fee
-   (items 5 and 6). Only then does it fetch what the transaction needs: the nonce on Base, and on
-   Solana a fresh `finalized` blockhash. A deferral therefore never burns a blockhash. It then
-   builds and signs the transaction locally. In one transaction it then records:
+   (items 5 and 6). Only then does it get what the transaction needs: on Base a nonce from the
+   database (item 7), and on Solana a fresh `finalized` blockhash. A deferral therefore never
+   burns a blockhash. It then builds and signs the transaction locally. In one transaction it then
+   records:
    - the attempt;
    - the signed raw transaction;
    - its hash (Base) or signature (Solana);
@@ -408,9 +454,13 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
      is and the read is repeated. A **new** attempt, with a new blockhash, is
      allowed, because this is not a resend of an unknown outcome.
    - **Base, nonce used by something else:** both sources show the address's nonce at `finalized`
-     above the recorded nonce, and none of the attempt's recorded hashes is in a block. The
-     transaction can never land, so the outcome is known: `failed`, reason `nonce_consumed`, with
-     an alert, since only the anchor key can use that nonce. A new attempt is allowed.
+     above the recorded nonce, and no hash Levyrail recorded on that nonce, for any batch, is in a
+     block. The transaction can never land, so the outcome is known: `failed`, reason
+     `nonce_consumed`, with a key alert, since only the anchor key can use that nonce. No new
+     attempt follows on its own: later Base sends from that address wait for a person (item 7),
+     as with `unknown`, since the key may be in other hands. Because Base sends go one at a time (item 7), Levyrail's own attempts
+     never share a nonce except as a manual replacement, so this alert is never set off by
+     Levyrail's own transactions.
    - **Base, still not seen 24 hours after the attempt was recorded:** `unknown`, held for review.
      The clock starts at the attempt's record time, not `sent_at`, which is empty if the worker
      stopped between recording and sending. An EVM transaction has no expiry that a read can
@@ -425,13 +475,14 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
      - Reconciliation then reads **every** recorded hash of that nonce. Whichever one lands is
        `anchored`, and the nonce makes sure at most one can land.
      - All of this is a person's decision, never the worker's.
-     - While a Base anchor is `unknown`, later Base sends wait. The next nonce would otherwise
-       queue behind it. Their batches stay `pending` on Base, and Solana is not affected.
+     - While a Base anchor is `unknown`, later Base sends wait (item 7). Their batches stay
+       `pending` on Base, and Solana is not affected.
    - **Base, included but reverted** (`status` `0x0`, e.g. out of gas): `failed`, a known outcome.
      A new attempt with a new nonce is allowed.
 5. **Balance.** Before sending, `anchor_send` reads the wallet's balance. If it is below the
    configured floor (`LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>`, in the chain's smallest unit, parsed as
-   `bigint`), it does not send:
+   `bigint`; a value that does not parse turns anchoring off for that chain, as in §5.1), it does
+   not send:
    - the chain's state stays `pending` with reason `insufficient_funds`;
    - an alert `anchor_wallet_low` is raised;
    - the job is deferred by 6 hours;
@@ -440,18 +491,48 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
    No amount is a JS `number` (rule 1).
 
 6. **Fees.** The worker sets fee limits from the environment (Base: max fee per gas; Solana: a
-   compute-unit price and limit). On Base the L1 data fee is charged on top of the L2 gas and is
+   compute-unit price and limit), each parsed as a `bigint` in the chain's smallest unit at
+   start-up. A value that does not parse turns anchoring off for that chain, as in §5.1. On Base the L1 data fee is charged on top of the L2 gas and is
    not in `eth_estimateGas`. The 44-byte record keeps it small, and the balance floor of item 5
    covers it. A send whose estimated fee is above the cap is not made, and is
    alerted the same way. Expected cost is a few cents a day on each chain. The runbook gives the
    current figure, read before go-live, never a figure from this ADR.
+
+7. **One send at a time, and the Base nonce from the database.**
+   - **The database refuses a second live attempt** (`record_anchor_attempt`, §6). On a
+     `(batch, chain)`, a new attempt is accepted only when there is none yet, or the latest one is
+     `expired` or `failed`. While one is recorded, `sent` or `unknown`, it is refused. Rule 5 then
+     holds in the database, not only in the worker.
+   - **Base: one live attempt per address.** Under a per-address advisory lock,
+     `record_anchor_attempt` refuses a Base attempt while any earlier Base attempt from that
+     address, on any batch, is not yet `anchored`, `expired` or `failed`, and while a
+     `nonce_consumed` failure from that address has not been cleared by a person
+     (`record_anchor_manual`, action `clear_key_alert`).
+   - **The nonce comes from the database**: the next nonce after the last one Levyrail recorded for
+     that address, re-checked under the same lock when the attempt is recorded (§6). The worker passes the nonce it read at `finalized`
+     (both sources). If that is higher than the allocated one, something else used the key: the
+     attempt is refused, the worker raises a key alert and records a `nonce_consumed` event in its
+     own transaction (§6), and nothing is sent until a person has cleared it (C2's runbook). The worker never takes a nonce from `getTransactionCount(pending)`.
+   - A manual replacement (item 4) is the only attempt that reuses a nonce, and it is recorded by
+     the ops function on the nonce it replaces.
+
+8. **Gas is Levyrail's own cost (rule 7).** Each transaction that landed, reverted ones included,
+   records its fee once, keyed by its hash or signature:
+   - **Base:** `gasUsed × effectiveGasPrice + l1Fee`, from `eth_getTransactionReceipt` (the
+     receipt's `l1Fee`, Base being an OP Stack chain);
+   - **Solana:** `meta.fee` from `getTransaction`.
+
+   It is a `bigint` in the chain's smallest unit (wei, lamports), read by the reconciliation that
+   finds the transaction, and stored in `receipt_anchor_attempts.fee_paid` (§6). A transaction that never landed
+   (`expired`, `nonce_consumed`) costs nothing and records nothing. This cost is never in a
+   tenant's budget, usage or receipt. C2's operator view may sum it.
 
 **The write port `anchor_send` is not `chain_read`.** It is a separate port, used by these jobs
 only. It sends the anchor wallet's own signed transactions, and nothing else.
 
 - **Base:**
   - writes with `eth_sendRawTransaction`;
-  - reads with `eth_chainId`, `eth_getTransactionCount` (`pending` and `finalized`),
+  - reads with `eth_chainId`, `eth_getTransactionCount` (`finalized` only, item 7),
     `eth_getBalance`, `eth_feeHistory` and `eth_estimateGas`.
 - **Solana:**
   - writes with `sendTransaction`, with `skipPreflight` false and `maxRetries` 0, so the RPC node
@@ -498,26 +579,49 @@ The exact shape is C1's. This is what the rest of this ADR relies on.
 `receipt_anchor_events` are global tables. They have no tenant column, and they hold only hashes,
 counts and Levyrail's own transactions.
 
-- They get RLS on with no tenant policy. The policies are written out below.
+- They get RLS on, with a `USING (true)` `SELECT` policy only for the roles given `SELECT` in the
+  table below, and no write policy. The grants per role are written out below.
 - The tenant two-tenant test covers `receipt_anchor_leaves`, the only table with tenant rows.
+
+**Grants per role** (no role gets `UPDATE` or `DELETE` on any of the four tables, except the one
+`UPDATE` named below; all writes go through the owner functions):
+
+| Table                     | `levyrail_api`               | `levyrail_worker`           | ops role |
+| ------------------------- | ---------------------------- | --------------------------- | -------- |
+| `receipt_anchor_batches`  | `SELECT`                     | `SELECT`                    | `SELECT` |
+| `receipt_anchor_leaves`   | `SELECT`, own org only (RLS) | none (owner functions only) | none     |
+| `receipt_anchor_attempts` | none                         | none (owner functions only) | `SELECT` |
+| `receipt_anchor_events`   | none (the receipt function)  | none (owner functions only) | `SELECT` |
+
+- `INSERT` on every table is by the owner functions only.
+- The only `UPDATE` is `receipt_anchor_attempts.sent_at` and `fee_paid`, each from `null` once, by
+  an owner function. A `BEFORE UPDATE` trigger refuses any other change, and any change to a value
+  already set.
+- `DELETE` is refused on all four, except the erasure pass on `receipt_anchor_leaves`.
 
 **`receipt_anchor_batches`** is global: no `org_id`, since the batch mixes tenants and holds only
 hashes and a count. It has one row per `period` (unique), with `cut_at`, `tree_size`, `root` (32
 bytes), `built_at` and the build job.
 
-- Every runtime role may read it; only the owner function writes it.
+- Read as in the grants table; only the owner function writes it.
 - It is append-only.
+- `cut_at` and `period` are set by `record_anchor_batch` from the database clock in UTC (§2.3).
 
 **`receipt_anchor_leaves`** is a tenant table: `org_id`, row-level security, and a same-tenant check
 against `receipt_signatures` and `actions`. It has one row per signature (unique `signature_id`),
-with `batch_id`, `leaf_index`, `leaf_hash` and `path` (concatenated 32-byte hashes, length checked
-against `tree_size` and `leaf_index`).
+with `batch_id`, `leaf_index`, `leaf_hash`, `salt` (32 bytes) and `path` (concatenated 32-byte
+hashes, length checked against `tree_size` and `leaf_index`). `(batch_id, leaf_index)` is unique.
 
 - It is append-only.
 - **A tenant reads only its own rows.** The siblings in its path are hashes, which reveal nothing
   of other tenants (§2.1).
 - **Erasure** (ADR-018a §2.8) deletes the org's rows, **before** its `receipt_signatures` rows,
-  in the same erasure pass.
+  in the same erasure pass. That deletes the salts, so the live database can no longer rebuild
+  those leaves (§2.1).
+  - The salt is never written to a job row, an event, a log or an archive; it exists only in
+    this table and in the receipt served to its own tenant.
+  - Database backups keep it until their retention ends. C2's runbook states that window, and
+    the claim "Levyrail can no longer prove it" holds from then on.
   - The table carries `zz_erasure_guard('refuse')` (0065) and joins the completeness test.
   - The batch row and the chain record stay: they hold no data of the org.
   - The org's leaf hashes stay as siblings in other orgs' paths, which reveals nothing (§2.1, §8).
@@ -536,10 +640,12 @@ against `tree_size` and `leaf_index`).
 | `last_valid_block_height` | Solana only                       |
 | `recorded_at`             | when the attempt was recorded     |
 | `sent_at`                 | when it was sent, or `null`       |
+| `fee_paid`                | §5.3 item 8: `bigint`, or `null`  |
 | `made_by`                 | `worker`, or the person (ops)     |
 
 - No runtime role reads it. Only the worker's owner functions and the ops script do.
-- It is append-only, except that `sent_at` is set once.
+- It is append-only, except that `sent_at` and `fee_paid` are each set once (the trigger above).
+- `tx_id` is unique, so a fee is recorded once per transaction.
 
 **`receipt_anchor_events`** records the batch's `built` event (its `chain` is `null`), then the
 state of each `(batch, chain)`. Only the worker's functions write it. The API reads it only
@@ -549,7 +655,7 @@ through the receipt function that builds `anchors[]`.
   transaction (rule 3).
 - **States:** `pending`, `sent`, `anchored`, `expired`, `failed` and `unknown`. Reasons include
   `insufficient_funds`, `fee_cap`, `sources_disagree`, `not_found`, `nonce_consumed`,
-  `manual_rebroadcast` and `manual_replacement`.
+  `manual_rebroadcast`, `manual_replacement` and `key_alert_cleared`.
 - **When a state is `anchored`,** the evidence of the two reads is stored with it (rule 6): the
   block number and hash or slot, the block time, the source labels, and the time read. It holds
   no URL and no key.
@@ -557,30 +663,61 @@ through the receipt function that builds `anchors[]`.
 **Functions** are owner functions. `EXECUTE` is granted to `levyrail_worker` only, and the claim is
 checked as in ADR-018a §2.4.
 
-- **`anchor_batch_input(job, claim, cut_at)`** is a plain read. It returns the oldest eligible
-  signatures by `(signed_at, id)`, at most 2^20 (§2.3), with their `kid`, payload and signature.
-  Eligible means: `signed_at` before `cut_at`, no leaf row yet, and the org not erased.
-- **`record_anchor_batch(job, claim, period, cut_at, tree_size, root, leaves[])`** takes an advisory
-  lock on the period, then checks four things:
-  1. no batch exists for the period;
+- **`anchor_batch_input(job, claim)`** is a plain read. It takes `cut_at` from the database clock
+  (§2.3) and returns it with the oldest eligible signatures by `(signed_at, id)`, at most 2^20,
+  with their `kid`, payload and signature. Eligible means:
+  - `signed_at` before `cut_at`;
+  - no leaf row yet;
+  - the org not erased;
+  - the action is neither sandbox nor on a test network (ADR-016 §2.2, ADR-019 §2.9). These are
+    never signed today, so this is defence in depth, written out.
+- **`record_anchor_batch(job, claim, cut_at, tree_size, root, leaves[])`** derives `period` from
+  `cut_at` in UTC, takes an advisory lock on the period, then checks five things:
+  1. no batch exists for the period; `cut_at` is today's or yesterday's midnight UTC by the
+     database clock (`date_trunc('day', now() at time zone 'UTC')` or one day before); and the
+     period is later than the latest batch's (missed days, §3, are built oldest first);
   2. each leaf's signature is still eligible, under the erasure gate as in ADR-018a §2.8;
-  3. each leaf hash, recomputed from the stored JWS parts, matches;
-  4. each path reaches `root` with `sha256()`.
+  3. each leaf hash, recomputed from the given salt and the stored JWS parts, matches;
+  4. each path reaches `root` with `sha256()`;
+  5. the leaf indexes are distinct and below `tree_size`.
 
   Only then does it insert the batch, the leaves and the `built` event, and enqueue the sends. A
   failed check is refused (`anchor_batch_mismatch`) and stores nothing (§3). Rebuilding the JWS
   needs its header bytes: the fixed JCS header of the `kid` (ADR-018 §4), base64url-encoded in SQL.
   C1 may store it per `kid` instead.
 
-- **`record_anchor_attempt`**, **`record_anchor_state`** and the ops function
-  **`record_anchor_manual(batch, chain, action, person)`** cover the rest.
+- **`anchor_next_nonce(job, claim, address, finalized_nonce)`** is a plain read: the next nonce
+  after the last one Levyrail recorded for that Base address, or `finalized_nonce` when Levyrail
+  has recorded none (the first send from a new address). The worker signs with it.
+- **`record_anchor_attempt(job, claim, batch, chain, raw_tx, tx_id, nonce, finalized_nonce, …)`**
+  enforces §5.3 item 7 in the database, in one insert, under an advisory lock on the anchor
+  address (Base and Solana alike; a partial unique index on live attempts per `(batch, chain)`
+  backs it):
+  - it refuses a second live attempt on the `(batch, chain)`;
+  - on Base, it refuses while an earlier attempt from the address is not final;
+  - on Base, it refuses unless `nonce` is still the next one, so a nonce read before a concurrent
+    insert is refused, and the worker reads again;
+  - on Base, it refuses while an uncleared `nonce_consumed` failure exists for the address;
+  - on Base, when `finalized_nonce` is above `nonce`, it returns `anchor_key_nonce_ahead` without
+    inserting. A refusal rolls back, so the worker raises the key alert and records the
+    `nonce_consumed` event through `record_anchor_state`, in its own transaction.
+- **`record_anchor_state`** and the ops function **`record_anchor_manual(batch, chain, action,
+person)`** cover the rest.
 
-Jobs `anchor_build`, `anchor_send` and `anchor_check` follow the one-queued-per-key pattern of
-ADR-018a §2.5. Their key is the batch and chain, not an action or an org.
+**`receipt_signing_keys`** (ADR-018a §2.3) gains `untrusted_from`, set once together with
+`revoked_at` by `revoke_receipt_signing_key(kid, reason, untrusted_from)`, checked to be at or
+after `created_at` and at or before `revoked_at`, and `revoked_at` itself when the reason is
+`lost` (§4.3). Keys revoked before this migration get `untrusted_from = created_at`, so the new
+result never applies to them.
 
-- Today's `jobs` table is keyed by org and action. C1 chooses, in the migration PR, between a
-  separate global queue (proposed) and nullable `org_id` and `action_id` for these three kinds.
-- Either way, no API role can see, cancel or enqueue them.
+**Jobs: a separate global queue.** `anchor_build`, `anchor_send` and `anchor_check` live in their
+own table, not in `jobs`. Nullable `org_id`/`action_id` on `jobs` would weaken the tenant
+invariant of every other job (rules 2 and 16).
+
+- The queue follows the one-queued-per-key pattern of ADR-018a §2.5. Its key is the batch and
+  chain.
+- No API role can see, cancel or enqueue these jobs; only the worker's owner functions touch the
+  table.
 
 ## 7. Rejected
 
@@ -594,6 +731,8 @@ ADR-018a §2.5. Their key is the batch and chain, not an action or an org.
   over the same root without changing the proof.
 - **Putting the root or anchor inside the JWS.** That is impossible: the anchor comes after the
   signature. A later `schema` could sign a previous day's root, but that is not needed.
+- **A leaf over the JWS alone, without a salt.** Ed25519 is deterministic, so whoever holds the key
+  could match leaves by guessing payloads, and an erasure would not cut the link (§2.1).
 - **Sorting leaves by `signed_at`.** That ties the proof to database clock ties. Sorting by leaf
   hash is stable.
 - **Automatic rebroadcast of an unknown Base send.** Rule 5. A person decides (§5.3).
@@ -601,57 +740,85 @@ ADR-018a §2.5. Their key is the batch and chain, not an action or an org.
 ## 8. Residual risks (for the audit of 23/12, docs/audit/scope.md §4)
 
 1. **The worker holds the anchor keys** and makes other external calls, as with the receipt key
-   (ADR-018a §3.1). The harm is bounded by the float (§5.4).
-2. **Left-out receipts.** Levyrail could leave a receipt out of a batch, and a reader cannot see
+   (ADR-018a §3.1). The harm to the wallet is bounded by the float (§5.4).
+2. **One compromise of the worker yields both the receipt key and the anchor keys.** An attacker
+   could then sign a forged JWS and anchor it before anyone notices. That is why
+   `key_revoked_anchored_before` compares with `untrusted_from`, not `revoked_at` (§4.3). The
+   result is only as good as Levyrail's estimate of when a leak began.
+3. **Left-out receipts.** Levyrail could leave a receipt out of a batch, and a reader cannot see
    that. The proof shows inclusion, never completeness.
-3. **Two colluding RPC providers** could make the worker record a false `anchored`. A reader who
+4. **Two colluding RPC providers** could make the worker record a false `anchored`. A reader who
    checks on their own RPC or an explorer is not affected.
-4. **Daily volume is public, by bucket** (§2.3). At debut scale the bucket comes close to the
+5. **Daily volume is public, by bucket** (§2.3). At debut scale the bucket comes close to the
    largest tenant's volume.
-5. **An erased org's leaf hashes stay in other orgs' paths and in the root.** They reveal nothing
-   without the JWS, as with ADR-018a §3.3.
+6. **An erased org's leaf hashes stay in other orgs' paths and in the root.** Their salts are
+   deleted, so they reveal nothing, to Levyrail as to anyone, once backup retention has passed
+   (§2.1, §6). A copy of a receipt the holder
+   kept, salt included, still verifies against the root; Levyrail can no longer prove it after
+   the erasure.
 
 ## 9. Tests
 
 1. **Merkle, both libraries.**
    - the transparency-dev reference vectors (§2.2);
    - every index of trees of size 1 to 65;
-   - a wrong path length, an index out of range, a swapped sibling and a leaf with the `0x01`
-     prefix each give the expected result.
+   - a wrong path length, an index out of range, a swapped sibling, a wrong or missing salt and a
+     leaf with the `0x01` prefix each give the expected result.
 2. **Shared vectors** (`tests/contract/fixtures/receipt-anchors/`). Each has a JWS, an anchor entry
    and an expected result, for `included`, `not_included`, `label_mismatch` and `malformed`. One
    file is used by both libraries.
 3. **Anchor record.** The 44-byte EVM data and the Solana memo are built from a known batch and
-   compared with fixed bytes. `checkAnchorOnChain` against a fake RPC gives each of its results.
-4. **Database (C1)**, with two tenants and two sites:
+   compared with fixed bytes. `checkAnchorOnChain` against a fake RPC gives each of its results,
+   including `wrong_sender` for the right address outside its `from`/`until` window.
+4. **Revoked keys.** `key_revoked_anchored_before` is given for an anchor older than
+   `untrusted_from`, and not for one between `untrusted_from` and `revoked_at`.
+5. **Database (C1)**, with two tenants and two sites:
    - **Membership.** A signature committed after the build joins the next batch, and no signature
      is in two batches. An org erased between the input read and the record makes the record fail
      with nothing stored, and the retry succeeds without it.
    - **Padding.** `tree_size` is a power of two, at least 16, and dummy leaves have no rows.
-   - **The database's check.** `record_anchor_batch` refuses a wrong path, a wrong root, a missing
-     leaf and an extra leaf.
+   - **The database's check.** `record_anchor_batch` refuses a wrong path, a wrong root, a wrong
+     salt, a duplicate `leaf_index`, a missing leaf (a real leaf index the root needs, given no
+     row) and an extra leaf (a leaf whose signature is not eligible).
+   - **Clock.** `cut_at` and `period` come from the database clock in UTC; a future or
+     non-midnight `cut_at` is refused.
+   - **Inputs.** Sandbox and test-network actions are never returned by `anchor_batch_input`.
    - **Tenant isolation.** Org B never reads org A's leaves or paths, and erasure deletes org A's
-     leaves and keeps the batch.
+     leaves and their salts and keeps the batch.
+   - **Grants.** Each role's `SELECT`/`INSERT`/`UPDATE`/`DELETE` on the four tables is as in §6;
+     `sent_at` and `fee_paid` cannot be set twice or changed.
    - **Rule 3.** Each state change commits with its event and job.
-5. **Rule 5 (C1, worker with fake chains).**
+6. **Rule 5 (C1, worker with fake chains).**
    - A lost answer after sending is never resent automatically.
    - Base `unknown` after 24 hours waits for a person, and later Base sends wait behind it.
    - A Solana send past `lastValidBlockHeight` that neither source knows becomes `expired`, and
      then exactly one new attempt is made.
    - A reverted Base transaction becomes `failed`, then one new attempt is made.
    - A Base nonce used by something else becomes `failed` `nonce_consumed`, with an alert.
+   - The database refuses a second live attempt on a `(batch, chain)`, a Base attempt while an
+     earlier one from the address is not final, a stale nonce, and a `finalized` nonce above the
+     allocated one (key alert, nothing sent).
+   - Two batches' Base sends in a row never share a nonce, and never set off `nonce_consumed`.
+   - After `nonce_consumed`, no Base send is made until a person clears it; a refusal for
+     `anchor_key_nonce_ahead` stores nothing, and the worker's alert and event commit on their own.
+   - The fee is recorded once per landed transaction, reverted included, as a `bigint`, and never
+     in a tenant's usage or budget.
    - A manual replacement on the same nonce is reconciled across both hashes.
    - A failed Solana transaction (`meta.err` set) is never `anchored`.
    - A worker stopped between recording and sending: the 24 hours count from `recorded_at`.
    - `insufficient_funds` and `fee_cap` send nothing.
-6. **Ports.**
+7. **Ports.**
    - `anchor_send` refuses every method outside its list, and any transaction that is not an
      anchor record (a transfer, another recipient, another program).
    - `chain_read` still refuses every write.
-   - Production refuses a test network, and staging refuses a mainnet.
-7. **Receipts.**
+   - With `LEVYRAIL_ENV` exactly `production`, a test network is refused; with any other value, a
+     mainnet is refused; unset or unknown turns anchoring off.
+   - A fee limit or floor that does not parse as a `bigint` turns that chain off.
+8. **Receipts.**
    - `anchors[]` shows only the action's own entries, on both receipts.
    - `[]` before the build, and for sandbox or test-network actions.
+   - `tx`, `block` and `block_time` are `null` unless `anchored` (§4.1 table).
+   - A test-network chain is always named "(test network)".
    - The public receipt shows it only when the receipt itself is public.
 
 ## 10. Plan (each PR is `core`; C4 is the gate)
