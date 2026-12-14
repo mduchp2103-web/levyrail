@@ -39,9 +39,7 @@ describe("signed receipt scope and signing authority (#1316, #1317)", () => {
   it.todo(
     "#1317 keeps other-tenant data, email, tenant ids, provider ids, credentials and agent inputs out",
   );
-  it.todo(
-    "#1317 signs only closed execution states (SUCCEEDED, FAILED, UNKNOWN)",
-  );
+  it.todo("#1317 signs only closed execution states (SUCCEEDED, FAILED, UNKNOWN)");
   it.todo("#1317 never signs sandbox or erased-tenant actions");
   it.todo("#1317 org B cannot see org A signatures on a private receipt");
   it.todo("#1317 a public receipt lists only its action signatures and unpublished ids give 404");
@@ -57,9 +55,7 @@ describe("signed receipt scope and signing authority (#1316, #1317)", () => {
   );
   it.todo("#1316 refuses a payload that disagrees with the current database projection");
   it.todo("#1316 refuses to record a signature from a key revoked between signing and writing");
-  it.todo(
-    "#1316 re-signs only the latest version when all its signing keys are revoked",
-  );
+  it.todo("#1316 re-signs only the latest version when all its signing keys are revoked");
   it.todo("#1316 re-signs from database data and sends changed hashes to manual review");
   it.todo("#1316 reads recorded signatures before retrying an ambiguous write result");
   it.todo("#1316 leaves signing jobs unclaimed while signing is unavailable");
