@@ -51,7 +51,7 @@ describe("a user of another org is refused even when the row's org has no parent
     ).toMatch(/cross-tenant reference: approver_user_id/);
   });
 
-  it("an agency user may still act for its client; a sibling client's user may not", async () => {
+  it("an agency user may not act for its client, nor may a sibling client's user", async () => {
     const agency = await createOrg(db, "Agency", "platform");
     const c1 = await createOrg(db, "C1", "seller", agency);
     const c2 = await createOrg(db, "C2", "seller", agency);
@@ -66,7 +66,11 @@ describe("a user of another org is refused even when the row's org has no parent
       createdAt: T0,
       scopes: ["approvals:decide"],
     };
-    await db.insert(apiKeys).values({ ...base, prefix: "lr_test_yyyyyyyy", userId: agencyUser });
+    expect(
+      await failure(
+        db.insert(apiKeys).values({ ...base, prefix: "lr_test_yyyyyyyy", userId: agencyUser }),
+      ),
+    ).toMatch(/cross-tenant reference: user_id/);
     expect(
       await failure(
         db.insert(apiKeys).values({ ...base, prefix: "lr_test_zzzzzzzz", userId: T2.user }),
@@ -74,7 +78,7 @@ describe("a user of another org is refused even when the row's org has no parent
     ).toMatch(/cross-tenant reference: user_id/);
   });
 
-  it("approvals follow the same rule: agency user yes, sibling client user no, child user on the agency no", async () => {
+  it("approvals follow the same rule: agency user no, sibling client user no, child user on the agency no", async () => {
     const agency = await createOrg(db, "Agency2", "platform");
     const c1 = await createOrg(db, "D1", "seller", agency);
     const c2 = await createOrg(db, "D2", "seller", agency);
@@ -95,7 +99,7 @@ describe("a user of another org is refused even when the row's org has no parent
         decidedAt: T0,
       });
     expect(await failure(approval(T2.user))).toMatch(/cross-tenant reference: approver_user_id/);
-    await approval(agencyUser);
+    expect(await failure(approval(agencyUser))).toMatch(/cross-tenant reference: approver_user_id/);
     // A client's user never acts on the agency's own rows.
     expect(
       await failure(

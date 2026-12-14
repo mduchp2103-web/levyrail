@@ -246,13 +246,114 @@ header > [role="alert"] {
   header .account {
     display: contents;
   }
-  header .account button {
+  header .account > button {
     margin-left: auto;
   }
   header .account span {
     order: 5;
     flex: 1 0 100%;
     padding-bottom: 8px;
+  }
+  /* ☰, the logo, Clients and Sign out on one row down to 360px (#278 7667927629): with the
+     wider gaps and buttons they needed about 416px, so Sign out went to a second row. */
+  header {
+    column-gap: 8px;
+    padding: 8px 12px 0;
+  }
+  header > a:first-child {
+    gap: 8px;
+  }
+  header .account button,
+  header .client-picker > button {
+    padding: 10px 12px;
+  }
+  /* An open Clients list goes on lines under the row, so Sign out stays on it (#278 7667927629).
+     Tab still goes Clients → list → Sign out, the DOM order; that keeps the meaning (WCAG 2.4.3),
+     so leave the DOM as it is. */
+  header .client-picker {
+    display: contents;
+  }
+  header .client-picker > :not(:first-child) {
+    order: 6;
+    flex: 1 0 100%;
+  }
+  /* A filter that wraps under its name would keep the margin meant for beside it: one line each. */
+  .filters label {
+    display: block;
+  }
+  .filters label > select {
+    display: block;
+    width: 100%;
+    margin: 4px 0 0;
+  }
+  /* A table of `cards`: one card per row, each value after its column's name (data-label), so a
+     phone shows every column without scrolling sideways. The header row stays for readers. */
+  table.cards {
+    /* The size of a value's name (the label before it), kept in one place: the room a two-line
+       label needs beside a check box is worked out from it (C7's nit on #1343). */
+    --card-label-size: 13px;
+    --card-label-line: 1.6;
+    width: 100%;
+    overflow-x: visible;
+    background: none;
+    border: 0;
+  }
+  table.cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  table.cards tbody,
+  table.cards tr,
+  table.cards td {
+    display: block;
+  }
+  table.cards tr {
+    margin: 0 0 12px;
+    padding: 8px 0;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  table.cards td {
+    position: relative;
+    padding: 4px 16px 4px calc(16px + 7.5em);
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  table.cards td::before {
+    content: attr(data-label);
+    /* Empty alternative text: a reader already says the column's name (C7 on #1328). A browser
+       that does not know the form drops the line and keeps the one above. */
+    content: attr(data-label) / "";
+    position: absolute;
+    left: 16px;
+    width: 7em;
+    color: var(--muted);
+    font-size: var(--card-label-size);
+    line-height: var(--card-label-line);
+  }
+  /* The first cell names the action: the card's title, without a name before it. */
+  table.cards td:first-child {
+    padding-left: 16px;
+    font-weight: 600;
+  }
+  table.cards td:first-child::before {
+    content: none;
+  }
+  /* A check box in a card is the whole control of its line: a 24px target (WCAG 2.5.8). */
+  table.cards input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+  }
+  /* Its label ("Kill switch turned on") can take two lines beside it; the label is placed out of
+     the flow, so the line keeps room for both and the next label does not overlap it. */
+  table.cards td:has(> input[type="checkbox"]) {
+    min-height: calc(2 * var(--card-label-line) * var(--card-label-size) + 8px);
   }
 }
 @media (min-width: 641px) and (max-width: 959px) {
@@ -386,6 +487,15 @@ input[type="radio"] {
   height: 20px;
   accent-color: var(--ink);
   vertical-align: middle;
+}
+/* A finger, not a pointer: every check box and radio is a 24px target (WCAG 2.5.8). After the
+   rule above, which has the same weight, so that it wins on a phone. */
+@media (max-width: 640px) {
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 24px;
+    height: 24px;
+  }
 }
 label {
   display: inline-block;
@@ -791,7 +901,8 @@ main.auth-card {
 
 /* The logo while the dashboard opens (index.html #splash; public/splash.js shows it on the first
    open of a session only): the rails draw, the sleepers come one by one, then it fades into the
-   page. It never takes a click: the page under it is already usable. */
+   page. While it covers the page it takes the taps meant for what is under it (#1309: no tap on
+   a button unseen); the fade ends hidden, so it takes none afterwards. */
 #splash {
   position: fixed;
   inset: 0;
@@ -904,4 +1015,21 @@ html.no-splash #splash {
     stroke-dasharray: none;
     stroke-dashoffset: 0;
   }
+}
+
+/* The place of a receipt's signature (SignatureNote, ADR-018 §7): a quiet frame. A signature says
+   Levyrail recorded the receipt as shown, not that its result was checked, so it is never green
+   (only a VERIFIED is); one that cannot be trusted is a warning. */
+.signature-note {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.signature-note[data-tone="warning"] {
+  border-left-color: var(--warn);
+  color: var(--warn);
 }

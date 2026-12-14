@@ -80,6 +80,15 @@ finding. Items grow from `docs/escapes.md`.
       issue #298)?
 - [ ] Are error codes fixed strings (no provider or exception text copied)?
 - [ ] Is `LEVYRAIL_ENV` matched exactly (development, staging, production)?
+- [ ] Do the PR description, the review comments and every linked issue name a security finding
+      only by its ID, severity and owner, with no attack, payload or exploit path? The details go
+      through the founder's private channel, never a public issue or PR (founder via the
+      coordinator, #278 7682139003 item 2, 14/12/2026).
+- [ ] Was a red test for an unfixed security finding kept off every pushed branch until its fix?
+      The repository is public, so a branch is public too (C4's addition to the decision above).
+      The test lands in the fix PR: its first commit adds the test alone, so CI or a local run on
+      that commit shows it red, and the next commit fixes it (the red-before rule of section 9).
+      Its commit messages and file header carry the ID only.
 - [ ] Does the diff touch `.github/**` or `infra/ci/**`? The CI of a PR runs the PR's own
       workflow and scope script, so a change there can shrink or skip its own checks: read every
       such line, and check that a push to `main` still runs the full suite once per commit (a

@@ -63,6 +63,8 @@ export function ChatAccounts({
   const reload = useCallback(
     (fromRefresh = false) => {
       const mine = ++latest.current;
+      // A newer request overtakes the refresh: its number then matches no later answer, as each
+      // request has a larger one, so the focus is placed only by that request's own handling.
       if (fromRefresh) refreshed.current = mine;
       return api.listChatIdentities().then(
         ({ identities: list }) => {
@@ -306,20 +308,36 @@ export function ChatAccounts({
               <p>No chat accounts linked.</p>
             </EmptyState>
           ) : (
-            <table tabIndex={0} aria-labelledby="chat-accounts-title">
-              <thead>
-                <tr>
-                  <th scope="col">Account</th>
-                  <th scope="col">Linked</th>
-                  <th scope="col">State</th>
+            // Cards on a phone (styles.css, table.cards), with explicit roles for WebKit.
+            <table
+              role="table"
+              className="cards"
+              tabIndex={0}
+              aria-labelledby="chat-accounts-title"
+            >
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">
+                    Account
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Linked
+                  </th>
+                  <th role="columnheader" scope="col">
+                    State
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {identities.map((i) => (
-                  <tr key={i.id}>
-                    <td>Telegram {i.destination_label}</td>
-                    <td>{i.linked_at}</td>
-                    <td>
+                  <tr role="row" key={i.id}>
+                    <td role="cell" data-label="Account">
+                      Telegram {i.destination_label}
+                    </td>
+                    <td role="cell" data-label="Linked">
+                      {i.linked_at}
+                    </td>
+                    <td role="cell" data-label="State">
                       {i.state === "revoked" ? (
                         `revoked ${i.revoked_at ?? ""}`
                       ) : (
