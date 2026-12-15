@@ -194,19 +194,21 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   `events[]` of a `cms_post` receipt) does not change because a receipt was signed. Rule 3 is about
   a state change and its event; signing is not one. An `action_events` row would also re-enqueue the
   job it was written by (§2.5).
-- Reads (0119, interface agreed with C2 on #278 7739598153): both receipts read inside the org's own
-  read, the private one under the session's org and the public one inside `withOrgSnapshot(orgId)`
-  after the existing pre-tenant lookup of 0097 (which is not changed). `listReceiptSignatures(tx,
-actionId)` lists only that action's rows, under the org's row-level security, sorted as ADR-018
-  §2 says; `receipt_signatures` is never listed without an action id (C4 point 6).
+- Reads (0119, interface agreed with C2 on #278 7739598153): both receipts read inside one
+  `withOrgSnapshot(orgId)` (REPEATABLE READ) read, so the signature list, the reason and the
+  receipt body see one state: the private one under the session's org, the public one after the
+  existing pre-tenant lookup of 0097 (which is not changed). `listReceiptSignatures` lists only
+  that action's rows, under the org's row-level security, sorted as ADR-018 §2 says;
+  `receipt_signatures` is never listed without an action id (C4 point 6).
   `receipt_unsigned_reason(action, issuer)` (SECURITY DEFINER, `EXECUTE` for `levyrail_app`,
   scoped with `app_org_visible`) gives ADR-018 §2's `unsigned_reason` from stored rows with the
   writer's own rules: `null` when the builder's content equals the newest stored payload's;
   `sandbox`; `held_for_review` for drift (content differs, basis not newer: what step 6 refuses as
   `receipt_drift`) or a next-version payload over 16 KiB with that issuer; `before_signing_started`
-  when there is no signature and the action's last recorded change precedes that issuer's first
-  `activated_at` (or it has no key); otherwise `not_signed_yet`. The issuer is the API's
-  `LEVYRAIL_RECEIPT_ISSUER`; without it the API serves neither field (C2).
+  when there is no signature, no `receipt_sign` or `receipt_resign` job is queued or claimed (a
+  pending job is signed once a key is usable, §2.5), and the action's last recorded change
+  precedes that issuer's first `activated_at` (or it has no key); otherwise `not_signed_yet`. The
+  issuer is the API's `LEVYRAIL_RECEIPT_ISSUER`; without it the API serves neither field (C2).
 
 ### 2.5 When a receipt is signed, and by whom
 

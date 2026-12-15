@@ -1,7 +1,8 @@
 -- ADR-018a PR 2b-iv (§2.4 "Reads"; ADR-018 §2 `unsigned_reason`, amended #1388; interface agreed
 -- with C2 on #278, 7739598153): why the action's CURRENT content is not signed, or NULL when it is.
--- Both receipts call it inside the org's own read (the private one under the session's org, the
--- public one inside withOrgSnapshot after public_receipt_action), with the issuer the API is
+-- Both receipts call it inside the org's own REPEATABLE READ snapshot (withOrgSnapshot: the private
+-- one under the session's org, the public one after public_receipt_action), in the same read as the
+-- signature list and the receipt body, so all three see one state; with the issuer the API is
 -- configured with (LEVYRAIL_RECEIPT_ISSUER); the API serves `signatures[]` and this reason together
 -- or not at all. Every case is computed from stored rows with the writer's own rules (0117), so the
 -- reason can never disagree with what the writer would do:
@@ -11,9 +12,13 @@
 --   held_for_review         drift (content differs from the newest signature's while the basis is
 --                           not newer: 0117 refuses it as LRR05), or the payload of the next version
 --                           with this issuer would be over 16 KiB;
---   before_signing_started  no signature, and the action's last recorded change is before the
---                           first activated_at of this issuer's keys (or the issuer has no key);
+--   before_signing_started  no signature, no receipt_sign/receipt_resign job queued or claimed
+--                           (a pending job is signed once a key is usable, ADR-018a §2.5), and the
+--                           action's last recorded change is before the first activated_at of this
+--                           issuer's keys (or the issuer has no key);
 --   not_signed_yet          everything else (a job is pending, or signing is off).
+-- An erased org's action is not special-cased: the public lookup excludes it (0097) and its
+-- sessions are gone, so no receipt of it is read.
 -- An action the session cannot see is refused (no_data_found), never answered with a reason.
 CREATE FUNCTION receipt_unsigned_reason(p_action uuid, p_issuer text) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -69,7 +74,10 @@ BEGIN
     SELECT max(e.recorded_at) AS t FROM public.action_events e WHERE e.action_id = a.id
     UNION ALL
     SELECT max(r.reported_at) FROM public.execution_reports r WHERE r.action_id = a.id) c;
-  IF first_active IS NULL OR last_change < first_active THEN
+  IF (first_active IS NULL OR last_change < first_active)
+     AND NOT EXISTS (SELECT 1 FROM public.jobs j
+                      WHERE j.action_id = a.id AND j.kind IN ('receipt_sign', 'receipt_resign')
+                        AND j.status IN ('queued', 'claimed')) THEN
     RETURN 'before_signing_started';
   END IF;
   RETURN 'not_signed_yet';

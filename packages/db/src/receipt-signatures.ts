@@ -20,9 +20,11 @@ export interface ReceiptSignatureRow {
 
 /**
  * The signatures of ONE action, newest version first, then oldest `signed_at` first (ADR-018 §2),
- * then `kid`. Never a list without an action id (C4 point 6). Call it inside the org's own read
- * (`withOrg` for the private receipt, `withOrgSnapshot` after `findPublicReceiptAction` for the
- * public one): row-level security limits it to that org, so another org's action gives `[]`.
+ * then `kid`. Never a list without an action id (C4 point 6). Call it inside the org's own
+ * `withOrgSnapshot` read, for both receipts (after `findPublicReceiptAction` for the public one),
+ * together with `receiptUnsignedReason` and the receipt body: under `withOrg` (READ COMMITTED) a
+ * signature committed between the reads would pair an old list with a reason about newer rows.
+ * Row-level security limits it to that org, so another org's action gives `[]`.
  */
 export async function listReceiptSignatures(
   db: Db,
@@ -60,7 +62,8 @@ const REASONS: readonly string[] = [
  * `null` when the action's current content is signed, else the reason (migration 0119,
  * `receipt_unsigned_reason`). `issuer` is the API's `LEVYRAIL_RECEIPT_ISSUER`; without one the
  * API serves neither `signatures` nor `unsigned_reason`, so do not call this then. Call it in the
- * same read as `listReceiptSignatures`. An action the session cannot see is refused (P0002).
+ * same `withOrgSnapshot` read as `listReceiptSignatures`. An action the session cannot see is
+ * refused (P0002).
  */
 export async function receiptUnsignedReason(
   db: Db,
@@ -70,7 +73,12 @@ export async function receiptUnsignedReason(
   const res: unknown = await db.execute(
     sql`select receipt_unsigned_reason(${actionId}::uuid, ${issuer}) as reason`,
   );
-  const reason = (res as { rows: { reason: string | null }[] }).rows[0]?.reason ?? null;
+  const rows = (res as { rows: { reason: string | null }[] }).rows;
+  const [row] = rows;
+  if (rows.length !== 1 || row === undefined) {
+    throw new Error(`receipt_unsigned_reason: expected one row, got ${String(rows.length)}`);
+  }
+  const { reason } = row;
   if (reason !== null && !REASONS.includes(reason)) {
     throw new Error(`receipt_unsigned_reason: unexpected value ${reason}`);
   }

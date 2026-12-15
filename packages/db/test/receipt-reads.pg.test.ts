@@ -2,7 +2,7 @@
 // §2.4 "Reads"; ADR-018 §2 `signatures[]` and `unsigned_reason`, §7; interface agreed with C2 on
 // #278). `listReceiptSignatures` lists one action's own rows under the org's row-level security;
 // `receipt_unsigned_reason` says why the current content is not signed (or null), with the writer's
-// rules. Tenants A and B, each with its own site (and A's sandbox key for the sandbox case).
+// rules. Tenants A and B, each with its own site (and its own sandbox key for the sandbox case).
 import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -33,6 +33,7 @@ type Json = null | string | number | Json[] | { [k: string]: Json };
 const ISS = "https://api.reads.example";
 const ISS_LATER = "https://api.reads-later.example";
 const ISS_NONE = "https://api.reads-none.example";
+const ISS_PAST = "https://api.reads-past.example";
 
 const jcs = (v: Json): string =>
   Array.isArray(v)
@@ -183,6 +184,16 @@ describePg("receipt reads (0119, real Postgres)", () => {
       checkedAt: new Date(T0.getTime() + 1000),
     },
   ];
+  /** Setup only, as the owner with the jobs guard off: no signing job of the action is pending. */
+  const noSigningJob = async (actionId: string) => {
+    await pgx.adminPool.query(`begin;
+      alter table jobs disable trigger user;
+      update jobs set status = 'cancelled', lease_until = null, claim_token = null
+       where action_id = '${actionId}' and kind in ('receipt_sign', 'receipt_resign')
+         and status in ('queued', 'claimed');
+      alter table jobs enable trigger user;
+      commit;`);
+  };
   const reason = (k: K, actionId: string, issuer = ISS) =>
     withOrg(pgx.app, ten[k].org, (tx) => receiptUnsignedReason(tx, actionId, issuer));
   const list = (k: K, actionId: string) =>
@@ -229,8 +240,24 @@ describePg("receipt reads (0119, real Postgres)", () => {
       expect(await reason(k, a)).toBe("not_signed_yet");
       await signNow(k, c, 1, key1);
       expect(await reason(k, a)).toBeNull();
+      // A newer basis with the same content leaves the content signed (ADR-018 §2): setup only, as
+      // the owner, the stored basis moves behind the action's.
+      await pgx.adminPool.query(`begin;
+        alter table receipt_signatures disable trigger user;
+        update receipt_signatures set basis_event_seq = basis_event_seq - 1 where action_id = '${a}';
+        alter table receipt_signatures enable trigger user;
+        commit;`);
+      const [basis] = await queryRows<{ newer: boolean }>(
+        pgx.admin,
+        sql`select (select max(seq) from action_events where action_id = ${a}::uuid)
+                     > (select basis_event_seq from receipt_signatures where action_id = ${a}::uuid) as newer`,
+      );
+      expect(basis?.newer).toBe(true);
+      expect(await reason(k, a)).toBeNull();
       await verified(k, a, oneCheck("pass"));
       expect(await reason(k, a)).toBe("not_signed_yet");
+      // Beside an older signature the reason is never before_signing_started, whatever the issuer.
+      expect(await reason(k, a, ISS_NONE)).toBe("not_signed_yet");
       // Setup only, as the owner: the stored basis moves ahead of the action's, so the moved
       // content now has no newer basis, which the writer refuses as drift (LRR05).
       await pgx.adminPool.query(`begin;
@@ -242,56 +269,93 @@ describePg("receipt reads (0119, real Postgres)", () => {
     }
   });
 
-  it("a payload over 16 KiB with this issuer is held for review", async () => {
-    const a = await succeeded("B");
-    const at = new Date(T0.getTime() + 1000);
-    await verified(
-      "B",
-      a,
-      // 300 real checks (about 83 bytes each in the payload): over 16 KiB.
-      Array.from({ length: 300 }, (_, i) => ({
-        check: i % 2 === 0 ? ("rest_readback" as const) : ("http_check" as const),
-        result: "unknown" as const,
-        evidence: { status: "publish" },
-        checkedAt: at,
-      })),
-    );
-    expect(await reason("B", a)).toBe("held_for_review");
-    // A short action of the same tenant is not.
-    expect(await reason("B", await succeeded("B"))).toBe("not_signed_yet");
+  it("the size limit counts this issuer and the next receipt_version: 16384 bytes is not held, 16385 is", async () => {
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      const at = new Date(T0.getTime() + 1000);
+      await verified(
+        k,
+        a,
+        // 170 real checks: under 16 KiB with a short issuer, so the issuer's length decides.
+        Array.from({ length: 170 }, (_, i) => ({
+          check: i % 2 === 0 ? ("rest_readback" as const) : ("http_check" as const),
+          result: "unknown" as const,
+          evidence: { status: "publish" },
+          checkedAt: at,
+        })),
+      );
+      const [base] = await queryRows<{ n: number }>(
+        pgx.admin,
+        sql`select octet_length(receipt_jcs(receipt_payload_core(${a}::uuid)
+                || jsonb_build_object('iss', '', 'receipt_version', 1))) as n`,
+      );
+      const n = Number(base?.n);
+      expect(n).toBeGreaterThan(10_000);
+      expect(n).toBeLessThan(16_000);
+      // The issuer is a plain ASCII string: each character is one byte of the payload.
+      expect(await reason(k, a, "x".repeat(16_384 - n))).toBe("not_signed_yet");
+      expect(await reason(k, a, "x".repeat(16_385 - n))).toBe("held_for_review");
+    }
   });
 
-  it("before signing started: no key of this issuer yet, or the action's last change is older than the first key", async () => {
-    const a = await succeeded("A");
-    expect(await reason("A", a, ISS_LATER)).toBe("before_signing_started");
-    expect(await reason("A", a, ISS_NONE)).toBe("before_signing_started");
-    expect(await reason("A", a, ISS)).toBe("not_signed_yet");
-    // An open execution has no payload form; it is not signed yet either.
+  it("before signing started: no pending signing job, and no key of this issuer yet or the action's last change is older than its first key", async () => {
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      // Closing the execution queued a receipt_sign job (0115): it is signed once a key is usable
+      // (ADR-018a §2.5), so it is not signed yet, whatever the issuer.
+      for (const iss of [ISS, ISS_LATER, ISS_NONE]) {
+        expect(await reason(k, a, iss)).toBe("not_signed_yet");
+      }
+      // Setup only, as the owner: no signing job is pending any more (an action closed before
+      // signing jobs existed has none).
+      await noSigningJob(a);
+      expect(await reason(k, a, ISS_LATER)).toBe("before_signing_started");
+      expect(await reason(k, a, ISS_NONE)).toBe("before_signing_started");
+      expect(await reason(k, a, ISS)).toBe("not_signed_yet");
+    }
+    // An issuer whose first key was activated after the action's last change.
+    const old = await succeeded("A");
+    await noSigningJob(old);
+    expect(await reason("A", old, ISS_PAST)).toBe("before_signing_started");
+    const past = newKey();
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [
+      past.kid,
+      past.raw,
+      ISS_PAST,
+    ]);
+    expect(await reason("A", old, ISS_PAST)).toBe("before_signing_started");
+    // An open execution has no payload form and no signing job yet.
     const open = await dispatching("B");
     expect(await reason("B", open)).toBe("not_signed_yet");
     expect(await reason("B", open, ISS_NONE)).toBe("before_signing_started");
   });
 
-  it("a sandbox action says sandbox", async () => {
-    const [k] = await pgx.admin
-      .insert(apiKeys)
-      .values({
-        orgId: ten.B.org,
-        prefix: "lr_test_rrdsbx01",
-        secretHash: hex("rrd-sandbox"),
-        scopes: ["actions:write"],
-        agentId: ten.B.agent,
+  it("a sandbox action says sandbox, in each tenant", async () => {
+    for (const k of ["A", "B"] as const) {
+      const t = ten[k];
+      const [key] = await pgx.admin
+        .insert(apiKeys)
+        .values({
+          orgId: t.org,
+          prefix: `lr_test_rrdsbx0${k.toLowerCase()}`,
+          secretHash: hex(`rrd-sandbox-${k}`),
+          scopes: ["actions:write"],
+          agentId: t.agent,
+          sandbox: true,
+        })
+        .returning({ id: apiKeys.id });
+      const [box] = await withOrg(pgx.app, t.org, (tx) =>
+        queryRows<{ id: string }>(
+          tx,
+          sql`select ensure_sandbox_budget('USD', 10000::numeric) as id`,
+        ),
+      );
+      const sb = await startDelegated(pgx.app, { ...t, budget: box?.id ?? "" }, key?.id ?? "", {
         sandbox: true,
-      })
-      .returning({ id: apiKeys.id });
-    const [box] = await withOrg(pgx.app, ten.B.org, (tx) =>
-      queryRows<{ id: string }>(tx, sql`select ensure_sandbox_budget('USD', 10000::numeric) as id`),
-    );
-    const sb = await startDelegated(pgx.app, { ...ten.B, budget: box?.id ?? "" }, k?.id ?? "", {
-      sandbox: true,
-    });
-    await reportDelegated(pgx.app, sb, "succeeded");
-    expect(await reason("B", sb.action)).toBe("sandbox");
+      });
+      await reportDelegated(pgx.app, sb, "succeeded");
+      expect(await reason(k, sb.action)).toBe("sandbox");
+    }
   });
 
   it("refuses another org's action and a missing issuer; only the app role (and the worker, by inheritance) may call it", async () => {
