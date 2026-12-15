@@ -33,3 +33,5 @@ export type {
   SignedReceiptPayloadV1,
   SignedReceiptPayloadV2,
 } from "./receipt/payload.js";
+export { LEVYRAIL_ISSUER, verifyReceipt } from "./receipt/verify.js";
+export type { SignatureResult, SignatureVerdict, VerifyOptions } from "./receipt/verify.js";

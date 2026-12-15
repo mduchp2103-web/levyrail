@@ -55,7 +55,7 @@ CANONICALIZE = [
     {
         "name": "U+2028 and U+2029 stay as they are",
         "input_json": '["\\u2028\\u2029"]',
-        "expected": '["  "]',
+        "expected": '["\u2028\u2029"]',
     },
 ]
 
@@ -188,6 +188,9 @@ INVALID = [
     ("target.host with a local-only suffix", made((["target", "host"], "shop.internal")), "$.target.host"),
     ("target.host whose last label is a number", made((["target", "host"], "127.1")), "$.target.host"),
     ("target.host a private IPv4 address", made((["target", "host"], "10.0.0.1")), "$.target.host"),
+    ("target.host with a trailing newline", made((["target", "host"], "shop-a.example.com\n")), "$.target.host"),
+    ("target.host an IPv4 octet over 255", made((["target", "host"], "256.1.1.1")), "$.target.host"),
+    ("target.host an IPv4 octet with a leading zero", made((["target", "host"], "08.8.8.8")), "$.target.host"),
     ("target.host over 253 characters", made((["target", "host"], ".".join(["a" * 63] * 4) + ".com")), "$.target.host"),
     ("execution without closed_at", made((CLOSED,)), "$.execution.closed_at"),
     ("execution UNKNOWN with closed_at", made((["execution", "status"], "UNKNOWN")), "$.execution.closed_at"),
@@ -201,6 +204,7 @@ INVALID = [
     ("closed_at on a day that does not exist", made((CLOSED, "2026-02-30T14:00:00.000Z")), "$.execution.closed_at"),
     ("closed_at on 29 February of a common year", made((CLOSED, "2027-02-29T14:00:00.000Z")), "$.execution.closed_at"),
     ("closed_at at a leap second", made((CLOSED, "2026-12-31T23:59:60.000Z")), "$.execution.closed_at"),
+    ("closed_at in year 0000", made((CLOSED, "0000-03-01T00:00:00.000Z")), "$.execution.closed_at"),
     ("closed_at at 24:00", made((CLOSED, "2026-12-16T24:00:00.000Z")), "$.execution.closed_at"),
     ("verification status unknown to v1", made((["verification", "status"], "PASSED")), "$.verification.status"),
     ("evidence_level unknown to v1", made((["verification", "evidence_level"], "strong")), "$.verification.evidence_level"),

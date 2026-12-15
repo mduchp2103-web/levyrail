@@ -59,6 +59,9 @@ const serialize = (v: unknown, path: string, seen: Set<object>, depth: number): 
   seen.add(o);
   let out: string;
   if (Array.isArray(o)) {
+    // An own property beside the indexes would be dropped: refuse it, as for objects.
+    if (Object.keys(o).length !== o.length)
+      throw new CanonicalizeError(`${path}: an array with other own properties`);
     const items: string[] = [];
     // An index loop, so a hole of a sparse array reaches the `undefined` refusal.
     for (let i = 0; i < o.length; i++) {

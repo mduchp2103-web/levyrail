@@ -156,6 +156,8 @@ const time = (v: unknown, path: string): string => {
     number,
     number,
   ];
+  // Years 1 to 9999, as Python's datetime holds them, so both SDKs agree on year 0000.
+  if (y === 0) throw new Bad(path, "year 0000");
   // setUTCFullYear, not Date.UTC, which reads the years 0 to 99 as 1900 to 1999.
   const at = new Date(0);
   at.setUTCFullYear(y, mo - 1, d);
