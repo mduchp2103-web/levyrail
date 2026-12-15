@@ -827,6 +827,13 @@
       "when": 1797338172316,
       "tag": "0117_receipt_signature_writer",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1797346904814,
+      "tag": "0118_receipt_resign",
+      "breakpoints": true
     }
   ]
 }
