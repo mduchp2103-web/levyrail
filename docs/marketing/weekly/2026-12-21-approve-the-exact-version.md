@@ -124,7 +124,7 @@ different text is a new proposal. levyrail.com/early-access
 
 ## Fact check
 
-Checked against `origin/main` at `f30ae21c` (15 December 2026). Before posting, check that each
+Checked against `origin/main` at `f30ae21c`, re-read at `c93f018c` (15 December 2026). Before posting, check that each
 file still says the same.
 
 | Claim                                                                                                      | Backed by                                                                                                                                                                                           | True at publish date if                                                                                                     |

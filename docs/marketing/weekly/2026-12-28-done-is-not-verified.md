@@ -88,8 +88,8 @@ result exists or matches what was approved.
 
 2/ In Levyrail, the agent's report is kept but not treated as proof.
 
-After the agent reports success, Levyrail reads the result back from the source itself and stores
-the evidence: address, status, hash of what it read, which checks passed.
+If the agent declared a check when it proposed, Levyrail reads the result back from the source
+itself and stores the evidence: address, status, hash of what it read, which checks passed.
 
 3/ The receipt says what happened in one of three ways:
 
@@ -113,8 +113,8 @@ public, or that it matches what a person approved.
 
 When Levyrail opens in January 2027, the receipt says what happened with one of three labels:
 
-→ VERIFIED: after the agent reports success, Levyrail reads the result back from the source
-itself. Every planned check passed, and the evidence of that read is stored.
+→ VERIFIED: when the agent declared a check, Levyrail reads the result back from the source itself
+after the agent reports success. Every planned check passed, and the evidence of that read is stored.
 → SELF-REPORTED: the outcome is the agent's own report. Levyrail could not check it, and says so.
 → UNKNOWN: the outcome is unclear. Levyrail never guesses that it failed; a person reviews it.
 
@@ -134,7 +134,7 @@ SELF-REPORTED, or UNKNOWN for a person to review. levyrail.com/early-access
 
 ## Fact check
 
-Checked against `origin/main` at `f30ae21c` (15 December 2026). Before posting, check that each
+Checked against `origin/main` at `f30ae21c`, re-read at `c93f018c` (15 December 2026). Before posting, check that each
 file still says the same.
 
 | Claim                                                                                                  | Backed by                                                                                                                                                                          | True at publish date if                                                           |
