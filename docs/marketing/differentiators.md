@@ -117,8 +117,8 @@ check and its result.
 "notarized", "certified", "compliant", "audit-ready", "court-admissible", "e-signature"; "signed"
 before signing runs on production (ADR-018 §7); "signed means verified" or "signed proof it worked"
 (a signed receipt can show `FAILED`, `UNKNOWN` or `NOT_CHECKED`); "every receipt is signed" (sandbox
-actions and receipts held for review are not, ADR-018 §3); "keys in a hardware module" (the worker
-holds the key, ADR-018a §2.2).
+actions and receipts held for review are not, ADR-018 §3, §4, §7); "keys in a hardware module" (the
+worker holds the key, ADR-018a §2.2).
 
 ## 3. On-chain anchoring of receipts
 
