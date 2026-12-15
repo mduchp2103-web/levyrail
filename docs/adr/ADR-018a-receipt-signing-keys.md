@@ -314,6 +314,16 @@ Old signatures stay valid; verifiers report `valid_key_retired` (ADR-018 §6).
   `kid` (§2.4 step 6). If the bytes differ, the job ends without a signature with `receipt_drift`;
   the ops script lists these actions for manual review. They are never silently signed as a new
   version.
+- A stored signature that does not verify (C4 S3 on #1429). The writer checks only that the
+  signature is 64 bytes and trusts the worker, which verifies its own JWS with the published key
+  before sending it (§2.2). If a faulty worker still stores a wrong signature, that row stays for
+  (action, version, `kid`): the table is append-only, and every retry with that key ends as
+  `receipt_already_signed`. Verifiers report `invalid_signature` for that entry. The only repair is
+  the revocation path above: switch to a new key and revoke the faulty `kid` (as for a compromise,
+  since every signature by it is suspect), then run the re-sign function. It covers exactly these
+  actions, whose latest version then has no signature by a key that is not revoked, and the fresh
+  key adds a correct signature over the same bytes. A wrong signature by a key that stays in use is
+  not repaired; the worker's self-check is the control that keeps it from happening.
 
 ### 2.8 Erasure
 

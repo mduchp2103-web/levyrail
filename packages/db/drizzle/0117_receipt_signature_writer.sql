@@ -72,6 +72,12 @@ DECLARE
   cur_seq integer;
   cur_reports integer;
 BEGIN
+  -- Steps 5–7 read the action's rows after taking the locks: only a READ COMMITTED statement sees
+  -- what committed before the lock was granted (C4 S1 on #1429).
+  IF pg_catalog.current_setting('transaction_isolation') IS DISTINCT FROM 'read committed' THEN
+    RAISE EXCEPTION 'record_receipt_signature: call it in a READ COMMITTED transaction'
+      USING ERRCODE = 'feature_not_supported';
+  END IF;
   -- 1. the claim; org and action from the job row, never from the caller
   SELECT * INTO j FROM public.jobs WHERE id = p_job AND app_org_visible(org_id);
   IF NOT FOUND OR j.kind NOT IN ('receipt_sign', 'receipt_resign') THEN
