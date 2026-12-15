@@ -1,0 +1,327 @@
+// REAL POSTGRES: migration 0116, the builder of the signed payload (ADR-018a §2.5, ADR-018 §2).
+// receipt_sign_input gives the claim holder of a signing job the allowlisted fields of its action,
+// every time formatted as the payload carries it; the checks are the rows the latest verification
+// cites, in byte order of (checked_at, check, result). It refuses another org's job, a lost claim,
+// a non-signing job, a sandbox action and an erased org (LRR02). Tenants A and B (a site each),
+// C for the erasure.
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  type CheckOutcome,
+  type Db,
+  apiKeys,
+  cmsDrafts,
+  jobs,
+  recordVerification,
+  withOrg,
+} from "../src/index.js";
+import { T0, action, authorize, hex, move, queue, workflow } from "./action-fixtures.js";
+import {
+  type DelegatedTenant,
+  delegatedTenant,
+  reportDelegated,
+  startDelegated,
+} from "./delegated-fixtures.js";
+import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
+
+type K = "A" | "B" | "C";
+type Claim = { job_id: string; claim_token: string; action_id: string };
+
+describePg("receipt_sign_input (0116, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let app: Db;
+  const ten = {} as Record<K, DelegatedTenant>;
+  let n = 0;
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    app = pgx.app;
+    for (const k of ["A", "B", "C"] as const) {
+      const t = await delegatedTenant(pgx, k, 100_000_000n);
+      await pgx.admin
+        .insert(cmsDrafts)
+        .values(
+          Array.from({ length: 12 }, (_, i) => ({
+            orgId: t.org,
+            siteId: t.site,
+            postId: String(300 + i),
+          })),
+        );
+      ten[k] = t;
+    }
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  /** A managed action that reached DISPATCHING. */
+  const dispatching = async (k: K) => {
+    const t = ten[k];
+    const w = await withOrg(app, t.org, (tx) => workflow(tx, t, `w${String(++n)}`));
+    const a = await withOrg(app, t.org, (tx) => action(tx, t, w, `i${String(n)}`));
+    await withOrg(app, t.org, (tx) => authorize(tx, t, a));
+    await withOrg(app, t.org, (tx) => queue(tx, t, a));
+    await withOrg(app, t.org, (tx) => move(tx, t.org, a.id, "execution", "QUEUED", "DISPATCHING"));
+    return a;
+  };
+  /** The worker's claim of the action's queued receipt_sign job. */
+  const claimOf = async (k: K, actionId: string): Promise<Claim> => {
+    const got = await withOrg(pgx.worker, ten[k].org, (tx) =>
+      queryRows<Claim>(
+        tx,
+        sql`select job_id, claim_token, action_id
+            from claim_jobs(50, clock_timestamp(), 600, array['receipt_sign'])`,
+      ),
+    );
+    const mine = got.find((c) => c.action_id === actionId);
+    if (mine === undefined) throw new Error("no receipt_sign job was claimed for the action");
+    return mine;
+  };
+  const input = (k: K, c: Pick<Claim, "job_id" | "claim_token">, db: Db = pgx.worker) =>
+    withOrg(db, ten[k].org, (tx) =>
+      queryRows<{ p: unknown }>(
+        tx,
+        sql`select receipt_sign_input(${c.job_id}::uuid, ${c.claim_token}::uuid) as p`,
+      ),
+    ).then((r) => r[0]?.p);
+  /** Formats a stored time from its text form, independently of the function under test. */
+  const stored = async (q: ReturnType<typeof sql>) => {
+    const [r] = await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local timezone = 'UTC'`);
+      return queryRows<{ t: string | null }>(tx, q);
+    });
+    if (r?.t == null) return null;
+    // "2027-03-04 10:00:01.123456+00" → "2027-03-04T10:00:01.123Z" (truncated, padded).
+    const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(?:\.(\d+))?\+00$/.exec(r.t);
+    if (m === null) throw new Error(`unexpected time ${r.t}`);
+    return `${m[1] ?? ""}T${m[2] ?? ""}.${(m[3] ?? "").padEnd(3, "0").slice(0, 3)}Z`;
+  };
+  /** A verification run recorded by the worker, with the given checks. */
+  const verified = async (k: K, actionId: string, cs: CheckOutcome[]) => {
+    const t = ten[k];
+    const [j] = await withOrg(app, t.org, (tx) =>
+      tx.insert(jobs).values({ orgId: t.org, kind: "verify", actionId, runAfter: T0 }).returning(),
+    );
+    const got = await queryRows<{ job_id: string; claim_token: string }>(
+      pgx.worker,
+      sql`select job_id, claim_token from claim_jobs(50, ${T0.toISOString()}::timestamptz, 60, array['verify'])`,
+    );
+    const mine = got.find((r) => r.job_id === j?.id);
+    if (mine === undefined) throw new Error("the verify job was not claimed");
+    const result = cs.every((c) => c.result === "pass") ? "pass" : "unknown";
+    await withOrg(pgx.worker, t.org, (tx) =>
+      recordVerification(
+        tx,
+        { jobId: mine.job_id, claimToken: mine.claim_token, orgId: t.org, actionId, result },
+        cs,
+        new Date(T0.getTime() + 5000),
+      ),
+    );
+  };
+  const at = (ms: number) => new Date(T0.getTime() + ms);
+  const pub = (result: CheckOutcome["result"], ms: number): CheckOutcome => ({
+    check: "public_url",
+    result,
+    ...(result === "pass" ? { addressClass: "public" as const } : {}),
+    evidence: { url: "https://a.example/p/1" },
+    checkedAt: at(ms),
+  });
+  const rest = (result: CheckOutcome["result"], ms: number): CheckOutcome => ({
+    check: "rest_readback",
+    result,
+    evidence: { status: "publish" },
+    checkedAt: at(ms),
+  });
+
+  it("builds the allowlisted fields of a verified action; the checks are the latest run's, in byte order of (checked_at, check, result)", async () => {
+    const a = await dispatching("A");
+    await move(pgx.admin, ten.A.org, a.id, "execution", "DISPATCHING", "SUCCEEDED");
+    // An earlier run with other rows: none of them is in the payload.
+    await verified("A", a.id, [rest("unknown", 100), pub("unknown", 100)]);
+    // The latest run: the time order (rest_readback first) differs from the label order.
+    await verified("A", a.id, [pub("pass", 2123), rest("pass", 1999)]);
+    const c = await claimOf("A", a.id);
+    const p = await input("A", c);
+    const closedAt = await stored(
+      sql`select closed_at::text as t from actions where id = ${a.id}::uuid`,
+    );
+    expect(closedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(p).toEqual({
+      schema: "levyrail.signed_receipt.v1",
+      action_id: a.id,
+      type: a.type,
+      snapshot: { hash: a.snapshotHash },
+      execution: { status: "SUCCEEDED", closed_at: closedAt },
+      verification: {
+        status: "VERIFIED",
+        evidence_level: "verified",
+        checks: [
+          { check: "rest_readback", result: "pass", checked_at: at(1999).toISOString() },
+          { check: "public_url", result: "pass", checked_at: at(2123).toISOString() },
+        ],
+      },
+    });
+    // No target until its source is settled, and never null or {}.
+    expect(Object.keys(p as object)).not.toContain("target");
+    // The same instant: the label decides, then the result; equal entries are both kept.
+    const b = await dispatching("B");
+    await move(pgx.admin, ten.B.org, b.id, "execution", "DISPATCHING", "SUCCEEDED");
+    await verified("B", b.id, [
+      rest("unknown", 500),
+      pub("fail", 500),
+      pub("pass", 500),
+      pub("pass", 500),
+    ]);
+    const pb = (await input("B", await claimOf("B", b.id))) as {
+      verification: { checks: unknown };
+    };
+    const t500 = at(500).toISOString();
+    expect(pb.verification.checks).toEqual([
+      { check: "public_url", result: "fail", checked_at: t500 },
+      { check: "public_url", result: "pass", checked_at: t500 },
+      { check: "public_url", result: "pass", checked_at: t500 },
+      { check: "rest_readback", result: "unknown", checked_at: t500 },
+    ]);
+  });
+
+  it("an UNKNOWN execution has closed_at null; a FAILED one has its time; no verification gives NOT_CHECKED and no checks", async () => {
+    const u = await dispatching("A");
+    await move(pgx.admin, ten.A.org, u.id, "execution", "DISPATCHING", "UNKNOWN");
+    const pu = (await input("A", await claimOf("A", u.id))) as Record<string, unknown>;
+    expect(pu.execution).toEqual({ status: "UNKNOWN", closed_at: null });
+    expect(pu.verification).toEqual({ status: "NOT_CHECKED", evidence_level: null, checks: [] });
+    const f = await dispatching("B");
+    await move(pgx.admin, ten.B.org, f.id, "execution", "DISPATCHING", "FAILED");
+    const pf = (await input("B", await claimOf("B", f.id))) as Record<string, unknown>;
+    const closedAt = await stored(
+      sql`select closed_at::text as t from actions where id = ${f.id}::uuid`,
+    );
+    expect(closedAt).not.toBeNull();
+    expect(pf.execution).toEqual({ status: "FAILED", closed_at: closedAt });
+  });
+
+  it("a delegated report's evidence level is in the payload", async () => {
+    const s = await startDelegated(app, ten.B, ten.B.keys[0]);
+    await reportDelegated(app, s, "succeeded");
+    const p = (await input("B", await claimOf("B", s.action))) as Record<string, unknown>;
+    expect(p.execution).toMatchObject({ status: "SUCCEEDED" });
+    expect(p.verification).toEqual({
+      status: "NOT_CHECKED",
+      evidence_level: "self_reported",
+      checks: [],
+    });
+  });
+
+  it("times are truncated to milliseconds, never rounded", async () => {
+    const [r] = await queryRows<{ t: string }>(
+      pgx.admin,
+      sql`select receipt_time('2027-03-04 14:00:00.9995+00'::timestamptz) as t`,
+    );
+    expect(r?.t).toBe("2027-03-04T14:00:00.999Z");
+    const [z] = await queryRows<{ t: string }>(
+      pgx.admin,
+      sql`select receipt_time('2027-03-04 23:59:59.999999+02'::timestamptz) as t`,
+    );
+    expect(z?.t).toBe("2027-03-04T21:59:59.999Z");
+  });
+
+  it("only the claim holder of a signing job of its own org reads it; no API session can", async () => {
+    const a = await dispatching("A");
+    await move(pgx.admin, ten.A.org, a.id, "execution", "DISPATCHING", "SUCCEEDED");
+    const c = await claimOf("A", a.id);
+    // A lost claim.
+    await expectDbError(input("A", { ...c, claim_token: crypto.randomUUID() }), /claim/i);
+    // Org B's worker session does not see A's job.
+    await expectDbError(input("B", c), /only a signing job is read/);
+    // An API session (A's own) cannot execute it at all.
+    await expectDbError(input("A", c, app), /permission denied for function receipt_sign_input/);
+    // A claimed job of another kind.
+    const [v] = await withOrg(app, ten.A.org, (tx) =>
+      tx
+        .insert(jobs)
+        .values({ orgId: ten.A.org, kind: "verify", actionId: a.id, runAfter: T0 })
+        .returning(),
+    );
+    const [vc] = (
+      await queryRows<{ job_id: string; claim_token: string }>(
+        pgx.worker,
+        sql`select job_id, claim_token from claim_jobs(50, ${T0.toISOString()}::timestamptz, 60, array['verify'])`,
+      )
+    ).filter((r) => r.job_id === v?.id);
+    expect(vc).toBeDefined();
+    await expectDbError(
+      input("A", { job_id: vc?.job_id ?? "", claim_token: vc?.claim_token ?? "" }),
+      /only a signing job is read/,
+    );
+    // The holder still reads it after all of that.
+    expect(await input("A", c)).toMatchObject({ action_id: a.id });
+  });
+
+  it("a sandbox action is not signed even if a job exists", async () => {
+    const [k] = await pgx.admin
+      .insert(apiKeys)
+      .values({
+        orgId: ten.B.org,
+        prefix: "lr_test_rsisbx01",
+        secretHash: hex("rsi-sandbox"),
+        scopes: ["actions:write"],
+        agentId: ten.B.agent,
+        sandbox: true,
+      })
+      .returning({ id: apiKeys.id });
+    const [box] = await withOrg(app, ten.B.org, (tx) =>
+      queryRows<{ id: string }>(tx, sql`select ensure_sandbox_budget('USD', 10000::numeric) as id`),
+    );
+    const sb = await startDelegated(app, { ...ten.B, budget: box?.id ?? "" }, k?.id ?? "", {
+      sandbox: true,
+    });
+    await reportDelegated(app, sb, "succeeded");
+    // No job is queued for it (0115); only the table owner could insert one.
+    await pgx.admin.insert(jobs).values({
+      orgId: ten.B.org,
+      kind: "receipt_sign",
+      actionId: sb.action,
+      runAfter: new Date(Date.now() - 1000),
+    });
+    await expectDbError(input("B", await claimOf("B", sb.action)), /this action is not signed/);
+  });
+
+  it("a signing job claimed after its org's erasure reads nothing (LRR02 receipt_org_erased)", async () => {
+    const t = ten.C;
+    const a = await dispatching("C");
+    await move(pgx.admin, t.org, a.id, "execution", "DISPATCHING", "SUCCEEDED");
+    // The dispatch job ends as the worker ends it, so only the signing job is open.
+    await withOrg(pgx.worker, t.org, (tx) =>
+      tx.execute(
+        sql`select finish_job(c.job_id, 'done', c.claim_token)
+            from claim_jobs(50, ${T0.toISOString()}::timestamptz, 600, array['dispatch']) c`,
+      ),
+    );
+    const [p] = await queryRows<{ id: string }>(
+      pgx.admin,
+      sql`with p as (insert into people (id, email) values (gen_random_uuid(), 'owner@c.example') returning id)
+          insert into users (id, org_id, display_name, person_id)
+          select gen_random_uuid(), ${t.org}::uuid, 'owner', p.id from p returning person_id as id`,
+    );
+    await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [
+      t.org,
+    ]);
+    await pgx.adminPool.query(
+      "select class from erase_account($1::uuid, 'operator one', 'request', false)",
+      [p?.id],
+    );
+    const c = await claimOf("C", a.id);
+    let code = "";
+    try {
+      await input("C", c);
+    } catch (err) {
+      for (let e: unknown = err; e instanceof Error; e = e.cause)
+        code ||= (e as { code?: string }).code ?? "";
+    }
+    expect(code).toBe("LRR02");
+    // A's payload is untouched by C's erasure.
+    const own = await dispatching("A");
+    await move(pgx.admin, ten.A.org, own.id, "execution", "DISPATCHING", "SUCCEEDED");
+    expect(await input("A", await claimOf("A", own.id))).toMatchObject({ action_id: own.id });
+  });
+});

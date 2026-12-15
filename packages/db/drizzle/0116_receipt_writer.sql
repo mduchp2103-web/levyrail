@@ -56,3 +56,91 @@ $$;
 REVOKE ALL ON FUNCTION receipt_public_host(text) FROM PUBLIC;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION receipt_link_host(text) FROM PUBLIC;
+--> statement-breakpoint
+-- A time as the payload carries it (ADR-018 §2): UTC, exactly three fractional digits, Z.
+-- to_char's MS truncates (14:00:00.9995 → .999), never rounds, as the ADR requires.
+CREATE FUNCTION receipt_time(p_t timestamptz) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT to_char(p_t AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+$$;
+--> statement-breakpoint
+-- The allowlisted fields of the signed payload (ADR-018 §2), without iss and receipt_version,
+-- which the worker adds. Built by copying named values, never by deleting from a receipt.
+-- No grant: called only by receipt_sign_input and by the writer (PR 2b-ii), which check the org,
+-- the claim and erasure first. NULL for an unknown action.
+--   checks: the verification rows the action's latest verification event cites (0106), ordered
+--   byte-wise by (checked_at, check, result) on the formatted strings; equal entries are kept.
+--   target: not built yet; its source is being settled (see the PR), so the payload has none.
+CREATE FUNCTION receipt_payload_core(p_action uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT jsonb_build_object(
+    'schema', 'levyrail.signed_receipt.v1',
+    'action_id', a.id::text,
+    'type', a.type,
+    'snapshot', jsonb_build_object('hash', a.snapshot_hash),
+    'execution', jsonb_build_object(
+      'status', a.execution_status,
+      'closed_at', CASE WHEN a.execution_status = 'UNKNOWN' THEN NULL
+                        ELSE public.receipt_time(a.closed_at) END),
+    'verification', jsonb_build_object(
+      'status', a.verification_status,
+      'evidence_level', a.evidence_level,
+      'checks', coalesce((
+        SELECT jsonb_agg(jsonb_build_object('check', c.chk, 'result', c.res, 'checked_at', c.at)
+                         ORDER BY c.at COLLATE "C", c.chk COLLATE "C", c.res COLLATE "C")
+          FROM (SELECT v.check AS chk, v.result AS res, public.receipt_time(v.checked_at) AS at
+                  FROM public.verification_results v
+                 WHERE v.org_id = a.org_id AND v.action_id = a.id
+                   AND v.id::text IN (
+                     -- The latest verification event first, then its cited ids (a LIMIT on the
+                     -- expanded ids would keep only the first one).
+                     SELECT jsonb_array_elements_text(
+                              CASE WHEN jsonb_typeof(l.results) = 'array'
+                                   THEN l.results ELSE '[]'::jsonb END)
+                       FROM (SELECT e.data -> 'results' AS results
+                               FROM public.action_events e
+                              WHERE e.action_id = a.id AND e.axis = 'verification'
+                              ORDER BY e.seq DESC
+                              LIMIT 1) l)) c),
+        '[]'::jsonb)))
+    FROM public.actions a
+   WHERE a.id = p_action
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION receipt_time(timestamptz) FROM PUBLIC;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION receipt_payload_core(uuid) FROM PUBLIC;
+--> statement-breakpoint
+-- ADR-018a §2.5: what the worker signs, for the holder of a claimed signing job only. Refuses an
+-- action of an erased org (LRR02 receipt_org_erased: the worker ends the job as done), a sandbox
+-- action and an action whose execution is not closed (plain errors: no job is ever queued for
+-- either). LRR01–LRR05 are the five refusal classes of ADR-018a §2.4.
+CREATE FUNCTION receipt_sign_input(p_job uuid, p_claim uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  j public.jobs%ROWTYPE;
+  a public.actions%ROWTYPE;
+BEGIN
+  SELECT * INTO j FROM public.jobs WHERE id = p_job AND app_org_visible(org_id);
+  IF NOT FOUND OR j.kind NOT IN ('receipt_sign', 'receipt_resign') THEN
+    RAISE EXCEPTION 'receipt_sign_input: only a signing job is read' USING ERRCODE = 'check_violation';
+  END IF;
+  PERFORM public.assert_job_claim(p_job, p_claim, j.kind, j.action_id, j.org_id,
+    pg_catalog.clock_timestamp());
+  IF EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = j.org_id) THEN
+    RAISE EXCEPTION 'receipt_org_erased' USING ERRCODE = 'LRR02';
+  END IF;
+  SELECT * INTO a FROM public.actions WHERE id = j.action_id AND org_id = j.org_id;
+  IF NOT FOUND OR a.sandbox THEN
+    RAISE EXCEPTION 'receipt_sign_input: this action is not signed' USING ERRCODE = 'check_violation';
+  END IF;
+  IF a.execution_status NOT IN ('SUCCEEDED', 'FAILED', 'UNKNOWN') THEN
+    RAISE EXCEPTION 'receipt_sign_input: the execution is not closed' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN public.receipt_payload_core(a.id);
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION receipt_sign_input(uuid, uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION receipt_sign_input(uuid, uuid) TO levyrail_worker;
