@@ -102,7 +102,7 @@ describePg("organizations.internal (0116, real Postgres)", () => {
         .query("update organizations set internal = true where id = $1", [ten.A.org])
         .then(
           () => "accepted",
-          (e: unknown) => String((e as Error).message),
+          (e: unknown) => (e as Error).message,
         );
       expect(other).toMatch(REFUSED);
       await client.query("rollback");
