@@ -1721,6 +1721,147 @@
       "path": "$.target.host"
     },
     {
+      "name": "target.host with a trailing newline",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com\n"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host an IPv4 octet over 255",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "256.1.1.1"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host an IPv4 octet with a leading zero",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "08.8.8.8"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
       "name": "target.host over 253 characters",
       "payload": {
         "iss": "https://api.levyrail.com",
@@ -2300,6 +2441,53 @@
         "execution": {
           "status": "SUCCEEDED",
           "closed_at": "2026-12-31T23:59:60.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "closed_at in year 0000",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "0000-03-01T00:00:00.000Z"
         },
         "verification": {
           "status": "VERIFIED",

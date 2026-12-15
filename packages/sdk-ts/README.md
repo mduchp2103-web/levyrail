@@ -95,3 +95,22 @@ has the link. It takes **no key and no client**, and the request carries no cred
 `Authorization`, no cookie). The id is 22 characters of base64url; anything else throws a `TypeError`
 before a request is made. It is retried as every read is; a `404` (`not_found`) is the same for an
 id that was never public, was withdrawn or is no longer eligible, and is not retried.
+
+## Checking a receipt signature (off-line)
+
+`await verifyReceipt(jws, jwks, { expectedIssuer })` checks one entry of a receipt's `signatures[]`
+(ADR-018 §6) against a JWKS you saved from `GET /.well-known/levyrail-receipt-keys.json`. It makes no
+request and never follows a URL from the JWS. `expectedIssuer` defaults to `LEVYRAIL_ISSUER`
+(`https://api.levyrail.com`); the JWKS's `issuer` and the payload's `iss` must both equal it.
+
+It returns one `result`, never throws for a bad input: `valid`, `valid_key_retired`, `key_revoked`,
+`unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`. `payload` is set only for `valid`
+and `valid_key_retired`. A signature says Levyrail recorded the receipt as signed; it is not
+`VERIFIED` and makes no compliance, tax or legal claim. Comparing the payload with the receipt you
+show, and the verdict for a whole receipt, come in a later version.
+
+`canonicalize(value)` is the RFC 8785 canonicalizer that makes the signed bytes, and
+`checkSignedReceiptPayload(value)` checks a payload of `levyrail.signed_receipt.v1` or `v2`.
+
+Needs Web Crypto Ed25519: Node 22 or later, or a current Chrome, Firefox or Safari. Without it,
+`verifyReceipt` throws.
