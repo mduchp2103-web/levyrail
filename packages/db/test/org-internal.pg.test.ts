@@ -91,26 +91,30 @@ describePg("organizations.internal (0116, real Postgres)", () => {
 
   it("another non-owner role is refused too; the table owner (not a superuser) may set and clear it", async () => {
     // One transaction, rolled back: a plain role with the app's grants, and a non-superuser owner.
+    // Random names: the roles are cluster-wide.
+    const tag = crypto.randomUUID().slice(0, 8);
+    const other = `lr_t_other_${tag}`;
+    const owner = `lr_t_owner_${tag}`;
     const client = await pgx.adminPool.connect();
     try {
       await client.query("begin");
-      await client.query("create role lr_t_other nologin");
-      await client.query("grant select, insert, update on organizations to lr_t_other");
+      await client.query(`create role ${other} nologin`);
+      await client.query(`grant select, insert, update on organizations to ${other}`);
       await client.query("alter table organizations disable row level security");
-      await client.query("set local role lr_t_other");
-      const other = await client
+      await client.query(`set local role ${other}`);
+      const refused = await client
         .query("update organizations set internal = true where id = $1", [ten.A.org])
         .then(
           () => "accepted",
           (e: unknown) => (e as Error).message,
         );
-      expect(other).toMatch(REFUSED);
+      expect(refused).toMatch(REFUSED);
       await client.query("rollback");
 
       await client.query("begin");
-      await client.query("create role lr_t_owner nologin");
-      await client.query("alter table organizations owner to lr_t_owner");
-      await client.query("set local role lr_t_owner");
+      await client.query(`create role ${owner} nologin`);
+      await client.query(`alter table organizations owner to ${owner}`);
+      await client.query(`set local role ${owner}`);
       await client.query("update organizations set internal = true where id = $1", [ten.A.org]);
       const set = await client.query<{ internal: boolean }>(
         "select internal from organizations where id = $1",
@@ -136,6 +140,17 @@ describePg("organizations.internal (0116, real Postgres)", () => {
       .set({ internal: false })
       .where(eq(organizations.id, ten.B.org));
     expect(await flag(ten.B.org)).toBe(false);
+  });
+
+  it("the guard is the only BEFORE row trigger on organizations (a later one could change internal unseen)", async () => {
+    const rows = await queryRows<{ name: string }>(
+      pgx.admin,
+      sql`select tgname::text as name from pg_trigger
+           where tgrelid = 'organizations'::regclass and not tgisinternal
+             and (tgtype & 1) = 1 and (tgtype & 2) = 2
+           order by 1`,
+    );
+    expect(rows.map((r) => r.name)).toEqual(["organizations_internal_guard"]);
   });
 
   it("the guard is INVOKER, no runtime role may call it, and its search_path is pinned", async () => {

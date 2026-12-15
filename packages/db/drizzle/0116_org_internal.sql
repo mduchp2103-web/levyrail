@@ -47,5 +47,7 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION guard_organizations_internal() FROM PUBLIC;
 --> statement-breakpoint
+-- A column trigger does not fire when another BEFORE trigger changes `internal` without naming it:
+-- no other BEFORE trigger on organizations may change it (org-internal.pg.test.ts pins the list).
 CREATE TRIGGER organizations_internal_guard BEFORE INSERT OR UPDATE OF internal ON "organizations"
   FOR EACH ROW EXECUTE FUNCTION guard_organizations_internal();
