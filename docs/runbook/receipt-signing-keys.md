@@ -135,8 +135,7 @@ unset MIGRATION_DATABASE_URL
 - `add` checks on your machine that the kid is the one derived from the public key you pass (ADR-018a §2.1), so a private key
   or seed pasted by mistake is refused before anything is sent. The script refuses a weak TLS mode off this machine
   (`sslmode` must be `require` or stronger) and ignores any inherited `PG*` environment variable.
-- A wrong input is refused before the database is touched (exit 2, with a message; a connection that fails also exits 2); a refusal of the database (
-  the 24-hour wait, an unknown kid) shows its message and writes nothing. `retire` and `revoke` are set once: a second call
+- A wrong input is refused before the database is touched (exit 2, with a message; a connection that fails also exits 2); a refusal of the database (the 24-hour wait, an unknown kid) shows its message and writes nothing. `retire` and `revoke` are set once: a second call
   changes nothing.
 - `list` before and after each change, and keep the output in the private incident record, never in a public issue.
 - **Not yet in the script:** enqueuing the `receipt_resign` jobs of §5 step 4 (the job and its owner function are not on
