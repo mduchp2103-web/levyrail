@@ -1,7 +1,7 @@
 // Off-line verification of one Levyrail receipt signature (ADR-018 §6): a compact JWS checked with
 // Web Crypto Ed25519 against a JWKS the caller holds. No network, no new dependency. The steps run in
 // the order of ADR-018 §6, and each failure gives one result, never an exception.
-import { canonicalize } from "./canonicalize.js";
+import { canonicalBytes } from "./canonicalize.js";
 import { checkSignedReceiptPayload, type SignedReceiptPayload } from "./payload.js";
 
 /** The production API origin: the issuer a verifier expects unless told otherwise (ADR-018 §6). */
@@ -48,40 +48,80 @@ const fromBase64url = (s: string): Bytes | null => {
   const out = Uint8Array.from(bin, (c) => c.charCodeAt(0));
   return toBase64url(out) === s ? out : null;
 };
-const toBase64url = (b: Uint8Array): string =>
-  btoa(String.fromCharCode(...b))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+const toBase64url = (b: Uint8Array): string => {
+  // In chunks: one spread of a large array can exceed an engine's argument limit.
+  let bin = "";
+  for (let i = 0; i < b.length; i += 0x2000)
+    bin += String.fromCharCode(...b.subarray(i, i + 0x2000));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
 
 const littleEndian = (b: Uint8Array): bigint =>
   b.reduceRight((n, byte) => (n << 8n) | BigInt(byte), 0n);
 const P = 2n ** 255n - 19n;
 const L = 2n ** 252n + 27742317777372353535851937790883648493n;
-/** A point encoding whose y is below p (RFC 8032 §5.1.3: a larger y is not canonical). */
+/** A canonical point encoding (RFC 8032 §5.1.3): y below p, and no sign bit where x is 0, which
+ * is the case for y = 1 and y = p - 1 only. */
 const canonicalPoint = (b: Uint8Array): boolean => {
-  const y = littleEndian(b) & ((1n << 255n) - 1n);
-  return y < P;
+  const n = littleEndian(b);
+  const y = n & ((1n << 255n) - 1n);
+  const sign = n >> 255n;
+  return y < P && !(sign === 1n && (y === 1n || y === P - 1n));
 };
+const hex = (b: Uint8Array): string =>
+  Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+/** The eight points of small order, in their canonical encodings (the others are refused above). A
+ * key among them verifies forged signatures on some engines and not on others, so it is absent. */
+const SMALL_ORDER = new Set([
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0000000000000000000000000000000000000000000000000000000000000080",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+]);
 
+type KeyStatus = "active" | "retired" | "revoked";
 interface UsableKey {
-  readonly x: Bytes;
-  readonly status: unknown;
+  readonly key: CryptoKey;
+  readonly status: KeyStatus;
 }
+
+/** The key's status, from the timestamps as well (ADR-018 §5): a time set wins over the label, and
+ * a status this library does not know counts as revoked (ADR-018 §6 "Keys"). */
+const statusOf = (k: Record<string, unknown>): KeyStatus => {
+  const revoked = k["revoked_at"] !== null && k["revoked_at"] !== undefined;
+  const retired = k["retired_at"] !== null && k["retired_at"] !== undefined;
+  if (revoked || (k["status"] !== "active" && k["status"] !== "retired")) return "revoked";
+  return retired || k["status"] === "retired" ? "retired" : "active";
+};
 
 /** The listed key with this `kid`, if it has exactly the Ed25519 shape of ADR-018 §5; any other
  * shape is treated as absent, never tried. */
-const findKey = (jwks: unknown, kid: string): UsableKey | null => {
+const findKey = async (jwks: unknown, kid: string): Promise<UsableKey | null> => {
   const keys = (jwks as { keys?: unknown } | null)?.keys;
   if (!Array.isArray(keys)) return null;
   const matches = keys.filter((k: unknown) => (k as { kid?: unknown } | null)?.kid === kid);
   if (matches.length !== 1) return null;
   const k = matches[0] as Record<string, unknown>;
   if (k["kty"] !== "OKP" || k["crv"] !== "Ed25519" || k["alg"] !== "EdDSA") return null;
-  if (typeof k["x"] !== "string") return null;
+  // 43 characters before decoding, so an oversized `x` costs nothing.
+  if (typeof k["x"] !== "string" || k["x"].length !== 43) return null;
   const x = fromBase64url(k["x"]);
-  if (x === null || x.length !== 32 || !canonicalPoint(x)) return null;
-  return { x, status: k["status"] };
+  if (x === null || x.length !== 32 || !canonicalPoint(x) || SMALL_ORDER.has(hex(x))) return null;
+  const crypto = subtle(); // no Web Crypto: an error, not a property of the key
+  let key: CryptoKey;
+  try {
+    key = await crypto.importKey("raw", x, { name: "Ed25519" }, false, ["verify"]);
+  } catch (e) {
+    // An engine that checks the point refuses an off-curve `x`: the key is not usable. Ed25519
+    // missing from the engine is not a property of the key, so it stays an error.
+    if (e instanceof Error && e.name === "NotSupportedError") throw e;
+    return null;
+  }
+  return { key, status: statusOf(k) };
 };
 
 const subtle = (): SubtleCrypto => {
@@ -91,15 +131,22 @@ const subtle = (): SubtleCrypto => {
 };
 
 /** Ed25519 over the received bytes, RFC 8032 strict: `S` < `L` and a canonical `R`. */
-const ed25519 = async (key: Bytes, signature: Bytes, data: Bytes) => {
+const ed25519 = async (key: CryptoKey, signature: Bytes, data: Bytes) => {
   if (signature.length !== 64) return false;
   if (!canonicalPoint(signature.subarray(0, 32))) return false;
   if (littleEndian(signature.subarray(32)) >= L) return false;
-  const k = await subtle().importKey("raw", key, { name: "Ed25519" }, false, ["verify"]);
-  return subtle().verify({ name: "Ed25519" }, k, signature, data);
+  try {
+    return await subtle().verify({ name: "Ed25519" }, key, signature, data);
+  } catch {
+    return false;
+  }
 };
 
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+// `ignoreBOM`: a byte order mark stays in the text, so it fails the byte and JSON checks below
+// instead of being dropped silently.
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
  * Verifies one compact JWS of a Levyrail receipt (ADR-018 §6) with a saved JWKS, off-line. The
@@ -109,9 +156,9 @@ const utf8 = new TextDecoder("utf-8", { fatal: true });
 export const verifyReceipt = async (
   jws: string,
   jwks: unknown,
-  options: VerifyOptions = {},
+  options?: VerifyOptions | null,
 ): Promise<SignatureVerdict> => {
-  const expectedIssuer = options.expectedIssuer ?? LEVYRAIL_ISSUER;
+  const expectedIssuer = options?.expectedIssuer ?? LEVYRAIL_ISSUER;
   const malformed = (kid: string | null = null): SignatureVerdict => ({ result: "malformed", kid });
   if (typeof jws !== "string" || jws.length > MAX_JWS) return malformed();
   const parts = jws.split(".");
@@ -131,27 +178,25 @@ export const verifyReceipt = async (
   }
   const kid = (header as { kid?: unknown } | null)?.kid;
   if (typeof kid !== "string" || !KID.test(kid)) return malformed();
-  const expectedHeader = canonicalize({ alg: "EdDSA", kid, typ: TYP });
-  if (utf8.decode(headerBytes) !== expectedHeader) return malformed(kid);
+  if (!sameBytes(headerBytes, canonicalBytes({ alg: "EdDSA", kid, typ: TYP })))
+    return malformed(kid);
 
-  const key = findKey(jwks, kid);
+  const key = await findKey(jwks, kid);
   if (key === null) return { result: "unknown_kid", kid };
 
   const signed = new TextEncoder().encode(`${h}.${p}`);
-  if (!(await ed25519(key.x, signature, signed))) return { result: "invalid_signature", kid };
+  if (!(await ed25519(key.key, signature, signed))) return { result: "invalid_signature", kid };
 
   // Equal content in another form is `malformed`: Levyrail never signs bytes that are not RFC 8785
   // (ADR-018 §6, C4 (b)). This also refuses a duplicate key, which JSON.parse would merge.
-  let text: string;
   let value: unknown;
   try {
-    text = utf8.decode(payloadBytes);
-    value = JSON.parse(text);
+    value = JSON.parse(utf8.decode(payloadBytes));
   } catch {
     return malformed(kid);
   }
   const checked = checkSignedReceiptPayload(value);
-  if (!checked.ok || canonicalize(value) !== text) return malformed(kid);
+  if (!checked.ok || !sameBytes(payloadBytes, canonicalBytes(value))) return malformed(kid);
   const payload = checked.payload;
 
   const issuer = (jwks as { issuer?: unknown }).issuer;
@@ -160,6 +205,5 @@ export const verifyReceipt = async (
 
   if (key.status === "active") return { result: "valid", kid, payload };
   if (key.status === "retired") return { result: "valid_key_retired", kid, payload };
-  // `revoked`, and any status this library does not know (ADR-018 §6 "Keys").
   return { result: "key_revoked", kid, untrusted_payload: payload };
 };

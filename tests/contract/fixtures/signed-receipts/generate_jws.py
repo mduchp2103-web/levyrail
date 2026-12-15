@@ -76,7 +76,51 @@ KEYS = [
     WRONG_KTY.jwk("active", kty="EC"),
     WRONG_CRV.jwk("active", crv="X25519"),
 ]
-JWKS = {"main": {"issuer": ISSUER, "keys": KEYS}, "other_issuer": {"issuer": OTHER, "keys": KEYS}}
+SMALL_ORDER_KID = "lr-202612-00000000"
+ORDER_8 = bytes.fromhex("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05")
+IDENTITY = bytes.fromhex("01" + "00" * 31)
+
+
+def set_unused_bit(text: str) -> str:
+    # The last base64url character of 32 or 64 bytes has unused low bits; setting one keeps the bytes.
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    last = alphabet.index(text[-1])
+    assert last & 0x01 == 0
+    return text[:-1] + alphabet[last | 0x01]
+
+
+def small_order_key(x: bytes):
+    return {**ACTIVE.jwk("active"), "kid": SMALL_ORDER_KID, "x": b64u(x)}
+
+
+def bare_status(**changes):
+    jwk = ACTIVE.jwk("active")
+    for k, v in changes.items():
+        if v is None and k == "status":
+            del jwk["status"]
+        else:
+            jwk[k] = v
+    return jwk
+
+
+def main_with(active):
+    return {"issuer": ISSUER, "keys": [active] + KEYS[1:]}
+
+
+JWKS = {
+    "main": {"issuer": ISSUER, "keys": KEYS},
+    "other_issuer": {"issuer": OTHER, "keys": KEYS},
+    "no_issuer": {"keys": KEYS},
+    "kid_listed_twice": {"issuer": ISSUER, "keys": KEYS + [ACTIVE.jwk("active")]},
+    "alg_es256": main_with(ACTIVE.jwk("active", alg="ES256")),
+    "x_of_31_bytes": main_with(ACTIVE.jwk("active", x=b64u(ACTIVE.public[:31]))),
+    "x_not_canonical_base64url": main_with(ACTIVE.jwk("active", x=set_unused_bit(b64u(ACTIVE.public)))),
+    "no_status": main_with(bare_status(status=None)),
+    "active_with_revoked_at": main_with(bare_status(revoked_at="2026-12-20T00:00:00.000Z")),
+    "active_with_retired_at": main_with(bare_status(retired_at="2026-12-20T00:00:00.000Z")),
+    "small_order_identity": {"issuer": ISSUER, "keys": [small_order_key(IDENTITY)]},
+    "small_order_8": {"issuer": ISSUER, "keys": [small_order_key(ORDER_8)]},
+}
 
 PAYLOAD = {
     "iss": ISSUER,
@@ -142,6 +186,12 @@ def noncanonical_last_char(jws: str) -> str:
 
 
 h, p, s = GOOD.split(".")
+SIG = base64.urlsafe_b64decode(s + "==")
+P = 2**255 - 19
+# A JWS any small-order key "verifies" on a lax engine: R the identity, S = 0.
+SMALL_ORDER_HEADER = jcs({"alg": "EdDSA", "kid": SMALL_ORDER_KID, "typ": "levyrail-receipt+jws"})
+FORGED = f"{b64u(SMALL_ORDER_HEADER)}.{p}.{b64u(IDENTITY + bytes(32))}"
+BOM = b"\xef\xbb\xbf"
 CASES = [
     ("valid: an active key", GOOD, "main", ISSUER, "valid", ACTIVE.kid),
     ("a retired key", RETIRED.sign(BYTES), "main", ISSUER, "valid_key_retired", RETIRED.kid),
@@ -169,12 +219,32 @@ CASES = [
     ("another issuer in the payload", ACTIVE.sign(with_payload(iss=OTHER)), "main", ISSUER, "wrong_issuer", ACTIVE.kid),
     ("a JWKS that names another issuer", GOOD, "other_issuer", ISSUER, "wrong_issuer", ACTIVE.kid),
     ("the caller expects another issuer", GOOD, "main", OTHER, "wrong_issuer", ACTIVE.kid),
+    ("a JWKS without issuer", GOOD, "no_issuer", ISSUER, "wrong_issuer", ACTIVE.kid),
+    ("a byte order mark before the payload", ACTIVE.sign(BOM + BYTES), "main", ISSUER, "malformed", ACTIVE.kid),
+    ("a byte order mark before the header", ACTIVE.sign(BYTES, BOM + header()), "main", ISSUER, "malformed", None),
+    ("a payload that is not UTF-8", ACTIVE.sign(b"\xff" + BYTES), "main", ISSUER, "malformed", ACTIVE.kid),
+    ("a payload of an unknown schema", ACTIVE.sign(with_payload(schema="levyrail.signed_receipt.v9")), "main", ISSUER, "malformed", ACTIVE.kid),
+    ("two parts", f"{h}.{p}", "main", ISSUER, "malformed", None),
+    ("a signature of 63 bytes", f"{h}.{p}.{b64u(SIG[:63])}", "main", ISSUER, "invalid_signature", ACTIVE.kid),
+    ("an empty signature", f"{h}.{p}.", "main", ISSUER, "invalid_signature", ACTIVE.kid),
+    ("R with y = p (not canonical)", f"{h}.{p}.{b64u(P.to_bytes(32, 'little') + SIG[32:])}", "main", ISSUER, "invalid_signature", ACTIVE.kid),
+    ("R the identity with the sign bit set (not canonical)", f"{h}.{p}.{b64u(IDENTITY[:31] + bytes([0x80]) + SIG[32:])}", "main", ISSUER, "invalid_signature", ACTIVE.kid),
+    ("a kid listed twice", GOOD, "kid_listed_twice", ISSUER, "unknown_kid", ACTIVE.kid),
+    ("a listed key with alg ES256", GOOD, "alg_es256", ISSUER, "unknown_kid", ACTIVE.kid),
+    ("a listed key whose x is 31 bytes", GOOD, "x_of_31_bytes", ISSUER, "unknown_kid", ACTIVE.kid),
+    ("a listed key whose x is not canonical base64url", GOOD, "x_not_canonical_base64url", ISSUER, "unknown_kid", ACTIVE.kid),
+    ("a listed key of small order (the identity)", FORGED, "small_order_identity", ISSUER, "unknown_kid", SMALL_ORDER_KID),
+    ("a listed key of small order (order 8)", FORGED, "small_order_8", ISSUER, "unknown_kid", SMALL_ORDER_KID),
+    ("a key without status counts as revoked", GOOD, "no_status", ISSUER, "key_revoked", ACTIVE.kid),
+    ("status active with revoked_at set is revoked", GOOD, "active_with_revoked_at", ISSUER, "key_revoked", ACTIVE.kid),
+    ("status active with retired_at set is retired", GOOD, "active_with_retired_at", ISSUER, "valid_key_retired", ACTIVE.kid),
 ]
 
 doc = {
     "_about": "One receipt signature (ADR-018 §6): each case gives a compact JWS, the JWKS to use (from "
-    "`jwks`), the issuer the caller expects, and the result and header kid (null where the header is "
-    "not reached). Every key is a TEST KEY from a fixed public seed, never a Levyrail signing key. "
+    "`jwks`), the issuer the caller expects, and the result and the header's kid. The kid is null "
+    "when the JWS is not three parts of canonical base64url, or the header is not JSON with a kid of "
+    "the kid form. Every key is a TEST KEY from a fixed public seed, never a Levyrail signing key. "
     "Written by generate_jws.py.",
     "jwks": JWKS,
     "cases": [

@@ -1,5 +1,5 @@
 {
-  "_about": "One receipt signature (ADR-018 \u00a76): each case gives a compact JWS, the JWKS to use (from `jwks`), the issuer the caller expects, and the result and header kid (null where the header is not reached). Every key is a TEST KEY from a fixed public seed, never a Levyrail signing key. Written by generate_jws.py.",
+  "_about": "One receipt signature (ADR-018 \u00a76): each case gives a compact JWS, the JWKS to use (from `jwks`), the issuer the caller expects, and the result and the header's kid. The kid is null when the JWS is not three parts of canonical base64url, or the header is not JSON with a kid of the kid form. Every key is a TEST KEY from a fixed public seed, never a Levyrail signing key. Written by generate_jws.py.",
   "jwks": {
     "main": {
       "issuer": "https://api.levyrail.com",
@@ -170,6 +170,768 @@
           "use": "sig",
           "kid": "lr-202612-f29db8be",
           "x": "0ZmvA-onZTi5OjOWOf-XshMSUxhLi2N126sJKpw_dtY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        }
+      ]
+    },
+    "no_issuer": {
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-1a61e8bc",
+          "x": "aGeqP0qZsHNaB25mCsV_K_M-QTV9Td4Dj8Y9jlyCsKY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-2a264dfe",
+          "x": "LByW-cAbMEQzZqQlDVbyNxrLQAR8WEcsQK7QcCIW9zo",
+          "status": "retired",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": "2026-12-20T00:00:00.000Z",
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-611b1b3c",
+          "x": "I5Mt-wquOiKA7khjFRK-TU18YiHax9HoVUWAaTvO7zA",
+          "status": "revoked",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": "2026-12-20T00:00:00.000Z",
+          "untrusted_from": "2026-12-10T00:00:00.000Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-c103ab72",
+          "x": "DlJF7rPoiZ_7ufd_27vJxnnmVZUov5eYI_rOwBC8a6g",
+          "status": "compromised",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "EC",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-bf28b958",
+          "x": "F7Xo5A2B35ShG8aDELbAoDUU3bGzsVIV8YP1oE0Bapc",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "X25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-f29db8be",
+          "x": "0ZmvA-onZTi5OjOWOf-XshMSUxhLi2N126sJKpw_dtY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        }
+      ]
+    },
+    "kid_listed_twice": {
+      "issuer": "https://api.levyrail.com",
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-1a61e8bc",
+          "x": "aGeqP0qZsHNaB25mCsV_K_M-QTV9Td4Dj8Y9jlyCsKY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-2a264dfe",
+          "x": "LByW-cAbMEQzZqQlDVbyNxrLQAR8WEcsQK7QcCIW9zo",
+          "status": "retired",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": "2026-12-20T00:00:00.000Z",
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-611b1b3c",
+          "x": "I5Mt-wquOiKA7khjFRK-TU18YiHax9HoVUWAaTvO7zA",
+          "status": "revoked",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": "2026-12-20T00:00:00.000Z",
+          "untrusted_from": "2026-12-10T00:00:00.000Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-c103ab72",
+          "x": "DlJF7rPoiZ_7ufd_27vJxnnmVZUov5eYI_rOwBC8a6g",
+          "status": "compromised",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "EC",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-bf28b958",
+          "x": "F7Xo5A2B35ShG8aDELbAoDUU3bGzsVIV8YP1oE0Bapc",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "X25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-f29db8be",
+          "x": "0ZmvA-onZTi5OjOWOf-XshMSUxhLi2N126sJKpw_dtY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-1a61e8bc",
+          "x": "aGeqP0qZsHNaB25mCsV_K_M-QTV9Td4Dj8Y9jlyCsKY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        }
+      ]
+    },
+    "alg_es256": {
+      "issuer": "https://api.levyrail.com",
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "ES256",
+          "use": "sig",
+          "kid": "lr-202612-1a61e8bc",
+          "x": "aGeqP0qZsHNaB25mCsV_K_M-QTV9Td4Dj8Y9jlyCsKY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-2a264dfe",
+          "x": "LByW-cAbMEQzZqQlDVbyNxrLQAR8WEcsQK7QcCIW9zo",
+          "status": "retired",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": "2026-12-20T00:00:00.000Z",
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-611b1b3c",
+          "x": "I5Mt-wquOiKA7khjFRK-TU18YiHax9HoVUWAaTvO7zA",
+          "status": "revoked",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": "2026-12-20T00:00:00.000Z",
+          "untrusted_from": "2026-12-10T00:00:00.000Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-c103ab72",
+          "x": "DlJF7rPoiZ_7ufd_27vJxnnmVZUov5eYI_rOwBC8a6g",
+          "status": "compromised",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "EC",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-bf28b958",
+          "x": "F7Xo5A2B35ShG8aDELbAoDUU3bGzsVIV8YP1oE0Bapc",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "X25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-f29db8be",
+          "x": "0ZmvA-onZTi5OjOWOf-XshMSUxhLi2N126sJKpw_dtY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        }
+      ]
+    },
+    "x_of_31_bytes": {
+      "issuer": "https://api.levyrail.com",
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-1a61e8bc",
+          "x": "aGeqP0qZsHNaB25mCsV_K_M-QTV9Td4Dj8Y9jlyCsA",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-2a264dfe",
+          "x": "LByW-cAbMEQzZqQlDVbyNxrLQAR8WEcsQK7QcCIW9zo",
+          "status": "retired",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": "2026-12-20T00:00:00.000Z",
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-611b1b3c",
+          "x": "I5Mt-wquOiKA7khjFRK-TU18YiHax9HoVUWAaTvO7zA",
+          "status": "revoked",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": "2026-12-20T00:00:00.000Z",
+          "untrusted_from": "2026-12-10T00:00:00.000Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-c103ab72",
+          "x": "DlJF7rPoiZ_7ufd_27vJxnnmVZUov5eYI_rOwBC8a6g",
+          "status": "compromised",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "EC",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-bf28b958",
+          "x": "F7Xo5A2B35ShG8aDELbAoDUU3bGzsVIV8YP1oE0Bapc",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "X25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-f29db8be",
+          "x": "0ZmvA-onZTi5OjOWOf-XshMSUxhLi2N126sJKpw_dtY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        }
+      ]
+    },
+    "x_not_canonical_base64url": {
+      "issuer": "https://api.levyrail.com",
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-1a61e8bc",
+          "x": "aGeqP0qZsHNaB25mCsV_K_M-QTV9Td4Dj8Y9jlyCsKZ",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-2a264dfe",
+          "x": "LByW-cAbMEQzZqQlDVbyNxrLQAR8WEcsQK7QcCIW9zo",
+          "status": "retired",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": "2026-12-20T00:00:00.000Z",
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-611b1b3c",
+          "x": "I5Mt-wquOiKA7khjFRK-TU18YiHax9HoVUWAaTvO7zA",
+          "status": "revoked",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": "2026-12-20T00:00:00.000Z",
+          "untrusted_from": "2026-12-10T00:00:00.000Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-c103ab72",
+          "x": "DlJF7rPoiZ_7ufd_27vJxnnmVZUov5eYI_rOwBC8a6g",
+          "status": "compromised",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "EC",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-bf28b958",
+          "x": "F7Xo5A2B35ShG8aDELbAoDUU3bGzsVIV8YP1oE0Bapc",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "X25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-f29db8be",
+          "x": "0ZmvA-onZTi5OjOWOf-XshMSUxhLi2N126sJKpw_dtY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        }
+      ]
+    },
+    "no_status": {
+      "issuer": "https://api.levyrail.com",
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-1a61e8bc",
+          "x": "aGeqP0qZsHNaB25mCsV_K_M-QTV9Td4Dj8Y9jlyCsKY",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-2a264dfe",
+          "x": "LByW-cAbMEQzZqQlDVbyNxrLQAR8WEcsQK7QcCIW9zo",
+          "status": "retired",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": "2026-12-20T00:00:00.000Z",
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-611b1b3c",
+          "x": "I5Mt-wquOiKA7khjFRK-TU18YiHax9HoVUWAaTvO7zA",
+          "status": "revoked",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": "2026-12-20T00:00:00.000Z",
+          "untrusted_from": "2026-12-10T00:00:00.000Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-c103ab72",
+          "x": "DlJF7rPoiZ_7ufd_27vJxnnmVZUov5eYI_rOwBC8a6g",
+          "status": "compromised",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "EC",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-bf28b958",
+          "x": "F7Xo5A2B35ShG8aDELbAoDUU3bGzsVIV8YP1oE0Bapc",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "X25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-f29db8be",
+          "x": "0ZmvA-onZTi5OjOWOf-XshMSUxhLi2N126sJKpw_dtY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        }
+      ]
+    },
+    "active_with_revoked_at": {
+      "issuer": "https://api.levyrail.com",
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-1a61e8bc",
+          "x": "aGeqP0qZsHNaB25mCsV_K_M-QTV9Td4Dj8Y9jlyCsKY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": "2026-12-20T00:00:00.000Z",
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-2a264dfe",
+          "x": "LByW-cAbMEQzZqQlDVbyNxrLQAR8WEcsQK7QcCIW9zo",
+          "status": "retired",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": "2026-12-20T00:00:00.000Z",
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-611b1b3c",
+          "x": "I5Mt-wquOiKA7khjFRK-TU18YiHax9HoVUWAaTvO7zA",
+          "status": "revoked",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": "2026-12-20T00:00:00.000Z",
+          "untrusted_from": "2026-12-10T00:00:00.000Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-c103ab72",
+          "x": "DlJF7rPoiZ_7ufd_27vJxnnmVZUov5eYI_rOwBC8a6g",
+          "status": "compromised",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "EC",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-bf28b958",
+          "x": "F7Xo5A2B35ShG8aDELbAoDUU3bGzsVIV8YP1oE0Bapc",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "X25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-f29db8be",
+          "x": "0ZmvA-onZTi5OjOWOf-XshMSUxhLi2N126sJKpw_dtY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        }
+      ]
+    },
+    "active_with_retired_at": {
+      "issuer": "https://api.levyrail.com",
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-1a61e8bc",
+          "x": "aGeqP0qZsHNaB25mCsV_K_M-QTV9Td4Dj8Y9jlyCsKY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": "2026-12-20T00:00:00.000Z",
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-2a264dfe",
+          "x": "LByW-cAbMEQzZqQlDVbyNxrLQAR8WEcsQK7QcCIW9zo",
+          "status": "retired",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": "2026-12-20T00:00:00.000Z",
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-611b1b3c",
+          "x": "I5Mt-wquOiKA7khjFRK-TU18YiHax9HoVUWAaTvO7zA",
+          "status": "revoked",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": "2026-12-20T00:00:00.000Z",
+          "untrusted_from": "2026-12-10T00:00:00.000Z"
+        },
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-c103ab72",
+          "x": "DlJF7rPoiZ_7ufd_27vJxnnmVZUov5eYI_rOwBC8a6g",
+          "status": "compromised",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "EC",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-bf28b958",
+          "x": "F7Xo5A2B35ShG8aDELbAoDUU3bGzsVIV8YP1oE0Bapc",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        },
+        {
+          "kty": "OKP",
+          "crv": "X25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-f29db8be",
+          "x": "0ZmvA-onZTi5OjOWOf-XshMSUxhLi2N126sJKpw_dtY",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        }
+      ]
+    },
+    "small_order_identity": {
+      "issuer": "https://api.levyrail.com",
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-00000000",
+          "x": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "status": "active",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "activated_at": "2026-12-02T00:00:00.000Z",
+          "retired_at": null,
+          "revoked_at": null,
+          "untrusted_from": null
+        }
+      ]
+    },
+    "small_order_8": {
+      "issuer": "https://api.levyrail.com",
+      "keys": [
+        {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "alg": "EdDSA",
+          "use": "sig",
+          "kid": "lr-202612-00000000",
+          "x": "JuiVj8KyJ7BFw_SJ8u-Y8NXfrAXTxjM5sTgCiG1T_AU",
           "status": "active",
           "created_at": "2026-12-01T00:00:00.000Z",
           "activated_at": "2026-12-02T00:00:00.000Z",
@@ -438,6 +1200,196 @@
       "expected_issuer": "https://api.other-issuer.com",
       "expected": {
         "result": "wrong_issuer",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "a JWKS without issuer",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "jwks": "no_issuer",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "wrong_issuer",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "a byte order mark before the payload",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.77u_eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.fXHjEn2D5jSZesqVMl24QaZAVtTpWuquzl-TcyxqRA8d5cradbrp7rQx1VaX6sZWlpjCCeWozUhl3lhYe51YCg",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "malformed",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "a byte order mark before the header",
+      "jws": "77u_eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.B_Y-KOtV7Yv2w6p_SSPG8gSlMW2iyCKUP2bKlDinl4FHBF2W9DnY4onJGBEcqonVUdc92q74GKhl5LGpKc2gDQ",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "malformed",
+        "kid": null
+      }
+    },
+    {
+      "name": "a payload that is not UTF-8",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0._3siYWN0aW9uX2lkIjoiMGI2ZjNmMGUtNmEwZS00YzNlLTlhNTEtNmIxZDJmNmUxYTAxIiwiZXhlY3V0aW9uIjp7ImNsb3NlZF9hdCI6IjIwMjYtMTItMTZUMTQ6MDA6MDAuMDAwWiIsInN0YXR1cyI6IlNVQ0NFRURFRCJ9LCJpc3MiOiJodHRwczovL2FwaS5sZXZ5cmFpbC5jb20iLCJyZWNlaXB0X3ZlcnNpb24iOjEsInNjaGVtYSI6ImxldnlyYWlsLnNpZ25lZF9yZWNlaXB0LnYxIiwic25hcHNob3QiOnsiaGFzaCI6IjlmODZkMDgxODg0YzdkNjU5YTJmZWFhMGM1NWFkMDE1YTNiZjRmMWIyYjBiODIyY2QxNWQ2YzE1YjBmMDBhMDgifSwidGFyZ2V0Ijp7Imhvc3QiOiJzaG9wLWEuZXhhbXBsZS5jb20ifSwidHlwZSI6ImNtcy5wdWJsaXNoX3Bvc3QiLCJ2ZXJpZmljYXRpb24iOnsiY2hlY2tzIjpbeyJjaGVjayI6InBvc3Rfc3RhdHVzIiwiY2hlY2tlZF9hdCI6IjIwMjYtMTItMTZUMTQ6MDA6MDUuMTIwWiIsInJlc3VsdCI6InBhc3MifV0sImV2aWRlbmNlX2xldmVsIjoidmVyaWZpZWQiLCJzdGF0dXMiOiJWRVJJRklFRCJ9fQ.AZD7kMOgp8LbrjMNrZHRCUoq0XYl3pA8-JxfJgWFCAFvU2YkYh_9mXnSLnbt4u3dfIKKb3a-JUO_HqoOpk9jBw",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "malformed",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "a payload of an unknown schema",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjkiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.UV5dV0ts_BWikS20OLv0rTcbxs3Tq9C4cn6Ksq7D7iUt_fdpOjloocVoVN9Sx86Sj3bX8dgc4aZIKfe2104ABA",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "malformed",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "two parts",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "malformed",
+        "kid": null
+      }
+    },
+    {
+      "name": "a signature of 63 bytes",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7i",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "invalid_signature",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "an empty signature",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "invalid_signature",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "R with y = p (not canonical)",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.7f_______________________________________38FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "invalid_signature",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "R the identity with the sign bit set (not canonical)",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAFUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "invalid_signature",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "a kid listed twice",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "jwks": "kid_listed_twice",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "unknown_kid",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "a listed key with alg ES256",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "jwks": "alg_es256",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "unknown_kid",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "a listed key whose x is 31 bytes",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "jwks": "x_of_31_bytes",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "unknown_kid",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "a listed key whose x is not canonical base64url",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "jwks": "x_not_canonical_base64url",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "unknown_kid",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "a listed key of small order (the identity)",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0wMDAwMDAwMCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "jwks": "small_order_identity",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "unknown_kid",
+        "kid": "lr-202612-00000000"
+      }
+    },
+    {
+      "name": "a listed key of small order (order 8)",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0wMDAwMDAwMCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "jwks": "small_order_8",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "unknown_kid",
+        "kid": "lr-202612-00000000"
+      }
+    },
+    {
+      "name": "a key without status counts as revoked",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "jwks": "no_status",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "key_revoked",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "status active with revoked_at set is revoked",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "jwks": "active_with_revoked_at",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "key_revoked",
+        "kid": "lr-202612-1a61e8bc"
+      }
+    },
+    {
+      "name": "status active with retired_at set is retired",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "jwks": "active_with_retired_at",
+      "expected_issuer": "https://api.levyrail.com",
+      "expected": {
+        "result": "valid_key_retired",
         "kid": "lr-202612-1a61e8bc"
       }
     }

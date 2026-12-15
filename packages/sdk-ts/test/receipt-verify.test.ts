@@ -31,12 +31,18 @@ describe("verifyReceipt (ADR-018 §6)", () => {
     if (v.result === "valid" || v.result === "valid_key_retired") {
       expect(v.payload?.iss).toBe(c.expected_issuer);
       expect(v.untrusted_payload).toBeUndefined();
-    } else expect(v.payload).toBeUndefined();
+    } else {
+      expect(v.payload).toBeUndefined();
+      // Only a signature that checked out, with a payload in form, carries the untrusted payload.
+      const untrusted = v.result === "key_revoked" || v.result === "wrong_issuer";
+      expect(v.untrusted_payload !== undefined, c.name).toBe(untrusted);
+    }
   });
 
   it("expects the production issuer unless told otherwise", async () => {
     expect(LEVYRAIL_ISSUER).toBe("https://api.levyrail.com");
     expect((await verifyReceipt(good.jws, main)).result).toBe("valid");
+    expect((await verifyReceipt(good.jws, main, null)).result).toBe("valid");
   });
 
   it("refuses what is not a JWKS or not a JWS, without throwing", async () => {
@@ -52,6 +58,9 @@ describe("verifyReceipt (ADR-018 §6)", () => {
     expect((await verifyReceipt(good.jws, twice)).result).toBe("unknown_kid");
     const short = { ...main, keys: [{ ...key, x: String(key["x"]).slice(0, 42) }] };
     expect((await verifyReceipt(good.jws, short)).result).toBe("unknown_kid");
+    // An oversized x is refused before it is decoded, without an error.
+    const huge = { ...main, keys: [{ ...key, x: "A".repeat(200_000) }] };
+    expect((await verifyReceipt(good.jws, huge)).result).toBe("unknown_kid");
     const noAlg = { ...main, keys: [{ ...key, alg: "ES256" }] };
     expect((await verifyReceipt(good.jws, noAlg)).result).toBe("unknown_kid");
   });
