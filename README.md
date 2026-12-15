@@ -73,7 +73,9 @@ pnpm exec tsx tests/contract/mock/cli.ts
 
 ## Licence
 
-The SDKs will be published under the MIT licence.
+Most of this repository is not open source: the root [`LICENSE`](LICENSE) applies. The SDKs
+(TypeScript and Python) and the MCP server are open source under the Apache License 2.0, and
+`examples/` is under MIT. [`LICENSING.md`](LICENSING.md) lists which directories are open.
 
 ## Who builds it
 
