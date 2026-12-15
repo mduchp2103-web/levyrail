@@ -279,7 +279,7 @@ Its parts:
   failed transaction ends `fail` even if a later manual payment with the same memo succeeded.
 - **The client version pin:** the rule depends on how x402 clients build their memo. It was checked
   against the stock SVM client `@x402/svm` 2.34.0, by reading its published source; the repository
-  does not depend on it today. The PR that adds `port.ts` (§7 step 1, right after `shared.ts`) adds
+  does not depend on it today. Its own PR before `solana.ts` (§7 step 1) adds
   it as a dev dependency of `packages/connectors-verified`, pinned exactly. A test builds a stock-client Solana payment in
   memory (no network) and asserts that its memo lists no account. It also asserts the installed
   version, so a version change **fails loudly**, and the rule is re-checked before the pin moves.
@@ -525,9 +525,9 @@ Answers to the coordinator's questions:
 ## 7. Plan
 
 1. `shared.ts` with the evidence type and derived vectors (C3), right after ADR-019's spec PR;
-   then, in the next PR and before any chain file, `port.ts` with both method lists and the exact
-   `@x402/svm` pin with its stock-memo test (split at the gate review of `shared.ts`, to keep each
-   PR reviewable); C1's networks list, address forms and limits in parallel.
+   then `port.ts` with both method lists in the next PR, before any chain file; then the exact
+   `@x402/svm` pin with its stock-memo test in its own PR, before `solana.ts` (split at the gate
+   reviews, to keep each PR reviewable); C1's networks list, address forms and limits in parallel.
 2. In parallel: `evm-base.ts` (with the Builder Code read) and `solana.ts`, each with its own
    vectors, by two subagents on separate files (C3).
 3. SDK and MCP server: nonce (Base), memo (Solana), Levyrail's service code (Base) (C3).
