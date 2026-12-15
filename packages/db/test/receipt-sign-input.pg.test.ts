@@ -133,11 +133,10 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
     );
     const mine = got.find((r) => r.job_id === j?.id);
     if (mine === undefined) throw new Error("the verify job was not claimed");
-    const result = cs.every((c) => c.result === "pass") ? "pass" : "unknown";
     await withOrg(pgx.worker, t.org, (tx) =>
       recordVerification(
         tx,
-        { jobId: mine.job_id, claimToken: mine.claim_token, orgId: t.org, actionId, result },
+        { jobId: mine.job_id, claimToken: mine.claim_token, orgId: t.org, actionId },
         cs,
         new Date(T0.getTime() + 5000),
       ),
