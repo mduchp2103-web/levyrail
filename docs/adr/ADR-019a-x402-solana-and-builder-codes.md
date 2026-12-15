@@ -28,12 +28,12 @@ it to an action, how the code is split, and the vectors.
 
 In `packages/connectors-verified/src/chain/`:
 
-| File          | Holds                                                                                                                                                                                                                                                                                                     | Written                |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| `shared.ts`   | the outcome type (`pass` / `fail` / `unknown` and every reason code), the two-source rule, the 60-second time rule, the comparison with the snapshot, the nonce and its two encodings (§3.4), the per-network transaction-id form check, the evidence object with a typed `chain_specific` part per chain | first, by C3, alone    |
-| `port.ts`     | the `chain_read` port (ADR-019 §2.7) with **both** method lists (§3.2, §4) fixed in this first PR                                                                                                                                                                                                         | with `shared.ts`       |
-| `evm-base.ts` | Base: logs, pairing, finality, canonical hash (ADR-019 §2.3–2.4), Builder Code read (§4)                                                                                                                                                                                                                  | after shared, parallel |
-| `solana.ts`   | Solana: §3                                                                                                                                                                                                                                                                                                | after shared, parallel |
+| File          | Holds                                                                                                                                                                                                                                                                                                     | Written              |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `shared.ts`   | the outcome type (`pass` / `fail` / `unknown` and every reason code), the two-source rule, the 60-second time rule, the comparison with the snapshot, the nonce and its two encodings (§3.4), the per-network transaction-id form check, the evidence object with a typed `chain_specific` part per chain | first, by C3, alone  |
+| `port.ts`     | the `chain_read` port (ADR-019 §2.7) with **both** method lists (§3.2, §4) fixed in its first PR                                                                                                                                                                                                          | the next PR, alone   |
+| `evm-base.ts` | Base: logs, pairing, finality, canonical hash (ADR-019 §2.3–2.4), Builder Code read (§4)                                                                                                                                                                                                                  | after port, parallel |
+| `solana.ts`   | Solana: §3                                                                                                                                                                                                                                                                                                | after port, parallel |
 
 The per-chain interface: `readPayment(port, network, txRef, nonce) → ChainReading`, where
 `ChainReading` is the chain-neutral record `shared.ts` judges: found, succeeded, final, block id and
@@ -279,8 +279,8 @@ Its parts:
   failed transaction ends `fail` even if a later manual payment with the same memo succeeded.
 - **The client version pin:** the rule depends on how x402 clients build their memo. It was checked
   against the stock SVM client `@x402/svm` 2.34.0, by reading its published source; the repository
-  does not depend on it today. The PR that adds `shared.ts` and `port.ts` (§7 step 1) adds it as
-  a dev dependency of `packages/connectors-verified`, pinned exactly. A test builds a stock-client Solana payment in
+  does not depend on it today. The PR that adds `port.ts` (§7 step 1, right after `shared.ts`) adds
+  it as a dev dependency of `packages/connectors-verified`, pinned exactly. A test builds a stock-client Solana payment in
   memory (no network) and asserts that its memo lists no account. It also asserts the installed
   version, so a version change **fails loudly**, and the rule is re-checked before the pin moves.
 - **Fallback until it is proven on a real network:** a bound Solana reading that would
@@ -524,8 +524,10 @@ Answers to the coordinator's questions:
 
 ## 7. Plan
 
-1. `shared.ts` and `port.ts` with both method lists, the evidence type and derived vectors (C3),
-   right after ADR-019's spec PR; C1's networks list, address forms and limits in parallel.
+1. `shared.ts` with the evidence type and derived vectors (C3), right after ADR-019's spec PR;
+   then, in the next PR and before any chain file, `port.ts` with both method lists and the exact
+   `@x402/svm` pin with its stock-memo test (split at the gate review of `shared.ts`, to keep each
+   PR reviewable); C1's networks list, address forms and limits in parallel.
 2. In parallel: `evm-base.ts` (with the Builder Code read) and `solana.ts`, each with its own
    vectors, by two subagents on separate files (C3).
 3. SDK and MCP server: nonce (Base), memo (Solana), Levyrail's service code (Base) (C3).
