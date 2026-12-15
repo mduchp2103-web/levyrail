@@ -410,6 +410,18 @@ Its parts:
 - **Port:** the port keeps one method list per network family. An EVM origin is sent only the EVM
   methods; a Solana origin only `getTransaction`, in the two encodings of §3a.3, and
   `getGenesisHash`. Anything else is refused.
+- **A source refused at load** (C4 on #1437, S2): "the second is `source_unusable`" in ADR-019
+  §2.6 describes the source, not the result.
+  - The loader drops a source that is malformed, not `https`, or a second one with the same label
+    or host. It leaves a note naming the variable, the label and the problem, never the URL.
+  - A network left with fewer than two sources ends `unknown` `no_sources` at once. That is
+    terminal: a configuration problem that no re-check can fix.
+  - The judge's own rule, that two answers sharing a label are `source_unusable` (re-checked), is
+    a second guard for answers that reach it. It is not the path of a refused configuration.
+  - Tests: the loader drops and notes the second source (`chain-port.test.ts`); one answer ends
+    `no_sources`, terminal (`chain-shared.test.ts`).
+- **The transport** (C4 on #1437, S1): `port.ts` states the rules, and the worker implements
+  `ChainReadPort` in its own PR (§7 step 1).
 
 ### 3a.9 A succeeded report that names no transaction (note to the spec PR)
 
@@ -528,6 +540,17 @@ Answers to the coordinator's questions:
    then `port.ts` with both method lists in the next PR, before any chain file; then the exact
    `@x402/svm` pin with its stock-memo test in its own PR, before `solana.ts` (split at the gate
    reviews, to keep each PR reviewable); C1's networks list, address forms and limits in parallel.
+   The worker's HTTP transport of `chain_read`, the implementation of `ChainReadPort`, comes in
+   its own PR with the worker registry (ADR-019 §6 step 3), before any job reads a chain. It sits
+   in `apps/worker` (C1's area: C1 writes it, or OKs C3's PR). It has one test per rule:
+   - POST only, to a source for which `isConfiguredSource` holds (any other is `refused`);
+   - only the call that `checkedCall` returns is sent;
+   - a redirect is never followed (`unreachable`);
+   - the `bounded-http` time and size limits apply (`unreachable`, or `unusable` when oversize);
+   - one JSON-RPC body per request, and the answer's `id` must match;
+   - an error object, a non-JSON answer or no `result` is `unusable`;
+   - quantities are parsed only as `bigint` from hex;
+   - the URL is never in a log, error, `/ready`, job payload or evidence.
 2. In parallel: `evm-base.ts` (with the Builder Code read) and `solana.ts`, each with its own
    vectors, by two subagents on separate files (C3).
 3. SDK and MCP server: nonce (Base), memo (Solana), Levyrail's service code (Base) (C3).

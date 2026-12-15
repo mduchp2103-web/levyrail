@@ -1410,7 +1410,7 @@ action's nonce, never with the report. Only a read can set the result: a report 
 | Reason                            | Terminal  | Meaning                                                                   |
 | --------------------------------- | --------- | ------------------------------------------------------------------------- |
 | `network_disabled`                | yes       | the operator switched on-chain checks off for this network                |
-| `no_sources`                      | yes       | fewer than two usable sources are configured                              |
+| `no_sources`                      | yes       | fewer than two usable sources (one refused at load is not usable)         |
 | `source_unreachable`              | no        | a source did not answer                                                   |
 | `source_unusable`                 | no        | a source answered something unreadable, or two share a label (re-checked) |
 | `sources_disagree`                | no        | the two sources differ on the reading                                     |
