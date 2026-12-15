@@ -296,16 +296,162 @@ describePg("queue_receipt_resign (0118, real Postgres)", () => {
   it("no runtime role may execute it", async () => {
     const rows = await queryRows<{ role: string; run: boolean }>(
       pgx.admin,
-      sql`select r.rolname::text as role, has_function_privilege(r.oid, 'queue_receipt_resign()', 'EXECUTE') as run
+      sql`select r.rolname::text as role, has_function_privilege(r.oid, 'queue_receipt_resign(integer)', 'EXECUTE') as run
             from pg_roles r
            where r.rolname in ('levyrail_app', 'levyrail_auth', 'levyrail_ops', 'levyrail_worker')
            order by 1`,
     );
     expect(rows).toHaveLength(4);
     expect(rows.filter((r) => r.run)).toEqual([]);
+    // PUBLIC has no EXECUTE either: no grant names it.
+    const [pub] = await queryRows<{ public_run: boolean }>(
+      pgx.admin,
+      sql`select exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                          where p.oid = 'queue_receipt_resign(integer)'::regprocedure
+                            and a.grantee = 0 and a.privilege_type = 'EXECUTE') as public_run`,
+    );
+    expect(pub?.public_run).toBe(false);
     await expectDbError(
       withOrg(pgx.worker, ten.A.org, (tx) => tx.execute(sql`select queue_receipt_resign()`)),
       /permission denied/,
     );
+  });
+
+  /** A first key of its own issuer, active at once. */
+  const issuerKey = async (iss: string) => {
+    const key = newKey(iss);
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [
+      key.kid,
+      key.raw,
+      key.iss,
+    ]);
+    return key;
+  };
+  const runQueue = async (limit?: number) =>
+    Number(
+      (
+        await pgx.adminPool.query<{ n: number }>(
+          limit === undefined
+            ? "select queue_receipt_resign() as n"
+            : "select queue_receipt_resign($1) as n",
+          limit === undefined ? [] : [limit],
+        )
+      ).rows[0]?.n,
+    );
+  /** The receipt_resign jobs of one action, by status. */
+  const resignJobs = async (actionId: string) =>
+    (
+      await queryRows<{ status: string }>(
+        pgx.admin,
+        sql`select status from jobs where kind = 'receipt_resign' and action_id = ${actionId}::uuid order by status`,
+      )
+    ).map((r) => r.status);
+
+  it("only a READ COMMITTED caller may run it, and the batch limit is 1 to 10000 (C4 S1)", async () => {
+    for (const level of ["repeatable read", "serializable"]) {
+      const c = await pgx.adminPool.connect();
+      try {
+        await c.query(`begin isolation level ${level}`);
+        await expect(c.query("select queue_receipt_resign()")).rejects.toThrow(/read committed/i);
+        await c.query("rollback");
+      } finally {
+        c.release();
+      }
+    }
+    for (const bad of [0, -1, 10001])
+      await expect(runQueue(bad)).rejects.toThrow(/limit must be 1 to 10000/);
+    await expect(pgx.adminPool.query("select queue_receipt_resign(null)")).rejects.toThrow(
+      /limit must be 1 to 10000/,
+    );
+  });
+
+  it("works in batches of at most the limit, in action id order, until it returns 0 (C4 S3)", async () => {
+    const key = await issuerKey("https://api.resign-batch.example");
+    const ids: string[] = [];
+    for (const k of ["A", "B", "A", "B", "A"] as const) ids.push(await signedV1(k, [key]));
+    await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'compromised')", [key.kid]);
+    const before = new Set(await queuedResign());
+    expect([await runQueue(2), await runQueue(2), await runQueue(2), await runQueue(2)]).toEqual([
+      2, 2, 1, 0,
+    ]);
+    const added = (await queuedResign()).filter((a) => !before.has(a));
+    expect(added).toEqual([...ids].sort());
+    // Each job belongs to its action's own org.
+    const orgs = await queryRows<{ action_id: string; org_id: string }>(
+      pgx.admin,
+      sql`select j.action_id, j.org_id = a.org_id as same from jobs j join actions a on a.id = j.action_id
+           where j.kind = 'receipt_resign' and j.action_id in (${sql.join(
+             ids.map((i) => sql`${i}::uuid`),
+             sql`, `,
+           )})`,
+    );
+    expect(orgs).toHaveLength(5);
+    for (const r of orgs) expect((r as unknown as { same: boolean }).same).toBe(true);
+  });
+
+  it("does not deadlock with defer_job on a claimed re-sign job, in either order (C4 S2)", async () => {
+    const key = await issuerKey("https://api.resign-race.example");
+    const x = { A: await signedV1("A", [key]), B: await signedV1("B", [key]) };
+    await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'compromised')", [key.kid]);
+    // A claimed re-sign job for each (inserted by the owner, as an earlier run would).
+    const claim = { A: await resignJob("A", x.A), B: await resignJob("B", x.B) };
+    const defer = (k: "A" | "B", c: Claim) =>
+      withOrg(pgx.worker, ten[k].org, (tx) =>
+        queryRows<{ r: string }>(
+          tx,
+          sql`select defer_job(${c.job_id}::uuid, ${c.claim_token}::uuid, clock_timestamp() + interval '1 hour') as r`,
+        ),
+      ).then((r) => r[0]?.r);
+
+    // 1. A deferral in flight (A): the run waits for it, then finds the job queued again and
+    //    queues only B's action.
+    let ran = false;
+    let run: Promise<number> | undefined;
+    await withOrg(pgx.worker, ten.A.org, async (tx) => {
+      const [r] = await queryRows<{ r: string }>(
+        tx,
+        sql`select defer_job(${claim.A.job_id}::uuid, ${claim.A.claim_token}::uuid, clock_timestamp() + interval '1 hour') as r`,
+      );
+      expect(r?.r).toBe("deferred");
+      run = runQueue().then((n) => {
+        ran = true;
+        return n;
+      });
+      await new Promise((r) => setTimeout(r, 500));
+      expect(ran).toBe(false);
+    });
+    // claim_jobs is cross-org, so jobs of earlier tests may be counted too; these two decide.
+    expect(await run).toBeGreaterThanOrEqual(1);
+    expect(await resignJobs(x.A)).toEqual(["queued"]);
+    expect(await resignJobs(x.B)).toEqual(["claimed", "queued"]);
+
+    // 2. A run in flight (B's job is already queued; make A's claimed again first): the deferral
+    //    waits for it, then ends the claimed job as done, since the run's queued job covers it.
+    const again = await withOrg(pgx.worker, ten.A.org, (tx) =>
+      queryRows<Claim>(
+        tx,
+        sql`select job_id, claim_token, action_id
+            from claim_jobs(1000, clock_timestamp() + interval '2 hours', 600, array['receipt_resign'])`,
+      ),
+    );
+    const cA = again.find((c) => c.action_id === x.A);
+    if (cA === undefined) throw new Error("A's deferred job was not claimed again");
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select queue_receipt_resign() as n");
+      let deferred = false;
+      const d = defer("A", cA).then((r) => {
+        deferred = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 500));
+      expect(deferred).toBe(false);
+      await c.query("commit");
+      expect(await d).toBe("done");
+    } finally {
+      c.release();
+    }
+    expect(await resignJobs(x.A)).toEqual(["done", "queued"]);
   });
 });
