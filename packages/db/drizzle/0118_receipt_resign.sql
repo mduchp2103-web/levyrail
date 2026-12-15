@@ -1,5 +1,5 @@
 -- ADR-018a PR 2b-iii (§2.7): re-signing after a revocation. Run by C2's ops script as the table
--- owner, in its own READ COMMITTED transaction after revoke_receipt_signing_key has committed (in
+-- owner, in its own READ COMMITTED transaction after revoke_receipt_signing_key has committed, never in the revocation's own transaction (in
 -- one REPEATABLE READ transaction with the revocation, the select would keep the first snapshot and
 -- could miss a row a signer committed while the revocation waited); no runtime role may execute it. The
 -- writer reads the key row FOR SHARE (0117), so a revocation waits for every signer in flight with
