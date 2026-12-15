@@ -101,12 +101,20 @@ export const checkSigningFields = (
     fail(["unsigned_reason"], "unsigned_reason is null exactly when there is a signature");
 };
 
-/** The API's public origin: `https://` and a host, no path and no trailing slash (ADR-018 §2). */
+/**
+ * The API's public origin (ADR-018 §2, ADR-018a §2.1): `https://` and a host, no path and no
+ * trailing slash; or, for development only, `http://localhost` or `http://127.0.0.1`, as the
+ * database admits (`receipt_signing_keys_issuer`). A production JWKS always names an `https` origin.
+ */
 const DnsLabel = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?";
 export const ReceiptIssuer = z
   .string()
   .max(8 + 253 + 6)
-  .regex(new RegExp(`^https://${DnsLabel}(\\.${DnsLabel})*(:[0-9]{1,5})?$`));
+  .regex(
+    new RegExp(
+      `^(https://${DnsLabel}(\\.${DnsLabel})*|http://(localhost|127\\.0\\.0\\.1))(:[0-9]{1,5})?$`,
+    ),
+  );
 
 /** An Ed25519 public key of Levyrail (ADR-018 §5): no private member, ever. */
 export const ReceiptKey = z
@@ -124,8 +132,26 @@ export const ReceiptKey = z
     activated_at: OutRfc3339,
     retired_at: OutRfc3339.nullable(),
     revoked_at: OutRfc3339.nullable(),
+    /**
+     * The earliest time the private key may have been in other hands (ADR-023 §4.3, amending
+     * ADR-018 §5): set exactly on a revoked key, at or after `created_at` and at or before
+     * `revoked_at`. A verifier compares an on-chain anchor with it, never with `revoked_at`.
+     */
+    untrusted_from: OutRfc3339.nullable(),
   })
   .strict()
+  .refine((k) => (k.untrusted_from === null) === (k.revoked_at === null), {
+    message: "untrusted_from is set exactly on a revoked key",
+    path: ["untrusted_from"],
+  })
+  .refine(
+    (k) =>
+      k.untrusted_from === null ||
+      k.revoked_at === null ||
+      (Date.parse(k.created_at) <= Date.parse(k.untrusted_from) &&
+        Date.parse(k.untrusted_from) <= Date.parse(k.revoked_at)),
+    { message: "untrusted_from is between created_at and revoked_at", path: ["untrusted_from"] },
+  )
   .refine(
     (k) =>
       k.status ===

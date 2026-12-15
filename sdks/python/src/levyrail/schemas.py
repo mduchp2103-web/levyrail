@@ -980,6 +980,7 @@ class ReceiptKeysResponseKeys(TypedDict):
     activated_at: str
     retired_at: str | None
     revoked_at: str | None
+    untrusted_from: str | None
 
 class ReceiptKeysResponse(TypedDict):
     issuer: str

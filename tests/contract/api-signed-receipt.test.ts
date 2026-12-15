@@ -55,6 +55,7 @@ const key = {
   activated_at: "2026-12-16T10:00:00.000Z",
   retired_at: null,
   revoked_at: null,
+  untrusted_from: null,
 };
 const jwks = { issuer: "https://api.levyrail.com", keys: [key] };
 
@@ -190,8 +191,8 @@ describe("ReceiptKeysResponse", () => {
     const at = "2026-12-20T00:00:00.000Z";
     const cases = [
       [{ retired_at: at }, "retired"],
-      [{ revoked_at: at }, "revoked"],
-      [{ retired_at: at, revoked_at: at }, "revoked"],
+      [{ revoked_at: at, untrusted_from: at }, "revoked"],
+      [{ retired_at: at, revoked_at: at, untrusted_from: at }, "revoked"],
     ] as const;
     for (const [times, status] of cases) {
       expect(ok(ReceiptKeysResponse, { ...jwks, keys: [{ ...key, ...times, status }] })).toBe(true);
@@ -204,6 +205,19 @@ describe("ReceiptKeysResponse", () => {
     expect(ok(ReceiptKeysResponse, { ...jwks, keys: [future] })).toBe(true);
   });
 
+  it("carries untrusted_from exactly on a revoked key, between created_at and revoked_at (ADR-023 §4.3)", () => {
+    const revoked = { ...key, status: "revoked", revoked_at: "2026-12-20T00:00:00.000Z" };
+    const keys = (k: object) => ({ ...jwks, keys: [k] });
+    for (const t of [key.created_at, "2026-12-18T12:00:00.000Z", revoked.revoked_at])
+      expect(ok(ReceiptKeysResponse, keys({ ...revoked, untrusted_from: t })), t).toBe(true);
+    // missing on a revoked key, set on one that is not, outside the window, absent as a member
+    expect(ok(ReceiptKeysResponse, keys({ ...revoked, untrusted_from: null }))).toBe(false);
+    expect(ok(ReceiptKeysResponse, keys({ ...key, untrusted_from: key.created_at }))).toBe(false);
+    for (const t of ["2026-12-14T00:00:00.000Z", "2026-12-21T00:00:00.000Z"])
+      expect(ok(ReceiptKeysResponse, keys({ ...revoked, untrusted_from: t })), t).toBe(false);
+    expect(ok(ReceiptKeysResponse, keys(without(key, "untrusted_from")))).toBe(false);
+  });
+
   it("names an https origin with no path or trailing slash as the issuer", () => {
     for (const issuer of [
       "https://api.levyrail.com/",
@@ -214,9 +228,18 @@ describe("ReceiptKeysResponse", () => {
       "https://a..levyrail.com",
       "https://api-.levyrail.com",
       "https://-api.levyrail.com",
+      "http://example.com",
+      "http://localhost/",
+      "http://10.0.0.1",
     ])
       expect(ok(ReceiptKeysResponse, { ...jwks, issuer }), issuer).toBe(false);
-    for (const issuer of ["https://staging-api.levyrail.com", "https://localhost:8443"])
+    // a development deployment may name localhost over http, as the database admits
+    for (const issuer of [
+      "https://staging-api.levyrail.com",
+      "https://localhost:8443",
+      "http://localhost:3000",
+      "http://127.0.0.1:8787",
+    ])
       expect(ok(ReceiptKeysResponse, { ...jwks, issuer }), issuer).toBe(true);
     expect(ok(ReceiptKeysResponse, without(jwks, "issuer"))).toBe(false);
   });

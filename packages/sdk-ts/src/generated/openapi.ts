@@ -2589,6 +2589,7 @@ export interface components {
                 activated_at: string;
                 retired_at: string | null;
                 revoked_at: string | null;
+                untrusted_from: string | null;
             }[];
         };
         PolicyDocumentRead: {

@@ -241,9 +241,9 @@ the action `type`, the `actor.kind` of a receipt event (`user`, `agent`, `system
 (`no_policy`, `policy_unreadable` today), the `status` of a receipt signing key and the
 `unsigned_reason` of a receipt (§6.6d). Their documented values are listed, a new value is **not**
 a breaking change, and a client treats a value it does not know as "unknown" and never fails on it
-(a key `status` it does not know as `revoked`, an `unsigned_reason` as the neutral "Not signed").
-In OpenAPI they are plain strings. Every other enum (status axes, `decision`, `outcome`,
-`evidence_level`, `execution_mode`, scopes) is closed.
+(a key `status` it does not know as `revoked`, and a key of another shape as absent; an
+`unsigned_reason` as the neutral "Not signed"). In OpenAPI they are plain strings. Every other enum
+(status axes, `decision`, `outcome`, `evidence_level`, `execution_mode`, scopes) is closed.
 
 ## 2. Endpoint index
 
@@ -2119,7 +2119,8 @@ JWKS (RFC 7517) of this deployment's issuer only:
       "created_at": "2026-12-15T10:00:00.000Z",
       "activated_at": "2026-12-16T10:00:00.000Z",
       "retired_at": null,
-      "revoked_at": null
+      "revoked_at": null,
+      "untrusted_from": null
     }
   ]
 }
@@ -2129,6 +2130,12 @@ JWKS (RFC 7517) of this deployment's issuer only:
   padding (the example is the test key of RFC 8037 §A.2). There is never a private member (`d`).
   v1 lists Ed25519 keys only (another algorithm is a new ADR).
 - This document is not `/.well-known/levyrail-jwks.json`, the older key set of the tax archive.
+- `untrusted_from` is set exactly on a revoked key: the earliest time its private key may have been
+  in other hands, at or after `created_at` and at or before `revoked_at` (`revoked_at` itself for a
+  lost key). It comes from ADR-023 §4.3 (amending ADR-018 §5); an on-chain anchor older than it
+  gives `key_revoked_anchored_before`.
+- `issuer` is an `https` origin; a development deployment may name `http://localhost` or
+  `http://127.0.0.1` (with a port), and a production JWKS never does.
 - `status` is `revoked` when `revoked_at` is set, else `retired` when `retired_at` is set, else
   `active`. It is an open set: a verifier treats a status it does not know as `revoked`, and a key
   of any other shape as absent. An `active` key may have an `activated_at` in the future: it is
