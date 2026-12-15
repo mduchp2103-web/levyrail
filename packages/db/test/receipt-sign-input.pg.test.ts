@@ -4,6 +4,7 @@
 // cites, in byte order of (checked_at, check, result). It refuses another org's job, a lost claim,
 // a non-signing job, a sandbox action and an erased org (LRR02). Tenants A and B (a site each),
 // C for the erasure.
+import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -544,5 +545,34 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
     const own = await dispatching("A");
     await move(pgx.admin, ten.A.org, own.id, "execution", "DISPATCHING", "SUCCEEDED");
     expect(await input("A", await claimOf("A", own.id))).toMatchObject({ action_id: own.id });
+  });
+
+  // The shared vectors of #1394 (C3, tests/contract/fixtures/signed-receipts/public-host.json) are
+  // the definition of the public-host rule: the SQL port must give every one of them (C4
+  // 7724390471). Read from that one file only; at least 100 vectors, as the file itself requires.
+  it("receipt_public_host gives exactly the shared vectors' answers", async () => {
+    const file = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../tests/contract/fixtures/signed-receipts/public-host.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ) as {
+      minimum: number;
+      vectors: { input: string | null; public: string | null; why: string }[];
+    };
+    expect(file.vectors.length).toBeGreaterThanOrEqual(100);
+    expect(file.vectors.length).toBeGreaterThanOrEqual(file.minimum);
+    const got = await queryRows<{ i: number; host: string | null }>(
+      pgx.admin,
+      sql`select (v.n - 1)::int as i, receipt_public_host(v.x->>'input') as host
+            from jsonb_array_elements(${JSON.stringify(file.vectors)}::jsonb) with ordinality v(x, n)
+           order by v.n`,
+    );
+    expect(got.map((r) => [file.vectors[r.i]?.why, r.host])).toEqual(
+      file.vectors.map((v) => [v.why, v.public]),
+    );
   });
 });
