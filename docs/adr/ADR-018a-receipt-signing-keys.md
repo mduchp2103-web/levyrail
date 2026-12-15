@@ -243,7 +243,9 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   two kinds only) puts a claimed signing job back to queued with a later `run_after`, for
   `receipt_key_unusable`. It first locks the action row `FOR UPDATE`, which every writer that
   enqueues holds (§2.4 step 2), then looks for a queued job in a later statement (a fresh snapshot),
-  so it sees any queued job. If a job of the same kind is already queued for the action (an event
+  so it sees any queued job. This relies on `READ COMMITTED`, the isolation level of every
+  runtime connection; under `REPEATABLE READ` the later statement would keep the first snapshot
+  (C4 nit n1 on #1389). If a job of the same kind is already queued for the action (an event
   arrived meanwhile), it ends the claimed job as `done` instead, since the queued one covers it and
   the one-queued index would refuse a second. It is the only way a claimed job goes back to queued
   (the job guard of 0013 otherwise allows only `claim_jobs` and `finish_job`).
