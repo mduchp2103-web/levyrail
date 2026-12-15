@@ -126,13 +126,13 @@ MIGRATION_DATABASE_URL='<owner url>' infra/ops/receipt-keys.sh revoke <kid> comp
 
 - `<64 hex characters>` is the public key line printed in §2. `<issuer>` is the API's public origin of **that** environment and must
   equal `LEVYRAIL_RECEIPT_ISSUER` on the API (the route lists the keys of that issuer only).
-- A wrong input is refused before the database is touched (exit 2); a refusal of the database (the kid does not match the key,
+- A wrong input is refused before the database is touched (exit 2, with a message; a connection that fails also exits 2); a refusal of the database (the kid does not match the key,
   the 24-hour wait, an unknown kid) shows its message and writes nothing. `retire` and `revoke` are set once: a second call
   changes nothing.
 - `list` before and after each change, and keep the output in the private incident record, never in a public issue.
 - **Not yet in the script:** enqueuing the `receipt_resign` jobs of §5 step 4 (the job and its owner function are not on
-  `main`), and the `untrusted_from` argument of `revoke` that ADR-023 §6 adds (the script is updated in the same PR as that
-  migration; its test fails until then if the function changes shape).
+  `main`), and the `untrusted_from` argument of `revoke` that ADR-023 §6 adds (the PR of that migration updates the script and
+  its test).
 
 ## 7. If something is wrong
 

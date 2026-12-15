@@ -36,7 +36,7 @@ case $action in
     (( $# == 4 || $# == 5 )) || usage
     [[ $2 =~ $kid_re ]] || { echo 'KID must look like lr-202612-5664c620.' >&2; exit 2; }
     [[ $3 =~ ^[0-9a-f]{64}$ ]] || { echo 'PUBLIC_KEY_HEX must be 64 lower-case hex characters (the raw 32-byte public key).' >&2; exit 2; }
-    [[ $4 =~ $issuer_re ]] || { echo 'ISSUER must be an https origin (no path, no trailing slash).' >&2; exit 2; }
+    [[ $4 =~ $issuer_re ]] || { echo 'ISSUER must be an https origin (no path, no trailing slash; http://localhost only for development).' >&2; exit 2; }
     if (( $# == 5 )) && [[ ! $5 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
       echo 'ACTIVATED_AT must be a UTC time like 2026-12-20T10:00:00Z.' >&2
       exit 2

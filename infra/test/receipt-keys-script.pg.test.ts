@@ -3,12 +3,15 @@
 // table is global (no tenant): the two-issuer case stands in for two deployments. What is proved:
 // bad input is refused before the database is touched, the script writes only through the owner
 // functions and prints only public values, a second key of an issuer is held to the 24-hour wait,
-// retire and revoke are set once, hostile text is data, and the owner URL never reaches argv.
+// retire and revoke are set once, hostile text is refused before psql starts, and the owner URL
+// never reaches argv.
 import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import pg from "pg";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type FreshPostgres, describePg, freshPostgres } from "../../packages/db/test/pg.js";
 
 const pgx0 = { current: undefined as FreshPostgres | undefined };
@@ -54,30 +57,36 @@ describePg("receipt-keys.sh (real PostgreSQL, two issuers)", () => {
   it("refuses bad input before it touches the database", async () => {
     const k = newKey();
     const before = await count();
-    const bad: [string, string[], Record<string, string | undefined>?][] = [
-      ["no arguments", []],
-      ["unknown action", ["delete", k.kid]],
-      ["list with an argument", ["list", "x"]],
-      ["kid with a bad month", ["add", "lr-202613-12345678", k.hex, ISS_A]],
-      ["kid in capitals", ["add", "lr-202612-ABCDEF12", k.hex, ISS_A]],
+    const KID = /KID must/;
+    const bad: [string, string[], RegExp, Record<string, string | undefined>?][] = [
+      ["no arguments", [], /Usage:/],
+      ["unknown action", ["delete", k.kid], /Usage:/],
+      ["list with an argument", ["list", "x"], /Usage:/],
+      ["kid with a bad month", ["add", "lr-202613-12345678", k.hex, ISS_A], KID],
+      ["kid in capitals", ["add", "lr-202612-ABCDEF12", k.hex, ISS_A], KID],
       [
         "injected kid",
         ["add", "lr-202612-12345678'; drop table receipt_signing_keys; --", k.hex, ISS_A],
+        KID,
       ],
-      ["short key", ["add", k.kid, k.hex.slice(2), ISS_A]],
-      ["key in capitals", ["add", k.kid, k.hex.toUpperCase(), ISS_A]],
-      ["http issuer", ["add", k.kid, k.hex, "http://api.one.example"]],
-      ["issuer with a path", ["add", k.kid, k.hex, `${ISS_A}/v1`]],
-      ["issuer with a slash", ["add", k.kid, k.hex, `${ISS_A}/`]],
-      ["bad time", ["add", k.kid, k.hex, ISS_A, "tomorrow"]],
-      ["time without Z", ["add", k.kid, k.hex, ISS_A, "2026-12-20T10:00:00"]],
-      ["too many arguments", ["add", k.kid, k.hex, ISS_A, "2026-12-20T10:00:00Z", "x"]],
-      ["retire without kid", ["retire"]],
-      ["revoke without a reason", ["revoke", k.kid]],
-      ["revoke with another reason", ["revoke", k.kid, "because"]],
-      ["no owner url", ["list"], { MIGRATION_DATABASE_URL: "" }],
+      ["short key", ["add", k.kid, k.hex.slice(2), ISS_A], /PUBLIC_KEY_HEX/],
+      ["key in capitals", ["add", k.kid, k.hex.toUpperCase(), ISS_A], /PUBLIC_KEY_HEX/],
+      ["http issuer", ["add", k.kid, k.hex, "http://api.one.example"], /ISSUER/],
+      ["issuer with a path", ["add", k.kid, k.hex, `${ISS_A}/v1`], /ISSUER/],
+      ["issuer with a slash", ["add", k.kid, k.hex, `${ISS_A}/`], /ISSUER/],
+      ["bad time", ["add", k.kid, k.hex, ISS_A, "tomorrow"], /ACTIVATED_AT/],
+      ["time without Z", ["add", k.kid, k.hex, ISS_A, "2026-12-20T10:00:00"], /ACTIVATED_AT/],
+      ["too many arguments", ["add", k.kid, k.hex, ISS_A, "2026-12-20T10:00:00Z", "x"], /Usage:/],
+      ["retire without kid", ["retire"], /Usage:/],
+      ["revoke without a reason", ["revoke", k.kid], /Usage:/],
+      ["revoke with another reason", ["revoke", k.kid, "because"], /reason must/],
+      ["no owner url", ["list"], /is not set/, { MIGRATION_DATABASE_URL: "" }],
     ];
-    for (const [name, args, env] of bad) expect(run(args, env).code, name).toBe(2);
+    for (const [name, args, message, env] of bad) {
+      const r = run(args, env);
+      expect(r.code, name).toBe(2);
+      expect(r.out, name).toMatch(message);
+    }
     expect(await count()).toBe(before);
   });
 
@@ -104,6 +113,7 @@ describePg("receipt-keys.sh (real PostgreSQL, two issuers)", () => {
     const now = Date.now();
     const tooSoon = run(["add", early.kid, early.hex, ISS_A, iso(now + 2 * HOUR)]);
     expect(tooSoon.code).not.toBe(0);
+    expect(tooSoon.out).toMatch(/24 hours/);
     expect(await rows("select 1 from receipt_signing_keys where kid = $1", [early.kid])).toEqual(
       [],
     );
@@ -155,13 +165,60 @@ describePg("receipt-keys.sh (real PostgreSQL, two issuers)", () => {
         )
       )[0]?.r,
     ).toBe("compromised");
-    expect(run(["retire", "lr-202612-00000000"]).code).not.toBe(0);
+    const unknown = run(["retire", "lr-202612-00000000"]);
+    expect(unknown.code).not.toBe(0);
+    expect(unknown.out).toMatch(/unknown kid/);
   });
 
   it("a kid that does not match its key is refused by the database and nothing is written", async () => {
     const [a, b] = [newKey(), newKey()];
     const before = await count();
-    expect(run(["add", a.kid, b.hex, "https://api.four.example"]).code).not.toBe(0);
+    const mismatch = run(["add", a.kid, b.hex, "https://api.four.example"]);
+    expect(mismatch.code).not.toBe(0);
+    expect(mismatch.out).toMatch(/receipt_signing_keys_kid/);
     expect(await count()).toBe(before);
+  });
+});
+
+// No database: a fake psql records what the script gives it. The owner URL is split into PG*
+// variables, so its password is never on argv (any user of the machine can read argv with ps).
+describe("receipt-keys.sh and the owner URL (fake psql)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rk-psql-"));
+  const log = join(dir, "seen.txt");
+  writeFileSync(
+    join(dir, "psql"),
+    `#!/usr/bin/env bash
+{ printf 'argv=%s\\n' "$*"; printf 'pass=%s\\nhost=%s\\nssl=%s\\nurl=%s\\n' \\
+  "$PGPASSWORD" "$PGHOST" "\${PGSSLMODE-unset}" "\${MIGRATION_DATABASE_URL-unset}"; } > ${JSON.stringify(log)}
+cat > /dev/null
+`,
+  );
+  chmodSync(join(dir, "psql"), 0o755);
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const call = (url: string) =>
+    spawnSync("bash", [script, "list"], {
+      encoding: "utf8",
+      env: { PATH: `${dir}:${process.env.PATH ?? ""}`, MIGRATION_DATABASE_URL: url },
+    });
+
+  it("keeps the password and the URL off argv, and out of the child's environment variable of the URL", () => {
+    const r = call("postgresql://own%40er:p%2Fw%3Ard%25@db.example.com:6543/app%5Fdb");
+    expect(r.status, r.stderr).toBe(0);
+    const seen = readFileSync(log, "utf8");
+    expect(seen).toContain("pass=p/w:rd%\n");
+    expect(seen).toContain("host=db.example.com\nssl=require\nurl=unset");
+    const argv = seen.split("\n")[0] ?? "";
+    for (const secret of ["p%2Fw", "p/w:rd", "own%40er", "db.example.com"])
+      expect(argv, secret).not.toContain(secret);
+  });
+
+  it("this machine keeps the libpq default, and a URL it cannot split is refused without echo", () => {
+    expect(call("postgres://u:pw@localhost/main").status).toBe(0);
+    expect(readFileSync(log, "utf8")).toContain("ssl=unset");
+    const bad = call("postgres://u:secret-pw@h");
+    expect(bad.status).toBe(2);
+    expect(`${bad.stdout}${bad.stderr}`).not.toContain("secret-pw");
   });
 });
