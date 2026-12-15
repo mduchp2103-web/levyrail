@@ -42,6 +42,8 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   // ADR-018 §7: a reason a client does not know is shown as the neutral "Not signed"
   "ActionReceiptV1.unsigned_reason",
   "PublicReceiptV1.unsigned_reason",
+  // ADR-019 §2.2, ADR-019a §3a.5: a reason a client does not know reads as "not confirmed"
+  "ActionReceiptV1.verification.results[].evidence.reason",
 ]);
 
 /**
