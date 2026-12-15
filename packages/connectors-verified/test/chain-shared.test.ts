@@ -86,6 +86,7 @@ const base = (answers: SourceAnswer[], over: Partial<JudgeInput> = {}): JudgeInp
     nonce: NONCE,
     nonce_at_ms: NONCE_AT,
   },
+  accounts: { payer: WALLET, payee: PAY_TO },
   transaction: TX,
   network_enabled: true,
   solana_fallback: true,
@@ -103,10 +104,12 @@ const solana = (answers: SourceAnswer[], over: Partial<JudgeInput> = {}): JudgeI
       nonce: NONCE,
       nonce_at_ms: NONCE_AT,
     },
+    accounts: { payer: ATA_W, payee: ATA_P },
     transaction: SOL_TX,
     solana_fallback: false,
     ...over,
   });
+const notFound = (label: string): SourceAnswer => ({ label, kind: "not_found" });
 /** The judgement, and its evidence checked against the contract. */
 const run = (input: JudgeInput) => {
   const j = judge(input);
@@ -612,5 +615,131 @@ describe("the review of the judge (red before, green after)", () => {
     const ie = evidenceOf(inner, judge(inner), T);
     expect(ie.chain_specific).toEqual({ family: "solana", outer: 2, inner: 1 });
     expect(ie.block).toEqual({ number: "24000000", hash: "H".repeat(44) });
+  });
+});
+
+describe("the delta review of the judge (red before, green after)", () => {
+  const ok = reading("evm");
+  const unusable = ["unknown", "source_unusable"];
+
+  it("never gives a verdict whose evidence the contract rejects (N1)", () => {
+    const upper = `0x${"A".repeat(40)}`;
+    expect(run(base(both({ ...ok, transfers: [evm({ to: upper, to_owner: upper })] })))).toEqual(
+      unusable,
+    );
+    const empty = reading("solana", { transfers: [sol({ to: ATA_X, to_owner: "" })] });
+    expect(run(solana(both(empty)))).toEqual(unusable);
+    for (const block of [
+      { ...ok.block, number: "0x16e3600" },
+      { ...ok.block, hash: "" },
+    ])
+      expect(run(base(both({ ...ok, block })))).toEqual(unusable);
+    const far = evm({ position: { family: "evm", log_index: 2 ** 40 } });
+    expect(run(base(both({ ...ok, transfers: [far] })))).toEqual(unusable);
+    const outer = sol({ position: { family: "solana", outer: 70_000, inner: null } });
+    expect(run(solana(both(reading("solana", { transfers: [outer] }))))).toEqual(unusable);
+  });
+
+  it("never throws on a reading that is not plain JSON of the promised keys (N2)", () => {
+    const bad = [
+      null,
+      { ...ok, extra: undefined },
+      { ...ok, extra: 1n },
+      { ...ok, extra: NaN },
+      { ...ok, extra: new Date(0) },
+      { ...ok, transfers: [{ ...evm(), f: () => 1 }] },
+      Object.assign(Object.create({ inherited: 1 }) as object, ok),
+      { ...ok, version: "1" },
+    ] as unknown as ChainReading[];
+    for (const r of bad) {
+      const input = base(both(r));
+      expect(() => judge(input)).not.toThrow();
+      expect(judge(input)).toMatchObject({ result: "unknown", reason: "source_unusable" });
+    }
+    // a malformed reading beside `not_found` is unusable, and its evidence still parses
+    const odd = { ...ok, version: "1" } as unknown as ChainReading;
+    expect(
+      run(base([{ label: "operator-a", kind: "reading", reading: odd }, notFound("operator-b")])),
+    ).toEqual(unusable);
+  });
+
+  it("judges a failed transaction on its binding only (N3)", () => {
+    const failed = (t: ChainTransfer) =>
+      reading("solana", { succeeded: false, failed_binds: true, transfers: [t] });
+    expect(run(solana(both(failed(sol({ amount: "abc" })))))).toEqual([
+      "fail",
+      "failed_transaction",
+    ]);
+    expect(run(solana(both(failed(sol({ from_owner: SOL_X })))))).toEqual([
+      "fail",
+      "failed_transaction",
+    ]);
+  });
+
+  it("finds an unusable source before comparing the two (N4)", () => {
+    const [, b] = both(ok);
+    if (b === undefined) throw new Error("fixture");
+    const wrongChain = { ...ok, network: "eip155:1" };
+    expect(run(base([{ label: "operator-a", kind: "reading", reading: wrongChain }, b]))).toEqual(
+      unusable,
+    );
+    const broken = { ...ok, block: undefined } as unknown as ChainReading;
+    expect(
+      run(
+        base([{ label: "operator-a", kind: "reading", reading: broken }, notFound("operator-b")]),
+      ),
+    ).toEqual(unusable);
+  });
+
+  it("ties Solana's accounts to the ones derived from the approval (N5)", () => {
+    const payee = reading("solana", { payee_account: ATA_X, transfers: [sol({ to: ATA_X })] });
+    expect(run(solana(both(payee)))).toEqual(unusable);
+    const payer = reading("solana", { payer_account: ATA_X, transfers: [sol({ from: ATA_X })] });
+    expect(run(solana(both(payer)))).toEqual(unusable);
+    // on Base the derived accounts are the wallet and pay_to themselves
+    expect(run(base(both(ok), { accounts: { payer: OTHER, payee: PAY_TO } }))).toEqual(unusable);
+  });
+
+  it("shows no block or match from a reading both agree on but that is unusable (N6)", () => {
+    for (const r of [
+      { ...ok, network: "eip155:1", succeeded: false, failed_binds: true },
+      { ...ok, version: 2 },
+    ]) {
+      const input = base(both(r));
+      const e = evidenceOf(input, judge(input), T);
+      expect([e.block, e.final, e.nonce_matched]).toEqual([null, null, null]);
+    }
+    // failed_binds of a succeeded transaction is not a match
+    const input = base(both({ ...ok, final: false, failed_binds: true }));
+    expect(evidenceOf(input, judge(input), T).nonce_matched).toBeNull();
+  });
+
+  it("never judges against a malformed approval or source label (N7)", () => {
+    const early = both({ ...ok, block: { ...ok.block, time: 1000 } });
+    const a = base(early).approved;
+    for (const approved of [
+      { ...a, nonce_at_ms: NaN },
+      { ...a, nonce_at_ms: undefined as unknown as number },
+      { ...a, nonce: "zz" },
+      { ...a, wallet: WALLET.toUpperCase() },
+    ])
+      expect(judge(base(early, { approved }))).toMatchObject({ result: "unknown" });
+    const labels = both(ok).map((s, i) => ({ ...s, label: `rpc.example.com${String(i)}` }));
+    expect(run(base(labels))).toEqual(["unknown", "no_sources"]);
+  });
+
+  it("names the amount of the transfer it shows, as the contract asks (N8, kept)", () => {
+    // two bound transfers elsewhere of half each: the evidence shows the first, whose amount
+    // differs from the approval, and the receipt contract names a differing amount
+    const half = [
+      evm({ to: OTHER, to_owner: OTHER, amount: "500000" }),
+      evm({
+        to: OTHER,
+        to_owner: OTHER,
+        amount: "500000",
+        position: { family: "evm", log_index: 8 },
+      }),
+    ];
+    expect(run(base(both({ ...ok, transfers: half })))).toEqual(["fail", "payee+amount"]);
   });
 });
