@@ -17,7 +17,7 @@ import {
 } from "../src/index.js";
 import { T0, action, authorize, move, queue, workflow } from "./action-fixtures.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
-import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
+import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
 type K = "A" | "B" | "C";
 type Claim = { job_id: string; claim_token: string; action_id: string };
@@ -25,7 +25,6 @@ type Key = { kid: string; raw: Buffer; priv: KeyObject };
 type Json = null | string | number | Json[] | { [k: string]: Json };
 
 const ISS = "https://api.signer.example";
-const HOUR = 3_600_000;
 
 /** RFC 8785 for the payload's shapes: sorted keys, no spaces; strings and integers only. */
 const jcs = (v: Json): string =>
@@ -149,16 +148,12 @@ describePg("record_receipt_signature (0117, real Postgres)", () => {
       )
     )[0]?.p ?? {};
   /** What the worker would send: the payload's bytes, their hash and the signature. */
-  const signed = (p: Record<string, Json>, version: number, key: Key = key1, iss = ISS) => {
+  type Signed = { payload: Buffer; hash: Buffer; kid: string; sig: Buffer };
+  const signed = (p: Record<string, Json>, version: number, key: Key = key1, iss = ISS): Signed => {
     const payload = Buffer.from(jcs({ ...p, iss, receipt_version: version }), "utf8");
     return { payload, hash: sha(payload), kid: key.kid, sig: sign(null, payload, key.priv) };
   };
-  const record = (
-    k: K,
-    c: Claim,
-    s: { payload: Buffer; hash: Buffer; kid: string; sig: Buffer },
-    db: Db = pgx.worker,
-  ) =>
+  const record = (k: K, c: Claim, s: Signed, db: Db = pgx.worker) =>
     withOrg(db, ten[k].org, (tx) =>
       queryRows<{ v: number }>(
         tx,
@@ -354,7 +349,7 @@ describePg("record_receipt_signature (0117, real Postgres)", () => {
     const good = signed(p, 1);
     const text = good.payload.toString("utf8");
     const withBytes = (b: Buffer) => ({ ...good, payload: b, hash: sha(b) });
-    const cases: [string, ReturnType<typeof signed>][] = [
+    const cases: [string, Signed][] = [
       ["hash", { ...good, hash: Buffer.alloc(32) }],
       ["short signature", { ...good, sig: good.sig.subarray(0, 63) }],
       ["over 16 KiB", withBytes(Buffer.from(text.replace("{", `{"pad":"${"x".repeat(16_400)}",`)))],
@@ -480,6 +475,4 @@ describePg("record_receipt_signature (0117, real Postgres)", () => {
     expect(await counts("A")).toEqual([ten.A.org]);
     expect(await counts("B")).toEqual([ten.B.org]);
   });
-
-  void HOUR;
 });
