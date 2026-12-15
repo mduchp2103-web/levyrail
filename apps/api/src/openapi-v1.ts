@@ -894,7 +894,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/onboarding",
     id: "getOnboarding",
-    status: "planned",
+    status: "implemented",
     summary:
       "The first-run checklist: six steps, each read from the data of the session's org when asked, none stored (session; spec §4.17)",
     credential: "session",

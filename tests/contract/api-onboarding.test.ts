@@ -42,15 +42,15 @@ describe("GET /v1/onboarding", () => {
     expect(OnboardingResponse.safeParse(JSON.parse(json)).error).toBeUndefined();
     const rows = specTable(
       spec,
-      "### 4.17 `GET /v1/onboarding` — the first-run checklist (`planned`)",
+      "### 4.17 `GET /v1/onboarding` — the first-run checklist (`implemented`)",
     );
     expect(rows.slice(1).map((r) => r[0]?.replace(/`/g, ""))).toEqual([...STEPS]);
   });
 
-  it("is a planned dashboard read of a session, answered by OnboardingResponse", () => {
+  it("is an implemented dashboard read of a session, answered by OnboardingResponse", () => {
     const op = loadDoc().paths["/v1/onboarding"]?.get as Record<string, unknown> | undefined;
     expect(op?.["operationId"]).toBe("getOnboarding");
-    expect(op?.["x-levyrail-status"]).toBe("planned");
+    expect(op?.["x-levyrail-status"]).toBe("implemented");
     expect(op?.["x-levyrail-audience"]).toBe("dashboard");
     expect(op?.["security"]).toEqual([{ sessionCookie: [] }]);
     expect(op?.["parameters"]).toBeUndefined();
@@ -85,6 +85,6 @@ describe("GET /v1/onboarding", () => {
     const index = specTable(spec, "## 2. Endpoint index").find((r) =>
       r[0]?.includes("GET /v1/onboarding"),
     );
-    expect(index?.slice(1, 4)).toEqual(["session", "–", "`planned`"]);
+    expect(index?.slice(1, 4)).toEqual(["session", "–", "`implemented`"]);
   });
 });
