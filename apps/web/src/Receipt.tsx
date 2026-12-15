@@ -17,6 +17,7 @@ import { Link } from "./router.js";
 import { PublicLink } from "./PublicLink.js";
 import type { PublicationApi } from "./publication.js";
 import { isSandboxFlag, SANDBOX, SandboxNote } from "./SandboxNote.js";
+import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { Loading, LoadFailed } from "./PageState.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
@@ -141,6 +142,7 @@ export function ReceiptPage({
     level,
     verifiedHolds(execution.status, verification.status, results, erasedAt),
   );
+  const signature = unsignedVerdict(receipt.signatures, receipt.unsigned_reason);
   return (
     <article>
       <h1>Receipt</h1>
@@ -171,6 +173,8 @@ export function ReceiptPage({
           </Fragment>
         ))}
       </dl>
+
+      {signature !== null && <SignatureNote verdict={signature} />}
 
       <section aria-label="Authorization">
         <h2>Authorization</h2>

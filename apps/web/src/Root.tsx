@@ -1,18 +1,42 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { App, type AppProps } from "./App.js";
 import { BusyMark } from "./busy.js";
 import { createApiClient } from "./api.js";
+import { PlanReservationPage } from "./PlanReservation.js";
+import { PublicMetricsPage } from "./PublicMetrics.js";
 import { PublicReceiptFrame, PublicReceiptPage } from "./PublicReceipt.js";
 import { usePath } from "./router.js";
+import { turnstileCheck } from "./turnstile.js";
+
+/**
+ * The ADR-022 pages (`/numbers`, `/reserve`) call routes that are `planned` (api-spec §6.6c): each
+ * is mounted only when its build flag is "1", so no planned route is asked while it is off.
+ */
+export interface PublicPages {
+  readonly publicMetrics: boolean;
+  readonly planReservations: boolean;
+}
+const PUBLIC_PAGES: PublicPages = {
+  publicMetrics: import.meta.env.VITE_PUBLIC_METRICS === "1",
+  planReservations: import.meta.env.VITE_PLAN_RESERVATIONS === "1",
+};
 
 /**
  * Entry of the page. `/r/<public id>` is the public receipt: it is for signed-out readers, so the
  * signed-in app is not mounted there at all and no session is asked for (dashboard-screens.md).
  */
 const NOT_PUBLIC = "Not found. This receipt does not exist or is not public.";
+export const PUBLIC_TITLE = "Public receipt · Levyrail";
+const NUMBERS_TITLE = "Levyrail in numbers · Levyrail";
+const RESERVE_TITLE = "Reserve a place · Levyrail";
 
 /** `notice` is shown above every screen: the development fake passes "FAKE DATA…" through it. */
-export function Root({ client, humanCheck, notice }: AppProps & { readonly notice?: string }) {
+export function Root({
+  client,
+  humanCheck,
+  notice,
+  publicPages = PUBLIC_PAGES,
+}: AppProps & { readonly notice?: string; readonly publicPages?: PublicPages }) {
   return (
     <>
       {/* In a landmark of its own, so no content of the page is outside one (axe "region"). */}
@@ -24,12 +48,17 @@ export function Root({ client, humanCheck, notice }: AppProps & { readonly notic
       <Screens
         {...(client === undefined ? {} : { client })}
         {...(humanCheck === undefined ? {} : { humanCheck })}
+        publicPages={publicPages}
       />
     </>
   );
 }
 
-function Screens({ client, humanCheck }: AppProps) {
+function Screens({
+  client,
+  humanCheck,
+  publicPages,
+}: AppProps & { readonly publicPages: PublicPages }) {
   const path = usePath();
   const api = useMemo(() => client ?? createApiClient(), [client]);
   // The public page is for readers without a credential: its own requests carry no cookie.
@@ -37,7 +66,15 @@ function Screens({ client, humanCheck }: AppProps) {
     () => client ?? createApiClient((url, init) => fetch(url, { ...init, credentials: "omit" })),
     [client],
   );
-  if (path === "/r" || path.startsWith("/r/")) {
+  const isPublic = path === "/r" || path.startsWith("/r/");
+  const numbers = path === "/numbers" && publicPages.publicMetrics;
+  const reserve = path === "/reserve" && publicPages.planReservations;
+  // The tab of every public page names the page (WCAG 2.4.2); the signed-in app sets its own.
+  const title = isPublic ? PUBLIC_TITLE : numbers ? NUMBERS_TITLE : reserve ? RESERVE_TITLE : null;
+  useEffect(() => {
+    if (title !== null) document.title = title;
+  }, [title]);
+  if (isPublic) {
     // Exactly one segment is a public id; anything else under /r/ is the same 404.
     const encoded = /^\/r\/([^/]+)$/.exec(path)?.[1];
     try {
@@ -52,6 +89,20 @@ function Screens({ client, humanCheck }: AppProps) {
       </PublicReceiptFrame>
     );
   }
+  if (numbers) return <PublicMetricsPage client={anonymous} />;
+  if (reserve)
+    return (
+      <PlanReservationPage
+        client={anonymous}
+        humanCheck={
+          humanCheck ??
+          turnstileCheck(
+            () => document.getElementById("human-check"),
+            String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? ""),
+          )
+        }
+      />
+    );
   // The slow-page logo is for the signed-in app only: a public receipt may carry an agency's brand.
   return (
     <>
