@@ -58,8 +58,45 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
+-- Who may queue and claim a signing job (§2.5: no API session can drop a signing). levyrail_app
+-- holds INSERT on jobs (0013) and EXECUTE on claim_jobs (0014): without this guard an API session
+-- could queue a signing job that never runs (it would cover every later change of the action), or
+-- claim one and cancel it with its own token. A signing job is inserted only by the table's owner,
+-- i.e. by queue_receipt_sign() (SECURITY DEFINER) or a later owner function; it is claimed only by
+-- the worker: the role in effect is levyrail_worker, or a session with no role set whose login is
+-- a superuser or a member of levyrail_worker (ADR-015 §2.4). SECURITY INVOKER, so current_user
+-- is the writer's role.
+CREATE FUNCTION guard_receipt_jobs() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF current_user IS DISTINCT FROM (SELECT pg_catalog.pg_get_userbyid(c.relowner)
+                                        FROM pg_catalog.pg_class c WHERE c.oid = 'public.jobs'::regclass) THEN
+      RAISE EXCEPTION 'jobs: a signing job is queued by the database only'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  ELSIF NEW.status = 'claimed' AND NEW.claim_token IS DISTINCT FROM OLD.claim_token
+        AND NOT (pg_catalog.current_setting('role') = 'levyrail_worker'
+                 OR (pg_catalog.current_setting('role') = 'none'
+                     AND EXISTS (SELECT 1 FROM pg_catalog.pg_roles r
+                                  WHERE r.rolname = session_user
+                                    AND (r.rolsuper
+                                         OR pg_catalog.pg_has_role(session_user, 'levyrail_worker', 'MEMBER'))))) THEN
+    RAISE EXCEPTION 'jobs: a signing job is claimed by the worker only'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION guard_receipt_jobs() FROM PUBLIC;
+--> statement-breakpoint
+CREATE TRIGGER jobs_0_receipt_writer BEFORE INSERT OR UPDATE ON "jobs"
+  FOR EACH ROW WHEN (NEW.kind IN ('receipt_sign', 'receipt_resign'))
+  EXECUTE FUNCTION guard_receipt_jobs();
+--> statement-breakpoint
 -- defer_job (§2.5): a claimed signing job goes back to queued with a later run_after (the key is
--- unusable), the only way a claimed job returns to queued. It locks the action row first, which
+-- unusable); claim_jobs never re-queues a claimed signing job (0039 does so for dispatch only). It locks the action row first, which
 -- every writer that enqueues holds while it commits, then looks for a queued job of the same kind
 -- in a later statement (a fresh snapshot): if one is there, the claimed job ends as done instead,
 -- since the queued one covers it and the one-queued index would refuse a second. Returns
@@ -69,7 +106,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
   j public.jobs%ROWTYPE;
 BEGIN
-  SELECT * INTO j FROM public.jobs WHERE id = p_job;
+  SELECT * INTO j FROM public.jobs WHERE id = p_job AND app_org_visible(org_id);
   IF NOT FOUND OR j.kind NOT IN ('receipt_sign', 'receipt_resign') THEN
     RAISE EXCEPTION 'defer_job: only a signing job is deferred' USING ERRCODE = 'check_violation';
   END IF;
@@ -181,4 +218,80 @@ BEGIN
   END IF;
   RETURN QUERY SELECT e.key, e.value::bigint FROM jsonb_each_text(counts) AS e ORDER BY e.key;
 END
+$$;
+--> statement-breakpoint
+-- ops_snapshot: the body of 0096 with one change. Signing jobs wait queued until the signer runs
+-- (PR 3) and whenever signing is off, so they are left out of the overdue counts and of
+-- jobs_oldest_overdue_s (the verifier_queue_age alert reads it for dispatch, reconcile and verify);
+-- a signing-queue signal comes with the signer (PR 3). Columns, types, order, owner and grants unchanged.
+CREATE OR REPLACE FUNCTION ops_snapshot() RETURNS TABLE (
+  jobs_overdue_dispatch integer,
+  jobs_overdue_reconcile integer,
+  jobs_overdue_verify integer,
+  jobs_oldest_overdue_s integer,
+  jobs_lease_expired integer,
+  executions_unknown_1h integer,
+  verifications_unknown_1h integer,
+  budgets_over_80pct integer,
+  budgets_blocked integer,
+  reservations_expired_unreleased integer,
+  worker_heartbeat_age_s integer,
+  snapshot_at timestamptz
+)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+  WITH t AS (SELECT now() AS now),
+  -- A queued job is overdue two minutes after it could first run.
+  overdue AS (
+    SELECT j.kind, j.run_after FROM public.jobs j, t
+     WHERE j.status = 'queued' AND j.run_after < t.now - interval '2 minutes'
+       AND j.kind NOT IN ('receipt_sign', 'receipt_resign') -- 0115
+  ),
+  -- The time an action entered its current UNKNOWN is its latest event to UNKNOWN on that axis, by
+  -- the database's own clock (recorded_at), never a time a caller supplied.
+  unknown_since AS (
+    SELECT e.action_id, e.axis, max(e.recorded_at) AS since
+      FROM public.action_events e
+     WHERE e.to_status = 'UNKNOWN' AND e.from_status <> 'UNKNOWN'
+       AND e.axis IN ('execution', 'verification')
+     GROUP BY e.action_id, e.axis
+  ),
+  -- A real budget that has ever held something, with what stands against its limit now: the exact
+  -- spent of the current UTC month (budget_month_spent, the reserve step's rule) as a fraction,
+  -- and what is held (RESERVED before its expiry, every PENDING). No float anywhere.
+  used AS (
+    SELECT b.limit_micros, s.num, s.den,
+           (SELECT coalesce(sum(r.amount_micros) FILTER (
+                     WHERE r.status = 'PENDING'
+                        OR (r.status = 'RESERVED' AND r.expires_at > t.now)), 0)
+              FROM public.cost_reservations r WHERE r.budget_id = b.id) AS held
+      FROM public.budgets b CROSS JOIN t
+     CROSS JOIN LATERAL public.budget_month_spent(b.id, t.now) s
+     WHERE NOT b.sandbox
+       AND EXISTS (SELECT 1 FROM public.cost_reservations r WHERE r.budget_id = b.id)
+  )
+  SELECT
+    (SELECT count(*) FROM overdue WHERE kind = 'dispatch')::integer,
+    (SELECT count(*) FROM overdue WHERE kind = 'reconcile')::integer,
+    (SELECT count(*) FROM overdue WHERE kind = 'verify')::integer,
+    (SELECT floor(extract(epoch FROM t.now - min(run_after)))::integer FROM overdue),
+    (SELECT count(*) FROM public.jobs j
+      WHERE j.status = 'claimed' AND j.lease_until <= t.now)::integer,
+    (SELECT count(*) FROM public.actions a
+       JOIN unknown_since u ON u.action_id = a.id AND u.axis = 'execution'
+      WHERE a.execution_status = 'UNKNOWN' AND u.since < t.now - interval '1 hour')::integer,
+    (SELECT count(*) FROM public.actions a
+       JOIN unknown_since u ON u.action_id = a.id AND u.axis = 'verification'
+      WHERE a.verification_status = 'UNKNOWN' AND u.since < t.now - interval '1 hour')::integer,
+    (SELECT count(*) FROM used u
+      WHERE (u.num + u.held * u.den) * 10 >= u.limit_micros * u.den * 8)::integer,
+    (SELECT count(*) FROM public.budgets b
+      WHERE b.blocked_at IS NOT NULL AND NOT b.sandbox)::integer,
+    (SELECT count(*) FROM public.cost_reservations r
+      WHERE r.status = 'RESERVED' AND r.expires_at <= t.now)::integer,
+    (SELECT floor(extract(epoch FROM t.now - max(h.seen_at)))::integer
+       FROM public.worker_heartbeats h),
+    t.now
+  FROM t;
 $$;
