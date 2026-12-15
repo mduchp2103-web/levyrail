@@ -384,8 +384,9 @@ const X402_TYPE = "x402.payment";
 export const ChainPaymentResult = resultOf("chain_payment", ChainPaymentEvidence).superRefine(
   (r, ctx) => {
     const e = r.evidence;
-    const fail = (message: string, path: string) =>
+    const fail = (message: string, path: string) => {
       ctx.addIssue({ code: "custom", message, path: ["evidence", path] });
+    };
     const evm = e.network.startsWith("eip155:");
     if (!evm && !e.network.startsWith("solana:")) fail("a network of a known family", "network");
     if (e.chain_specific !== null && e.chain_specific.family !== (evm ? "evm" : "solana"))
