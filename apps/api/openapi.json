@@ -16619,7 +16619,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["sandbox", "held_for_review", "before_signing_started", "not_signed_yet"]
+                "x-levyrail-open-set": true
               },
               {
                 "type": "null"
@@ -17459,7 +17459,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["held_for_review", "before_signing_started", "not_signed_yet"]
+                "x-levyrail-open-set": true
               },
               {
                 "type": "null"
@@ -19015,7 +19015,7 @@
           },
           "jws": {
             "type": "string",
-            "maxLength": 22528,
+            "maxLength": 22029,
             "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
           },
           "signed_at": {
@@ -19031,8 +19031,8 @@
         "properties": {
           "issuer": {
             "type": "string",
-            "maxLength": 253,
-            "pattern": "^https:\\/\\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$"
+            "maxLength": 267,
+            "pattern": "^https:\\/\\/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$"
           },
           "keys": {
             "maxItems": 1000,

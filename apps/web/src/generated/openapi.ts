@@ -1936,7 +1936,7 @@ export interface components {
                 occurred_at: string;
             }[];
             signatures?: components["schemas"]["ReceiptSignature"][];
-            unsigned_reason?: ("sandbox" | "held_for_review" | "before_signing_started" | "not_signed_yet") | null;
+            unsigned_reason?: string | null;
         };
         MagicLinkResponse: {
             /** @constant */
@@ -2166,7 +2166,7 @@ export interface components {
                 occurred_at: string;
             }[];
             signatures?: components["schemas"]["ReceiptSignature"][];
-            unsigned_reason?: ("held_for_review" | "before_signing_started" | "not_signed_yet") | null;
+            unsigned_reason?: string | null;
         };
         ActionStatusV1: {
             /** Format: uuid */

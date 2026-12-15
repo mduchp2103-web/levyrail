@@ -39,6 +39,9 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   "UsageResponse.plan",
   // ADR-018 §6: a verifier treats a key status it does not know as `revoked`
   "ReceiptKeysResponse.keys[].status",
+  // ADR-018 §7: a reason a client does not know is shown as the neutral "Not signed"
+  "ActionReceiptV1.unsigned_reason",
+  "PublicReceiptV1.unsigned_reason",
 ]);
 
 /**
@@ -106,6 +109,13 @@ const open = (node: unknown, path: string): unknown => {
  * after the freeze is not a breaking change.
  */
 const asOpenSet = (prop: unknown): unknown => {
+  // a nullable open set (`anyOf` of the string and null) opens its string branch
+  const any = (prop as Json).anyOf;
+  if (Array.isArray(any))
+    return {
+      ...(prop as Json),
+      anyOf: any.map((b) => ((b as Json).type === "null" ? b : asOpenSet(b))),
+    };
   const rest: Json = { ...(prop as Json) };
   delete rest.enum;
   delete rest.pattern;

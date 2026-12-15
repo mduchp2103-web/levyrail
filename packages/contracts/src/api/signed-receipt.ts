@@ -15,12 +15,13 @@ export const ReceiptKid = z.string().regex(/^lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]
 /** Base64url without padding (RFC 7515 §2). */
 const B64U = "[A-Za-z0-9_-]+";
 /**
- * A compact JWS: three base64url parts. The payload is at most 16 KiB of JCS (ADR-018 §2), so the
- * whole is at most 22 528 characters. The header and the signature are checked by the verifier.
+ * A compact JWS: three base64url parts. The payload is at most 16 KiB of JCS (ADR-018 §2): 95
+ * characters of header, 21 846 of payload and 86 of signature, with the two dots 22 029 at most.
+ * The header and the signature are checked by the verifier.
  */
 export const CompactJws = z
   .string()
-  .max(22528)
+  .max(22029)
   .regex(new RegExp(`^${B64U}\\.${B64U}\\.${B64U}$`));
 
 /** One signature of one receipt version (ADR-018 §4). */
@@ -42,6 +43,11 @@ export type ReceiptSignature = z.infer<typeof ReceiptSignature>;
 export const ReceiptSignatures = z
   .array(ReceiptSignature)
   .max(1000)
+  .refine(
+    // unique `(receipt_version, kid)` of the action (ADR-018a §2.4)
+    (s) => new Set(s.map((x) => `${String(x.receipt_version)} ${x.kid}`)).size === s.length,
+    { message: "a version is signed once by a key" },
+  )
   .refine(
     (s) =>
       s.every((x, i) => {
@@ -96,10 +102,11 @@ export const checkSigningFields = (
 };
 
 /** The API's public origin: `https://` and a host, no path and no trailing slash (ADR-018 §2). */
+const DnsLabel = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?";
 export const ReceiptIssuer = z
   .string()
-  .max(253)
-  .regex(/^https:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$/);
+  .max(8 + 253 + 6)
+  .regex(new RegExp(`^https://${DnsLabel}(\\.${DnsLabel})*(:[0-9]{1,5})?$`));
 
 /** An Ed25519 public key of Levyrail (ADR-018 §5): no private member, ever. */
 export const ReceiptKey = z

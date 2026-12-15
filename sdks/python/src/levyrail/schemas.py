@@ -663,7 +663,7 @@ class _ActionReceiptV1Optional(TypedDict, total=False):
     vat: ReceiptVat | None
     x402: ReceiptX402 | None
     signatures: list[ReceiptSignature]
-    unsigned_reason: Literal["sandbox", "held_for_review", "before_signing_started", "not_signed_yet"] | None
+    unsigned_reason: str | None
 
 class ActionReceiptV1(_ActionReceiptV1Required, _ActionReceiptV1Optional):
     pass
@@ -779,7 +779,7 @@ class _PublicReceiptV1Optional(TypedDict, total=False):
     cost: PublicReceiptV1Cost
     events: list[PublicReceiptV1Events]
     signatures: list[ReceiptSignature]
-    unsigned_reason: Literal["held_for_review", "before_signing_started", "not_signed_yet"] | None
+    unsigned_reason: str | None
 
 class PublicReceiptV1(_PublicReceiptV1Required, _PublicReceiptV1Optional):
     pass

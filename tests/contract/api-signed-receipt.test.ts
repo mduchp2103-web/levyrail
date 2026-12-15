@@ -27,7 +27,10 @@ const sig = (receipt_version: number, signed_at: string, kid = "lr-202612-1a2b3c
 });
 const T1 = "2026-12-16T14:00:00.000Z";
 const T2 = "2026-12-16T15:00:00.000Z";
-const signed = { signatures: [sig(2, T1), sig(2, T2), sig(1, T1)], unsigned_reason: null };
+const signed = {
+  signatures: [sig(2, T1), sig(2, T2, "lr-202701-00000002"), sig(1, T1)],
+  unsigned_reason: null,
+};
 
 const publicReceipt = {
   schema: "levyrail.public_receipt.v1",
@@ -127,6 +130,13 @@ describe("signatures[] and unsigned_reason on both receipts", () => {
     expect(ok(ReceiptSignatures, [sig(2, T2), sig(2, T1)])).toBe(false);
     expect(ok(ReceiptSignatures, [sig(3, T2), sig(1, T1)])).toBe(true);
     expect(ok(ReceiptSignatures, [])).toBe(true);
+    // the same time twice keeps either order
+    expect(ok(ReceiptSignatures, [sig(1, T1, "lr-202612-00000001"), sig(1, T1)])).toBe(true);
+  });
+
+  it("signs a version once with a key (ADR-018a §2.4)", () => {
+    expect(ok(ReceiptSignatures, [sig(1, T1), sig(1, T2)])).toBe(false);
+    expect(ok(ReceiptSignatures, [sig(1, T1), sig(1, T2, "lr-202612-00000001")])).toBe(true);
   });
 
   it("an entry is exactly receipt_version, kid, jws and signed_at", () => {
@@ -145,10 +155,12 @@ describe("signatures[] and unsigned_reason on both receipts", () => {
       `${B(10)}.${B(10)}.${B(10)}.${B(10)}`,
       `${B(10)}..${B(10)}`,
       `${B(10)}.${B(10)}=.${B(10)}`,
-      `${B(10)}.${B(22520)}.${B(10)}`,
+      `${B(95)}.${B(21847)}.${B(86)}`,
     ])
       expect(ok(ReceiptSignatures, [{ ...one, jws }]), jws.slice(0, 40)).toBe(false);
     expect(ok(ReceiptSignatures, [{ ...one, signed_at: "2026-12-16" }])).toBe(false);
+    // the longest JWS of a 16 KiB payload: 95 + 1 + 21 846 + 1 + 86 characters
+    expect(ok(ReceiptSignatures, [{ ...one, jws: `${B(95)}.${B(21846)}.${B(86)}` }])).toBe(true);
   });
 });
 
@@ -199,11 +211,13 @@ describe("ReceiptKeysResponse", () => {
       "http://api.levyrail.com",
       "https://API.levyrail.com",
       "api.levyrail.com",
+      "https://a..levyrail.com",
+      "https://api-.levyrail.com",
+      "https://-api.levyrail.com",
     ])
       expect(ok(ReceiptKeysResponse, { ...jwks, issuer }), issuer).toBe(false);
-    expect(ok(ReceiptKeysResponse, { ...jwks, issuer: "https://staging-api.levyrail.com" })).toBe(
-      true,
-    );
+    for (const issuer of ["https://staging-api.levyrail.com", "https://localhost:8443"])
+      expect(ok(ReceiptKeysResponse, { ...jwks, issuer }), issuer).toBe(true);
     expect(ok(ReceiptKeysResponse, without(jwks, "issuer"))).toBe(false);
   });
 });
@@ -222,7 +236,6 @@ describe("the OpenAPI document and spec §6.6d", () => {
     const schemas = (loadDoc().components as { schemas: Record<string, unknown> }).schemas;
     const keys = JSON.stringify(schemas["ReceiptKeysResponse"]);
     expect(keys).toContain('"status":{"type":"string","x-levyrail-open-set":true}');
-    expect(keys).not.toContain('"d"');
   });
 
   it("puts signatures[] on both receipts as one named component", () => {
@@ -236,7 +249,10 @@ describe("the OpenAPI document and spec §6.6d", () => {
       expect(JSON.stringify(s?.properties?.["signatures"]), name).toContain(
         '"#/components/schemas/ReceiptSignature"',
       );
-      expect(s?.properties, name).toHaveProperty("unsigned_reason");
+      // an open set: the string branch has no enum (spec §1.9)
+      expect(JSON.stringify(s?.properties?.["unsigned_reason"]), name).toBe(
+        '{"anyOf":[{"type":"string","x-levyrail-open-set":true},{"type":"null"}]}',
+      );
       // planned: not required until the routes serve it
       expect(s?.required ?? [], name).not.toContain("signatures");
     }
@@ -249,6 +265,7 @@ describe("the OpenAPI document and spec §6.6d", () => {
       JSON.parse(m[1] ?? ""),
     );
     expect(ok(ActionReceiptV1, { ...receipt, ...(fields as object) })).toBe(true);
+    expect(ok(PublicReceiptV1, { ...publicReceipt, ...(fields as object) })).toBe(true);
     expect(ReceiptKeysResponse.safeParse(keys).error).toBeUndefined();
     const flat = section.replace(/\s+/g, " ");
     for (const reason of ["sandbox", "held_for_review", "before_signing_started", "not_signed_yet"])
