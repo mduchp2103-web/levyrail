@@ -63,7 +63,7 @@ const REASONS: readonly string[] = [
  * `receipt_unsigned_reason`). `issuer` is the API's `LEVYRAIL_RECEIPT_ISSUER`; without one the
  * API serves neither `signatures` nor `unsigned_reason`, so do not call this then. Call it in the
  * same `withOrgSnapshot` read as `listReceiptSignatures`. An action the session cannot see is
- * refused (P0002).
+ * refused (P0002); an erased org's action is refused (LRR02), so its receipt is not served.
  */
 export async function receiptUnsignedReason(
   db: Db,

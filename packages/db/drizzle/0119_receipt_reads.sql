@@ -17,9 +17,17 @@
 --                           action's last recorded change is before the first activated_at of this
 --                           issuer's keys (or the issuer has no key);
 --   not_signed_yet          everything else (a job is pending, or signing is off).
--- An erased org's action is not special-cased: the public lookup excludes it (0097) and its
--- sessions are gone, so no receipt of it is read.
+-- An erased org's action is refused (LRR02 receipt_org_erased, as the writer refuses it), never
+-- answered with one of the reasons: none of them applies, so its receipt is not served at all
+-- (the public lookup already excludes it, 0097, and its sessions are gone).
 -- An action the session cannot see is refused (no_data_found), never answered with a reason.
+-- Cost, on the public route under its per-IP limit: one action. Every read is by this action's id
+-- (actions, receipt_signatures, action_events, execution_reports, jobs, and the builder
+-- receipt_payload_core) or by this org's id (org_content_erasures) or by the issuer
+-- (receipt_signing_keys); nothing scans other actions.
+-- Whether one action has a signing job pending, by its id: no other index covers a claimed signing
+-- job by action, so without this the lookup below walks every open job (C4 condition 2, #1443).
+CREATE INDEX "jobs_receipt_open_by_action" ON "jobs" USING btree ("action_id") WHERE "jobs"."status" IN ('queued', 'claimed') AND "jobs"."kind" IN ('receipt_sign', 'receipt_resign');--> statement-breakpoint
 CREATE FUNCTION receipt_unsigned_reason(p_action uuid, p_issuer text) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -37,10 +45,13 @@ BEGIN
   IF p_issuer IS NULL THEN
     RAISE EXCEPTION 'receipt_unsigned_reason: no issuer' USING ERRCODE = 'null_value_not_allowed';
   END IF;
-  SELECT x.id, x.sandbox, x.execution_status INTO a
+  SELECT x.id, x.org_id, x.sandbox, x.execution_status INTO a
     FROM public.actions x WHERE x.id = p_action AND public.app_org_visible(x.org_id);
   IF NOT FOUND THEN
     RAISE EXCEPTION 'receipt_unsigned_reason: no such action' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = a.org_id) THEN
+    RAISE EXCEPTION 'receipt_org_erased' USING ERRCODE = 'LRR02';
   END IF;
   IF a.sandbox THEN
     RETURN 'sandbox';

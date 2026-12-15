@@ -25,7 +25,7 @@ import {
 } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
-type K = "A" | "B";
+type K = "A" | "B" | "C" | "D";
 type Claim = { job_id: string; claim_token: string; action_id: string };
 type Key = { kid: string; raw: Buffer; priv: KeyObject };
 type Json = null | string | number | Json[] | { [k: string]: Json };
@@ -64,7 +64,7 @@ describePg("receipt reads (0119, real Postgres)", () => {
     for (const k of ["A", "B"] as const) {
       const t = await delegatedTenant(pgx, k, 100_000_000n);
       await pgx.admin.insert(cmsDrafts).values(
-        Array.from({ length: 12 }, (_, i) => ({
+        Array.from({ length: 40 }, (_, i) => ({
           orgId: t.org,
           siteId: t.site,
           postId: String(500 + i),
@@ -194,6 +194,19 @@ describePg("receipt reads (0119, real Postgres)", () => {
       alter table jobs enable trigger user;
       commit;`);
   };
+  /** The SQLSTATE a query failed with. */
+  const code = async (p: Promise<unknown>) => {
+    try {
+      await p;
+    } catch (err) {
+      for (let e: unknown = err; e instanceof Error; e = e.cause) {
+        const c = (e as { code?: string }).code;
+        if (c !== undefined) return c;
+      }
+      return "no-code";
+    }
+    return "ok";
+  };
   const reason = (k: K, actionId: string, issuer = ISS) =>
     withOrg(pgx.app, ten[k].org, (tx) => receiptUnsignedReason(tx, actionId, issuer));
   const list = (k: K, actionId: string) =>
@@ -265,6 +278,12 @@ describePg("receipt reads (0119, real Postgres)", () => {
         update receipt_signatures set basis_event_seq = basis_event_seq + 100 where action_id = '${a}';
         alter table receipt_signatures enable trigger user;
         commit;`);
+      expect(await reason(k, a)).toBe("held_for_review");
+      // The same drifted action through the writer (C4 7745660600, condition 1): the pending
+      // signing job of the verification is refused as drift, and nothing is stored.
+      const drift = await claimOf(k, a);
+      expect(await code(signNow(k, drift, 2, key1))).toBe("LRR05");
+      expect((await list(k, a)).map((r) => r.receiptVersion)).toEqual([1]);
       expect(await reason(k, a)).toBe("held_for_review");
     }
   });
@@ -356,6 +375,104 @@ describePg("receipt reads (0119, real Postgres)", () => {
       await reportDelegated(pgx.app, sb, "succeeded");
       expect(await reason(k, sb.action)).toBe("sandbox");
     }
+  });
+
+  /**
+   * What one call reads, from this transaction's own table counters (pg_stat_xact_user_tables):
+   * per table, the sequential scans and the rows fetched. Sequential scans are off, so a scan
+   * that remains has no index path at all.
+   */
+  const readsOf = (k: K, actionId: string, issuer: string) =>
+    withOrg(pgx.app, ten[k].org, async (tx) => {
+      type S = { t: string; s: number; r: number };
+      const stats = () =>
+        queryRows<S>(
+          tx,
+          sql`select relname::text as t, seq_scan::int as s,
+                     (coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0))::int as r
+                from pg_stat_xact_user_tables`,
+        );
+      await tx.execute(sql`set local enable_seqscan = off`);
+      const before = new Map((await stats()).map((x) => [x.t, x]));
+      const got = await receiptUnsignedReason(tx, actionId, issuer);
+      const used: Record<string, { seq: number; rows: number }> = {};
+      for (const x of await stats()) {
+        const b = before.get(x.t);
+        const seq = x.s - (b?.s ?? 0);
+        const rows = x.r - (b?.r ?? 0);
+        if (seq !== 0 || rows !== 0) used[x.t] = { seq, rows };
+      }
+      return { reason: got, used };
+    });
+
+  it("reads one action only: what a call reads does not grow with other actions of either org (C4 7745660600, condition 2)", async () => {
+    const probe = {} as Record<"A" | "B", { moved: string; fresh: string }>;
+    for (const k of ["A", "B"] as const) {
+      // Signed, then verified: the content moved, so the call builds it and reads the basis.
+      const moved = await succeeded(k);
+      await signNow(k, await claimOf(k, moved), 1, key1);
+      await verified(k, moved, oneCheck("pass"));
+      // Never signed, no job pending, an issuer without keys: the before_signing_started path.
+      const fresh = await succeeded(k);
+      await noSigningJob(fresh);
+      probe[k] = { moved, fresh };
+    }
+    const measure = async () => {
+      const out: unknown[] = [];
+      for (const k of ["A", "B"] as const) {
+        out.push(await readsOf(k, probe[k].moved, ISS));
+        out.push(await readsOf(k, probe[k].fresh, ISS_NONE));
+      }
+      return out;
+    };
+    const first = await measure();
+    // Many more actions in both orgs, signed, verified, with jobs and events of their own.
+    for (let i = 0; i < 10; i++) {
+      for (const k of ["A", "B"] as const) {
+        const o = await succeeded(k);
+        await signNow(k, await claimOf(k, o), 1, key1);
+        await verified(k, o, oneCheck("pass"));
+        await succeeded(k);
+      }
+    }
+    for (const k of ["A", "B"] as const) await noSigningJob(probe[k].fresh);
+    expect(await measure()).toEqual(first);
+  });
+
+  it("an erased org's action gets no reason at all (LRR02), so its receipt is not served; the other org is unchanged (C4 7745660600, condition 3)", async () => {
+    // Two tenants of their own: the erasure marker stays for the rest of the file.
+    for (const k of ["C", "D"] as const) {
+      const t = await delegatedTenant(pgx, k, 100_000_000n);
+      await pgx.admin.insert(cmsDrafts).values(
+        Array.from({ length: 4 }, (_, i) => ({
+          orgId: t.org,
+          siteId: t.site,
+          postId: String(900 + i),
+        })),
+      );
+      ten[k] = t;
+    }
+    const signedIn = async (k: K) => {
+      const a = await succeeded(k);
+      await signNow(k, await claimOf(k, a), 1, key1);
+      return a;
+    };
+    const [c1, d1] = [await signedIn("C"), await signedIn("D")];
+    const [c2, d2] = [await succeeded("C"), await succeeded("D")];
+    expect([await reason("C", c1), await reason("C", c2)]).toEqual([null, "not_signed_yet"]);
+    // The marker `erase_account()` leaves (triggers off: its request row needs a person).
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+            values (${ten.C.org}::uuid, now(), gen_random_uuid())`,
+      );
+    });
+    for (const a of [c1, c2]) {
+      expect(await code(reason("C", a))).toBe("LRR02");
+      expect(await code(reason("C", a, ISS_NONE))).toBe("LRR02");
+    }
+    expect([await reason("D", d1), await reason("D", d2)]).toEqual([null, "not_signed_yet"]);
   });
 
   it("refuses another org's action and a missing issuer; only the app role (and the worker, by inheritance) may call it", async () => {

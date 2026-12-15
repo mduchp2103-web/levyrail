@@ -6515,6 +6515,22 @@
           "with": {},
           "method": "btree",
           "concurrently": false
+        },
+        "jobs_receipt_open_by_action": {
+          "name": "jobs_receipt_open_by_action",
+          "columns": [
+            {
+              "expression": "action_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"jobs\".\"status\" IN ('queued', 'claimed') AND \"jobs\".\"kind\" IN ('receipt_sign', 'receipt_resign')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
