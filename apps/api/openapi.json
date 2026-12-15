@@ -16724,8 +16724,15 @@
                               "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$"
                             },
                             "transaction": {
-                              "type": "string",
-                              "pattern": "^[\\x21-\\x7E]{1,255}$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[\\x21-\\x7E]{1,255}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "block": {
                               "anyOf": [

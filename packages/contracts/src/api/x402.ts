@@ -247,6 +247,7 @@ export const CHAIN_PAYMENT_REASONS = [
 export const CHAIN_PAYMENT_FAILED = ["payee", "amount", "failed_transaction"] as const;
 
 /** An EVM address (lower-case) or a Solana address (base58, case kept, ADR-019a §3.1). */
+// A shape check only: the route decodes a Solana address to exactly 32 bytes (ADR-019a §3.1).
 const SolanaAddress = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
 const ChainAddress = z.union([AddressOut, SolanaAddress]);
 /**
@@ -300,11 +301,18 @@ const ChainSpecific = z.discriminatedUnion("family", [
 export const ChainPaymentEvidence = z
   .object({
     network: Network,
-    /** The transaction id as reported; a well-formed Base hash lower-cased (ADR-019a §3a.8). */
-    transaction: AsciiId,
-    /** On Solana `number` is the slot. */
+    /**
+     * The transaction id as reported; a well-formed Base hash lower-cased (ADR-019a §3a.8).
+     * `null` only when the succeeded report named none (ADR-019a §3a.9).
+     */
+    transaction: AsciiId.nullable(),
+    /** On Solana `number` is the slot and `hash` the blockhash. */
     block: z.object({ number: BlockNumber, hash: AsciiId }).strict().nullable(),
     chain_specific: ChainSpecific.nullable(),
+    /**
+     * On both families the owners, never a token account: on Base the addresses themselves, on
+     * Solana the owners of the token accounts (the wallet and `pay_to` for a pass).
+     */
     payer: ChainAddress.nullable(),
     payee: ChainAddress.nullable(),
     asset: ChainAddress.nullable(),

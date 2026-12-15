@@ -1950,7 +1950,7 @@ export interface components {
                     checked_at: string;
                     evidence: {
                         network: string;
-                        transaction: string;
+                        transaction: string | null;
                         block: {
                             number: string;
                             hash: string;

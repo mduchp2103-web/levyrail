@@ -411,6 +411,16 @@ Its parts:
   methods; a Solana origin only `getTransaction`, in the two encodings of §3a.3, and
   `getGenesisHash`. Anything else is refused.
 
+### 3a.9 A succeeded report that names no transaction (note to the spec PR)
+
+When `chain_payment` is planned and the `succeeded` report has no `x402` block, there is nothing to
+read. The check ends at once as `unknown` `not_found` (terminal, listed for manual review like every
+terminal `unknown`), with nothing read: the evidence's `transaction`, block, transfer fields,
+`final` and `nonce_matched` are `null` and `sources` is empty. The report route is unchanged
+(refusing such a report would change the API); the receipt reads "Could not confirm on chain: held
+for review". A `fail` resting on two or more bound transfers none to the payee shows the first by
+position (§3a.2), so its evidence names one transfer.
+
 ## 4. Base Builder Codes (coordinator 7662879375)
 
 Builder Codes (ERC-8021, Schema 2) are codes registered on base.dev that a facilitator appends as a

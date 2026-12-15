@@ -1430,24 +1430,33 @@ action's nonce, never with the report. Only a read can set the result: a report 
 | `recheck_limit`                   | yes       | the org already has 20 checks waiting to be read again                    |
 
 The reasons are an open set for a client (§1.9): one it does not know reads as "not confirmed".
-When several apply, the order of ADR-019a §3a.5 decides. Which happens when a check is planned and
-the `succeeded` report names no transaction is not decided yet (an open question for the ADR).
+When several apply, the order of ADR-019a §3a.5 decides. When a check is planned and the
+`succeeded` report names no transaction (no `x402` block), the check ends at once as `unknown`
+`not_found` (terminal) with nothing read: `transaction`, every read field and `sources` empty or
+`null` (ADR-019a §3a.9).
 
-**The evidence** (private receipt only, under the result): `network`; `transaction` (as reported;
-a well-formed Base hash lower-cased); `block` (`number`, the block number on Base or the slot on
-Solana, a decimal string, and its `hash`); `chain_specific`, by family: Base `{ "family": "evm",
-"log_index", "builder_codes" }`, Solana `{ "family": "solana", "outer", "inner" }`; `payer`,
-`payee`, `asset` (in the network's address form), `amount` (atomic string); `nonce` (the action's,
-as on the token) and `nonce_matched`; `final`; `sources` (each `{ "label", "reading_version",
-"reading_sha256" }`, two with distinct labels for a `pass` or a `fail`); `reason` (`null` on a
-`pass` and a `fail`); `failed` (empty unless `fail`); and `fetched_at`. A field the read did not
-reach is `null`. A source `label` is the operator's name, `^[a-z0-9][a-z0-9_-]{0,31}$`, never a
-URL or a host, and no source URL or key is ever part of the evidence. The full reading of each
-source is stored with the result, for the re-judge of ADR-019a §3a.4, and is not on the receipt:
-the receipt shows its version and digest. `builder_codes` (Base only, information, never part of
-the result, ADR-019a §4(c)) is `{ "source", "read": "ok" | "unavailable", "present",
-"levyrail_in_s" }`, with `present` and `levyrail_in_s` `null` exactly when the read is
-`unavailable`, or `null` when no read was made.
+**The evidence** (private receipt only, under the result): `network`; `transaction` (as reported; a
+well-formed Base hash lower-cased; `null` only as above); `block` (`number`, the block number on
+Base or the slot on Solana, a decimal string, and its `hash`, the blockhash on Solana);
+`chain_specific`, by family: Base `{ "family": "evm", "log_index", "builder_codes" }`, Solana
+`{ "family": "solana", "outer", "inner" }`; `payer`, `payee`, `asset` (in the network's address
+form; `payer` and `payee` are owners on both families, on Solana the owners of the token accounts,
+never the accounts), `amount` (atomic string); `nonce` (the action's, as on the token) and
+`nonce_matched`; `final`; `sources` (each `{ "label", "reading_version", "reading_sha256" }`, two
+with distinct labels for a `pass` or a `fail`); `reason` (`null` on a `pass` and a `fail`); `failed`
+(empty unless `fail`); and `fetched_at`. A field the read did not reach is `null`. A `fail` holds
+one transfer: the bound one to another destination, or with two or more bound transfers none to the
+payee's account the first by position (Base: log index; Solana: outer, then inner, an outer
+instruction before its inner ones). Its `payee` is the owner of that destination; `amount` and
+`failed` describe that transfer (`amount` named exactly when it differs from the approval). A bound
+transfer to another token account of `pay_to` is never a `fail` but `unsupported_destination`
+(ADR-019a §3a.3). A source `label` is the operator's name, `^[a-z0-9][a-z0-9_-]{0,31}$`, never a URL
+or a host, and no source URL or key is ever part of the evidence. The full reading of each source is
+stored with the result, for the re-judge of ADR-019a §3a.4, and is not on the receipt: the receipt
+shows its version and digest. `builder_codes` (Base only, information, never part of the result,
+ADR-019a §4(c)) is `{ "source", "read": "ok" | "unavailable", "present", "levyrail_in_s" }`, with
+`present` and `levyrail_in_s` `null` exactly when the read is `unavailable`, or `null` when no read
+was made.
 
 **What a person sees** (receipt texts, ADR-019 §2.9): `pass` "Payment confirmed on chain";
 `unbound_transfer` "Payment not linked to this action (it did not use Levyrail's nonce)";
@@ -1463,7 +1472,8 @@ of the payment, custody or compliance (hard rules 6 and 10).
 **Test networks** (`testnet` in the closed list, e.g. Base Sepolia, Solana devnet). The receipt's
 `x402` block gains `testnet` (a boolean, from the closed list). A test-network receipt reads "test
 network", and a `VERIFIED` on it is never shown as real money. It is never signed (`signatures`
-empty, `unsigned_reason` `test_network`, a new value of that open set) and cannot be published
+empty, `unsigned_reason` `test_network`, a new value of that open set, in the contract from this
+section on and never on a public receipt) and cannot be published
 (§6.6). In the verified rate (ADR-016 §2.2) it counts like a sandbox action: left out.
 
 **The public receipt** (§6.6, mainnet only, once published). A passing `chain_payment` counts as

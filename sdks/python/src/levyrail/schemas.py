@@ -628,7 +628,7 @@ class ActionReceiptV1VerificationResultsOption4EvidenceSources(TypedDict):
 
 class ActionReceiptV1VerificationResultsOption4Evidence(TypedDict):
     network: str
-    transaction: str
+    transaction: str | None
     block: ActionReceiptV1VerificationResultsOption4EvidenceBlockOption0 | None
     chain_specific: ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Option0 | ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Option1 | None
     payer: str | None

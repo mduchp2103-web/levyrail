@@ -69,24 +69,33 @@ export const ReceiptSignatures = z
  * - `held_for_review`: the receipt is held for manual review (too large, or the data drifted);
  * - `before_signing_started`: its last change was before the first key's `activated_at`, and none
  *   since;
- * - `not_signed_yet`: any other case.
+ * - `not_signed_yet`: any other case;
+ * - `test_network` (`planned`, spec §4.14a): an x402 payment on a test network, never signed and
+ *   never public.
  */
 export const UNSIGNED_REASONS = [
   "sandbox",
   "held_for_review",
   "before_signing_started",
   "not_signed_yet",
+  "test_network",
 ] as const;
 export const UnsignedReason = z.enum(UNSIGNED_REASONS);
+/** A sandbox action and a test-network payment are never public. */
+type PublicReason = Exclude<(typeof UNSIGNED_REASONS)[number], "sandbox" | "test_network">;
 export const PublicUnsignedReason = z.enum(
-  UNSIGNED_REASONS.filter((r) => r !== "sandbox") as [
-    Exclude<(typeof UNSIGNED_REASONS)[number], "sandbox">,
-    ...Exclude<(typeof UNSIGNED_REASONS)[number], "sandbox">[],
+  UNSIGNED_REASONS.filter((r) => r !== "sandbox" && r !== "test_network") as [
+    PublicReason,
+    ...PublicReason[],
   ],
 );
 
 /** Reasons that describe an action never signed, so they never come with a signature. */
-const NEVER_SIGNED_REASONS: readonly string[] = ["sandbox", "before_signing_started"];
+const NEVER_SIGNED_REASONS: readonly string[] = [
+  "sandbox",
+  "before_signing_started",
+  "test_network",
+];
 
 /**
  * The signing fields of a receipt are both absent (served before signing exists) or both there
