@@ -9,15 +9,21 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type CheckOutcome,
   type Db,
+  apiKeys,
   cmsDrafts,
   cmsSites,
   jobs,
   recordVerification,
   withOrg,
 } from "../src/index.js";
-import { T0, action, authorize, move, queue, workflow } from "./action-fixtures.js";
-import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
-import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
+import { T0, action, authorize, hex, move, queue, workflow } from "./action-fixtures.js";
+import {
+  type DelegatedTenant,
+  delegatedTenant,
+  reportDelegated,
+  startDelegated,
+} from "./delegated-fixtures.js";
+import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 type K = "A" | "B" | "C";
 type Claim = { job_id: string; claim_token: string; action_id: string };
@@ -126,12 +132,18 @@ describePg("record_receipt_signature (0117, real Postgres)", () => {
     await move(pgx.admin, ten[k].org, a, "execution", "DISPATCHING", "SUCCEEDED");
     return a;
   };
-  const claimOf = async (k: K, actionId: string, kind = "receipt_sign"): Promise<Claim> => {
+  const claimOf = async (
+    k: K,
+    actionId: string,
+    kind = "receipt_sign",
+    at?: Date,
+  ): Promise<Claim> => {
+    const when = at === undefined ? sql`clock_timestamp()` : sql`${at.toISOString()}::timestamptz`;
     const got = await withOrg(pgx.worker, ten[k].org, (tx) =>
       queryRows<Claim>(
         tx,
         sql`select job_id, claim_token, action_id
-            from claim_jobs(50, clock_timestamp(), 600, array[${kind}])`,
+            from claim_jobs(50, ${when}, 600, array[${kind}])`,
       ),
     );
     const mine = got.find((c) => c.action_id === actionId);
@@ -153,14 +165,56 @@ describePg("record_receipt_signature (0117, real Postgres)", () => {
     const payload = Buffer.from(jcs({ ...p, iss, receipt_version: version }), "utf8");
     return { payload, hash: sha(payload), kid: key.kid, sig: sign(null, payload, key.priv) };
   };
-  const record = (k: K, c: Claim, s: Signed, db: Db = pgx.worker) =>
-    withOrg(db, ten[k].org, (tx) =>
-      queryRows<{ v: number }>(
-        tx,
-        sql`select record_receipt_signature(${c.job_id}::uuid, ${c.claim_token}::uuid, ${s.payload},
-              ${s.hash}, ${s.kid}, ${s.sig}, clock_timestamp()) as v`,
-      ),
+  const recordIn = (tx: Db, c: Claim, s: Signed, at?: Date) =>
+    queryRows<{ v: number }>(
+      tx,
+      sql`select record_receipt_signature(${c.job_id}::uuid, ${c.claim_token}::uuid, ${s.payload},
+            ${s.hash}, ${s.kid}, ${s.sig},
+            ${at === undefined ? sql`clock_timestamp()` : sql`${at.toISOString()}::timestamptz`}) as v`,
     ).then((r) => r[0]?.v);
+  const record = (k: K, c: Claim, s: Signed, db: Db = pgx.worker, at?: Date) =>
+    withOrg(db, ten[k].org, (tx) => recordIn(tx, c, s, at));
+  /** Exact bytes, as a broken worker might send them. */
+  const raw = (text: string, key: Key = key1): Signed => {
+    const payload = Buffer.from(text, "utf8");
+    return { payload, hash: sha(payload), kid: key.kid, sig: sign(null, payload, key.priv) };
+  };
+  /** The builder's content for an action, read as the owner (no claim needed). */
+  const core = async (actionId: string) =>
+    (
+      await queryRows<{ p: Record<string, Json> }>(
+        pgx.admin,
+        sql`select receipt_payload_core(${actionId}::uuid) as p`,
+      )
+    )[0]?.p ?? {};
+  /** Setup only, as the owner with the table's guards off: moves the stored basis of an action. */
+  const shiftBasis = (actionId: string, by: number) =>
+    pgx.adminPool.query(`begin;
+      alter table receipt_signatures disable trigger user;
+      update receipt_signatures set basis_event_seq = basis_event_seq + (${String(by)})
+       where action_id = '${actionId}';
+      alter table receipt_signatures enable trigger user;
+      commit;`);
+  /** A receipt_sign job inserted by the owner, as the enqueue trigger would, then claimed. */
+  const ownerSignJob = async (k: K, actionId: string) => {
+    await pgx.admin.insert(jobs).values({
+      orgId: ten[k].org,
+      kind: "receipt_sign",
+      actionId,
+      runAfter: new Date(Date.now() - 1000),
+    });
+    return claimOf(k, actionId);
+  };
+  /** A key of its own issuer, active at once (the first key of an issuer). */
+  const ownIssuerKey = async (issuer: string) => {
+    const key = newKey();
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [
+      key.kid,
+      key.raw,
+      issuer,
+    ]);
+    return key;
+  };
   /** The SQLSTATE of a refused call. */
   const code = async (p: Promise<unknown>) => {
     try {
@@ -352,6 +406,7 @@ describePg("record_receipt_signature (0117, real Postgres)", () => {
     const cases: [string, Signed][] = [
       ["hash", { ...good, hash: Buffer.alloc(32) }],
       ["short signature", { ...good, sig: good.sig.subarray(0, 63) }],
+      ["long signature", { ...good, sig: Buffer.concat([good.sig, Buffer.from([0])]) }],
       ["over 16 KiB", withBytes(Buffer.from(text.replace("{", `{"pad":"${"x".repeat(16_400)}",`)))],
       [
         "not UTF-8",
@@ -370,6 +425,10 @@ describePg("record_receipt_signature (0117, real Postgres)", () => {
       [
         "duplicate key",
         withBytes(Buffer.from(text.replace('{"action_id"', `{"action_id":"x","action_id"`))),
+      ],
+      [
+        "nested duplicate key",
+        withBytes(Buffer.from(text.replace('"verification":{', '"verification":{"status":"x",'))),
       ],
       [
         "version as 1e0",
@@ -474,5 +533,238 @@ describePg("record_receipt_signature (0117, real Postgres)", () => {
       )[0]?.orgs;
     expect(await counts("A")).toEqual([ten.A.org]);
     expect(await counts("B")).toEqual([ten.B.org]);
+  });
+
+  // Opus review of PR2b-ii, findings 1–11: each test below was red on the writer before its fix,
+  // or kills a mutant no earlier test killed.
+  it("a new version needs new content: the same content at latest + 1 is refused even with a newer basis (finding 1)", async () => {
+    const a = await succeeded("A");
+    const c1 = await claimOf("A", a);
+    const p = await input("A", c1);
+    expect(await record("A", c1, signed(p, 1))).toBe(1);
+    // As if a report that changes no field had come after version 1: a newer basis, same content.
+    await shiftBasis(a, -1);
+    const c2 = await ownerSignJob("A", a);
+    expect(await code(record("A", c2, signed(p, 2)))).toBe("23514");
+    expect((await stored(a)).map((x) => x.receipt_version)).toEqual([1]);
+  });
+
+  it("a receipt_sign job whose content moved with no newer basis is drift (LRR05), not a new version (finding 2)", async () => {
+    const a = await succeeded("A");
+    const c1 = await claimOf("A", a);
+    expect(await record("A", c1, signed(await input("A", c1), 1))).toBe(1);
+    // Setup: the stored basis is ahead of anything the action will record, so the verification
+    // below changes the content without a newer basis.
+    await shiftBasis(a, 100);
+    await verified("A", a, "pass");
+    const c2 = await claimOf("A", a);
+    expect(await code(record("A", c2, signed(await input("A", c2), 2)))).toBe("LRR05");
+    expect((await stored(a)).map((x) => x.receipt_version)).toEqual([1]);
+  });
+
+  it("refuses a non-signing job, a revoked key, a key not active at the statement time (whatever now says), a new version from a re-sign job and a reused version with other bytes (finding 3)", async () => {
+    // A claimed dispatch job of the action is not a signing job.
+    const a = await succeeded("B");
+    const [d] = (
+      await withOrg(pgx.worker, ten.B.org, (tx) =>
+        queryRows<Claim>(
+          tx,
+          sql`select job_id, claim_token, action_id
+              from claim_jobs(1000, ${T0.toISOString()}::timestamptz, 600, array['dispatch'])`,
+        ),
+      )
+    ).filter((x) => x.action_id === a);
+    if (d === undefined) throw new Error("the action's dispatch job was not claimed");
+    // A revoked key.
+    const revoked = await ownIssuerKey("https://api.revoked.example");
+    await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'other')", [revoked.kid]);
+    const c = await claimOf("B", a);
+    expect(
+      await code(record("B", c, signed(await core(a), 1, revoked, "https://api.revoked.example"))),
+    ).toBe("LRR04");
+    // Version 1 stored, then the content moves with its event.
+    expect(await record("B", c, signed(await core(a), 1))).toBe(1);
+    // The claimed dispatch job may not add key 2's signature of version 1 either.
+    expect(await code(record("B", d, signed(await core(a), 1, key2)))).toBe("23514");
+    await verified("B", a, "pass");
+    const r = await claimOrInsertResign("B", a);
+    expect(await code(record("B", r, signed(await core(a), 2)))).toBe("LRR05");
+    const c2 = await claimOf("B", a);
+    expect(await code(record("B", c2, signed(await core(a), 1)))).toBe("23514");
+    expect((await stored(a)).map((x) => x.receipt_version)).toEqual([1]);
+    expect(await record("B", c2, signed(await core(a), 2))).toBe(2);
+    // A key active only in 25 hours, with a claim and a `now` 26 hours ahead: still refused.
+    const ahead = new Date(Date.now() + 26 * 3_600_000);
+    const later = newKey();
+    await pgx.adminPool.query(
+      "select add_receipt_signing_key($1, $2, $3, now() + interval '25 hours')",
+      [later.kid, later.raw, ISS],
+    );
+    // Last: a claim 26 hours ahead takes every signing job whose lease has run out by then.
+    const b = await succeeded("A");
+    const cf = await claimOf("A", b, "receipt_sign", ahead);
+    expect(await code(record("A", cf, signed(await core(b), 1, later), pgx.worker, ahead))).toBe(
+      "LRR04",
+    );
+    expect(await stored(b)).toEqual([]);
+  });
+
+  it("a payload without receipt_version or iss is malformed, not drift or an unusable key (finding 4)", async () => {
+    const a = await succeeded("A");
+    const c1 = await claimOf("A", a);
+    const p = await input("A", c1);
+    expect(await record("A", c1, signed(p, 1))).toBe(1);
+    const r = await claimOrInsertResign("A", a);
+    expect(await code(record("A", r, raw(jcs({ ...p, iss: ISS }))))).toBe("23514");
+    expect(await code(record("A", r, raw(jcs({ ...p, receipt_version: 1 }))))).toBe("23514");
+    expect((await stored(a)).length).toBe(1);
+  });
+
+  it("stores only the JCS form: spaces, another key order or an escape a JCS encoder would not write are refused (finding 5)", async () => {
+    const a = await succeeded("B", site.B.id);
+    const c = await claimOf("B", a);
+    const p = await input("B", c);
+    const good = signed(p, 1);
+    const text = good.payload.toString("utf8");
+    const cases: [string, string][] = [
+      ["trailing newline", `${text}\n`],
+      ["a space", text.replace("{", "{ ")],
+      ["type first", JSON.stringify({ type: p.type ?? null, ...p, iss: ISS, receipt_version: 1 })],
+      [
+        "escaped slash",
+        text.replace("https://api.signer.example", "https:\\/\\/api.signer.example"),
+      ],
+      ["unicode escape", text.replace('"schema"', '"sch\\u0065ma"')],
+    ];
+    for (const [what, t] of cases) {
+      expect(t).not.toBe(text);
+      expect([what, await code(record("B", c, raw(t)))]).toEqual([what, "23514"]);
+    }
+    expect(await stored(a)).toEqual([]);
+    expect(await record("B", c, good)).toBe(1);
+  });
+
+  it("a revocation waits for a signer in flight with that key (finding 6)", async () => {
+    const iss = "https://api.race.example";
+    const key = await ownIssuerKey(iss);
+    const a = await succeeded("B");
+    const c = await claimOf("B", a);
+    const s = signed(await input("B", c), 1, key, iss);
+    const during = await withOrg(pgx.worker, ten.B.org, async (tx) => {
+      expect(await recordIn(tx, c, s)).toBe(1);
+      const cl = await pgx.adminPool.connect();
+      try {
+        await cl.query("begin");
+        await cl.query("set local lock_timeout = '300ms'");
+        return await code(cl.query("select revoke_receipt_signing_key($1, 'other')", [key.kid]));
+      } finally {
+        await cl.query("rollback");
+        cl.release();
+      }
+    });
+    expect(during).toBe("55P03");
+    // Once the signer committed, the revocation goes through, and the re-sign function sees the row.
+    await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'other')", [key.kid]);
+    expect((await stored(a)).map((x) => x.kid)).toEqual([key.kid]);
+  });
+
+  it("already signed counts only at the latest version; a skipped version is out of order, not drift (findings 7, 8)", async () => {
+    const a = await succeeded("A");
+    const c1 = await claimOf("A", a);
+    const p = await input("A", c1);
+    const s1 = signed(p, 1);
+    expect(await record("A", c1, s1)).toBe(1);
+    // A skipped version with the same content and no newer basis.
+    const c3 = await ownerSignJob("A", a);
+    expect(await code(record("A", c3, signed(p, 3)))).toBe("23514");
+    // Setup: a version 2 stored by the owner with the guards off; version 1's bytes again are no
+    // longer "already signed".
+    const v2 = Buffer.from('{"x":1}');
+    await pgx.adminPool.query(
+      `begin;
+       alter table receipt_signatures disable trigger user;
+       insert into receipt_signatures (id, org_id, action_id, receipt_version, kid, payload,
+         payload_sha256, signature, basis_event_seq, basis_report_count)
+       values (gen_random_uuid(), '${ten.A.org}', '${a}', 2, '${key1.kid}',
+         decode('${v2.toString("hex")}', 'hex'), sha256(decode('${v2.toString("hex")}', 'hex')),
+         decode(repeat('00', 64), 'hex'), 0, 0);
+       alter table receipt_signatures enable trigger user;
+       commit;`,
+    );
+    const r = await claimOrInsertResign("A", a);
+    expect(await code(record("A", r, s1))).toBe("23514");
+  });
+
+  it("the signature of one action's content is refused for another action, in one tenant and across two (finding 10)", async () => {
+    const x = await succeeded("A", site.A.id);
+    const y = await succeeded("A", site.A.id);
+    const cy = await claimOf("A", y);
+    expect(await code(record("A", cy, signed(await core(x), 1)))).toBe("LRR03");
+    // Created after that claim: claim_jobs takes every due job, of any org.
+    const b = await succeeded("B", site.B.id);
+    const cb = await claimOf("B", b);
+    expect(await code(record("B", cb, signed(await core(x), 1)))).toBe("LRR03");
+    expect(await code(record("B", cb, signed({ ...(await core(b)), action_id: x }, 1)))).toBe(
+      "LRR03",
+    );
+    expect([...(await stored(x)), ...(await stored(y)), ...(await stored(b))]).toEqual([]);
+  });
+
+  it("a sandbox action or an open execution is refused even with a job (finding 11)", async () => {
+    const [k] = await pgx.admin
+      .insert(apiKeys)
+      .values({
+        orgId: ten.B.org,
+        prefix: "lr_test_rrssbx01",
+        secretHash: hex("rrs-sandbox"),
+        scopes: ["actions:write"],
+        agentId: ten.B.agent,
+        sandbox: true,
+      })
+      .returning({ id: apiKeys.id });
+    const [box] = await withOrg(app, ten.B.org, (tx) =>
+      queryRows<{ id: string }>(tx, sql`select ensure_sandbox_budget('USD', 10000::numeric) as id`),
+    );
+    const sb = await startDelegated(app, { ...ten.B, budget: box?.id ?? "" }, k?.id ?? "", {
+      sandbox: true,
+    });
+    await reportDelegated(app, sb, "succeeded");
+    const cs = await ownerSignJob("B", sb.action);
+    await expectDbError(
+      record("B", cs, signed(await core(sb.action), 1)),
+      /this action is not signed/,
+    );
+    const open = await dispatching("A");
+    const co = await ownerSignJob("A", open);
+    const done = await succeeded("A");
+    await expectDbError(
+      record("A", co, signed(await core(done), 1)),
+      /the execution is not closed/,
+    );
+    expect([...(await stored(sb.action)), ...(await stored(open))]).toEqual([]);
+  });
+
+  it("a temporary table named like the writer's tables changes nothing (checklist §1)", async () => {
+    const a = await succeeded("A");
+    const c = await claimOf("A", a);
+    const s = signed(await input("A", c), 1);
+    const shadow = await withOrg(pgx.worker, ten.A.org, async (tx) => {
+      await tx.execute(sql`create temp table receipt_signatures (like public.receipt_signatures)`);
+      await tx.execute(
+        sql`create temp table receipt_signing_keys (like public.receipt_signing_keys)`,
+      );
+      await tx.execute(sql`create temp table actions (like public.actions)`);
+      expect(await recordIn(tx, c, s)).toBe(1);
+      const n = await queryRows<{ n: number }>(
+        tx,
+        sql`select count(*)::int as n from pg_temp.receipt_signatures`,
+      );
+      await tx.execute(
+        sql`drop table pg_temp.receipt_signatures, pg_temp.receipt_signing_keys, pg_temp.actions`,
+      );
+      return n[0]?.n;
+    });
+    expect(shadow).toBe(0);
+    expect((await stored(a)).map((x) => x.kid)).toEqual([key1.kid]);
   });
 });
