@@ -9,8 +9,8 @@ description = "Levyrail Python SDK: typed calls of the public v1 API, with the r
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
-license = "MIT"
-license-files = ["LICENSE"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Operating System :: OS Independent",

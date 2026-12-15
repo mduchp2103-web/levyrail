@@ -5,6 +5,7 @@
  * the browser keeps titles in its history and may sync them.
  */
 import { EMAIL_CHECK_PATH } from "./EmailCheck.js";
+import { MEMBERS_PATH, membersOn } from "./members.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
 import { REPORT_PATH } from "./Report.js";
@@ -27,16 +28,30 @@ const PAGES: Readonly<Record<string, string>> = {
 
 /** The same paths as the signed-in routes in App.tsx; anything else is "Page not found". */
 export function titleOf(path: string): string {
-  const action = /^\/actions\/[^/]+(\/receipt)?$/.exec(path);
+  const action = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path);
   const page =
     action !== null
-      ? action[1] === undefined
-        ? "Action"
-        : "Receipt"
+      ? decodes(action[1] ?? "")
+        ? action[2] === undefined
+          ? "Action"
+          : "Receipt"
+        : undefined
       : Object.hasOwn(PAGES, path)
         ? PAGES[path]
-        : undefined;
+        : path === MEMBERS_PATH && membersOn()
+          ? "Members"
+          : undefined;
   return `${page ?? "Page not found"} · Levyrail`;
+}
+
+/** As App.tsx's routes: an id with a malformed escape is no action, and its page is "not found". */
+function decodes(id: string): boolean {
+  try {
+    decodeURIComponent(id);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Signed out, every path shows the sign-in page. */

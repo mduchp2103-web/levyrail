@@ -286,10 +286,12 @@ describe("jobs", () => {
     expect((await state(a.id))[1]).toBe("UNKNOWN");
     const [ev] = (await db.select().from(actionEvents)).filter((e) => e.toStatus === "UNKNOWN");
     expect(ev?.reason).toBe("lease_expired");
-    expect((await db.select().from(jobs)).map((j) => `${j.kind}:${j.status}`).sort()).toEqual([
-      "dispatch:cancelled",
-      "reconcile:claimed",
-    ]);
+    expect(
+      (await db.select().from(jobs))
+        .filter((j) => j.kind !== "receipt_sign" && j.kind !== "receipt_resign")
+        .map((j) => `${j.kind}:${j.status}`)
+        .sort(),
+    ).toEqual(["dispatch:cancelled", "reconcile:claimed"]);
     expect(await failure(client.query("update jobs set status = 'queued'"))).toMatch(
       /only through claim_jobs/,
     );

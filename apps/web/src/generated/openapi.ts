@@ -848,6 +848,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The public numbers: the newest daily snapshot of four outcome counts, no rate (spec §6.6c; ADR-022 §2) */
+        get: operations["getPublicMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/plan-reservations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reserve a place for a paid plan: not a payment; the same 202 for a new and a known address (spec §6.6c; ADR-022 §4) */
+        post: operations["createPlanReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/.well-known/levyrail-receipt-keys.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5) */
+        get: operations["getReceiptKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1364,6 +1415,18 @@ export interface components {
         ConfirmEmailCheckRequest: {
             token: string;
         };
+        PlanReservationRequest: {
+            /** @description An address with one `@`, no blank or control character, at most 254 bytes of UTF-8 after the server normalises it (NFC, trimmed, lower case; spec §6.2). */
+            email: string;
+            /** @enum {string} */
+            plan: "plan_1" | "plan_2" | "plan_3";
+            clients: number;
+            /** @constant */
+            consent: true;
+            /** @enum {string} */
+            consent_text_version: "plan-reservation-v0";
+            human_check: string;
+        };
         ProposeGenericActionResponse: {
             /** Format: uuid */
             action_id: string;
@@ -1387,6 +1450,9 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             snapshot_hash: string;
+            x402?: {
+                nonce: string;
+            };
         };
         ReportResultResponse: {
             /** Format: uuid */
@@ -1882,6 +1948,55 @@ export interface components {
                     result: "pass" | "fail" | "unknown";
                     /** Format: date-time */
                     checked_at: string;
+                    evidence: {
+                        network: string;
+                        transaction: string | null;
+                        block: {
+                            number: string;
+                            hash: string;
+                        } | null;
+                        chain_specific: ({
+                            /** @constant */
+                            family: "evm";
+                            log_index: number;
+                            builder_codes: {
+                                source: string;
+                                /** @enum {string} */
+                                read: "ok" | "unavailable";
+                                present: boolean | null;
+                                levyrail_in_s: boolean | null;
+                            } | null;
+                        } | {
+                            /** @constant */
+                            family: "solana";
+                            outer: number;
+                            inner: number | null;
+                        }) | null;
+                        payer: (string) | null;
+                        payee: (string) | null;
+                        asset: (string) | null;
+                        amount: string | null;
+                        nonce: string;
+                        nonce_matched: boolean | null;
+                        final: boolean | null;
+                        sources: {
+                            label: string;
+                            reading_version: number | null;
+                            reading_sha256: string | null;
+                        }[];
+                        reason: string | null;
+                        failed: ("payee" | "amount" | "failed_transaction")[];
+                        /** Format: date-time */
+                        fetched_at: string;
+                    };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
                     evidence: null;
                 } | {
                     /** Format: uuid */
@@ -1918,6 +2033,8 @@ export interface components {
                 /** Format: date-time */
                 occurred_at: string;
             }[];
+            signatures?: components["schemas"]["ReceiptSignature"][];
+            unsigned_reason?: string | null;
         };
         MagicLinkResponse: {
             /** @constant */
@@ -2146,6 +2263,8 @@ export interface components {
                 /** Format: date-time */
                 occurred_at: string;
             }[];
+            signatures?: components["schemas"]["ReceiptSignature"][];
+            unsigned_reason?: string | null;
         };
         ActionStatusV1: {
             /** Format: uuid */
@@ -2366,6 +2485,7 @@ export interface components {
             } | null;
             mismatch: string[];
             note: string;
+            testnet?: boolean;
         };
         AuthProvidersResponse: {
             providers: string[];
@@ -2476,6 +2596,53 @@ export interface components {
                 /** @enum {string} */
                 role: "viewer" | "approver" | "admin" | "owner";
                 you: boolean;
+            }[];
+        };
+        PublicOutcomeCounts: {
+            verified: number;
+            failed: number;
+            unknown: number;
+            not_checked: number;
+        };
+        /** @description Below ten counted organisations all five counts are null; otherwise the three outcome fields are set, and `chain_verified_payments` and `signed_receipts` may be null on their own (spec §6.6c). */
+        PublicMetricsResponse: {
+            /** @description The start of the UTC day of the snapshot, `YYYY-MM-DDT00:00:00Z`. */
+            as_of: string;
+            outcomes_all_time: components["schemas"]["PublicOutcomeCounts"] | null;
+            outcomes_30d: components["schemas"]["PublicOutcomeCounts"] | null;
+            organizations_with_verified_action: number | null;
+            chain_verified_payments: number | null;
+            signed_receipts: number | null;
+        };
+        PlanReservationAccepted: Record<string, never>;
+        ReceiptSignature: {
+            receipt_version: number;
+            kid: string;
+            jws: string;
+            /** Format: date-time */
+            signed_at: string;
+        };
+        ReceiptKeysResponse: {
+            issuer: string;
+            keys: {
+                /** @constant */
+                kty: "OKP";
+                /** @constant */
+                crv: "Ed25519";
+                /** @constant */
+                alg: "EdDSA";
+                /** @constant */
+                use: "sig";
+                kid: string;
+                x: string;
+                status: string;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                activated_at: string;
+                retired_at: string | null;
+                revoked_at: string | null;
+                untrusted_from: string | null;
             }[];
         };
         PolicyDocumentRead: {
@@ -8106,6 +8273,185 @@ export interface operations {
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPublicMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The newest snapshot; a field not measured yet is null */
+            200: {
+                headers: {
+                    /** @description `public, max-age=3600` when `as_of` is today (UTC), `public, max-age=60` for an older snapshot (spec §6.6c). */
+                    "Cache-Control"?: "public, max-age=3600" | "public, max-age=60";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicMetricsResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description service_unavailable (no snapshot yet, or the read failed) */
+            503: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPlanReservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanReservationRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted; nothing tells whether the address was already there */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanReservationAccepted"];
+                };
+            };
+            /** @description validation_failed or turnstile_failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited (five per IP per hour, three per address per day) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description service_unavailable (the human check is not configured, or the daily ceiling of attempts is reached) */
+            503: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getReceiptKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keys of this deployment's issuer */
+            200: {
+                headers: {
+                    /** @description `public, max-age=300`, never `no-store` (spec §6.6d). */
+                    "Cache-Control"?: "public, max-age=300";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptKeysResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment cannot serve its keys now: no receipt issuer is configured, or a key cannot be listed as this document requires) */
+            503: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {

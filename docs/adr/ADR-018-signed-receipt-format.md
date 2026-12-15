@@ -11,6 +11,14 @@
   ADR-018a cites this ADR by the numbers of the interface post: its "ADR-018 §1" (the header) is
   §4 here and its "ADR-018 §8" (wording) is §7; §2, §5, §6 and §7 match. C1 aligns them in
   ADR-018a's next edit.
+- Amended:
+  - by ADR-023 §4.3 (merged): `untrusted_from` on a revoked key (§5) and the result
+    `key_revoked_anchored_before` (§6, §7);
+  - by #1388, after the contract review of #1387: a receipt whose current content is not signed
+    while an older version is: `unsigned_reason` (§4), the two compare paths and the verdict
+    `older_version_signed` (§6, §7);
+  - by #1404 (spec §6.6d): the keys route answers `503 service_unavailable` when it cannot serve a
+    conforming key set; its problem answers are `no-store` (§5).
 - Owner of the code that follows: the spec, the contract, the canonicalizer, the payload schema, the
   shared test vectors and both verifier libraries are C3's; the database, `receipt_sign_input` and
   the worker's signer are C1's (ADR-018a §5); the JWKS route, `render.yaml`, the ops script and the
@@ -88,11 +96,28 @@ erased org's are not signed at all.
 - **On the receipts:** `signatures: [{ "receipt_version", "kid", "jws", "signed_at" }]` on the
   private receipt (`GET /v1/actions/{id}/receipt`) and, for an eligible action, on
   `GET /public/receipts/{public_id}`. Only the action's own rows (C4 point 6), sorted by
-  `receipt_version` from newest, then `signed_at` from oldest. `[]` means not signed (§7). The
-  field is `planned` in the spec until the worker signs on production. `receipt_version`, `kid` and
-  `signed_at` beside the JWS are not signed; the verifier trusts only the values inside the JWS and
-  refuses an entry whose labels differ from them (§6). `signed_at` is the time Levyrail recorded the
-  signature, not part of it.
+  `receipt_version` from newest, then `signed_at` from oldest. `[]` means not signed (§7); a
+  non-empty list does not by itself mean that the content shown is signed (`unsigned_reason`,
+  below). The field is `planned` in the spec until the worker signs on production.
+  `receipt_version`, `kid` and `signed_at` beside the JWS are not signed; the verifier trusts only
+  the values inside the JWS and refuses an entry whose labels differ from them (§6). `signed_at` is
+  the time Levyrail recorded the signature, not part of it.
+- **`unsigned_reason` (amended, #1388)** beside `signatures[]` says whether the action's **current
+  content** is signed. The API always shows current content, and an unsigned version has no
+  number (ADR-018a §2.4 step 6 assigns it at signing), so the rule is stated on content:
+  - `null` exactly when what `receipt_sign_input` returns for the action now equals the newest
+    stored payload, apart from `iss` and `receipt_version`. It is never decided by the job's
+    `basis`: a report that changes no field leaves the content signed. A change in a field the
+    public receipt does not show still counts.
+  - Otherwise the reason (§7, spec §6.6d). With `signatures: []` it is any of them. With older
+    signatures it is only `not_signed_yet` (the job is pending, or signing is off) or
+    `held_for_review` (over 16 KiB, or drift). `sandbox` and `before_signing_started` describe an
+    action that was never signed, so they never come with a signature.
+
+  Example: version 1 is signed, and the content then moves on (a later verification) and is not
+  signed yet. The public receipt shows no version number, so without this field a verifier could
+  not tell that honest receipt from one whose content was changed.
+
 - **The public receipt gains a field.** Its body stays the copy of spec §6.6's allowlist, and
   `signatures[]` is added to that allowlist in the spec PR (rule 8: this changes what the public
   receipt says). The JWS payload shows more than the generic §6.6 fields: `execution.status` and
@@ -103,7 +128,9 @@ erased org's are not signed at all.
 
 ## 5. Public keys: `GET /.well-known/levyrail-receipt-keys.json`
 
-No credential, `Cache-Control: public, max-age=300`, never `no-store`. Reads only
+No credential, `Cache-Control: public, max-age=300`, never `no-store` (the key set; a problem
+answer of this route, such as the `503` when no conforming key set can be served, is `no-store`,
+amended #1404). Reads only
 `receipt_signing_keys` (ADR-018a §2.3). The body is a JWKS (RFC 7517) with Levyrail members:
 
 ```json
@@ -170,7 +197,8 @@ No credential, `Cache-Control: public, max-age=300`, never `no-store`. Reads onl
 - **Against a shown receipt:** `compareReceipt(payload, receipt)` returns `payload_mismatch` with the
   list of fields that differ. Times are compared as instants at millisecond precision (the receipt's
   may carry more digits), never as strings. Mapping per receipt shape:
-  - both shapes: `action_id`, `type`, `snapshot.hash`, `target.host` (both absent counts as equal);
+  - both shapes: `action_id`, `type`, `snapshot.hash`, `target.host` (both absent counts as equal;
+    present on one side only is a mismatch);
   - the private receipt: `execution.status` and `closed_at` from its execution axis,
     `verification.status` from its verification axis, `evidence_level`, `receipt_version` when it
     shows one, and `verification.results[]` as the checks (`check`, `result`, `checked_at`) as an
@@ -179,16 +207,39 @@ No credential, `Cache-Control: public, max-age=300`, never `no-store`. Reads onl
     `closed_at`, `verification.status`), and each shown passing check, which must be in the payload;
     the payload may hold more checks, since §6.6 shows passing public checks only.
 - **The receipt-level verdict** `verifyReceiptSignatures(receipt, jwks, options)`:
-  1. `signatures: []` gives `unsigned`, never `invalid`;
+  1. `signatures: []` gives `unsigned`, never `invalid` (with the receipt's `unsigned_reason`);
   2. each entry is verified; an entry whose `receipt_version` or `kid` label differs from the JWS's
      payload `receipt_version` or header `kid`, or whose payload `action_id` differs from the
      receipt's, is `malformed`;
   3. entries are grouped by the payload's `receipt_version`; the newest version decides; within it
-     the best result wins, in this order: `valid` > `valid_key_retired` > `key_revoked` >
-     `unknown_kid` > `invalid_signature` = `malformed` = `wrong_issuer`; every entry counted as valid
-     in one version must carry byte-identical payloads, else the version is `malformed`;
-  4. a valid verdict also runs `compareReceipt` against the receipt; a mismatch turns it into
-     `payload_mismatch`.
+     the best result wins, in this order: `valid` > `valid_key_retired` >
+     `key_revoked_anchored_before` (ADR-023 §4.3) > `key_revoked` > `unknown_kid` >
+     `invalid_signature` = `malformed` = `wrong_issuer`; every entry counted as valid in one
+     version must carry byte-identical payloads, else the version is `malformed`;
+  4. then one of two compares (amended, #1388), for a step 3 result of `valid`,
+     `valid_key_retired` or `key_revoked_anchored_before`. Any other result stays as it is.
+     - **`unsigned_reason` is `null` or absent** (a copy saved before the field existed reads as
+       `null`): the full `compareReceipt`. A mismatch gives `payload_mismatch`; otherwise the step
+       3 result stands.
+     - **`unsigned_reason` is any other value** (an unknown value too; it is an open set): the
+       current content is not the signed one. Only what no later version can change is compared:
+       `action_id`, `type`, `snapshot.hash` and `target.host` (fixed when the action is created or
+       approved, ADR-018a §2.5; signing happens after execution closes, so rule 4's invalidation
+       before dispatch cannot change them between signed versions). When the signed payload's
+       `execution.status` is `SUCCEEDED` or `FAILED`, which are final (only `UNKNOWN` may still
+       change, migrations 0013, 0014, 0053), its `execution.status` and `closed_at` are compared too
+       where the receipt shows them. A mismatch gives `payload_mismatch`. Otherwise the verdict is
+       `older_version_signed`, carrying the newest signed version's number, its step 3 result and
+       its payload. A drift held for review that touched one of these fields gives
+       `payload_mismatch` on an honest receipt; that is intended, since nothing signed then
+       matches.
+
+  `older_version_signed` never reads as "signed": the content shown is not. What it cannot do:
+  off-line, an edited copy with `unsigned_reason` set cannot be told from an honest newer version,
+  so an edit of a mutable field (verification, checks) reads as `older_version_signed` instead of
+  `payload_mismatch`. That is no stronger than removing `signatures[]`, which already reads as not
+  signed. The UI therefore shows what version M's payload says (its execution and verification
+  status) next to the text, and "what is shown here is not covered by that signature" (§7).
 
   An older version signed only by a revoked key stays `key_revoked`, because ADR-018a §2.7 re-signs
   only the latest version (C4 (c)); the user text says so (§7). Removing the newer entries from a
@@ -203,26 +254,37 @@ No credential, `Cache-Control: public, max-age=300`, never `no-store`. Reads onl
   (`jku`, `crit`), wrong `typ` or `alg` (`none`, `HS256`), four parts, non-canonical base64url →
   `malformed`; another issuer, a borrowed JWKS `issuer` → `wrong_issuer`; receipt-level: X's JWS on
   receipt Y → `malformed` (step 2); v1's JWS labelled `receipt_version: 2` → `malformed`; v1's JWS
-  correctly labelled on a receipt showing v2's content → `payload_mismatch`; a newer version with one
-  revoked and one invalid signature → `key_revoked`. Keys in the vectors are test keys made for them
+  correctly labelled on a receipt showing v2's content, with `unsigned_reason: null` →
+  `payload_mismatch`; a newer version with one revoked and one invalid signature → `key_revoked`.
+  With `unsigned_reason` set (amended, #1388): v1 signed, v2's content and `not_signed_yet` →
+  `older_version_signed` (version 1, `valid`); the same with `held_for_review`, and with an
+  unknown reason → `older_version_signed`; the same with v1 signed by a retired key →
+  `older_version_signed` (version 1, `valid_key_retired`); v1 and v2 signed under v3's content →
+  `older_version_signed` (version 2); the newest entry `invalid_signature` → `invalid_signature`;
+  a revoked key → `key_revoked`; a different `type`, `snapshot.hash` or `target.host`, `target`
+  present on one side only, and a v1 payload with `FAILED` under a receipt showing `SUCCEEDED` →
+  `payload_mismatch`. Keys in the vectors are test keys made for them
   and marked so.
 
 ## 7. What a person sees
 
-| Case                                                                                | Text (English; the UI translates)                                                                                                                    |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `valid` / `valid_key_retired`                                                       | "Signed by Levyrail (version N)" with the `kid`; retired adds "key since retired"; `signed_at` as "recorded by Levyrail (not part of the signature)" |
-| `key_revoked`                                                                       | "Signature no longer trusted: Levyrail revoked this key on <date>"                                                                                   |
-| `invalid_signature`, `malformed`, `wrong_issuer`, `unknown_kid`, `payload_mismatch` | "This signature does not check out"                                                                                                                  |
-| `[]`, a sandbox action                                                              | "Sandbox actions are not signed"                                                                                                                     |
-| `[]`, the receipt is held for manual review (too large, drift)                      | "Not signed: held for review by Levyrail"                                                                                                            |
-| `[]`, last change before the first key's `activated_at`, none since                 | "Not signed: issued before receipt signing started"                                                                                                  |
-| `[]`, otherwise                                                                     | "Not signed yet"                                                                                                                                     |
-| an older version, only `key_revoked`, newer one valid                               | the newer version's verdict, and "an earlier version's signature used a revoked key"                                                                 |
+| Case                                                                                | Text (English; the UI translates)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `valid` / `valid_key_retired`                                                       | "Signed by Levyrail (version N)" with the `kid`; retired adds "key since retired"; `signed_at` as "recorded by Levyrail (not part of the signature)"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `key_revoked`                                                                       | "Signature no longer trusted: Levyrail revoked this key on <date>"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `invalid_signature`, `malformed`, `wrong_issuer`, `unknown_kid`, `payload_mismatch` | "This signature does not check out"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `[]`, a sandbox action                                                              | "Sandbox actions are not signed"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `[]`, the receipt is held for manual review (too large, drift)                      | "Not signed: held for review by Levyrail"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `[]`, last change before the first key's `activated_at`, none since                 | "Not signed: issued before receipt signing started"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `[]`, otherwise                                                                     | "Not signed yet"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| an older version, only `key_revoked`, newer one valid                               | the newer version's verdict, and "an earlier version's signature used a revoked key"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `key_revoked` while `unsigned_reason` is set (amended, #1388)                       | "Not signed; an earlier version's signature is no longer trusted: Levyrail revoked its key on <date>"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `older_version_signed` (amended, #1388)                                             | "Not signed yet: this content is newer than version M, which was signed by Levyrail", with version M's execution and verification status and "what is shown here is not covered by that signature"; held: "Not signed: held for review by Levyrail; version M was signed by Levyrail"; a reason the UI does not know: "Not signed; version M was signed by Levyrail"; an inner `valid_key_retired` adds "key since retired"; an inner `key_revoked_anchored_before`: "Not signed yet; version M was signed with a key Levyrail later revoked, and was anchored on <chain> on <date>, before the key was at risk" (ADR-023 §4.3), never plain "signed by Levyrail" |
 
 - An unsigned receipt is shown exactly as before; "Not signed" is a neutral label, never an error,
   and the verifier says `unsigned`, not `invalid`. No old receipt is signed afterwards in v1 unless
   it changes (§3). The API tells the UI which `[]` case applies; the cases are listed in the spec PR.
+  The same field says why the shown version is not signed when an older one is (§4, amended).
 - "Signed by Levyrail" means Levyrail recorded this receipt as shown. It never says "verified" for a
   state that is not `VERIFIED` (rule 6), and nothing reads as a compliance, tax or legal claim (rule
   10). Public pages and marketing say "signed" only once signing runs on production (founder,
@@ -274,7 +336,12 @@ Rejected:
    vector bytes, and Python's check accepts exactly the same set.
 3. Verifier, both libraries, on the shared vectors of §6: each case gives the same result in both.
 4. `compareReceipt`: each listed field changed alone gives `payload_mismatch` with that field; a
-   public receipt with fewer checks than the payload does not.
+   public receipt with fewer checks than the payload does not. With `unsigned_reason` set (§6 step
+   4, amended): each fixed field, and the execution status and `closed_at` under a final signed
+   status, changed alone gives `payload_mismatch`; verification, `evidence_level`, checks, and the
+   execution under a signed `UNKNOWN` do not. The cases with `key_revoked_anchored_before` in
+   either compare path need the on-chain result as an input, so their vectors live with ADR-023's
+   (ADR-023 §9).
 5. The JWKS route (C2): no private member, every status, a future `activated_at`, no credential
    needed, the cache header; the spec's tenant sweep lists it as served without a path parameter.
 6. Two tenants (with ADR-018a §4 item 4): org B never sees org A's signatures on either receipt.
