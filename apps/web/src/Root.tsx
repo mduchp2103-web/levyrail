@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { App, type AppProps } from "./App.js";
 import { BusyMark } from "./busy.js";
 import { createApiClient } from "./api.js";
@@ -10,6 +10,7 @@ import { usePath } from "./router.js";
  * signed-in app is not mounted there at all and no session is asked for (dashboard-screens.md).
  */
 const NOT_PUBLIC = "Not found. This receipt does not exist or is not public.";
+export const PUBLIC_TITLE = "Public receipt · Levyrail";
 
 /** `notice` is shown above every screen: the development fake passes "FAKE DATA…" through it. */
 export function Root({ client, humanCheck, notice }: AppProps & { readonly notice?: string }) {
@@ -37,7 +38,12 @@ function Screens({ client, humanCheck }: AppProps) {
     () => client ?? createApiClient((url, init) => fetch(url, { ...init, credentials: "omit" })),
     [client],
   );
-  if (path === "/r" || path.startsWith("/r/")) {
+  const isPublic = path === "/r" || path.startsWith("/r/");
+  // The tab of a public receipt names the page (WCAG 2.4.2); the signed-in app sets its own.
+  useEffect(() => {
+    if (isPublic) document.title = PUBLIC_TITLE;
+  }, [isPublic]);
+  if (isPublic) {
     // Exactly one segment is a public id; anything else under /r/ is the same 404.
     const encoded = /^\/r\/([^/]+)$/.exec(path)?.[1];
     try {
