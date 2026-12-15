@@ -20,6 +20,7 @@ import {
   usageRecords,
   withOrg,
 } from "@levyrail/db";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { json, missingId, useApiFixture } from "./api-fixture.js";
 import {
@@ -35,12 +36,43 @@ import {
 } from "./delegated.js";
 import { type Tenant, tenant, workflow } from "../../packages/db/test/action-fixtures.js";
 import { createOrg } from "../../packages/db/test/fixtures.js";
-import { type FreshPostgres, describePg, freshPostgres } from "../../packages/db/test/pg.js";
+import {
+  type FreshPostgres,
+  describePg,
+  freshPostgres,
+  queryRows,
+} from "../../packages/db/test/pg.js";
 
 const PRICE = "anthropic/claude-haiku-5-5/2026-11-25";
 const HOLD = 510_000n; // ADR-004a §6
 const LIMIT = 2_000_000n; // three holds fit (1 530 000), a fourth would not (2 040 000)
 const RACERS = 12;
+
+/** ADR-004c §2.4: every (budget, month) where the running total and the raw scan differ. */
+const drift = (pg: FreshPostgres) =>
+  queryRows<{ budget_id: string; month: string }>(
+    pg.admin,
+    sql`select budget_id, month::text from budget_month_spent_drift()`,
+  );
+/**
+ * The UTC month of a budget's latest cost entry (not of `now()`, so a run across a month boundary
+ * reads the month the flows wrote), with the stored running total and the raw scan for it.
+ */
+const spentPair = async (pg: FreshPostgres, budget: string) => {
+  const [row] = await queryRows<{ stored: string | null; raw: string }>(
+    pg.admin,
+    sql`with m as (
+          select date_trunc('month', max(ce.occurred_at) at time zone 'UTC')::date as month
+            from cost_entries ce join cost_reservations cr on cr.operation_id = ce.operation_id
+           where cr.budget_id = ${budget})
+        select (select s.spent_num::text || '/' || s.spent_den::text from budget_spent_months s
+                 where s.budget_id = ${budget} and s.month = m.month) as stored,
+               (select r.num::text || '/' || r.den::text
+                  from budget_month_spent_raw(${budget}, m.month) r) as raw
+          from m where m.month is not null`,
+  );
+  return row;
+};
 
 describePg("budget — concurrent reservations at the limit", () => {
   let pg: FreshPostgres;
@@ -662,5 +694,18 @@ describePg("budget — LEV-004 write paths of a generate operation (ADR-004b)", 
     await expect(release(b)).rejects.toMatchObject({ code: "operation_not_found" });
     expect((await rowsOf(b)).hold?.status).toBe("RESERVED");
     expect((await rowsOf(b)).events.filter((e) => e.toStatus === "RELEASED")).toEqual([]);
+  });
+
+  it("ADR-004c (#745 item 4): after every write path above, the running total equals the raw scan, per tenant", async () => {
+    // Runs after the tests above in this block (they metered entries for both tenants, and a
+    // duplicate that must not count); alone it fails on the non-zero check by design.
+    expect(await drift(pg)).toEqual([]);
+    for (const k of ["A", "B"] as const) {
+      const pair = await spentPair(pg, ten[k].budget);
+      // The flows above wrote entries for this tenant, and the stored total is that month's scan.
+      expect(pair, k).toBeDefined();
+      expect(pair?.stored, k).toBe(pair?.raw);
+      expect(pair?.stored, k).not.toBe("0/1");
+    }
   });
 });

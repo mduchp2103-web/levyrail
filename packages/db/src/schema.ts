@@ -2858,6 +2858,39 @@ export const costEntries = pgTable(
   ],
 );
 
+/**
+ * A budget's spent of one UTC month as a running total (ADR-004c §2.1): the value the scan of the
+ * reserve step computed before its floor at 0, kept by `cost_entries_month_spent` in each entry's
+ * own transaction. A projection, rebuildable from `cost_entries`; no role but the owner writes it.
+ */
+export const budgetSpentMonths = pgTable(
+  "budget_spent_months",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    budgetId: uuid("budget_id")
+      .notNull()
+      .references(() => budgets.id),
+    /** The first day of the UTC month. */
+    month: date("month", { mode: "string" }).notNull(),
+    spentNum: bigNumeric("spent_num").notNull(),
+    spentDen: bigNumeric("spent_den").notNull(),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "budget_spent_months_pk", columns: [t.budgetId, t.month] }),
+    ...rationalChecks("budget_spent_months", "spent", t.spentNum, t.spentDen),
+    // Reduced, as cost_entries, but with no bigint bound: a month's sum may exceed it (§2.1).
+    check(
+      "budget_spent_months_spent_reduced",
+      sql`(${t.spentNum} = 0 AND ${t.spentDen} = 1) OR (${t.spentNum} <> 0 AND gcd(${t.spentNum}, ${t.spentDen}) = 1)`,
+    ),
+    check("budget_spent_months_first_day", sql`extract(day FROM ${t.month}) = 1`),
+    index("budget_spent_months_org_idx").on(t.orgId),
+  ],
+);
+
 // LEV-012 S5 (ADR-007 §2.3–§2.4, docs/lev-012/spec.md §7): migration 0052.
 /** The longest life of an execution token, in seconds (ADR-007 §2.3). */
 export const EXECUTION_TOKEN_MAX_TTL_SECONDS = 600;
