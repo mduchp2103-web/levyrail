@@ -315,6 +315,23 @@ describePg("receipt signing jobs (0115, real Postgres)", () => {
     );
   });
 
+  it("only the worker role may execute defer_job: not the app, not the API login", async () => {
+    const rows = await queryRows<{ role: string; run: boolean }>(
+      pgx.admin,
+      sql`select r.rolname::text as role,
+                 has_function_privilege(r.oid, 'defer_job(uuid,uuid,timestamptz)', 'EXECUTE') as run
+            from pg_roles r
+           where r.rolname in ('levyrail_app', 'levyrail_auth', 'levyrail_ops', 'levyrail_worker')
+           order by 1`,
+    );
+    expect(rows).toEqual([
+      { role: "levyrail_app", run: false },
+      { role: "levyrail_auth", run: false },
+      { role: "levyrail_ops", run: false },
+      { role: "levyrail_worker", run: true },
+    ]);
+  });
+
   it("signing jobs, queued and claimed, do not block an erasure, which leaves them as they were", async () => {
     const t = ten.C;
     const a = await dispatching("C");
@@ -346,7 +363,9 @@ describePg("receipt signing jobs (0115, real Postgres)", () => {
       [p?.id],
     );
     expect(r.rows.length).toBeGreaterThan(0);
-    // The worker ends them later (ADR-018a §2.8); the erasure does not touch jobs.
+    // Kept: the erasure does not touch jobs (ADR-018a §2.8). The worker ends them, and the
+    // erasure gate of receipt_sign_input refuses to sign them (that function and its test of
+    // "claimed after an erasure: nothing signed, no signature stored" come with PR 2b).
     expect(await receiptJobs(a)).toEqual(["receipt_sign:claimed", "receipt_sign:queued"]);
     expect(await receiptJobs(b)).toEqual(["receipt_sign:claimed"]);
   });
