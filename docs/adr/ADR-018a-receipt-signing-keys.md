@@ -34,6 +34,9 @@ database check **what** was signed (the payload's content against its own rows) 
 - Each key is bound to one issuer (`iss` of ADR-018, the API's public origin), stored with the key.
   A payload whose `iss` differs from its key's issuer is refused (§2.4). Staging and production
   therefore never share a key.
+- The issuer is configuration, not a secret: `LEVYRAIL_RECEIPT_ISSUER`, the same value on the API
+  (the JWKS's `issuer`) and the worker (the payload's `iss`), checked against the contract's
+  `ReceiptIssuer` (#278 7730570348, 7732495710).
 
 ### 2.2 Where the private key lives
 
@@ -63,16 +66,16 @@ database check **what** was signed (the payload's content against its own rows) 
 
 A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row per key:
 
-| Column         | Notes                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------ |
-| `kid`          | primary key, format and hash checked as §2.1                                               |
-| `alg`, `crv`   | `EdDSA`, `Ed25519` (checks)                                                                |
-| `public_key`   | `bytea`, exactly 32 bytes                                                                  |
-| `issuer`       | the `iss` this key signs for                                                               |
-| `created_at`   | when the row was added                                                                     |
-| `activated_at` | the earliest time the worker may sign with it; at least 24 hours after `created_at` (§2.6) |
-| `retired_at`   | set once; no new signature after it, old ones stay valid                                   |
-| `revoked_at`   | set once; with `revoke_reason` ∈ `compromised`, `lost`, `other`                            |
+| Column         | Notes                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------- |
+| `kid`          | primary key, format and hash checked as §2.1                                                   |
+| `alg`, `crv`   | `EdDSA`, `Ed25519` (checks)                                                                    |
+| `public_key`   | `bytea`, exactly 32 bytes                                                                      |
+| `issuer`       | the `iss` this key signs for; the contract's `ReceiptIssuer` (labels ≤ 63, ≤ 267 in all, 0116) |
+| `created_at`   | when the row was added                                                                         |
+| `activated_at` | the earliest time the worker may sign with it; at least 24 hours after `created_at` (§2.6)     |
+| `retired_at`   | set once; no new signature after it, old ones stay valid                                       |
+| `revoked_at`   | set once; with `revoke_reason` ∈ `compromised`, `lost`, `other`                                |
 
 - A global reference table, like `price_versions` (amended with PR 1, migration 0114): no
   row-level security, `SELECT` for `levyrail_app` (and `levyrail_worker`, which inherits it), no
@@ -160,8 +163,9 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
      its refusal (`LRE01 content_erased`) is mapped to `receipt_org_erased` inside the function;
      then it ends the job (`finish_job`). Step 6 reads stored signatures without row locks, so
      erasure's `DELETE` of them cannot form a lock cycle with a signer.
-- Each refusal raises one of five codes (as `MESSAGE` with a fixed SQLSTATE per class), and the
-  worker acts on the class:
+- Each refusal raises one of five codes (as `MESSAGE` with a fixed SQLSTATE per class: `LRR01`
+  `receipt_already_signed`, `LRR02` `receipt_org_erased`, `LRR03` `receipt_content_changed`,
+  `LRR04` `receipt_key_unusable`, `LRR05` `receipt_drift`), and the worker acts on the class:
   - `receipt_already_signed` (step 6) and `receipt_org_erased` (§2.8): the worker ends the job as
     done;
   - `receipt_content_changed` (step 5 differs: the action's content moved between the worker's read
@@ -206,6 +210,15 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
     signed as a new version; the catalog test below is what keeps such paths from existing. PR 2
     adds a test per source: each change leaves exactly one queued job and a newer `basis`; and a
     catalog test that fails if a later migration writes a payload field from anywhere else.
+- **`target.host`** (amends ADR-018 §2 and spec §6.6; C4 7733163522): the public host of the
+  action's **site** `base_url`, through the one public-host rule (`receipt_public_host`, defined by
+  the shared vectors of #1394), the host ASCII lower-cased and its port dropped. `cms_sites` is
+  append-only (0013) and an action's site is fixed at create, so the host is the same in every
+  signed version. A host that is not public, and every action without a site (generic actions),
+  give no `target` at all. Both receipts show this same value as `target.host`: the public receipt
+  takes it instead of the host of the `public_url` evidence link, which stays a link; the private
+  receipt gains it for a `cms_post` (C3 contract and spec, C2 route). `compareReceipt`'s strict
+  rule then holds for both shapes.
 - `jobs_one_open_per_action_kind` (0013: one queued or claimed job per action and kind) leaves out
   the two new kinds; instead a partial unique index allows at most one **queued** job of each of
   them per action. A claimed `receipt_sign` job and one queued behind it may coexist, so an event
