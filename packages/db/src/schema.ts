@@ -1491,7 +1491,12 @@ export const JOB_KINDS = [
   "expire",
   // ADR-012 §2.4: the VAT information of a settled action whose snapshot states VAT facts.
   "vat.info",
+  // ADR-018a §2.5: sign the action's receipt after a change, and re-sign after a revocation.
+  "receipt_sign",
+  "receipt_resign",
 ] as const;
+/** The signing kinds (ADR-018a §2.5): at most one queued job each per action, any number done. */
+export const RECEIPT_JOB_KINDS = ["receipt_sign", "receipt_resign"] as const;
 export const JOB_STATUSES = ["queued", "claimed", "done", "cancelled"] as const;
 export const ATTEMPT_OUTCOMES = ["succeeded", "failed", "unknown"] as const;
 
@@ -1585,6 +1590,10 @@ export const orgDailyUsage = pgTable(
   ],
 );
 
+/** A member's role in one client org (ADR-017 §2.1); the same list as the API contract's. */
+export const MEMBER_ROLES = ["viewer", "approver", "admin", "owner"] as const;
+export type MemberRole = (typeof MEMBER_ROLES)[number];
+
 /** A person who may approve (ADR-001 §2); `person_id` links a signed-in person (ADR-005 §2.2). */
 export const users = pgTable(
   "users",
@@ -1597,8 +1606,16 @@ export const users = pgTable(
     createdAt: createdAt(),
     /** Set only by account provisioning (ADR-005 §2.2); null for users created before it. */
     personId: uuid("person_id").references(() => people.id),
+    /**
+     * ADR-017 §2.1: changed only by the table owner (guard trigger of 0109). The default is
+     * today's meaning: every user may do everything.
+     */
+    role: text("role").notNull().default("owner"),
   },
-  (t) => [unique("users_person_id_org_id_key").on(t.personId, t.orgId)],
+  (t) => [
+    unique("users_person_id_org_id_key").on(t.personId, t.orgId),
+    oneOf("users", t.role, "role", MEMBER_ROLES),
+  ],
 );
 
 /**
@@ -2255,9 +2272,15 @@ export const approvals = pgTable(
     snapshotHash: text("snapshot_hash").notNull(),
     decidedAt: tstz("decided_at").notNull(),
     recordedAt: recordedAt(),
+    /**
+     * The approver's role when the decision was made (ADR-017 §2.6, §2.7), set by the insert
+     * trigger of 0110 from the `users` row, whatever the caller passes. Rows before 0110: `owner`.
+     */
+    approverRole: text("approver_role").notNull().default("owner"),
   },
   (t) => [
     oneOf("approvals", t.decision, "decision", ["approve", "reject"]),
+    oneOf("approvals", t.approverRole, "approver_role", ["approver", "admin", "owner"]),
     hexSha256Check("approvals", t.snapshotHash, "snapshot_hash"),
   ],
 );
@@ -2327,7 +2350,13 @@ export const jobs = pgTable(
     ),
     uniqueIndex("jobs_one_open_per_action_kind")
       .on(t.actionId, t.kind)
-      .where(sql`${t.status} IN ('queued', 'claimed')`),
+      .where(
+        sql`${t.status} IN ('queued', 'claimed') AND ${t.kind} NOT IN ('receipt_sign', 'receipt_resign')`,
+      ),
+    // ADR-018a §2.5: a claimed signing job and one queued behind it may coexist.
+    uniqueIndex("jobs_one_queued_receipt_job")
+      .on(t.actionId, t.kind)
+      .where(sql`${t.status} = 'queued' AND ${t.kind} IN ('receipt_sign', 'receipt_resign')`),
     index("jobs_due_idx").on(t.status, t.runAfter),
   ],
 );
@@ -2837,6 +2866,39 @@ export const costEntries = pgTable(
       "cost_entries_text",
       sql`btrim(${t.sourceRef}) <> '' AND (${t.level} IS NULL OR btrim(${t.level}) <> '')`,
     ),
+  ],
+);
+
+/**
+ * A budget's spent of one UTC month as a running total (ADR-004c §2.1): the value the scan of the
+ * reserve step computed before its floor at 0, kept by `cost_entries_month_spent` in each entry's
+ * own transaction. A projection, rebuildable from `cost_entries`; no role but the owner writes it.
+ */
+export const budgetSpentMonths = pgTable(
+  "budget_spent_months",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    budgetId: uuid("budget_id")
+      .notNull()
+      .references(() => budgets.id),
+    /** The first day of the UTC month. */
+    month: date("month", { mode: "string" }).notNull(),
+    spentNum: bigNumeric("spent_num").notNull(),
+    spentDen: bigNumeric("spent_den").notNull(),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "budget_spent_months_pk", columns: [t.budgetId, t.month] }),
+    ...rationalChecks("budget_spent_months", "spent", t.spentNum, t.spentDen),
+    // Reduced, as cost_entries, but with no bigint bound: a month's sum may exceed it (§2.1).
+    check(
+      "budget_spent_months_spent_reduced",
+      sql`(${t.spentNum} = 0 AND ${t.spentDen} = 1) OR (${t.spentNum} <> 0 AND gcd(${t.spentNum}, ${t.spentDen}) = 1)`,
+    ),
+    check("budget_spent_months_first_day", sql`extract(day FROM ${t.month}) = 1`),
+    index("budget_spent_months_org_idx").on(t.orgId),
   ],
 );
 
@@ -4340,5 +4402,89 @@ export const receiptPublications = pgTable(
       sql`CASE WHEN ${t.public} THEN ${t.publicId} IS NOT NULL AND ${t.publicId} ~ '^[A-Za-z0-9_-]{21}[AQgw]$' ELSE ${t.publicId} IS NULL END`,
     ),
     index("receipt_publications_action_idx").on(t.actionId, t.seq),
+  ],
+);
+
+// ADR-018a §2.3–§2.4 (signed receipts, wave 2): the public keys that sign receipts and the
+// signatures. Written only by owner functions; see the migration for the guards.
+export const RECEIPT_KEY_REVOKE_REASONS = ["compromised", "lost", "other"] as const;
+/**
+ * One Ed25519 public key that signs receipts for one issuer (ADR-018a §2.3). Global (the keys are
+ * Levyrail's, not a tenant's): `levyrail_app` (and the worker) reads it, no runtime role writes it.
+ * Rows are added, retired and revoked only by the three owner functions; nothing else ever changes.
+ */
+export const receiptSigningKeys = pgTable(
+  "receipt_signing_keys",
+  {
+    /** `lr-<yyyymm>-<first 8 hex of sha256(public_key)>` (ADR-018a §2.1). */
+    kid: text("kid").primaryKey(),
+    alg: text("alg").notNull(),
+    crv: text("crv").notNull(),
+    /** The raw 32-byte Ed25519 public key. */
+    publicKey: bytea("public_key").notNull(),
+    /** The `iss` this key signs for: the API's public origin. */
+    issuer: text("issuer").notNull(),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    activatedAt: tstz("activated_at").notNull(),
+    retiredAt: tstz("retired_at"),
+    revokedAt: tstz("revoked_at"),
+    revokeReason: text("revoke_reason", { enum: RECEIPT_KEY_REVOKE_REASONS }),
+  },
+  (t) => [
+    check("receipt_signing_keys_alg", sql`${t.alg} = 'EdDSA'`),
+    check("receipt_signing_keys_crv", sql`${t.crv} = 'Ed25519'`),
+    check("receipt_signing_keys_public_key_length", sql`octet_length(${t.publicKey}) = 32`),
+    check(
+      "receipt_signing_keys_kid",
+      sql`${t.kid} ~ '^lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}$' AND substr(${t.kid}, 11) = left(encode(sha256(${t.publicKey}), 'hex'), 8)`,
+    ),
+    check(
+      "receipt_signing_keys_issuer",
+      // The contract's ReceiptIssuer (0116): DNS labels of at most 63 characters, 267 in all.
+      sql`length(${t.issuer}) <= 267 AND (${t.issuer} ~ '^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$' OR ${t.issuer} ~ '^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$')`,
+    ),
+    check(
+      "receipt_signing_keys_revoke_reason",
+      sql`(${t.revokedAt} IS NULL) = (${t.revokeReason} IS NULL) AND (${t.revokeReason} IS NULL OR ${t.revokeReason} IN ('compromised', 'lost', 'other'))`,
+    ),
+    index("receipt_signing_keys_issuer_idx").on(t.issuer),
+  ],
+);
+
+/**
+ * One signature of one version of an action's receipt (ADR-018a §2.4): the exact JCS bytes that
+ * were signed and the 64-byte Ed25519 signature. Append-only; deleted only by erasure. Inserted only
+ * by `record_receipt_signature` (a later migration), never by a runtime role directly.
+ */
+export const receiptSignatures = pgTable(
+  "receipt_signatures",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    receiptVersion: integer("receipt_version").notNull(),
+    kid: text("kid")
+      .notNull()
+      .references(() => receiptSigningKeys.kid),
+    payload: bytea("payload").notNull(),
+    payloadSha256: bytea("payload_sha256").notNull(),
+    signature: bytea("signature").notNull(),
+    basisEventSeq: integer("basis_event_seq").notNull(),
+    basisReportCount: integer("basis_report_count").notNull(),
+    signedAt: tstz("signed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("receipt_signatures_version_kid_key").on(t.actionId, t.receiptVersion, t.kid),
+    check("receipt_signatures_version_positive", sql`${t.receiptVersion} >= 1`),
+    check("receipt_signatures_payload_size", sql`octet_length(${t.payload}) BETWEEN 2 AND 16384`),
+    check("receipt_signatures_payload_sha256", sql`${t.payloadSha256} = sha256(${t.payload})`),
+    check("receipt_signatures_signature_length", sql`octet_length(${t.signature}) = 64`),
+    check("receipt_signatures_basis", sql`${t.basisEventSeq} >= 0 AND ${t.basisReportCount} >= 0`),
+    index("receipt_signatures_org_idx").on(t.orgId),
+    index("receipt_signatures_kid_idx").on(t.kid),
   ],
 );

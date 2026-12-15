@@ -1,6 +1,6 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { actionEvents, actions, jobs } from "../schema.js";
+import { RECEIPT_JOB_KINDS, actionEvents, actions, jobs } from "../schema.js";
 import { releaseActionHold } from "./hold-release.js";
 
 export type Actor =
@@ -58,7 +58,14 @@ export async function cancelOpenJobs(db: Db, actionId: string, claim?: ClaimRef)
   const open = await db
     .select({ id: jobs.id, status: jobs.status })
     .from(jobs)
-    .where(and(eq(jobs.actionId, actionId), inArray(jobs.status, ["queued", "claimed"])));
+    .where(
+      and(
+        eq(jobs.actionId, actionId),
+        inArray(jobs.status, ["queued", "claimed"]),
+        // A signing job (ADR-018a §2.5) is not the action's work: it is never cancelled here.
+        notInArray(jobs.kind, [...RECEIPT_JOB_KINDS]),
+      ),
+    );
   if (open.some((j) => j.status === "claimed" && j.id !== claim?.jobId)) return false;
   for (const j of open) {
     const r: unknown = await db.execute(

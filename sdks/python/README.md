@@ -124,6 +124,26 @@ request carries no `Authorization` header. The id is 22 characters of base64url;
 `ValueError` before a request is made. It is retried as every read is; a `404` (`not_found`) is the
 same for an id that was never public, was withdrawn or is no longer eligible, and is not retried.
 
+## The signed receipt payload (off-line)
+
+A signed receipt (ADR-018) is a JWS over the JCS form (RFC 8785) of a small payload. This release has
+the two parts that need no crypto library; checking the signature itself (`verify_receipt`) comes in
+a later release, behind an optional extra.
+
+- `levyrail.canonicalize(value)` returns the JCS text of a JSON value (`canonical_bytes` gives its
+  UTF-8 bytes): keys in UTF-16 order, numbers as ECMAScript writes them, no spaces. It raises
+  `CanonicalizeError` (a `ValueError`) for what JCS has no form for: NaN and infinities, lone
+  surrogates, non-string keys, types other than `dict`, `list`, `str`, numbers, `bool` and `None`,
+  and nesting deeper than 64. An integer beyond 2^53 is written as JavaScript would write that
+  number, so it can lose digits, as it does there.
+- `levyrail.check_signed_receipt_payload(value)` checks a decoded payload against
+  `levyrail.signed_receipt.v1` or `.v2` (v2 adds `undoes`) and returns a `PayloadCheck`: `ok`, and
+  either the `payload` or the JSON `path` and the `problem` of the first fault. It checks shape only
+  and says nothing about who signed it.
+
+Both run the shared cases of `tests/contract/fixtures/signed-receipts/` (`canonicalize.json`,
+`payloads.json`), the same files the TypeScript SDK runs, so the two give the same answers.
+
 ## Checks
 
 ```sh

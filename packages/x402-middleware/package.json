@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Records settled x402 payments (with location evidence) and sends them, signed, to Levyrail.",
-  "license": "Apache-2.0",
+  "license": "UNLICENSED",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

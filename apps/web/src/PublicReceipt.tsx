@@ -2,6 +2,10 @@ import { type ReactNode, useEffect, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { ReceiptSignature } from "./ReceiptSignature.js";
+import type { SignatureCheck } from "./receipt-verdict.js";
+import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
+import { VerifiedBadge } from "./VerifiedBadge.js";
 
 /**
  * `GET /public/receipts/{public_id}` (api-spec §6.6, ADR-005 §2.11): `planned`, typed by hand
@@ -20,6 +24,24 @@ export interface PublicReceipt {
       readonly checked_at: string;
     }[];
   };
+  /**
+   * Spec §6.6d, both `planned`: absent until signing runs on production. Read as `unknown`: only
+   * an array and a string or null are used, anything else shows no signature line.
+   */
+  readonly signatures?: unknown;
+  readonly unsigned_reason?: unknown;
+}
+
+/**
+ * The receipt's signature line (ADR-018 §7). Only `signatures: []` gives one: "not signed" with
+ * the case `unsigned_reason` names. Present signatures give none until the verifier of ADR-018 §6
+ * is wired, so this page never says "signed" on its own; absent or ill-typed fields give none.
+ */
+function unsignedNote(r: PublicReceipt) {
+  if (!Array.isArray(r.signatures)) return null;
+  const reason = r.unsigned_reason;
+  if (reason !== undefined && reason !== null && typeof reason !== "string") return null;
+  return unsignedVerdict(r.signatures, reason);
 }
 
 type State =
@@ -71,7 +93,22 @@ export function PublicReceiptFrame({ children }: { children: ReactNode }) {
  * one by one, so a field the answer should not carry is not shown either. An answer that is not
  * exactly a public receipt (another schema, a check that did not pass) is not shown at all.
  */
-export function PublicReceiptPage({ client, publicId }: { client: ApiClient; publicId: string }) {
+export function PublicReceiptPage({
+  client,
+  publicId,
+  copy,
+  signatureCheck,
+}: {
+  client: ApiClient;
+  publicId: string;
+  /**
+   * The verifier of ADR-018 §6 (`verifyReceiptSignatures`, C3's PR 2c) and the issuer it must
+   * accept. Without it, present signatures show no line: this page never says "signed" on its own.
+   */
+  signatureCheck?: SignatureCheck | undefined;
+  /** The clipboard, for the badge's Copy button; tests pass their own. */
+  copy?: ((text: string) => Promise<void>) | undefined;
+}) {
   const [state, setState] = useState<State>({ kind: "loading" });
   useEffect(() => {
     let current = true;
@@ -117,16 +154,22 @@ export function PublicReceiptPage({ client, publicId }: { client: ApiClient; pub
     );
   const { receipt } = state;
   const passed = receipt.verification.checks;
+  const signature = unsignedNote(receipt);
   return (
     <main>
       <h1>Levyrail receipt</h1>
+      <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
       <dl>
         <dt>Action</dt>
         <dd>{receipt.action_id}</dd>
         <dt>Type</dt>
-        <dd>{receipt.type}</dd>
+        <dd>
+          <code>{receipt.type}</code>
+        </dd>
         <dt>Snapshot hash</dt>
-        <dd>{receipt.snapshot.hash}</dd>
+        <dd>
+          <code>{receipt.snapshot.hash}</code>
+        </dd>
         {text(receipt.target?.host) && (
           <>
             <dt>Target</dt>
@@ -134,6 +177,12 @@ export function PublicReceiptPage({ client, publicId }: { client: ApiClient; pub
           </>
         )}
       </dl>
+      {signature !== null && <SignatureNote verdict={signature} />}
+      {signatureCheck !== undefined &&
+        Array.isArray(receipt.signatures) &&
+        receipt.signatures.length > 0 && (
+          <ReceiptSignature client={client} receipt={receipt} check={signatureCheck} />
+        )}
       <h2>Checks that passed</h2>
       <ul>
         {passed.map((c, i) => (

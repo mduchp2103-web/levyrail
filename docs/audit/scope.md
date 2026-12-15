@@ -94,7 +94,7 @@ Every row is reachable from the internet on staging. "Generic 404" means that a 
     - `levyrail_auth` (ADR-005a);
     - for the worker, `levyrail_worker` (ADR-015, `0107_worker_role.sql`; login `levyrail_worker_runtime`).
   - The worker refuses to start unless its connection runs as `levyrail_worker` (`apps/worker/src/role-guard.ts`, #1268). In development its pool sets the role itself and refuses a `DATABASE_URL` with its own `options` (#1283). The API refuses to start on a login that is or can become `levyrail_worker` (#1269).
-  - RLS on every tenant table; migrations are in `packages/db/drizzle/` (0000–0107 at the time of writing).
+  - RLS on every tenant table; migrations are in `packages/db/drizzle/` (0000–0111 on 13/12).
   - Tests: `rls-catalog`, `rls-write-catalog`, `tenant-isolation`.
 - **Worker** (`apps/worker`)
   - Claims jobs, dispatches executions, runs verification and housekeeping, and sends chat deliveries.
@@ -121,6 +121,7 @@ Each one is a CLAUDE.md hard rule. The audit tries to break it and reports a fai
 8. **Secrets.** Secrets are reached only through `credential_ref`, sealed with AAD and decrypted on the server. No secret appears in logs, errors or receipts (rule 10).
 9. **Default deny.** A missing policy, an unreadable policy or the kill switch gives DENY. An ALLOW always names a rule (ADR-008).
 10. **Tokens.** An execution token is issued once per action and replays idempotently. A token of tenant A is useless with tenant B's key. A wallet-limit change after approval is rechecked at token issue (ADR-007, ADR-009a).
+11. **Roles (ADR-017, migrations 0110 and 0111).** An approval needs `owner`, `admin` or `approver` of the action's own org. A policy version, a person's kill switch, a wallet-limit change, a manual exit from UNKNOWN and a person's cost settlement need `owner` or `admin` of the row's org. A `viewer` is refused both. The database checks the role with the user row `FOR SHARE`, so a demotion and the write serialize. The erasure gate is taken first, except for the kill switch, which an erasure must never hold up. The parent-org exception (an agency user acting in its client) is closed. To attack: a route that writes one of these tables through a path the triggers miss, or a role read outside the transaction. (C1, #278 7677342135.)
 
 ## 3. Core files to read first
 
@@ -146,6 +147,9 @@ The order is by risk.
    - the ledger SQL (ADR-004a, `0060_wallet_limits.sql`).
 7. `packages/mcp-server/src/http.ts` and `packages/mcp-server/src/rate-limit.ts`.
 8. `apps/api/src/auth/e2e-*.ts` and `loadAuthConfig` in `apps/api/src/auth/config.ts`: the production gating.
+9. Roles and onboarding:
+   - `packages/db/drizzle/0110_approver_role_same_org.sql` and `0111_admin_role_checks.sql`;
+   - `packages/db/src/onboarding.ts`: one statement, and every subquery is filtered on `app_current_org_id()`, because RLS also shows an agency its clients.
 
 ## 4. Open questions for the audit
 
@@ -158,9 +162,10 @@ The order is by risk.
 7. **CSP hardening.** `apps/web` allows `unsafe-inline` styles and `img-src https:`. Is there an HTML or CSS injection path that turns this into a data leak? (This came from the #967 review.)
 8. **Receipt `object_id`.** The receipt formatter accepts a plain SHA as `object_id`, and percent-encoding of ids is an open nit from #959. Can a crafted `object_id` mislead a reader of the printed receipt?
 9. **Auth limits.** Do the per-IP ceilings on magic link, verify and sign-up hold behind the proxy (`LEVYRAIL_TRUSTED_PROXY_HOPS=2` on staging), and can the client address be spoofed with `X-Forwarded-For`? See `docs/lev-005/runbook-staging.md`, check W: a `0` setting weakens the IP limit, and the web and direct paths have different hop counts.
-10. **Sealed site credentials across orgs.** Two orgs can manage the same WordPress host, and the AAD of a sealed site credential is org, site, `new URL(base_url).host` and key id. Can a row sealed for one org's site be opened for another org's site on the same host, or moved there? The org and site ids should separate them; `cms-site-secrets.pg.test.ts` covers two orgs and two sites, but check that the same-host case is among them. (C1, #278 7621419344.)
+10. **Sealed site credentials across orgs.** Two orgs can manage the same WordPress host, and the AAD of a sealed site credential is org, site, `new URL(base_url).host` and key id. Can a row sealed for one org's site be opened for another org's site on the same host, or moved there? The org and site ids should separate them; `cms-site-secrets.pg.test.ts` covers two orgs and two sites, but check that the same-host case is among them. (C1, #278 7621419344.) Status 13/12: the existing test copies a row only to another host. C1 wrote the same-host case. Leaving the org or the site out of the AAD turns it red; the host in the AAD is defence in depth, because a site's host never changes. **Answered 13/12:** the test merged in #1347 (`packages/db/test/cms-site-secrets-same-host.pg.test.ts`, C4 gate 9ff9ef93). The audit still has to confirm that the worker refuses a row whose org or site is not the job's (`apps/worker/src/credentials.ts`), which the test relies on.
 11. **Write-capable credentials held read-only by the adapter.** Mailchimp, QuickBooks and Google `drive.file` issue no read-only credential, so Levyrail holds a credential that can write. The founder accepted read-only enforced in Levyrail's adapter (decision relayed by the coordinator, #278 7626503868): a fixed allowlist of read endpoints (method and path), anything else refused before it is sent, and a CI test that goes red on any `POST`/`PUT`/`PATCH`/`DELETE` or unlisted endpoint. C4 gates each such adapter as core. Can any path (redirect, pagination URL taken from a response, a base URL from configuration, a retry wrapper) send a request that bypasses the allowlist? Does the connector screen tell the customer that the credential is broader than what Levyrail uses?
 12. **A personless "owner" can approve.** ADR-017 gives `users.role` the default `owner`, and the runtime role keeps `INSERT` on `users`. A row it inserts has no person (0027), so it cannot sign in or count as an active owner. ADR-017's approvals trigger still accepts it as an approver; ADR-017 §2.1 and §2.6 accept this as the same trust as naming an existing owner, inside one org, and §3 item 5 defers `app.user_id` to this audit. ADR-017a §2.1 (proposed in #1298) would close it by requiring an active member (`person_id IS NOT NULL`) in every role check, but the shared fixture `tenant()` (`packages/db/test/action-fixtures.ts:36`) inserts its approver with no `person_id` (C4 on #1298, S2). ADR-017a §2.1 as proposed in #1298 chooses "not removed" (`removed_at IS NULL`) for the actor checks and "active member" only for owners, landing and switching, so the gap stays open for personless rows. Check that no role check was relaxed further for fixtures. Should the audit also require the acting user to be set in the database session (`app.user_id`, from the credential), with every actor column checked against it?
+13. **Cost under load.** The reserve step scans the budget's whole history under the budget lock: about 4 ms per 1 000 earlier reservations, 405 ms at 100 000 (#745 item 4, #278 7675116109). It is not a beta blocker. The fix is ADR-004c (#1342): a running total per budget and UTC month, written in the same transaction as each entry, with the old scan kept as the oracle and a drift check in tests/critical. Can one org slow another org's reserves? The lock is per budget, so it should not; confirm it, and check whether the drift check is empty on the audit SHA.
 
 ## 4a. Pre-audit of 9/12 (C4, read-only)
 

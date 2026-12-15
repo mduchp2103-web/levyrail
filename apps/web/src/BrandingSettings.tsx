@@ -54,6 +54,12 @@ export function BrandingSettings({
   useLayoutEffect(() => {
     if (message !== null) refocus(messageRef.current);
   }, [message]);
+  // A save refused before sending (WCAG 3.3.1): the field it is about takes the focus, as on the
+  // wallet form. After the render that marks it aria-invalid with its reason, so both are read out.
+  const fields = useRef<Partial<Record<BrandingField, HTMLElement | null>>>({});
+  useLayoutEffect(() => {
+    if (error !== null) fields.current[error.field]?.focus();
+  }, [error]);
 
   /** `reset` puts the stored values in the form; after a save the form keeps what was typed. */
   const read = useCallback(
@@ -132,6 +138,9 @@ export function BrandingSettings({
 
   /** Marks only the field the reason is about, and ties that field to the reason. */
   const fault = (field: BrandingField) => ({
+    ref: (el: HTMLElement | null) => {
+      fields.current[field] = el;
+    },
     "aria-invalid": error?.field === field,
     "aria-describedby": error?.field === field ? errorId : undefined,
   });

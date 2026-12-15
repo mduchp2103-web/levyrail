@@ -286,10 +286,12 @@ describe("jobs", () => {
     expect((await state(a.id))[1]).toBe("UNKNOWN");
     const [ev] = (await db.select().from(actionEvents)).filter((e) => e.toStatus === "UNKNOWN");
     expect(ev?.reason).toBe("lease_expired");
-    expect((await db.select().from(jobs)).map((j) => `${j.kind}:${j.status}`).sort()).toEqual([
-      "dispatch:cancelled",
-      "reconcile:claimed",
-    ]);
+    expect(
+      (await db.select().from(jobs))
+        .filter((j) => j.kind !== "receipt_sign" && j.kind !== "receipt_resign")
+        .map((j) => `${j.kind}:${j.status}`)
+        .sort(),
+    ).toEqual(["dispatch:cancelled", "reconcile:claimed"]);
     expect(await failure(client.query("update jobs set status = 'queued'"))).toMatch(
       /only through claim_jobs/,
     );
@@ -407,7 +409,7 @@ describe("api keys", () => {
     });
   });
 
-  it("references stay inside the tenant; an agency user may approve for its client", async () => {
+  it("references stay inside the tenant; an agency user may not approve for its client", async () => {
     const agency = await createOrg(db, "Agency", "platform");
     const client2 = await createOrg(db, "Client", "seller", agency);
     const B = await tenant(db, "B", 1, client2);
@@ -427,14 +429,17 @@ describe("api keys", () => {
     ).id;
     const wb = await workflow(db, B, "wb");
     const ab = await action(db, B, wb, "ab", "c");
-    await db.insert(approvals).values({
-      orgId: B.org,
-      actionId: ab.id,
-      decision: "approve",
-      approverUserId: uid,
-      snapshotHash: hex("c"),
-      decidedAt: T0,
-    });
-    expect(first(await db.select().from(approvals)).approverUserId).toBe(uid);
+    expect(
+      await failure(
+        db.insert(approvals).values({
+          orgId: B.org,
+          actionId: ab.id,
+          decision: "approve",
+          approverUserId: uid,
+          snapshotHash: hex("c"),
+          decidedAt: T0,
+        }),
+      ),
+    ).toMatch(/cross-tenant reference: approver_user_id/);
   });
 });

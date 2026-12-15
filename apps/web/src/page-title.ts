@@ -1,0 +1,58 @@
+/**
+ * The browser tab's title for each dashboard page (WCAG 2.4.2): a screen reader says it when the
+ * page changes, and it names the tab, the history entry and a bookmark. It is the page's own
+ * heading, never workspace data: an action page is "Action", not its type or content, because
+ * the browser keeps titles in its history and may sync them.
+ */
+import { EMAIL_CHECK_PATH } from "./EmailCheck.js";
+import { MEMBERS_PATH, membersOn } from "./members.js";
+import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
+import { PREVIEW_PATH } from "./PolicyPreview.js";
+import { REPORT_PATH } from "./Report.js";
+import { WALLETS_PATH } from "./WalletLimits.js";
+
+const PAGES: Readonly<Record<string, string>> = {
+  "/": "Approvals",
+  "/install": "Install in two minutes",
+  "/start": "Get started",
+  "/keys": "API keys",
+  "/usage": "Usage and kill switch",
+  "/budget": "Budget",
+  "/policy": "Policy",
+  [PREVIEW_PATH]: "Preview a draft policy",
+  [EMAIL_CHECK_PATH]: "Confirm an address for alerts",
+  [REPORT_PATH]: "Monthly report",
+  [WALLETS_PATH]: "Wallet limits",
+  [NOTIFICATIONS_PATH]: "Notifications",
+};
+
+/** The same paths as the signed-in routes in App.tsx; anything else is "Page not found". */
+export function titleOf(path: string): string {
+  const action = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path);
+  const page =
+    action !== null
+      ? decodes(action[1] ?? "")
+        ? action[2] === undefined
+          ? "Action"
+          : "Receipt"
+        : undefined
+      : Object.hasOwn(PAGES, path)
+        ? PAGES[path]
+        : path === MEMBERS_PATH && membersOn()
+          ? "Members"
+          : undefined;
+  return `${page ?? "Page not found"} · Levyrail`;
+}
+
+/** As App.tsx's routes: an id with a malformed escape is no action, and its page is "not found". */
+function decodes(id: string): boolean {
+  try {
+    decodeURIComponent(id);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Signed out, every path shows the sign-in page. */
+export const SIGNED_OUT_TITLE = "Sign in · Levyrail";

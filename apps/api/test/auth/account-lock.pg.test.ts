@@ -191,6 +191,8 @@ describePg("account lock at the API's edge: sessions, keys, sign-in (real Postgr
     pgx = await freshPostgres();
     // Every connection of the auth pool is a member of levyrail_auth only (ADR-005a).
     authPool = new pg.Pool({ ...pgx.adminPool.options, max: 5 });
+    // Idle clients are terminated when the test database is dropped; that is expected.
+    authPool.on("error", () => undefined);
     authPool.on("connect", (client) => {
       void client.query("set role levyrail_auth");
     });

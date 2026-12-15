@@ -1,0 +1,596 @@
+{
+  "about": [
+    "The public-host rule of docs/api-spec-v1.md §6.6, as vectors: the definition of the rule.",
+    "If the prose of the spec and this file disagree, this file wins; change the rule here first.",
+    "input: any string, or null. It is a raw host as a receipt's target or a site's base_url",
+    "names it, never a URL; the caller does no parsing, decoding or normalisation before the rule.",
+    "public: the host the public and the signed receipt show, or null when it is left out.",
+    "The rule: null gives null. Otherwise one ':' and 1 to 5 ASCII digits (0-9) are taken off",
+    "the very end of the string (not the end of a line), at most once, with no range check. The",
+    "rest is shown only if it is a public host: the 253-character limit and every other check",
+    "apply after the port is taken off; matching is case-sensitive and whole-string, with no",
+    "lower-casing and no trimming. Anything else, the empty string included, gives null.",
+    "Every expected value was taken from projectPublicReceipt (apps/api/src/public-receipt.ts).",
+    "Each copy of the rule must be tested on this file: the contract",
+    "(tests/contract/public-host-vectors.test.ts), the TypeScript and the Python SDK, and the",
+    "planned SQL function receipt_public_host(text) (issue #1394). Tests fail below the minimum."
+  ],
+  "minimum": 100,
+  "vectors": [
+    {
+      "input": "shop-a.example.com",
+      "public": "shop-a.example.com",
+      "why": "a name of three labels"
+    },
+    {
+      "input": "a.b",
+      "public": "a.b",
+      "why": "the shortest public name: two one-character labels"
+    },
+    {
+      "input": "xn--bcher-kva.de",
+      "public": "xn--bcher-kva.de",
+      "why": "punycode (an A-label) is a name like any other"
+    },
+    {
+      "input": "93.184.216.34",
+      "public": "93.184.216.34",
+      "why": "a public IPv4 address"
+    },
+    {
+      "input": "8.8.8.8",
+      "public": "8.8.8.8",
+      "why": "a public IPv4 address"
+    },
+    {
+      "input": "223.255.255.254",
+      "public": "223.255.255.254",
+      "why": "the last public address below multicast"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+      "public": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+      "why": "a label of 63 characters"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+      "public": null,
+      "why": "a label of 64 characters"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+      "public": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+      "why": "253 characters"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+      "public": null,
+      "why": "254 characters"
+    },
+    {
+      "input": "shop.example.com:8443",
+      "public": "shop.example.com",
+      "why": "a port is taken off"
+    },
+    {
+      "input": "shop.example.com:443",
+      "public": "shop.example.com",
+      "why": "the default port is taken off too"
+    },
+    {
+      "input": "shop.example.com:1",
+      "public": "shop.example.com",
+      "why": "a one-digit port"
+    },
+    {
+      "input": "shop.example.com:99999",
+      "public": "shop.example.com",
+      "why": "five digits are taken off as a port, even over 65535"
+    },
+    {
+      "input": "shop.example.com:123456",
+      "public": null,
+      "why": "six digits are not a port: left out"
+    },
+    {
+      "input": "shop.example.com:",
+      "public": null,
+      "why": "an empty port: left out"
+    },
+    {
+      "input": "shop.example.com:443:443",
+      "public": null,
+      "why": "only one port is taken off: left out"
+    },
+    {
+      "input": "shop.example.com:+443",
+      "public": null,
+      "why": "a port that is not all digits: left out"
+    },
+    {
+      "input": "93.184.216.34:443",
+      "public": "93.184.216.34",
+      "why": "a public IPv4 address with a port"
+    },
+    {
+      "input": "10.0.0.1:443",
+      "public": null,
+      "why": "a private IPv4 address with a port"
+    },
+    {
+      "input": "localhost:8080",
+      "public": null,
+      "why": "localhost with a port"
+    },
+    {
+      "input": "Shop.example.com",
+      "public": null,
+      "why": "upper case: the rule does not lower-case, it leaves out"
+    },
+    {
+      "input": "SHOP.EXAMPLE.COM:443",
+      "public": null,
+      "why": "upper case with a port"
+    },
+    {
+      "input": "shop.example.com.",
+      "public": null,
+      "why": "a trailing dot"
+    },
+    {
+      "input": "shop.example.com.:443",
+      "public": null,
+      "why": "a trailing dot and a port"
+    },
+    {
+      "input": "[2001:db8::1]",
+      "public": null,
+      "why": "a bracketed IPv6 literal"
+    },
+    {
+      "input": "[2001:db8::1]:443",
+      "public": null,
+      "why": "a bracketed IPv6 literal with a port"
+    },
+    {
+      "input": "[2606:4700:4700::1111]",
+      "public": null,
+      "why": "a public bracketed IPv6 literal: IPv6 is never shown"
+    },
+    {
+      "input": "2606:4700:4700::1111",
+      "public": null,
+      "why": "an IPv6 literal without brackets: ':1111' goes as a port, the rest is left out"
+    },
+    {
+      "input": "::1",
+      "public": null,
+      "why": "the IPv6 loopback"
+    },
+    {
+      "input": "[::1]:8080",
+      "public": null,
+      "why": "the IPv6 loopback with brackets and a port"
+    },
+    {
+      "input": "localhost",
+      "public": null,
+      "why": "localhost"
+    },
+    {
+      "input": "a.localhost",
+      "public": null,
+      "why": "a name under localhost"
+    },
+    {
+      "input": "wp.localhost:8443",
+      "public": null,
+      "why": "a name under localhost with a port"
+    },
+    {
+      "input": "shop.internal",
+      "public": null,
+      "why": "an internal-only name"
+    },
+    {
+      "input": "shop.local",
+      "public": null,
+      "why": "an mDNS name"
+    },
+    {
+      "input": "a.localdomain",
+      "public": null,
+      "why": "a local-only suffix"
+    },
+    {
+      "input": "a.lan",
+      "public": null,
+      "why": "a local-only suffix"
+    },
+    {
+      "input": "a.home",
+      "public": null,
+      "why": "a local-only suffix"
+    },
+    {
+      "input": "a.corp",
+      "public": null,
+      "why": "a local-only suffix"
+    },
+    {
+      "input": "intranet.corp",
+      "public": null,
+      "why": "a local-only suffix"
+    },
+    {
+      "input": "a.intranet",
+      "public": null,
+      "why": "a local-only suffix"
+    },
+    {
+      "input": "a.test",
+      "public": null,
+      "why": "a reserved suffix"
+    },
+    {
+      "input": "a.invalid",
+      "public": null,
+      "why": "a reserved suffix"
+    },
+    {
+      "input": "shop.example",
+      "public": null,
+      "why": "a reserved suffix"
+    },
+    {
+      "input": "example.com",
+      "public": "example.com",
+      "why": "example.com is a public name: only the bare suffix .example is reserved"
+    },
+    {
+      "input": "",
+      "public": null,
+      "why": "empty"
+    },
+    {
+      "input": null,
+      "public": null,
+      "why": "null: no host"
+    },
+    {
+      "input": "shop",
+      "public": null,
+      "why": "one label"
+    },
+    {
+      "input": "bücher.de",
+      "public": null,
+      "why": "a non-ASCII name (a U-label)"
+    },
+    {
+      "input": "shop.例え.jp",
+      "public": null,
+      "why": "a non-ASCII label inside"
+    },
+    {
+      "input": "shop_a.example.com",
+      "public": null,
+      "why": "an underscore"
+    },
+    {
+      "input": "shop-.example.com",
+      "public": null,
+      "why": "a label ending in a hyphen"
+    },
+    {
+      "input": "-shop.example.com",
+      "public": null,
+      "why": "a label starting with a hyphen"
+    },
+    {
+      "input": "shop..example.com",
+      "public": null,
+      "why": "an empty label"
+    },
+    {
+      "input": ".example.com",
+      "public": null,
+      "why": "a leading dot"
+    },
+    {
+      "input": "shop.example.com\n",
+      "public": null,
+      "why": "a trailing newline"
+    },
+    {
+      "input": " shop.example.com",
+      "public": null,
+      "why": "a leading space"
+    },
+    {
+      "input": "shop.example.com/x",
+      "public": null,
+      "why": "a path"
+    },
+    {
+      "input": "user@shop.example.com",
+      "public": null,
+      "why": "userinfo"
+    },
+    {
+      "input": "https://shop.example.com",
+      "public": null,
+      "why": "a URL, not a host"
+    },
+    {
+      "input": "127.0.0.1",
+      "public": null,
+      "why": "loopback"
+    },
+    {
+      "input": "127.1",
+      "public": null,
+      "why": "a short IPv4 form"
+    },
+    {
+      "input": "2130706433",
+      "public": null,
+      "why": "an IPv4 address as one number"
+    },
+    {
+      "input": "a.0x7f",
+      "public": null,
+      "why": "a hex last label"
+    },
+    {
+      "input": "a.0x",
+      "public": null,
+      "why": "a hex prefix as the last label"
+    },
+    {
+      "input": "a.0xg",
+      "public": "a.0xg",
+      "why": "not hex: a name"
+    },
+    {
+      "input": "a.1a",
+      "public": "a.1a",
+      "why": "a last label that is not a number"
+    },
+    {
+      "input": "a.123",
+      "public": null,
+      "why": "a numeric last label"
+    },
+    {
+      "input": "0x7f.0.0.1",
+      "public": null,
+      "why": "a hex octet"
+    },
+    {
+      "input": "10.0.0.1",
+      "public": null,
+      "why": "private"
+    },
+    {
+      "input": "172.15.0.1",
+      "public": "172.15.0.1",
+      "why": "just below 172.16/12"
+    },
+    {
+      "input": "172.16.0.1",
+      "public": null,
+      "why": "private"
+    },
+    {
+      "input": "172.31.255.255",
+      "public": null,
+      "why": "private"
+    },
+    {
+      "input": "172.32.0.1",
+      "public": "172.32.0.1",
+      "why": "just above 172.16/12"
+    },
+    {
+      "input": "192.168.1.1",
+      "public": null,
+      "why": "private"
+    },
+    {
+      "input": "100.63.255.255",
+      "public": "100.63.255.255",
+      "why": "just below shared address space"
+    },
+    {
+      "input": "100.64.0.1",
+      "public": null,
+      "why": "shared address space"
+    },
+    {
+      "input": "100.127.0.1",
+      "public": null,
+      "why": "shared address space"
+    },
+    {
+      "input": "100.128.0.1",
+      "public": "100.128.0.1",
+      "why": "just above shared address space"
+    },
+    {
+      "input": "169.253.1.1",
+      "public": "169.253.1.1",
+      "why": "just below link-local"
+    },
+    {
+      "input": "169.254.1.1",
+      "public": null,
+      "why": "link-local"
+    },
+    {
+      "input": "192.0.0.1",
+      "public": null,
+      "why": "IETF protocol assignments"
+    },
+    {
+      "input": "192.0.1.1",
+      "public": "192.0.1.1",
+      "why": "public"
+    },
+    {
+      "input": "192.0.2.1",
+      "public": null,
+      "why": "documentation"
+    },
+    {
+      "input": "198.17.0.1",
+      "public": "198.17.0.1",
+      "why": "just below benchmarking"
+    },
+    {
+      "input": "198.18.0.1",
+      "public": null,
+      "why": "benchmarking"
+    },
+    {
+      "input": "198.19.0.1",
+      "public": null,
+      "why": "benchmarking"
+    },
+    {
+      "input": "198.20.0.1",
+      "public": "198.20.0.1",
+      "why": "just above benchmarking"
+    },
+    {
+      "input": "198.51.100.1",
+      "public": null,
+      "why": "documentation"
+    },
+    {
+      "input": "198.51.101.1",
+      "public": "198.51.101.1",
+      "why": "public"
+    },
+    {
+      "input": "203.0.113.1",
+      "public": null,
+      "why": "documentation"
+    },
+    {
+      "input": "203.0.114.1",
+      "public": "203.0.114.1",
+      "why": "public"
+    },
+    {
+      "input": "224.0.0.1",
+      "public": null,
+      "why": "multicast"
+    },
+    {
+      "input": "255.255.255.255",
+      "public": null,
+      "why": "broadcast"
+    },
+    {
+      "input": "0.1.2.3",
+      "public": null,
+      "why": "this network"
+    },
+    {
+      "input": "256.1.1.1",
+      "public": null,
+      "why": "an octet over 255"
+    },
+    {
+      "input": "8.8.8.256",
+      "public": null,
+      "why": "an octet over 255"
+    },
+    {
+      "input": "08.8.8.8",
+      "public": null,
+      "why": "a leading zero"
+    },
+    {
+      "input": "8.8.8",
+      "public": null,
+      "why": "three octets"
+    },
+    {
+      "input": "8.8.8.8.8",
+      "public": null,
+      "why": "five octets"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com:8443",
+      "public": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com",
+      "why": "253 characters plus a port: the length counts after the port is taken off"
+    },
+    {
+      "input": "shop.example.com:４４３",
+      "public": null,
+      "why": "full-width digits are not a port"
+    },
+    {
+      "input": "shop.example.com:٤٤٣",
+      "public": null,
+      "why": "Arabic-Indic digits are not a port"
+    },
+    {
+      "input": "٨.٨.٨.٨",
+      "public": null,
+      "why": "Arabic-Indic digits are not an IPv4 address"
+    },
+    {
+      "input": "a\nshop.example.com",
+      "public": null,
+      "why": "a newline inside"
+    },
+    {
+      "input": "shop.example.com:443\n",
+      "public": null,
+      "why": "a port, then a trailing newline"
+    },
+    {
+      "input": "shop.example.com ",
+      "public": null,
+      "why": "a trailing space: the rule does not trim"
+    },
+    {
+      "input": "localhost.com",
+      "public": "localhost.com",
+      "why": "a public name whose first label is a local-only word"
+    },
+    {
+      "input": "test.com",
+      "public": "test.com",
+      "why": "a public name whose first label is a reserved word"
+    },
+    {
+      "input": "a.b:0",
+      "public": "a.b",
+      "why": "port 0 is taken off"
+    },
+    {
+      "input": ":443",
+      "public": null,
+      "why": "a port alone"
+    },
+    {
+      "input": "0.0.0.0",
+      "public": null,
+      "why": "the unspecified address"
+    },
+    {
+      "input": "240.0.0.1",
+      "public": null,
+      "why": "reserved"
+    },
+    {
+      "input": "223.255.255.255",
+      "public": "223.255.255.255",
+      "why": "public, below multicast"
+    }
+  ]
+}

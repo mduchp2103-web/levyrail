@@ -37,10 +37,12 @@ import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
+import { createOnboardingApi } from "./onboarding.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
+import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
 import { Link, navigate, usePath } from "./router.js";
 import { AuthFrame, Logo } from "./AuthFrame.js";
 import { OAuthSignIn, prefetchProviders } from "./OAuthSignIn.js";
@@ -52,6 +54,8 @@ import { createResolutionApi, type ResolutionApi } from "./resolution.js";
 import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
+import { Members } from "./Members.js";
+import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
 
 const CHANNEL = "levyrail-session";
 
@@ -100,6 +104,14 @@ export function App({ client, humanCheck }: AppProps) {
     if (main.current === null || main.current.contains(document.activeElement)) return;
     main.current.focus();
   }, [path]);
+
+  // WCAG 2.4.2: the tab names the page shown. The client version keeps the title it sets itself
+  // (this effect runs after the screen's own, so it must not overwrite it).
+  useEffect(() => {
+    if (state.kind === "signed-in" && path !== CLIENT_REPORT_PATH) document.title = titleOf(path);
+    else if (state.kind === "signed-out") document.title = SIGNED_OUT_TITLE;
+    else if (path !== CLIENT_REPORT_PATH) document.title = "Levyrail";
+  }, [state.kind, path]);
 
   // After a client switch the picker that had the focus is gone (the page is remounted for the
   // new client, maybe on the same path): the focus starts at the new content (WCAG 2.4.3).
@@ -163,6 +175,8 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWalletsApi(api),
       ...createAnomalyApi(api),
       ...createClientsApi(api),
+      ...createOnboardingApi(api),
+      ...createMembersApi(api),
     }),
     [api, planned],
   );
@@ -428,6 +442,12 @@ export function App({ client, humanCheck }: AppProps) {
             <Link to="/policy">Policy</Link> <Link to={REPORT_PATH}>Report</Link>{" "}
             <Link to={WALLETS_PATH}>Wallets</Link>{" "}
             <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
+            {membersOn() && (
+              <>
+                {" "}
+                <Link to={MEMBERS_PATH}>Members</Link>
+              </>
+            )}
           </nav>
           <div className="account">
             <span>
@@ -480,7 +500,8 @@ function route(
     ReportApi &
     BrandingApi &
     WalletsApi &
-    AnomalyApi,
+    AnomalyApi &
+    MembersApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -503,6 +524,7 @@ function route(
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
   if (path === REPORT_PATH) return <Report api={api} branding={api} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
+  if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings

@@ -85,12 +85,12 @@ describe("dispatch", () => {
     expect(results.map((r) => r.result)).toEqual(["published", "published"]);
     expect(cms.writes).toBe(2);
     expect([await execution(a), await execution(b)]).toEqual(["SUCCEEDED", "SUCCEEDED"]);
-    expect((await db.select().from(jobs)).map((j) => `${j.kind}:${j.status}`).sort()).toEqual([
-      "dispatch:done",
-      "dispatch:done",
-      "verify:queued",
-      "verify:queued",
-    ]);
+    expect(
+      (await db.select().from(jobs))
+        .filter((j) => j.kind !== "receipt_sign" && j.kind !== "receipt_resign")
+        .map((j) => `${j.kind}:${j.status}`)
+        .sort(),
+    ).toEqual(["dispatch:done", "dispatch:done", "verify:queued", "verify:queued"]);
   });
 
   it("write then timeout → UNKNOWN → reconcile reads the post → SUCCEEDED; one write", async () => {
@@ -129,7 +129,11 @@ describe("dispatch", () => {
     }
     expect(results).toEqual([...Array<string>(5).fill("retry_scheduled"), "manual_check"]);
     expect(await execution(a)).toBe("UNKNOWN");
-    expect((await db.select().from(jobs)).filter((j) => j.status === "queued")).toEqual([]);
+    expect(
+      (await db.select().from(jobs))
+        .filter((j) => j.status === "queued")
+        .filter((j) => j.kind !== "receipt_sign" && j.kind !== "receipt_resign"),
+    ).toEqual([]);
     expect(cms.writes).toBe(1);
   });
 

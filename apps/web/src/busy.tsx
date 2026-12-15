@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Logo } from "./AuthFrame.js";
 
 /*
  * The logo shown while a page is slow to load (#278 7627994504). Every <Loading> on screen counts
@@ -61,24 +62,10 @@ export function BusyMark({ delayMs = 300, minMs = 1000 }: { delayMs?: number; mi
     return undefined;
   }, [busy, shown, delayMs, minMs]);
 
-  const clip = useId();
   if (!shown) return null;
   return (
     <div className="busy-mark" aria-hidden="true" data-testid="busy-mark">
-      <svg viewBox="0 0 120 120" width="32" height="32" focusable="false">
-        <defs>
-          <clipPath id={clip}>
-            <circle cx="60" cy="60" r="52" />
-          </clipPath>
-        </defs>
-        <circle cx="60" cy="60" r="52" fill="#111" />
-        <g clipPath={`url(#${clip})`} stroke="#fff" strokeLinecap="round" fill="none">
-          <g className="rails" strokeWidth="5">
-            <path pathLength={1} d="M44.3 120.8A108.2 108.2 0 0 1 120.8 44.3" />
-            <path pathLength={1} d="M22.2 114.9A131 131 0 0 1 114.9 22.2" />
-          </g>
-        </g>
-      </svg>
+      <Logo />
     </div>
   );
 }

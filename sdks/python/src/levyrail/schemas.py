@@ -225,11 +225,20 @@ class ProposeGenericActionResponse(TypedDict):
     expires_at: str
     policy: ProposeGenericActionResponsePolicy
 
-class ExecutionTokenResponse(TypedDict):
+class ExecutionTokenResponseX402(TypedDict):
+    nonce: str
+
+class _ExecutionTokenResponseRequired(TypedDict):
     action_id: str
     execution_token: str
     expires_at: str
     snapshot_hash: str
+
+class _ExecutionTokenResponseOptional(TypedDict, total=False):
+    x402: ExecutionTokenResponseX402
+
+class ExecutionTokenResponse(_ExecutionTokenResponseRequired, _ExecutionTokenResponseOptional):
+    pass
 
 class ReportResultResponseCostOption0(TypedDict):
     state: Literal["unknown"]
@@ -592,21 +601,70 @@ class ActionReceiptV1VerificationResultsOption3(TypedDict):
     checked_at: str
     evidence: ActionReceiptV1VerificationResultsOption3Evidence
 
+class ActionReceiptV1VerificationResultsOption4EvidenceBlockOption0(TypedDict):
+    number: str
+    hash: str
+
+class ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Option0BuilderCodesOption0(TypedDict):
+    source: str
+    read: Literal["ok", "unavailable"]
+    present: bool | None
+    levyrail_in_s: bool | None
+
+class ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Option0(TypedDict):
+    family: Literal["evm"]
+    log_index: int
+    builder_codes: ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Option0BuilderCodesOption0 | None
+
+class ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Option1(TypedDict):
+    family: Literal["solana"]
+    outer: int
+    inner: int | None
+
+class ActionReceiptV1VerificationResultsOption4EvidenceSources(TypedDict):
+    label: str
+    reading_version: int | None
+    reading_sha256: str | None
+
+class ActionReceiptV1VerificationResultsOption4Evidence(TypedDict):
+    network: str
+    transaction: str | None
+    block: ActionReceiptV1VerificationResultsOption4EvidenceBlockOption0 | None
+    chain_specific: ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Option0 | ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Option1 | None
+    payer: str | None
+    payee: str | None
+    asset: str | None
+    amount: str | None
+    nonce: str
+    nonce_matched: bool | None
+    final: bool | None
+    sources: list[ActionReceiptV1VerificationResultsOption4EvidenceSources]
+    reason: str | None
+    failed: list[Literal["payee", "amount", "failed_transaction"]]
+    fetched_at: str
+
 class ActionReceiptV1VerificationResultsOption4(TypedDict):
     result_id: str
     check: str
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
-    evidence: None
+    evidence: ActionReceiptV1VerificationResultsOption4Evidence
 
 class ActionReceiptV1VerificationResultsOption5(TypedDict):
     result_id: str
     check: str
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
+    evidence: None
+
+class ActionReceiptV1VerificationResultsOption6(TypedDict):
+    result_id: str
+    check: str
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
     evidence: dict[str, Any]
 
-ActionReceiptV1VerificationResultsOption5.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
+ActionReceiptV1VerificationResultsOption6.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
 
 class ActionReceiptV1VerificationMismatchOption0(TypedDict):
     claimed_by: Literal["report", "dispatch"]
@@ -615,7 +673,7 @@ class ActionReceiptV1VerificationMismatchOption0(TypedDict):
 class _ActionReceiptV1VerificationRequired(TypedDict):
     status: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
     planned_checks: list[str]
-    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4 | ActionReceiptV1VerificationResultsOption5]
+    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4 | ActionReceiptV1VerificationResultsOption5 | ActionReceiptV1VerificationResultsOption6]
 
 class _ActionReceiptV1VerificationOptional(TypedDict, total=False):
     mismatch: ActionReceiptV1VerificationMismatchOption0 | None
@@ -662,6 +720,8 @@ class _ActionReceiptV1Required(TypedDict):
 class _ActionReceiptV1Optional(TypedDict, total=False):
     vat: ReceiptVat | None
     x402: ReceiptX402 | None
+    signatures: list[ReceiptSignature]
+    unsigned_reason: str | None
 
 class ActionReceiptV1(_ActionReceiptV1Required, _ActionReceiptV1Optional):
     pass
@@ -776,6 +836,8 @@ class _PublicReceiptV1Optional(TypedDict, total=False):
     execution: PublicReceiptV1Execution
     cost: PublicReceiptV1Cost
     events: list[PublicReceiptV1Events]
+    signatures: list[ReceiptSignature]
+    unsigned_reason: str | None
 
 class PublicReceiptV1(_PublicReceiptV1Required, _PublicReceiptV1Optional):
     pass
@@ -954,9 +1016,34 @@ class _ReceiptX402Required(TypedDict):
 
 class _ReceiptX402Optional(TypedDict, total=False):
     resource_query_sha256: str | None
+    testnet: bool
 
 class ReceiptX402(_ReceiptX402Required, _ReceiptX402Optional):
     pass
+
+class ReceiptSignature(TypedDict):
+    receipt_version: int
+    kid: str
+    jws: str
+    signed_at: str
+
+class ReceiptKeysResponseKeys(TypedDict):
+    kty: Literal["OKP"]
+    crv: Literal["Ed25519"]
+    alg: Literal["EdDSA"]
+    use: Literal["sig"]
+    kid: str
+    x: str
+    status: str
+    created_at: str
+    activated_at: str
+    retired_at: str | None
+    revoked_at: str | None
+    untrusted_from: str | None
+
+class ReceiptKeysResponse(TypedDict):
+    issuer: str
+    keys: list[ReceiptKeysResponseKeys]
 
 class _PolicyDocumentReadRulesWhenEstimatedCostRequired(TypedDict):
     currency: str

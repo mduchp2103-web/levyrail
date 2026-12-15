@@ -90,6 +90,8 @@ describePg("POST /v1/auth/oauth/{provider}/start on real Postgres", () => {
   beforeAll(async () => {
     pgx = await freshPostgres();
     authPool = new pg.Pool({ ...pgx.adminPool.options, max: 5 });
+    // Idle clients are terminated when the test database is dropped; that is expected.
+    authPool.on("error", () => undefined);
     authPool.on("connect", (client) => {
       void client.query("set role levyrail_auth");
     });

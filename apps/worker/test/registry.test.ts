@@ -305,7 +305,11 @@ describe("the worker through the adapter registry", () => {
     const s = spied();
     expect(await runReconcile(deps(s.registry), await claimOne("reconcile"))).toBe("not_unknown");
     expect([reads.length - before, s.calls.length, cms.writes]).toEqual([0, 0, 1]);
-    expect((await db.select().from(jobs)).filter((j) => j.status !== "done")).toEqual([]);
+    expect(
+      (await db.select().from(jobs))
+        .filter((j) => j.status !== "done")
+        .filter((j) => j.kind !== "receipt_sign" && j.kind !== "receipt_resign"),
+    ).toEqual([]);
   });
 
   it("an incomplete detail is not recorded as if it were complete", async () => {
