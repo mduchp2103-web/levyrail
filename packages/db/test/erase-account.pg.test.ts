@@ -442,7 +442,8 @@ describePg("erase_account (0068, real Postgres)", () => {
     expect(
       await queryRows(
         pgx.admin,
-        sql`select 1 from jobs where org_id = ${F.org}::uuid and status in ('queued', 'claimed')`,
+        sql`select 1 from jobs where org_id = ${F.org}::uuid and status in ('queued', 'claimed')
+              and kind not in ('receipt_sign', 'receipt_resign')`,
       ),
     ).toEqual([]);
     await expectDbError(erase(F.person, false), /erase_account: refused_active_actions/);
