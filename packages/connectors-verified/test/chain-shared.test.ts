@@ -199,7 +199,14 @@ describe("the precedence of ADR-019a §3a.5", () => {
       ...ok,
       transfers: [
         ...ok.transfers,
-        evm({ from: PAY_TO, to: WALLET, from_owner: PAY_TO, to_owner: WALLET, bound: false }),
+        evm({
+          from: PAY_TO,
+          to: WALLET,
+          from_owner: PAY_TO,
+          to_owner: WALLET,
+          bound: false,
+          position: { family: "evm", log_index: 9 },
+        }),
       ],
     };
     expect(run(base([a, { label: "operator-b", kind: "reading", reading: hidden }]))).toEqual([
@@ -267,6 +274,7 @@ describe("the precedence of ADR-019a §3a.5", () => {
       from_owner: PAY_TO,
       to_owner: WALLET,
       bound: false,
+      position: { family: "evm", log_index: 11 },
     });
     expect(run(base(both({ ...ok, transfers: [evm(), refund] })))).toEqual([
       "unknown",
@@ -347,7 +355,14 @@ describe("the precedence of ADR-019a §3a.5", () => {
         reading("solana", {
           transfers: [
             sol(),
-            sol({ from: ATA_P, from_owner: SOL_P, to: ATA_W, to_owner: SOL_W, bound: false }),
+            sol({
+              from: ATA_P,
+              from_owner: SOL_P,
+              to: ATA_W,
+              to_owner: SOL_W,
+              bound: false,
+              position: { family: "solana", outer: 3, inner: null },
+            }),
           ],
         }),
       ),
@@ -452,7 +467,7 @@ describe("the review of the judge (red before, green after)", () => {
   });
 
   it("puts paid-from-elsewhere at step 8 and the label check before the id (S1)", () => {
-    const via = evm({ from: OTHER, from_owner: OTHER, bound: false, position: at(3) });
+    const via = evm({ from: OTHER, from_owner: OTHER, bound: false, position: at(9) });
     const away = evm({ to: OTHER, to_owner: OTHER });
     expect(run(base(both({ ...ok, final: false, transfers: [away, via] })))).toEqual([
       "unknown",
@@ -741,5 +756,38 @@ describe("the delta review of the judge (red before, green after)", () => {
       }),
     ];
     expect(run(base(both({ ...ok, transfers: half })))).toEqual(["fail", "payee+amount"]);
+  });
+});
+
+describe("transfers in the chain's order (C4's S3 on the spec: the first by position)", () => {
+  const ok = reading("evm");
+  it("refuses a reading whose transfers are out of order or share a place", () => {
+    const at = (i: number) => ({ family: "evm" as const, log_index: i });
+    const away = (i: number) => evm({ to: OTHER, to_owner: OTHER, position: at(i) });
+    expect(run(base(both({ ...ok, transfers: [away(3), away(8)] })))).toEqual(["fail", "payee"]);
+    for (const transfers of [
+      [away(8), away(3)],
+      [away(3), away(3)],
+    ])
+      expect(run(base(both({ ...ok, transfers })))).toEqual(["unknown", "source_unusable"]);
+    const sat = (outer: number, inner: number | null) => ({
+      family: "solana" as const,
+      outer,
+      inner,
+    });
+    const s = (outer: number, inner: number | null) =>
+      sol({ to: ATA_X, to_owner: SOL_X, position: sat(outer, inner) });
+    const fine = [s(2, null), s(2, 0), s(2, 1), s(3, null)];
+    expect(run(solana(both(reading("solana", { transfers: fine }))))).toEqual(["fail", "payee"]);
+    for (const transfers of [
+      [s(2, 0), s(2, null)],
+      [s(2, 1), s(2, 0)],
+      [s(3, null), s(2, 0)],
+      [s(2, 0), s(2, 0)],
+    ])
+      expect(run(solana(both(reading("solana", { transfers }))))).toEqual([
+        "unknown",
+        "source_unusable",
+      ]);
   });
 });

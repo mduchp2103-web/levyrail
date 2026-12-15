@@ -202,6 +202,16 @@ const plain = (x: unknown, keys: readonly string[]): Loose | null => {
 const plainArray = (x: unknown): x is unknown[] =>
   Array.isArray(x) && Object.getPrototypeOf(x) === Array.prototype;
 
+/** `p` comes strictly before `q` in the transaction (both well-formed, of one family). */
+const before = (p: unknown, q: unknown): boolean => {
+  const a = p as ChainPosition;
+  const b = q as ChainPosition;
+  if (a.family === "evm" && b.family === "evm") return a.log_index < b.log_index;
+  if (a.family !== "solana" || b.family !== "solana") return false;
+  if (a.outer !== b.outer) return a.outer < b.outer;
+  return a.inner === null ? b.inner !== null : b.inner !== null && a.inner < b.inner;
+};
+
 const READING_KEYS = [
   "version",
   "family",
@@ -272,6 +282,11 @@ const wellFormed = (reading: unknown): reading is ChainReading => {
     (block.time as number) < MAX_BLOCK_SECONDS &&
     plainArray(transfers) &&
     transfers.every(transferOk) &&
+    // in the chain's order, each place once, so a fail's first bound transfer is the first by
+    // position (spec §4.14a): Base by log index; Solana by outer, an outer before its inner ones
+    transfers.every(
+      (t, i) => i === 0 || before((transfers[i - 1] as Loose).position, (t as Loose).position),
+    ) &&
     plainArray(facts) &&
     // each fact known, once, in the order of CHAIN_FACTS
     facts.every((f, i) => factRank(f) >= 0 && (i === 0 || factRank(f) > factRank(facts[i - 1])))
