@@ -7,7 +7,7 @@ the check ends `unknown` with reason `no_sources` and never `VERIFIED` (ADR-019 
 ignores these variables, so §3 steps 1, 2, 4 and 5 can be done now, while the log check of §3 step 3, the checks of §4, §5 and §7 apply only after
 the release that ships them.
 
-**Plan of 15/12 (coordinator 7736764842, 7736951591):** reading the chain is read-only, so the **staging worker also reads
+**Plan of 15/12 (coordinator):** reading the chain is read-only, so the **staging worker also reads
 mainnet** (Base and Solana) as soon as the code that reads them is on `main` (target: 18/12), with a small test agent wallet.
 §3 stays as the first step (test networks). §4 is the new mainnet read on staging, with the exact wallet and funding steps.
 The old "production later" part is §5. Production mainnet still goes live only in the production window (23–28/12).
@@ -68,13 +68,13 @@ verifies real Base and Solana mainnet payments from **18/12**; 18–22/12 are te
 late or expired, two operators disagreeing, finality). Production is unchanged and goes live only in its own window (§5).
 
 **Order matters:** nothing here works until the code that reads mainnet is on `main` and the staging worker runs a commit that
-has it. Do steps 1–7 first (they only prepare), then step 8 and the checks once the coordinator or C3 posts the commit on #278.
+has it. Do steps 1–7 first (they only prepare), then step 8 and the checks once the commit with the chain code is announced.
 
 > **The mainnet switch (ADR-019a §3a.7):** `LEVYRAIL_X402_MAINNET`, `off` or `on`, default `off`, the same value on `levyrail-api` and
 > `levyrail-worker`. `render.yaml` declares it as `off` on both. While it is `off`, a Base mainnet payment works as today (the agent
 > reports it, it is never checked on chain), a Solana mainnet proposal is refused (`422`), and no mainnet read is made; the RPC variables
-> alone decide nothing. A Blueprint Sync would reset the value to `off` without notice (the safe direction), so check the dashboard after any
-> Blueprint operation. Turn it **on** only
+> alone decide nothing. A Blueprint Sync would reset the value to `off` on both services without notice (the safe direction; a check planned while the two
+> deploys roll out may end `network_disabled`), so check the dashboard after any Blueprint operation and, if it was on, turn it on again in the order of step 8. Turn it **on** only
 > after steps 1–7 below and only once the chain code is on `main` and running on staging (step 8).
 >
 > **Low limits while mainnet is new (ADR-019a §3a.7, C1's migration):** a ceiling per payment and per wallet key per day applies on
@@ -101,13 +101,13 @@ has it. Do steps 1–7 first (they only prepare), then step 8 and the checks onc
     Also a **very small amount of ETH on Base**: an x402 payment on Base is paid for by the facilitator, so the wallet needs
     none for that, but the final return transfer of the leftovers (below) is an ordinary transfer and needs ETH for its fee.
   - Solana: the same ceiling in USDC, plus a **little SOL** for network fees and for the one-time creation of the USDC token
-    account. Keep only enough for a few fees and that account; ask on #278 if unsure.
+    account. Keep only enough for a few fees and that account; ask in the coordination thread if unsure.
   - Check the **network and token** before sending: Base mainnet is chain `eip155:8453`; Solana mainnet is the genesis
     `5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` (ADR-019a §3.1). Take the USDC contract or mint address from the issuer's own page, never
     from a message, and compare it with the asset Levyrail's approval shows. A transfer on the wrong network is lost.
   - Send to the test wallet **once**, as a normal transfer. Never import the test wallet's key into the wallet you sent from,
     never give the test agent any other key, and never sign an "approve" or "allow spending" request from your main wallet
-    for this test. Never top up a third time without writing the reason on #278.
+    for this test. Never top up a third time without writing the reason in the coordination thread.
 - [ ] **4. Test payee addresses.** Create (or name) **two** more public addresses per network that the maintainer controls: one
       is the correct payee, the other is the "wrong payee" of the test plan. Public addresses only. A Solana payee can receive
       USDC only through a USDC token account: C3 confirms before the first payment whether it has to be created first.
@@ -118,10 +118,10 @@ has it. Do steps 1–7 first (they only prepare), then step 8 and the checks onc
       stop the test agent's proposals made **through Levyrail** above them; they cannot stop a transfer made with the key outside
       Levyrail. The real cap is the small balance of step 3.
 - [ ] **6. Register the Base Builder Code** on base.dev (ADR-019a §4), following that site's current instructions (C3 adds the exact steps once known; none are invented here). The code is
-      **public**, not a secret: post it on #278 for C3, who puts it in the SDK constant. Nothing is configured in Render for it.
+      **public**, not a secret: post it in the coordination thread for C3, who puts it in the SDK constant. Nothing is configured in Render for it.
       It does not change verification (ADR-019a §4(b)); it only attributes payments made through the Levyrail SDK on a facilitator
       that supports the extension.
-- [ ] **7. Hand the six public addresses (one test wallet and two payees per network) to C3 and C4 on #278**, never a key or a seed.
+- [ ] **7. Hand the six public addresses (one test wallet and two payees per network) to C3 and C4 in the coordination thread**, never a key or a seed.
 - [ ] **8. Turn the switch on, staging only, when the coordinator or C3 says the chain code is on staging.** Order matters: the
       **worker first, then the API**. If the API is `on` while the worker is still `off`, the API plans a check that the worker then ends
       `network_disabled`, for good. Render → `levyrail-worker` (staging) → Environment → `LEVYRAIL_X402_MAINNET` = `on`, Save only,
@@ -138,12 +138,12 @@ has it. Do steps 1–7 first (they only prepare), then step 8 and the checks onc
       named by label, or `UNKNOWN` `pending_finality` first and `VERIFIED` after finality (ADR-019 §2.5).
 - [ ] The failure and unknown cases are run by the test plan (C3, C4, Codex, C7), not by hand: wrong amount, wrong payee, late or
       expired, a source that disagrees, finality. A result of `VERIFIED` where the plan expects `FAILED` or `UNKNOWN` is a
-      hard-rule finding (rule 6): stop the tests, report ID and severity on #278, change nothing on chain.
+      hard-rule finding (rule 6): stop the tests, report ID and severity in the coordination thread, change nothing on chain.
 
 ### What stays true on staging
 
 - **Pending, before the first payment:** the coordinator wants staging traffic labelled as test on the public numbers page
-  (7736951591), real numbers only from production. ADR-019 §2.9 treats a mainnet payment as real (signed, publishable), so
+  real numbers only from production. ADR-019 §2.9 treats a mainnet payment as real (signed, publishable), so
   until the PR that does the labelling is on staging, **do not publish a staging receipt of these payments**.
 - A test payment is a real transfer of a few cents on a real network. It cannot be undone, so every payment is one the plan names.
   Levyrail holds no customer funds and moves no money here; it only reads the chain, and the payer is the maintainer's own test
