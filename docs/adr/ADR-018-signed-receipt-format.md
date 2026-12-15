@@ -11,6 +11,9 @@
   ADR-018a cites this ADR by the numbers of the interface post: its "ADR-018 §1" (the header) is
   §4 here and its "ADR-018 §8" (wording) is §7; §2, §5, §6 and §7 match. C1 aligns them in
   ADR-018a's next edit.
+- Amended (#1388, after the contract review of #1387): a receipt whose shown version is not signed
+  while an older version is: `unsigned_reason` (§4) and the verdict `older_version_signed` (§6,
+  §7).
 - Owner of the code that follows: the spec, the contract, the canonicalizer, the payload schema, the
   shared test vectors and both verifier libraries are C3's; the database, `receipt_sign_input` and
   the worker's signer are C1's (ADR-018a §5); the JWKS route, `render.yaml`, the ops script and the
@@ -93,6 +96,12 @@ erased org's are not signed at all.
   `signed_at` beside the JWS are not signed; the verifier trusts only the values inside the JWS and
   refuses an entry whose labels differ from them (§6). `signed_at` is the time Levyrail recorded the
   signature, not part of it.
+- **`unsigned_reason` (amended, #1388)** beside `signatures[]` describes the **version the receipt
+  shows**: `null` when that version has a signature, otherwise why not (the cases of §7, spec
+  §6.6d). It can therefore be set while `signatures[]` holds older versions: version 1 signed, the
+  receipt now showing version 2, not signed yet or held for review. `signatures: []` always has a
+  reason. The public receipt shows no version number, so without this field a verifier could not
+  tell an honest newer receipt from one whose content was changed.
 - **The public receipt gains a field.** Its body stays the copy of spec §6.6's allowlist, and
   `signatures[]` is added to that allowlist in the spec PR (rule 8: this changes what the public
   receipt says). The JWS payload shows more than the generic §6.6 fields: `execution.status` and
@@ -179,7 +188,7 @@ No credential, `Cache-Control: public, max-age=300`, never `no-store`. Reads onl
     `closed_at`, `verification.status`), and each shown passing check, which must be in the payload;
     the payload may hold more checks, since §6.6 shows passing public checks only.
 - **The receipt-level verdict** `verifyReceiptSignatures(receipt, jwks, options)`:
-  1. `signatures: []` gives `unsigned`, never `invalid`;
+  1. `signatures: []` gives `unsigned`, never `invalid` (with the receipt's `unsigned_reason`);
   2. each entry is verified; an entry whose `receipt_version` or `kid` label differs from the JWS's
      payload `receipt_version` or header `kid`, or whose payload `action_id` differs from the
      receipt's, is `malformed`;
@@ -188,7 +197,16 @@ No credential, `Cache-Control: public, max-age=300`, never `no-store`. Reads onl
      `unknown_kid` > `invalid_signature` = `malformed` = `wrong_issuer`; every entry counted as valid
      in one version must carry byte-identical payloads, else the version is `malformed`;
   4. a valid verdict also runs `compareReceipt` against the receipt; a mismatch turns it into
-     `payload_mismatch`.
+     `payload_mismatch`;
+  5. **(amended, #1388)** when `unsigned_reason` is not `null` and `signatures[]` is not empty, the
+     shown version is not the signed one. Steps 2 and 3 run as before on the entries, and step 4
+     compares only the fields no later version can change: `action_id`, `type`, `snapshot.hash` and
+     `target.host` (the approved snapshot, rule 4). The verdict is then `older_version_signed`,
+     with the newest signed version's number and its own result from step 3. A mismatch on those
+     fields is `payload_mismatch`, and a step 3 result other than `valid` or `valid_key_retired`
+     stays that result. `older_version_signed` never reads as "signed": the shown version is not.
+     Setting `unsigned_reason` on a copied receipt therefore cannot make changed content look
+     signed; it can only turn a signed receipt into one that reads as not signed.
 
   An older version signed only by a revoked key stays `key_revoked`, because ADR-018a §2.7 re-signs
   only the latest version (C4 (c)); the user text says so (§7). Removing the newer entries from a
@@ -203,8 +221,10 @@ No credential, `Cache-Control: public, max-age=300`, never `no-store`. Reads onl
   (`jku`, `crit`), wrong `typ` or `alg` (`none`, `HS256`), four parts, non-canonical base64url →
   `malformed`; another issuer, a borrowed JWKS `issuer` → `wrong_issuer`; receipt-level: X's JWS on
   receipt Y → `malformed` (step 2); v1's JWS labelled `receipt_version: 2` → `malformed`; v1's JWS
-  correctly labelled on a receipt showing v2's content → `payload_mismatch`; a newer version with one
-  revoked and one invalid signature → `key_revoked`. Keys in the vectors are test keys made for them
+  correctly labelled on a receipt showing v2's content → `payload_mismatch`; the same with
+  `unsigned_reason: "not_signed_yet"` → `older_version_signed` (version 1, `valid`); the same
+  with a different `snapshot.hash` → `payload_mismatch`; a newer version with one revoked and one
+  invalid signature → `key_revoked`. Keys in the vectors are test keys made for them
   and marked so.
 
 ## 7. What a person sees
@@ -219,10 +239,12 @@ No credential, `Cache-Control: public, max-age=300`, never `no-store`. Reads onl
 | `[]`, last change before the first key's `activated_at`, none since                 | "Not signed: issued before receipt signing started"                                                                                                  |
 | `[]`, otherwise                                                                     | "Not signed yet"                                                                                                                                     |
 | an older version, only `key_revoked`, newer one valid                               | the newer version's verdict, and "an earlier version's signature used a revoked key"                                                                 |
+| `older_version_signed` (amended, #1388)                                             | "This version is not signed yet; version M was signed by Levyrail" (held: "This version is held for review by Levyrail; version M was signed")       |
 
 - An unsigned receipt is shown exactly as before; "Not signed" is a neutral label, never an error,
   and the verifier says `unsigned`, not `invalid`. No old receipt is signed afterwards in v1 unless
   it changes (§3). The API tells the UI which `[]` case applies; the cases are listed in the spec PR.
+  The same field says why the shown version is not signed when an older one is (§4, amended).
 - "Signed by Levyrail" means Levyrail recorded this receipt as shown. It never says "verified" for a
   state that is not `VERIFIED` (rule 6), and nothing reads as a compliance, tax or legal claim (rule
   10). Public pages and marketing say "signed" only once signing runs on production (founder,
