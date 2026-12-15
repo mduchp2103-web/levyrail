@@ -118,8 +118,9 @@ or is cancelled (ADR-009 §2.4). Steps, in this order:
      When the server declares the `builder-code` extension, Levyrail's code is added as one service
      code `s` (ADR-019a §4).
 
-   - **Solana:** the transfer, followed by exactly one Memo v2 instruction carrying the nonce as 64
-     lower-case hex without `0x` (ADR-019a §3.4).
+   - **Solana:** the transfer, followed by exactly one Memo v2 instruction. It carries the nonce
+     as 64 lower-case hex without `0x`, and lists the paying wallet as its one signer account
+     (ADR-019a §3.3–§3.4, as amended by C4's finding F1).
 
    If signing fails or the wallet refuses, nothing has left the process. The action reports `failed`
    without a transaction, and the hold is released.
