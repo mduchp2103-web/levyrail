@@ -28,7 +28,8 @@ export type SignatureVerdict =
   /** No signature (`[]`), with the case the API names; never an error. */
   | {
       readonly kind: "unsigned";
-      readonly reason: "sandbox" | "held" | "before_signing" | "not_yet";
+      /** `other`: a reason this page does not know (an open set, spec §1.9): plain "Not signed". */
+      readonly reason: "sandbox" | "held" | "before_signing" | "not_yet" | "other";
     };
 
 const UNSIGNED = {
@@ -36,7 +37,33 @@ const UNSIGNED = {
   held: "Not signed: held for review by Levyrail",
   before_signing: "Not signed: issued before receipt signing started",
   not_yet: "Not signed yet",
+  other: "Not signed",
 } as const;
+
+/** The API's `unsigned_reason` values (spec §6.6d) and the case of ADR-018 §7 each one names. */
+const REASONS: Readonly<Record<string, "sandbox" | "held" | "before_signing" | "not_yet">> = {
+  sandbox: "sandbox",
+  held_for_review: "held",
+  before_signing_started: "before_signing",
+  not_signed_yet: "not_yet",
+};
+
+/**
+ * The verdict a receipt's own fields give without a verifier (spec §6.6d): only `signatures: []`,
+ * which is "not signed" with the case `unsigned_reason` names, never an error. Null means nothing
+ * is shown: `signatures` absent (signing does not run on production yet, so the receipt looks as
+ * before), or signatures present, which only the verifier of ADR-018 §6 may call signed (a later
+ * PR, with the receipt-keys route).
+ */
+export function unsignedVerdict(
+  signatures: readonly unknown[] | undefined,
+  reason: string | null | undefined,
+): SignatureVerdict | null {
+  if (signatures === undefined || signatures.length > 0) return null;
+  const known =
+    typeof reason === "string" && Object.hasOwn(REASONS, reason) ? REASONS[reason] : undefined;
+  return { kind: "unsigned", reason: known ?? "other" };
+}
 
 /** A signature that cannot be trusted is a warning; every other case is neutral, never green. */
 const tone = (v: SignatureVerdict) =>
