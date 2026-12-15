@@ -346,6 +346,10 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
       { what: "defer_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
       { what: "receipt_sign_input(uuid,uuid)", privilege: "EXECUTE" },
       {
+        what: "record_receipt_signature(uuid,uuid,bytea,bytea,text,bytea,timestamp with time zone)",
+        privilege: "EXECUTE",
+      },
+      {
         what: "record_verification(uuid,uuid,jsonb,timestamp with time zone)",
         privilege: "EXECUTE",
       },
