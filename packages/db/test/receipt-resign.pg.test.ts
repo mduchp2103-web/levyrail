@@ -2,7 +2,8 @@
 // After a key is revoked, the ops script (as the table owner) queues one receipt_resign job for
 // every action whose LATEST version is signed only by revoked keys, in an org that is not erased;
 // never for an action that was never signed. The re-sign job then signs the same bytes with a key
-// that is not revoked (0117). Tenants A and B, C for the erasure; two sites (A's and B's).
+// that is not revoked (0117). Tenants A and B, C for the erasure, D for the erasure marker alone;
+// two sites (A's and B's).
 import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -11,7 +12,7 @@ import { T0, action, authorize, move, queue, workflow } from "./action-fixtures.
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
-type K = "A" | "B" | "C";
+type K = "A" | "B" | "C" | "D";
 type Claim = { job_id: string; claim_token: string; action_id: string };
 type Key = { kid: string; raw: Buffer; priv: KeyObject; iss: string };
 type Json = null | string | number | Json[] | { [k: string]: Json };
@@ -48,7 +49,7 @@ describePg("queue_receipt_resign (0118, real Postgres)", () => {
 
   beforeAll(async () => {
     pgx = await freshPostgres();
-    for (const k of ["A", "B", "C"] as const) {
+    for (const k of ["A", "B", "C", "D"] as const) {
       const t = await delegatedTenant(pgx, k, 100_000_000n);
       await pgx.admin.insert(cmsDrafts).values(
         Array.from({ length: 12 }, (_, i) => ({
@@ -223,6 +224,17 @@ describePg("queue_receipt_resign (0118, real Postgres)", () => {
       [person?.id],
     );
 
+    // The marker without the deletion: org D keeps its signatures but carries the erasure marker
+    // (setup only, as the owner with the triggers off, reusing C's erasure request). Erasure
+    // itself deletes the signatures (0114), so this is the only way to reach the marker check.
+    const markedD = await signedV1("D", [old]);
+    await pgx.adminPool.query(`begin;
+      alter table org_content_erasures disable trigger user;
+      insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+        select '${ten.D.org}', now(), erasure_request_id from org_content_erasures where org_id = '${ten.C.org}';
+      alter table org_content_erasures enable trigger user;
+      commit;`);
+
     await pgx.adminPool.query("select retire_receipt_signing_key($1)", [retired.kid]);
     // Before the revocation nothing is stale.
     expect((await pgx.adminPool.query("select queue_receipt_resign() as n")).rows[0]).toEqual({
@@ -234,7 +246,7 @@ describePg("queue_receipt_resign (0118, real Postgres)", () => {
     });
     const want = [onlyOldA, onlyOldB, latestOldB].sort();
     expect(await queuedResign()).toEqual(want);
-    for (const a of [bothA, retiredB, latestFreshA, neverA, erasedC])
+    for (const a of [bothA, retiredB, latestFreshA, neverA, erasedC, markedD])
       expect(await queuedResign()).not.toContain(a);
     // The jobs belong to the action's own org.
     const orgs = await queryRows<{ action_id: string; org_id: string }>(

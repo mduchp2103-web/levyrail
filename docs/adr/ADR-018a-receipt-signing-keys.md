@@ -304,7 +304,13 @@ Old signatures stay valid; verifiers report `valid_key_retired` (ADR-018 §6).
   signature (C4 point 3), and may only store a row at the latest version with equal bytes and a new
   `kid` (§2.4 step 6). If the bytes differ, the job ends without a signature with `receipt_drift`;
   the ops script lists these actions for manual review. They are never silently signed as a new
-  version.
+  version. A re-sign job stores the same bytes, so it needs an active key of the **same issuer**
+  as the stored payload: the new key is added (§2.6) before the function runs. A drift entry whose
+  action has since been signed at a newer version by a key that is not revoked (a `receipt_sign`
+  job queued during the outage ran after the re-sign job) needs no review; the ops script leaves
+  it out. The function (`queue_receipt_resign`, 0118, owner only) runs in its own `READ COMMITTED`
+  transaction after the revocation has committed: the writer reads the key row `FOR SHARE` (§2.4
+  step 4), so the set it selects can no longer grow.
 
 ### 2.8 Erasure
 
