@@ -1,6 +1,6 @@
 # Codex test handover
 
-This is the Brief 62 baseline, recorded on 14 December at `b05f291d`. Refresh the pending table against the last audited main and the exact open PR heads on 22 December. The [test matrix](test-matrix.md) is the map from acceptance requirements to evidence and audit risks.
+This draft uses the 15 December baseline `76933682`. The final handover snapshot is tracked in PR #1367 for 22 December. The [test matrix](test-matrix.md) is the map from acceptance requirements to evidence and audit risks.
 
 ## Run the suites
 
@@ -14,27 +14,27 @@ pnpm exec vitest run examples/examples.test.js
 pnpm exec vitest run --config tests/adversarial/vitest.config.ts tests/adversarial/<suite>.test.ts
 ```
 
-- **DB and worker (C2).** Run the adversarial package with PostgreSQL 17, then select the matching DB or worker suite from the matrix. Role coverage also uses `packages/db/test/{users-role,approver-role,admin-role}.pg.test.ts`; onboarding uses `packages/db/test/onboarding.pg.test.ts`.
-- **Routes, contracts and verification (C3).** Read `apps/api/openapi.json` before using a route. Turn on suites only when the necessary fields and operations are implemented. Use local Playwright or Vitest fixtures as applicable. Run TS and Python against one shared fixture corpus when receipt libraries ship.
-- **Examples and badge UI (C7 with the owner).** See [Examples](../../examples/README.md) for the mock loopback JS run and Python environment. Use [the badge implementation PR](https://github.com/mduchp2103-web/levyrail/pull/1262) for the UI gate.
-- **Load (C2).** Start with [loopback smoke](../../tests/load/README.md) and its local SQL audit. C2 supplies the intended debut profile. Capture p95, failure and retry counts, and provider call totals using synthetic local data.
+- **Database and worker.** Run the adversarial package with PostgreSQL 17, then select the matching DB or worker suite from the matrix. Role coverage also uses `packages/db/test/{users-role,approver-role,admin-role}.pg.test.ts`; onboarding uses `packages/db/test/onboarding.pg.test.ts`.
+- **Routes, contracts and verification.** Read `apps/api/openapi.json` before using a route. Turn on suites only when the necessary fields and operations are implemented. Use local Playwright or Vitest fixtures as applicable. Run TS and Python against one shared fixture corpus when receipt libraries ship.
+- **Examples and badge UI.** See [Examples](../../examples/README.md) for the mock loopback JS run and Python environment. Use [the badge implementation PR](https://github.com/mduchp2103-web/levyrail/pull/1262) for the UI gate.
+- **Load.** Start with [loopback smoke](../../tests/load/README.md) and its local SQL audit. C2 supplies the intended debut profile. Capture p95, failure and retry counts, and provider call totals using synthetic local data.
 
-## Pending cases and maintainer
+## Pending cases and activation areas
 
 The names below refer to files under `tests/adversarial/`. For a pending branch, read the commit and OpenAPI before enabling a test. Keep test-only changes on the authorized paths.
 
-| Suite                                                         | Coverage and activation                                                                                                                                                                                    | Maintainer |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| `remote-mcp-oauth.test.ts`                                    | ADR-011a. Enable after remote authorize, token, resource binding and consent flows are implemented.                                                                                                        | C3         |
-| `vat-input-boundary.test.ts`                                  | Keep the pure parser assertions running. Enable HTTP VAT input after the proposal field is implemented.                                                                                                    | C3         |
-| `signed-receipt-contract.test.ts`                             | [#1319](https://github.com/mduchp2103-web/levyrail/pull/1319). Enable signed-byte, JWKS and parity cases after the SDK and receipt fields ship, and worker/storage cases after the signing functions ship. | C3 and C2  |
-| `team-role-contract.test.ts`                                  | Branch `codex/lev-13-roles`. Activate HTTP role matrix and invitations/removal against implemented routes. Enable internal cases after #1362 merges.                                                       | C2 and C3  |
-| Receipt anchoring (ADR-023)                                   | Create the suite once #1364 is merged. Enable offline proof, two-chain and worker checks as the verifier, storage and worker ship.                                                                         | C3 and C2  |
-| `x402-chain-verification-contract.test.ts`                    | Branch `codex/lev-12-x402-chain`. Activate Base, Solana and wallet rollup cases independently as each reader and worker ships.                                                                             | C3         |
-| `onboarding-contract.test.ts`, `agent-trust-contract.test.ts` | Branches `codex/lev-11-onboarding` and `codex/lev-11-agent-trust`. DB onboarding runs already. Enable HTTP onboarding and verified-rate cases after OpenAPI marks them implemented.                        | C3         |
-| `wave2-feature-contract.test.ts`                              | Branch `codex/lev-13-wave2`. Enable each undo, webhook, export, policy and weekly-report group after the corresponding spec and implementation.                                                            | C3         |
-| `wave2-connector-contract.test.ts`                            | Branch `codex/lev-13-wave2`. Use the shared fixtures and the provider's published spec. Add KSeF after ADR-021 approval and implementation.                                                                | C3         |
-| `verified-badge-contract.test.ts`                             | Branch `codex/lev-10-verified-badge-contract`. Activate after #1262 merges, including the publication-withdrawal journey.                                                                                  | C7 and C3  |
+| Suite                                                         | Coverage and activation                                                                                                                                                                                 | Implementing area                  |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `remote-mcp-oauth.test.ts`                                    | ADR-011a. Enable after remote authorize, token, resource binding and consent flows are implemented.                                                                                                     | Auth, API contract and MCP         |
+| `vat-input-boundary.test.ts`                                  | Keep the pure parser assertions running. Enable HTTP VAT input after the proposal field is implemented.                                                                                                 | API contract                       |
+| `signed-receipt-contract.test.ts`                             | #1319 is merged. SDK canonicalization, key reads, signing input and the signature writer are available. Worker signing, receipt signature reads and full SDK comparison have separate activation gates. | SDK, API, database and worker      |
+| `team-role-contract.test.ts`                                  | The internal role gate has merged in #1362. Activate member mutations and invitations as the corresponding routes become implemented.                                                                   | Database, API and auth             |
+| Receipt anchoring (ADR-023)                                   | [ADR-023](../adr/ADR-023-receipt-anchoring-on-chain.md) is on main. Activate offline proof, two-chain and worker checks as the verifier, storage and worker ship.                                       | SDK, database and worker           |
+| `x402-chain-verification-contract.test.ts`                    | Branch `codex/lev-12-x402-chain`. Activate Base, Solana and wallet rollup cases independently as each reader and worker ships.                                                                          | Chain readers, database and worker |
+| `onboarding-contract.test.ts`, `agent-trust-contract.test.ts` | The onboarding route is implemented. Activate session-isolation cases. Verified rate still needs its implemented route.                                                                                 | API, auth and database             |
+| `wave2-feature-contract.test.ts`                              | Local worktree only at this snapshot. Activate each group after its published interface is implemented.                                                                                                 | API, database and web              |
+| `wave2-connector-contract.test.ts`                            | Remote branch `codex/lev-11-connectors` contains the earlier suite. Reconcile it with the current launch scope before activation. KSeF and QuickBooks are out of launch scope.                          | Connector contracts and adapters   |
+| `verified-badge-contract.test.ts`                             | #1262 is merged. Activate public receipt and publication-withdrawal checks against the implemented interface.                                                                                           | Web and API contract               |
 
 Previously prepared `agency-sibling-boundary.test.ts`, `sealed-cms-integrity.test.ts` and `login-mail-failure-quota.test.ts` are on their Codex branches, with the run evidence linked in the matrix. The Claude MCP smoke follow-up is on `codex/lev-9-mcp-example`. Check the merge state before carrying them forward.
 
@@ -47,7 +47,7 @@ Previously prepared `agency-sibling-boundary.test.ts`, `sealed-cms-integrity.tes
 
 ## Inventory of merged Codex suite files
 
-The lists below are current paths touched by merged Codex PRs and still present at this baseline. The [matrix](test-matrix.md) identifies the individual assertions and historical coverage.
+The lists below are current paths touched by merged PRs and still present at this baseline. The [matrix](test-matrix.md) identifies the individual assertions and historical coverage.
 
 ### Adversarial · as scoped per scenario in the matrix
 
