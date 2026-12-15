@@ -7,11 +7,19 @@
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/receipt-keys.sh add KID PUBLIC_KEY_HEX ISSUER [ACTIVATED_AT]
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/receipt-keys.sh retire KID [--yes]
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/receipt-keys.sh revoke KID compromised|lost|other [--yes]
+#   MIGRATION_DATABASE_URL=<owner url> infra/ops/receipt-keys.sh resign [BATCH]
 #
 # retire and revoke cannot be undone: they print the target and the key's current row, then ask for
 # the kid to be typed again (from a terminal), or take --yes in a script. Put the owner URL in the
 # environment with `read -rs MIGRATION_DATABASE_URL; export MIGRATION_DATABASE_URL`, never inline
 # on the command line (shell history).
+#
+# resign queues one re-sign job for every action whose latest receipt version is signed only by a
+# revoked key (ADR-018a §2.7; the worker then signs it again with an active key). Run it after a
+# revoke has committed. It calls queue_receipt_resign(BATCH) in a transaction of its own (READ
+# COMMITTED, as the function requires) until a call returns fewer than BATCH (default 500, 1 to
+# 10000), then prints the total. Safe to run again: an action with a queued or claimed re-sign job is
+# skipped, and so is one whose re-sign job ended without a signature after the latest revocation.
 #
 # KID is lr-YYYYMM-<8 hex>, PUBLIC_KEY_HEX the raw 32-byte public key as 64 hex characters,
 # ISSUER the API's public origin of that environment (https://host[:port], no path), ACTIVATED_AT
@@ -28,6 +36,7 @@ usage() {
   echo '       receipt-keys.sh add KID PUBLIC_KEY_HEX ISSUER [ACTIVATED_AT]' >&2
   echo '       receipt-keys.sh retire KID [--yes]' >&2
   echo '       receipt-keys.sh revoke KID compromised|lost|other [--yes]' >&2
+  echo '       receipt-keys.sh resign [BATCH]' >&2
   echo '  needs MIGRATION_DATABASE_URL (the owner of the database) in the environment' >&2
   exit 2
 }
@@ -39,6 +48,7 @@ fi
 (( $# >= 1 )) || usage
 action=$1
 if (( yes )) && [[ $action != retire && $action != revoke ]]; then usage; fi
+batch=500
 kid_re='^lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}$'
 issuer_re='^(https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|http://(localhost|127\.0\.0\.1))(:[0-9]{1,5})?$'
 case $action in
@@ -71,6 +81,13 @@ case $action in
     (( $# == 3 )) || usage
     [[ $2 =~ $kid_re ]] || { echo 'KID must look like lr-202612-5664c620.' >&2; exit 2; }
     [[ $3 == compromised || $3 == lost || $3 == other ]] || { echo 'The reason must be compromised, lost or other.' >&2; exit 2; }
+    ;;
+  resign)
+    (( $# == 1 || $# == 2 )) || usage
+    if (( $# == 2 )); then
+      [[ $2 =~ ^[1-9][0-9]{0,4}$ ]] && (( $2 <= 10000 )) || { echo 'BATCH must be a whole number from 1 to 10000.' >&2; exit 2; }
+      batch=$2
+    fi
     ;;
   *) usage ;;
 esac
@@ -152,7 +169,7 @@ act=${5:-}
 reason=${3:-}
 sql() {
   psql -X -q -t -A -F ' ' --no-password -v ON_ERROR_STOP=1 \
-    -v "kid=$kid" -v "pub=$pub" -v "iss=$iss" -v "act=$act" -v "reason=$reason"
+    -v "kid=$kid" -v "pub=$pub" -v "iss=$iss" -v "act=$act" -v "reason=$reason" -v "batch=$batch"
 }
 
 if [[ $action == retire || $action == revoke ]]; then
@@ -197,6 +214,32 @@ SQL
   fi
 fi
 
+if [[ $action == resign ]]; then
+  echo "target: $PGHOST:$PGPORT/$PGDATABASE" >&2
+  total=0
+  calls=0
+  while :; do
+    # Its own transaction per batch: the function holds its locks for one batch only.
+    n=$(sql <<SQL
+\set VERBOSITY terse
+BEGIN ISOLATION LEVEL READ COMMITTED;
+SET LOCAL lock_timeout = '20s';
+SELECT public.queue_receipt_resign(:'batch'::integer);
+COMMIT;
+SQL
+)
+    # psql prints the SELECT's number, then nothing for COMMIT (-q -t -A): one whole number.
+    [[ $n =~ ^[0-9]+$ ]] || { echo "resign: unexpected answer from the database; stopping." >&2; exit 1; }
+    total=$((total + n))
+    calls=$((calls + 1))
+    echo "resign: batch $calls queued $n"
+    (( n >= batch )) || break
+    (( calls < 100000 )) || { echo "resign: stopping after $calls batches; run it again." >&2; exit 1; }
+  done
+  echo "resign: done. $total job(s) queued in $calls batch(es)."
+  exit 0
+fi
+
 case $action in
   list) call="SELECT $cols FROM public.receipt_signing_keys ORDER BY created_at, kid" ;;
   add)
@@ -221,5 +264,9 @@ SQL
 printf '%s\n' "$out"
 case $action in
   list) ;;
+  revoke)
+    echo "$action: done."
+    echo "next: infra/ops/receipt-keys.sh resign  (queues re-signing of the receipts this key alone signed)"
+    ;;
   *) echo "$action: done." ;;
 esac

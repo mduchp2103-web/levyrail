@@ -101,9 +101,10 @@ compromise. Do not wait for a rotation date.
       re-signing) or add the new key with `activated_at` 24 hours ahead and accept that signing stays off until then. ADR-018a
       does not settle this case; the choice needs maintainer approval.
 - [ ] **3.** Set the two worker secrets to the new key and `kid`, Save only, deploy the commit currently live. Check as in §3 step 4.
-- [ ] **4. (ops script)** Enqueue re-signing: one `receipt_resign` job for each action whose latest receipt version has signatures
+- [ ] **4. (ops script)** `receipt-keys.sh resign`, after the revoke of step 1 has committed. It enqueues re-signing: one `receipt_resign` job for each action whose latest receipt version has signatures
       only by revoked keys, in an org that is not erased. The job recomputes the payload from the database. An action whose bytes
-      changed ends with `receipt_drift` and is listed for manual review; it is never silently signed as a new version.
+      changed ends with `receipt_drift` and is listed for manual review; it is never silently signed as a new version. The script
+      repeats the call in batches until one returns fewer than the batch size, so a second run is safe (see §6).
 - [ ] **5.** Record the `kid`, the time and the reason in the private incident record, not in a public issue (the repository is
       public). Do not copy key material into it. Remove the compromised key from the password manager and delete the leaked value
       wherever it appeared (log, chat) if the platform allows.
@@ -124,6 +125,7 @@ infra/ops/receipt-keys.sh add lr-202612-5664c620 <64 hex characters> https://api
 infra/ops/receipt-keys.sh add <kid> <64 hex> <issuer> 2026-12-20T10:00:00Z     # a rotation
 infra/ops/receipt-keys.sh retire <kid>
 infra/ops/receipt-keys.sh revoke <kid> compromised
+infra/ops/receipt-keys.sh resign               # after a revoke: queue re-signing (optional BATCH, default 500)
 unset MIGRATION_DATABASE_URL
 ```
 
@@ -138,9 +140,13 @@ unset MIGRATION_DATABASE_URL
 - A wrong input is refused before the database is touched (exit 2, with a message; a connection that fails also exits 2); a refusal of the database (the 24-hour wait, an unknown kid) shows its message and writes nothing. `retire` and `revoke` are set once: a second call
   changes nothing.
 - `list` before and after each change, and keep the output in the private incident record, never in a public issue.
-- **Not yet in the script:** enqueuing the `receipt_resign` jobs of §5 step 4 (the job and its owner function are not on
-  `main`), and the `untrusted_from` argument of `revoke` that ADR-023 §6 adds (the PR of that migration updates the script and
-  its test).
+- `resign [BATCH]` calls `queue_receipt_resign(BATCH)` (owner only, migration 0118) in a READ COMMITTED transaction of its own,
+  again and again, until a call queues fewer than `BATCH` jobs (default 500, 1 to 10000), then prints the total. Run it after the
+  `revoke` has committed, never inside it. It is safe to run again: an action with a queued or claimed re-sign job is skipped, and
+  so is one whose re-sign job ended without a signature (a `receipt_drift` or a held-for-review receipt) after the latest
+  revocation. It writes jobs only; the worker does the signing.
+- **Not yet in the script:** the `untrusted_from` argument of `revoke` that ADR-023 §6 adds (the PR of that migration updates the
+  script and its test).
 
 ## 7. If something is wrong
 
