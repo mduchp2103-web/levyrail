@@ -137,6 +137,7 @@ const NAMED = {
   ReceiptVat: api.ReceiptVat,
   X402Report: api.X402Report,
   ReceiptX402: api.ReceiptX402,
+  PublicOutcomeCounts: api.PublicOutcomeCounts,
   ReceiptSignature: api.ReceiptSignature,
 } as const;
 
@@ -169,6 +170,7 @@ const REQUESTS = {
   PutReportBrandingRequest: api.PutReportBrandingRequest,
   CreateEmailCheckRequest: api.CreateEmailCheckRequest,
   ConfirmEmailCheckRequest: api.ConfirmEmailCheckRequest,
+  PlanReservationRequest: api.PlanReservationRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
@@ -226,6 +228,9 @@ const RESPONSES = {
   OnboardingResponse: api.OnboardingResponse,
   Member: api.Member,
   MembersResponse: api.MembersResponse,
+  PublicOutcomeCounts: api.PublicOutcomeCounts,
+  PublicMetricsResponse: api.PublicMetricsResponse,
+  PlanReservationAccepted: api.PlanReservationAccepted,
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
 } as const;
@@ -1588,6 +1593,55 @@ const DEFS: readonly Def[] = [
         },
       ],
     ],
+  },
+  {
+    method: "get",
+    path: "/public/metrics",
+    id: "getPublicMetrics",
+    status: "planned",
+    summary:
+      "The public numbers: the newest daily snapshot of four outcome counts, no rate (spec §6.6c; ADR-022 §2)",
+    credential: "none",
+    audience: "dashboard",
+    ok: [
+      [
+        "200",
+        "The newest snapshot; a field not measured yet is null",
+        "PublicMetricsResponse",
+        {
+          "Cache-Control": {
+            description:
+              "`public, max-age=3600` when `as_of` is today (UTC), `public, max-age=60` for an older snapshot (spec §6.6c).",
+            schema: { type: "string", enum: ["public, max-age=3600", "public, max-age=60"] },
+          },
+        },
+      ],
+    ],
+    errors: { "503": "service_unavailable (no snapshot yet, or the read failed)" },
+  },
+  {
+    method: "post",
+    path: "/public/plan-reservations",
+    id: "createPlanReservation",
+    status: "planned",
+    summary:
+      "Reserve a place for a paid plan: not a payment; the same 202 for a new and a known address (spec §6.6c; ADR-022 §4)",
+    credential: "none",
+    audience: "dashboard",
+    request: "PlanReservationRequest",
+    ok: [
+      [
+        "202",
+        "Accepted; nothing tells whether the address was already there",
+        "PlanReservationAccepted",
+      ],
+    ],
+    errors: {
+      "400": "validation_failed or turnstile_failed",
+      "429": "rate_limited (five per IP per hour, three per address per day)",
+      "503":
+        "service_unavailable (the human check is not configured, or the daily ceiling of attempts is reached)",
+    },
   },
   {
     method: "get",

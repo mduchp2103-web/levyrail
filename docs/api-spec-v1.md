@@ -313,6 +313,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
+| `GET /public/metrics`                           | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
+| `POST /public/plan-reservations`                | none    | –                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
 | `GET /.well-known/levyrail-receipt-keys.json`   | none    | –                   | `planned`     | C2 · ADR-018 §5 (§6.6d)              |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
@@ -1965,6 +1967,87 @@ and the provider's redirect is cross-site): the flow, found by `state` and the b
 names the org, and the database checks that its session is still live in the call that stores the
 account. In every case it can, it answers `303` to `/connectors?connected=<provider>` or
 `/connectors?error=<code>`. A grant that can write is refused and nothing is stored.
+
+### 6.6c Public numbers and plan reservations (ADR-022; `planned`)
+
+Both routes take no credential, read no tenant from anything and are the website's
+(`x-levyrail-audience: dashboard`): only Levyrail's own page and form call them, so the SDKs and
+the MCP server leave them out (unlike `GET /public/receipts/{public_id}`, which a reader of a
+receipt calls; exposing the numbers to an SDK later would be an addition). The contract is
+`packages/contracts/src/api/public-metrics.ts`. (ADR-022 §6 names this section §6.6b, which the
+connect buttons already use.)
+
+`GET /public/metrics` answers `200` with the newest daily snapshot that `public_metrics()` returns
+(ADR-022 §2.1, §2.3). Every key is always present:
+
+```json
+{
+  "as_of": "2027-03-01T00:00:00Z",
+  "outcomes_all_time": { "verified": 1840, "failed": 112, "unknown": 9, "not_checked": 431 },
+  "outcomes_30d": { "verified": 402, "failed": 21, "unknown": 2, "not_checked": 77 },
+  "organizations_with_verified_action": 14,
+  "chain_verified_payments": null,
+  "signed_receipts": 2210
+}
+```
+
+| Field                                | Meaning (ADR-022 §2.2)                                                     |
+| ------------------------------------ | -------------------------------------------------------------------------- |
+| `as_of`                              | the start of the UTC day of the snapshot, `YYYY-MM-DDT00:00:00Z`           |
+| `outcomes_all_time`                  | `verified`, `failed`, `unknown`, `not_checked`: plain counts, or `null`    |
+| `outcomes_30d`                       | the same four for actions created in the 30 days before `as_of`, or `null` |
+| `organizations_with_verified_action` | distinct counted organisations with a `verified` action, or `null`         |
+| `chain_verified_payments`            | passed `chain_payment` checks on a mainnet, or `null`                      |
+| `signed_receipts`                    | distinct signed (action, version) pairs, or `null`                         |
+
+- "Not measured yet" is `null`, never `0`; `outcomes_30d` and `outcomes_all_time` are `null` as one
+  object. Below ten counted organisations **all five** counts are `null`; above it the three
+  outcome fields are set, and `chain_verified_payments` and `signed_receipts` can still be `null`
+  on their own (no table yet, or fewer than three organisations with a passed mainnet check).
+- There is no rate, no percentage, no total and no breakdown, and no other key.
+- `Cache-Control: public, max-age=3600` when `as_of` is today (UTC), `public, max-age=60` for an
+  older snapshot. Only `GET` is served (any other method is `405`); a query string is not read.
+- No snapshot yet, or a failed read: `503 service_unavailable`, with `Retry-After` (a constant
+  number of seconds). An old number is never served as
+  new: the answer carries its own `as_of`. Rate limit: the per-IP class of the public receipt,
+  `429 rate_limited`.
+
+`POST /public/plan-reservations` reserves a place for a paid plan. It is not a payment: nothing is
+charged, nothing is promised and no e-mail is sent (ADR-022 §4). The body is `application/json`
+and closed, at most 4 KiB; an unknown field, a larger body or another content type is
+`400 validation_failed` (413 and 415 are not used):
+
+```json
+{
+  "email": "someone@example.com",
+  "plan": "plan_1",
+  "clients": 3,
+  "consent": true,
+  "consent_text_version": "plan-reservation-v0",
+  "human_check": "<Turnstile token>"
+}
+```
+
+- `email`: the rules of §6.2 (normalised by the server). `plan`: one of `plan_1`, `plan_2`,
+  `plan_3`, placeholders until the plan names are approved. `clients`: an integer from 1 to 1000.
+  `consent`: `true` only. `consent_text_version`: one id of the closed list
+  `CONSENT_TEXT_VERSIONS` in the contract, naming the consent sentence and privacy text the
+  submitter was shown; `plan-reservation-v0` is the placeholder wording of ADR-022 §4 until its
+  text is approved. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
+  `human_check`: the Turnstile token, with the rules of `turnstile_token` in §6.2; any string, and
+  a failed check is `400 turnstile_failed`.
+- There is no free-text field. The server sets `consented_at` from its own clock and stores no IP
+  address, user agent or other header.
+- `202 {}`, the same for a new and for an address already there. Limits: `429 rate_limited` at
+  five per IP per hour and three per address per day. `503 service_unavailable` (with
+  `Retry-After`) when the human check is not configured or the daily ceiling of 500 attempts is
+  reached. Every attempt that passes the human check counts, so no limit tells whether an address
+  was already there.
+- `Retry-After` of a `503` is the seconds until the next UTC midnight when the daily ceiling is
+  reached, and a constant otherwise.
+- The web origin is enforced by CORS only: the answer names the web origin and no other (no
+  wildcard). The server refuses nothing by `Origin`, so there is no `403`.
+- Every problem answer of both routes is `Cache-Control: no-store`, so no cache keeps an error.
 
 ### 6.6d Signed receipts (ADR-018, ADR-018a; `planned`)
 
