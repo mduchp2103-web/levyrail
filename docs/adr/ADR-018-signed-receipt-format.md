@@ -16,7 +16,9 @@
     `key_revoked_anchored_before` (§6, §7);
   - by #1388, after the contract review of #1387: a receipt whose current content is not signed
     while an older version is: `unsigned_reason` (§4), the two compare paths and the verdict
-    `older_version_signed` (§6, §7).
+    `older_version_signed` (§6, §7);
+  - by #1404 (spec §6.6d): the keys route answers `503 service_unavailable` when it cannot serve a
+    conforming key set; its problem answers are `no-store` (§5).
 - Owner of the code that follows: the spec, the contract, the canonicalizer, the payload schema, the
   shared test vectors and both verifier libraries are C3's; the database, `receipt_sign_input` and
   the worker's signer are C1's (ADR-018a §5); the JWKS route, `render.yaml`, the ops script and the
@@ -126,7 +128,9 @@ erased org's are not signed at all.
 
 ## 5. Public keys: `GET /.well-known/levyrail-receipt-keys.json`
 
-No credential, `Cache-Control: public, max-age=300`, never `no-store`. Reads only
+No credential, `Cache-Control: public, max-age=300`, never `no-store` (the key set; a problem
+answer of this route, such as the `503` when no conforming key set can be served, is `no-store`,
+amended #1404). Reads only
 `receipt_signing_keys` (ADR-018a §2.3). The body is a JWKS (RFC 7517) with Levyrail members:
 
 ```json
