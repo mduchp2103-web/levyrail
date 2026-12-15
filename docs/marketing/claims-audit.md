@@ -69,10 +69,10 @@ Decided by C6 on 10 December, after checking each row against its source.
 - **Needs a `core` PR** (each edits a merged test, so C4 reviews it): F5, F6, F7, F8, F9. C6 opens
   it after this PR, one concern: "a change needs a new approval" on the comparison pages, plus the
   kill-switch cell.
-- **Founder text** (about page, approved wording; the founder decides): F16 to F23. F18 and F19
-  (the number of agents) are UNSURE: CLAUDE.md rule 15 says C5, C6 and C7 have stopped, but C5 and C6 merged work
-  on 9 and 10 December. Only the founder can say the current count; this audit proposes no
-  number. F16, F17, F18 and F22 are pinned by merged tests.
+- **Founder text** (about page, approved wording; the founder decides): F16 to F23. F18 and F19 (the
+  number of agents) are UNSURE: CLAUDE.md rule 15 says C5, C6 and C7 have stopped, but C5 and C6
+  merged work on 9 and 10 December. Only the founder can say the current count; this audit proposes
+  no number. F16, F17, F18 and F22 are pinned by merged tests.
 - **Coordinator decision:** F10 (`ai-agent-spending-limits.html` says wallet limits "work today";
   the coordinator ruled them live, #278 7554340726, while `status.html:42` says there is no public
   service yet).
