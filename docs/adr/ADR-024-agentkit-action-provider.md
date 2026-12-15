@@ -100,10 +100,14 @@ or is cancelled (ADR-009 §2.4). Steps, in this order:
    test-and-set, so two calls in one process cannot both pass. It then requests the token through
    the SDK, with the `Idempotency-Key` `agentkit-token-<action_id>-<random>`, where the random part
    is drawn once per call. A second call, in this process or another, therefore cannot share the
-   token. It gets `409 token_already_issued` (ADR-007 §2.3) and stops. A replay of the token after
-   a restart is not needed, because step 1 refuses that call. A refusal (for example
+   token: it gets a `409` (`token_already_issued`, or `action_not_executable` once the first token
+   has moved the action on; ADR-007 §2.3). Any `409` stops, and nothing is paid. A replay of the
+   token after a restart is not needed, because step 1 refuses that call. A refusal (for example
    `wallet_limit_changed`, the kill switch, or an authorization that is no longer valid) stops with
-   that problem code; nothing is paid.
+   that problem code; nothing is paid. A definite refusal clears the in-memory mark; any other
+   ending keeps it. If the token request's outcome stays unknown after the SDK's retries, a token
+   may exist. The call stops without paying, and its text says the action may end `UNKNOWN` when
+   that token expires.
 6. **Sign** with the wallet provider:
    - **EVM:** an EIP-3009 `transferWithAuthorization`:
      - `nonce` is the token's `x402.nonce`;
@@ -208,7 +212,8 @@ The tests use a fake wallet provider for EVM and Solana, the existing mock API
   - `failed` without a transaction when signing fails;
   - a report call that fails is resent with the same key, then the text names the transaction.
 - **One holder of the token:** two concurrent calls, in one process and in two processes; exactly
-  one pays and the other stops with `token_already_issued`.
+  one pays and the other stops on a `409`, whichever code it carries. A token request with no
+  answer stops without paying.
 - **Text:** the test-network wording; no key-shaped string in any error, log line or answer.
 - **Tenants:** two keys see only their own actions.
 
