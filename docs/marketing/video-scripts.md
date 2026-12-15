@@ -2,13 +2,6 @@
 
 Owner: C6 (content). Status: draft for the founder (LEV-018: the founder delivers the final script). Recording window for the launch demo: 27–31 Dec.
 
-## Tóm tắt cho anh Đức
-
-- **Video ra mắt (~86 giây):** agent định hoàn tiền 500 € cho khách (shop demo, Stripe chế độ test) → policy chặn lại và hỏi người → người duyệt trên Telegram → agent xin execution token → agent tự hoàn tiền → receipt ghi VERIFIED (Levyrail tự đọc lại khoản hoàn tiền từ Stripe) → 5 giây cuối: kill switch, kèm thẻ kết.
-- **Phụ thuộc lớn:** duyệt qua Telegram và connector hoàn tiền Stripe nằm trong "debut features 18/12 – 18/1" của BETA_SCOPE, **hôm nay chưa chạy trên production**. Màn hình dashboard để kết nối tài khoản Stripe cũng chưa có trong `apps/web`. Trước 27/12 C1 và C2 phải xác nhận từng mục ở phần "Pre-recording checklist". Nếu thiếu mục nào: quay **bản dự phòng** (duyệt trên dashboard, agent đăng bài WordPress, Levyrail đọc lại trang công khai → VERIFIED).
-- **10 video ngắn (30–60 giây, 9:16, phụ đề cứng):** mỗi video một ý, lấy từ một trang landing có sẵn, cấu trúc hook 3 giây → vấn đề → Levyrail → CTA "Get early access" (levyrail.com/early-access).
-- Không số liệu bịa, không khách hàng, không logo, không tên đối thủ, không nhắc kênh chat nào ngoài Telegram; số 500 € luôn có nhãn "Demo shop".
-
 ## 0. Rules for every video
 
 - Show only what runs on production on the day of recording. If a beat depends on something not live, cut the beat; never mock a screen.

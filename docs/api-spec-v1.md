@@ -315,7 +315,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /public/receipts/{public_id}`              | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/metrics`                           | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
 | `POST /public/plan-reservations`                | none    | –                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
-| `GET /.well-known/levyrail-receipt-keys.json`   | none    | –                   | `planned`     | C2 · ADR-018 §5 (§6.6d)              |
+| `GET /.well-known/levyrail-receipt-keys.json`   | none    | –                   | `implemented` | C2 · ADR-018 §5 (§6.6d)              |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -2104,7 +2104,8 @@ production and absent before that (a client reads an absent `signatures` as "not
 - "Signed by Levyrail" means Levyrail recorded the receipt as shown. It is not `VERIFIED` (rule 6)
   and makes no compliance, tax or legal claim (rule 10).
 
-`GET /.well-known/levyrail-receipt-keys.json` takes no credential and answers `200` with
+`GET /.well-known/levyrail-receipt-keys.json` (`implemented`; the `signatures` fields above stay
+`planned`) takes no credential and answers `200` with
 `Cache-Control: public, max-age=300` (never `no-store`). The body (`ReceiptKeysResponse`) is a
 JWKS (RFC 7517) of this deployment's issuer only:
 
@@ -2134,6 +2135,12 @@ JWKS (RFC 7517) of this deployment's issuer only:
   padding (the example is the test key of RFC 8037 §A.2). There is never a private member (`d`).
   v1 lists Ed25519 keys only (another algorithm is a new ADR).
 - This document is not `/.well-known/levyrail-jwks.json`, the older key set of the tax archive.
+- When this deployment cannot serve its keys (no receipt issuer is configured, or a key cannot be
+  listed as described here), the answer is `503 service_unavailable` (`retryable: true`, with a
+  constant `Retry-After` in seconds), never a partial or non-conforming list. A verifier keeps the
+  keys it has and tries again later. "Never `no-store`" above is about the `200`: every problem
+  answer of this route is `Cache-Control: no-store`, so no cache keeps an error in place of the
+  keys.
 - `untrusted_from` is set exactly on a revoked key: the earliest time its private key may have been
   in other hands, at or after `created_at` and at or before `revoked_at` (`revoked_at` itself for a
   lost key). It comes from ADR-023 §4.3 (amending ADR-018 §5); an on-chain anchor older than it

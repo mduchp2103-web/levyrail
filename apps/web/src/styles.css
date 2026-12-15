@@ -1083,6 +1083,16 @@ html.no-splash #splash {
   }
 }
 
+/* ADR-022 public pages (C8): a field's own reason under it, and a status line that keeps its
+   height while empty, so a message after a send moves nothing. */
+.field-error {
+  margin: 4px 0 12px;
+  color: var(--danger);
+}
+[data-region="reservation-status"] {
+  min-height: 3.5em;
+}
+
 /* Members (C8, ADR-017): each row's status line is always there and one line high, so an answer
    moves nothing, without the empty margins of a paragraph. */
 .member-status {

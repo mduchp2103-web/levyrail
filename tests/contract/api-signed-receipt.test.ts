@@ -259,11 +259,11 @@ describe("ReceiptKeysResponse", () => {
 });
 
 describe("the OpenAPI document and spec §6.6d", () => {
-  it("lists the JWKS route as planned, with no credential, a 300-second public cache and an open status", () => {
+  it("lists the JWKS route as implemented, with no credential, a 300-second public cache and an open status", () => {
     const op = loadDoc().paths["/.well-known/levyrail-receipt-keys.json"]?.get as
       (Record<string, unknown> & { responses: Record<string, unknown> }) | undefined;
     expect(op?.["operationId"]).toBe("getReceiptKeys");
-    expect(op?.["x-levyrail-status"]).toBe("planned");
+    expect(op?.["x-levyrail-status"]).toBe("implemented");
     expect(op?.["x-levyrail-audience"]).toBeUndefined();
     expect(op?.["security"]).toEqual([]);
     const ok200 = JSON.stringify(op?.responses["200"]);
@@ -316,6 +316,6 @@ describe("the OpenAPI document and spec §6.6d", () => {
     const index = specTable(spec, "## 2. Endpoint index").find((r) =>
       r[0]?.includes("GET /.well-known/levyrail-receipt-keys.json"),
     );
-    expect(index?.slice(1, 4)).toEqual(["none", "–", "`planned`"]);
+    expect(index?.slice(1, 4)).toEqual(["none", "–", "`implemented`"]);
   });
 });
