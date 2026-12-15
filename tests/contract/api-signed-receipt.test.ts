@@ -125,6 +125,17 @@ describe("signatures[] and unsigned_reason on both receipts", () => {
     ).toBe(false);
   });
 
+  it("an older signed version may sit beside unsigned current content (ADR-018 §4, #1388)", () => {
+    for (const r of [receipt, publicReceipt]) {
+      const schema = r === receipt ? ActionReceiptV1 : PublicReceiptV1;
+      for (const reason of [null, "not_signed_yet", "held_for_review"])
+        expect(ok(schema, { ...r, ...signed, unsigned_reason: reason }), String(reason)).toBe(true);
+      // these describe an action never signed
+      for (const reason of ["before_signing_started", "sandbox"])
+        expect(ok(schema, { ...r, ...signed, unsigned_reason: reason }), reason).toBe(false);
+    }
+  });
+
   it("orders entries newest version first, then oldest signed_at first", () => {
     expect(ok(ReceiptSignatures, signed.signatures)).toBe(true);
     expect(ok(ReceiptSignatures, [sig(1, T1), sig(2, T1)])).toBe(false);

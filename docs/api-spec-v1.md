@@ -1884,7 +1884,7 @@ is built by copying an allowlist, never by deleting from the private receipt:
 | `snapshot.hash`                 | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `target.host`                   | The public host of the target (without the port: a server that builds this answer from a target host that has one drops it, or leaves `target` out), only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
 | `verification.checks`           | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `signatures`, `unsigned_reason` | The action's own signatures and why there are none (§6.6d); `planned`: absent until signing runs on production                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `signatures`, `unsigned_reason` | The action's own signatures and whether its current content is signed (§6.6d); `planned`: absent until signing runs on production                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
@@ -2077,11 +2077,14 @@ production and absent before that (a client reads an absent `signatures` as "not
   `receipt_version`, `kid` and `signed_at` beside it are not signed: a verifier trusts only the JWS
   and refuses an entry whose labels differ from it. `signed_at` is when Levyrail recorded the
   signature.
-- A non-empty `signatures` does not mean that the version shown is signed: an older version may be
-  signed while the newest is not yet (or is held). A client compares the payload's
-  `receipt_version` with the receipt it shows (ADR-018 §6).
-- `[]` means not signed, never an error. `unsigned_reason` is `null` exactly when there is a
-  signature, and otherwise says which case of ADR-018 §7 applies:
+- A non-empty `signatures` does not mean that the content shown is signed: an older version may be
+  signed while the current content is not yet (or is held). `unsigned_reason` says which: the
+  verifier reads it and answers `older_version_signed` when it is set (ADR-018 §4, §6, amended by
+  #1388).
+- `[]` means not signed, never an error. `unsigned_reason` is about the current content: `null`
+  exactly when it equals the newest signed payload (apart from `iss` and `receipt_version`), and
+  otherwise the case of ADR-018 §7. With `signatures: []` it is never `null`; beside older
+  signatures it is only `not_signed_yet` or `held_for_review`:
 
   | `unsigned_reason`        | Meaning                                                                   |
   | ------------------------ | ------------------------------------------------------------------------- |

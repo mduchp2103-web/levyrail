@@ -61,8 +61,9 @@ export const ReceiptSignatures = z
   );
 
 /**
- * Why `signatures` is `[]` (ADR-018 §7: the API tells the UI which case applies). `null` exactly
- * when there is a signature.
+ * Why the action's current content is not signed (ADR-018 §4 and §7, amended by #1388: the API
+ * tells the UI which case applies). `null` exactly when the current content is the newest signed
+ * payload. Beside older signatures only `not_signed_yet` and `held_for_review` can appear.
  * - `sandbox`: a sandbox action is never signed (only on the private receipt; a sandbox action is
  *   never public);
  * - `held_for_review`: the receipt is held for manual review (too large, or the data drifted);
@@ -84,9 +85,14 @@ export const PublicUnsignedReason = z.enum(
   ],
 );
 
+/** Reasons that describe an action never signed, so they never come with a signature. */
+const NEVER_SIGNED_REASONS: readonly string[] = ["sandbox", "before_signing_started"];
+
 /**
- * The signing fields of a receipt are both absent (served before signing exists) or both there,
- * with `unsigned_reason` `null` exactly when `signatures` is not empty.
+ * The signing fields of a receipt are both absent (served before signing exists) or both there
+ * (ADR-018 §4, amended by #1388). `signatures: []` needs a reason; with signatures, `null` means
+ * the current content is signed, and `not_signed_yet` or `held_for_review` mean an older version is
+ * signed and the current content is not.
  */
 export const checkSigningFields = (
   r: { signatures?: unknown[] | undefined; unsigned_reason?: string | null | undefined },
@@ -97,8 +103,13 @@ export const checkSigningFields = (
     return;
   }
   if (r.signatures === undefined) return;
-  if (r.signatures.length > 0 !== (r.unsigned_reason === null))
-    fail(["unsigned_reason"], "unsigned_reason is null exactly when there is a signature");
+  if (r.signatures.length === 0) {
+    if (r.unsigned_reason === null)
+      fail(["unsigned_reason"], "an unsigned receipt says why: unsigned_reason is not null");
+    return;
+  }
+  if (r.unsigned_reason !== null && NEVER_SIGNED_REASONS.includes(r.unsigned_reason))
+    fail(["unsigned_reason"], `${r.unsigned_reason} describes an action never signed`);
 };
 
 /**
