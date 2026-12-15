@@ -309,6 +309,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
+| `GET /.well-known/levyrail-receipt-keys.json`   | none    | –                   | `planned`     | C2 · ADR-018 §5 (§6.6d)              |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -997,6 +998,7 @@ and a `cursor` that cannot be read are `400 validation_failed`.
 | `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                                                                                                  |
 | `vat`            | receipt              | VAT information of a settled action with facts (§4.13); `null`, `{ "status": "pending" }` or the block; additive, absent reads as `null`                                                                                                                                          |
 | `sandbox`        | status, receipt      | `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present (§4.16, ADR-014 §2.6)                                                                                                                                             |
+| `signatures`     | receipt, public      | the action's own signatures, newest version first, and `unsigned_reason` beside them (§6.6d); `planned`: absent until signing runs on production                                                                                                                                  |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -1958,6 +1960,86 @@ and the provider's redirect is cross-site): the flow, found by `state` and the b
 names the org, and the database checks that its session is still live in the call that stores the
 account. In every case it can, it answers `303` to `/connectors?connected=<provider>` or
 `/connectors?error=<code>`. A grant that can write is refused and nothing is stored.
+
+### 6.6d Signed receipts (ADR-018, ADR-018a; `planned`)
+
+Both receipts (`GET /v1/actions/{id}/receipt` and, for an eligible action,
+`GET /public/receipts/{public_id}`) gain two fields, served together once the worker signs on
+production and absent before that (a client reads an absent `signatures` as "not signed"):
+
+```json
+{
+  "signatures": [
+    {
+      "receipt_version": 2,
+      "kid": "lr-202612-1a2b3c4d",
+      "jws": "<header>.<payload>.<signature>",
+      "signed_at": "2026-12-16T14:00:01.250Z"
+    }
+  ],
+  "unsigned_reason": null
+}
+```
+
+- `signatures[]`: only the action's own rows, newest `receipt_version` first, then oldest
+  `signed_at` first. Each `jws` is a compact JWS (RFC 7515) whose protected header is exactly
+  `{"alg":"EdDSA","kid":"<kid>","typ":"levyrail-receipt+jws"}` and whose payload is the JCS bytes
+  of `levyrail.signed_receipt.v1` (ADR-018 §2). `receipt_version`, `kid` and `signed_at` beside it
+  are not signed: a verifier trusts only the JWS and refuses an entry whose labels differ from it.
+  `signed_at` is when Levyrail recorded the signature.
+- `[]` means not signed, never an error. `unsigned_reason` is `null` exactly when there is a
+  signature, and otherwise says which case of ADR-018 §7 applies:
+
+  | `unsigned_reason`        | Meaning                                                                   |
+  | ------------------------ | ------------------------------------------------------------------------- |
+  | `sandbox`                | a sandbox action, never signed (private receipt only)                     |
+  | `held_for_review`        | held for manual review by Levyrail (over 16 KiB, or the data drifted)     |
+  | `before_signing_started` | its last change was before the first key's `activated_at`, and none since |
+  | `not_signed_yet`         | any other case                                                            |
+
+- **What the public receipt adds.** `signatures[]` and `unsigned_reason` join the allowlist of
+  §6.6. A public JWS payload shows more than the generic §6.6 fields: `execution.status` and
+  `closed_at`, `verification.status`, `evidence_level`, and every check the latest verification
+  cites, with its result and time (failed, unknown and address-less checks included). None of these
+  is a tenant id, content or an address. Its other keys are `iss`, `schema`, `action_id`,
+  `receipt_version`, `type`, `snapshot.hash` and, under the public-host rule of §6.6,
+  `target.host`.
+- "Signed by Levyrail" means Levyrail recorded the receipt as shown. It is not `VERIFIED` (rule 6)
+  and makes no compliance, tax or legal claim (rule 10).
+
+`GET /.well-known/levyrail-receipt-keys.json` takes no credential and answers `200` with
+`Cache-Control: public, max-age=300` (never `no-store`). The body (`ReceiptKeysResponse`) is a
+JWKS (RFC 7517) of this deployment's issuer only:
+
+```json
+{
+  "issuer": "https://api.levyrail.com",
+  "keys": [
+    {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "alg": "EdDSA",
+      "use": "sig",
+      "kid": "lr-202612-1a2b3c4d",
+      "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+      "status": "active",
+      "created_at": "2026-12-15T10:00:00.000Z",
+      "activated_at": "2026-12-16T10:00:00.000Z",
+      "retired_at": null,
+      "revoked_at": null
+    }
+  ]
+}
+```
+
+- `kid` is `lr-<yyyymm>-<8 hex>` (ADR-018a §2.1); `x` is the raw 32-byte key in base64url without
+  padding. There is never a private member (`d`).
+- `status` is `revoked` when `revoked_at` is set, else `retired` when `retired_at` is set, else
+  `active`. It is an open set: a verifier treats a status it does not know as `revoked`, and a key
+  of any other shape as absent. An `active` key may have an `activated_at` in the future: it is
+  listed from `created_at`. Retired and revoked keys stay listed for ever.
+- The verifier libraries never fetch this document on their own and never follow a URL in a JWS
+  (ADR-018 §6); they take a saved copy and the issuer the caller expects.
 
 ### 6.7 Problem codes of ADR-005
 

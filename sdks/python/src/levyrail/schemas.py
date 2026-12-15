@@ -662,6 +662,8 @@ class _ActionReceiptV1Required(TypedDict):
 class _ActionReceiptV1Optional(TypedDict, total=False):
     vat: ReceiptVat | None
     x402: ReceiptX402 | None
+    signatures: list[ReceiptSignature]
+    unsigned_reason: Literal["sandbox", "held_for_review", "before_signing_started", "not_signed_yet"] | None
 
 class ActionReceiptV1(_ActionReceiptV1Required, _ActionReceiptV1Optional):
     pass
@@ -776,6 +778,8 @@ class _PublicReceiptV1Optional(TypedDict, total=False):
     execution: PublicReceiptV1Execution
     cost: PublicReceiptV1Cost
     events: list[PublicReceiptV1Events]
+    signatures: list[ReceiptSignature]
+    unsigned_reason: Literal["held_for_review", "before_signing_started", "not_signed_yet"] | None
 
 class PublicReceiptV1(_PublicReceiptV1Required, _PublicReceiptV1Optional):
     pass
@@ -957,6 +961,29 @@ class _ReceiptX402Optional(TypedDict, total=False):
 
 class ReceiptX402(_ReceiptX402Required, _ReceiptX402Optional):
     pass
+
+class ReceiptSignature(TypedDict):
+    receipt_version: int
+    kid: str
+    jws: str
+    signed_at: str
+
+class ReceiptKeysResponseKeys(TypedDict):
+    kty: Literal["OKP"]
+    crv: Literal["Ed25519"]
+    alg: Literal["EdDSA"]
+    use: Literal["sig"]
+    kid: str
+    x: str
+    status: str
+    created_at: str
+    activated_at: str
+    retired_at: str | None
+    revoked_at: str | None
+
+class ReceiptKeysResponse(TypedDict):
+    issuer: str
+    keys: list[ReceiptKeysResponseKeys]
 
 class _PolicyDocumentReadRulesWhenEstimatedCostRequired(TypedDict):
     currency: str

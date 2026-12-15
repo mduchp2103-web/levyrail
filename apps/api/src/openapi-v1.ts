@@ -37,6 +37,8 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   "PublicReceiptV1.type",
   "PublicReceiptV1.verification.checks[].check",
   "UsageResponse.plan",
+  // ADR-018 §6: a verifier treats a key status it does not know as `revoked`
+  "ReceiptKeysResponse.keys[].status",
 ]);
 
 /**
@@ -125,6 +127,7 @@ const NAMED = {
   ReceiptVat: api.ReceiptVat,
   X402Report: api.X402Report,
   ReceiptX402: api.ReceiptX402,
+  ReceiptSignature: api.ReceiptSignature,
 } as const;
 
 /** Request components: exactly what a client may send. Response components: what it may rely on. */
@@ -213,6 +216,8 @@ const RESPONSES = {
   OnboardingResponse: api.OnboardingResponse,
   Member: api.Member,
   MembersResponse: api.MembersResponse,
+  ReceiptSignature: api.ReceiptSignature,
+  ReceiptKeysResponse: api.ReceiptKeysResponse,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -1569,6 +1574,28 @@ const DEFS: readonly Def[] = [
           "Cache-Control": {
             description: "`no-store` (spec §6.6).",
             schema: { type: "string", const: "no-store" },
+          },
+        },
+      ],
+    ],
+  },
+  {
+    method: "get",
+    path: "/.well-known/levyrail-receipt-keys.json",
+    id: "getReceiptKeys",
+    status: "planned",
+    summary:
+      "The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5)",
+    credential: "none",
+    ok: [
+      [
+        "200",
+        "The keys of this deployment's issuer",
+        "ReceiptKeysResponse",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300`, never `no-store` (spec §6.6d).",
+            schema: { type: "string", const: "public, max-age=300" },
           },
         },
       ],
