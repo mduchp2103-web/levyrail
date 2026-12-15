@@ -135,6 +135,7 @@ describePg("token and action expiry in the worker (real Postgres)", () => {
       .where(eq(modelOperations.actionId, id));
     const js = await pgx.admin.select().from(jobs).where(eq(jobs.actionId, id));
     return `${a?.authorizationStatus ?? "?"}/${a?.executionStatus ?? "?"} hold ${r?.status ?? "?"} jobs ${js
+      .filter((j) => j.kind !== "receipt_sign" && j.kind !== "receipt_resign")
       .map((j) => `${j.kind}:${j.status}`)
       .sort()
       .join(",")}`;

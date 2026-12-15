@@ -61,6 +61,13 @@ def class_name(parts: list[str]) -> str:
     )
 
 
+def python_literal(value: Any) -> str:
+    """A JSON scalar as Python source: JSON's true, false and null are not Python."""
+    if value is None or isinstance(value, bool):
+        return repr(value)
+    return json.dumps(value)
+
+
 class Generator:
     def __init__(self, components: dict[str, Any]) -> None:
         self.components = components
@@ -94,9 +101,9 @@ class Generator:
         if "$ref" in schema:
             return class_name([schema["$ref"].rsplit("/", 1)[-1]])
         if "const" in schema:
-            return f"Literal[{json.dumps(schema['const'])}]"
+            return f"Literal[{python_literal(schema['const'])}]"
         if "enum" in schema:
-            return f"Literal[{', '.join(json.dumps(v) for v in schema['enum'])}]"
+            return f"Literal[{', '.join(python_literal(v) for v in schema['enum'])}]"
         for key in ("oneOf", "anyOf"):
             if key in schema:  # each branch is a class of its own
                 live = [s for s in schema[key] if self.public(s)]

@@ -37,6 +37,7 @@ import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
+import { createOnboardingApi } from "./onboarding.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
@@ -53,6 +54,8 @@ import { createResolutionApi, type ResolutionApi } from "./resolution.js";
 import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
+import { Members } from "./Members.js";
+import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
 
 const CHANNEL = "levyrail-session";
 
@@ -172,6 +175,8 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWalletsApi(api),
       ...createAnomalyApi(api),
       ...createClientsApi(api),
+      ...createOnboardingApi(api),
+      ...createMembersApi(api),
     }),
     [api, planned],
   );
@@ -437,6 +442,12 @@ export function App({ client, humanCheck }: AppProps) {
             <Link to="/policy">Policy</Link> <Link to={REPORT_PATH}>Report</Link>{" "}
             <Link to={WALLETS_PATH}>Wallets</Link>{" "}
             <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
+            {membersOn() && (
+              <>
+                {" "}
+                <Link to={MEMBERS_PATH}>Members</Link>
+              </>
+            )}
           </nav>
           <div className="account">
             <span>
@@ -489,7 +500,8 @@ function route(
     ReportApi &
     BrandingApi &
     WalletsApi &
-    AnomalyApi,
+    AnomalyApi &
+    MembersApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -512,6 +524,7 @@ function route(
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
   if (path === REPORT_PATH) return <Report api={api} branding={api} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
+  if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings

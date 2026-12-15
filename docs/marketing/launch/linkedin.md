@@ -2,7 +2,7 @@
 
 > Draft — not published. Read the rules in [README.md](README.md) first.
 
-Posted from Đức's own profile. The bio lines are the approved text from `about.html` (#278
+Posted from the founder's own profile. The bio lines are the approved text from `about.html` (#278
 7557113595), changed from "he" to "I" and reordered so the founding sentence follows the background; keep every fact and phrase as approved. Put the link in the post, not in a comment. Post on launch
 day; if accounts are not open to everyone yet, open with "Levyrail is opening for early access."
 instead of "Today I'm launching Levyrail."

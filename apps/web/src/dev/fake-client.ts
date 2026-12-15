@@ -188,6 +188,13 @@ export function createFakeClient(orgId: (typeof FAKE_ORGS)[number] = ORG): ApiCl
     ["POST", /^\/v1\/api-keys$/, (_, body) => account.createApiKey(body as NewApiKey)],
     ["POST", /^\/v1\/api-keys\/([^/]+)\/revoke$/, (id) => account.revokeApiKey(id)],
     ["GET", /^\/v1\/usage$/, () => account.getUsage()],
+    // The fake keeps no onboarding read: it answers as an API from before spec §4.17, so the setup
+    // checklist shows its own reads (fallback A) on the fake data.
+    [
+      "GET",
+      /^\/v1\/onboarding$/,
+      () => Promise.reject(new ApiProblem({ status: 404, code: "not_found" })),
+    ],
     ...fakePolicyRoutes(
       SAMPLE_POLICY,
       () => signedIn,

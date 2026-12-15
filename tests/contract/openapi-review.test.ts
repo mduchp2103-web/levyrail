@@ -144,6 +144,10 @@ describe("the open sets (spec §1.9): named by where they are, not by what the p
         "PublicReceiptV1.verification.checks[].check",
         "UsageResponse.plan",
         "ActionReceiptV1.verification.results[].check",
+        "ReceiptKeysResponse.keys[].status",
+        "ActionReceiptV1.unsigned_reason",
+        "PublicReceiptV1.unsigned_reason",
+        "ActionReceiptV1.verification.results[].evidence.reason",
       ].sort(),
     );
   });

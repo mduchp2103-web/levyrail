@@ -18,6 +18,10 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is the reviewer on a model different from the author's (C4 for `core`; for other code PRs
       the session that commented "[Cn] nhận review #<PR>"; C1 for C4's PRs)?
 
+- [ ] Is every public text of the PR (description, comments, commits, docs) neutral English, with
+      no person's name, no "needs <person> approval", no decision list addressed to a person and no
+      Vietnamese summary? Those go to the private ops tracker (CLAUDE.md rule 13).
+
 ## 1. Tenant
 
 - [ ] Does tenant scope (org, agent) come only from the key/credential, never from the body?
@@ -124,6 +128,10 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is a stored field that a route or job must fill tested through that route or job, with the
       stored value read back (pattern 28)? A test that sets it through the db function does not
       count, and every production caller of a new db-write parameter passes it.
+
+- [ ] Does a change that enqueues a new job kind from an existing event or trigger list every
+      test that reads jobs by action or org with no `kind` filter or fixed order, and narrow each
+      one in the same PR (`docs/escapes/2026-12-15-1389-job-read-without-kind.md`)?
 
 - [ ] In every trigger or check condition with a part that can be NULL, is the whole condition
       NULL-safe (`IS NOT TRUE` / `IS TRUE`), and is each tenant reference tested with a peer tenant
