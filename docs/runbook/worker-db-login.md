@@ -12,16 +12,17 @@ Không dùng Blueprint Sync. Mọi biến nhập tay, _Save only_, rồi _Deploy
       owner: `openssl rand -hex 24`. Cất vào trình quản lý mật khẩu.
 - [ ] **2.** Render → `levyrail-migrate` → _Environment_ → thêm **hai** biến, rồi _Save only_:
   - `LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD` = mật khẩu đó;
-  - `LEVYRAIL_WORKER_RUNTIME_ROLE` = `levyrail_worker_runtime` (đúng chữ này). Không có Blueprint Sync nên biến này **không tự có**:
-    thiếu nó thì migration vẫn chạy (tên mặc định giống hệt), nhưng `roles-report` ở cuối job báo "worker login not configured" và
+  - `LEVYRAIL_WORKER_RUNTIME_ROLE` = `levyrail_worker_runtime` (đúng chữ này). Không có Blueprint Sync nên biến này có thể **chưa có**: kiểm trong _Environment_, chưa có thì thêm.
+    Thiếu nó:
+    migration vẫn chạy (tên mặc định giống hệt), nhưng `roles-report` ở cuối job báo "worker login not configured" và
     hai dòng FAIL, job thoát mã 1.
 
   Thiếu biến mật khẩu thì job migrate **dừng** ở lần chạy có migration B, nên bước này phải xong trước.
 
 ## Trong đợt deploy (làm liền nhau, hai bước cách nhau vài phút)
 
-- [ ] **3.** `levyrail-migrate` → _Trigger Run_ với commit của đợt. Log phải kết thúc bằng một dòng có
-      `worker role levyrail_worker_runtime ok`. Dòng `roles-report: ok` ở cuối cho biết không ai khác nằm trong nhóm mới.
+- [ ] **3.** `levyrail-migrate` → _Trigger Run_ với commit của đợt. Log phải có một dòng
+      `… worker role levyrail_worker_runtime ok` và kết thúc bằng `roles-report: ok`, dòng cuối cho biết không ai khác nằm trong nhóm mới.
 - [ ] **4.** Render → `levyrail-worker` → _Environment_ → sửa `DATABASE_URL`: giữ nguyên máy chủ và tên cơ sở dữ liệu, đổi tên
       người dùng thành `levyrail_worker_runtime` và mật khẩu thành mật khẩu của bước 1. _Save only_, rồi _Deploy a specific
       commit_ (cùng commit với bước 3).
@@ -40,4 +41,4 @@ Không dùng Blueprint Sync. Mọi biến nhập tay, _Save only_, rồi _Deploy
 - **Job migrate xong phần migrate nhưng cuối log có hai dòng `FAIL` về `levyrail_worker members` và `levyrail_app members`, kèm
   `worker login not configured`, rồi `roles-report: 2 finding(s)`:** biến `LEVYRAIL_WORKER_RUNTIME_ROLE` chưa có trên
   `levyrail-migrate`. Cơ sở dữ liệu đúng, không sửa role nào bằng tay. Thêm biến (bước 2), _Save only_, _Trigger Run_ lại cùng
-  commit: log phải kết thúc bằng `roles-report: ok`. Chỉ sau đó mới deploy `levyrail-api`, `levyrail-worker`, `levyrail-web`.
+  commit: log phải kết thúc bằng `roles-report: ok`. Chỉ sau đó mới làm bước 4 (và deploy các dịch vụ khác của đợt, nếu Điều phối nêu).
