@@ -210,7 +210,10 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   precedes that issuer's first `activated_at` (or it has no key); otherwise `not_signed_yet`. The
   issuer is the API's `LEVYRAIL_RECEIPT_ISSUER`; without it the API serves neither field (C2).
   An erased org's action gets none of these: the function refuses it (`LRR02`, as the writer
-  does), so neither receipt of it is served after erasure. Cost on the public route, under its
+  does). The public receipt of it is not served (0097). The private one is still served, with
+  `erased_at` and no content; it carries neither `signatures` nor `unsigned_reason`, as without
+  an issuer, and the API does not call the function for it (an `LRR02` inside the receipt's read
+  would fail the whole read). Cost on the public route, under its
   per-IP limit: one action; every read is by that action's id, its org's id or the issuer, with an
   index for each (`jobs_receipt_open_by_action` for a pending signing job), and nothing scans other
   actions (C4 7745660600, conditions 2 and 3; tested).

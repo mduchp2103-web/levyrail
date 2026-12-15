@@ -426,6 +426,19 @@ describePg("receipt reads (0119, real Postgres)", () => {
       return out;
     };
     const first = await measure();
+    // The probes take the paths meant, and the counters do count: no early return, no empty
+    // measurement passing as "nothing grew".
+    expect(first.map((m) => (m as { reason: unknown }).reason)).toEqual([
+      "not_signed_yet",
+      "before_signing_started",
+      "not_signed_yet",
+      "before_signing_started",
+    ]);
+    for (const m of first) {
+      const used = (m as { used: Record<string, { rows: number }> }).used;
+      expect(used.actions?.rows ?? 0).toBeGreaterThan(0);
+      expect(used.action_events?.rows ?? 0).toBeGreaterThan(0);
+    }
     // Many more actions in both orgs, signed, verified, with jobs and events of their own.
     for (let i = 0; i < 10; i++) {
       for (const k of ["A", "B"] as const) {
@@ -468,6 +481,8 @@ describePg("receipt reads (0119, real Postgres)", () => {
             values (${ten.C.org}::uuid, now(), gen_random_uuid())`,
       );
     });
+    // Another org still learns nothing about the erasure: no such action, not LRR02.
+    expect(await code(reason("D", c1))).toBe("P0002");
     for (const a of [c1, c2]) {
       expect(await code(reason("C", a))).toBe("LRR02");
       expect(await code(reason("C", a, ISS_NONE))).toBe("LRR02");

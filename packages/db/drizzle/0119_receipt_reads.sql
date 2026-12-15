@@ -18,8 +18,9 @@
 --                           issuer's keys (or the issuer has no key);
 --   not_signed_yet          everything else (a job is pending, or signing is off).
 -- An erased org's action is refused (LRR02 receipt_org_erased, as the writer refuses it), never
--- answered with one of the reasons: none of them applies, so its receipt is not served at all
--- (the public lookup already excludes it, 0097, and its sessions are gone).
+-- answered with one of the reasons: none of them applies. The public lookup already excludes it
+-- (0097); the private receipt of an erased org (served with erased_at and no content) carries
+-- neither signatures nor unsigned_reason, and the API does not call this for it (ADR-018a §2.4).
 -- An action the session cannot see is refused (no_data_found), never answered with a reason.
 -- Cost, on the public route under its per-IP limit: one action. Every read is by this action's id
 -- (actions, receipt_signatures, action_events, execution_reports, jobs, and the builder
@@ -27,6 +28,8 @@
 -- (receipt_signing_keys); nothing scans other actions.
 -- Whether one action has a signing job pending, by its id: no other index covers a claimed signing
 -- job by action, so without this the lookup below walks every open job (C4 condition 2, #1443).
+-- Not CONCURRENTLY (the migration is one transaction): it holds a SHARE lock on jobs while it is
+-- built, which is short at this table's size; the index holds only open signing jobs.
 CREATE INDEX "jobs_receipt_open_by_action" ON "jobs" USING btree ("action_id") WHERE "jobs"."status" IN ('queued', 'claimed') AND "jobs"."kind" IN ('receipt_sign', 'receipt_resign');--> statement-breakpoint
 CREATE FUNCTION receipt_unsigned_reason(p_action uuid, p_issuer text) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
