@@ -48,9 +48,10 @@ PR that creates it adds its row to `LICENSING.md` and its own `LICENSE` and `NOT
   by ADR-019a §3.1. Which of them Levyrail accepts, and whether mainnet is on, is the server's
   answer; the package never decides it.
 - **Wallets:** version 1 supports wallet providers whose own key signs. On EVM that is EIP-712
-  typed-data signing by an externally owned account; on Solana, the wallet signs the transaction
-  and pays its fee. A smart-contract wallet, or a provider that signs neither way, is refused before
-  any Levyrail call, with a message.
+  typed-data signing by an externally owned account. On Solana, the wallet signs the transfer as
+  the owner of its token account; under the x402 `exact` scheme the facilitator named in the
+  entry's `extra.feePayer` pays the fee and sends the transaction. A smart-contract wallet, or a
+  provider that signs neither way, is refused before any Levyrail call, with a message.
 
 ### 2.2 The actions
 
@@ -68,8 +69,9 @@ the names an agent actually sees.
 
 Input: `action_id` and `resource_url`, the full URL with its query. The payload stores the query
 only as a hash (ADR-009 §2.3a), so the URL must come from the agent. Every check below happens
-**before** the token is requested, so a refusal leaves no hold `HELD` (ADR-009 §2.4). Steps, in
-this order:
+**before** the token is requested. A stop there leaves the action `AUTHORIZED` and
+`NOT_STARTED`: no token exists, and the hold placed at proposal is released when the action expires
+or is cancelled (ADR-009 §2.4). Steps, in this order:
 
 1. **Read the action.** It must be of type `x402.payment`, with `authorization` `AUTHORIZED` and
    `execution` `NOT_STARTED`. Any other execution state is refused, with that state and the receipt
@@ -86,7 +88,7 @@ this order:
    exactly:
    - network: the entry's name mapped to CAIP-2;
    - asset: the token contract on EVM, the mint on Solana;
-   - `payTo`;
+   - `payTo` (EVM lower-cased, Solana exact);
    - amount: v1 `maxAmountRequired` or v2 `amount`, as an atomic integer.
 
    Exactly one entry must match; none or several stops with an error naming the fields. On Solana,
@@ -94,10 +96,14 @@ this order:
    where such a payment proceeds and ends `unbound_transfer`. It is a deliberate difference: this
    package never pays what Levyrail cannot bind.
 
-5. **The token**, through the SDK, with the `Idempotency-Key` `agentkit-token-<action_id>`, so a
-   replay returns the same token and nonce. A refusal (for example `wallet_limit_changed`, the kill
-   switch, or an authorization that is no longer valid) stops with that problem code; nothing is
-   paid.
+5. **The token.** The provider first marks the action as taken in memory, as one atomic
+   test-and-set, so two calls in one process cannot both pass. It then requests the token through
+   the SDK, with the `Idempotency-Key` `agentkit-token-<action_id>-<random>`, where the random part
+   is drawn once per call. A second call, in this process or another, therefore cannot share the
+   token. It gets `409 token_already_issued` (ADR-007 §2.3) and stops. A replay of the token after
+   a restart is not needed, because step 1 refuses that call. A refusal (for example
+   `wallet_limit_changed`, the kill switch, or an authorization that is no longer valid) stops with
+   that problem code; nothing is paid.
 6. **Sign** with the wallet provider:
    - **EVM:** an EIP-3009 `transferWithAuthorization`:
      - `nonce` is the token's `x402.nonce`;
@@ -110,30 +116,37 @@ this order:
 
    - **Solana:** the transfer, followed by exactly one Memo v2 instruction carrying the nonce as 64
      lower-case hex without `0x` (ADR-019a §3.4).
-7. **Pay once.** The provider marks the action as sent in memory. It then sends the `GET` with the
-   payment header **once**, following no redirect.
-8. **Report** through the SDK with the held token, from the settlement answer:
-   - success with a transaction id: `succeeded` with the full `x402` block (ADR-009 §2.6);
-   - failure with a transaction id: `failed` with that transaction;
-   - failure with none: `failed` without a transaction (the hold is released);
-   - no answer, or none that can be read: `unknown`, with the transaction id if one is known.
 
-   A report is a Levyrail call that is safe to repeat with the same key (spec §4.2). It is retried
-   as the SDK retries. If it still fails, the action returns the transaction id and the exact
-   report input, so it can be sent again unchanged.
+   If signing fails or the wallet refuses, nothing has left the process. The action reports `failed`
+   without a transaction, and the hold is released.
+
+7. **Pay once.** The `GET` with the payment header is sent **once**, following no redirect.
+8. **Report** through the SDK with the held token. The report's `x402` block takes the payer,
+   `pay_to`, amount, network and asset from what was signed, and only `transaction` from the
+   settlement answer (ADR-009 §2.6). Once step 7 has sent the payment, it may settle until
+   `validBefore` on EVM, or until its blockhash expires on Solana, whatever the answer says
+   (ADR-009 §2.4: unknown is never assumed unpaid). So:
+   - success with a transaction id: `succeeded`, with the full block;
+   - failure with a transaction id: `failed`, with that transaction (the hold stays `HELD`; the
+     on-chain check decides);
+   - **any other answer, including a failure without a transaction id, no answer, or one that
+     cannot be read:** `unknown`, with the transaction id if one is known. `failed` without a
+     transaction is used only before step 7.
+
+   The report has its own `Idempotency-Key`, `agentkit-report-<action_id>-<random>` with the same
+   random part, and is safe to repeat (spec §4.2). It is retried as the SDK retries, then resent in
+   process with the same key a bounded number of times. If it never arrives, the token expires and
+   the action becomes `UNKNOWN` (ADR-007 §2.5) for a person to resolve. The returned text gives the
+   transaction id and says so.
+
+   A crash between steps 5 and 7 has the same ending: nothing was paid, but the action becomes
+   `UNKNOWN` when the token expires and keeps its hold until a person resolves it.
 
 **Unknown outcome (rule 5).** The paid request is never sent twice, after a timeout, an error or a
-second call. Steps 1 and 5 make a second call find the action past `NOT_STARTED` and refuse it.
+second call. A second call stops at step 1, when it reads the action past `NOT_STARTED`, or at
+step 5, when its token request gets `token_already_issued`. Only one call can ever hold the token.
 Levyrail's on-chain check (ADR-019) decides `VERIFIED`, `FAILED` or `UNKNOWN`. When the outcome is
 not known, the returned text says the payment may have happened and must not be repeated.
-
-- **Stated limit:** two calls that read `NOT_STARTED` at the same moment, in different processes,
-  could both reach step 5. The token's idempotency gives both the same token and nonce.
-  - On EVM only one of them can settle: EIP-3009 refuses a used nonce for the same payer and
-    asset.
-  - On Solana nothing on chain stops the second transfer.
-
-  The README says to run one provider per agent.
 
 **Keys.** The package never reads, stores or logs a private key or seed. Signing happens only
 through the wallet provider the developer configured. The Levyrail API key never appears in an
@@ -189,10 +202,13 @@ The tests use a fake wallet provider for EVM and Solana, the existing mock API
   - the service code only when the server declares the extension.
 - **It pays once:** the paid request is sent once after a timeout, an error, or a second call.
 - **It reports from the settlement answer:**
-  - `succeeded` with the full block;
-  - `failed` with and without a transaction;
-  - `unknown`;
-  - a report call that fails returns the exact input to send again.
+  - `succeeded` with the full block, its fields taken from what was signed;
+  - `failed` with a transaction;
+  - `unknown` for a failure answer without a transaction id, after the payment was sent;
+  - `failed` without a transaction when signing fails;
+  - a report call that fails is resent with the same key, then the text names the transaction.
+- **One holder of the token:** two concurrent calls, in one process and in two processes; exactly
+  one pays and the other stops with `token_already_issued`.
 - **Text:** the test-network wording; no key-shaped string in any error, log line or answer.
 - **Tenants:** two keys see only their own actions.
 
