@@ -37,6 +37,7 @@ import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
+import { createOnboardingApi } from "./onboarding.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
@@ -172,6 +173,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWalletsApi(api),
       ...createAnomalyApi(api),
       ...createClientsApi(api),
+      ...createOnboardingApi(api),
     }),
     [api, planned],
   );
