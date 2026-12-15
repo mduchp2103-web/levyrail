@@ -77,8 +77,9 @@ const AppliedLimit = z
 
 /**
  * The receipt's `x402` block (ADR-009 §2.7): what the agent asked to pay, the limit that applied,
- * and what it reported. `null` on a receipt of any other type. Nothing here can make a receipt
- * `VERIFIED`: version 1 has no independent read (hard rule 6).
+ * and what it reported. `null` on a receipt of any other type. Nothing in this block can make a
+ * receipt `VERIFIED`: only a passing `chain_payment` read can (hard rule 6; spec §4.14a,
+ * `planned`).
  */
 export const ReceiptX402 = z
   .object({
@@ -245,58 +246,91 @@ export const CHAIN_PAYMENT_REASONS = [
 /** What a `fail` names (ADR-019a §3a.2, §3a.5); a payer that differs is never a `fail`. */
 export const CHAIN_PAYMENT_FAILED = ["payee", "amount", "failed_transaction"] as const;
 
-/** An address on chain as the evidence stores it: EVM lower-case, or Solana base58 (case kept). */
-const ChainAddress = z.union([AddressOut, z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/)]);
-/** The operator label of a source (ADR-019 §2.6): never its URL. */
-const SourceLabel = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
-/** A decimal string of a block number or slot. */
+/** An EVM address (lower-case) or a Solana address (base58, case kept, ADR-019a §3.1). */
+const SolanaAddress = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+const ChainAddress = z.union([AddressOut, SolanaAddress]);
+/**
+ * The operator label of a source (ADR-019 §2.6): never its URL, and no dot, so that it can never
+ * hold a host name, whose subdomain some providers use for the key.
+ */
+const SourceLabel = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);
+/** A decimal string of a Base block number or a Solana slot. */
 const BlockNumber = z.string().regex(/^(0|[1-9][0-9]{0,19})$/);
+const Index = z.number().int().min(0).max(65535);
 
 /**
- * The private evidence of `chain_payment` (ADR-019 §2.8, ADR-019a §3.5, §3a.6, §4(c); spec §4.14a).
- * A field the read did not reach is `null`. No source URL or key, ever: a source is its label and
- * the SHA-256 of its full reading, which is stored with the result and not shown. `planned`.
+ * The part of the evidence that only one chain family has (ADR-019 §2.8 `chain_specific`, ADR-019a
+ * §3.5, §4(c)). Base: the `Transfer` log index and the Builder Code read, which is information
+ * only and never part of the result. Solana: the instruction's outer and inner index.
+ */
+const ChainSpecific = z.discriminatedUnion("family", [
+  z
+    .object({
+      family: z.literal("evm"),
+      log_index: Index,
+      builder_codes: z
+        .object({
+          /** The one source the read came from. */
+          source: SourceLabel,
+          read: z.enum(["ok", "unavailable"]),
+          /** `null` exactly when the read is `unavailable`. */
+          present: z.boolean().nullable(),
+          levyrail_in_s: z.boolean().nullable(),
+        })
+        .strict()
+        .nullable(),
+    })
+    .strict(),
+  z.object({ family: z.literal("solana"), outer: Index, inner: Index.nullable() }).strict(),
+]);
+
+/**
+ * The private evidence of `chain_payment` (ADR-019 §2.8, ADR-019a §3.5, §3a.6, §3a.8, §4(c); spec
+ * §4.14a). A field the read did not reach is `null`. No source URL or key, ever: a source is its
+ * label, the schema version of its full reading and that reading's SHA-256; the full reading is
+ * stored with the result and not shown. `planned`.
  */
 export const ChainPaymentEvidence = z
   .object({
     network: Network,
-    /** The transaction id as reported (a malformed one ends `not_found` without a read). */
+    /** The transaction id as reported; a well-formed Base hash lower-cased (ADR-019a §3a.8). */
     transaction: AsciiId,
-    block: z
-      .object({ number: BlockNumber.nullable(), slot: BlockNumber.nullable(), hash: AsciiId })
-      .strict()
-      .nullable(),
-    /** The `Transfer` log index on Base; the outer and inner instruction index on Solana. */
-    position: z
-      .object({
-        log_index: z.number().int().min(0).nullable(),
-        outer: z.number().int().min(0).nullable(),
-        inner: z.number().int().min(0).nullable(),
-      })
-      .strict()
-      .nullable(),
+    /** On Solana `number` is the slot. */
+    block: z.object({ number: BlockNumber, hash: AsciiId }).strict().nullable(),
+    chain_specific: ChainSpecific.nullable(),
     payer: ChainAddress.nullable(),
     payee: ChainAddress.nullable(),
     asset: ChainAddress.nullable(),
     amount: AtomicAmount.nullable(),
+    /** The action's payment nonce, as on the token response. */
+    nonce: z.string().regex(/^0x[0-9a-f]{64}$/),
+    /** Whether the transfer was bound to it; `null` when no transfer was reached. */
     nonce_matched: z.boolean().nullable(),
     final: z.boolean().nullable(),
     sources: z
-      .array(z.object({ label: SourceLabel, reading_sha256: Hash.nullable() }).strict())
+      .array(
+        z
+          .object({
+            label: SourceLabel,
+            reading_version: z.number().int().min(1).nullable(),
+            reading_sha256: Hash.nullable(),
+          })
+          .strict(),
+      )
       .max(2),
+    /** An open set for a client (spec §1.9); the server writes only `CHAIN_PAYMENT_REASONS`. */
     reason: z.enum(CHAIN_PAYMENT_REASONS).nullable(),
-    failed: z.array(z.enum(CHAIN_PAYMENT_FAILED)).max(3),
-    /** Base only, information: never part of the result (ADR-019a §4(c)). */
-    builder_codes: z
-      .object({
-        read: z.enum(["ok", "unavailable"]),
-        present: z.boolean(),
-        levyrail_in_s: z.boolean(),
-      })
-      .strict()
-      .nullable(),
+    failed: z.array(z.enum(CHAIN_PAYMENT_FAILED)).max(2),
     /** When the read was made, as every check says. */
     fetched_at: OutRfc3339,
   })
   .strict();
 export type ChainPaymentEvidence = z.infer<typeof ChainPaymentEvidence>;
+
+/** Whether a chain address has the form of the network's family. */
+export const chainAddressFits = (network: string, address: string): boolean =>
+  network.startsWith("eip155:")
+    ? AddressOut.safeParse(address).success
+    : network.startsWith("solana:")
+      ? SolanaAddress.safeParse(address).success
+      : false;

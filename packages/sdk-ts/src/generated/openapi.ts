@@ -1952,33 +1952,40 @@ export interface components {
                         network: string;
                         transaction: string;
                         block: {
-                            number: string | null;
-                            slot: string | null;
+                            number: string;
                             hash: string;
                         } | null;
-                        position: {
-                            log_index: number | null;
-                            outer: number | null;
+                        chain_specific: ({
+                            /** @constant */
+                            family: "evm";
+                            log_index: number;
+                            builder_codes: {
+                                source: string;
+                                /** @enum {string} */
+                                read: "ok" | "unavailable";
+                                present: boolean | null;
+                                levyrail_in_s: boolean | null;
+                            } | null;
+                        } | {
+                            /** @constant */
+                            family: "solana";
+                            outer: number;
                             inner: number | null;
-                        } | null;
+                        }) | null;
                         payer: (string) | null;
                         payee: (string) | null;
                         asset: (string) | null;
                         amount: string | null;
+                        nonce: string;
                         nonce_matched: boolean | null;
                         final: boolean | null;
                         sources: {
                             label: string;
+                            reading_version: number | null;
                             reading_sha256: string | null;
                         }[];
-                        reason: ("network_disabled" | "no_sources" | "source_unreachable" | "source_unusable" | "sources_disagree" | "not_found" | "unsupported_transaction_version" | "unsupported_transaction" | "pending_finality" | "clock_anomaly" | "unbound_transfer" | "unsupported_signer" | "unsupported_destination" | "binding_unconfirmed" | "refund_in_transaction" | "split_payment" | "multiple_matches" | "finality_timeout" | "recheck_limit") | null;
+                        reason: string | null;
                         failed: ("payee" | "amount" | "failed_transaction")[];
-                        builder_codes: {
-                            /** @enum {string} */
-                            read: "ok" | "unavailable";
-                            present: boolean;
-                            levyrail_in_s: boolean;
-                        } | null;
                         /** Format: date-time */
                         fetched_at: string;
                     };

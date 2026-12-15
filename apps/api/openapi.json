@@ -16733,82 +16733,100 @@
                                   "type": "object",
                                   "properties": {
                                     "number": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "pattern": "^(0|[1-9][0-9]{0,19})$"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "slot": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "pattern": "^(0|[1-9][0-9]{0,19})$"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": "string",
+                                      "pattern": "^(0|[1-9][0-9]{0,19})$"
                                     },
                                     "hash": {
                                       "type": "string",
                                       "pattern": "^[\\x21-\\x7E]{1,255}$"
                                     }
                                   },
-                                  "required": ["number", "slot", "hash"]
+                                  "required": ["number", "hash"]
                                 },
                                 {
                                   "type": "null"
                                 }
                               ]
                             },
-                            "position": {
+                            "chain_specific": {
                               "anyOf": [
                                 {
-                                  "type": "object",
-                                  "properties": {
-                                    "log_index": {
-                                      "anyOf": [
-                                        {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "family": {
+                                          "type": "string",
+                                          "const": "evm"
+                                        },
+                                        "log_index": {
                                           "type": "integer",
                                           "minimum": 0,
-                                          "maximum": 9007199254740991
+                                          "maximum": 65535
                                         },
-                                        {
-                                          "type": "null"
+                                        "builder_codes": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "source": {
+                                                  "type": "string",
+                                                  "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+                                                },
+                                                "read": {
+                                                  "type": "string",
+                                                  "enum": ["ok", "unavailable"]
+                                                },
+                                                "present": {
+                                                  "type": ["boolean", "null"]
+                                                },
+                                                "levyrail_in_s": {
+                                                  "type": ["boolean", "null"]
+                                                }
+                                              },
+                                              "required": [
+                                                "source",
+                                                "read",
+                                                "present",
+                                                "levyrail_in_s"
+                                              ]
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
-                                      ]
+                                      },
+                                      "required": ["family", "log_index", "builder_codes"]
                                     },
-                                    "outer": {
-                                      "anyOf": [
-                                        {
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "family": {
+                                          "type": "string",
+                                          "const": "solana"
+                                        },
+                                        "outer": {
                                           "type": "integer",
                                           "minimum": 0,
-                                          "maximum": 9007199254740991
+                                          "maximum": 65535
                                         },
-                                        {
-                                          "type": "null"
+                                        "inner": {
+                                          "anyOf": [
+                                            {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 65535
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
-                                      ]
-                                    },
-                                    "inner": {
-                                      "anyOf": [
-                                        {
-                                          "type": "integer",
-                                          "minimum": 0,
-                                          "maximum": 9007199254740991
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      },
+                                      "required": ["family", "outer", "inner"]
                                     }
-                                  },
-                                  "required": ["log_index", "outer", "inner"]
+                                  ]
                                 },
                                 {
                                   "type": "null"
@@ -16883,6 +16901,10 @@
                                 }
                               ]
                             },
+                            "nonce": {
+                              "type": "string",
+                              "pattern": "^0x[0-9a-f]{64}$"
+                            },
                             "nonce_matched": {
                               "type": ["boolean", "null"]
                             },
@@ -16897,7 +16919,19 @@
                                 "properties": {
                                   "label": {
                                     "type": "string",
-                                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                                    "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+                                  },
+                                  "reading_version": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   "reading_sha256": {
                                     "anyOf": [
@@ -16911,34 +16945,14 @@
                                     ]
                                   }
                                 },
-                                "required": ["label", "reading_sha256"]
+                                "required": ["label", "reading_version", "reading_sha256"]
                               }
                             },
                             "reason": {
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "enum": [
-                                    "network_disabled",
-                                    "no_sources",
-                                    "source_unreachable",
-                                    "source_unusable",
-                                    "sources_disagree",
-                                    "not_found",
-                                    "unsupported_transaction_version",
-                                    "unsupported_transaction",
-                                    "pending_finality",
-                                    "clock_anomaly",
-                                    "unbound_transfer",
-                                    "unsupported_signer",
-                                    "unsupported_destination",
-                                    "binding_unconfirmed",
-                                    "refund_in_transaction",
-                                    "split_payment",
-                                    "multiple_matches",
-                                    "finality_timeout",
-                                    "recheck_limit"
-                                  ]
+                                  "x-levyrail-open-set": true
                                 },
                                 {
                                   "type": "null"
@@ -16946,35 +16960,12 @@
                               ]
                             },
                             "failed": {
-                              "maxItems": 3,
+                              "maxItems": 2,
                               "type": "array",
                               "items": {
                                 "type": "string",
                                 "enum": ["payee", "amount", "failed_transaction"]
                               }
-                            },
-                            "builder_codes": {
-                              "anyOf": [
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "read": {
-                                      "type": "string",
-                                      "enum": ["ok", "unavailable"]
-                                    },
-                                    "present": {
-                                      "type": "boolean"
-                                    },
-                                    "levyrail_in_s": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": ["read", "present", "levyrail_in_s"]
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
                             },
                             "fetched_at": {
                               "type": "string",
@@ -16986,17 +16977,17 @@
                             "network",
                             "transaction",
                             "block",
-                            "position",
+                            "chain_specific",
                             "payer",
                             "payee",
                             "asset",
                             "amount",
+                            "nonce",
                             "nonce_matched",
                             "final",
                             "sources",
                             "reason",
                             "failed",
-                            "builder_codes",
                             "fetched_at"
                           ]
                         }
