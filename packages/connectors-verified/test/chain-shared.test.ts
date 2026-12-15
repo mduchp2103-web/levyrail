@@ -167,7 +167,7 @@ describe("the precedence of ADR-019a §3a.5", () => {
     ]);
     expect(run(base(both(ok).slice(0, 1)))).toEqual(["unknown", "no_sources"]);
     const same = both(ok).map((a) => ({ ...a, label: "operator-a" }));
-    expect(run(base(same))).toEqual(["unknown", "no_sources"]);
+    expect(run(base(same))).toEqual(["unknown", "source_unusable"]);
     expect(run(base(both(ok), { transaction: "nope" }))).toEqual(["unknown", "not_found"]);
     const [a] = both(ok);
     if (a === undefined) throw new Error("fixture");
@@ -493,7 +493,7 @@ describe("the review of the judge (red before, green after)", () => {
       "unsupported_transaction",
     ]);
     const same = both(ok).map((a) => ({ ...a, label: "operator-a" }));
-    expect(run(base(same, { transaction: "nope" }))).toEqual(["unknown", "no_sources"]);
+    expect(run(base(same, { transaction: "nope" }))).toEqual(["unknown", "source_unusable"]);
     // a malformed id wins over the sources' state: it is refused without a read
     expect(
       run(
@@ -878,7 +878,7 @@ describe("the gate review of the judge (red before, green after)", () => {
           { label: "operator-a", kind: "unreachable" },
         ]),
       ),
-    ).toEqual(["unknown", "no_sources"]);
+    ).toEqual(["unknown", "source_unusable"]);
     // 7/8
     expect(
       run(
@@ -938,5 +938,24 @@ describe("exactly two answers (C4 OK 7749023420, item 1)", () => {
     ];
     expect(run(base(three))).toEqual(["unknown", "no_sources"]);
     expect(judge(base(three)).terminal).toBe(true);
+  });
+});
+
+describe("two sources with one label (C4 OK 7749023420, item 2)", () => {
+  const ok = reading("evm");
+  it("makes the second unusable, re-checked, and never passes", () => {
+    const same = both(ok).map((a) => ({ ...a, label: "operator-a" }));
+    const j = judge(base(same));
+    expect([j.result, j.reason, j.terminal]).toEqual(["unknown", "source_unusable", false]);
+    for (const r of [ok, reading("solana")])
+      expect(judge(base(both(r).map((a) => ({ ...a, label: "operator-b" })))).result).not.toBe(
+        "pass",
+      );
+  });
+  it("keeps 2/3 in order with one source and one unreachable", () => {
+    expect(run(base([{ label: "operator-a", kind: "unreachable" }]))).toEqual([
+      "unknown",
+      "no_sources",
+    ]);
   });
 });

@@ -458,11 +458,13 @@ export const judge = (input: JudgeInput): Judgement => {
       input.answers.length !== 2 ||
       x === undefined ||
       y === undefined ||
-      x.label === y.label ||
       !labelOk(x.label) ||
       !labelOk(y.label)
     )
       return none("no_sources");
+    // Two sources with one label are not independent: the second is unusable (ADR-019 §2.6),
+    // re-checked, so the configuration shows as a stuck check; never a verdict.
+    if (x.label === y.label) return none("source_unusable");
     // Levyrail's own malformed approval: never a verdict, and no source to blame.
     if (!approvalOk(input)) return none("unsupported_transaction");
     // No transaction (§3a.9), or a malformed id (§3.1): nothing to read, terminal at once, so it
