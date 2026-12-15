@@ -249,6 +249,39 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
     });
   });
 
+  it("a key's issuer obeys the contract's ReceiptIssuer: labels of at most 63 characters, 267 in all", async () => {
+    const { createHash, generateKeyPairSync } = await import("node:crypto");
+    const key = () => {
+      const raw = Buffer.from(
+        generateKeyPairSync("ed25519").publicKey.export({ format: "jwk" }).x ?? "",
+        "base64url",
+      );
+      return {
+        raw,
+        kid: `lr-202612-${createHash("sha256").update(raw).digest("hex").slice(0, 8)}`,
+      };
+    };
+    const add = (issuer: string) => {
+      const k = key();
+      return pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [
+        k.kid,
+        k.raw,
+        issuer,
+      ]);
+    };
+    const l63 = "a".repeat(63);
+    await add(`https://${l63}.example.com`);
+    await expectDbError(
+      add(`https://${"a".repeat(64)}.example.com`),
+      /receipt_signing_keys_issuer/,
+    );
+    // Four 63-character labels and a 2-character one: 255 characters of host, over 267 in all.
+    await expectDbError(
+      add(`https://${[l63, l63, l63, l63, "ab"].join(".")}:443`),
+      /receipt_signing_keys_issuer/,
+    );
+  });
+
   it("an UNKNOWN execution has closed_at null; a FAILED one has its time; no verification gives NOT_CHECKED and no checks", async () => {
     const u = await dispatching("A");
     await move(pgx.admin, ten.A.org, u.id, "execution", "DISPATCHING", "UNKNOWN");
