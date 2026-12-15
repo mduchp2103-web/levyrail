@@ -11,6 +11,7 @@ import {
   type Db,
   apiKeys,
   cmsDrafts,
+  cmsSites,
   jobs,
   recordVerification,
   withOrg,
@@ -31,6 +32,12 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   const ten = {} as Record<K, DelegatedTenant>;
+  /** A second site of A and of B, whose base_url host is public (the fixture's `*.example` is not). */
+  const pub = {} as Record<"A" | "B", { site: string; url: string; host: string }>;
+  const PUBLIC = {
+    A: { url: "https://Blog.Shop-A.com/wp", host: "blog.shop-a.com" },
+    B: { url: "https://news.b-shop.org:8443/", host: "news.b-shop.org" },
+  };
   let n = 0;
 
   beforeAll(async () => {
@@ -47,14 +54,34 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
       );
       ten[k] = t;
     }
+    for (const k of ["A", "B"] as const) {
+      const [site] = await pgx.admin
+        .insert(cmsSites)
+        .values({
+          orgId: ten[k].org,
+          kind: "wordpress",
+          baseUrl: PUBLIC[k].url,
+          credentialRef: "WP_DEMO",
+        })
+        .returning({ id: cmsSites.id });
+      const id = site?.id ?? "";
+      await pgx.admin.insert(cmsDrafts).values(
+        Array.from({ length: 6 }, (_, i) => ({
+          orgId: ten[k].org,
+          siteId: id,
+          postId: String(400 + i),
+        })),
+      );
+      pub[k] = { site: id, ...PUBLIC[k] };
+    }
   });
   afterAll(async () => {
     await pgx.close();
   });
 
   /** A managed action that reached DISPATCHING. */
-  const dispatching = async (k: K) => {
-    const t = ten[k];
+  const dispatching = async (k: K, site?: string) => {
+    const t = site === undefined ? ten[k] : { ...ten[k], site };
     const w = await withOrg(app, t.org, (tx) => workflow(tx, t, `w${String(++n)}`));
     const a = await withOrg(app, t.org, (tx) => action(tx, t, w, `i${String(n)}`));
     await withOrg(app, t.org, (tx) => authorize(tx, t, a));
@@ -117,7 +144,7 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
     );
   };
   const at = (ms: number) => new Date(T0.getTime() + ms);
-  const pub = (result: CheckOutcome["result"], ms: number): CheckOutcome => ({
+  const urlCheck = (result: CheckOutcome["result"], ms: number): CheckOutcome => ({
     check: "public_url",
     result,
     ...(result === "pass" ? { addressClass: "public" as const } : {}),
@@ -135,9 +162,9 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
     const a = await dispatching("A");
     await move(pgx.admin, ten.A.org, a.id, "execution", "DISPATCHING", "SUCCEEDED");
     // An earlier run with other rows: none of them is in the payload.
-    await verified("A", a.id, [rest("unknown", 100), pub("unknown", 100)]);
+    await verified("A", a.id, [rest("unknown", 100), urlCheck("unknown", 100)]);
     // The latest run: the time order (rest_readback first) differs from the label order.
-    await verified("A", a.id, [pub("pass", 2123), rest("pass", 1999)]);
+    await verified("A", a.id, [urlCheck("pass", 2123), rest("pass", 1999)]);
     const c = await claimOf("A", a.id);
     const p = await input("A", c);
     const closedAt = await stored(
@@ -159,16 +186,16 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
         ],
       },
     });
-    // No target until its source is settled, and never null or {}.
+    // The site's host (`a.example`) is not public: no target, never null or {}.
     expect(Object.keys(p as object)).not.toContain("target");
     // The same instant: the label decides, then the result; equal entries are both kept.
     const b = await dispatching("B");
     await move(pgx.admin, ten.B.org, b.id, "execution", "DISPATCHING", "SUCCEEDED");
     await verified("B", b.id, [
       rest("unknown", 500),
-      pub("fail", 500),
-      pub("pass", 500),
-      pub("pass", 500),
+      urlCheck("fail", 500),
+      urlCheck("pass", 500),
+      urlCheck("pass", 500),
     ]);
     const pb = (await input("B", await claimOf("B", b.id))) as {
       verification: { checks: unknown };
@@ -180,6 +207,46 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
       { check: "public_url", result: "pass", checked_at: t500 },
       { check: "rest_readback", result: "unknown", checked_at: t500 },
     ]);
+  });
+
+  it("target.host is the public host of the action's site, the same in every content of the action, for each tenant", async () => {
+    for (const k of ["A", "B"] as const) {
+      const a = await dispatching(k, pub[k].site);
+      await move(pgx.admin, ten[k].org, a.id, "execution", "DISPATCHING", "SUCCEEDED");
+      const first = (await input(k, await claimOf(k, a.id))) as Record<string, unknown>;
+      expect(first.target).toEqual({ host: pub[k].host });
+      // The verification changes the content (a new version will be signed); the host stays.
+      await verified(k, a.id, [rest("pass", 300), urlCheck("pass", 301)]);
+      const second = (await input(k, await claimOf(k, a.id))) as Record<string, unknown>;
+      expect(second.verification).not.toEqual(first.verification);
+      expect(second.target).toEqual(first.target);
+    }
+    // Each tenant's payload names its own site only.
+    expect(pub.A.host).not.toBe(pub.B.host);
+  });
+
+  it("the site host rule: lower case, no port, https only, no user info, public hosts only", async () => {
+    const rows = await queryRows<{ u: string; h: string | null }>(
+      pgx.admin,
+      sql`select u, receipt_link_host(u) as h from unnest(array[
+            'https://Blog.Shop-A.com/wp', 'https://news.b-shop.org:8443/', 'https://shop.example/',
+            'http://blog.shop-a.com/', 'https://user@blog.shop-a.com/', 'https://10.0.0.1/',
+            'https://8.8.8.8/x', 'https://xn--bcher-kva.de/', 'https://bücher.de/',
+            'https://intranet.corp/', 'https://blog.shop-a.com./']) as u`,
+    );
+    expect(Object.fromEntries(rows.map((r) => [r.u, r.h]))).toEqual({
+      "https://Blog.Shop-A.com/wp": "blog.shop-a.com",
+      "https://news.b-shop.org:8443/": "news.b-shop.org",
+      "https://shop.example/": null,
+      "http://blog.shop-a.com/": null,
+      "https://user@blog.shop-a.com/": null,
+      "https://10.0.0.1/": null,
+      "https://8.8.8.8/x": "8.8.8.8",
+      "https://xn--bcher-kva.de/": "xn--bcher-kva.de",
+      "https://bücher.de/": null,
+      "https://intranet.corp/": null,
+      "https://blog.shop-a.com./": null,
+    });
   });
 
   it("an UNKNOWN execution has closed_at null; a FAILED one has its time; no verification gives NOT_CHECKED and no checks", async () => {

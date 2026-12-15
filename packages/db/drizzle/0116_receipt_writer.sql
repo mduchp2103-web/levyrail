@@ -1,3 +1,7 @@
+ALTER TABLE "receipt_signing_keys" DROP CONSTRAINT "receipt_signing_keys_issuer";--> statement-breakpoint
+ALTER TABLE "receipt_signing_keys" ADD CONSTRAINT "receipt_signing_keys_issuer" CHECK (length("receipt_signing_keys"."issuer") <= 267 AND ("receipt_signing_keys"."issuer" ~ '^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$' OR "receipt_signing_keys"."issuer" ~ '^http://(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$'));--> statement-breakpoint
+-- The issuer CHECK of 0114 now matches the contract's ReceiptIssuer: DNS labels of at most 63
+-- characters and 267 in all (C4 7733163522); no key exists in any deployment that it would refuse.
 -- ADR-018a PR 2b-i (§2.5, §2.6; ADR-018 §2): the builder of the signed payload. The worker
 -- claims a receipt job, reads the payload's fields from receipt_sign_input, adds iss and
 -- receipt_version, signs, and hands the bytes to the writer (PR 2b-ii). One builder,
@@ -45,12 +49,14 @@ END
 $$;
 
 --> statement-breakpoint
--- The host of a stored evidence URL. The verifier stores bounded-http's cleanUrl
--- (`${protocol}//${host}${pathname}`), so the host is already WHATWG-normalised (lower case,
--- punycode, default port dropped). Only https counts; anything else has no host.
+-- The public host of an https URL: the host part, ASCII lower-cased (as a WHATWG URL would),
+-- through receipt_public_host. A URL with user info, another scheme, or a host that is not public
+-- (an IDN not already in its A-label form included) has none.
 CREATE FUNCTION receipt_link_host(p_url text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT public.receipt_public_host(substring(p_url FROM '^https://([^/?#@]+)(?:[/?#]|$)'))
+  SELECT public.receipt_public_host(
+    translate(substring(p_url FROM '^[Hh][Tt][Tt][Pp][Ss]://([^/?#@]+)(?:[/?#]|$)'),
+              'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION receipt_public_host(text) FROM PUBLIC;
@@ -70,7 +76,10 @@ $$;
 -- the claim and erasure first. NULL for an unknown action.
 --   checks: the verification rows the action's latest verification event cites (0106), ordered
 --   byte-wise by (checked_at, check, result) on the formatted strings; equal entries are kept.
---   target: not built yet; its source is being settled (see the PR), so the payload has none.
+--   target: { host } = the public host of the action's site base_url (cms_sites is append-only
+--   and an action's site is fixed at create, so the host is the same in every version; C4
+--   7733163522). Absent, never null or {}, when the action has no site (generic) or the host is
+--   not public.
 CREATE FUNCTION receipt_payload_core(p_action uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT jsonb_build_object(
@@ -103,7 +112,13 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
                               ORDER BY e.seq DESC
                               LIMIT 1) l)) c),
         '[]'::jsonb)))
+    || CASE WHEN h.host IS NULL THEN '{}'::jsonb
+            ELSE jsonb_build_object('target', jsonb_build_object('host', h.host)) END
     FROM public.actions a
+    LEFT JOIN LATERAL (
+      SELECT public.receipt_link_host(s.base_url) AS host
+        FROM public.cms_sites s
+       WHERE s.id = a.site_id AND s.org_id = a.org_id) h ON true
    WHERE a.id = p_action
 $$;
 --> statement-breakpoint
