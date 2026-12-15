@@ -21,7 +21,7 @@
   `DEFINER_CALLABLE_REVIEWED` in `infra/checks/rls-smoke.ts` before 3a and 3b are deployed.
 - Owners of the code that follows:
   - C1: the migrations, the functions, the daily snapshot job and their tests (§5 items 1–9, 12).
-  - C3: the contract and the spec (`PublicMetricsResponse`, `PlanReservationRequest`, spec §6.6b).
+  - C3: the contract and the spec (`PublicMetricsResponse`, `PlanReservationRequest`, spec §6.6c).
   - C2: the two public routes (§5 item 10), the operator scripts and their runbook (§5 item 11),
     the operator login of the funnel group (§2.7) and the `rls-smoke` list (below).
   - C8: the page and the form (`apps/web`).
@@ -353,7 +353,7 @@ Not a payment. Nothing is charged and nothing is promised.
 At most two PRs of one author are open at a time (rule 11); dependencies are named and a PR that
 needs another opens after that one has merged.
 
-1. C3: contract and spec (`PublicMetricsResponse`, `PlanReservationRequest`, §6.6b), docs.
+1. C3: contract and spec (`PublicMetricsResponse`, `PlanReservationRequest`, §6.6c), docs.
 2. C1, migrations and functions, one concern each:
    - 2a: `organizations.internal` and its guard (§5 item 2, without its erased-org half);
    - 2b: `plan_reservations` and `reserve_plan` (§5 items 7a, 8);

@@ -1,0 +1,70 @@
+{
+  "_about": "RFC 8785 vectors for the canonicalizer of ADR-018 \u00a76, shared by the TypeScript and Python SDKs. `canonicalize`: input JSON text and its canonical form. `refuse`: JSON text that has no canonical form; parsing or canonicalizing it fails. Written by generate.py.",
+  "canonicalize": [
+    {
+      "name": "RFC 8785 \u00a73.2.2 example: numbers, string escapes, literals",
+      "input_json": "{\"numbers\":[333333333.33333329,1E30,4.50,2e-3,0.000000000000000000000000001],\"string\":\"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\",\"literals\":[null,true,false]}",
+      "expected": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"\u20ac$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+    },
+    {
+      "name": "RFC 8785 \u00a73.2.3 example: members sorted by UTF-16 code units",
+      "input_json": "{\"\\u20ac\":\"Euro Sign\",\"\\r\":\"Carriage Return\",\"\\ufb33\":\"Hebrew Letter Dalet With Dagesh\",\"1\":\"One\",\"\\ud83d\\ude00\":\"Emoji: Grinning Face\",\"\\u0080\":\"Control\",\"\\u00f6\":\"Latin Small Letter O With Diaeresis\"}",
+      "expected": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\u0080\":\"Control\",\"\u00f6\":\"Latin Small Letter O With Diaeresis\",\"\u20ac\":\"Euro Sign\",\"\ud83d\ude00\":\"Emoji: Grinning Face\",\"\ufb33\":\"Hebrew Letter Dalet With Dagesh\"}"
+    },
+    {
+      "name": "whitespace removed, nested objects sorted, arrays keep their order",
+      "input_json": "{ \"b\" : [ 3, 1, 2 ], \"a\" : { \"z\" : null, \"y\" : \"x\" } }",
+      "expected": "{\"a\":{\"y\":\"x\",\"z\":null},\"b\":[3,1,2]}"
+    },
+    {
+      "name": "minus zero is 0; integers stay integers; small and large exponents",
+      "input_json": "[-0, 1, 100, 1e21, 1e-7, 123456789012345680000, 0.1]",
+      "expected": "[0,1,100,1e+21,1e-7,123456789012345680000,0.1]"
+    },
+    {
+      "name": "numbers are IEEE 754 doubles in ECMAScript form, however they are spelled",
+      "input_json": "[1E20, 1.0, 9007199254740993, 0.000001, 5e-324, 1.7976931348623157e308, -1.5e-10]",
+      "expected": "[100000000000000000000,1,9007199254740992,0.000001,5e-324,1.7976931348623157e+308,-1.5e-10]"
+    },
+    {
+      "name": "control characters escaped in short form where JSON has one, else \\u00XX lower case",
+      "input_json": "[\"\\u0008\\u0009\\u000a\\u000c\\u000d\\u0001\\u001f\\u007f\"]",
+      "expected": "[\"\\b\\t\\n\\f\\r\\u0001\\u001f\u007f\"]"
+    },
+    {
+      "name": "U+2028 and U+2029 stay as they are",
+      "input_json": "[\"\\u2028\\u2029\"]",
+      "expected": "[\"\u2028\u2029\"]"
+    }
+  ],
+  "refuse": [
+    {
+      "name": "a lone high surrogate",
+      "input_json": "\"\\ud800\""
+    },
+    {
+      "name": "a lone low surrogate",
+      "input_json": "\"a\\udc00\""
+    },
+    {
+      "name": "a lone surrogate in a member name",
+      "input_json": "{\"\\udbff\":1}"
+    },
+    {
+      "name": "NaN",
+      "input_json": "[NaN]"
+    },
+    {
+      "name": "Infinity",
+      "input_json": "[Infinity]"
+    },
+    {
+      "name": "-Infinity",
+      "input_json": "[-Infinity]"
+    },
+    {
+      "name": "a number too large for a double",
+      "input_json": "[1e400]"
+    }
+  ]
+}
