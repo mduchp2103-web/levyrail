@@ -4393,3 +4393,86 @@ export const receiptPublications = pgTable(
     index("receipt_publications_action_idx").on(t.actionId, t.seq),
   ],
 );
+
+// ADR-018a §2.3–§2.4 (signed receipts, wave 2): the public keys that sign receipts and the
+// signatures. Written only by owner functions; see the migration for the guards.
+export const RECEIPT_KEY_REVOKE_REASONS = ["compromised", "lost", "other"] as const;
+/**
+ * One Ed25519 public key that signs receipts for one issuer (ADR-018a §2.3). Global (the keys are
+ * Levyrail's, not a tenant's): every runtime role reads it, none writes it. Rows are added, retired
+ * and revoked only by the three owner functions; nothing else ever changes.
+ */
+export const receiptSigningKeys = pgTable(
+  "receipt_signing_keys",
+  {
+    /** `lr-<yyyymm>-<first 8 hex of sha256(public_key)>` (ADR-018a §2.1). */
+    kid: text("kid").primaryKey(),
+    alg: text("alg").notNull(),
+    crv: text("crv").notNull(),
+    /** The raw 32-byte Ed25519 public key. */
+    publicKey: bytea("public_key").notNull(),
+    /** The `iss` this key signs for: the API's public origin. */
+    issuer: text("issuer").notNull(),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    activatedAt: tstz("activated_at").notNull(),
+    retiredAt: tstz("retired_at"),
+    revokedAt: tstz("revoked_at"),
+    revokeReason: text("revoke_reason", { enum: RECEIPT_KEY_REVOKE_REASONS }),
+  },
+  (t) => [
+    check("receipt_signing_keys_alg", sql`${t.alg} = 'EdDSA'`),
+    check("receipt_signing_keys_crv", sql`${t.crv} = 'Ed25519'`),
+    check("receipt_signing_keys_public_key_length", sql`octet_length(${t.publicKey}) = 32`),
+    check(
+      "receipt_signing_keys_kid",
+      sql`${t.kid} ~ '^lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}$' AND substr(${t.kid}, 11) = left(encode(sha256(${t.publicKey}), 'hex'), 8)`,
+    ),
+    check(
+      "receipt_signing_keys_issuer",
+      sql`${t.issuer} ~ '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$' OR ${t.issuer} ~ '^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$'`,
+    ),
+    check(
+      "receipt_signing_keys_revoke_reason",
+      sql`(${t.revokedAt} IS NULL) = (${t.revokeReason} IS NULL) AND (${t.revokeReason} IS NULL OR ${t.revokeReason} IN ('compromised', 'lost', 'other'))`,
+    ),
+    index("receipt_signing_keys_issuer_idx").on(t.issuer),
+  ],
+);
+
+/**
+ * One signature of one version of an action's receipt (ADR-018a §2.4): the exact JCS bytes that
+ * were signed and the 64-byte Ed25519 signature. Append-only; deleted only by erasure. Inserted only
+ * by `record_receipt_signature` (a later migration), never by a runtime role directly.
+ */
+export const receiptSignatures = pgTable(
+  "receipt_signatures",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    receiptVersion: integer("receipt_version").notNull(),
+    kid: text("kid")
+      .notNull()
+      .references(() => receiptSigningKeys.kid),
+    payload: bytea("payload").notNull(),
+    payloadSha256: bytea("payload_sha256").notNull(),
+    signature: bytea("signature").notNull(),
+    basisEventSeq: integer("basis_event_seq").notNull(),
+    basisReportCount: integer("basis_report_count").notNull(),
+    signedAt: tstz("signed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("receipt_signatures_version_kid_key").on(t.actionId, t.receiptVersion, t.kid),
+    check("receipt_signatures_version_positive", sql`${t.receiptVersion} >= 1`),
+    check("receipt_signatures_payload_size", sql`octet_length(${t.payload}) BETWEEN 2 AND 16384`),
+    check("receipt_signatures_payload_sha256", sql`${t.payloadSha256} = sha256(${t.payload})`),
+    check("receipt_signatures_signature_length", sql`octet_length(${t.signature}) = 64`),
+    check("receipt_signatures_basis", sql`${t.basisEventSeq} >= 0 AND ${t.basisReportCount} >= 0`),
+    index("receipt_signatures_org_idx").on(t.orgId),
+    index("receipt_signatures_kid_idx").on(t.kid),
+  ],
+);
