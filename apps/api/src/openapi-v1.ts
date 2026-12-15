@@ -110,11 +110,11 @@ const open = (node: unknown, path: string): unknown => {
  */
 const asOpenSet = (prop: unknown): unknown => {
   // a nullable open set (`anyOf` of the string and null) opens its string branch
-  const any = (prop as Json).anyOf;
-  if (Array.isArray(any))
+  const branches: unknown = (prop as Json).anyOf;
+  if (Array.isArray(branches))
     return {
       ...(prop as Json),
-      anyOf: any.map((b) => ((b as Json).type === "null" ? b : asOpenSet(b))),
+      anyOf: (branches as Json[]).map((b): unknown => (b.type === "null" ? b : asOpenSet(b))),
     };
   const rest: Json = { ...(prop as Json) };
   delete rest.enum;
