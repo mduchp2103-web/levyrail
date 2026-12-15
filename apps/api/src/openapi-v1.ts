@@ -37,6 +37,11 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   "PublicReceiptV1.type",
   "PublicReceiptV1.verification.checks[].check",
   "UsageResponse.plan",
+  // ADR-018 §6: a verifier treats a key status it does not know as `revoked`
+  "ReceiptKeysResponse.keys[].status",
+  // ADR-018 §7: a reason a client does not know is shown as the neutral "Not signed"
+  "ActionReceiptV1.unsigned_reason",
+  "PublicReceiptV1.unsigned_reason",
 ]);
 
 /**
@@ -104,6 +109,13 @@ const open = (node: unknown, path: string): unknown => {
  * after the freeze is not a breaking change.
  */
 const asOpenSet = (prop: unknown): unknown => {
+  // a nullable open set (`anyOf` of the string and null) opens its string branch
+  const branches: unknown = (prop as Json).anyOf;
+  if (Array.isArray(branches))
+    return {
+      ...(prop as Json),
+      anyOf: (branches as Json[]).map((b): unknown => (b.type === "null" ? b : asOpenSet(b))),
+    };
   const rest: Json = { ...(prop as Json) };
   delete rest.enum;
   delete rest.pattern;
@@ -125,6 +137,8 @@ const NAMED = {
   ReceiptVat: api.ReceiptVat,
   X402Report: api.X402Report,
   ReceiptX402: api.ReceiptX402,
+  PublicOutcomeCounts: api.PublicOutcomeCounts,
+  ReceiptSignature: api.ReceiptSignature,
 } as const;
 
 /** Request components: exactly what a client may send. Response components: what it may rely on. */
@@ -156,6 +170,7 @@ const REQUESTS = {
   PutReportBrandingRequest: api.PutReportBrandingRequest,
   CreateEmailCheckRequest: api.CreateEmailCheckRequest,
   ConfirmEmailCheckRequest: api.ConfirmEmailCheckRequest,
+  PlanReservationRequest: api.PlanReservationRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
@@ -213,6 +228,11 @@ const RESPONSES = {
   OnboardingResponse: api.OnboardingResponse,
   Member: api.Member,
   MembersResponse: api.MembersResponse,
+  PublicOutcomeCounts: api.PublicOutcomeCounts,
+  PublicMetricsResponse: api.PublicMetricsResponse,
+  PlanReservationAccepted: api.PlanReservationAccepted,
+  ReceiptSignature: api.ReceiptSignature,
+  ReceiptKeysResponse: api.ReceiptKeysResponse,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -894,7 +914,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/onboarding",
     id: "getOnboarding",
-    status: "planned",
+    status: "implemented",
     summary:
       "The first-run checklist: six steps, each read from the data of the session's org when asked, none stored (session; spec §4.17)",
     credential: "session",
@@ -1569,6 +1589,77 @@ const DEFS: readonly Def[] = [
           "Cache-Control": {
             description: "`no-store` (spec §6.6).",
             schema: { type: "string", const: "no-store" },
+          },
+        },
+      ],
+    ],
+  },
+  {
+    method: "get",
+    path: "/public/metrics",
+    id: "getPublicMetrics",
+    status: "planned",
+    summary:
+      "The public numbers: the newest daily snapshot of four outcome counts, no rate (spec §6.6c; ADR-022 §2)",
+    credential: "none",
+    audience: "dashboard",
+    ok: [
+      [
+        "200",
+        "The newest snapshot; a field not measured yet is null",
+        "PublicMetricsResponse",
+        {
+          "Cache-Control": {
+            description:
+              "`public, max-age=3600` when `as_of` is today (UTC), `public, max-age=60` for an older snapshot (spec §6.6c).",
+            schema: { type: "string", enum: ["public, max-age=3600", "public, max-age=60"] },
+          },
+        },
+      ],
+    ],
+    errors: { "503": "service_unavailable (no snapshot yet, or the read failed)" },
+  },
+  {
+    method: "post",
+    path: "/public/plan-reservations",
+    id: "createPlanReservation",
+    status: "planned",
+    summary:
+      "Reserve a place for a paid plan: not a payment; the same 202 for a new and a known address (spec §6.6c; ADR-022 §4)",
+    credential: "none",
+    audience: "dashboard",
+    request: "PlanReservationRequest",
+    ok: [
+      [
+        "202",
+        "Accepted; nothing tells whether the address was already there",
+        "PlanReservationAccepted",
+      ],
+    ],
+    errors: {
+      "400": "validation_failed or turnstile_failed",
+      "429": "rate_limited (five per IP per hour, three per address per day)",
+      "503":
+        "service_unavailable (the human check is not configured, or the daily ceiling of attempts is reached)",
+    },
+  },
+  {
+    method: "get",
+    path: "/.well-known/levyrail-receipt-keys.json",
+    id: "getReceiptKeys",
+    status: "planned",
+    summary:
+      "The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5)",
+    credential: "none",
+    ok: [
+      [
+        "200",
+        "The keys of this deployment's issuer",
+        "ReceiptKeysResponse",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300`, never `no-store` (spec §6.6d).",
+            schema: { type: "string", const: "public, max-age=300" },
           },
         },
       ],
