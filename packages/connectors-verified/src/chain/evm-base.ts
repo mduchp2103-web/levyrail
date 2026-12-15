@@ -205,8 +205,8 @@ const blockOf = (value: unknown, number: bigint | null): { hash: string; time: b
  * One source's answer (ADR-019 §2.4, §2.7). In order: the chain id (another chain is `unusable`);
  * the receipt (`null` is `not_found`); the `finalized` block (no answer to the tag is `unusable`);
  * the block of the receipt's number, whose hash must be the receipt's. A receipt from a block that
- * is not canonical on this source reads as this source not finding the transaction: beside a
- * source that does, `judge` ends it `sources_disagree` (ADR-019 §2.4, §5 item 1).
+ * is not canonical on this source makes this source `unusable` (re-checked): a reorg settles
+ * within the re-check window (ADR-019a §3a.10, amending ADR-019 §2.4).
  */
 const readSource = async (
   port: ChainReadPort,
@@ -229,7 +229,7 @@ const readSource = async (
     // a source that names a block it then does not have is out of form
     if (rawBlock === null) return unusable();
     const block = blockOf(rawBlock, receipt.blockNumber);
-    if (block.hash !== receipt.blockHash) return { label, kind: "not_found" };
+    if (block.hash !== receipt.blockHash) return unusable();
     const reading: ChainReading = {
       version: CHAIN_READING_VERSION,
       family: "evm",

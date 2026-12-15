@@ -282,7 +282,9 @@ describe("Base: the cases of ADR-019 §5 item 1, through judge", () => {
     // to `pay_to`, the payee is paid from elsewhere with no bound transfer: §3a.2 makes it
     // `unsupported_transaction` (terminal) before `unbound_transfer` (precedence 8 before 11)
     const toPayee = [auth(41, OTHER), transfer(42, OTHER, PAY_TO)];
-    expect(await run(world(toPayee))).toEqual(["unknown", "unsupported_transaction"]);
+    const paid = await check(world(toPayee));
+    expect(paid.outcome).toEqual(["unknown", "unsupported_transaction"]);
+    expect(paid.j.terminal).toBe(true);
   });
 
   it("ignores logs of the right shape from another contract", async () => {
@@ -338,14 +340,14 @@ describe("Base: the cases of ADR-019 §5 item 1, through judge", () => {
     expect(await run(at)).toEqual(["pass", ""]);
   });
 
-  it("does not take a receipt whose block hash is not canonical: sources_disagree", async () => {
+  it("does not take a receipt whose block hash is not canonical: source_unusable", async () => {
+    // ADR-019a §3a.10 (C4 7752421948): that source is unusable and re-checked, never a pass
     const orphaned = world(pay(41), { block: block(BLOCK, `0x${"0e".repeat(32)}`, SECONDS + 1) });
     const { outcome, j } = await check(world(), orphaned);
-    expect(outcome).toEqual(["unknown", "sources_disagree"]);
+    expect(outcome).toEqual(["unknown", "source_unusable"]);
     expect(j.terminal).toBe(false);
-    // on both sources it reads as the transaction not found there (re-checked)
     const both = await check(orphaned);
-    expect(both.outcome).toEqual(["unknown", "not_found"]);
+    expect(both.outcome).toEqual(["unknown", "source_unusable"]);
     expect(both.j.terminal).toBe(false);
   });
 
@@ -647,6 +649,8 @@ describe("Base Builder Codes (ADR-019a §4): information only", () => {
     expect(await codes({ ...tx(`0x${CALL}`), hash: `0x${"7b".repeat(32)}` })).toEqual(unread);
     expect(await codes(tx("0xabc"))).toEqual(unread);
     expect(await codes(tx(`0x${SCHEMA_0}`))).toEqual(unread);
+    // Schema 1: a valid Schema 2 body with schema id 1 claims nothing (ADR-019a §4, C4 7752421948)
+    expect(await codes(tx(`0x${WITHOUT_S.replace(/0280218021/, "0180218021")}`))).toEqual(unread);
     // a CBOR length that runs past the start of the input
     expect(await codes(tx(`0xa0ffff02${"8021".repeat(8)}`))).toEqual(unread);
     // a length that leaves bytes after the map, a text that is not UTF-8, `s` not a list
