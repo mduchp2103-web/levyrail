@@ -149,7 +149,12 @@ export function PlanReservationPage({
     "aria-invalid": f in errors,
     "aria-describedby": f in errors ? `${id}-${f}` : undefined,
   });
-  const fieldError = (f: Field) => errors[f] !== undefined && <p id={`${id}-${f}`}>{errors[f]}</p>;
+  const fieldError = (f: Field) =>
+    errors[f] !== undefined && (
+      <p className="field-error" id={`${id}-${f}`}>
+        {errors[f]}
+      </p>
+    );
 
   return (
     <main>
@@ -239,7 +244,7 @@ export function PlanReservationPage({
           Privacy: the human check (Cloudflare Turnstile) sends your IP address to Cloudflare.
           Levyrail stores the e-mail, plan, number of clients and which wording you were shown, and
           no IP address. Rows are kept up to 12 months. Database backups keep a deleted row until
-          they expire. This note makes no compliance claim.
+          they expire.
         </p>
         <div id="human-check" />
         <button type="submit" disabled={sending}>

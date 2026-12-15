@@ -192,8 +192,8 @@ function Numbers({ metrics: m }: { metrics: PublicMetrics }) {
     );
   return (
     <>
-      <h2>Finished actions by outcome</h2>
-      <table>
+      <h2 id="outcomes-title">Finished actions by outcome</h2>
+      <table tabIndex={0} aria-labelledby="outcomes-title">
         <caption>
           Last 30 days: actions started in the 30 days before {utcDay(m.as_of)}, in their state on
           that day.

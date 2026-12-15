@@ -95,7 +95,8 @@ describe("reserve a place on a paid plan (ADR-022 §4; api-spec §6.6c)", () => 
     expect(text).toMatch(/IP address to Cloudflare/);
     expect(text).toMatch(/up to 12 months/);
     expect(text).toMatch(/backups keep a deleted row until they expire/i);
-    expect(text).toMatch(/makes no compliance claim/i);
+    // ADR-022 §4: the privacy text makes no compliance claim (no "GDPR compliant" or the like).
+    expect(text).not.toMatch(/GDPR|complian/i);
     expect(text).not.toMatch(/GDPR|compliant|we promise|guarantee/i);
     // The status region is there before anything is said, so nothing jumps.
     expect(region()?.textContent).toBe("");
