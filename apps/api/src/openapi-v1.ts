@@ -1647,7 +1647,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/.well-known/levyrail-receipt-keys.json",
     id: "getReceiptKeys",
-    status: "planned",
+    status: "implemented",
     summary:
       "The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5)",
     credential: "none",

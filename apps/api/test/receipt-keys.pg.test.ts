@@ -1,0 +1,147 @@
+// REAL POSTGRES, docs/api-spec-v1.md §6.6d: `GET /.well-known/levyrail-receipt-keys.json` under
+// role levyrail_app. Two issuers (A, B), each with its own keys, and a session of a tenant to
+// prove that no credential is read. What is proved: the answer lists only the configured issuer's
+// keys, retired and revoked ones included, a future `activated_at` is listed, the body meets the
+// contract and holds no private member, the cache header is the public five minutes, an
+// Authorization header or a cookie changes nothing, and only GET is served.
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { ReceiptKeysResponse } from "@levyrail/contracts/api";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
+import { createApp } from "../src/index.js";
+import { PEPPER } from "./actions-harness.js";
+
+const ISS_A = "https://api.a.example";
+const ISS_B = "https://api.b.example";
+const PATH = "/.well-known/levyrail-receipt-keys.json";
+const HOUR = 3_600_000;
+
+type Key = { kid: string; raw: Buffer };
+const newKey = (): Key => {
+  const { publicKey } = generateKeyPairSync("ed25519");
+  const raw = Buffer.from(publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+  return { raw, kid: `lr-202612-${createHash("sha256").update(raw).digest("hex").slice(0, 8)}` };
+};
+
+describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let appA: ReturnType<typeof createApp>;
+  let appB: ReturnType<typeof createApp>;
+  let unset: ReturnType<typeof createApp>;
+  const [active, retired, revoked, future, ofB] = Array.from({ length: 5 }, newKey) as [
+    Key,
+    Key,
+    Key,
+    Key,
+    Key,
+  ];
+
+  const add = (k: Key, issuer: string, activatedAt: Date) =>
+    pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3, $4)", [
+      k.kid,
+      k.raw,
+      issuer,
+      activatedAt,
+    ]);
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    const base = { db: pgx.app, apiKey: { pepper: PEPPER } };
+    appA = createApp({ ...base, receiptIssuer: ISS_A });
+    appB = createApp({ ...base, receiptIssuer: ISS_B });
+    unset = createApp(base);
+    const now = Date.now();
+    await add(retired, ISS_A, new Date(now + 1000));
+    await add(revoked, ISS_A, new Date(now + 26 * HOUR));
+    await add(active, ISS_A, new Date(now + 27 * HOUR));
+    await add(future, ISS_A, new Date(now + 48 * HOUR));
+    await add(ofB, ISS_B, new Date(now + 1000));
+    await pgx.adminPool.query("select retire_receipt_signing_key($1)", [retired.kid]);
+    await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'compromised')", [
+      revoked.kid,
+    ]);
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  const get = (app: ReturnType<typeof createApp>, init?: RequestInit) => app.request(PATH, init);
+
+  it("lists the keys of the configured issuer only, oldest first, whatever their status", async () => {
+    const res = await get(appA);
+    expect(res.status).toBe(200);
+    const body = ReceiptKeysResponse.parse(await res.json());
+    expect(body.issuer).toBe(ISS_A);
+    expect(body.keys.map((k) => [k.kid, k.status])).toEqual([
+      [retired.kid, "retired"],
+      [revoked.kid, "revoked"],
+      [active.kid, "active"],
+      [future.kid, "active"],
+    ]);
+    const other = ReceiptKeysResponse.parse(await (await get(appB)).json());
+    expect(other.issuer).toBe(ISS_B);
+    expect(other.keys.map((k) => k.kid)).toEqual([ofB.kid]);
+  });
+
+  it("serves the raw public key as base64url, lists a key not yet activated, and no private member", async () => {
+    const raw = (await (await get(appA)).json()) as { keys: Record<string, unknown>[] };
+    const byKid = new Map(raw.keys.map((k) => [k["kid"], k]));
+    expect(byKid.get(active.kid)?.["x"]).toBe(active.raw.toString("base64url"));
+    expect(String(byKid.get(active.kid)?.["x"])).toHaveLength(43);
+    expect(Date.parse(String(byKid.get(future.kid)?.["activated_at"]))).toBeGreaterThan(Date.now());
+    for (const k of raw.keys) {
+      expect(Object.keys(k).sort()).toEqual(
+        [
+          "activated_at",
+          "alg",
+          "created_at",
+          "crv",
+          "kid",
+          "kty",
+          "retired_at",
+          "revoked_at",
+          "status",
+          "untrusted_from",
+          "use",
+          "x",
+        ].sort(),
+      );
+    }
+  });
+
+  it("pins the interim untrusted_from: the creation of a revoked key, null on every other", async () => {
+    const body = ReceiptKeysResponse.parse(await (await get(appA)).json());
+    for (const k of body.keys)
+      expect(k.untrusted_from, k.status).toBe(k.status === "revoked" ? k.created_at : null);
+    expect(body.keys.filter((k) => k.status === "revoked")).toHaveLength(1);
+  });
+
+  it("is public: five minutes of cache, and no credential changes the answer", async () => {
+    const plain = await get(appA);
+    expect(plain.headers.get("cache-control")).toBe("public, max-age=300");
+    const text = await plain.text();
+    for (const init of [
+      { headers: { Authorization: "Bearer lr_live_not-a-key" } },
+      { headers: { Cookie: "levyrail_session=not-a-session" } },
+      { headers: { "X-CSRF-Token": "x", Authorization: "Basic eDp5" } },
+    ]) {
+      const res = await get(appA, init);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe(text);
+    }
+  });
+
+  it("serves GET only", async () => {
+    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+      const res = await appA.request(PATH, { method });
+      expect(res.status, method).toBe(404);
+    }
+  });
+
+  it("answers 503 and never a guessed list when no issuer is configured", async () => {
+    const res = await get(unset);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("content-type")).toContain("application/problem+json");
+  });
+});

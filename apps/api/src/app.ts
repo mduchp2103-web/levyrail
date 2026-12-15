@@ -46,6 +46,7 @@ import { registerReportBrandingRoutes } from "./routes/report-branding.js";
 import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
+import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
 /** The Levyrail HTTP API v1. Every error is `application/problem+json` (RFC 9457). */
@@ -242,6 +243,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerReportRoutes(app, deps);
   registerOnboardingRoutes(app, deps);
   registerPublicReceiptRoute(app, deps);
+  registerReceiptKeysRoute(app, deps);
   if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
   // The clients of an account (ADR-005 §12): only with their store, as the branding.
   if (deps.clients !== undefined) registerClientRoutes(app, deps, deps.clients);
