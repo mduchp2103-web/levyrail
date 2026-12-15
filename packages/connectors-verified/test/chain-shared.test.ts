@@ -621,10 +621,13 @@ describe("the review of the judge (red before, green after)", () => {
     expect(
       run(base(both({ ...ok, transfers: [evm({ to: OTHER, to_owner: OTHER }), refund] }))),
     ).toEqual(["unknown", "refund_in_transaction"]);
-    // more than two answers: the first two are judged
+    // more than two answers: not the two configured sources
     const [a, b] = both(ok);
     if (a === undefined || b === undefined) throw new Error("fixture");
-    expect(run(base([a, b, { label: "operator-c", kind: "unreachable" }]))).toEqual(["pass", ""]);
+    expect(run(base([a, b, { label: "operator-c", kind: "unreachable" }]))).toEqual([
+      "unknown",
+      "no_sources",
+    ]);
     // an unknown's evidence names no transfer
     const u = base(both({ ...ok, final: false }));
     const ue = ev(u);
@@ -923,5 +926,17 @@ describe("the gate review of the judge (red before, green after)", () => {
   it("takes a source label only as a string of its form (nit)", () => {
     const answers = both(ok).map((s, i) => ({ ...s, label: i === 0 ? ["operator-a"] : "b" }));
     expect(run(base(answers as unknown as SourceAnswer[]))).toEqual(["unknown", "no_sources"]);
+  });
+});
+
+describe("exactly two answers (C4 OK 7749023420, item 1)", () => {
+  it("ends no_sources, terminal, on a third answer, even one that agrees", () => {
+    const ok = reading("evm");
+    const three: SourceAnswer[] = [
+      ...both(ok),
+      { label: "operator-c", kind: "reading", reading: ok },
+    ];
+    expect(run(base(three))).toEqual(["unknown", "no_sources"]);
+    expect(judge(base(three)).terminal).toBe(true);
   });
 });

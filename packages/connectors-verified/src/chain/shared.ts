@@ -452,8 +452,10 @@ export const judge = (input: JudgeInput): Judgement => {
     const family = familyOf(input.approved.network);
     if (!input.network_enabled) return none("network_disabled");
     const [x, y] = input.answers;
+    // exactly the two configured sources (ADR-019 §2.6): anything else is a wiring error
     if (
       family === null ||
+      input.answers.length !== 2 ||
       x === undefined ||
       y === undefined ||
       x.label === y.label ||
