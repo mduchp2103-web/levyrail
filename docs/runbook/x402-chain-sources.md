@@ -68,11 +68,15 @@ verifies real Base and Solana mainnet payments from **18/12**; 18–22/12 are te
 late or expired, two operators disagreeing, finality). Production is unchanged and goes live only in its own window (§5).
 
 **Order matters:** nothing here works until the code that reads mainnet is on `main` and the staging worker runs a commit that
-has it. Do steps 1–7 first (they only prepare), then the checks once the coordinator or C3 posts the commit on #278.
+has it. Do steps 1–7 first (they only prepare), then step 8 and the checks once the coordinator or C3 posts the commit on #278.
 
-> **Placeholders to fill from C3's PR (not decided here):** the name of the flag that turns the mainnet path on, and the AgentKit
-> plugin's settings. When that PR is on `main`, this section gets the exact names in one follow-up. Until then do not guess a
-> variable name: a wrong name is silently ignored.
+> **The mainnet switch (ADR-019a §3a.7):** `LEVYRAIL_X402_MAINNET`, `off` or `on`, default `off`, the same value on `levyrail-api` and
+> `levyrail-worker`. `render.yaml` declares it as `off` on both. While it is `off`, a Base mainnet payment works as today (the agent
+> reports it, it is never checked on chain) and no mainnet read is made; the RPC variables alone decide nothing. Turn it **on** only
+> after step 1 to 7 below and only once the chain code is on `main` and running on staging (step 8).
+>
+> **Low limits while mainnet is new (ADR-019a §3a.7, C1's migration):** a ceiling per payment and per wallet key per day applies on
+> mainnet whatever limit is set in the dashboard, so a mistake cannot move more than the ceiling. The test payments are a few cents each, far below it.
 
 ### What the maintainer does ("needs maintainer action")
 
@@ -114,6 +118,11 @@ has it. Do steps 1–7 first (they only prepare), then the checks once the coord
       It does not change verification (ADR-019a §4(b)); it only attributes payments made through the Levyrail SDK on a facilitator
       that supports the extension.
 - [ ] **7. Hand the six public addresses (one test wallet and two payees per network) to C3 and C4 on #278**, never a key or a seed.
+- [ ] **8. Turn the switch on, staging only, when the coordinator or C3 says the chain code is on staging:** Render →
+      `levyrail-api` (staging) → Environment → `LEVYRAIL_X402_MAINNET` = `on`, then the same on `levyrail-worker` (staging). Save
+      only, then _Deploy a specific commit_ on the api first, then the worker. Production keeps `off` until its own window.
+      To stop at any moment: set `off` on both, Save only, deploy the commit currently live; a check already queued ends
+      `network_disabled` and nothing else changes.
 
 ### Checks after the staging worker runs the commit
 
