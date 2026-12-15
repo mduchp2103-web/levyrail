@@ -37,6 +37,11 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   "PublicReceiptV1.type",
   "PublicReceiptV1.verification.checks[].check",
   "UsageResponse.plan",
+  // ADR-018 §6: a verifier treats a key status it does not know as `revoked`
+  "ReceiptKeysResponse.keys[].status",
+  // ADR-018 §7: a reason a client does not know is shown as the neutral "Not signed"
+  "ActionReceiptV1.unsigned_reason",
+  "PublicReceiptV1.unsigned_reason",
 ]);
 
 /**
@@ -104,6 +109,13 @@ const open = (node: unknown, path: string): unknown => {
  * after the freeze is not a breaking change.
  */
 const asOpenSet = (prop: unknown): unknown => {
+  // a nullable open set (`anyOf` of the string and null) opens its string branch
+  const branches: unknown = (prop as Json).anyOf;
+  if (Array.isArray(branches))
+    return {
+      ...(prop as Json),
+      anyOf: (branches as Json[]).map((b): unknown => (b.type === "null" ? b : asOpenSet(b))),
+    };
   const rest: Json = { ...(prop as Json) };
   delete rest.enum;
   delete rest.pattern;
@@ -126,6 +138,7 @@ const NAMED = {
   X402Report: api.X402Report,
   ReceiptX402: api.ReceiptX402,
   PublicOutcomeCounts: api.PublicOutcomeCounts,
+  ReceiptSignature: api.ReceiptSignature,
 } as const;
 
 /** Request components: exactly what a client may send. Response components: what it may rely on. */
@@ -218,6 +231,8 @@ const RESPONSES = {
   PublicOutcomeCounts: api.PublicOutcomeCounts,
   PublicMetricsResponse: api.PublicMetricsResponse,
   PlanReservationAccepted: api.PlanReservationAccepted,
+  ReceiptSignature: api.ReceiptSignature,
+  ReceiptKeysResponse: api.ReceiptKeysResponse,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -1627,6 +1642,28 @@ const DEFS: readonly Def[] = [
       "503":
         "service_unavailable (the human check is not configured, or the daily ceiling of attempts is reached)",
     },
+  },
+  {
+    method: "get",
+    path: "/.well-known/levyrail-receipt-keys.json",
+    id: "getReceiptKeys",
+    status: "planned",
+    summary:
+      "The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5)",
+    credential: "none",
+    ok: [
+      [
+        "200",
+        "The keys of this deployment's issuer",
+        "ReceiptKeysResponse",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300`, never `no-store` (spec §6.6d).",
+            schema: { type: "string", const: "public, max-age=300" },
+          },
+        },
+      ],
+    ],
   },
 ];
 

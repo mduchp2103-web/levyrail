@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ReceiptSignatures, UnsignedReason, checkSigningFields } from "./signed-receipt.js";
 import { PublicUrlEvidence, RestReadbackEvidence } from "../action-api.js";
 import { AsciiId, Hash, OutRfc3339, Uuid, freeText } from "./common.js";
 import { CostV1 } from "./cost.js";
@@ -876,12 +877,19 @@ export const ActionReceiptV1 = z
      */
     x402: ReceiptX402.nullable().optional(),
     events: z.array(Event).max(1000),
+    /**
+     * The signatures of this action's receipt versions and, when there is none, why (ADR-018 §4,
+     * §7; spec §6.6d). `planned`: absent until the worker signs on production, then both present.
+     */
+    signatures: ReceiptSignatures.optional(),
+    unsigned_reason: UnsignedReason.nullable().optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
     const fail = (path: (string | number)[], message: string) => {
       ctx.addIssue({ code: "custom", message, path });
     };
+    checkSigningFields(r, fail);
     if (r.receipt_id !== `rcpt_${r.action_id}`) fail(["receipt_id"], "rcpt_ and the action id");
 
     // The shape of the action follows its mode (ADR-006 §2.7, ADR-007 §2.2).

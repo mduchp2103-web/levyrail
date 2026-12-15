@@ -882,6 +882,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/.well-known/levyrail-receipt-keys.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5) */
+        get: operations["getReceiptKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1964,6 +1981,8 @@ export interface components {
                 /** Format: date-time */
                 occurred_at: string;
             }[];
+            signatures?: components["schemas"]["ReceiptSignature"][];
+            unsigned_reason?: string | null;
         };
         MagicLinkResponse: {
             /** @constant */
@@ -2192,6 +2211,8 @@ export interface components {
                 /** Format: date-time */
                 occurred_at: string;
             }[];
+            signatures?: components["schemas"]["ReceiptSignature"][];
+            unsigned_reason?: string | null;
         };
         ActionStatusV1: {
             /** Format: uuid */
@@ -2541,6 +2562,36 @@ export interface components {
             signed_receipts: number | null;
         };
         PlanReservationAccepted: Record<string, never>;
+        ReceiptSignature: {
+            receipt_version: number;
+            kid: string;
+            jws: string;
+            /** Format: date-time */
+            signed_at: string;
+        };
+        ReceiptKeysResponse: {
+            issuer: string;
+            keys: {
+                /** @constant */
+                kty: "OKP";
+                /** @constant */
+                crv: "Ed25519";
+                /** @constant */
+                alg: "EdDSA";
+                /** @constant */
+                use: "sig";
+                kid: string;
+                x: string;
+                status: string;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                activated_at: string;
+                retired_at: string | null;
+                revoked_at: string | null;
+                untrusted_from: string | null;
+            }[];
+        };
         PolicyDocumentRead: {
             /** @constant */
             schema: "levyrail.policy.v1";
@@ -8292,6 +8343,51 @@ export interface operations {
                 headers: {
                     /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
                     "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getReceiptKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keys of this deployment's issuer */
+            200: {
+                headers: {
+                    /** @description `public, max-age=300`, never `no-store` (spec §6.6d). */
+                    "Cache-Control"?: "public, max-age=300";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptKeysResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
                     [name: string]: unknown;
                 };
                 content: {

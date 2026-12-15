@@ -3,6 +3,7 @@ import { Hash, OutRfc3339, Uuid } from "./common.js";
 import { PublicCostV1 } from "./cost.js";
 import { ActionTypeName } from "./delegated.js";
 import { MemberRole } from "./members.js";
+import { PublicUnsignedReason, ReceiptSignatures, checkSigningFields } from "./signed-receipt.js";
 
 /**
  * The public shapes of ADR-005 (docs/api-spec-v1.md §6): magic link, session, API keys, usage,
@@ -437,6 +438,12 @@ export const PublicReceiptV1 = z
       )
       .max(1000)
       .optional(),
+    /**
+     * The action's own signatures and, when there is none, why (ADR-018 §4, §7; spec §6.6d). A
+     * public receipt is never a sandbox action's. `planned`: absent until signing runs.
+     */
+    signatures: ReceiptSignatures.optional(),
+    unsigned_reason: PublicUnsignedReason.nullable().optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -444,6 +451,7 @@ export const PublicReceiptV1 = z
     const fail = (path: (string | number)[], message: string) => {
       ctx.addIssue({ code: "custom", message, path });
     };
+    checkSigningFields(r, fail);
     for (const f of CMS_FIELDS)
       if ((r[f] !== undefined) !== cms)
         fail([f], cms ? `a ${CMS} receipt has ${f}` : `only a ${CMS} receipt has ${f}`);

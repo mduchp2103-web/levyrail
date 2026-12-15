@@ -234,12 +234,16 @@ reference (a shared response, parameter, header or request body), or a reference
 not in the document, makes it stop with an error instead of reading the target as empty; the
 document is written out in full until the checker is extended.
 
-**Open sets.** An enum cannot grow after the freeze, so nine sets are open from the start: the
+**Open sets.** An enum cannot grow after the freeze, so eleven sets are open from the start: the
 problem `code`, the usage `plan`, the cost-line `kind`, the cost `basis`, the verification `check`,
-the action `type`, the `actor.kind` of a receipt event (`user`, `agent`, `system` today), the `snapshot_schema` of a proposal (`levyrail.action.v1` today) and the `reason` of a receipt's `policy` (`no_policy`, `policy_unreadable` today). Their documented values are listed, a new value is **not** a breaking change, and a client
-treats a value it does not know as "unknown" and never fails on it. In OpenAPI they are plain
-strings. Every other enum (status axes, `decision`, `outcome`, `evidence_level`,
-`execution_mode`, scopes) is closed.
+the action `type`, the `actor.kind` of a receipt event (`user`, `agent`, `system` today), the
+`snapshot_schema` of a proposal (`levyrail.action.v1` today), the `reason` of a receipt's `policy`
+(`no_policy`, `policy_unreadable` today), the `status` of a receipt signing key and the
+`unsigned_reason` of a receipt (§6.6d). Their documented values are listed, a new value is **not**
+a breaking change, and a client treats a value it does not know as "unknown" and never fails on it
+(a key `status` it does not know as `revoked`, and a key of another shape as absent; an
+`unsigned_reason` as the neutral "Not signed"). In OpenAPI they are plain strings. Every other enum
+(status axes, `decision`, `outcome`, `evidence_level`, `execution_mode`, scopes) is closed.
 
 ## 2. Endpoint index
 
@@ -311,6 +315,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /public/receipts/{public_id}`              | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/metrics`                           | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
 | `POST /public/plan-reservations`                | none    | –                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
+| `GET /.well-known/levyrail-receipt-keys.json`   | none    | –                   | `planned`     | C2 · ADR-018 §5 (§6.6d)              |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -999,6 +1004,7 @@ and a `cursor` that cannot be read are `400 validation_failed`.
 | `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                                                                                                  |
 | `vat`            | receipt              | VAT information of a settled action with facts (§4.13); `null`, `{ "status": "pending" }` or the block; additive, absent reads as `null`                                                                                                                                          |
 | `sandbox`        | status, receipt      | `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present (§4.16, ADR-014 §2.6)                                                                                                                                             |
+| `signatures`     | receipt, public      | the action's own signatures, newest version first, and `unsigned_reason` beside them (§6.6d); `planned`: absent until signing runs on production                                                                                                                                  |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -1871,13 +1877,14 @@ never selected, replaced by a newer one, no longer eligible, dev-allowed, a sand
 tenant's: the **same generic `404`**. The body
 is built by copying an allowlist, never by deleting from the private receipt:
 
-| Field                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`              | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `action_id`, `type`   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `snapshot.hash`       | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `target.host`         | The public host of the target (without the port: a server that builds this answer from a target host that has one drops it, or leaves `target` out), only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
-| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Field                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`                        | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `action_id`, `type`             |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `snapshot.hash`                 | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `target.host`                   | The public host of the target (without the port: a server that builds this answer from a target host that has one drops it, or leaves `target` out), only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
+| `verification.checks`           | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `signatures`, `unsigned_reason` | The action's own signatures and why there are none (§6.6d); `planned`: absent until signing runs on production                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
@@ -2041,6 +2048,100 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
 - The web origin is enforced by CORS only: the answer names the web origin and no other (no
   wildcard). The server refuses nothing by `Origin`, so there is no `403`.
 - Every problem answer of both routes is `Cache-Control: no-store`, so no cache keeps an error.
+
+### 6.6d Signed receipts (ADR-018, ADR-018a; `planned`)
+
+Both receipts (`GET /v1/actions/{id}/receipt` and, for an eligible action,
+`GET /public/receipts/{public_id}`) gain two fields, served together once the worker signs on
+production and absent before that (a client reads an absent `signatures` as "not signed"):
+
+```json
+{
+  "signatures": [
+    {
+      "receipt_version": 2,
+      "kid": "lr-202612-21fe31df",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0yMWZlMzFkZiIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiLigKYifQ.c2lnbmF0dXJl",
+      "signed_at": "2026-12-16T14:00:01.250Z"
+    }
+  ],
+  "unsigned_reason": null
+}
+```
+
+- `signatures[]` (the `jws` above is shortened: its payload and signature are stand-ins): only the
+  action's own rows, newest `receipt_version` first, then oldest `signed_at` first. Each `jws` is
+  a compact JWS (RFC 7515) whose protected header is exactly
+  `{"alg":"EdDSA","kid":"<kid>","typ":"levyrail-receipt+jws"}` and whose payload is the JCS bytes
+  of `levyrail.signed_receipt.v1` (ADR-018 §2; an undo's receipt will use v2, ADR-020 §3.6).
+  `receipt_version`, `kid` and `signed_at` beside it are not signed: a verifier trusts only the JWS
+  and refuses an entry whose labels differ from it. `signed_at` is when Levyrail recorded the
+  signature.
+- A non-empty `signatures` does not mean that the version shown is signed: an older version may be
+  signed while the newest is not yet (or is held). A client compares the payload's
+  `receipt_version` with the receipt it shows (ADR-018 §6).
+- `[]` means not signed, never an error. `unsigned_reason` is `null` exactly when there is a
+  signature, and otherwise says which case of ADR-018 §7 applies:
+
+  | `unsigned_reason`        | Meaning                                                                   |
+  | ------------------------ | ------------------------------------------------------------------------- |
+  | `sandbox`                | a sandbox action, never signed (private receipt only)                     |
+  | `held_for_review`        | held for manual review by Levyrail (over 16 KiB, or the data drifted)     |
+  | `before_signing_started` | its last change was before the first key's `activated_at`, and none since |
+  | `not_signed_yet`         | any other case                                                            |
+
+- **What the public receipt adds.** `signatures[]` and `unsigned_reason` join the allowlist of
+  §6.6. A public JWS payload shows more than the generic §6.6 fields: `execution.status` and
+  `closed_at`, `verification.status`, `evidence_level`, and every check the latest verification
+  cites, with its result and time (failed, unknown and address-less checks included). None of these
+  is a tenant id, content or an address. Its other keys are `iss`, `schema`, `action_id`,
+  `receipt_version`, `type`, `snapshot.hash` and, under the public-host rule of §6.6,
+  `target.host`.
+- "Signed by Levyrail" means Levyrail recorded the receipt as shown. It is not `VERIFIED` (rule 6)
+  and makes no compliance, tax or legal claim (rule 10).
+
+`GET /.well-known/levyrail-receipt-keys.json` takes no credential and answers `200` with
+`Cache-Control: public, max-age=300` (never `no-store`). The body (`ReceiptKeysResponse`) is a
+JWKS (RFC 7517) of this deployment's issuer only:
+
+```json
+{
+  "issuer": "https://api.levyrail.com",
+  "keys": [
+    {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "alg": "EdDSA",
+      "use": "sig",
+      "kid": "lr-202612-21fe31df",
+      "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+      "status": "active",
+      "created_at": "2026-12-15T10:00:00.000Z",
+      "activated_at": "2026-12-16T10:00:00.000Z",
+      "retired_at": null,
+      "revoked_at": null,
+      "untrusted_from": null
+    }
+  ]
+}
+```
+
+- `kid` is `lr-<yyyymm>-<8 hex>` (ADR-018a §2.1); `x` is the raw 32-byte key in base64url without
+  padding (the example is the test key of RFC 8037 §A.2). There is never a private member (`d`).
+  v1 lists Ed25519 keys only (another algorithm is a new ADR).
+- This document is not `/.well-known/levyrail-jwks.json`, the older key set of the tax archive.
+- `untrusted_from` is set exactly on a revoked key: the earliest time its private key may have been
+  in other hands, at or after `created_at` and at or before `revoked_at` (`revoked_at` itself for a
+  lost key). It comes from ADR-023 §4.3 (amending ADR-018 §5); an on-chain anchor older than it
+  gives `key_revoked_anchored_before`.
+- `issuer` is an `https` origin; a development deployment may name `http://localhost` or
+  `http://127.0.0.1` (with a port), and a production JWKS never does.
+- `status` is `revoked` when `revoked_at` is set, else `retired` when `retired_at` is set, else
+  `active`. It is an open set: a verifier treats a status it does not know as `revoked`, and a key
+  of any other shape as absent. An `active` key may have an `activated_at` in the future: it is
+  listed from `created_at`. Retired and revoked keys stay listed for ever.
+- The verifier libraries never fetch this document on their own and never follow a URL in a JWS
+  (ADR-018 §6); they take a saved copy and the issuer the caller expects.
 
 ### 6.7 Problem codes of ADR-005
 
