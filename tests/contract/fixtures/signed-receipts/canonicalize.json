@@ -1,0 +1,30 @@
+{
+  "_about": "Shared vectors for the RFC 8785 canonicalizer and the signed receipt payload (ADR-018 \u00a72, \u00a76; ADR-020 \u00a73.6). Used by the TypeScript SDK and, later, the Python SDK. No keys here: the JWS vectors, with test keys made for them and marked so, are in their own file.",
+  "canonicalize": [
+    {
+      "name": "RFC 8785 \u00a73.2.2 example: numbers, string escapes, literals",
+      "input_json": "{\"numbers\":[333333333.33333329,1E30,4.50,2e-3,0.000000000000000000000000001],\"string\":\"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\",\"literals\":[null,true,false]}",
+      "expected": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"\u20ac$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+    },
+    {
+      "name": "RFC 8785 \u00a73.2.3 example: members sorted by UTF-16 code units",
+      "input_json": "{\"\\u20ac\":\"Euro Sign\",\"\\r\":\"Carriage Return\",\"\\ufb33\":\"Hebrew Letter Dalet With Dagesh\",\"1\":\"One\",\"\\ud83d\\ude00\":\"Emoji: Grinning Face\",\"\\u0080\":\"Control\",\"\\u00f6\":\"Latin Small Letter O With Diaeresis\"}",
+      "expected": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\u0080\":\"Control\",\"\u00f6\":\"Latin Small Letter O With Diaeresis\",\"\u20ac\":\"Euro Sign\",\"\ud83d\ude00\":\"Emoji: Grinning Face\",\"\ufb33\":\"Hebrew Letter Dalet With Dagesh\"}"
+    },
+    {
+      "name": "whitespace removed, nested objects sorted, arrays keep their order",
+      "input_json": "{ \"b\" : [ 3, 1, 2 ], \"a\" : { \"z\" : null, \"y\" : \"x\" } }",
+      "expected": "{\"a\":{\"y\":\"x\",\"z\":null},\"b\":[3,1,2]}"
+    },
+    {
+      "name": "minus zero is 0; integers stay integers; small and large exponents",
+      "input_json": "[-0, 1, 100, 1e21, 1e-7, 123456789012345680000, 0.1]",
+      "expected": "[0,1,100,1e+21,1e-7,123456789012345680000,0.1]"
+    },
+    {
+      "name": "control characters escaped in short form where JSON has one, else \\u00XX lower case",
+      "input_json": "[\"\\u0008\\u0009\\u000a\\u000c\\u000d\\u0001\\u001f\\u007f\"]",
+      "expected": "[\"\\b\\t\\n\\f\\r\\u0001\\u001f\u007f\"]"
+    }
+  ]
+}
