@@ -150,4 +150,29 @@ describe("Verified by Levyrail badge on the public receipt (api-spec §6.6; #278
     );
     expect(screen.getByRole("textbox", { name: "Badge code" })).toBeTruthy();
   });
+
+  it.each([
+    ["a clipboard that throws before it returns a promise", "throws"],
+    // jsdom, like a page served over http or an old webview, has no navigator.clipboard at all.
+    ["a browser with no Clipboard API", "absent"],
+  ])("%s is told to copy by hand, with no uncaught error (C7 should-fix)", async (_, kind) => {
+    const throwing = () => {
+      throw new TypeError("clipboard");
+    };
+    // jsdom has no Clipboard API, so the default copy below meets the same missing clipboard.
+    expect((navigator as { clipboard?: unknown }).clipboard).toBeUndefined();
+    show(
+      "pub_a",
+      () => Promise.resolve(json(200, RECEIPT("a.example", ["2026-12-01T00:00:01Z"]))),
+      kind === "throws" ? throwing : undefined,
+    );
+    const copy = await screen.findByRole("button", { name: "Copy badge code" });
+    await act(async () => {
+      press(copy);
+      await Promise.resolve();
+    });
+    expect(live()?.textContent).toBe(
+      "Your browser would not copy. Select the code above and copy it.",
+    );
+  });
 });

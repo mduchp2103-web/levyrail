@@ -48,14 +48,18 @@ export function VerifiedBadge({
 
   function press() {
     setStatus("");
-    copy(code).then(
-      () => {
-        setStatus("copied");
-      },
-      () => {
-        setStatus("refused");
-      },
-    );
+    // A clipboard that throws before it returns a promise (no Clipboard API on an http page or an
+    // old webview) is a refusal like any other: the person is told to copy by hand.
+    Promise.resolve()
+      .then(() => copy(code))
+      .then(
+        () => {
+          setStatus("copied");
+        },
+        () => {
+          setStatus("refused");
+        },
+      );
   }
 
   return (
