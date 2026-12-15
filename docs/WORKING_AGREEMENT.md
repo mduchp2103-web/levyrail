@@ -205,7 +205,7 @@ C4. C5, C7 viết bàn giao cuộn cuối rồi dừng hẳn. Mục tiêu hạn 
   Có dòng `MERGE` thì phải merge `main` và chờ CI xanh trên head mới (luật carry ở dưới vẫn áp dụng).
   - **Lưới an toàn:** CI của `main` chạy sau mỗi merge. `main` đỏ → **người merge cuối** mở ngay một PR revert commit merge của mình (revert thuần không cần review, merge khi CI xanh), rồi mới sửa trong PR riêng.
   - Không xin các phiên khác hoãn merge để chờ PR của mình.
-  - C4 theo dõi: `main` đỏ vì luật này **quá 2 lần** → báo founder để quyết lại.
+  - C4 theo dõi: `main` đỏ vì luật này **quá 2 lần** → hỏi maintainer ở tracker riêng (levyrail-ops #1) để quyết lại.
 - **Review còn hiệu lực sau khi merge `main`.** Review `No blocking findings at X` vẫn có hiệu lực cho head Y mới khi đủ ba điều:
   1. `git rev-list --no-merges X..Y ^origin/main` trả về rỗng (từ X tới Y chỉ có commit merge `main`);
   2. lúc merge `main` không phải giải xung đột;
@@ -234,7 +234,7 @@ C4. C5, C7 viết bàn giao cuộn cuối rồi dừng hẳn. Mục tiêu hạn 
 
 **Cổng `core` chia đôi (Brief 34d):** C4 duyệt PR `core` của C1 (và C3 nếu có); C6 duyệt PR `core` của C2, C5, C7. C4 và C6 không review PR của chính mình (C1 duyệt, §4). Một bên quá tải (hơn 2 PR `core` chờ quá 1 giờ) thì bên kia nhận, comment `[Cn] nhận review #<PR>` trước. Dưới đây "C4" là người giữ cổng của PR đó (C4 hoặc C6). Điều kiện cho PR `core`, đủ cả năm:
 
-1. **Model khác.** C4 chạy model khác tác giả. Phân công hiện tại: C1, C2, C5 chạy Fable; C3, C7 chạy Sonnet; C4, C6 chạy Opus. Review ghi model của C4 và của tác giả. Khi không đạt, PR chờ và C4 ghi câu hỏi cho founder.
+1. **Model khác.** C4 chạy model khác tác giả. Phân công hiện tại: C1, C2, C5 chạy Fable; C3, C7 chạy Sonnet; C4, C6 chạy Opus. Review ghi model của C4 và của tác giả. Khi không đạt, PR chờ và C4 ghi "needs maintainer decision"; câu hỏi đặt ở tracker riêng (levyrail-ops #1).
 2. **Đúng head, đủ bộ.** C4 checkout đúng head SHA và chạy `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, bộ test của CI, cùng `tests/adversarial` và `tests/critical` trên **PostgreSQL 17**. Review ghi kết quả từng lệnh.
 3. **Adversarial cases.** Review có mục "Adversarial cases" (kịch bản + kết quả mong đợi). C4 chạy chúng trên đúng head trước khi kết luận; ca đỏ là finding. C4 viết chúng thành test trong `tests/adversarial` hoặc `tests/critical` (PR sau, C1 duyệt), cho **mọi vùng `core` đã merge**.
 4. **Subagent R1 bắt buộc** (§4a R1b): khác model với tác giả, chỉ nhận diff, spec, ADR và checklist. Thiếu dòng "Self-review" thì C4 trả PR, chưa review.
@@ -312,7 +312,7 @@ Commands: pnpm lint ✅ · typecheck ✅ · test ✅ (N tests)
 - Acceptance cases covered (§7 final): …
 - Not covered / open risks: …
 - Tests for C4 (tests/critical): …
-- Founder questions: …
+- Maintainer questions: none here; ask them in the private ops tracker (levyrail-ops #1)
 ```
 
 ## 8. Khi tác giả và người review không đồng ý
