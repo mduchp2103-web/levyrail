@@ -58,6 +58,7 @@ const reading = (family: "evm" | "solana", over: Partial<ChainReading> = {}): Ch
   family,
   network: family === "evm" ? "eip155:8453" : "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
   asset: family === "evm" ? USDC : SOL_USDC,
+  transaction: family === "evm" ? TX : SOL_TX,
   payer_account: family === "evm" ? WALLET : ATA_W,
   payee_account: family === "evm" ? PAY_TO : ATA_P,
   succeeded: true,
@@ -957,5 +958,20 @@ describe("two sources with one label (C4 OK 7749023420, item 2)", () => {
       "unknown",
       "no_sources",
     ]);
+  });
+});
+
+describe("the transaction in the reading (C4 OK 7749023420, item 3)", () => {
+  const ok = reading("evm");
+  it("must be the reported transaction, and is in the digest", () => {
+    const other = { ...ok, transaction: `0x${"cd".repeat(32)}` };
+    expect(run(base(both(other)))).toEqual(["unknown", "source_unusable"]);
+    expect(run(base(both({ ...ok, transaction: TX.toUpperCase() })))).toEqual([
+      "unknown",
+      "source_unusable",
+    ]);
+    // a reported id in upper case is normalised before the comparison
+    expect(run(base(both(ok), { transaction: `0x${"AB".repeat(32)}` }))).toEqual(["pass", ""]);
+    expect(readingDigest(ok)).not.toBe(readingDigest(other));
   });
 });
