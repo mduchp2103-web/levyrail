@@ -25,17 +25,20 @@ const show = (api: Parameters<typeof ReceiptPage>[0]["api"]) =>
   render(<ReceiptPage api={api} id={ACTION_A1} />);
 const region = (name: string) => within(screen.getByRole("region", { name }));
 
-const verifiedWith = (erasedAt: string | null | undefined) => (r: ActionReceipt) => ({
-  ...r,
-  evidence_level: "verified",
-  execution: { ...r.execution, status: "SUCCEEDED" },
-  snapshot: {
-    ...r.snapshot,
-    content: erasedAt === undefined || erasedAt === null ? r.snapshot.content : null,
-    ...(erasedAt === undefined ? {} : { erased_at: erasedAt }),
-  },
-  verification: { status: "VERIFIED", results: [{ ...passNull, evidence: null }] },
-});
+const verifiedWith =
+  (erasedAt: string | null | undefined) =>
+  (r: ActionReceipt): ActionReceipt =>
+    ({
+      ...r,
+      evidence_level: "verified",
+      execution: { ...r.execution, status: "SUCCEEDED" },
+      snapshot: {
+        ...r.snapshot,
+        content: erasedAt === undefined || erasedAt === null ? r.snapshot.content : null,
+        ...(erasedAt === undefined ? {} : { erased_at: erasedAt }),
+      },
+      verification: { status: "VERIFIED", results: [{ ...passNull, evidence: null }] },
+    }) as ActionReceipt;
 
 describe("evidence rule with an erased receipt (evidence.ts)", () => {
   it("a null evidence is evidence only when the receipt says it was erased", () => {

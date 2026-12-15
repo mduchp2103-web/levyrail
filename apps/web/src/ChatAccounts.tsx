@@ -49,33 +49,45 @@ export function ChatAccounts({
   const title = useRef<HTMLHeadingElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const codeTitle = useRef<HTMLHeadingElement>(null);
-  /** Set by "Refresh the list"; cleared by the effect that runs once the answer is drawn. Every
-   * answer sets a new identities array or a new load, so that effect always runs and clears it. */
-  const refreshed = useRef(false);
+  /** The request whose answer is on the page: every drawn answer sets it, so its effect runs. */
+  const [drawn, setDrawn] = useState(0);
+  /** The request "Refresh the list" started. A number, not a flag: the effect of an answer drawn
+   * just before the press (still waiting to run, on a slow machine) must not take it (#1300). */
+  const refreshed = useRef(0);
   const botName = bot !== undefined && BOT.test(bot) ? bot : null;
   const told = useRef(onList);
   useEffect(() => {
     told.current = onList;
   }, [onList]);
 
-  const reload = useCallback(() => {
-    const mine = ++latest.current;
-    return api.listChatIdentities().then(
-      ({ identities: list }) => {
-        if (mine !== latest.current) return;
-        setIdentities(list);
-        setLoad("ready");
-        told.current?.(list);
-      },
-      (err: unknown) => {
-        if (mine !== latest.current) return;
-        setRevoking(null); // a question about a list that cannot be shown goes with it
-        told.current?.(null);
-        // A planned route that is not wired yet answers 404.
-        setLoad(err instanceof ApiProblem && err.problem.status === 404 ? "unavailable" : "failed");
-      },
-    );
-  }, [api]);
+  const reload = useCallback(
+    (fromRefresh = false) => {
+      const mine = ++latest.current;
+      // A newer request overtakes the refresh: its number then matches no later answer, as each
+      // request has a larger one, so the focus is placed only by that request's own handling.
+      if (fromRefresh) refreshed.current = mine;
+      return api.listChatIdentities().then(
+        ({ identities: list }) => {
+          if (mine !== latest.current) return;
+          setIdentities(list);
+          setLoad("ready");
+          setDrawn(mine);
+          told.current?.(list);
+        },
+        (err: unknown) => {
+          if (mine !== latest.current) return;
+          setRevoking(null); // a question about a list that cannot be shown goes with it
+          told.current?.(null);
+          // A planned route that is not wired yet answers 404.
+          setLoad(
+            err instanceof ApiProblem && err.problem.status === 404 ? "unavailable" : "failed",
+          );
+          setDrawn(mine);
+        },
+      );
+    },
+    [api],
+  );
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -83,10 +95,10 @@ export function ChatAccounts({
   // After the refresh's answer is drawn (a failure removes the button), the title takes the focus
   // if it was lost; running this before React commits would see the button still focused.
   useEffect(() => {
-    if (!refreshed.current || load === "loading") return;
-    refreshed.current = false;
+    if (drawn === 0 || drawn !== refreshed.current) return;
+    refreshed.current = 0;
     refocus(title.current);
-  }, [load, identities]);
+  }, [drawn]);
 
   const toRevoke = identities.find((i) => i.id === revoking && i.state !== "revoked");
   // The account was revoked or went away while the question was open: the question goes too.
@@ -169,8 +181,7 @@ export function ChatAccounts({
       disabled={busy}
       onClick={() => {
         // The effect above places the focus once the answer is drawn, and only if it was lost.
-        refreshed.current = true;
-        void reload();
+        void reload(true);
       }}
     >
       Refresh the list
@@ -297,20 +308,36 @@ export function ChatAccounts({
               <p>No chat accounts linked.</p>
             </EmptyState>
           ) : (
-            <table tabIndex={0} aria-labelledby="chat-accounts-title">
-              <thead>
-                <tr>
-                  <th scope="col">Account</th>
-                  <th scope="col">Linked</th>
-                  <th scope="col">State</th>
+            // Cards on a phone (styles.css, table.cards), with explicit roles for WebKit.
+            <table
+              role="table"
+              className="cards"
+              tabIndex={0}
+              aria-labelledby="chat-accounts-title"
+            >
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">
+                    Account
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Linked
+                  </th>
+                  <th role="columnheader" scope="col">
+                    State
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {identities.map((i) => (
-                  <tr key={i.id}>
-                    <td>Telegram {i.destination_label}</td>
-                    <td>{i.linked_at}</td>
-                    <td>
+                  <tr role="row" key={i.id}>
+                    <td role="cell" data-label="Account">
+                      Telegram {i.destination_label}
+                    </td>
+                    <td role="cell" data-label="Linked">
+                      {i.linked_at}
+                    </td>
+                    <td role="cell" data-label="State">
                       {i.state === "revoked" ? (
                         `revoked ${i.revoked_at ?? ""}`
                       ) : (

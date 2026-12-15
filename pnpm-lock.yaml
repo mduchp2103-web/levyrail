@@ -182,6 +182,12 @@ importers:
       '@levyrail/notify':
         specifier: workspace:*
         version: link:../../packages/notify
+      '@levyrail/taxid':
+        specifier: workspace:*
+        version: link:../../packages/taxid
+      '@levyrail/vat-info':
+        specifier: workspace:*
+        version: link:../../packages/vat-info
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@electric-sql/pglite@0.3.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)

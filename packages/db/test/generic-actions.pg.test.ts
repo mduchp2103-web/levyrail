@@ -82,7 +82,7 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
     to: string,
     over: Record<string, unknown> = {},
   ) =>
-    withOrg(app, ten[k].org, (tx) =>
+    withOrg(axis === "verification" ? pgx.admin : app, ten[k].org, (tx) =>
       tx.insert(actionEvents).values({
         orgId: ten[k].org,
         actionId,
@@ -112,7 +112,7 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
     to: string,
     results: readonly (readonly [check: string, result: string])[],
   ) =>
-    withOrg(app, ten[k].org, async (tx) => {
+    withOrg(pgx.admin, ten[k].org, async (tx) => {
       let job = verifyJob.get(actionId);
       if (job === undefined) {
         const [j] = await tx
@@ -571,7 +571,7 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
       checkedAt: T0,
     });
     const insert = (check: string) =>
-      withOrg(app, ten.A.org, (tx) =>
+      withOrg(pgx.admin, ten.A.org, (tx) =>
         tx.insert(verificationResults).values(row(check)).returning(),
       );
     const [r] = await insert("http_check");

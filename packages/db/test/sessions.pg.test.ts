@@ -113,7 +113,16 @@ describePg("sessions and auth events (0030, real Postgres)", () => {
       sql`select * from resolve_session(${a.id}::uuid, ${a.secretHash})`,
     );
     expect(Object.keys(raw[0] ?? {}).sort()).toEqual(
-      ["active", "created_at", "expires_at", "org_id", "person_id", "revoked_at", "user_id"].sort(),
+      [
+        "active",
+        "created_at",
+        "expires_at",
+        "org_id",
+        "person_id",
+        "revoked_at",
+        "role",
+        "user_id",
+      ].sort(),
     );
     expect(await queryRows(app, sql`select * from resolve_session(null, null)`)).toEqual([]);
   });

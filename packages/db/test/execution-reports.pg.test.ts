@@ -215,6 +215,7 @@ describePg("result reports (0056, real Postgres)", () => {
       ).length,
       redeemed: tok?.redeemedAt !== null,
       jobs: (await pgx.admin.select().from(jobs).where(eq(jobs.actionId, s.action)))
+        .filter((j) => j.kind !== "receipt_sign" && j.kind !== "receipt_resign")
         .map((j) => j.kind)
         .sort(),
     };
@@ -588,7 +589,7 @@ describePg("result reports (0056, real Postgres)", () => {
     await report(failed, { outcome: "failed" });
     await report(unknown, { outcome: "unknown" });
     const verified = (s: Started) =>
-      withOrg(app, ten[s.k].org, (tx) =>
+      withOrg(pgx.admin, ten[s.k].org, (tx) =>
         tx.insert(actionEvents).values({
           orgId: ten[s.k].org,
           actionId: s.action,

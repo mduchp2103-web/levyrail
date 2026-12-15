@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { freshPglite } from "../../../../packages/db/test/pglite.js";
 import { FakeEmailSender } from "../../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../../src/auth/human-check.js";
+import { EmailSendError } from "../../src/auth/resend-sender.js";
 import type { AuthDeps } from "../../src/auth/magic-link.js";
 import { createApp } from "../../src/index.js";
 
@@ -214,6 +215,33 @@ describe("POST /v1/auth/magic-link", () => {
     expect(res.status).toBe(202);
     await settle();
     expect(mail.sent).toHaveLength(1);
+  });
+
+  it("a failing Resend sender is logged with its fixed reason (a status or no answer), never the key or the address", async () => {
+    const reasons = [
+      "resend: answered 401",
+      "resend: answered 403",
+      "resend: no answer (network, timeout or redirect)",
+    ];
+    for (const reason of reasons) {
+      logged.length = 0;
+      const failing = {
+        send: () => Promise.reject(new EmailSendError(reason)),
+      };
+      await post(app({ emailSender: failing }), ok("ann@example.com"));
+      await settle();
+      expect(logged.join()).toContain(`magic link: e-mail provider failed: ${reason}`);
+      expect(logged.join()).not.toMatch(/ann@/);
+    }
+  });
+
+  it("another sender's error says only `error`: its message may hold an address", async () => {
+    logged.length = 0;
+    const failing = { send: () => Promise.reject(new Error("rejected ann@example.com")) };
+    await post(app({ emailSender: failing }), ok("ann@example.com"));
+    await settle();
+    expect(logged.join()).toContain("magic link: e-mail provider failed: error");
+    expect(logged.join()).not.toMatch(/ann@|rejected/);
   });
 
   it("a sender that throws synchronously still gets the same 202 and logs no error object", async () => {

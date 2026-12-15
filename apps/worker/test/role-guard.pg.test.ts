@@ -1,7 +1,7 @@
 // REAL POSTGRES: issue #514 / spec LEV-005 §1.3, worker half. Outside development the wired
 // process (`main()`) refuses a login that is a superuser, has BYPASSRLS, owns a table, is a
 // member of the owner or of a privileged role, with a fixed message, before a job is claimed or
-// a heartbeat written; the runtime login (member of `levyrail_app` only) runs. Roles are
+// a heartbeat written; the worker's login (member of `levyrail_worker` only) runs. Roles are
 // cluster-wide: each is created with a random suffix and dropped after the test database.
 import { randomBytes } from "node:crypto";
 import { type AddressInfo, type Socket, createServer } from "node:net";
@@ -142,8 +142,8 @@ describePg("worker: start-up refusal on a privileged database login (real Postgr
     await refused("production", url, role);
   });
 
-  it("production: the runtime login (member of levyrail_app only) runs, and RLS still separates two tenants", async () => {
-    const role = await makeRole("runtime", "in role levyrail_app");
+  it("production: the worker's runtime login (member of levyrail_worker only) runs, and RLS still separates two tenants", async () => {
+    const role = await makeRole("runtime", "in role levyrail_worker");
     const [a, b] = [await createOrg(admin(), "Org A"), await createOrg(admin(), "Org B")];
     await runsAndStops("production", urlFor(role), "runtime-worker");
     // The login the worker ran as sees one tenant at a time, never both.

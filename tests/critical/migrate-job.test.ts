@@ -15,9 +15,11 @@ const db = `c4_migrate_${sfx}`;
 const owner = `c4_own_${sfx}`;
 const rt = `c4_rt_${sfx}`;
 const other = `c4_other_${sfx}`;
+const wk = `c4_wk_${sfx}`;
 const OWNER_PW = `own-${randomBytes(12).toString("hex")}`;
 const RT_PW = `rt-${randomBytes(12).toString("hex")}`;
 const OTHER_PW = `ot-${randomBytes(12).toString("hex")}`;
+const WK_PW = `wk-${randomBytes(12).toString("hex")}`;
 const url = (user: string, password: string, database = db) => {
   const u = new URL(admin ?? "postgres://x@localhost/x");
   u.pathname = `/${database}`;
@@ -43,6 +45,8 @@ const env = (over: Record<string, string | undefined> = {}) =>
     MIGRATION_DATABASE_URL: url(owner, OWNER_PW),
     LEVYRAIL_RUNTIME_ROLE: rt,
     LEVYRAIL_RUNTIME_ROLE_PASSWORD: RT_PW,
+    LEVYRAIL_WORKER_RUNTIME_ROLE: wk,
+    LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: WK_PW,
     ...over,
   });
 
@@ -54,6 +58,11 @@ describe.skipIf(admin === undefined)("migration job — C4 adversarial cases", (
       );
       await c.query(`create role ${owner} login createrole password '${OWNER_PW}'`);
       await c.query(`grant levyrail_app to ${owner} with admin option`);
+      // The group is cluster-wide once any database has 0107; an owner that did not make it
+      // needs ADMIN on it to make the worker login.
+      await c.query(
+        `do $$ begin if exists (select 1 from pg_roles where rolname = 'levyrail_worker') then execute format('grant levyrail_worker to %I with admin option', '${owner}'); end if; end $$`,
+      );
       await c.query(`create database ${db} owner ${owner}`);
       // A role that already exists in the cluster for something else, and owns an object.
       await c.query(`create role ${other} login password '${OTHER_PW}'`);
@@ -65,7 +74,7 @@ describe.skipIf(admin === undefined)("migration job — C4 adversarial cases", (
   afterAll(async () => {
     await asAdmin(async (c) => {
       await c.query(`drop database if exists ${db} with (force)`);
-      for (const r of [rt, other, owner]) await c.query(`drop role if exists ${r}`);
+      for (const r of [wk, rt, other, owner]) await c.query(`drop role if exists ${r}`);
     });
   });
 

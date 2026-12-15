@@ -4,6 +4,12 @@
  */
 export const SANDBOX = "SANDBOX";
 
+/**
+ * Only the boolean `true` marks a sandbox action (ADR-014 §2.6). The type says boolean, but the
+ * check stays strict at runtime so that `"true"`, `1` or a missing flag from a server marks nothing.
+ */
+export const isSandboxFlag = (flag: unknown): boolean => flag === true;
+
 export function SandboxNote() {
   return (
     <p role="note">

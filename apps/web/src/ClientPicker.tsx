@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
@@ -32,6 +32,7 @@ export function ClientPicker({
   newKey?: () => string;
 }) {
   const [open, setOpen] = useState(false);
+  const toggleButton = useRef<HTMLButtonElement>(null);
   const [clients, setClients] = useState<readonly Client[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -50,20 +51,42 @@ export function ClientPicker({
   const input = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const select = useRef<HTMLSelectElement>(null);
-  useEffect(() => {
+  // Runs only after the render that asked for the focus. An effect that ran after every render
+  // could be one React still owed for an earlier render, run first when the button is pressed: it
+  // would take the request while the button still has the focus, and the button's own render
+  // would then drop the focus to <body> (main red at 885cedcc).
+  // Each request has a number; only the effect of the render that carries the latest one acts. A
+  // render for an earlier request that commits after a later one was made (a list answer that
+  // came before React rendered the refusal) must not take the later request while the select is
+  // still on the page: the render that removes it would then find nothing to do.
+  // A layout effect (#1351): the focus is set in the commit that shows the message, so nothing
+  // (a screen reader, a quick key press) sees the page with the focus still on <body>.
+  const [focusAsked, setFocusAsked] = useState(0);
+  const asks = useRef(0);
+  const focusOn = (where: "input" | "add" | "select") => {
+    focusNext.current = where;
+    asks.current += 1;
+    setFocusAsked(asks.current);
+  };
+  useLayoutEffect(() => {
+    if (focusAsked !== asks.current) return;
     if (focusNext.current === "input") refocus(input.current);
     else if (focusNext.current === "add") refocus(addButton.current);
     else if (focusNext.current === "select")
       refocus(select.current ?? addButton.current ?? input.current);
     focusNext.current = null;
-  });
+  }, [focusAsked]);
 
   const read = () => {
     const mine = ++reads.current;
     setFailed(false);
     api.listClients().then(
       (list) => {
-        if (mine === reads.current) setClients(list);
+        if (mine !== reads.current) return;
+        // A list that loses the select (one client left) must not drop the focus it had.
+        const hadFocus = select.current !== null && document.activeElement === select.current;
+        setClients(list);
+        if (hadFocus) focusOn("select");
       },
       () => {
         if (mine === reads.current) setFailed(true);
@@ -79,7 +102,7 @@ export function ClientPicker({
       return;
     } catch (err) {
       // Still on this page (if the client did change, the app shows the new one, and focuses it).
-      focusNext.current = afterAdd ? "add" : "select";
+      focusOn(afterAdd ? "add" : "select");
       const added = afterAdd ? "The client was added. " : "";
       if (!isDefiniteRefusal(err)) {
         setMessage(
@@ -156,8 +179,22 @@ export function ClientPicker({
     setBusy(false);
   }
 
+  /**
+   * Escape closes the open list and gives the focus back to its button, as the ☰ menu does. What
+   * is being typed stays (the picker keeps its state), and nothing closes while a switch or an add
+   * is on its way: its answer still has to be shown.
+   */
+  const closeOnEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || busy) return;
+    e.preventDefault();
+    setOpen(false);
+    setMessage(null);
+    toggleButton.current?.focus();
+  };
+
   const toggle = (
     <button
+      ref={toggleButton}
       type="button"
       aria-expanded={open}
       disabled={busy}
@@ -173,7 +210,7 @@ export function ClientPicker({
   if (!open) return <div className="client-picker">{toggle}</div>;
   if (clients === null)
     return (
-      <div className="client-picker">
+      <div className="client-picker" onKeyDown={closeOnEscape}>
         {toggle}
         {failed ? (
           <LoadFailed onRetry={read}>Could not load the clients.</LoadFailed>
@@ -183,7 +220,7 @@ export function ClientPicker({
       </div>
     );
   return (
-    <div className="client-picker">
+    <div className="client-picker" onKeyDown={closeOnEscape}>
       {toggle}
       {clients.length > 1 && (
         <label>
@@ -212,7 +249,7 @@ export function ClientPicker({
           onClick={() => {
             setAdding(true);
             setMessage(null);
-            focusNext.current = "input";
+            focusOn("input");
           }}
         >
           Add a client
@@ -245,7 +282,7 @@ export function ClientPicker({
             disabled={busy}
             onClick={() => {
               setAdding(false);
-              focusNext.current = "add";
+              focusOn("add");
               if (uncertain.current) {
                 // The client may exist: keep the name and the key for a later try, and show the
                 // list as it is now.
@@ -269,7 +306,7 @@ export function ClientPicker({
             type="button"
             disabled={busy}
             onClick={() => {
-              focusNext.current = "select";
+              focusOn("select");
               read();
             }}
           >

@@ -891,3 +891,307 @@ pre code {
     min-width: 0;
   }
 }
+
+/* Motion illustrations on the home page (#how, #start). CSS only: no script, no image. Each card
+   lights up in turn on a 10 s loop. The resting state, which reduced motion shows, is the end of
+   the story: every card lit, every result shown. */
+.flow-demo,
+.install-demo {
+  margin: 0 0 28px;
+}
+.flow-demo figcaption,
+.install-demo figcaption {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.flow-demo figcaption {
+  color: var(--dark-muted);
+}
+.install-demo figcaption {
+  color: var(--muted);
+}
+.flow-track,
+.install-track {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 14px;
+}
+.flow-track {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.install-track {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.flow-node {
+  position: relative;
+  background: var(--dark-card);
+  border: 1px solid var(--dark-accent);
+  border-radius: 14px;
+  padding: 16px 18px;
+}
+.flow-node + .flow-node::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 50%;
+  width: 14px;
+  height: 2px;
+  background: var(--dark-accent);
+}
+.flow-k {
+  display: block;
+  font: 600 13px/1 var(--mono);
+  color: var(--dark-accent);
+  margin-bottom: 8px;
+}
+.flow-v {
+  display: block;
+  color: var(--dark-ink);
+  font-size: 15px;
+}
+.flow-ok {
+  color: #4ade80;
+}
+.install-step {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  padding: 18px;
+}
+.install-step strong {
+  display: block;
+  font-size: 17px;
+  margin: 8px 0 6px;
+}
+.install-step > span:not(.install-n):not(.mock) {
+  display: block;
+  color: var(--muted);
+  font-size: 15px;
+}
+.install-n {
+  font: 600 13px/1 var(--mono);
+  color: var(--accent);
+}
+.mock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  min-height: 30px;
+}
+.mock-btn {
+  font: 600 13px/1 var(--sans);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #fff;
+}
+.mock-chip {
+  font: 600 12px/1 var(--mono);
+  padding: 6px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ok);
+  color: var(--ok);
+}
+.mock-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+.is2 .mock-dots {
+  opacity: 0; /* only seen while the animation runs */
+}
+.mock-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fn1 {
+    animation: lit1 10s infinite;
+  }
+  .fn2 {
+    animation: lit2 10s infinite;
+  }
+  .fn3 {
+    animation: lit3 10s infinite;
+  }
+  .fn4 {
+    animation: lit4 10s infinite;
+  }
+  .fn4 .badge {
+    animation: stamp 10s infinite;
+  }
+  .is1 {
+    animation: lit2 10s infinite;
+  }
+  .is2 {
+    animation: lit3 10s infinite;
+  }
+  .is3 {
+    animation: lit4 10s infinite;
+  }
+  .is1 .mock-chip {
+    animation: show1 10s infinite;
+  }
+  .is2 .mock-dots {
+    animation: dots 10s infinite;
+  }
+  .is2 .mock-chip {
+    animation: show2 10s infinite;
+  }
+  .is3 .mock-chip {
+    animation: show3 10s infinite;
+  }
+  .is3 .mock-btn {
+    animation: press 10s infinite;
+  }
+}
+/* A card is dim until its turn, then stays lit to the end of the loop. */
+@keyframes lit1 {
+  0% {
+    opacity: 0.6;
+  }
+  4%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.6;
+  }
+}
+@keyframes lit2 {
+  0%,
+  22% {
+    opacity: 0.6;
+  }
+  26%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.6;
+  }
+}
+@keyframes lit3 {
+  0%,
+  44% {
+    opacity: 0.6;
+  }
+  48%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.6;
+  }
+}
+@keyframes lit4 {
+  0%,
+  66% {
+    opacity: 0.6;
+  }
+  70%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.6;
+  }
+}
+@keyframes stamp {
+  0%,
+  72% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+  76%,
+  92% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes show1 {
+  0%,
+  36% {
+    opacity: 0;
+  }
+  40%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes dots {
+  0%,
+  48% {
+    opacity: 0;
+  }
+  52%,
+  60% {
+    opacity: 1;
+  }
+  62%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes show2 {
+  0%,
+  60% {
+    opacity: 0;
+  }
+  63%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes press {
+  0%,
+  78% {
+    transform: scale(1);
+  }
+  80% {
+    transform: scale(0.94);
+  }
+  82%,
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes show3 {
+  0%,
+  81% {
+    opacity: 0;
+  }
+  84%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (max-width: 900px) {
+  .flow-track,
+  .install-track {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flow-node + .flow-node::before {
+    left: 24px;
+    top: -14px;
+    width: 2px;
+    height: 14px;
+  }
+}

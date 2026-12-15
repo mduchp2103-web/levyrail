@@ -395,27 +395,35 @@ export function NotificationSettings({
                 </EmptyState>
               )}
               {draft.destinations.length > 0 && (
-                <table tabIndex={0} aria-labelledby="alerts-title">
-                  <thead>
-                    <tr>
-                      <th scope="col">Destination</th>
+                // Cards on a phone (styles.css, table.cards): the roles are explicit, so WebKit
+                // keeps a table in its tree when the display changes; each cell names its column.
+                <table role="table" className="cards" tabIndex={0} aria-labelledby="alerts-title">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">
+                        Destination
+                      </th>
                       {ALERT_EVENTS.map(([e, label]) => (
-                        <th scope="col" key={e}>
+                        <th role="columnheader" scope="col" key={e}>
                           {label}
                         </th>
                       ))}
-                      <th scope="col">On</th>
-                      <th scope="col">Remove</th>
+                      <th role="columnheader" scope="col">
+                        On
+                      </th>
+                      <th role="columnheader" scope="col">
+                        Remove
+                      </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {draft.destinations.map((d, i) => (
-                      <tr key={`${d.channel}:${d.destination}`}>
-                        <td>
+                      <tr role="row" key={`${d.channel}:${d.destination}`}>
+                        <td role="cell" data-label="Destination">
                           {CHANNEL[d.channel]} {nameOf(d)}
                         </td>
                         {ALERT_EVENTS.map(([e, label]) => (
-                          <td key={e}>
+                          <td role="cell" data-label={label} key={e}>
                             <input
                               type="checkbox"
                               aria-label={`${label} to ${labelOf(d)}`}
@@ -430,7 +438,7 @@ export function NotificationSettings({
                             />
                           </td>
                         ))}
-                        <td>
+                        <td role="cell" data-label="On">
                           <input
                             type="checkbox"
                             aria-label={`Alerts on for ${labelOf(d)}`}
@@ -441,7 +449,7 @@ export function NotificationSettings({
                             }}
                           />
                         </td>
-                        <td>
+                        <td role="cell" data-label="Remove">
                           <button
                             type="button"
                             onClick={() => {

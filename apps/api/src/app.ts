@@ -41,6 +41,7 @@ import { registerTelegramWebhook } from "./routes/telegram-webhook.js";
 import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
+import { registerOnboardingRoutes } from "./routes/onboarding.js";
 import { registerReportBrandingRoutes } from "./routes/report-branding.js";
 import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
@@ -104,6 +105,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     };
     app.use("/v1/*", closed);
     app.use("/public/*", closed);
+    // The chat webhooks and the e2e paths sit under /internal (C4-TG-GATE, #1360): a button press with
+    // the right secret decides an approval, so it must not run before the role check either.
+    app.use("/internal/*", closed);
   }
 
   // Per-IP limit first: before any credential lookup (ADR-005 §2.5). /health and /ready are
@@ -236,6 +240,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerNotificationSettingsRoutes(app, deps);
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);
+  registerOnboardingRoutes(app, deps);
   registerPublicReceiptRoute(app, deps);
   if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
   // The clients of an account (ADR-005 §12): only with their store, as the branding.

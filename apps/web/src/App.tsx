@@ -24,6 +24,7 @@ import {
   type NotificationsApi,
 } from "./notifications.js";
 import { mcpEndpoint } from "./install-prompt.js";
+import { useMobileMenu } from "./mobile-menu.js";
 import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
@@ -36,13 +37,15 @@ import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
+import { createOnboardingApi } from "./onboarding.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
+import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
 import { Link, navigate, usePath } from "./router.js";
 import { AuthFrame, Logo } from "./AuthFrame.js";
-import { OAuthSignIn } from "./OAuthSignIn.js";
+import { OAuthSignIn, prefetchProviders } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
 import { forgetSignInError, takeSignInError } from "./oauth-login.js";
 import { Budget } from "./Budget.js";
@@ -99,6 +102,14 @@ export function App({ client, humanCheck }: AppProps) {
     if (main.current === null || main.current.contains(document.activeElement)) return;
     main.current.focus();
   }, [path]);
+
+  // WCAG 2.4.2: the tab names the page shown. The client version keeps the title it sets itself
+  // (this effect runs after the screen's own, so it must not overwrite it).
+  useEffect(() => {
+    if (state.kind === "signed-in" && path !== CLIENT_REPORT_PATH) document.title = titleOf(path);
+    else if (state.kind === "signed-out") document.title = SIGNED_OUT_TITLE;
+    else if (path !== CLIENT_REPORT_PATH) document.title = "Levyrail";
+  }, [state.kind, path]);
 
   // After a client switch the picker that had the focus is gone (the page is remounted for the
   // new client, maybe on the same path): the focus starts at the new content (WCAG 2.4.3).
@@ -162,6 +173,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWalletsApi(api),
       ...createAnomalyApi(api),
       ...createClientsApi(api),
+      ...createOnboardingApi(api),
     }),
     [api, planned],
   );
@@ -237,8 +249,13 @@ export function App({ client, humanCheck }: AppProps) {
     if (started.current) return;
     started.current = true;
     if (signingIn()) setState({ kind: "signed-out" });
-    else load();
-  }, [load]);
+    else {
+      // No session cookie: most likely signed out, so the sign-in buttons will be needed. Their
+      // list is asked for alongside the session check rather than after it.
+      if (base.hasSessionCookie?.() === false) prefetchProviders(api);
+      load();
+    }
+  }, [load, api, base]);
 
   useEffect(() => {
     const recheck = () => {
@@ -300,6 +317,8 @@ export function App({ client, humanCheck }: AppProps) {
     navigate("/", { replace: true });
     announce();
   }
+
+  const menu = useMobileMenu(path);
 
   // Every page outside the signed-in screens still has one landmark and one heading (axe).
   if (state.kind === "loading")
@@ -391,7 +410,24 @@ export function App({ client, humanCheck }: AppProps) {
             <Logo size={28} />
             Levyrail
           </Link>
-          <nav>
+          {/* On a phone the sections open from here (styles.css hides it on a wider screen). */}
+          <button
+            type="button"
+            className="menu-toggle"
+            ref={menu.button}
+            aria-label="Menu"
+            aria-expanded={menu.open}
+            aria-controls="sections"
+            onClick={menu.toggle}
+          >
+            <span aria-hidden="true">☰</span>
+          </button>
+          <nav
+            id="sections"
+            ref={menu.nav}
+            data-open={menu.open || undefined}
+            onClick={menu.chosen}
+          >
             <Link to="/start">Get started</Link>{" "}
             {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
               <>
@@ -466,7 +502,9 @@ function route(
       />
     );
   if (path === "/start")
-    return <Onboarding api={api} userId={session.user.id} workspace={session.org.name} />;
+    return (
+      <Onboarding api={api} setup={api} userId={session.user.id} workspace={session.org.name} />
+    );
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
   if (path === "/usage") return <UsageAndSwitch api={api} alerts={api} />;

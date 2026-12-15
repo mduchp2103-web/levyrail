@@ -79,7 +79,7 @@ describePg("LEV-010 real account erasure and verified receipts", () => {
         expect(
           await runVerify(
             {
-              db: f.pg.app,
+              db: f.pg.worker,
               now: () => now,
               registry: createRegistry([httpRequestAdapter]),
               reader: { readPost: () => Promise.reject(new Error("Unexpected CMS read")) },

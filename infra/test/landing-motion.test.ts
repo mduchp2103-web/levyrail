@@ -1,0 +1,56 @@
+// The two motion illustrations on the home page (C6, #278 7600484287 item 4, 7601952030 item 2):
+// the path of one action (propose → approve → verify → receipt) and the three steps to connect an
+// agent (copy the install prompt → the agent adds Levyrail → a person approves its first action).
+// CSS only, no script; motion only under prefers-reduced-motion: no-preference, so the resting
+// state (every card lit) is what reduced motion shows. Every word matches the product: the install
+// flow is apps/web/src/Install.tsx, and no time ("in X minutes") is claimed until it is measured.
+// Two-tenant data: N/A (static text).
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const dir = resolve(import.meta.dirname, "../landing/public");
+const html = readFileSync(resolve(dir, "index.html"), "utf8");
+const css = readFileSync(resolve(dir, "styles.css"), "utf8");
+const text = (s: string) =>
+  s
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/\s+/g, " ");
+const figure = (cls: string) =>
+  new RegExp(`<figure class="${cls}"[\\s\\S]*?</figure>`).exec(html)?.[0] ?? "";
+
+describe("home page motion illustrations", () => {
+  it("shows one action from proposal to receipt, labelled as an illustration", () => {
+    const f = text(figure("flow-demo"));
+    const at = ["Propose", "Approve", "Verify", "Receipt"].map((k) => f.indexOf(k));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(f).toContain("Illustration with sample data");
+  });
+
+  it("shows the three install steps, at launch, with no time claim and no approving agent", () => {
+    const f = text(figure("install-demo"));
+    for (const s of [
+      "Copy the install prompt",
+      "Your agent adds Levyrail",
+      "Approve its first action",
+      "The agent never approves for you.",
+    ])
+      expect(f).toContain(s);
+    const section = text(/<section id="start"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "");
+    expect(section).toContain("At launch, you connect the agent you already use");
+    expect(section).not.toMatch(/\bminutes?\b|\bseconds?\b/i);
+  });
+
+  it("moves only for people who have not asked for less motion, and runs no script", () => {
+    const motion = css.indexOf("@media (prefers-reduced-motion: no-preference)");
+    expect(motion).toBeGreaterThan(-1);
+    for (const m of css.matchAll(/animation:\s*(lit|stamp|show|dots|press)/g))
+      expect(m.index, m[0]).toBeGreaterThan(motion);
+    expect(html).not.toMatch(/<script(?![^>]*application\/ld\+json)/);
+    expect(html).not.toMatch(/\sstyle=/); // CSP: style-src 'self'
+    for (const m of html.matchAll(/<span class="mock"[^>]*>/g))
+      expect(m[0]).toContain('aria-hidden="true"');
+  });
+});

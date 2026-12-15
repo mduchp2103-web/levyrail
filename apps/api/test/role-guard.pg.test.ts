@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Db, withOrg } from "@levyrail/db";
 import { createOrg } from "../../../packages/db/test/fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
-import { ROLE_REFUSED } from "../src/role-guard.js";
+import { ROLE_REFUSED, WORKER_ROLE_REFUSED } from "../src/role-guard.js";
 import { main } from "../src/main.js";
 
 const base = {
@@ -137,6 +137,26 @@ describePg("start-up refusal on a privileged database login (real Postgres)", ()
     await refused({ ...prod, DATABASE_URL: urlFor(role) }, role);
   });
 
+  // ADR-015 §2.4 (migration 0107): only the worker may use a login that is a member of
+  // `levyrail_worker`, which is itself a member of `levyrail_app`.
+  it("production: a login that is a member of levyrail_worker, inheriting or not, is refused with the worker message", async () => {
+    for (const [name, attrs] of [
+      ["worker_member", "in role levyrail_worker"],
+      ["worker_noinherit", "noinherit in role levyrail_worker, levyrail_app"],
+    ] as const) {
+      const role = await makeRole(name, attrs);
+      const err = await main({ ...base, ...prod, DATABASE_URL: urlFor(role) }).catch(
+        (e: unknown) => e,
+      );
+      expect(err, name).toBeInstanceOf(Error);
+      expect((err as Error).message, name).toBe(WORKER_ROLE_REFUSED);
+      for (const secret of [PASSWORD, role, dbName, "127.0.0.1", "localhost"])
+        expect((err as Error).message).not.toContain(secret);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(await sessions(role), name).toBe(0);
+    }
+  });
+
   it("production: the runtime login (member of levyrail_app only) starts, and RLS still separates two tenants", async () => {
     const role = await makeRole("runtime", "in role levyrail_app");
     const [a, b] = [await createOrg(admin(), "Org A"), await createOrg(admin(), "Org B")];
@@ -150,6 +170,8 @@ describePg("start-up refusal on a privileged database login (real Postgres)", ()
     }
     // The same login, as the API uses it: each tenant context sees only its own organisation.
     const pool = new pg.Pool({ connectionString: urlFor(role), max: 1 });
+    // Idle clients are terminated when the test database is dropped; that is expected.
+    pool.on("error", () => undefined);
     try {
       const db = drizzle(pool) as unknown as Db;
       const seen = async (org: string) =>
