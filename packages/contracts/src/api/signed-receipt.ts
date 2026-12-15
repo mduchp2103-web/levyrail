@@ -3,7 +3,7 @@ import { OutRfc3339 } from "./common.js";
 
 /**
  * Signed receipts (ADR-018, ADR-018a; docs/api-spec-v1.md §6.6d): the `signatures[]` that both
- * receipts carry, why a receipt has none, and the public keys of
+ * receipts carry, whether the current content is signed and why not, and the public keys of
  * `GET /.well-known/levyrail-receipt-keys.json`. All `planned` until the worker signs on production:
  * a receipt served before that has neither field. Nothing here is signed: `receipt_version`, `kid`
  * and `signed_at` beside a JWS are labels, and a verifier trusts only what is inside the JWS.
@@ -61,8 +61,9 @@ export const ReceiptSignatures = z
   );
 
 /**
- * Why `signatures` is `[]` (ADR-018 §7: the API tells the UI which case applies). `null` exactly
- * when there is a signature.
+ * Why the action's current content is not signed (ADR-018 §4 and §7, amended by #1388: the API
+ * tells the UI which case applies). `null` exactly when the current content is the newest signed
+ * payload. Beside older signatures only `not_signed_yet` and `held_for_review` can appear.
  * - `sandbox`: a sandbox action is never signed (only on the private receipt; a sandbox action is
  *   never public);
  * - `held_for_review`: the receipt is held for manual review (too large, or the data drifted);
@@ -84,9 +85,14 @@ export const PublicUnsignedReason = z.enum(
   ],
 );
 
+/** Reasons that describe an action never signed, so they never come with a signature. */
+const NEVER_SIGNED_REASONS: readonly string[] = ["sandbox", "before_signing_started"];
+
 /**
- * The signing fields of a receipt are both absent (served before signing exists) or both there,
- * with `unsigned_reason` `null` exactly when `signatures` is not empty.
+ * The signing fields of a receipt are both absent (served before signing exists) or both there
+ * (ADR-018 §4, amended by #1388). `signatures: []` needs a reason; with signatures, `null` means
+ * the current content is signed, and `not_signed_yet` or `held_for_review` mean an older version is
+ * signed and the current content is not.
  */
 export const checkSigningFields = (
   r: { signatures?: unknown[] | undefined; unsigned_reason?: string | null | undefined },
@@ -97,8 +103,14 @@ export const checkSigningFields = (
     return;
   }
   if (r.signatures === undefined) return;
-  if (r.signatures.length > 0 !== (r.unsigned_reason === null))
-    fail(["unsigned_reason"], "unsigned_reason is null exactly when there is a signature");
+  if (r.signatures.length === 0) {
+    if (r.unsigned_reason === null)
+      fail(["unsigned_reason"], "an unsigned receipt says why: unsigned_reason is not null");
+    return;
+  }
+  const reason = r.unsigned_reason;
+  if (typeof reason === "string" && NEVER_SIGNED_REASONS.includes(reason))
+    fail(["unsigned_reason"], `${reason} describes an action never signed`);
 };
 
 /**

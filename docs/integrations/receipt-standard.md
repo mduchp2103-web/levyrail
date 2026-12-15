@@ -93,7 +93,10 @@ content in another form is `malformed`, even with a good signature.
 an action whose receipt is public, on the public receipt. `receipt_version`, `kid` and `signed_at`
 beside the JWS are **labels, not signed**: a verifier trusts only what is inside the JWS and refuses
 an entry whose labels differ from it. `signed_at` is when Levyrail recorded the signature. `[]`
-means "not signed", never "invalid".
+means "not signed", never "invalid". Beside it, `unsigned_reason` says whether the receipt's
+**current content** is signed: `null` when it is, otherwise why not (`not_signed_yet`,
+`held_for_review`, `before_signing_started`, `sandbox`; an open set). A non-empty `signatures` with a
+reason set means an older version is signed and the content shown is not.
 
 ## 4. Public keys
 
@@ -167,7 +170,11 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
    the best result wins: `valid` > `valid_key_retired` > `key_revoked_anchored_before` (§6.4) >
    `key_revoked` > `unknown_kid` > `invalid_signature` = `malformed` = `wrong_issuer`. All valid
    entries of one version must carry byte-identical payloads.
-4. A valid verdict is compared with the receipt shown; any differing field is `payload_mismatch`:
+4. A `valid`, `valid_key_retired` or `key_revoked_anchored_before` verdict is compared with the
+   receipt shown, in one of two ways. Any other verdict stays as it is.
+
+   **`unsigned_reason` is `null` or absent:** the full compare; any differing field is
+   `payload_mismatch`:
    - times are compared as instants at millisecond precision, never as strings;
    - `action_id`, `type`, `snapshot.hash` and `target.host` on both shapes (both absent is equal);
    - the private receipt: the execution and verification statuses, `closed_at`, `evidence_level`,
@@ -175,6 +182,14 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
      (one more or one less is a mismatch);
    - the public receipt: the fields it shows, and each passing check it shows must be in the
      payload (the payload may hold more, since the public receipt shows passing checks only).
+
+   **`unsigned_reason` is any other value** (an unknown one too): the content shown is newer than
+   what is signed. Only `action_id`, `type`, `snapshot.hash` and `target.host` are compared, and
+   the execution status and `closed_at` when the signed status is `SUCCEEDED` or `FAILED`. A
+   difference is `payload_mismatch`; otherwise the verdict is `older_version_signed`, with the
+   signed version's number, its verdict and its payload. It never reads as "signed": what is
+   shown is not covered by that signature, and off-line an edited copy with a reason set cannot be
+   told from an honest newer version.
 
    An older version signed only by a revoked key stays `key_revoked`. Removing newer entries from a
    copied receipt cannot be detected off-line, so a verdict always names the version it checked.
