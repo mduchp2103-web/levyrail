@@ -35,7 +35,7 @@ const evidence = {
   reason: null,
   failed: [],
   builder_codes: { read: "ok", present: true, levyrail_in_s: true },
-  read_at: T,
+  fetched_at: T,
 };
 const result = (r: string, e: Record<string, unknown>) => ({
   result_id: "01900000-0000-7000-8000-0000000000c1",

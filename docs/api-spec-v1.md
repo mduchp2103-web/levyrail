@@ -1435,7 +1435,7 @@ several apply, the order of ADR-019a §3a.5 decides.
 `asset`, `amount` (atomic string), `nonce_matched`, `final`, `sources` (each `{ "label",
 "reading_sha256" }`, two for a `pass`), `reason` (`null` on a `pass`), `failed` (`payee`, `amount`
 or `failed_transaction`; empty unless `fail`), `builder_codes` (Base only, information:
-`{ "read": "ok" | "unavailable", "present", "levyrail_in_s" }`, else `null`) and `read_at`. A field
+`{ "read": "ok" | "unavailable", "present", "levyrail_in_s" }`, else `null`) and `fetched_at`. A field
 the read did not reach is `null`. No source URL or key is ever part of it. The full reading of each
 source is stored with the result and is not on the receipt.
 

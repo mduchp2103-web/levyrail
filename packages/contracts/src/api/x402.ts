@@ -295,7 +295,8 @@ export const ChainPaymentEvidence = z
       })
       .strict()
       .nullable(),
-    read_at: OutRfc3339,
+    /** When the read was made, as every check says. */
+    fetched_at: OutRfc3339,
   })
   .strict();
 export type ChainPaymentEvidence = z.infer<typeof ChainPaymentEvidence>;

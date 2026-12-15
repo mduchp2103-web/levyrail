@@ -1980,7 +1980,7 @@ export interface components {
                             levyrail_in_s: boolean;
                         } | null;
                         /** Format: date-time */
-                        read_at: string;
+                        fetched_at: string;
                     };
                 } | {
                     /** Format: uuid */
