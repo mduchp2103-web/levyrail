@@ -65,6 +65,22 @@ describePg("receipt signing keys and signatures (0114, real Postgres)", () => {
       sql`select count(*) as n from receipt_signatures where org_id = ${org}::uuid`,
     ).then((r) => Number(r[0]?.n ?? "0"));
 
+  /** Until the backend `pid` waits on a lock. */
+  const waitsOnLock = async (pid: number | undefined, what: string) => {
+    for (let i = 0; ; i++) {
+      const [x] = await queryRows<{ n: number }>(
+        pgx.admin,
+        sql`select count(*)::int as n from pg_stat_activity
+            where pid = ${pid ?? 0} and wait_event_type = 'Lock'`,
+      );
+      if ((x?.n ?? 0) > 0) return;
+      if (i > 500) throw new Error(`${what} never waited on a lock`);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  const pidOf = async (c: pg.PoolClient) =>
+    (await c.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]?.pid;
+
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
@@ -241,13 +257,12 @@ describePg("receipt signing keys and signatures (0114, real Postgres)", () => {
       add(k3.kid, k3.raw, iss, new Date(Date.now() - HOUR)),
       /before it is added/,
     );
-    // A retired key still counts as usable for the rule; once every other key is revoked, a new
-    // key may sign at once (§2.7).
+    // A retired key still counts as usable for the rule: with k2 revoked and k1 only retired, the
+    // next key still waits. Once every other key is revoked, a new key may sign at once (§2.7).
+    await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'compromised')", [k2.kid]);
     await pgx.adminPool.query("select retire_receipt_signing_key($1)", [k1.kid]);
     await expectDbError(add(k3.kid, k3.raw, iss), /at least 24 hours/);
     await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'compromised')", [k1.kid]);
-    await expectDbError(add(k3.kid, k3.raw, iss), /at least 24 hours/);
-    await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'compromised')", [k2.kid]);
     await add(k3.kid, k3.raw, iss);
     // The rule is per issuer: another issuer's first key is not held back.
     await add(k4.kid, k4.raw, "https://api.elsewhere.example");
@@ -263,9 +278,52 @@ describePg("receipt signing keys and signatures (0114, real Postgres)", () => {
     );
   });
 
+  it("test 1: a retire or revoke time is the time of the write, whatever the statement says", async () => {
+    const k = newKey();
+    await add(k.kid, k.raw, "https://api.times.example");
+    const t0 = Date.now();
+    await pgx.adminPool.query(
+      "update receipt_signing_keys set retired_at = '2020-01-01' where kid = $1",
+      [k.kid],
+    );
+    await pgx.adminPool.query(
+      "update receipt_signing_keys set revoked_at = '2999-01-01', revoke_reason = 'other' where kid = $1",
+      [k.kid],
+    );
+    const row = await key(k.kid);
+    for (const at of [row?.retired_at, row?.revoked_at]) {
+      expect(at?.getTime() ?? 0).toBeGreaterThanOrEqual(t0 - 5_000);
+      expect(at?.getTime() ?? Infinity).toBeLessThanOrEqual(Date.now() + 5_000);
+    }
+  });
+
+  it("test 1: a key is added under READ COMMITTED only (the per-issuer lock needs a fresh read)", async () => {
+    const k = newKey();
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin isolation level repeatable read");
+      await expectDbError(
+        c.query("select add_receipt_signing_key($1, $2, 'https://api.rr.example')", [k.kid, k.raw]),
+        /READ COMMITTED/,
+      );
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+    await add(k.kid, k.raw, "https://api.rr.example");
+  });
+
   it("test 4: each org reads only its own signatures; no runtime role inserts, and a role given INSERT is still refused", async () => {
     await sign(pgx.adminPool, ten.A.org, ten.A.action);
     await sign(pgx.adminPool, ten.B.org, ten.B.action);
+    const readers = await queryRows<{ who: string }>(
+      pgx.admin,
+      sql`select r.name as who
+            from (values ${sql.raw(ROLES.map((x) => `('${x}')`).join(", "))}) r(name)
+           where has_table_privilege(r.name, 'public.receipt_signatures', 'SELECT')
+           order by 1`,
+    );
+    expect(readers.map((r) => r.who)).toEqual(["levyrail_app", "levyrail_worker"]);
     for (const k of ["A", "B"] as const) {
       const rows = await withOrg(app, ten[k].org, (tx) =>
         queryRows<{ org_id: string; action_id: string }>(
@@ -344,6 +402,15 @@ describePg("receipt signing keys and signatures (0114, real Postgres)", () => {
     );
     await insert({});
     await expectDbError(insert({}), /receipt_signatures_version_kid_key/);
+    // signed_at is the time of the write, never a value the writer passes (§2.4).
+    const t0 = Date.now();
+    await insert({ receipt_version: "9", signed_at: "'2020-01-01'" });
+    const [v9] = await queryRows<{ signed_at: Date }>(
+      pgx.admin,
+      sql`select signed_at from receipt_signatures
+          where action_id = ${ten.A.action}::uuid and receipt_version = 9`,
+    );
+    expect(new Date(v9?.signed_at ?? 0).getTime()).toBeGreaterThanOrEqual(t0 - 5_000);
     for (const q of [
       "update receipt_signatures set receipt_version = 8 where action_id = $1",
       "delete from receipt_signatures where action_id = $1",
@@ -367,45 +434,46 @@ describePg("receipt signing keys and signatures (0114, real Postgres)", () => {
 
   it("test 8: the erasure deletes the org's signatures, one written while it runs included, and leaves the other org's", async () => {
     const before = await signatures(ten.B.org);
-    expect(await signatures(ten.A.org)).toBeGreaterThan(0);
-    // A signature under way when the erasure starts: the erasure waits for it, then deletes it.
+    const stored = await signatures(ten.A.org);
+    expect(stored).toBeGreaterThan(0);
     const w = await pgx.adminPool.connect();
     const e = await pgx.adminPool.connect();
+    const l = await pgx.adminPool.connect();
+    let erasing: Promise<pg.QueryResult<{ class: string; rows: string }>> | undefined;
+    let late: Promise<unknown> | undefined;
     try {
+      // A signature under way when the erasure starts: the erasure waits for it, then deletes it.
       await w.query("begin");
       await sign(w, ten.A.org, ten.A.action, 20);
       await pgx.adminPool.query(
         "select lock_account($1::uuid, 'operator one', 'erasure request')",
         [ten.A.org],
       );
+      // Each backend's pid before its connection is busy (a query would queue behind it).
+      const [epid, lpid] = [await pidOf(e), await pidOf(l)];
       await e.query("begin");
-      const pid = (await e.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]?.pid;
-      const erasing = e.query<{ class: string; rows: string }>(
+      erasing = e.query<{ class: string; rows: string }>(
         "select class, rows from erase_account($1::uuid, 'operator one', 'request', false)",
         [ten.A.person],
       );
-      // The erasure waits on the writer (the erasure gate), it does not pass it.
-      for (let i = 0; ; i++) {
-        const [x] = await queryRows<{ n: number }>(
-          pgx.admin,
-          sql`select count(*)::int as n from pg_stat_activity
-              where pid = ${pid ?? 0} and wait_event_type = 'Lock'`,
-        );
-        if ((x?.n ?? 0) > 0) break;
-        if (i > 500) throw new Error("the erasure never waited on the writer");
-        await new Promise((r) => setTimeout(r, 10));
-      }
+      erasing.catch(() => undefined);
+      await waitsOnLock(epid, "the erasure");
       await w.query("commit");
       const out = Object.fromEntries((await erasing).rows.map((x) => [x.class, Number(x.rows)]));
-      expect(out.receipt_signatures_deleted).toBeGreaterThanOrEqual(2);
-      // One that comes after the erasure began is refused under its gate.
-      const late = sign(pgx.adminPool, ten.A.org, ten.A.action, 21);
+      expect(out.receipt_signatures_deleted).toBe(stored + 1);
+      // One that comes while the erasure is still open waits on its gate, then is refused.
+      late = sign(l, ten.A.org, ten.A.action, 21);
+      late.catch(() => undefined);
+      await waitsOnLock(lpid, "the late signature");
       await e.query("commit");
       await expectDbError(late, /content_erased|erased/);
     } finally {
       await w.query("rollback").catch(() => undefined);
+      await e.query("rollback").catch(() => undefined);
+      await Promise.allSettled([erasing, late]);
       w.release();
       e.release();
+      l.release();
     }
     expect(await signatures(ten.A.org)).toBe(0);
     expect(await signatures(ten.B.org)).toBe(before);
