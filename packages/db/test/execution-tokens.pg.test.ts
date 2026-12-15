@@ -193,7 +193,9 @@ describePg("execution tokens (0052, real Postgres)", () => {
           .from(actionEvents)
           .where(and(eq(actionEvents.actionId, h.action), eq(actionEvents.axis, "execution")))
       ).length,
-      jobs: (await pgx.admin.select().from(jobs).where(eq(jobs.actionId, h.action))).length,
+      jobs: (await pgx.admin.select().from(jobs).where(eq(jobs.actionId, h.action))).filter(
+        (j) => j.kind !== "receipt_sign" && j.kind !== "receipt_resign",
+      ).length,
       costEvents: (
         await pgx.admin.select().from(costEvents).where(eq(costEvents.operationId, h.op))
       ).length,

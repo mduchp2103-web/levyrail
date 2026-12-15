@@ -1491,7 +1491,12 @@ export const JOB_KINDS = [
   "expire",
   // ADR-012 §2.4: the VAT information of a settled action whose snapshot states VAT facts.
   "vat.info",
+  // ADR-018a §2.5: sign the action's receipt after a change, and re-sign after a revocation.
+  "receipt_sign",
+  "receipt_resign",
 ] as const;
+/** The signing kinds (ADR-018a §2.5): at most one queued job each per action, any number done. */
+export const RECEIPT_JOB_KINDS = ["receipt_sign", "receipt_resign"] as const;
 export const JOB_STATUSES = ["queued", "claimed", "done", "cancelled"] as const;
 export const ATTEMPT_OUTCOMES = ["succeeded", "failed", "unknown"] as const;
 
@@ -2345,7 +2350,13 @@ export const jobs = pgTable(
     ),
     uniqueIndex("jobs_one_open_per_action_kind")
       .on(t.actionId, t.kind)
-      .where(sql`${t.status} IN ('queued', 'claimed')`),
+      .where(
+        sql`${t.status} IN ('queued', 'claimed') AND ${t.kind} NOT IN ('receipt_sign', 'receipt_resign')`,
+      ),
+    // ADR-018a §2.5: a claimed signing job and one queued behind it may coexist.
+    uniqueIndex("jobs_one_queued_receipt_job")
+      .on(t.actionId, t.kind)
+      .where(sql`${t.status} = 'queued' AND ${t.kind} IN ('receipt_sign', 'receipt_resign')`),
     index("jobs_due_idx").on(t.status, t.runAfter),
   ],
 );

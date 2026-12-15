@@ -217,7 +217,15 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   `record_receipt_signature` refuse an action of an org in `org_content_erasures`; sandbox actions
   are not signed in v1 (their receipt says `signatures: []`); ADR-018 may change that.
 - `finish_job` refuses to cancel a `receipt_sign` or `receipt_resign` job except for its claim
-  holder, so no API session can drop a signing.
+  holder, so no API session can drop a signing. Since `levyrail_app` holds `INSERT` on `jobs` and
+  `EXECUTE` on `claim_jobs`, a trigger on `jobs` (0115, `guard_receipt_jobs`) also lets only the
+  table's owner insert a job of these kinds (the enqueue trigger and later owner functions; an API
+  session could otherwise queue one that never runs and covers every later change), and only the
+  worker claim one: the role in effect is `levyrail_worker`, or no role is set and the login is a
+  superuser or a member of `levyrail_worker` (ADR-015 §2.4).
+- `ops_snapshot` leaves these two kinds out of its overdue counts and `jobs_oldest_overdue_s`: they
+  wait queued until the signer runs and whenever signing is off, which is not a stuck queue. The
+  signer (PR 3) brings its own signal for the signing queue.
 - `defer_job(job, claim, run_after)` (owner function, `EXECUTE` for `levyrail_worker` only, these
   two kinds only) puts a claimed signing job back to queued with a later `run_after`, for
   `receipt_key_unusable`. It first locks the action row `FOR UPDATE`, which every writer that
