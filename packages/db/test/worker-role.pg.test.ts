@@ -344,6 +344,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
     );
     expect(own).toEqual([
       { what: "defer_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
+      { what: "receipt_sign_input(uuid,uuid)", privilege: "EXECUTE" },
       {
         what: "record_verification(uuid,uuid,jsonb,timestamp with time zone)",
         privilege: "EXECUTE",
