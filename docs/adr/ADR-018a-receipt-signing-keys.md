@@ -74,13 +74,22 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
 | `retired_at`   | set once; no new signature after it, old ones stay valid                                   |
 | `revoked_at`   | set once; with `revoke_reason` ∈ `compromised`, `lost`, `other`                            |
 
-- Row-level security is on. Every runtime role may read every row (the keys are public); no runtime
-  role may insert, update or delete. Rows are written only by three owner functions, executable by
+- A global reference table, like `price_versions` (amended with PR 1, migration 0114): no
+  row-level security, `SELECT` for `levyrail_app` (and `levyrail_worker`, which inherits it), no
+  write privilege for any runtime role. `levyrail_auth` and `levyrail_ops` hold no table privilege
+  at all, as their own tests pin; the JWKS route reads the table as `levyrail_app`. The keys are
+  public, so row-level security would add nothing; the table is on the reviewed global list of the
+  RLS smoke check. Rows are written only by three owner functions, executable by
   no runtime role and run by C2's ops script as the table owner, like `erasure_roots` (0108):
   `add_receipt_signing_key(kid, public_key, issuer, activated_at)`,
   `retire_receipt_signing_key(kid)` and `revoke_receipt_signing_key(kid, reason)`.
-- A guard trigger keeps the table append-only: no `DELETE`; an `UPDATE` may only set `retired_at` or
-  `revoked_at` (with its reason) from null, never change any other column or clear one.
+- A guard trigger keeps the table append-only: no `DELETE` or `TRUNCATE`; an `UPDATE` may only set
+  `retired_at` or `revoked_at` (with its reason) from null, never change any other column or clear
+  one. Setting either again changes nothing (the first time and reason stay).
+- The 24-hour rule of §2.6 and its two exceptions are checked by a `BEFORE INSERT` trigger, not only
+  by `add_receipt_signing_key`, so a direct insert by the owner obeys them too. The trigger sets
+  `created_at` to the statement time, refuses a new row that is retired or revoked or whose
+  `activated_at` is before `created_at`, and serialises the adds of one issuer.
 - The JWKS route (C2) reads this table only. A key is listed from `created_at`, so verifiers that
   cache the JWKS see it before the worker uses it; its `status` is `revoked` if `revoked_at` is set,
   else `retired` if `retired_at` is set, else `active` (ADR-018 §5). `activated_at` may be in the
@@ -106,7 +115,10 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   rebuilds the compact JWS from `kid`, `payload` and `signature`.
 - No runtime role may insert directly: no `INSERT` grant, and a `BEFORE INSERT` guard trigger
   refuses a row unless `current_user` is the function owner (the pattern of 0107; 0107's catalog
-  invariant test is extended to this table). The only writer is
+  invariant test is extended to this table). In PR 1, before the writer exists, the guard compares
+  `current_user` with the table's owner, which is also the writer's owner. The same guard's delete
+  branch lets a row go only while `levyrail.erasure` is on and the row's org is in
+  `org_content_erasures`, as `erasure_apply` does (§2.8). The only writer is
   `record_receipt_signature(job, claim, payload, payload_sha256, kid, signature, now)`, owned by the
   table owner, `EXECUTE` revoked from `levyrail_app` and granted to `levyrail_worker` only (the
   pattern of 0106/0107). `now` is used only for the job claim; every other time below is
