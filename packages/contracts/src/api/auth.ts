@@ -242,6 +242,8 @@ export type PublicationResponse = z.infer<typeof PublicationResponse>;
 
 /** A check name, as the database keeps it in `planned_checks` (docs/lev-013/spec.md §5a). */
 const Label = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
+/** The check label, exported so that the SDK's copy of it is tested against it (issue #1394). */
+export const CheckLabel = Label;
 const DnsLabel = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?";
 /** Names that are not on the public internet, whatever their label. */
 const LOCAL_TLDS: ReadonlySet<string> = new Set([
@@ -292,7 +294,8 @@ const isPublicHost = (host: string): boolean => {
   const last = host.slice(host.lastIndexOf(".") + 1);
   return !/^(0x[0-9a-f]*|[0-9]+)$/.test(last) && !LOCAL_TLDS.has(last);
 };
-const PublicHost = z
+/** Exported so that the SDK's copy of the rule is tested against it (issue #1394). */
+export const PublicHost = z
   .string()
   .max(253, { abort: true })
   .regex(new RegExp(`^${DnsLabel}(\\.${DnsLabel})+$`))

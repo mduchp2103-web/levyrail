@@ -105,7 +105,10 @@ request and never follows a URL from the JWS. `expectedIssuer` defaults to `LEVY
 
 It returns one `result`, never throws for a bad input: `valid`, `valid_key_retired`, `key_revoked`,
 `unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`. `payload` is set only for `valid`
-and `valid_key_retired`. A signature says Levyrail recorded the receipt as signed; it is not
+and `valid_key_retired`. The stricter of a key's `status` label and its timestamps wins: `revoked_at` set,
+or a missing or unknown `status`, means revoked; otherwise `retired_at` set or `status` `retired`
+means retired. A key is absent (`unknown_kid`) unless it is the only one with that `kid` and has
+`kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA` and a canonical 32-byte `x` that is not of small order. A signature says Levyrail recorded the receipt as signed; it is not
 `VERIFIED` and makes no compliance, tax or legal claim. Comparing the payload with the receipt you
 show, and the verdict for a whole receipt, come in a later version.
 

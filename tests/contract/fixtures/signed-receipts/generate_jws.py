@@ -118,9 +118,26 @@ JWKS = {
     "no_status": main_with(bare_status(status=None)),
     "active_with_revoked_at": main_with(bare_status(revoked_at="2026-12-20T00:00:00.000Z")),
     "active_with_retired_at": main_with(bare_status(retired_at="2026-12-20T00:00:00.000Z")),
-    "small_order_identity": {"issuer": ISSUER, "keys": [small_order_key(IDENTITY)]},
-    "small_order_8": {"issuer": ISSUER, "keys": [small_order_key(ORDER_8)]},
 }
+# Every small-order point (the eight canonical encodings) and the non-canonical key encodings: each
+# is absent, whatever an engine would make of it.
+UNUSABLE_KEYS = {
+    "small_order_identity": IDENTITY,
+    "small_order_2": bytes.fromhex("ec" + "ff" * 30 + "7f"),
+    "small_order_4a": bytes(32),
+    "small_order_4b": bytes(31) + b"\x80",
+    "small_order_8": ORDER_8,
+    "small_order_8b": ORDER_8[:31] + b"\x85",
+    "small_order_8c": bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"),
+    "small_order_8d": bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa"),
+    "key_y_equal_p": (2**255 - 19).to_bytes(32, "little"),
+    "key_identity_with_sign_bit": IDENTITY[:31] + b"\x80",
+    "key_order_2_with_sign_bit": bytes.fromhex("ec" + "ff" * 31),
+    "key_y_equal_p_plus_1": bytes.fromhex("ee" + "ff" * 30 + "7f"),
+    "key_y_equal_p_with_sign_bit": bytes.fromhex("ed" + "ff" * 31),
+}
+for name, x in UNUSABLE_KEYS.items():
+    JWKS[name] = {"issuer": ISSUER, "keys": [small_order_key(x)]}
 
 PAYLOAD = {
     "iss": ISSUER,
@@ -188,7 +205,9 @@ def noncanonical_last_char(jws: str) -> str:
 h, p, s = GOOD.split(".")
 SIG = base64.urlsafe_b64decode(s + "==")
 P = 2**255 - 19
-# A JWS any small-order key "verifies" on a lax engine: R the identity, S = 0.
+# R the identity and S = 0: a lax engine accepts it for the identity key (and its non-canonical
+# spelling with the sign bit), whatever the message; for the other small-order keys it may or may
+# not. Every one of these keys must be absent, so the expected result is unknown_kid for all.
 SMALL_ORDER_HEADER = jcs({"alg": "EdDSA", "kid": SMALL_ORDER_KID, "typ": "levyrail-receipt+jws"})
 FORGED = f"{b64u(SMALL_ORDER_HEADER)}.{p}.{b64u(IDENTITY + bytes(32))}"
 BOM = b"\xef\xbb\xbf"
@@ -233,11 +252,12 @@ CASES = [
     ("a listed key with alg ES256", GOOD, "alg_es256", ISSUER, "unknown_kid", ACTIVE.kid),
     ("a listed key whose x is 31 bytes", GOOD, "x_of_31_bytes", ISSUER, "unknown_kid", ACTIVE.kid),
     ("a listed key whose x is not canonical base64url", GOOD, "x_not_canonical_base64url", ISSUER, "unknown_kid", ACTIVE.kid),
-    ("a listed key of small order (the identity)", FORGED, "small_order_identity", ISSUER, "unknown_kid", SMALL_ORDER_KID),
-    ("a listed key of small order (order 8)", FORGED, "small_order_8", ISSUER, "unknown_kid", SMALL_ORDER_KID),
     ("a key without status counts as revoked", GOOD, "no_status", ISSUER, "key_revoked", ACTIVE.kid),
     ("status active with revoked_at set is revoked", GOOD, "active_with_revoked_at", ISSUER, "key_revoked", ACTIVE.kid),
     ("status active with retired_at set is retired", GOOD, "active_with_retired_at", ISSUER, "valid_key_retired", ACTIVE.kid),
+] + [
+    (f"a listed key that is not usable ({name})", FORGED, name, ISSUER, "unknown_kid", SMALL_ORDER_KID)
+    for name in UNUSABLE_KEYS
 ]
 
 doc = {

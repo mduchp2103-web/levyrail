@@ -113,6 +113,7 @@ const GLOBAL_TABLES = new Set([
   "model_limits",
   "price_tiers",
   "price_versions",
+  "receipt_signing_keys",
   "rule_packs",
 ]);
 

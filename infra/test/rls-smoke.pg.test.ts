@@ -652,6 +652,7 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
         "model_limits",
         "price_tiers",
         "price_versions",
+        "receipt_signing_keys",
         "rule_packs",
       ].map((n) => `global table ${n}`),
     );
