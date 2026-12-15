@@ -240,6 +240,7 @@ export function PlanReservationPage({
           {CONSENT}
         </label>
         {fieldError("consent")}
+        {/* Placeholder wording until it is approved (ADR-022 header, §7), as CONSENT above. */}
         <p>
           Privacy: the human check (Cloudflare Turnstile) sends your IP address to Cloudflare.
           Levyrail stores the e-mail, plan, number of clients and which wording you were shown, and
@@ -251,7 +252,8 @@ export function PlanReservationPage({
           Reserve a place
         </button>
       </form>
-      <div data-region="reservation-status" aria-live="polite">
+      {/* Not a live region itself: the line inside is one (alert or status), so it is said once. */}
+      <div data-region="reservation-status">
         {message !== null && (
           <p role={message.alert ? "alert" : "status"} ref={messageRef} tabIndex={-1}>
             {message.text}

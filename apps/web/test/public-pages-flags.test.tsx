@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiClient } from "../src/api.js";
 import { Root } from "../src/Root.js";
@@ -72,5 +72,24 @@ describe("ADR-022 public pages behind their build flags (planned routes are neve
     await screen.findByLabelText("E-mail");
     expect(screen.queryByRole("heading", { name: "Reserve a place on a paid plan" })).toBeNull();
     expect(calls).not.toContain("/public/metrics");
+  });
+
+  // C7 should-fix on #1414 (WCAG 2.4.2): each outside-facing page names its tab, as /r does.
+  it.each([
+    ["/numbers", "Levyrail in numbers · Levyrail"],
+    ["/reserve", "Reserve a place · Levyrail"],
+  ])("%s names its tab", async (path, title) => {
+    document.title = "Levyrail";
+    open(path, ON);
+    await waitFor(() => {
+      expect(document.title).toBe(title);
+    });
+  });
+
+  it("with its flag off, /numbers does not take the public page's title", async () => {
+    document.title = "Levyrail";
+    open("/numbers", OFF);
+    await screen.findByLabelText("E-mail");
+    expect(document.title).not.toBe("Levyrail in numbers · Levyrail");
   });
 });

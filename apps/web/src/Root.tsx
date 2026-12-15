@@ -27,6 +27,8 @@ const PUBLIC_PAGES: PublicPages = {
  */
 const NOT_PUBLIC = "Not found. This receipt does not exist or is not public.";
 export const PUBLIC_TITLE = "Public receipt · Levyrail";
+const NUMBERS_TITLE = "Levyrail in numbers · Levyrail";
+const RESERVE_TITLE = "Reserve a place · Levyrail";
 
 /** `notice` is shown above every screen: the development fake passes "FAKE DATA…" through it. */
 export function Root({
@@ -65,10 +67,13 @@ function Screens({
     [client],
   );
   const isPublic = path === "/r" || path.startsWith("/r/");
-  // The tab of a public receipt names the page (WCAG 2.4.2); the signed-in app sets its own.
+  const numbers = path === "/numbers" && publicPages.publicMetrics;
+  const reserve = path === "/reserve" && publicPages.planReservations;
+  // The tab of every public page names the page (WCAG 2.4.2); the signed-in app sets its own.
+  const title = isPublic ? PUBLIC_TITLE : numbers ? NUMBERS_TITLE : reserve ? RESERVE_TITLE : null;
   useEffect(() => {
-    if (isPublic) document.title = PUBLIC_TITLE;
-  }, [isPublic]);
+    if (title !== null) document.title = title;
+  }, [title]);
   if (isPublic) {
     // Exactly one segment is a public id; anything else under /r/ is the same 404.
     const encoded = /^\/r\/([^/]+)$/.exec(path)?.[1];
@@ -84,9 +89,8 @@ function Screens({
       </PublicReceiptFrame>
     );
   }
-  if (path === "/numbers" && publicPages.publicMetrics)
-    return <PublicMetricsPage client={anonymous} />;
-  if (path === "/reserve" && publicPages.planReservations)
+  if (numbers) return <PublicMetricsPage client={anonymous} />;
+  if (reserve)
     return (
       <PlanReservationPage
         client={anonymous}

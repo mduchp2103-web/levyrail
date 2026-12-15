@@ -82,6 +82,11 @@ async function submitByKeyboard() {
 }
 
 describe("reserve a place on a paid plan (ADR-022 §4; api-spec §6.6c)", () => {
+  it("the status region is not a live region itself: its alert or status line is (C7 nit 3)", () => {
+    open(() => json(202, {}));
+    expect(region()?.hasAttribute("aria-live")).toBe(false);
+  });
+
   it("shows one main, one h1, the fields, the consent sentence and the privacy note", () => {
     open();
     expect(screen.getAllByRole("main")).toHaveLength(1);
@@ -155,6 +160,8 @@ describe("reserve a place on a paid plan (ADR-022 §4; api-spec §6.6c)", () => 
   it.each([
     ["e-mail", { mail: "no-at-sign" }, () => email(), /e-mail address/i],
     ["e-mail with a blank", { mail: "a b@example.com" }, () => email(), /e-mail address/i],
+    // C7 nit 1 on #1414: two @ are caught here, not left to the server's 400.
+    ["e-mail with two @", { mail: "a@b@example.com" }, () => email(), /e-mail address/i],
     ["plan", { n: null }, () => plan(1), /choose a plan/i],
     ["clients 0", { count: "0" }, () => clients(), /1 to 1000/],
     ["clients 1001", { count: "1001" }, () => clients(), /1 to 1000/],
