@@ -1,3 +1,29 @@
+-- Hand-written, first (the pattern of 0112): ADD COLUMN and CREATE TRIGGER need ACCESS EXCLUSIVE on
+-- organizations. Waiting for it would queue every later writer behind the migration, and a writer
+-- that holds an organization row and then inserts an organization (a signup) would then be in a
+-- wait-for cycle with it. Each try takes the lock with NOWAIT, so this migration never waits and
+-- no writer is a deadlock victim; after 100 tries (about 10 s) the run rolls back ("busy": safe to
+-- rerun). Adding a column with a constant default rewrites nothing, so the lock is held briefly.
+DO $$
+DECLARE
+  tries integer := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE organizations IN ACCESS EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      tries := tries + 1;
+      IF tries >= 100 THEN
+        RAISE EXCEPTION '0116: organizations stayed busy for % tries; rerun later', tries
+          USING ERRCODE = 'lock_not_available';
+      END IF;
+      PERFORM pg_sleep(0.05 + random() * 0.1);
+    END;
+  END LOOP;
+END
+$$;
+--> statement-breakpoint
 ALTER TABLE "organizations" ADD COLUMN "internal" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 -- ADR-022 §2.4 (PR 2a): `internal` marks Levyrail's own demo account and staging seeds, which the
 -- public numbers leave out. Only the owner of `organizations` sets it (the ops script runs as the
