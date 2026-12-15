@@ -1,0 +1,81 @@
+-- ADR-018a PR 2b-iv (§2.4 "Reads"; ADR-018 §2 `unsigned_reason`, amended #1388; interface agreed
+-- with C2 on #278, 7739598153): why the action's CURRENT content is not signed, or NULL when it is.
+-- Both receipts call it inside the org's own read (the private one under the session's org, the
+-- public one inside withOrgSnapshot after public_receipt_action), with the issuer the API is
+-- configured with (LEVYRAIL_RECEIPT_ISSUER); the API serves `signatures[]` and this reason together
+-- or not at all. Every case is computed from stored rows with the writer's own rules (0117), so the
+-- reason can never disagree with what the writer would do:
+--   NULL                    the builder's content now equals the newest stored payload's content
+--                           (without iss and receipt_version), never decided by the basis;
+--   sandbox                 a sandbox action (never signed in v1);
+--   held_for_review         drift (content differs from the newest signature's while the basis is
+--                           not newer: 0117 refuses it as LRR05), or the payload of the next version
+--                           with this issuer would be over 16 KiB;
+--   before_signing_started  no signature, and the action's last recorded change is before the
+--                           first activated_at of this issuer's keys (or the issuer has no key);
+--   not_signed_yet          everything else (a job is pending, or signing is off).
+-- An action the session cannot see is refused (no_data_found), never answered with a reason.
+CREATE FUNCTION receipt_unsigned_reason(p_action uuid, p_issuer text) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  a record;
+  content jsonb;
+  latest integer;
+  latest_payload bytea;
+  latest_seq integer;
+  latest_reports integer;
+  cur_seq integer;
+  cur_reports integer;
+  first_active timestamptz;
+  last_change timestamptz;
+BEGIN
+  IF p_issuer IS NULL THEN
+    RAISE EXCEPTION 'receipt_unsigned_reason: no issuer' USING ERRCODE = 'null_value_not_allowed';
+  END IF;
+  SELECT x.id, x.sandbox, x.execution_status INTO a
+    FROM public.actions x WHERE x.id = p_action AND public.app_org_visible(x.org_id);
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'receipt_unsigned_reason: no such action' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF a.sandbox THEN
+    RETURN 'sandbox';
+  END IF;
+  SELECT s.receipt_version, s.payload, s.basis_event_seq, s.basis_report_count
+    INTO latest, latest_payload, latest_seq, latest_reports
+    FROM public.receipt_signatures s WHERE s.action_id = a.id
+   ORDER BY s.receipt_version DESC, s.signed_at DESC LIMIT 1;
+  -- Only a closed execution has a payload form (receipt_time refuses an open one, 0116).
+  IF a.execution_status IN ('SUCCEEDED', 'FAILED', 'UNKNOWN') THEN
+    content := public.receipt_payload_core(a.id);
+    IF latest_payload IS NOT NULL
+       AND content = pg_catalog.convert_from(latest_payload, 'UTF8')::jsonb - 'iss' - 'receipt_version' THEN
+      RETURN NULL;
+    END IF;
+    IF pg_catalog.octet_length(public.receipt_jcs(content || pg_catalog.jsonb_build_object(
+         'iss', p_issuer, 'receipt_version', coalesce(latest, 0) + 1))) > 16384 THEN
+      RETURN 'held_for_review';
+    END IF;
+  END IF;
+  IF latest IS NOT NULL THEN
+    SELECT coalesce(max(e.seq), 0) INTO cur_seq FROM public.action_events e WHERE e.action_id = a.id;
+    SELECT count(*) INTO cur_reports FROM public.execution_reports r WHERE r.action_id = a.id;
+    IF (cur_seq, cur_reports) <= (latest_seq, latest_reports) THEN
+      RETURN 'held_for_review';
+    END IF;
+    RETURN 'not_signed_yet';
+  END IF;
+  SELECT min(k.activated_at) INTO first_active FROM public.receipt_signing_keys k WHERE k.issuer = p_issuer;
+  SELECT max(t) INTO last_change FROM (
+    SELECT max(e.recorded_at) AS t FROM public.action_events e WHERE e.action_id = a.id
+    UNION ALL
+    SELECT max(r.reported_at) FROM public.execution_reports r WHERE r.action_id = a.id) c;
+  IF first_active IS NULL OR last_change < first_active THEN
+    RETURN 'before_signing_started';
+  END IF;
+  RETURN 'not_signed_yet';
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION receipt_unsigned_reason(uuid, text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION receipt_unsigned_reason(uuid, text) TO levyrail_app;
