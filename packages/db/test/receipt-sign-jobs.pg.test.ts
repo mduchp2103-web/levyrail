@@ -11,6 +11,7 @@ import {
   type Db,
   apiKeys,
   cmsDrafts,
+  issueExecutionToken,
   jobs,
   recordVerification,
   withOrg,
@@ -72,7 +73,10 @@ describePg("receipt signing jobs (0115, real Postgres)", () => {
     await withOrg(app, t.org, (tx) => move(tx, t.org, a.id, "execution", "QUEUED", "DISPATCHING"));
     return a.id;
   };
-  /** The worker claims the due receipt_sign jobs of one org. */
+  /**
+   * The worker claims every due receipt_sign job (claim_jobs is not scoped to an org: callers
+   * pick theirs by action id, and a job of another test claimed on the way is never asserted).
+   */
   const claimSign = (k: K) =>
     withOrg(pgx.worker, ten[k].org, (tx) =>
       queryRows<{ job_id: string; claim_token: string; action_id: string }>(
@@ -332,6 +336,132 @@ describePg("receipt signing jobs (0115, real Postgres)", () => {
     ]);
   });
 
+  /** The number of queued signing jobs of an action. */
+  const queued = async (actionId: string) =>
+    (await receiptJobs(actionId)).filter((j) => j === "receipt_sign:queued").length;
+  /** The worker claims and finishes the action's queued signing job: none is queued after it. */
+  const settle = async (k: K, actionId: string) => {
+    const [c] = (await claimSign(k)).filter((j) => j.action_id === actionId);
+    if (c === undefined) throw new Error("no signing job to settle");
+    await withOrg(pgx.worker, ten[k].org, (tx) =>
+      tx.execute(sql`select finish_job(${c.job_id}::uuid, 'done', ${c.claim_token}::uuid)`),
+    );
+    expect(await queued(actionId)).toBe(0);
+  };
+
+  it("only the database queues a signing job and only the worker claims one: an API session of A or B does neither", async () => {
+    const own = { A: await dispatching("A"), B: await dispatching("B") };
+    for (const k of ["A", "B"] as const)
+      for (const kind of ["receipt_sign", "receipt_resign"])
+        for (const db of [app, pgx.worker])
+          await expectDbError(
+            withOrg(db, ten[k].org, (tx) =>
+              tx.insert(jobs).values({
+                orgId: ten[k].org,
+                kind,
+                actionId: own[k],
+                runAfter: new Date("2999-01-01T00:00:00Z"),
+              }),
+            ),
+            /a signing job is queued by the database only/,
+          );
+    expect(await receiptJobs(own.A)).toEqual([]);
+    await move(pgx.admin, ten.A.org, own.A, "execution", "DISPATCHING", "SUCCEEDED");
+    expect(await receiptJobs(own.A)).toEqual(["receipt_sign:queued"]);
+    for (const k of ["A", "B"] as const)
+      await expectDbError(
+        withOrg(app, ten[k].org, (tx) =>
+          tx.execute(
+            sql`select * from claim_jobs(1000, clock_timestamp(), 1000000, array['receipt_sign', 'receipt_resign'])`,
+          ),
+        ),
+        /a signing job is claimed by the worker only/,
+      );
+    expect(await receiptJobs(own.A)).toEqual(["receipt_sign:queued"]);
+    expect((await claimSign("A")).filter((j) => j.action_id === own.A)).toHaveLength(1);
+  });
+
+  it("each source alone queues a job when none is queued: execution UNKNOWN, a late report at UNKNOWN, a FAILED verification (A and B)", async () => {
+    for (const k of ["A", "B"] as const) {
+      const t = ten[k];
+      // A token that lapses at once; its expiry job ends the execution UNKNOWN.
+      const s = await startDelegated(app, t, t.keys[1], { token: false });
+      const name = `late${String(++n)}`;
+      await withOrg(app, t.org, (tx) =>
+        issueExecutionToken(tx, {
+          actionId: s.action,
+          tokenId: s.tokenId,
+          apiKeyId: s.key,
+          kid: "k1",
+          tokenHash: s.tokenHash,
+          expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 1000),
+          idempotencyKey: `issue:${name}`,
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 1_100));
+      await withOrg(app, t.org, (tx) =>
+        tx.execute(sql`select expire_execution_token(${s.action}::uuid)`),
+      );
+      expect(await queued(s.action)).toBe(1);
+      await settle(k, s.action);
+      const events = async () =>
+        (
+          await queryRows<{ n: number }>(
+            pgx.admin,
+            sql`select count(*)::int as n from action_events where action_id = ${s.action}::uuid`,
+          )
+        )[0]?.n;
+      const before = await events();
+      await reportDelegated(app, s, "succeeded");
+      // The late report writes its row and no event: the report trigger alone queued this job.
+      expect(await events()).toBe(before);
+      expect(await queued(s.action)).toBe(1);
+      const a = await dispatching(k);
+      await move(pgx.admin, t.org, a, "execution", "DISPATCHING", "SUCCEEDED");
+      await settle(k, a);
+      expect(await verified(k, a, "fail")).toBe("FAILED");
+      expect(await queued(a)).toBe(1);
+    }
+  });
+
+  it("ops_snapshot leaves signing jobs out of the overdue counts; a verify job still counts", async () => {
+    const snap = async () =>
+      (
+        await queryRows<{ v: number; d: number; r: number; oldest: number | null }>(
+          pgx.admin,
+          sql`select jobs_overdue_verify as v, jobs_overdue_dispatch as d, jobs_overdue_reconcile as r,
+                     jobs_oldest_overdue_s as oldest from ops_snapshot()`,
+        )
+      )[0];
+    const a = await dispatching("B");
+    await move(pgx.admin, ten.B.org, a, "execution", "DISPATCHING", "SUCCEEDED");
+    const before = await snap();
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('levyrail.job_change', 'on', true)`);
+      await tx.execute(
+        sql`update jobs set run_after = now() - interval '2 days'
+             where action_id = ${a}::uuid and kind = 'receipt_sign'`,
+      );
+    });
+    expect(await snap()).toEqual(before);
+    const [v] = await withOrg(app, ten.B.org, (tx) =>
+      tx
+        .insert(jobs)
+        .values({
+          orgId: ten.B.org,
+          kind: "verify",
+          actionId: a,
+          runAfter: new Date(Date.now() - 86_400_000),
+        })
+        .returning(),
+    );
+    const after = await snap();
+    expect(after?.v).toBe((before?.v ?? 0) + 1);
+    expect(after?.oldest).toBeGreaterThanOrEqual(86_400);
+    expect(after?.oldest).toBeLessThan(2 * 86_400);
+    await queryRows(pgx.admin, sql`select finish_job(${v?.id}::uuid, 'cancelled', null)`);
+  });
+
   it("signing jobs, queued and claimed, do not block an erasure, which leaves them as they were", async () => {
     const t = ten.C;
     const a = await dispatching("C");
@@ -363,6 +493,11 @@ describePg("receipt signing jobs (0115, real Postgres)", () => {
       [p?.id],
     );
     expect(r.rows.length).toBeGreaterThan(0);
+    const [erased] = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select count(*)::int as n from org_content_erasures where org_id = ${t.org}::uuid`,
+    );
+    expect(erased?.n).toBe(1);
     // Kept: the erasure does not touch jobs (ADR-018a §2.8). The worker ends them, and the
     // erasure gate of receipt_sign_input refuses to sign them (that function and its test of
     // "claimed after an erasure: nothing signed, no signature stored" come with PR 2b).
