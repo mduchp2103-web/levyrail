@@ -1973,7 +1973,7 @@ production and absent before that (a client reads an absent `signatures` as "not
     {
       "receipt_version": 2,
       "kid": "lr-202612-1a2b3c4d",
-      "jws": "<header>.<payload>.<signature>",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTJiM2M0ZCIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiLigKYifQ.c2lnbmF0dXJl",
       "signed_at": "2026-12-16T14:00:01.250Z"
     }
   ],
@@ -1981,8 +1981,9 @@ production and absent before that (a client reads an absent `signatures` as "not
 }
 ```
 
-- `signatures[]`: only the action's own rows, newest `receipt_version` first, then oldest
-  `signed_at` first. Each `jws` is a compact JWS (RFC 7515) whose protected header is exactly
+- `signatures[]` (the `jws` above is shortened: its payload and signature are stand-ins): only the
+  action's own rows, newest `receipt_version` first, then oldest `signed_at` first. Each `jws` is
+  a compact JWS (RFC 7515) whose protected header is exactly
   `{"alg":"EdDSA","kid":"<kid>","typ":"levyrail-receipt+jws"}` and whose payload is the JCS bytes
   of `levyrail.signed_receipt.v1` (ADR-018 §2). `receipt_version`, `kid` and `signed_at` beside it
   are not signed: a verifier trusts only the JWS and refuses an entry whose labels differ from it.
