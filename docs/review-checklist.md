@@ -125,6 +125,10 @@ finding. Items grow from `docs/escapes.md`.
       stored value read back (pattern 28)? A test that sets it through the db function does not
       count, and every production caller of a new db-write parameter passes it.
 
+- [ ] Does a change that enqueues a new job kind from an existing event or trigger list every
+      test that reads jobs by action or org with no `kind` filter or fixed order, and narrow each
+      one in the same PR (`docs/escapes/2026-12-15-1389-job-read-without-kind.md`)?
+
 - [ ] In every trigger or check condition with a part that can be NULL, is the whole condition
       NULL-safe (`IS NOT TRUE` / `IS TRUE`), and is each tenant reference tested with a peer tenant
       that has no parent org?
