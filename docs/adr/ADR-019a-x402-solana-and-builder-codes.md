@@ -203,13 +203,24 @@ give for each token account. No other method is used.
     bound: `unknown` `unbound_transfer`.
   - The memo is matched by **program id** (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`), never by
     a parsed instruction name.
-  - This rule depends on how x402 clients build their memo. It was checked against the stock SVM
-    client at `@x402/svm` 2.34.0. A test pins the version checked, and the rule is re-checked
-    whenever the scheme changes.
+  - **What the binding proves, and what it does not:** the wallet's own client signed a memo that
+    names the wallet and this action's nonce. Only Levyrail's own clients (`@levyrail/sdk`,
+    `@levyrail/mcp-server`, `@levyrail/agentkit`) add such a memo. The binding cannot stop a client
+    that a seller hands to a buyer from adding one. The integration guide therefore tells users to
+    sign only with their own client, never with one a seller supplies. This is a stated residual
+    risk for the audit of 23/12.
+  - The rule depends on how x402 clients build their memo. It was checked against the stock SVM
+    client at `@x402/svm` 2.34.0. A test pins that version and **fails loudly when it changes**, so
+    a stock client that starts listing accounts is caught. The rule is then re-checked before the pin
+    moves.
   - **Fallback until it is proven on a real network:** a Solana reading that would be `pass` is
-    `unknown` `binding_unconfirmed`, re-checked. This holds until a recorded vector (§5) shows a
-    signer-listed memo accepted by a facilitator and settled. The PR that adds that vector removes
-    the fallback, and C4 is the gate for it.
+    `unknown` `binding_unconfirmed`. The reason is **not terminal**, and the evidence keeps the whole
+    normalised reading (§3.6.6). A later rule change can therefore re-judge stored evidence without a
+    new chain read.
+    - The fallback is lifted only by the PR that adds the recorded vector
+      `fixtures/chain/solana-devnet/pass-signer-memo.json` (§5): a signer-listed memo accepted by a
+      real facilitator and settled on devnet.
+    - C4 is the gate for that PR.
 
 #### 3.6.5 Failed transactions and precedence (F4)
 
@@ -339,7 +350,9 @@ Answers to the coordinator's questions:
   owner, its ATA derived).
 - **Added by §3.6:**
   - a memo equal to the nonce with no account, and one with another account (`unbound_transfer`);
-  - a signer-listed memo (`binding_unconfirmed` until the recorded vector, then `pass`);
+  - a signer-listed memo (`binding_unconfirmed` until the recorded vector
+    `solana-devnet/pass-signer-memo.json`, then `pass`);
+  - a changed `@x402/svm` version (the pin test fails);
   - this nonce used by another authorizer on Base (`unbound_transfer`);
   - a reverted Base transaction (`unbound_transfer`);
   - a `transferChecked` with another mint or other decimals (`source_unusable`);
