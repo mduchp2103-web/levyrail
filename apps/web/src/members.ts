@@ -18,6 +18,15 @@ export const MEMBER_ROLES = ["viewer", "approver", "admin", "owner"] as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 export type Member = components["schemas"]["Member"];
 
+export const MEMBERS_PATH = "/members";
+
+/**
+ * Both member routes are `planned` (api-spec §6.3b): the screen, its link and its title exist only
+ * when the build flag `VITE_MEMBERS` is "1", so the routes are never asked while it is off. Read
+ * on each call, not at import.
+ */
+export const membersOn = (): boolean => import.meta.env.VITE_MEMBERS === "1";
+
 export interface MembersApi {
   listMembers: () => Promise<readonly Member[]>;
   setMemberRole: (userId: string, role: MemberRole) => Promise<Member>;

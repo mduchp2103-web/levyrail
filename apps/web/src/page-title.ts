@@ -5,6 +5,7 @@
  * the browser keeps titles in its history and may sync them.
  */
 import { EMAIL_CHECK_PATH } from "./EmailCheck.js";
+import { MEMBERS_PATH, membersOn } from "./members.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
 import { REPORT_PATH } from "./Report.js";
@@ -37,7 +38,9 @@ export function titleOf(path: string): string {
         : undefined
       : Object.hasOwn(PAGES, path)
         ? PAGES[path]
-        : undefined;
+        : path === MEMBERS_PATH && membersOn()
+          ? "Members"
+          : undefined;
   return `${page ?? "Page not found"} · Levyrail`;
 }
 

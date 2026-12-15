@@ -14,7 +14,8 @@ const ROLE_LINES: Record<MemberRole, string> = {
   approver: "Also approves, rejects and cancels actions.",
   admin:
     "Also publishes policy, uses the kill switch, resolves unknown outcomes, connects sites and chat, sets limits and settings, and manages agent keys.",
-  owner: "Also changes roles and adds clients.",
+  owner:
+    "Also changes roles and does everything not listed above; adding a client also needs the account holder.",
 };
 const UNCLEAR = "No clear answer arrived; reload to see the current role.";
 const GONE = "This member is no longer in the organization.";
@@ -233,7 +234,12 @@ export function Members({ api }: { api: MembersApi }) {
                       <span>{m.role}</span>
                     )}
                     {/* Always here, so an answer appearing does not move the page. */}
-                    <p role="status" ref={mark(`status:${id}`)} tabIndex={-1}>
+                    <p
+                      className="member-status"
+                      role="status"
+                      ref={mark(`status:${id}`)}
+                      tabIndex={-1}
+                    >
                       {note ?? " "}
                     </p>
                     {asking?.user_id === id && (

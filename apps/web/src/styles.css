@@ -1033,3 +1033,10 @@ html.no-splash #splash {
   border-left-color: var(--warn);
   color: var(--warn);
 }
+
+/* Members (C8, ADR-017): each row's status line is always there and one line high, so an answer
+   moves nothing, without the empty margins of a paragraph. */
+.member-status {
+  margin: 4px 0 0;
+  min-height: 1.55em;
+}
