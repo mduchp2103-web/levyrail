@@ -135,9 +135,13 @@ export function PublicReceiptPage({
         <dt>Action</dt>
         <dd>{receipt.action_id}</dd>
         <dt>Type</dt>
-        <dd>{receipt.type}</dd>
+        <dd>
+          <code>{receipt.type}</code>
+        </dd>
         <dt>Snapshot hash</dt>
-        <dd>{receipt.snapshot.hash}</dd>
+        <dd>
+          <code>{receipt.snapshot.hash}</code>
+        </dd>
         {text(receipt.target?.host) && (
           <>
             <dt>Target</dt>
