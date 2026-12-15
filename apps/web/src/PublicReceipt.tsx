@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { VerifiedBadge } from "./VerifiedBadge.js";
 
 /**
  * `GET /public/receipts/{public_id}` (api-spec §6.6, ADR-005 §2.11): `planned`, typed by hand
@@ -71,7 +72,16 @@ export function PublicReceiptFrame({ children }: { children: ReactNode }) {
  * one by one, so a field the answer should not carry is not shown either. An answer that is not
  * exactly a public receipt (another schema, a check that did not pass) is not shown at all.
  */
-export function PublicReceiptPage({ client, publicId }: { client: ApiClient; publicId: string }) {
+export function PublicReceiptPage({
+  client,
+  publicId,
+  copy,
+}: {
+  client: ApiClient;
+  publicId: string;
+  /** The clipboard, for the badge's Copy button; tests pass their own. */
+  copy?: ((text: string) => Promise<void>) | undefined;
+}) {
   const [state, setState] = useState<State>({ kind: "loading" });
   useEffect(() => {
     let current = true;
@@ -120,6 +130,7 @@ export function PublicReceiptPage({ client, publicId }: { client: ApiClient; pub
   return (
     <main>
       <h1>Levyrail receipt</h1>
+      <VerifiedBadge publicId={publicId} checks={passed} copy={copy} />
       <dl>
         <dt>Action</dt>
         <dd>{receipt.action_id}</dd>
