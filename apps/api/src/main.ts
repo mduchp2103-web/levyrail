@@ -118,7 +118,11 @@ function tokenKeysOf(env: Env): TokenKeys | null {
 function receiptIssuerOf(env: Env): string | null {
   const raw = env.LEVYRAIL_RECEIPT_ISSUER;
   if (raw === undefined || raw === "") return null;
-  if (!ReceiptIssuer.safeParse(raw).success)
+  // The contract admits http://localhost for development only; a production JWKS names https.
+  if (
+    !ReceiptIssuer.safeParse(raw).success ||
+    (!raw.startsWith("https://") && env.LEVYRAIL_ENV !== "development")
+  )
     throw new ApiConfigError(
       "LEVYRAIL_RECEIPT_ISSUER must be an https origin (no path, no trailing slash)",
     );

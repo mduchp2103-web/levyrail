@@ -23,6 +23,14 @@ describe("LEVYRAIL_RECEIPT_ISSUER", () => {
       expect(loadApiConfig({ ...dev, LEVYRAIL_RECEIPT_ISSUER: v }).receiptIssuer).toBe(v);
   });
 
+  it("a development origin is refused outside development", () => {
+    for (const v of ["http://localhost:8080", "http://127.0.0.1"]) {
+      expect(() => loadApiConfig({ ...good, LEVYRAIL_RECEIPT_ISSUER: v }), v).toThrow(
+        /LEVYRAIL_RECEIPT_ISSUER/,
+      );
+    }
+  });
+
   it("anything else refuses the start and names the variable, never the value", () => {
     for (const v of [
       "http://api.levyrail.com",

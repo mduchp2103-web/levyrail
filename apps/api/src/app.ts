@@ -109,6 +109,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     // The chat webhooks and the e2e paths sit under /internal (C4-TG-GATE, #1360): a button press with
     // the right secret decides an approval, so it must not run before the role check either.
     app.use("/internal/*", closed);
+    // The receipt keys are public and read the database like /public: same gate (ADR-018 §5).
+    app.use("/.well-known/levyrail-receipt-keys.json", closed);
   }
 
   // Per-IP limit first: before any credential lookup (ADR-005 §2.5). /health and /ready are
@@ -116,6 +118,11 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.rateLimit !== undefined) {
     app.use("/v1/*", ipRateLimit(deps.db, deps.rateLimit, "ip"));
     app.use("/public/*", ipRateLimit(deps.db, deps.rateLimit, "ip_public"));
+    // An anonymous read of the database, so the public counter too (one IP, one budget for both).
+    app.use(
+      "/.well-known/levyrail-receipt-keys.json",
+      ipRateLimit(deps.db, deps.rateLimit, "ip_public"),
+    );
   }
 
   app.get("/health", (c) => c.json({ status: "ok" }));

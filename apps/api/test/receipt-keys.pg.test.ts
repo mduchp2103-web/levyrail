@@ -1,13 +1,18 @@
 // REAL POSTGRES, docs/api-spec-v1.md §6.6d: `GET /.well-known/levyrail-receipt-keys.json` under
-// role levyrail_app. Two issuers (A, B), each with its own keys, and a session of a tenant to
-// prove that no credential is read. What is proved: the answer lists only the configured issuer's
-// keys, retired ones included, a key not yet activated is listed, a revoked key makes it a 503, the body meets the
-// contract and holds no private member, the cache header is the public five minutes, an
-// Authorization header or a cookie changes nothing, and only GET is served.
-import { createHash, generateKeyPairSync } from "node:crypto";
+// role levyrail_app. Three issuers (A, B, C), each with its own keys; the table is global (no
+// tenant), so the two-tenant part is two real tenants with a live API key and a live session each,
+// whose credentials must change nothing. Proved: only the configured issuer's keys, retired ones
+// and a key not yet activated included; a revoked key makes it a 503; the body meets the contract
+// and holds no private member; the public cache header; the role gate and the public per-IP limit
+// apply; only GET is served; no issuer configured is a 503.
+import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import { ReceiptKeysResponse } from "@levyrail/contracts/api";
+import { createApiKey } from "@levyrail/db";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { delegatedTenant } from "../../../packages/db/test/delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
+import { SESSION_COOKIE, newSessionSecret, sealSession } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
 
@@ -16,6 +21,7 @@ const ISS_B = "https://api.b.example";
 const ISS_C = "https://api.c.example";
 const PATH = "/.well-known/levyrail-receipt-keys.json";
 const HOUR = 3_600_000;
+const SECRET = "s".repeat(40);
 
 type Key = { kid: string; raw: Buffer };
 const newKey = (): Key => {
@@ -29,6 +35,7 @@ describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
   let appA: ReturnType<typeof createApp>;
   let appB: ReturnType<typeof createApp>;
   let appC: ReturnType<typeof createApp>;
+  let withSession: ReturnType<typeof createApp>;
   let unset: ReturnType<typeof createApp>;
   const [active, retired, revoked, future, ofB, ofC] = Array.from({ length: 6 }, newKey) as [
     Key,
@@ -54,6 +61,7 @@ describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
     appB = createApp({ ...base, receiptIssuer: ISS_B });
     appC = createApp({ ...base, receiptIssuer: ISS_C });
     unset = createApp(base);
+    withSession = createApp({ ...base, receiptIssuer: ISS_A, session: { sessionSecret: SECRET } });
     const now = Date.now();
     await add(retired, ISS_A, new Date(now + 1000));
     await add(ofC, ISS_C, new Date(now + 1000));
@@ -127,19 +135,65 @@ describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
     for (const k of ok.keys) expect([k.status, k.untrusted_from]).toEqual([k.status, null]);
   });
 
-  it("is public: five minutes of cache, and no credential changes the answer", async () => {
+  it("is public: five minutes of cache, and a live key or a live session of a tenant changes nothing", async () => {
     const plain = await get(appA);
     expect(plain.headers.get("cache-control")).toBe("public, max-age=300");
     const text = await plain.text();
-    for (const init of [
-      { headers: { Authorization: "Bearer lr_live_not-a-key" } },
-      { headers: { Cookie: "levyrail_session=not-a-session" } },
-      { headers: { "X-CSRF-Token": "x", Authorization: "Basic eDp5" } },
-    ]) {
-      const res = await get(appA, init);
+    // Two real tenants, each with a live API key and a live session: nothing of either is read.
+    const headers: Record<string, string>[] = [];
+    for (const name of ["KeysA", "KeysB"]) {
+      const t = await delegatedTenant(pgx, name, 1_000_000n);
+      const key = (
+        await createApiKey(pgx.admin, t.org, ["actions:read"], {
+          pepper: PEPPER,
+          userId: t.user,
+        })
+      ).key;
+      const [personId, sessionId, userId] = [randomUUID(), randomUUID(), randomUUID()];
+      const { secret, secretHash } = newSessionSecret();
+      await pgx.admin.execute(
+        sql`insert into people (id, email) values (${personId}::uuid, ${`p-${sessionId.slice(0, 8)}@example.com`})`,
+      );
+      await pgx.admin.execute(
+        sql`insert into users (id, org_id, display_name, person_id) values (${userId}::uuid, ${t.org}::uuid, 'ann', ${personId}::uuid)`,
+      );
+      await pgx.admin.execute(sql`
+        insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+        select ${sessionId}::uuid, ${t.org}::uuid, ${userId}::uuid, ${personId}::uuid, ${secretHash}, ${"0".repeat(64)},
+               x.c, x.c + interval '8 hours' from (select clock_timestamp() as c) x`);
+      headers.push({ Authorization: `Bearer ${key}` });
+      headers.push({ Cookie: `${SESSION_COOKIE}=${sealSession(SECRET, sessionId, secret)}` });
+    }
+    headers.push({ Authorization: "Basic eDp5", "X-CSRF-Token": "x" });
+    for (const h of headers) {
+      const res = await get(withSession, { headers: h });
       expect(res.status).toBe(200);
       expect(await res.text()).toBe(text);
     }
+  });
+
+  it("sits behind the role gate and the public per-IP limit like /public", async () => {
+    let open = false;
+    const gated = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      receiptIssuer: ISS_A,
+      roleGate: () => open,
+      rateLimit: {
+        ipHashKey: "k".repeat(32),
+        socketAddress: () => "198.51.100.41",
+        publicIpPerMinute: 2,
+      },
+    });
+    const closed = await get(gated);
+    expect(closed.status).toBe(503);
+    expect(closed.headers.get("retry-after")).toBe("5");
+    open = true;
+    expect((await get(gated)).status).toBe(200);
+    expect((await get(gated)).status).toBe(200);
+    const over = await get(gated);
+    expect(over.status).toBe(429);
+    expect(over.headers.get("cache-control")).toBe("no-store");
   });
 
   it("serves GET only", async () => {

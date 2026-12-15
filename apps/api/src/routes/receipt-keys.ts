@@ -58,8 +58,9 @@ export function registerReceiptKeysRoute(app: Hono<Env>, deps: ApiDeps): void {
         return sendProblem(problem("internal"), NO_STORE);
       }
       return c.json(body.data, 200, PUBLIC_CACHE);
-    } catch {
-      deps.logger?.error("receipt keys: the read failed");
+    } catch (e) {
+      // The class only: the driver's message names the query and its parameters (the issuer).
+      deps.logger?.error(`receipt keys: the read failed (${e instanceof Error ? e.name : "?"})`);
       return sendProblem(problem("internal"), NO_STORE);
     }
   });
