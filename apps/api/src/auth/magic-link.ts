@@ -5,6 +5,7 @@ import { readBounded } from "../routes/actions.js";
 import { type EmailSender, signInMessage } from "./email-sender.js";
 import type { HumanCheck } from "./human-check.js";
 import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
+import { emailFailureReason } from "./resend-sender.js";
 import { createCounter, ipSubject, positiveInt, refusal, tooMany } from "./rate-limit.js";
 
 /**
@@ -210,8 +211,8 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
       // Started in a later microtask: a sender that throws synchronously cannot change the answer.
       void Promise.resolve()
         .then(() => deps.emailSender.send(signInMessage(email, deps.appOrigin, token)))
-        .catch(() => {
-          deps.logger?.error("magic link: e-mail provider failed");
+        .catch((e: unknown) => {
+          deps.logger?.error(`magic link: e-mail provider failed: ${emailFailureReason(e)}`);
         });
     return sent();
   });

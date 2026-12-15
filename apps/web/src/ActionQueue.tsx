@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
-import type { PlannedApi, StatusAdditions } from "./planned.js";
+import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
-import { SANDBOX } from "./SandboxNote.js";
+import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { LoadFailed, Loading } from "./PageState.js";
 
 /** `sandbox` on the action status (ADR-014 §2.6); only `true` is a sandbox action. */
-const isSandbox = (a: ActionStatus): boolean =>
-  (a as ActionStatus & StatusAdditions).sandbox === true;
+const isSandbox = (a: ActionStatus): boolean => isSandboxFlag(a.sandbox);
 
 const STATES = [
   "PENDING",
@@ -83,68 +82,84 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   return (
     <section>
       <h1 id="approvals-title">Approvals</h1>
-      <label>
-        State
-        <select
-          value={state}
-          onChange={(e) => {
-            setState(e.target.value);
-          }}
-        >
-          <option value="">All</option>
-          {STATES.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Site (among the actions loaded)
-        <select
-          className="site-filter"
-          value={site}
-          onChange={(e) => {
-            setSite(e.target.value);
-          }}
-        >
-          <option value="">All</option>
-          {sites.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-      </label>
+      {/* A phone stacks the two filters, one full-width line each (styles.css). */}
+      <div className="filters">
+        <label>
+          State
+          <select
+            value={state}
+            onChange={(e) => {
+              setState(e.target.value);
+            }}
+          >
+            <option value="">All</option>
+            {STATES.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Site (among the actions loaded)
+          <select
+            className="site-filter"
+            value={site}
+            onChange={(e) => {
+              setSite(e.target.value);
+            }}
+          >
+            <option value="">All</option>
+            {sites.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+      </div>
       {shown.some(isSandbox) && (
         <p>
           Rows marked {SANDBOX} were proposed with a sandbox key. Open one to see what that means.
         </p>
       )}
       {!empty && (
-        <table tabIndex={0} aria-labelledby="approvals-title">
-          <thead>
-            <tr>
-              <th>Action</th>
-              <th>Site</th>
-              <th>Post</th>
-              <th>Authorization</th>
-              <th>Execution</th>
-              <th>Verification</th>
-              <th>Offer ends</th>
+        // `cards`: on a phone each row is a card, each value under its column's name (data-label).
+        <table role="table" className="cards" tabIndex={0} aria-labelledby="approvals-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader">Action</th>
+              <th role="columnheader">Site</th>
+              <th role="columnheader">Post</th>
+              <th role="columnheader">Authorization</th>
+              <th role="columnheader">Execution</th>
+              <th role="columnheader">Verification</th>
+              <th role="columnheader">Offer ends</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {shown.map((a) => (
-              <tr key={a.action_id}>
-                <td>
+              <tr role="row" key={a.action_id}>
+                <td role="cell" data-label="Action">
                   <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
                     {a.type}
                   </Link>
                   {isSandbox(a) && ` · ${SANDBOX}`}
                 </td>
-                <td>{a.site_id ?? "none"}</td>
-                <td>{a.post_id ?? "none"}</td>
-                <td>{a.status.authorization}</td>
-                <td>{a.status.execution}</td>
-                <td>{a.status.verification}</td>
-                <td>{a.expires_at}</td>
+                <td role="cell" data-label="Site">
+                  {a.site_id ?? "none"}
+                </td>
+                <td role="cell" data-label="Post">
+                  {a.post_id ?? "none"}
+                </td>
+                <td role="cell" data-label="Authorization">
+                  {a.status.authorization}
+                </td>
+                <td role="cell" data-label="Execution">
+                  {a.status.execution}
+                </td>
+                <td role="cell" data-label="Verification">
+                  {a.status.verification}
+                </td>
+                <td role="cell" data-label="Offer ends">
+                  {a.expires_at}
+                </td>
               </tr>
             ))}
           </tbody>

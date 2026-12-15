@@ -42,7 +42,8 @@ describe("cost axis of a receipt (spec LEV-005 §3.4, hard rule 7)", () => {
         cost_status: "PENDING",
         amount: { state: "pending", reserved_micros: "250000" },
         estimated: { state: "known", amount_micros: "250000", basis: "server_cap" },
-        reserved: { state: "known", amount_micros: "250000" },
+        // No basis: the older answer this case stands for; only the type is widened.
+        reserved: { state: "known", amount_micros: "250000" } as NonNullable<Line["reserved"]>,
         metered: { state: "pending" },
         reconciled: { state: "pending" },
       },
@@ -143,7 +144,7 @@ describe("cost axis of a receipt (spec LEV-005 §3.4, hard rule 7)", () => {
         operation_id: null,
         cost_status: "PENDING",
         amount: { state: "pending" },
-        metered: { state: "known", amount_micros: "12.5" },
+        metered: { state: "known", amount_micros: "12.5" } as NonNullable<Line["metered"]>,
       },
       { state: "pending", known_micros: "120000" },
     );

@@ -1,7 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { API_KEY_SCOPES, apiKeys } from "../schema.js";
+import { API_KEY_SCOPES, type MemberRole, apiKeys } from "../schema.js";
+import { memberRole } from "./roles.js";
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
@@ -154,6 +155,12 @@ export interface VerifiedApiKey {
   /** Human keys only (approvers); absent on agent and tax-era keys. */
   readonly userId?: string;
   /**
+   * The role of the key's user in the key's org (ADR-017 §2.1), read with the key on every
+   * request, so a lowered role applies at once. Present exactly when `userId` is; an agent key
+   * holds no role (the lookup's SQL `null` becomes an absent property here).
+   */
+  readonly role?: MemberRole;
+  /**
    * Present (and true) only when the key's org is locked by the operator (ADR-005 §2.4): the
    * caller answers `403 account_locked` on every route. Read with the key, on every request.
    */
@@ -186,7 +193,7 @@ export async function verifyApiKey(
   if (options?.mode !== undefined && !m[1].startsWith(`lr_${options.mode}_`))
     throw new ApiKeyError("wrong_mode");
   const result: unknown = await db.execute(
-    sql`select id, org_id, secret_hash, scopes, revoked_at, agent_id, user_id, locked, expired, sandbox from find_api_key(${m[1]})`,
+    sql`select id, org_id, secret_hash, scopes, revoked_at, agent_id, user_id, locked, expired, sandbox, role from find_api_key(${m[1]})`,
   );
   const row = (
     result as {
@@ -201,6 +208,7 @@ export async function verifyApiKey(
         locked: unknown;
         expired: unknown;
         sandbox: unknown;
+        role: string | null;
       }[];
     }
   ).rows[0];
@@ -223,7 +231,7 @@ export async function verifyApiKey(
       (API_KEY_SCOPES as readonly string[]).includes(x),
     ),
     ...(row.agent_id === null ? {} : { agentId: row.agent_id }),
-    ...(row.user_id === null ? {} : { userId: row.user_id }),
+    ...(row.user_id === null ? {} : { userId: row.user_id, role: memberRole(row.role) }),
     // Anything but a plain `false` counts as locked: an unreadable answer must not unlock.
     ...(row.locked === false ? {} : { locked: true as const }),
     ...(row.sandbox === true ? { sandbox: true as const } : {}),

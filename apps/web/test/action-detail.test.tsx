@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionDetail } from "../src/ActionDetail.js";
 import { createFakeApi, type FakeApi } from "../src/fake-api.js";
-import type { DecisionRequest } from "../src/levyrail-api.js";
+import type { ActionStatus, DecisionRequest } from "../src/levyrail-api.js";
 import { ApiProblem } from "../src/api.js";
 import {
   ACTION_A1,
@@ -281,8 +281,12 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
           return {
             ...s,
             execution_mode: "delegated",
-            evidence_level: level,
-            status: { ...s.status, execution, verification },
+            evidence_level: level as ActionStatus["evidence_level"],
+            status: {
+              ...s.status,
+              execution: execution as ActionStatus["status"]["execution"],
+              verification: verification as ActionStatus["status"]["verification"],
+            },
           };
         },
         getActionReceipt: async (id) => {
@@ -360,7 +364,14 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     const { api } = setup((real) => ({
       getAction: async (id) => {
         const s = await real.getAction(id);
-        return { ...s, status: { ...s.status, execution: "SUCCEEDED", verification } };
+        return {
+          ...s,
+          status: {
+            ...s.status,
+            execution: "SUCCEEDED",
+            verification: verification as ActionStatus["status"]["verification"],
+          },
+        };
       },
       getActionReceipt: async (id) => {
         const r = await real.getActionReceipt(id);

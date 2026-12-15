@@ -1,0 +1,3018 @@
+{
+  "_about": "Signed receipt payloads (ADR-018 \u00a72; v2 of ADR-020 \u00a73.6). `valid` ones carry their RFC 8785 form; each `invalid` one names the first path a checker refuses: `schema` first, then unknown keys, then missing ones, then values in document order. Written by generate.py.",
+  "valid": [
+    {
+      "name": "v1 with a public host and four checks",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "canonical": "{\"action_id\":\"0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01\",\"execution\":{\"closed_at\":\"2026-12-16T14:00:00.000Z\",\"status\":\"SUCCEEDED\"},\"iss\":\"https://api.levyrail.com\",\"receipt_version\":2,\"schema\":\"levyrail.signed_receipt.v1\",\"snapshot\":{\"hash\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"},\"target\":{\"host\":\"shop-a.example.com\"},\"type\":\"cms.publish_post\",\"verification\":{\"checks\":[{\"check\":\"content_hash\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"unknown\"},{\"check\":\"slug\",\"checked_at\":\"2026-12-16T14:01:00.000Z\",\"result\":\"fail\"}],\"evidence_level\":\"verified\",\"status\":\"VERIFIED\"}}"
+    },
+    {
+      "name": "v1 without target (the host is not public)",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "canonical": "{\"action_id\":\"0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01\",\"execution\":{\"closed_at\":\"2026-12-16T14:00:00.000Z\",\"status\":\"SUCCEEDED\"},\"iss\":\"https://api.levyrail.com\",\"receipt_version\":2,\"schema\":\"levyrail.signed_receipt.v1\",\"snapshot\":{\"hash\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"},\"type\":\"cms.publish_post\",\"verification\":{\"checks\":[{\"check\":\"content_hash\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"unknown\"},{\"check\":\"slug\",\"checked_at\":\"2026-12-16T14:01:00.000Z\",\"result\":\"fail\"}],\"evidence_level\":\"verified\",\"status\":\"VERIFIED\"}}"
+    },
+    {
+      "name": "v1 UNKNOWN: closed_at null, NOT_CHECKED, no evidence level, no checks",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "UNKNOWN",
+          "closed_at": null
+        },
+        "verification": {
+          "status": "NOT_CHECKED",
+          "evidence_level": null,
+          "checks": []
+        }
+      },
+      "canonical": "{\"action_id\":\"0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01\",\"execution\":{\"closed_at\":null,\"status\":\"UNKNOWN\"},\"iss\":\"https://api.levyrail.com\",\"receipt_version\":2,\"schema\":\"levyrail.signed_receipt.v1\",\"snapshot\":{\"hash\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"},\"target\":{\"host\":\"shop-a.example.com\"},\"type\":\"cms.publish_post\",\"verification\":{\"checks\":[],\"evidence_level\":null,\"status\":\"NOT_CHECKED\"}}"
+    },
+    {
+      "name": "v1 FAILED, a custom type, a development issuer with a port",
+      "payload": {
+        "iss": "http://localhost:8080",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "custom.send_invoice_reminder",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "FAILED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "canonical": "{\"action_id\":\"0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01\",\"execution\":{\"closed_at\":\"2026-12-16T14:00:00.000Z\",\"status\":\"FAILED\"},\"iss\":\"http://localhost:8080\",\"receipt_version\":2,\"schema\":\"levyrail.signed_receipt.v1\",\"snapshot\":{\"hash\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"},\"target\":{\"host\":\"shop-a.example.com\"},\"type\":\"custom.send_invoice_reminder\",\"verification\":{\"checks\":[{\"check\":\"content_hash\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"unknown\"},{\"check\":\"slug\",\"checked_at\":\"2026-12-16T14:01:00.000Z\",\"result\":\"fail\"}],\"evidence_level\":\"verified\",\"status\":\"VERIFIED\"}}"
+    },
+    {
+      "name": "a public IPv4 address as the host",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "93.184.216.34"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "canonical": "{\"action_id\":\"0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01\",\"execution\":{\"closed_at\":\"2026-12-16T14:00:00.000Z\",\"status\":\"SUCCEEDED\"},\"iss\":\"https://api.levyrail.com\",\"receipt_version\":2,\"schema\":\"levyrail.signed_receipt.v1\",\"snapshot\":{\"hash\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"},\"target\":{\"host\":\"93.184.216.34\"},\"type\":\"cms.publish_post\",\"verification\":{\"checks\":[{\"check\":\"content_hash\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"unknown\"},{\"check\":\"slug\",\"checked_at\":\"2026-12-16T14:01:00.000Z\",\"result\":\"fail\"}],\"evidence_level\":\"verified\",\"status\":\"VERIFIED\"}}"
+    },
+    {
+      "name": "two equal checks in a row are kept (the order is fixed, not uniqueness)",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "canonical": "{\"action_id\":\"0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01\",\"execution\":{\"closed_at\":\"2026-12-16T14:00:00.000Z\",\"status\":\"SUCCEEDED\"},\"iss\":\"https://api.levyrail.com\",\"receipt_version\":2,\"schema\":\"levyrail.signed_receipt.v1\",\"snapshot\":{\"hash\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"},\"target\":{\"host\":\"shop-a.example.com\"},\"type\":\"cms.publish_post\",\"verification\":{\"checks\":[{\"check\":\"content_hash\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"slug\",\"checked_at\":\"2026-12-16T14:01:00.000Z\",\"result\":\"fail\"}],\"evidence_level\":\"verified\",\"status\":\"VERIFIED\"}}"
+    },
+    {
+      "name": "a year below 100 is a calendar year",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "0099-03-01T00:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "canonical": "{\"action_id\":\"0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01\",\"execution\":{\"closed_at\":\"0099-03-01T00:00:00.000Z\",\"status\":\"SUCCEEDED\"},\"iss\":\"https://api.levyrail.com\",\"receipt_version\":2,\"schema\":\"levyrail.signed_receipt.v1\",\"snapshot\":{\"hash\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"},\"target\":{\"host\":\"shop-a.example.com\"},\"type\":\"cms.publish_post\",\"verification\":{\"checks\":[{\"check\":\"content_hash\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"unknown\"},{\"check\":\"slug\",\"checked_at\":\"2026-12-16T14:01:00.000Z\",\"result\":\"fail\"}],\"evidence_level\":\"verified\",\"status\":\"VERIFIED\"}}"
+    },
+    {
+      "name": "v2 (an undo's receipt) is v1 plus undoes",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v2",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.unpublish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        },
+        "undoes": "5c1e0e52-2d43-4b8e-8f3a-0c4b7d9e2f10"
+      },
+      "canonical": "{\"action_id\":\"0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01\",\"execution\":{\"closed_at\":\"2026-12-16T14:00:00.000Z\",\"status\":\"SUCCEEDED\"},\"iss\":\"https://api.levyrail.com\",\"receipt_version\":2,\"schema\":\"levyrail.signed_receipt.v2\",\"snapshot\":{\"hash\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"},\"target\":{\"host\":\"shop-a.example.com\"},\"type\":\"cms.unpublish_post\",\"undoes\":\"5c1e0e52-2d43-4b8e-8f3a-0c4b7d9e2f10\",\"verification\":{\"checks\":[{\"check\":\"content_hash\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"pass\"},{\"check\":\"post_status\",\"checked_at\":\"2026-12-16T14:00:05.120Z\",\"result\":\"unknown\"},{\"check\":\"slug\",\"checked_at\":\"2026-12-16T14:01:00.000Z\",\"result\":\"fail\"}],\"evidence_level\":\"verified\",\"status\":\"VERIFIED\"}}"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "not an object",
+      "payload": [
+        {
+          "iss": "https://api.levyrail.com",
+          "schema": "levyrail.signed_receipt.v1",
+          "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+          "receipt_version": 2,
+          "type": "cms.publish_post",
+          "snapshot": {
+            "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "target": {
+            "host": "shop-a.example.com"
+          },
+          "execution": {
+            "status": "SUCCEEDED",
+            "closed_at": "2026-12-16T14:00:00.000Z"
+          },
+          "verification": {
+            "status": "VERIFIED",
+            "evidence_level": "verified",
+            "checks": [
+              {
+                "check": "content_hash",
+                "result": "pass",
+                "checked_at": "2026-12-16T14:00:05.120Z"
+              },
+              {
+                "check": "post_status",
+                "result": "pass",
+                "checked_at": "2026-12-16T14:00:05.120Z"
+              },
+              {
+                "check": "post_status",
+                "result": "unknown",
+                "checked_at": "2026-12-16T14:00:05.120Z"
+              },
+              {
+                "check": "slug",
+                "result": "fail",
+                "checked_at": "2026-12-16T14:01:00.000Z"
+              }
+            ]
+          }
+        }
+      ],
+      "path": "$"
+    },
+    {
+      "name": "an unknown top-level key",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        },
+        "cost": "1"
+      },
+      "path": "$.cost"
+    },
+    {
+      "name": "v1 carrying undoes",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        },
+        "undoes": "5c1e0e52-2d43-4b8e-8f3a-0c4b7d9e2f10"
+      },
+      "path": "$.undoes"
+    },
+    {
+      "name": "v2 without undoes",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v2",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.undoes"
+    },
+    {
+      "name": "v2 with undoes in upper case",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v2",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        },
+        "undoes": "5C1E0E52-2D43-4B8E-8F3A-0C4B7D9E2F10"
+      },
+      "path": "$.undoes"
+    },
+    {
+      "name": "an unknown schema",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v3",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.schema"
+    },
+    {
+      "name": "iss missing",
+      "payload": {
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.iss"
+    },
+    {
+      "name": "iss with a trailing slash",
+      "payload": {
+        "iss": "https://api.levyrail.com/",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.iss"
+    },
+    {
+      "name": "iss over plain http on a public host",
+      "payload": {
+        "iss": "http://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.iss"
+    },
+    {
+      "name": "iss longer than an origin can be",
+      "payload": {
+        "iss": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.iss"
+    },
+    {
+      "name": "action_id in upper case",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0B6F3F0E-6A0E-4C3E-9A51-6B1D2F6E1A01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.action_id"
+    },
+    {
+      "name": "action_id with a trailing newline",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01\n",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.action_id"
+    },
+    {
+      "name": "receipt_version 0",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 0,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.receipt_version"
+    },
+    {
+      "name": "receipt_version not an integer",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 1.5,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.receipt_version"
+    },
+    {
+      "name": "receipt_version as a string",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": "2",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.receipt_version"
+    },
+    {
+      "name": "receipt_version true",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": true,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.receipt_version"
+    },
+    {
+      "name": "receipt_version past 2^53 - 1",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 9007199254740992,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.receipt_version"
+    },
+    {
+      "name": "type not a label",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "Publish post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.type"
+    },
+    {
+      "name": "snapshot.hash in upper case",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.snapshot.hash"
+    },
+    {
+      "name": "snapshot.hash with a trailing newline",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.snapshot.hash"
+    },
+    {
+      "name": "snapshot with another key",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          "size": "12"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.snapshot.size"
+    },
+    {
+      "name": "target as an empty object",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {},
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target null",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": null,
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target"
+    },
+    {
+      "name": "target.host in upper case",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "Shop-A.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host with a path",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com/post/1"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host of one label",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host with a local-only suffix",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop.internal"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host whose last label is a number",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "127.1"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host a private IPv4 address",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "10.0.0.1"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host with a trailing newline",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com\n"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host an IPv4 octet over 255",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "256.1.1.1"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host an IPv4 octet with a leading zero",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "08.8.8.8"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "target.host over 253 characters",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.target.host"
+    },
+    {
+      "name": "execution without closed_at",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "execution UNKNOWN with closed_at",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "UNKNOWN",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "execution SUCCEEDED with closed_at null",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": null
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "execution status not closed",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "QUEUED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.status"
+    },
+    {
+      "name": "closed_at without milliseconds",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "closed_at with microseconds",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "closed_at with an offset",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T15:00:00.000+01:00"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "closed_at with a trailing newline",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z\n"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "closed_at with a non-ASCII digit",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:0\u0660.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "closed_at on a day that does not exist",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-02-30T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "closed_at on 29 February of a common year",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2027-02-29T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "closed_at at a leap second",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-31T23:59:60.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "closed_at in year 0000",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "0000-03-01T00:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "closed_at at 24:00",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T24:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.execution.closed_at"
+    },
+    {
+      "name": "verification status unknown to v1",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "PASSED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.verification.status"
+    },
+    {
+      "name": "evidence_level unknown to v1",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "strong",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.verification.evidence_level"
+    },
+    {
+      "name": "checks not an array",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": {}
+        }
+      },
+      "path": "$.verification.checks"
+    },
+    {
+      "name": "a check label not in the label form",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "Content-Hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.verification.checks[0].check"
+    },
+    {
+      "name": "a check result unknown to v1",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "ok",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.verification.checks[0].result"
+    },
+    {
+      "name": "a check with another key",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z",
+              "detail": "x"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.verification.checks[0].detail"
+    },
+    {
+      "name": "a check without checked_at",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.verification.checks[0].checked_at"
+    },
+    {
+      "name": "checks out of order by checked_at",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        }
+      },
+      "path": "$.verification.checks[3]"
+    },
+    {
+      "name": "checks out of order by check within one checked_at",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.verification.checks[1]"
+    },
+    {
+      "name": "checks out of order by result within one check",
+      "payload": {
+        "iss": "https://api.levyrail.com",
+        "schema": "levyrail.signed_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "receipt_version": 2,
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "evidence_level": "verified",
+          "checks": [
+            {
+              "check": "content_hash",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "unknown",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "slug",
+              "result": "fail",
+              "checked_at": "2026-12-16T14:01:00.000Z"
+            }
+          ]
+        }
+      },
+      "path": "$.verification.checks[2]"
+    }
+  ]
+}

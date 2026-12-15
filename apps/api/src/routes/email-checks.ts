@@ -15,6 +15,7 @@ import type { Context, Hono } from "hono";
 import type { Env } from "../auth.js";
 import type { EmailMessage, EmailSender } from "../auth/email-sender.js";
 import { newToken, tokenHash } from "../auth/identity.js";
+import { emailFailureReason } from "../auth/resend-sender.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, readBounded } from "./actions.js";
@@ -87,9 +88,10 @@ export function registerEmailCheckRoutes(
     // a new check. Started in a later microtask, so a sender that throws cannot change the answer.
     void Promise.resolve()
       .then(() => mail.emailSender.send(emailCheckMessage(email, mail.appOrigin, token)))
-      .catch(() => {
-        // Never the error itself: it can hold the address or the link.
-        deps.logger?.error("email check: e-mail provider failed");
+      .catch((e: unknown) => {
+        // Never the error itself: it can hold the address or the link. Only the fixed reason of
+        // the real sender (a status or "no answer").
+        deps.logger?.error(`email check: e-mail provider failed: ${emailFailureReason(e)}`);
       });
     const out = EmailCheckAccepted.safeParse({ expires_at: started.expiresAt.toISOString() });
     if (!out.success) throw new Error("an e-mail check does not match its contract");

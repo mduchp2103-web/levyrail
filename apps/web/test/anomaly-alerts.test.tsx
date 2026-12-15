@@ -120,7 +120,12 @@ function setup(
   const api = { ...base, ...change(base) };
   return { fake, api, sent, switchCalls };
 }
-const show = (api: FakeAccountApi) => render(<UsageAndSwitch api={api} alerts={api} />);
+// The alerts are shown once the page's first reads have answered (no layout shift): wait for them.
+const show = async (api: FakeAccountApi) => {
+  const shown = render(<UsageAndSwitch api={api} alerts={api} />);
+  await screen.findByRole("region", { name: "Alerts" });
+  return shown;
+};
 const section = () => within(screen.getByRole("region", { name: "Alerts" }));
 const list = async () => within(await section().findByRole("list", { name: "Alert list" }));
 const items = async () => (await list()).getAllByRole("listitem").map((li) => li.textContent);
@@ -140,7 +145,7 @@ const BANNED =
 
 describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
   it("shows the signed-in org's alerts only, with key labels from its own key list", async () => {
-    show(setup(ORG_A).api);
+    await show(setup(ORG_A).api);
     const rows = await items();
     expect(rows).toHaveLength(3);
     expect(rows[0]).toContain("Many failures");
@@ -149,7 +154,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
     expect(text).not.toContain(KEY_B1);
     expect(text).not.toContain("77");
     cleanup();
-    show(setup(ORG_B).api);
+    await show(setup(ORG_B).api);
     const b = await items();
     expect(b).toHaveLength(1);
     expect(b[0]).toContain("Key lr_test_bbbbbbb1 (bee)");
@@ -157,20 +162,20 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
   });
 
   it("prints the raw key id for a key not in the list, and when the key list failed", async () => {
-    show(setup(ORG_A, accounts([alert(1, { api_key_id: KEY_GONE })])).api);
+    await show(setup(ORG_A, accounts([alert(1, { api_key_id: KEY_GONE })])).api);
     expect((await items())[0]).toContain(`Key ${KEY_GONE}`);
     cleanup();
     const { api } = setup(ORG_A, accounts([BURST_A]), () => ({
       listApiKeys: () => Promise.reject(new TypeError("down")),
     }));
-    show(api);
+    await show(api);
     const row = (await items())[0];
     expect(row).toContain(`Key ${KEY_A1}`);
     expect(row).not.toContain("writer");
   });
 
   it("writes spend_rate money exactly from micro-units, with currency and stored threshold", async () => {
-    show(setup().api);
+    await show(setup().api);
     const row = (await items())[1] ?? "";
     expect(row).toContain("Spending fast: Budget in EUR.");
     expect(row).toContain("Observed 9007199254740993.000001 EUR at 2026-12-01T09:40:00Z UTC");
@@ -186,7 +191,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
       budget: { budget_id: id(0xbd), currency: "" },
       spend: { observed_micros: "12.5", limit_micros: "abc" },
     });
-    show(setup(ORG_A, accounts([odd, alert(2, { rule: "spend_rate", budget: null })])).api);
+    await show(setup(ORG_A, accounts([odd, alert(2, { rule: "spend_rate", budget: null })])).api);
     const [first, second] = await items();
     expect(first).toContain("Budget in currency not reported");
     expect(first).toContain("Observed 12.5 currency not reported");
@@ -196,7 +201,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
   });
 
   it("failure_burst shows its counts and the stored window, never a fixed '15 minutes'", async () => {
-    show(setup().api);
+    await show(setup().api);
     const row = (await items())[0] ?? "";
     expect(row).toContain(
       "Observed 6 at 2026-12-01T09:40:00Z UTC, threshold 5, window 2026-12-01T09:00:00Z to 2026-12-01T09:37:00Z UTC.",
@@ -212,7 +217,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
     const plain = alert(5, { api_key_id: KEY_A1 });
     const { api } = setup(ORG_A, accounts([BURST_A, OVERAGE_A, orgStopped, plain]));
     await api.setKillSwitch({ scope: "org", state: "on", reason: "a person stopped it" });
-    show(api);
+    await show(api);
     const [burst, overage, org, none] = await items();
     expect(burst).toContain("Levyrail turned a kill switch on for key lr_test_aaaaaaa1 (writer).");
     expect(burst).toContain("Only a person turns it off");
@@ -226,7 +231,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
 
   it("with no alerts says 'No alerts in the list' and nothing reassuring, all rules on or one off", async () => {
     const { api } = setup(ORG_A, accounts([]));
-    show(api);
+    await show(api);
     await section().findByText("No alerts in the list.");
     await settingsForm();
     expect(screen.getByRole("region", { name: "Alerts" }).textContent).not.toMatch(BANNED);
@@ -236,7 +241,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
       failure_burst: { enabled: true, threshold: 5, auto_switch: "on" },
       overage: { enabled: true },
     });
-    show(api);
+    await show(api);
     await section().findByText("No alerts in the list.");
     await section().findByText("Rules that are off, so they give no alert: Spending fast.");
     expect(screen.getByRole("region", { name: "Alerts" }).textContent).not.toMatch(BANNED);
@@ -246,7 +251,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
     const { api } = setup(ORG_A, accounts(), () => ({
       listAnomalyAlerts: () => Promise.reject(new TypeError("down")),
     }));
-    show(api);
+    await show(api);
     await section().findByText(/Could not load the alerts/);
     expect(section().queryByText("No alerts in the list.")).toBeNull();
   });
@@ -257,7 +262,7 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
       observed: null,
       recorded_at: undefined,
     } as unknown as AnomalyAlert;
-    show(setup(ORG_A, accounts([strange])).api);
+    await show(setup(ORG_A, accounts([strange])).api);
     const row = (await items())[0] ?? "";
     expect(row).toContain("slow_drift");
     expect(row).toContain("Key lr_test_aaaaaaa2 (human, revoked)");
@@ -266,11 +271,11 @@ describe("alert list (LEV-019 web spec §5.1–5.5)", () => {
 
   it("shows 'Older alerts exist' only when the answer says more", async () => {
     const many = Array.from({ length: 101 }, (_, i) => alert(100 + i, { api_key_id: KEY_A1 }));
-    show(setup(ORG_A, accounts(many)).api);
+    await show(setup(ORG_A, accounts(many)).api);
     await section().findByText("Older alerts exist.");
     expect(await items()).toHaveLength(100);
     cleanup();
-    show(setup().api);
+    await show(setup().api);
     await list();
     expect(section().queryByText("Older alerts exist.")).toBeNull();
   });
@@ -304,7 +309,7 @@ describe("who set a switch (§4.1)", () => {
       const { api } = setup(ORG_A, accounts(), () => ({
         getKillSwitch: () => Promise.resolve(status(org)),
       }));
-      show(api);
+      await show(api);
       const region = within(screen.getByRole("region", { name: "Kill switch" }));
       await region.findByTestId("org-switch");
       const all = screen.getByRole("region", { name: "Kill switch" }).textContent;
@@ -353,7 +358,7 @@ describe("late answers (§5.6)", () => {
 
 describe("settings (§5.7–5.9)", () => {
   it("shows the server's values with their source; overage has no stop control", async () => {
-    show(setup().api);
+    await show(setup().api);
     const s = await settingsForm();
     expect(s.getByTestId("stored-settings").textContent).toContain(
       "Spending fast on, threshold 50 %, stop automatically off (default value)",
@@ -377,7 +382,7 @@ describe("settings (§5.7–5.9)", () => {
     const { api } = setup(ORG_A, accounts(), () => ({
       getAnomalySettings: () => Promise.reject(new TypeError("down")),
     }));
-    show(api);
+    await show(api);
     await section().findByText(/Could not read the settings/);
     expect(section().queryByRole("button", { name: SAVE })).toBeNull();
     expect(section().queryByTestId("stored-settings")).toBeNull();
@@ -400,7 +405,7 @@ describe("settings (§5.7–5.9)", () => {
     ["1001", BURST],
     ["0", BURST],
   ])("refuses the threshold %j with a reason and Save disabled", async (text, label) => {
-    show(setup().api);
+    await show(setup().api);
     await settingsForm();
     type(label, text);
     expect(saveButton().disabled).toBe(true);
@@ -415,7 +420,7 @@ describe("settings (§5.7–5.9)", () => {
     "accepts %s = %s and sends the whole object with a JSON integer",
     async (label, text, value) => {
       const { api, sent } = setup();
-      show(api);
+      await show(api);
       await settingsForm();
       type(label, text);
       expect(saveButton().disabled).toBe(false);
@@ -447,7 +452,7 @@ describe("settings (§5.7–5.9)", () => {
   );
 
   it("keeps Save disabled until a value differs from the stored one", async () => {
-    show(setup().api);
+    await show(setup().api);
     await settingsForm();
     type(SPEND, "51");
     expect(saveButton().disabled).toBe(false);
@@ -486,7 +491,7 @@ describe("settings (§5.7–5.9)", () => {
           return a.getAnomalySettings();
         },
       }));
-      show(api);
+      await show(api);
       await settingsForm();
       type(BURST, "7");
       fireEvent.click(saveButton());
@@ -505,7 +510,7 @@ describe("settings (§5.7–5.9)", () => {
 describe("settings, after the review of 12fb65b0", () => {
   it("toggles go into the whole object and enable Save", async () => {
     const { api, sent } = setup();
-    show(api);
+    await show(api);
     await settingsForm();
     fireEvent.click(section().getByLabelText("Spending fast: on"));
     fireEvent.click(section().getByLabelText(/Spending fast: stop automatically/));
@@ -531,7 +536,7 @@ describe("settings, after the review of 12fb65b0", () => {
         throw new RequestTimeout("lost");
       },
     }));
-    show(api);
+    await show(api);
     await settingsForm();
     type(BURST, "7");
     fireEvent.click(saveButton());
@@ -554,7 +559,7 @@ describe("settings, after the review of 12fb65b0", () => {
             });
       },
     }));
-    show(api);
+    await show(api);
     await settingsForm();
     type(BURST, "7");
     fireEvent.click(saveButton());
@@ -579,7 +584,7 @@ describe("settings, after the review of 12fb65b0", () => {
         return reads === 1 ? a.getAnomalySettings() : Promise.reject(new TypeError("down"));
       },
     }));
-    show(api);
+    await show(api);
     await settingsForm();
     type(BURST, "7");
     fireEvent.click(saveButton());
@@ -592,7 +597,7 @@ describe("settings, after the review of 12fb65b0", () => {
 
   it("a double click on Save sends one request", async () => {
     const { api, sent } = setup();
-    show(api);
+    await show(api);
     await settingsForm();
     type(BURST, "8");
     const form = saveButton().closest("form");
@@ -611,14 +616,14 @@ describe("settings, after the review of 12fb65b0", () => {
         return reads === 1 ? Promise.reject(new TypeError("down")) : a.getAnomalySettings();
       },
     }));
-    show(api);
+    await show(api);
     const retry = await section().findByRole("button", { name: "Try again" });
     fireEvent.click(retry);
     expect((await section().findByLabelText<HTMLInputElement>(BURST)).value).toBe("5");
   });
 
   it("a refused threshold is tied to its input", async () => {
-    show(setup().api);
+    await show(setup().api);
     await settingsForm();
     type(SPEND, "101");
     const input = section().getByLabelText(SPEND);
@@ -632,7 +637,7 @@ describe("settings, after the review of 12fb65b0", () => {
       ...alert(1, { rule: "spend_rate", budget: { budget_id: id(0xbd), currency: "EUR" } }),
       spend: { observed_micros: 12, limit_micros: "" },
     } as unknown as AnomalyAlert;
-    show(setup(ORG_A, accounts([odd, alert(2, { rule: "slow_drift" })])).api);
+    await show(setup(ORG_A, accounts([odd, alert(2, { rule: "slow_drift" })])).api);
     const [first, second] = await items();
     expect(first).toContain("Observed 12 (sent as a number) EUR");
     expect(first).toContain("limit not reported EUR");
@@ -653,6 +658,7 @@ describe("an api change during a save", () => {
     }));
     const newer = setup(ORG_B);
     const { rerender } = render(<UsageAndSwitch api={older.api} alerts={older.api} />);
+    await screen.findByRole("region", { name: "Alerts" }); // shown after the first reads
     await settingsForm();
     type(BURST, "9");
     fireEvent.click(saveButton());

@@ -14,8 +14,15 @@ export const ACTION_A2 = "00000000-0000-4000-8000-000000000a02";
 export const ACTION_B1 = "00000000-0000-4000-8000-000000000b01";
 
 /** `AUTHORIZED` without an approval record is a policy decision; its execution is queued. */
-export function action(id: string, siteId: string, hash: string, authorization = "PENDING") {
-  const status: ActionStatus = {
+export function action(
+  id: string,
+  siteId: string,
+  hash: string,
+  authorization: ActionStatus["status"]["authorization"] = "PENDING",
+) {
+  // The status of an API version without execution_mode, sandbox and evidence_level: the screens
+  // read those as not reported. Only the type is widened here; the data is as before.
+  const status = {
     action_id: id,
     workflow_id: "00000000-0000-4000-8000-0000000000f1",
     type: "cms.publish_post",
@@ -29,7 +36,7 @@ export function action(id: string, siteId: string, hash: string, authorization =
     snapshot_hash: hash,
     expires_at: "2026-12-24T00:00:00Z",
     closed_at: null,
-  };
+  } as ActionStatus;
   return { status };
 }
 

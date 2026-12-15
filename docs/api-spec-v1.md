@@ -149,9 +149,9 @@ cancel are idempotent by their natural key (the action): they take no `Idempoten
 ### 1.7 Errors
 
 RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/problems/<code>`),
-`title`, `status`, `code`, `retryable`, optional `detail`, `instance`, `remediation` and
-`errors[]` (`{path, message}`, for `validation_failed`). Clients branch on `code`, never on
-`title` or `detail`.
+`title`, `status`, `code`, `retryable`, optional `detail`, `instance`, `remediation`,
+`errors[]` (`{path, message}`, for `validation_failed`) and `required_role` (for
+`insufficient_role`, §6.3b). Clients branch on `code`, never on `title` or `detail`.
 
 | Code                       | Status | Retryable | Meaning                                                           |
 | -------------------------- | ------ | --------- | ----------------------------------------------------------------- |
@@ -234,12 +234,16 @@ reference (a shared response, parameter, header or request body), or a reference
 not in the document, makes it stop with an error instead of reading the target as empty; the
 document is written out in full until the checker is extended.
 
-**Open sets.** An enum cannot grow after the freeze, so nine sets are open from the start: the
+**Open sets.** An enum cannot grow after the freeze, so eleven sets are open from the start: the
 problem `code`, the usage `plan`, the cost-line `kind`, the cost `basis`, the verification `check`,
-the action `type`, the `actor.kind` of a receipt event (`user`, `agent`, `system` today), the `snapshot_schema` of a proposal (`levyrail.action.v1` today) and the `reason` of a receipt's `policy` (`no_policy`, `policy_unreadable` today). Their documented values are listed, a new value is **not** a breaking change, and a client
-treats a value it does not know as "unknown" and never fails on it. In OpenAPI they are plain
-strings. Every other enum (status axes, `decision`, `outcome`, `evidence_level`,
-`execution_mode`, scopes) is closed.
+the action `type`, the `actor.kind` of a receipt event (`user`, `agent`, `system` today), the
+`snapshot_schema` of a proposal (`levyrail.action.v1` today), the `reason` of a receipt's `policy`
+(`no_policy`, `policy_unreadable` today), the `status` of a receipt signing key and the
+`unsigned_reason` of a receipt (§6.6d). Their documented values are listed, a new value is **not**
+a breaking change, and a client treats a value it does not know as "unknown" and never fails on it
+(a key `status` it does not know as `revoked`, and a key of another shape as absent; an
+`unsigned_reason` as the neutral "Not signed"). In OpenAPI they are plain strings. Every other enum
+(status axes, `decision`, `outcome`, `evidence_level`, `execution_mode`, scopes) is closed.
 
 ## 2. Endpoint index
 
@@ -269,6 +273,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
+| `GET /v1/onboarding`                            | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
 | `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -296,6 +301,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/clients`                               | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `POST /v1/clients`                              | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `POST /v1/session/client`                       | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `GET /v1/members`                               | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
+| `PUT /v1/members/{user_id}/role`                | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
 | `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                             | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -306,6 +313,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
+| `GET /public/metrics`                           | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
+| `POST /public/plan-reservations`                | none    | –                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
+| `GET /.well-known/levyrail-receipt-keys.json`   | none    | –                   | `planned`     | C2 · ADR-018 §5 (§6.6d)              |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -994,6 +1004,7 @@ and a `cursor` that cannot be read are `400 validation_failed`.
 | `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                                                                                                  |
 | `vat`            | receipt              | VAT information of a settled action with facts (§4.13); `null`, `{ "status": "pending" }` or the block; additive, absent reads as `null`                                                                                                                                          |
 | `sandbox`        | status, receipt      | `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present (§4.16, ADR-014 §2.6)                                                                                                                                             |
+| `signatures`     | receipt, public      | the action's own signatures, newest version first, and `unsigned_reason` beside them (§6.6d); `planned`: absent until signing runs on production                                                                                                                                  |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -1448,8 +1459,9 @@ key is wired and sign-in is configured; they are absent (404) until they are.
   `install_slack_workspace` in the call that checks the flow's session is still live. In every case
   it can, it answers `303` to `/settings/notifications?slack=installed` or
   `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`,
-  `slack_already_installed`, `slack_team_taken` (the workspace is installed by another org) or
-  `account_locked`. The token is never logged or returned.
+  `slack_already_installed`, `slack_team_taken` (the workspace is installed by another org),
+  `account_locked` or `insufficient_role` (`planned`, ADR-017 §2.2: the user is no longer an admin
+  or owner when the install completes, §6.3b). The token is never logged or returned.
 - `GET /v1/chat/slack/installation` (session, CSRF on this read, as it names a workspace) →
   `200 { "installation": { "id", "team_id", "installed_at" } | null }`, the org's live one.
 - `DELETE /v1/chat/slack/installation` (session, CSRF) → `200 { "installation": null }`: revokes the
@@ -1507,6 +1519,51 @@ so `sandbox: true` never says that the customer's own call had no effect (ADR-01
 | `sandbox_type_unsupported`   | 422    | no        | A sandbox key proposed a type other than `http.request` or `custom.*`; nothing is written.            |
 | `sandbox_receipt_not_public` | 409    | no        | The action was proposed with a sandbox key, so its receipt cannot be made public; nothing is written. |
 
+### 4.17 `GET /v1/onboarding` — the first-run checklist (`implemented`)
+
+The dashboard's checklist (`/start` and the first welcome screen, C5, #278 7604429261), answered in
+one request. Session only, any person of the org; no CSRF (a read). Without a session it is `401`; a
+key is refused as on the other session routes: an agent key `403 wrong_principal_kind`, a person's
+key `403 session_required` (§6.4); a cookie and a key together `400 ambiguous_credentials`.
+
+Each step is computed when asked, in one transaction, from the rows of the **session's org** only
+(the client org when the session acts for a client, §6.3a). Row-level security also shows an org
+the rows of the orgs below it (§1.4), so **every subquery filters `org_id = <session org>`**: the
+steps of an account never turn true from a client's data, nor the other way round. Nothing is
+stored, so there is no flag to set or reset.
+
+```json
+{
+  "steps": {
+    "agent_key": true,
+    "agent_called": true,
+    "sandbox_action": false,
+    "person_decided": false,
+    "chat_connected": false,
+    "policy_published": true
+  }
+}
+```
+
+| Step               | `true` when (rows of the session's org)                                                                                                                                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_key`        | an agent key that is live: not revoked and, for a trial key, not past its `expires_at` (§6.4; real or sandbox, §4.16)                                                                                                        |
+| `agent_called`     | at least one action, in any state, real or sandbox                                                                                                                                                                           |
+| `sandbox_action`   | at least one sandbox action (§4.16)                                                                                                                                                                                          |
+| `person_decided`   | at least one `approvals` row (approve or reject, §3.4). Only a person's decision writes one; an automatic policy `ALLOW` (§4.5) writes none. The deciding person may be a user of the agency, so no join on the person's org |
+| `chat_connected`   | a `live` chat identity of the **caller** in this org (the rows `GET /v1/chat/identities` lists as `live` in this session), or a Slack installation of this org that is not revoked (§4.15)                                   |
+| `policy_published` | a policy version **2 or later**: every org starts with a default policy as version 1 (sign-up, and each new client, §6.3a), so only a version a person published counts (§4.5)                                               |
+
+All six keys are always present and are booleans (`OnboardingResponse`). The server checks its own
+answer against that schema; a client ignores a step it does not know (a later step is an additive
+change, §1.9). A step goes back to `false` when the thing it names goes away: the last live agent key
+revoked or expired, the identity revoked, the Slack installation removed, or the session switched to
+a client where the caller linked no chat. The answer says nothing about another org, and there is no
+`404`/`403` by tenant. The web treats a `404` (an older API) as "not available" and falls back to its
+own reads; it never shows a step as done from a guess. An agent that will connect through remote MCP
+(ADR-011a, proposed) holds OAuth tokens rather than an API key: `agent_key` is revisited when that
+lands.
+
 ## 5. Still open
 
 ### 5.1 From C1
@@ -1554,6 +1611,7 @@ those operations carry `x-levyrail-audience: dashboard` (§0) and SDKs do not ex
 | `POST /v1/auth/magic-link`, `POST /v1/auth/magic-link/verify`               | none (Turnstile on request) |
 | `GET /v1/session`, `DELETE /v1/session`, `/v1/api-keys/**`, `…/publication` | session only                |
 | `/v1/clients`, `POST /v1/session/client`                                    | session only                |
+| `/v1/members/**` (§6.3b)                                                    | session only                |
 | `GET /v1/usage`                                                             | session or any API key      |
 | every route a human key may call (§3.4, §4.5–§4.8)                          | session or human key        |
 | agent routes: propose, token, result                                        | agent key only              |
@@ -1563,7 +1621,7 @@ A **session** is a cookie `__Host-levyrail_session` (`HttpOnly`, `Secure`, `Same
 hours, no renewal). It acts as a human key of its user's org with the scopes `actions:read`,
 `receipts:read`, `approvals:decide`, `policies:write`, `kill_switch:write`, plus the session-only
 routes below; the approver recorded is the session's user. Every request with a session cookie and
-a method other than `GET` or `HEAD` sends `X-CSRF-Token` (and `GET /v1/api-keys` and `GET /v1/clients` too, §6.4, §6.3a) (the `csrf_token` of sign-in); missing or
+a method other than `GET` or `HEAD` sends `X-CSRF-Token` (and `GET /v1/api-keys`, `GET /v1/clients` and `GET /v1/members` too, §6.4, §6.3a, §6.3b) (the `csrf_token` of sign-in); missing or
 wrong is `403 csrf_failed`. A request with a cookie **and** an `Authorization` header is
 `400 ambiguous_credentials`. A locked org (ADR-005 §2.4) answers `403 account_locked` to every key
 and session.
@@ -1617,8 +1675,11 @@ the one existing sign-in path makes it.
 
 ### 6.3 Session
 
-`GET /v1/session` → `{ "user": { "id", "display_name", "email" }, "org": { "id", "name" },
-"expires_at", "locked" }`. `DELETE /v1/session` → `204`, also for an ended session (needs CSRF).
+`GET /v1/session` → `{ "user": { "id", "display_name", "email", "role" }, "org": { "id", "name" },
+"expires_at", "locked" }`. `role` (`planned`, ADR-017, §6.3b) is the user's role in the session's
+org, read on this request; it is also in the `200` of `POST /v1/session/client`. The sign-in answer
+(`POST /v1/auth/magic-link/verify`, §6.2) carries no role: the dashboard reads it here. It is additive
+(§1.9): until the route sends it, a client treats a missing `role` as unknown, never as `owner`. `DELETE /v1/session` → `204`, also for an ended session (needs CSRF).
 No cookie, or a revoked or expired one, is `401 unauthorized`.
 
 **Session tag (ADR-005 §9, issue #340; additive, §1.9).** The cookie is shared by every tab of a
@@ -1682,6 +1743,65 @@ is `409 client_limit_reached`, and nothing is written.
 | Code                   | Status | Retryable | Meaning                                                                                    |
 | ---------------------- | ------ | --------- | ------------------------------------------------------------------------------------------ |
 | `client_limit_reached` | 409    | no        | The account already has `LEVYRAIL_FREE_MAX_CLIENTS` clients, the sample workspace counted. |
+
+### 6.3b Roles and members (ADR-017, `planned`)
+
+Each user of a client org has one **role**: `viewer`, `approver`, `admin` or `owner`, from least to
+most (ADR-017 §2.1). A role is per client org, so a person can be `owner` in one client and `viewer`
+in another. Every member reads everything of the org; a role limits what the member may **change**.
+The minimum role of each route is the table of ADR-017 §2.2, which is the one source: this file
+does not copy it. A session or person-key route that the table does not list needs `owner`.
+
+**The check.** The role is the role of the credential's user in the credential's org, read on every
+request (no cache across requests), so a lowered role applies to the next request and to every key
+of that user at once. A request below the minimum is `403 insufficient_role` (below), nothing is
+written, and the problem carries `required_role`, the least role the route needs. The order is:
+credential → lock → `session_changed` → CSRF → limits → scope → **role** → body → route. Two
+routes need a role that depends on the request, so they check it later:
+
+- `POST /v1/api-keys`: an agent key needs `admin`; the role is checked after the body is valid.
+- `POST /v1/api-keys/{id}/revoke` of another user's key needs `admin`; the role is checked after
+  the key is found, so another org's key is still the generic `404` of §1.4, never a `403`.
+
+The two callbacks that finish a connect or an install (`GET /v1/connectors/oauth/{provider}/callback`,
+`GET /v1/chat/slack/install/callback`) check the role when they complete and answer
+`303 …?error=insufficient_role` (§6.6b, §4.15), not a problem body. An agent key holds no role and
+is unchanged: it never approves (ADR-001 §10). Today's operations do not answer `insufficient_role`
+yet, so their OpenAPI `403` text does not name it: it is added to each gated operation with C2's
+route PR, which turns this section `implemented`.
+
+**Adding a client** (`POST /v1/clients`, §6.3a) needs an `owner` **who is the account's holder**
+(ADR-017 §2.5). An owner who is not the holder (every owner, while the account has no holder) is
+`403 not_account_holder`: the role is enough, the holding is not, so `insufficient_role` would
+mislead.
+
+**Members.** Both routes are session only and need the CSRF header, the read too (it lists the org's
+people): an agent key is `403 wrong_principal_kind`, a person's key `403 session_required`. The org
+is the session's; no body names one.
+
+| Route                            | Min. role | Answer                                                                                                                                                                                                                          |
+| -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/members`                | `viewer`  | `{ "members": [{ "user_id", "display_name", "role", "you" }] }`: the org's users that have a person, ordered by `display_name` (nulls last) then `user_id`; `you` is `true` for the session's own user only. No e-mail address. |
+| `PUT /v1/members/{user_id}/role` | `owner`   | Body `{ "role" }`, closed. `200` the member, as in the list, with the role now held. The same role again is `200` and changes nothing (no `membership_events` row).                                                             |
+
+A legacy user with no person is not a member: it is not listed, and naming it is the generic `404`,
+the same body as another org's user or an id that does not exist. A role outside the four, an
+unknown field or a malformed id is `400 validation_failed`. A change that would leave the org with
+no active owner is `409 last_owner`, and nothing is written; the check runs under the org lock of
+ADR-017 §2.4, so two owners lowering each other at once leave one of them. An owner may lower their
+own role while another active owner remains. A change and its `membership_events` row commit
+together (hard rule 3).
+
+Problem answers (added to `PROBLEMS` by C2 with the routes):
+
+| Code                 | Status | Retryable | Meaning                                                                   |
+| -------------------- | ------ | --------- | ------------------------------------------------------------------------- |
+| `insufficient_role`  | 403    | no        | The caller's role is below the route's minimum; `required_role` names it. |
+| `last_owner`         | 409    | no        | The change would leave the org with no active owner. Nothing is written.  |
+| `not_account_holder` | 403    | no        | `POST /v1/clients` by an owner who is not the account's holder.           |
+
+Later, with ADR-017a: the members' e-mail addresses (who may read them), invitations, removal and
+their codes. The receipt does not change (ADR-017 §2.7).
 
 ### 6.4 API keys (session only, every call needs CSRF)
 
@@ -1757,13 +1877,14 @@ never selected, replaced by a newer one, no longer eligible, dev-allowed, a sand
 tenant's: the **same generic `404`**. The body
 is built by copying an allowlist, never by deleting from the private receipt:
 
-| Field                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`              | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `action_id`, `type`   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `snapshot.hash`       | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `target.host`         | The public host of the target (without the port: a server that builds this answer from a target host that has one drops it, or leaves `target` out), only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
-| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Field                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`                        | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `action_id`, `type`             |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `snapshot.hash`                 | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `target.host`                   | The public host of the target (without the port: a server that builds this answer from a target host that has one drops it, or leaves `target` out), only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
+| `verification.checks`           | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `signatures`, `unsigned_reason` | The action's own signatures and whether its current content is signed (§6.6d); `planned`: absent until signing runs on production                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
@@ -1846,6 +1967,185 @@ and the provider's redirect is cross-site): the flow, found by `state` and the b
 names the org, and the database checks that its session is still live in the call that stores the
 account. In every case it can, it answers `303` to `/connectors?connected=<provider>` or
 `/connectors?error=<code>`. A grant that can write is refused and nothing is stored.
+
+### 6.6c Public numbers and plan reservations (ADR-022; `planned`)
+
+Both routes take no credential, read no tenant from anything and are the website's
+(`x-levyrail-audience: dashboard`): only Levyrail's own page and form call them, so the SDKs and
+the MCP server leave them out (unlike `GET /public/receipts/{public_id}`, which a reader of a
+receipt calls; exposing the numbers to an SDK later would be an addition). The contract is
+`packages/contracts/src/api/public-metrics.ts`. (ADR-022 §6 names this section §6.6b, which the
+connect buttons already use.)
+
+`GET /public/metrics` answers `200` with the newest daily snapshot that `public_metrics()` returns
+(ADR-022 §2.1, §2.3). Every key is always present:
+
+```json
+{
+  "as_of": "2027-03-01T00:00:00Z",
+  "outcomes_all_time": { "verified": 1840, "failed": 112, "unknown": 9, "not_checked": 431 },
+  "outcomes_30d": { "verified": 402, "failed": 21, "unknown": 2, "not_checked": 77 },
+  "organizations_with_verified_action": 14,
+  "chain_verified_payments": null,
+  "signed_receipts": 2210
+}
+```
+
+| Field                                | Meaning (ADR-022 §2.2)                                                     |
+| ------------------------------------ | -------------------------------------------------------------------------- |
+| `as_of`                              | the start of the UTC day of the snapshot, `YYYY-MM-DDT00:00:00Z`           |
+| `outcomes_all_time`                  | `verified`, `failed`, `unknown`, `not_checked`: plain counts, or `null`    |
+| `outcomes_30d`                       | the same four for actions created in the 30 days before `as_of`, or `null` |
+| `organizations_with_verified_action` | distinct counted organisations with a `verified` action, or `null`         |
+| `chain_verified_payments`            | passed `chain_payment` checks on a mainnet, or `null`                      |
+| `signed_receipts`                    | distinct signed (action, version) pairs, or `null`                         |
+
+- "Not measured yet" is `null`, never `0`; `outcomes_30d` and `outcomes_all_time` are `null` as one
+  object. Below ten counted organisations **all five** counts are `null`; above it the three
+  outcome fields are set, and `chain_verified_payments` and `signed_receipts` can still be `null`
+  on their own (no table yet, or fewer than three organisations with a passed mainnet check).
+- There is no rate, no percentage, no total and no breakdown, and no other key.
+- `Cache-Control: public, max-age=3600` when `as_of` is today (UTC), `public, max-age=60` for an
+  older snapshot. Only `GET` is served (any other method is `405`); a query string is not read.
+- No snapshot yet, or a failed read: `503 service_unavailable`, with `Retry-After` (a constant
+  number of seconds). An old number is never served as
+  new: the answer carries its own `as_of`. Rate limit: the per-IP class of the public receipt,
+  `429 rate_limited`.
+
+`POST /public/plan-reservations` reserves a place for a paid plan. It is not a payment: nothing is
+charged, nothing is promised and no e-mail is sent (ADR-022 §4). The body is `application/json`
+and closed, at most 4 KiB; an unknown field, a larger body or another content type is
+`400 validation_failed` (413 and 415 are not used):
+
+```json
+{
+  "email": "someone@example.com",
+  "plan": "plan_1",
+  "clients": 3,
+  "consent": true,
+  "consent_text_version": "plan-reservation-v0",
+  "human_check": "<Turnstile token>"
+}
+```
+
+- `email`: the rules of §6.2 (normalised by the server). `plan`: one of `plan_1`, `plan_2`,
+  `plan_3`, placeholders until the plan names are approved. `clients`: an integer from 1 to 1000.
+  `consent`: `true` only. `consent_text_version`: one id of the closed list
+  `CONSENT_TEXT_VERSIONS` in the contract, naming the consent sentence and privacy text the
+  submitter was shown; `plan-reservation-v0` is the placeholder wording of ADR-022 §4 until its
+  text is approved. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
+  `human_check`: the Turnstile token, with the rules of `turnstile_token` in §6.2; any string, and
+  a failed check is `400 turnstile_failed`.
+- There is no free-text field. The server sets `consented_at` from its own clock and stores no IP
+  address, user agent or other header.
+- `202 {}`, the same for a new and for an address already there. Limits: `429 rate_limited` at
+  five per IP per hour and three per address per day. `503 service_unavailable` (with
+  `Retry-After`) when the human check is not configured or the daily ceiling of 500 attempts is
+  reached. Every attempt that passes the human check counts, so no limit tells whether an address
+  was already there.
+- `Retry-After` of a `503` is the seconds until the next UTC midnight when the daily ceiling is
+  reached, and a constant otherwise.
+- The web origin is enforced by CORS only: the answer names the web origin and no other (no
+  wildcard). The server refuses nothing by `Origin`, so there is no `403`.
+- Every problem answer of both routes is `Cache-Control: no-store`, so no cache keeps an error.
+
+### 6.6d Signed receipts (ADR-018, ADR-018a; `planned`)
+
+Both receipts (`GET /v1/actions/{id}/receipt` and, for an eligible action,
+`GET /public/receipts/{public_id}`) gain two fields, served together once the worker signs on
+production and absent before that (a client reads an absent `signatures` as "not signed"):
+
+```json
+{
+  "signatures": [
+    {
+      "receipt_version": 2,
+      "kid": "lr-202612-21fe31df",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0yMWZlMzFkZiIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiLigKYifQ.c2lnbmF0dXJl",
+      "signed_at": "2026-12-16T14:00:01.250Z"
+    }
+  ],
+  "unsigned_reason": null
+}
+```
+
+- `signatures[]` (the `jws` above is shortened: its payload and signature are stand-ins): only the
+  action's own rows, newest `receipt_version` first, then oldest `signed_at` first. Each `jws` is
+  a compact JWS (RFC 7515) whose protected header is exactly
+  `{"alg":"EdDSA","kid":"<kid>","typ":"levyrail-receipt+jws"}` and whose payload is the JCS bytes
+  of `levyrail.signed_receipt.v1` (ADR-018 §2; an undo's receipt will use v2, ADR-020 §3.6).
+  `receipt_version`, `kid` and `signed_at` beside it are not signed: a verifier trusts only the JWS
+  and refuses an entry whose labels differ from it. `signed_at` is when Levyrail recorded the
+  signature.
+- A non-empty `signatures` does not mean that the content shown is signed: an older version may be
+  signed while the current content is not yet (or is held). `unsigned_reason` says which: when it
+  is set, a verifier compares only the fields no later version can change and, if the older
+  signature checks out, answers `older_version_signed`, never "signed" (ADR-018 §4, §6 step 4,
+  amended by #1388); otherwise its result stays as it is (`key_revoked`, `payload_mismatch`, …).
+- `[]` means not signed, never an error. `unsigned_reason` is about the current content: `null`
+  exactly when it equals the newest signed payload (apart from `iss` and `receipt_version`), and
+  otherwise the case of ADR-018 §7. With `signatures: []` it is never `null`; beside older
+  signatures it is only `not_signed_yet` or `held_for_review`:
+
+  | `unsigned_reason`        | Meaning                                                                   |
+  | ------------------------ | ------------------------------------------------------------------------- |
+  | `sandbox`                | a sandbox action, never signed (private receipt only)                     |
+  | `held_for_review`        | held for manual review by Levyrail (over 16 KiB, or the data drifted)     |
+  | `before_signing_started` | its last change was before the first key's `activated_at`, and none since |
+  | `not_signed_yet`         | any other case                                                            |
+
+- **What the public receipt adds.** `signatures[]` and `unsigned_reason` join the allowlist of
+  §6.6. A public JWS payload shows more than the generic §6.6 fields: `execution.status` and
+  `closed_at`, `verification.status`, `evidence_level`, and every check the latest verification
+  cites, with its result and time (failed, unknown and address-less checks included). None of these
+  is a tenant id, content or an address. Its other keys are `iss`, `schema`, `action_id`,
+  `receipt_version`, `type`, `snapshot.hash` and, under the public-host rule of §6.6,
+  `target.host`.
+- "Signed by Levyrail" means Levyrail recorded the receipt as shown. It is not `VERIFIED` (rule 6)
+  and makes no compliance, tax or legal claim (rule 10).
+
+`GET /.well-known/levyrail-receipt-keys.json` takes no credential and answers `200` with
+`Cache-Control: public, max-age=300` (never `no-store`). The body (`ReceiptKeysResponse`) is a
+JWKS (RFC 7517) of this deployment's issuer only:
+
+```json
+{
+  "issuer": "https://api.levyrail.com",
+  "keys": [
+    {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "alg": "EdDSA",
+      "use": "sig",
+      "kid": "lr-202612-21fe31df",
+      "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+      "status": "active",
+      "created_at": "2026-12-15T10:00:00.000Z",
+      "activated_at": "2026-12-16T10:00:00.000Z",
+      "retired_at": null,
+      "revoked_at": null,
+      "untrusted_from": null
+    }
+  ]
+}
+```
+
+- `kid` is `lr-<yyyymm>-<8 hex>` (ADR-018a §2.1); `x` is the raw 32-byte key in base64url without
+  padding (the example is the test key of RFC 8037 §A.2). There is never a private member (`d`).
+  v1 lists Ed25519 keys only (another algorithm is a new ADR).
+- This document is not `/.well-known/levyrail-jwks.json`, the older key set of the tax archive.
+- `untrusted_from` is set exactly on a revoked key: the earliest time its private key may have been
+  in other hands, at or after `created_at` and at or before `revoked_at` (`revoked_at` itself for a
+  lost key). It comes from ADR-023 §4.3 (amending ADR-018 §5); an on-chain anchor older than it
+  gives `key_revoked_anchored_before`.
+- `issuer` is an `https` origin; a development deployment may name `http://localhost` or
+  `http://127.0.0.1` (with a port), and a production JWKS never does.
+- `status` is `revoked` when `revoked_at` is set, else `retired` when `retired_at` is set, else
+  `active`. It is an open set: a verifier treats a status it does not know as `revoked`, and a key
+  of any other shape as absent. An `active` key may have an `activated_at` in the future: it is
+  listed from `created_at`. Retired and revoked keys stay listed for ever.
+- The verifier libraries never fetch this document on their own and never follow a URL in a JWS
+  (ADR-018 §6); they take a saved copy and the issuer the caller expects.
 
 ### 6.7 Problem codes of ADR-005
 

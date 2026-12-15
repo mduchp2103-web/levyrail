@@ -51,6 +51,16 @@ function Amount({ value, currency }: { value: ReceiptAmount | undefined; currenc
   );
 }
 
+const COLUMNS = [
+  "Line",
+  "Status",
+  "Estimated",
+  "Reserved",
+  "Metered",
+  "Reconciled",
+  "Best known",
+] as const;
+
 /**
  * The cost axis of a receipt. Estimated, reserved, metered and reconciled are four columns and
  * are never merged (hard rule 7); "best known" is the server's own `amount` (reconciled, else
@@ -62,26 +72,30 @@ export function CostTable({ cost }: { cost: ReceiptCost }) {
   return (
     <section aria-label="Cost">
       <h2 id={title}>Cost</h2>
-      <table tabIndex={0} aria-labelledby={title}>
-        <thead>
-          <tr>
-            <th>Line</th>
-            <th>Status</th>
-            <th>Estimated</th>
-            <th>Reserved</th>
-            <th>Metered</th>
-            <th>Reconciled</th>
-            <th>Best known</th>
+      {/* `cards`: on a phone each line is a card, each value after its column's name. The roles
+          are stated because a WebKit drops them when a phone changes the cells' display. */}
+      <table role="table" className="cards" tabIndex={0} aria-labelledby={title}>
+        <thead role="rowgroup">
+          <tr role="row">
+            {COLUMNS.map((name) => (
+              <th role="columnheader" key={name}>
+                {name}
+              </th>
+            ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {cost.lines.map((line, i) => (
-            <tr key={i}>
-              <td>{line.kind}</td>
-              <td>{line.cost_status}</td>
+            <tr role="row" key={i}>
+              <td role="cell" data-label={COLUMNS[0]}>
+                {line.kind}
+              </td>
+              <td role="cell" data-label={COLUMNS[1]}>
+                {line.cost_status}
+              </td>
               {[line.estimated, line.reserved, line.metered, line.reconciled, line.amount].map(
                 (value, column) => (
-                  <td key={column}>
+                  <td role="cell" data-label={COLUMNS[column + 2]} key={column}>
                     <Amount value={value} currency={cost.currency} />
                   </td>
                 ),

@@ -64,6 +64,7 @@ const HANDLED = [
   "connector_accounts",
   "connector_secrets",
   "idempotency_keys",
+  "receipt_signatures",
   "slack_installation_secrets",
   "slack_installations",
   "wallet_limits",
@@ -86,6 +87,7 @@ const KEPT = [
   "anomaly_settings_events",
   "approvals",
   "auth_events",
+  "budget_spent_months",
   "budgets",
   "chat_press_refusals",
   "cms_drafts",
@@ -440,7 +442,8 @@ describePg("erase_account (0068, real Postgres)", () => {
     expect(
       await queryRows(
         pgx.admin,
-        sql`select 1 from jobs where org_id = ${F.org}::uuid and status in ('queued', 'claimed')`,
+        sql`select 1 from jobs where org_id = ${F.org}::uuid and status in ('queued', 'claimed')
+              and kind not in ('receipt_sign', 'receipt_resign')`,
       ),
     ).toEqual([]);
     await expectDbError(erase(F.person, false), /erase_account: refused_active_actions/);

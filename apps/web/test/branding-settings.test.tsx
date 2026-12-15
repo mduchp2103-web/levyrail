@@ -13,7 +13,7 @@ import {
 } from "../src/branding.js";
 import { createFakeClient } from "../src/dev/fake-client.js";
 import { Report } from "../src/Report.js";
-import type { ReportApi } from "../src/report.js";
+import { createReportApi, type ReportApi } from "../src/report.js";
 
 afterEach(cleanup);
 
@@ -353,12 +353,18 @@ describe("the dev fake and the client", () => {
 });
 
 describe("on the report page", () => {
-  const report: ReportApi = { getReport: () => new Promise(() => undefined) };
+  // A report that answers: the section is shown once the report's first read has an answer.
+  const report: ReportApi = createReportApi(createFakeClient());
   it("the section is there with the branding API and left out without it", async () => {
     render(<Report api={report} branding={fake(A).api} />);
+    await screen.findByRole("region", { name: "Your brand on the client version" });
     await ready();
     cleanup();
     render(<Report api={report} />);
+    // Absent once the report has answered, when the section would have been shown.
+    await waitFor(() => {
+      expect(screen.queryByText("Loading the report…")).toBeNull();
+    });
     expect(screen.queryByRole("region", { name: "Your brand on the client version" })).toBeNull();
   });
 });

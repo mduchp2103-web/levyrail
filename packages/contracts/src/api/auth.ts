@@ -2,6 +2,8 @@ import { z } from "zod";
 import { Hash, OutRfc3339, Uuid } from "./common.js";
 import { PublicCostV1 } from "./cost.js";
 import { ActionTypeName } from "./delegated.js";
+import { MemberRole } from "./members.js";
+import { PublicUnsignedReason, ReceiptSignatures, checkSigningFields } from "./signed-receipt.js";
 
 /**
  * The public shapes of ADR-005 (docs/api-spec-v1.md §6): magic link, session, API keys, usage,
@@ -27,7 +29,7 @@ export const normalizeEmail = (raw: string): string | null => {
   return at <= 0 || at !== email.lastIndexOf("@") || at === email.length - 1 ? null : email;
 };
 /** A request may send the address as typed; the server normalises it. */
-const EmailIn = z
+export const EmailIn = z
   .string()
   .refine((s) => normalizeEmail(s) !== null, {
     message: "an address with one @, no blank or control character, at most 254 bytes",
@@ -71,8 +73,14 @@ export const VerifyResponse = z
   .strict();
 export type VerifyResponse = z.infer<typeof VerifyResponse>;
 
+/**
+ * The session's user, with `role`: the user's role in the session's org, read on this request
+ * (ADR-017 §2.1). Optional until the route sends it (spec §6.3b); the route's PR makes it required.
+ */
+const SessionMember = SessionUser.extend({ role: MemberRole.optional() }).strict();
+
 export const SessionResponse = z
-  .object({ user: SessionUser, org: SessionOrg, expires_at: OutRfc3339, locked: z.boolean() })
+  .object({ user: SessionMember, org: SessionOrg, expires_at: OutRfc3339, locked: z.boolean() })
   .strict();
 export type SessionResponse = z.infer<typeof SessionResponse>;
 
@@ -234,6 +242,8 @@ export type PublicationResponse = z.infer<typeof PublicationResponse>;
 
 /** A check name, as the database keeps it in `planned_checks` (docs/lev-013/spec.md §5a). */
 const Label = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
+/** The check label, exported so that the SDK's copy of it is tested against it (issue #1394). */
+export const CheckLabel = Label;
 const DnsLabel = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?";
 /** Names that are not on the public internet, whatever their label. */
 const LOCAL_TLDS: ReadonlySet<string> = new Set([
@@ -284,7 +294,8 @@ const isPublicHost = (host: string): boolean => {
   const last = host.slice(host.lastIndexOf(".") + 1);
   return !/^(0x[0-9a-f]*|[0-9]+)$/.test(last) && !LOCAL_TLDS.has(last);
 };
-const PublicHost = z
+/** Exported so that the SDK's copy of the rule is tested against it (issue #1394). */
+export const PublicHost = z
   .string()
   .max(253, { abort: true })
   .regex(new RegExp(`^${DnsLabel}(\\.${DnsLabel})+$`))
@@ -430,6 +441,12 @@ export const PublicReceiptV1 = z
       )
       .max(1000)
       .optional(),
+    /**
+     * The action's own signatures and, when there is none, why (ADR-018 §4, §7; spec §6.6d). A
+     * public receipt is never a sandbox action's. `planned`: absent until signing runs.
+     */
+    signatures: ReceiptSignatures.optional(),
+    unsigned_reason: PublicUnsignedReason.nullable().optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -437,6 +454,7 @@ export const PublicReceiptV1 = z
     const fail = (path: (string | number)[], message: string) => {
       ctx.addIssue({ code: "custom", message, path });
     };
+    checkSigningFields(r, fail);
     for (const f of CMS_FIELDS)
       if ((r[f] !== undefined) !== cms)
         fail([f], cms ? `a ${CMS} receipt has ${f}` : `only a ${CMS} receipt has ${f}`);

@@ -37,6 +37,11 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   "PublicReceiptV1.type",
   "PublicReceiptV1.verification.checks[].check",
   "UsageResponse.plan",
+  // ADR-018 §6: a verifier treats a key status it does not know as `revoked`
+  "ReceiptKeysResponse.keys[].status",
+  // ADR-018 §7: a reason a client does not know is shown as the neutral "Not signed"
+  "ActionReceiptV1.unsigned_reason",
+  "PublicReceiptV1.unsigned_reason",
 ]);
 
 /**
@@ -104,6 +109,13 @@ const open = (node: unknown, path: string): unknown => {
  * after the freeze is not a breaking change.
  */
 const asOpenSet = (prop: unknown): unknown => {
+  // a nullable open set (`anyOf` of the string and null) opens its string branch
+  const branches: unknown = (prop as Json).anyOf;
+  if (Array.isArray(branches))
+    return {
+      ...(prop as Json),
+      anyOf: (branches as Json[]).map((b): unknown => (b.type === "null" ? b : asOpenSet(b))),
+    };
   const rest: Json = { ...(prop as Json) };
   delete rest.enum;
   delete rest.pattern;
@@ -125,6 +137,8 @@ const NAMED = {
   ReceiptVat: api.ReceiptVat,
   X402Report: api.X402Report,
   ReceiptX402: api.ReceiptX402,
+  PublicOutcomeCounts: api.PublicOutcomeCounts,
+  ReceiptSignature: api.ReceiptSignature,
 } as const;
 
 /** Request components: exactly what a client may send. Response components: what it may rely on. */
@@ -143,6 +157,7 @@ const REQUESTS = {
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   SwitchClientRequest: api.SwitchClientRequest,
   CreateClientRequest: api.CreateClientRequest,
+  SetMemberRoleRequest: api.SetMemberRoleRequest,
   PublicationRequest: api.PublicationRequest,
   VatFacts: api.VatFacts,
   SetWalletLimitRequest: api.SetWalletLimitRequest,
@@ -155,6 +170,7 @@ const REQUESTS = {
   PutReportBrandingRequest: api.PutReportBrandingRequest,
   CreateEmailCheckRequest: api.CreateEmailCheckRequest,
   ConfirmEmailCheckRequest: api.ConfirmEmailCheckRequest,
+  PlanReservationRequest: api.PlanReservationRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
@@ -208,6 +224,15 @@ const RESPONSES = {
   NotificationSettings: api.NotificationSettings,
   EmailCheckAccepted: api.EmailCheckAccepted,
   EmailCheckResult: api.EmailCheckResult,
+  OnboardingSteps: api.OnboardingSteps,
+  OnboardingResponse: api.OnboardingResponse,
+  Member: api.Member,
+  MembersResponse: api.MembersResponse,
+  PublicOutcomeCounts: api.PublicOutcomeCounts,
+  PublicMetricsResponse: api.PublicMetricsResponse,
+  PlanReservationAccepted: api.PlanReservationAccepted,
+  ReceiptSignature: api.ReceiptSignature,
+  ReceiptKeysResponse: api.ReceiptKeysResponse,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -325,6 +350,11 @@ const PROBLEM: Json = {
     scope: {
       type: "string",
       description: "Of a `kill_switch_active`: which switch applies, `global`, `org` or `api_key`.",
+    },
+    required_role: {
+      type: "string",
+      description:
+        "Of an `insufficient_role`: the least role the route needs, `viewer`, `approver`, `admin` or `owner` (ADR-017 §2.2; spec §6.3b).",
     },
     limit: {
       type: "string",
@@ -643,6 +673,14 @@ const clientRoute403 = (locked: string) =>
   `csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (${locked})`;
 const CLIENT_ROUTE_429 =
   "rate_limited (per session and per IP; the add and the switch also share one bucket of 30 per person per hour)";
+/** The member routes of ADR-017 (spec §6.3b): who is refused before the role is looked at. */
+const MEMBERS_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
+const MEMBER_USER_ID = pathParam(
+  "user_id",
+  undefined,
+  "The user id of a member of the session's org (`user_id` of `GET /v1/members`).",
+);
 /** The Slack installation routes of the session (spec §4.15; F2 §6): who is refused. */
 const SLACK_INSTALL_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
@@ -871,6 +909,54 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     query: "ReportQuery",
     ok: [["200", "The report", "MonthlyReport"]],
+  },
+  {
+    method: "get",
+    path: "/v1/onboarding",
+    id: "getOnboarding",
+    status: "implemented",
+    summary:
+      "The first-run checklist: six steps, each read from the data of the session's org when asked, none stored (session; spec §4.17)",
+    credential: "session",
+    audience: "dashboard",
+    forbiddenCodes:
+      "wrong_principal_kind (an agent key), session_required (a person's key) or account_locked",
+    ok: [["200", "The steps", "OnboardingResponse"]],
+  },
+  // ADR-017: the members of the session's org and their roles (spec §6.3b). Session only, and every
+  // call asks for the CSRF token, the read too (it lists the org's people), as §6.3a.
+  {
+    method: "get",
+    path: "/v1/members",
+    id: "listMembers",
+    status: "planned",
+    summary:
+      "The members of the session's org and the role of each; no e-mail address (session; spec §6.3b)",
+    credential: "session",
+    audience: "dashboard",
+    csrfOnRead: true,
+    forbiddenCodes: MEMBERS_403,
+    ok: [["200", "The members", "MembersResponse"]],
+  },
+  {
+    method: "put",
+    path: "/v1/members/{user_id}/role",
+    id: "setMemberRole",
+    status: "planned",
+    summary:
+      "Set a member's role; an owner only, and never the last active owner's (session; spec §6.3b)",
+    credential: "session",
+    audience: "dashboard",
+    params: [MEMBER_USER_ID],
+    request: "SetMemberRoleRequest",
+    forbiddenCodes: `${MEMBERS_403}, or insufficient_role (the caller is not an owner; required_role names it)`,
+    ok: [
+      ["200", "The member, with the role now held (the same role again changes nothing)", "Member"],
+    ],
+    errors: {
+      "404": "not_found (generic body: another org's user, a user with no person, or no such id)",
+      "409": "last_owner (no active owner would be left; nothing was written)",
+    },
   },
   {
     method: "get",
@@ -1386,7 +1472,7 @@ const DEFS: readonly Def[] = [
     ok: [
       [
         "303",
-        "To `/settings/notifications?slack=installed` or `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken` or `account_locked`",
+        "To `/settings/notifications?slack=installed` or `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken`, `account_locked` or `insufficient_role` (planned, ADR-017 §2.2)",
         undefined,
         LOCATION("The web's notification settings page."),
       ],
@@ -1503,6 +1589,77 @@ const DEFS: readonly Def[] = [
           "Cache-Control": {
             description: "`no-store` (spec §6.6).",
             schema: { type: "string", const: "no-store" },
+          },
+        },
+      ],
+    ],
+  },
+  {
+    method: "get",
+    path: "/public/metrics",
+    id: "getPublicMetrics",
+    status: "planned",
+    summary:
+      "The public numbers: the newest daily snapshot of four outcome counts, no rate (spec §6.6c; ADR-022 §2)",
+    credential: "none",
+    audience: "dashboard",
+    ok: [
+      [
+        "200",
+        "The newest snapshot; a field not measured yet is null",
+        "PublicMetricsResponse",
+        {
+          "Cache-Control": {
+            description:
+              "`public, max-age=3600` when `as_of` is today (UTC), `public, max-age=60` for an older snapshot (spec §6.6c).",
+            schema: { type: "string", enum: ["public, max-age=3600", "public, max-age=60"] },
+          },
+        },
+      ],
+    ],
+    errors: { "503": "service_unavailable (no snapshot yet, or the read failed)" },
+  },
+  {
+    method: "post",
+    path: "/public/plan-reservations",
+    id: "createPlanReservation",
+    status: "planned",
+    summary:
+      "Reserve a place for a paid plan: not a payment; the same 202 for a new and a known address (spec §6.6c; ADR-022 §4)",
+    credential: "none",
+    audience: "dashboard",
+    request: "PlanReservationRequest",
+    ok: [
+      [
+        "202",
+        "Accepted; nothing tells whether the address was already there",
+        "PlanReservationAccepted",
+      ],
+    ],
+    errors: {
+      "400": "validation_failed or turnstile_failed",
+      "429": "rate_limited (five per IP per hour, three per address per day)",
+      "503":
+        "service_unavailable (the human check is not configured, or the daily ceiling of attempts is reached)",
+    },
+  },
+  {
+    method: "get",
+    path: "/.well-known/levyrail-receipt-keys.json",
+    id: "getReceiptKeys",
+    status: "planned",
+    summary:
+      "The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5)",
+    credential: "none",
+    ok: [
+      [
+        "200",
+        "The keys of this deployment's issuer",
+        "ReceiptKeysResponse",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300`, never `no-store` (spec §6.6d).",
+            schema: { type: "string", const: "public, max-age=300" },
           },
         },
       ],

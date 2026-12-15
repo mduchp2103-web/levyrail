@@ -49,10 +49,10 @@ jobs:
             (cd "$p" && pnpm build && pnpm pack --pack-destination "$RUNNER_TEMP/npm")
           done
           ls -l "$RUNNER_TEMP/npm"
-      - name: The packed packages hold dist, README and LICENSE only, and nothing points at src
+      - name: The packed packages hold dist, README, LICENSE and NOTICE only, and nothing points at src
         run: |
           for t in "$RUNNER_TEMP"/npm/*.tgz; do
-            tar -tzf "$t" | grep -vE '^package/(dist/.*|README\.md|LICENSE|package\.json)$' && { echo "unexpected file in $t"; exit 1; }
+            tar -tzf "$t" | grep -vE '^package/(dist/.*|README\.md|LICENSE|NOTICE|package\.json)$' && { echo "unexpected file in $t"; exit 1; }
             tar -xzOf "$t" package/package.json | grep -q '"workspace:' && { echo "workspace dependency left in $t"; exit 1; }
             tar -xzOf "$t" package/package.json | grep -q '/src/' && { echo "src path in $t"; exit 1; }
           done

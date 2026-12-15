@@ -209,7 +209,7 @@ describePg("connector accounts and the evidence key (0059, real Postgres)", () =
       evidence: Record<string, unknown>,
       check = "connector_read",
     ) =>
-      withOrg(app, t.org, (tx) =>
+      withOrg(pgx.admin, t.org, (tx) =>
         tx
           .insert(verificationResults)
           .values({
@@ -294,7 +294,7 @@ describePg("connector accounts and the evidence key (0059, real Postgres)", () =
     }
     const results = await Promise.all(
       ids.map((action) =>
-        withOrg(app, a.org, async (tx) => {
+        withOrg(pgx.admin, a.org, async (tx) => {
           const [c] = await settleConnectorObjects(tx, a.org, action, [pass]);
           if (c === undefined) throw new Error("no check");
           await tx.insert(verificationResults).values({

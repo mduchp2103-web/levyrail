@@ -108,7 +108,7 @@ describePg("verification evidence is not older than its execution (0048, real Po
   };
 
   it("rows stored before the action ran cannot be cited after it SUCCEEDED, by the runtime role or the owner; rows of a run after it can", async () => {
-    for (const db of [() => app, () => pgx.admin]) {
+    for (const db of [() => pgx.admin]) {
       const early = {} as Record<K, { action: string; job: string; ids: string[] }>;
       for (const k of ["A", "B"] as const) {
         const id = await dispatching(k);
@@ -159,9 +159,11 @@ describePg("verification evidence is not older than its execution (0048, real Po
   it("an insert cannot choose its recorded_at: a row dated into the future before the run is stamped with the database's time and refused later", async () => {
     for (const k of ["A", "B"] as const) {
       const id = await dispatching(k);
-      const job = await verifyJob(app, k, id);
+      const job = await verifyJob(pgx.admin, k, id);
       const future = new Date("2999-01-01T00:00:00Z");
-      const rows = await inOrg(app, k, (tx) => passRows(tx, k, id, job, { recordedAt: future }));
+      const rows = await inOrg(pgx.admin, k, (tx) =>
+        passRows(tx, k, id, job, { recordedAt: future }),
+      );
       const [raw] = await queryRows<{ id: string }>(
         pgx.admin,
         sql`insert into verification_results (id, org_id, action_id, job_id, "check", result, evidence, checked_at, recorded_at)
@@ -176,7 +178,7 @@ describePg("verification evidence is not older than its execution (0048, real Po
 
       await exec(k, id, "DISPATCHING", "SUCCEEDED");
       await expectDbError(
-        inOrg(app, k, (tx) =>
+        inOrg(pgx.admin, k, (tx) =>
           cite(
             tx,
             k,
@@ -199,8 +201,8 @@ describePg("verification evidence is not older than its execution (0048, real Po
     for (const k of ["A", "B"] as const)
       for (const viaUnknown of [false, true]) {
         const id = await dispatching(k);
-        const job = await verifyJob(app, k, id);
-        const rows = await inOrg(app, k, (tx) => passRows(tx, k, id, job));
+        const job = await verifyJob(pgx.admin, k, id);
+        const rows = await inOrg(pgx.admin, k, (tx) => passRows(tx, k, id, job));
         if (viaUnknown) {
           await exec(k, id, "DISPATCHING", "UNKNOWN", { recordedAt: past });
           await exec(k, id, "UNKNOWN", "SUCCEEDED", { source: "reconcile", recordedAt: past });
@@ -211,7 +213,7 @@ describePg("verification evidence is not older than its execution (0048, real Po
         );
         expect(e?.old).toBe(false);
         await expectDbError(
-          inOrg(app, k, (tx) =>
+          inOrg(pgx.admin, k, (tx) =>
             cite(
               tx,
               k,

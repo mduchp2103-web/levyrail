@@ -784,7 +784,8 @@ export class MockLevyrail {
 
   /** The published receipts, by `public_id`, as a test seeds them. */
   private readonly publicReceipts = new Map<string, api.PublicReceiptV1>();
-  publishReceipt(publicId: string, receipt: api.PublicReceiptV1): void {
+  // any value: the contract checks it, so a client's own receipt type (open sets as plain strings) fits
+  publishReceipt(publicId: string, receipt: unknown): void {
     if (!PUBLIC_ID.test(publicId)) throw new TypeError("a public_id is 22 characters of base64url");
     this.publicReceipts.set(publicId, api.PublicReceiptV1.parse(receipt));
   }

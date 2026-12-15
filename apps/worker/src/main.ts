@@ -8,14 +8,23 @@ import {
   createPinnedPool,
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
-import { RuntimeEnvError } from "@levyrail/contracts";
+import { type RuntimeEnv, RuntimeEnvError } from "@levyrail/contracts";
+import { RATES } from "@levyrail/vat-info";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
-import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
+import {
+  type CmsFactory,
+  CredentialError,
+  cmsForJob,
+  envCredentialResolver,
+  sealedFirstSource,
+  siteCms,
+} from "./credentials.js";
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { type ChatSendSettings, runLoop } from "./loop.js";
-import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
+import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
+import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
 
 /**
@@ -49,7 +58,12 @@ export function createWorkerPool(
   url: string,
   connectTimeoutMs = CONNECT_TIMEOUT_MS,
   max = 10,
+  env?: RuntimeEnv,
 ): pg.Pool {
+  // node-postgres lets the URL's own `options` replace the one below: the worker would then run
+  // as the login (often a superuser in development) and nothing would say so. Refused instead.
+  if (env === "development" && /[?&]options=/i.test(url))
+    throw new ConfigError("DATABASE_URL must not set options in development (ADR-015 §2.4)");
   // Without a bound, a connect to a host that accepts and never answers (a failover half-way)
   // waits for ever: no claim, no heartbeat, no line in the log. With it the query that needed
   // the connection rejects, the loop says so and asks again one poll later (issue #237). The
@@ -59,6 +73,11 @@ export function createWorkerPool(
     connectionString: url,
     connectionTimeoutMillis: connectTimeoutMs,
     max,
+    // ADR-015 §2.4, development only: one URL for every process, so each connection takes the
+    // worker's role before any query runs (as the API's auth pool does with levyrail_auth). A
+    // login that may not take it fails to connect. Elsewhere the worker's own login already
+    // starts in that role (`ALTER ROLE … SET role`).
+    ...(env === "development" ? { options: "-c role=levyrail_worker" } : {}),
   });
   // An idle pooled connection that the server ends (restart, failover) emits 'error' on the
   // pool; with no listener Node ends the process and prints the client object (issue #237).
@@ -83,7 +102,8 @@ export function createWorkerPool(
  * database. The CMS client of a site is the WordPress adapter with the credential its
  * `credential_ref` resolves to (LEV-003d); `cmsFactory` replaces it only in tests. The worker
  * runs dispatch, reconcile and verify jobs. Outside development it first tests its database
- * login (spec LEV-005 §1.3): a privileged login ends the process before any job is claimed.
+ * login (spec LEV-005 §1.3): a privileged login ends the process before any job is claimed,
+ * and so does a login whose role in effect is not `levyrail_worker` (ADR-015 §2.4).
  */
 export async function main(
   env: Record<string, string | undefined> = process.env,
@@ -92,9 +112,18 @@ export async function main(
   const config = loadConfig(env);
   const url = env.DATABASE_URL;
   if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
-  const pool = createWorkerPool(url, CONNECT_TIMEOUT_MS, config.poolMax);
+  const pool = createWorkerPool(url, CONNECT_TIMEOUT_MS, config.poolMax, config.env);
   const db = drizzle(pool, { schema }) as unknown as Db;
-  const cms = siteCms(envCredentialResolver(env), cmsFactory ?? wordPressFactory(undefined, env));
+  const factory = cmsFactory ?? wordPressFactory(undefined, env);
+  const connectorKey = connectorKeyFromEnv(env);
+  // The process-wide client is what a job falls back to only when it has no `cmsFor`; the
+  // entry point always gives one: the site's sealed row first, the environment only without
+  // a row (#1234 step 1, ADR-006 §2.2).
+  const cms = siteCms(envCredentialResolver(env), factory);
+  const cmsFor = cmsForJob(
+    sealedFirstSource(db, connectorKey, envCredentialResolver(env)),
+    factory,
+  );
   const stop = new AbortController();
   const onSignal = () => {
     stop.abort();
@@ -104,18 +133,23 @@ export async function main(
   try {
     // Before the first claim and the first heartbeat; stopped while waiting → nothing ran.
     if (!(await awaitRuntimeLogin(oneShot(url), config.env, stop.signal))) return;
+    // ADR-015 §2.4: and only as the worker's role; the API's login records no verification.
+    if (!(await awaitWorkerRole(oneShot(url), config.env, stop.signal))) return;
     await runLoop(
       {
         db,
         reader: cms,
         writer: cms,
+        cmsFor,
         now: () => new Date(),
         publicCheck: publicCheckSettings(config, env),
         // Absent key: nothing is decrypted and a connector check ends `no_credential`.
         // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).
-        connector: { key: connectorKeyFromEnv(env), google: googleConnectClientFromEnv(env) },
+        connector: { key: connectorKey, google: googleConnectClientFromEnv(env) },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
+        // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
+        vat: { vies: boundedViesClient({ env }), rates: RATES },
       },
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
       // and so are the anomaly rules, once a minute (LEV-019 spec §6).

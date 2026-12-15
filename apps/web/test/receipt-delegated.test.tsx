@@ -4,6 +4,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeApi } from "../src/fake-api.js";
+import type { ActionReceipt } from "../src/levyrail-api.js";
 import type { DelegatedExecution } from "../src/levyrail-api.js";
 import { ReceiptPage } from "../src/Receipt.js";
 import { ACTION_A1, ORG_A, twoOrgs } from "./fixtures.js";
@@ -40,7 +41,7 @@ async function receiptWith(extra: DelegatedExecution) {
         execution_mode: "delegated",
         evidence_level: "self_reported",
         execution: { ...r.execution, status: "SUCCEEDED", ...extra },
-      };
+      } as ActionReceipt;
     },
   };
   render(<ReceiptPage api={api} id={ACTION_A1} />);

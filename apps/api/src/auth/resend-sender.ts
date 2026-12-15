@@ -28,6 +28,16 @@ export class EmailSendError extends Error {
 }
 
 /**
+ * What the log may say about a failed send: the fixed text of an `EmailSendError` (a status or
+ * "no answer", never the key, the recipient, the link or the provider's body), and `error` for
+ * anything else (another sender's error may hold an address). A line that only said "failed"
+ * hid the difference between a refused key and a network that never answered (staging, 11/12).
+ */
+export function emailFailureReason(e: unknown): string {
+  return e instanceof EmailSendError ? e.message : "error";
+}
+
+/**
  * The real sender (ADR-005 §2.7, §8 item 6): Resend's HTTP API. One POST with a bounded timeout,
  * **never sent again** (hard rule 5): after a timeout or a cut connection nobody knows whether the
  * message left, and a second send would be a second mutating call. The token row is committed

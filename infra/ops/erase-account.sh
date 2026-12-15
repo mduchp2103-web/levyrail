@@ -8,7 +8,9 @@
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/erase-account.sh --person PERSON_ID --by LABEL --reason TEXT
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/erase-account.sh --person PERSON_ID --by LABEL --reason TEXT --execute
 #
-# * --find-email prints "person=<id> orgs=<ids>" and nothing else. Give "-" instead of the address
+# * --find-email prints "person=<id> orgs=<ids>" and nothing else; the orgs are the roots of the erasure
+#   set (erasure_roots, migration 0108: the orgs where the person has a user and, for a signed-up person,
+#   the account org above their workspace), which are the ones to lock. Give "-" instead of the address
 #   to read it from standard input, so it stays out of the shell history and the process list.
 # * Without --execute it is a dry run: it prints the rows per class the real run would change and
 #   "dry run: nothing changed". The account must already be locked (infra/ops/account-lock.sh lock):
@@ -112,10 +114,10 @@ if [[ $mode == find ]]; then
   # The address travels in the environment and is read inside psql (\getenv), so it is on no command line.
   out=$(ERASE_ADDRESS=$find_email "${PSQL[@]}" <<'SQL'
 \getenv address ERASE_ADDRESS
-SELECT 'person=' || p.id || ' orgs=' || coalesce(string_agg(DISTINCT u.org_id::text, ',' ORDER BY u.org_id::text), '')
-  FROM public.people p LEFT JOIN public.users u ON u.person_id = p.id
-  WHERE p.email = lower(btrim(:'address')) AND p.deleted_at IS NULL
-  GROUP BY p.id;
+SELECT 'person=' || p.id || ' orgs=' || coalesce(
+         (SELECT string_agg(r.org_id::text, ',' ORDER BY r.org_id::text) FROM public.erasure_roots(p.id) r), '')
+  FROM public.people p
+  WHERE p.email = lower(btrim(:'address')) AND p.deleted_at IS NULL;
 SQL
   ) || { echo 'erase-account: the lookup failed.' >&2; exit 1; }
   if [[ -z $out ]]; then
@@ -126,9 +128,11 @@ SQL
   exit 0
 fi
 
-# The orgs the person has users in (the account orgs; the function adds the workspaces under them).
+# The roots of the erasure set (migration 0108, erasure_roots): the orgs the person has users in and,
+# for a signed-up person, the account org above their workspace. lock_account() of a root locks it and
+# its children, which is exactly the set erase_account() erases.
 orgs=$("${PSQL[@]}" -v "person=$person" <<'SQL'
-SELECT u.org_id FROM public.users u WHERE u.person_id = :'person'::uuid ORDER BY u.org_id;
+SELECT r.org_id FROM public.erasure_roots(:'person'::uuid) r ORDER BY r.org_id::text;
 SQL
 ) || { echo 'erase-account: the lookup failed.' >&2; exit 1; }
 # No user row: either no such person or an account already erased and detached; the function says which.
@@ -146,7 +150,7 @@ refuse() {
     audit "refused:$code" >&2
     echo "erase-account: refused: $code" >&2
     if [[ $code == account_not_locked ]]; then
-      echo 'erase-account: lock the account first: infra/ops/account-lock.sh lock ACCOUNT_ORG_ID LABEL REASON (a dry run never locks).' >&2
+      echo 'erase-account: lock the account first: infra/ops/account-lock.sh lock ORG_ID LABEL REASON, for each org --find-email prints, the account org included (a dry run never locks).' >&2
     fi
     exit 3
   fi

@@ -78,6 +78,29 @@ const NO_FEE: ActionReceipt["cost"] = {
 const problem = (status: number, code: string) => new ApiProblem({ status, code });
 const delegated = (a: FakeAction) => (a.status as StatusAdditions).execution_mode === "delegated";
 
+/**
+ * The policy that let a fake action reach its state, as the receipt contract allows it (#1290
+ * nit): an AUTHORIZED or DENIED action without a person's decision was decided by a rule of a
+ * policy version; anything else was left to a person by a workspace without a policy version.
+ */
+function fakePolicy(a: FakeAction): ActionReceipt["policy"] {
+  const auth = a.status.status.authorization;
+  if (a.approval === undefined && (auth === "AUTHORIZED" || auth === "DENIED"))
+    return {
+      version: 1,
+      decision: auth === "AUTHORIZED" ? "ALLOW" : "DENY",
+      matched_rules: [auth === "AUTHORIZED" ? "fake-allow" : "fake-deny"],
+      document_hash: "0".repeat(64),
+    };
+  return {
+    version: null,
+    decision: "REQUIRE_APPROVAL",
+    matched_rules: [],
+    document_hash: null,
+    reason: "no_policy",
+  };
+}
+
 export function createFakeApi(
   seed: readonly FakeOrg[],
   { now = () => new Date("2026-12-01T00:00:00Z") }: { now?: () => Date } = {},
@@ -93,7 +116,12 @@ export function createFakeApi(
     if (action === undefined) throw problem(404, "not_found");
     return action;
   };
-  const set = (action: FakeAction, authorization: string, execution: string, closed: boolean) => {
+  const set = (
+    action: FakeAction,
+    authorization: ActionStatus["status"]["authorization"],
+    execution: ActionStatus["status"]["execution"],
+    closed: boolean,
+  ) => {
     const { status } = action;
     action.status = {
       ...status,
@@ -167,12 +195,22 @@ export function createFakeApi(
         const cms = s.site_id !== null && s.post_id !== null;
         return {
           schema: "levyrail.receipt.v1",
+          receipt_id: `rcpt_${s.action_id}`, // as the contract names it (receipt.ts)
           action_id: s.action_id,
           workflow_id: s.workflow_id,
           type: s.type,
+          execution_mode: s.execution_mode,
+          sandbox: s.sandbox,
+          evidence_level: s.evidence_level,
+          policy: fakePolicy(a),
           target:
             cms && s.site_id !== null && s.post_id !== null
-              ? { site_id: s.site_id, post_id: s.post_id, draft_version: a.draftVersion ?? "1" }
+              ? {
+                  kind: "cms_post",
+                  site_id: s.site_id,
+                  post_id: s.post_id,
+                  draft_version: a.draftVersion ?? "1",
+                }
               : { kind: "generic", ...a.target },
           snapshot: {
             // A CMS action keeps `levyrail.cms_publish.v1`, a generic one is `levyrail.action.v1`
@@ -192,8 +230,14 @@ export function createFakeApi(
             reconciliation_pending: false,
             manual_check_required: s.status.execution === "UNKNOWN",
             attempts: [],
+            report: null,
+            token: null,
           },
-          verification: { status: s.status.verification, results: a.results ?? [] },
+          verification: {
+            status: s.status.verification,
+            planned_checks: [],
+            results: a.results ?? [],
+          },
           cost: a.cost ?? NO_FEE,
           events: a.events ?? [],
         };
@@ -261,7 +305,7 @@ export function createFakeApi(
           },
           closed_at: now().toISOString(),
           evidence_level: "self_reported",
-        } as ActionStatus;
+        };
         return answer(body.resolution);
       }),
     cancelAction: (id) =>

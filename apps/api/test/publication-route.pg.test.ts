@@ -117,7 +117,7 @@ describePg("publication route (ADR-005 §2.11, real Postgres)", () => {
     const s = await startDelegated(pgx.app, t, t.keys[0], { plan: ["http_check"] });
     await reportDelegated(pgx.app, s, "succeeded");
     if (verified)
-      await withOrg(pgx.app, t.org, async (tx) => {
+      await withOrg(pgx.admin, t.org, async (tx) => {
         const [job] = await tx
           .insert(jobs)
           .values({ orgId: t.org, kind: "verify", actionId: s.action, runAfter: T0 })

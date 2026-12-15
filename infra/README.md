@@ -2,7 +2,7 @@
 
 From `infra/`, copy `.env.example` to `.env` and fill in the three database passwords (letters and
 digits only: `POSTGRES_PASSWORD` also goes into a URL). The `action-control` profile below needs a
-fourth, `LEVYRAIL_RUNTIME_ROLE_PASSWORD`.
+fourth, `LEVYRAIL_RUNTIME_ROLE_PASSWORD`, and a fifth, different one, `LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD` (the worker's own login, ADR-015 §2.4).
 Set `LEVYRAIL_DEV_CA_PATH` to the absolute path of `.seed/https/ca.crt` in
 this directory. Run `pwd` from `infra/` to get the absolute directory. The setup
 uses Docker Compose and OpenSSL.
@@ -69,8 +69,8 @@ The `action-control` profile builds the images from the repository, one Dockerfi
 | `worker`  | `worker.Dockerfile` | dispatch, reconcile and verify jobs; waits for `migrate` to finish                   |
 | `api`     | (next PR)           | name reserved until `apps/api/src/main.ts` is on `main`                              |
 
-Set `LEVYRAIL_RUNTIME_ROLE_PASSWORD` in `.env` (see `.env.example`: letters and digits only, it
-goes into a URL), then, from `infra/`:
+Set `LEVYRAIL_RUNTIME_ROLE_PASSWORD` and `LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD` in `.env` (see
+`.env.example`: letters and digits only, they go into URLs, and the two differ), then, from `infra/`:
 
 ```sh
 docker compose --profile action-control up -d --build worker
@@ -78,7 +78,8 @@ docker compose --profile action-control up -d --build worker
 
 Compose starts `postgres`, runs `migrate` to completion, then starts `worker`; both connect to
 `postgres` inside the Compose network, `migrate` as the database owner and `worker` as
-`levyrail_runtime` (a member of `levyrail_app` only; spec LEV-005 §1.3). The images run TypeScript
+`levyrail_worker_runtime` (a member of `levyrail_worker` only, which reaches `levyrail_app`
+through it; ADR-015 §2.4; the API's `levyrail_runtime` is a member of `levyrail_app` only). The images run TypeScript
 with `tsx` (the repository has no build step) and run as the unprivileged `node` user. Supply CMS
 credentials through the server credential resolver using distinct references for each site.
 The development CA is mounted from the host, never copied into an image.

@@ -56,10 +56,11 @@ export function Logo({ size = 32 }: { size?: number }) {
       </defs>
       <circle cx="60" cy="60" r="52" fill="#111" />
       <g clipPath={`url(#${clip})`} stroke="#fff" strokeLinecap="round" fill="none">
-        <path
-          d="M44.3 120.8A108.2 108.2 0 0 1 120.8 44.3M22.2 114.9A131 131 0 0 1 114.9 22.2"
-          strokeWidth="5"
-        />
+        {/* Two paths of length 1 each, so the slow-page mark (busy.tsx) can run them in CSS. */}
+        <g className="rails" strokeWidth="5">
+          <path pathLength={1} d="M44.3 120.8A108.2 108.2 0 0 1 120.8 44.3" />
+          <path pathLength={1} d="M22.2 114.9A131 131 0 0 1 114.9 22.2" />
+        </g>
         <path
           d="M51.6 114.8 20.2 103.8M57.8 100.7 28.3 85.1M65.9 87.6 39.2 67.9M76 76 52.4 52.4M87.6 65.9 67.9 39.2M100.7 57.8 85.1 28.3M114.8 51.6 103.8 20.2"
           strokeWidth="4.4"

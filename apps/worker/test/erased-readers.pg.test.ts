@@ -120,7 +120,8 @@ describePg("an erased org and the worker's readers (real Postgres)", () => {
       await queryRows<{ a: string; e: string; v: string; open: number; results: number }>(
         pgx.admin,
         sql`select authorization_status as a, execution_status as e, verification_status as v,
-                   (select count(*)::int from jobs j where j.action_id = x.id and j.status in ('queued', 'claimed')) as open,
+                   (select count(*)::int from jobs j where j.action_id = x.id and j.status in ('queued', 'claimed')
+                      and j.kind not in ('receipt_sign', 'receipt_resign')) as open,
                    (select count(*)::int from verification_results r where r.action_id = x.id) as results
             from actions x where x.id = ${id}::uuid`,
       )

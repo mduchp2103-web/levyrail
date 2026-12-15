@@ -155,7 +155,9 @@ describePg("alerts enter the chat queue with their cause (0100, real Postgres)",
     const s = await startDelegated(app, t, t.keys[0], { plan: ["http_check"] });
     await reportDelegated(app, s, "succeeded");
     await before?.(s.action);
-    return withOrg(app, t.org, async (tx) => {
+    // The evidence is written by the owner (0107: the app's role cannot); the mismatch itself
+    // is recorded by the app's role, as before.
+    const seq = await withOrg(pgx.admin, t.org, async (tx) => {
       const [job] = await tx
         .select()
         .from(jobs)
@@ -200,10 +202,13 @@ describePg("alerts enter the chat queue with their cause (0100, real Postgres)",
         })
         .returning();
       await tx.execute(sql`select finish_job(${jobId}::uuid, 'cancelled', null)`);
+      return ev?.seq ?? -1;
+    });
+    return withOrg(app, t.org, async (tx) => {
       const outcome = await recordVerificationMismatch(tx, {
         actionId: s.action,
         failedChecks: ["http_check"],
-        verificationEventSeq: ev?.seq ?? -1,
+        verificationEventSeq: seq,
         receiptUrl: `https://app.levyrail.test/actions/${s.action}`,
       });
       return { action: s.action, outcome };
