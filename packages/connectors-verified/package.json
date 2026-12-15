@@ -12,5 +12,9 @@
   "dependencies": {
     "@levyrail/actions-core": "workspace:*",
     "@levyrail/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@solana/kit": "8.6.0",
+    "@x402/svm": "2.34.0"
   }
 }
