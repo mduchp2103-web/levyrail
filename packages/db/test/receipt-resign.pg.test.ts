@@ -1,0 +1,299 @@
+// REAL POSTGRES: migration 0118, queue_receipt_resign (ADR-018a §2.7; §4 test 7, database part).
+// After a key is revoked, the ops script (as the table owner) queues one receipt_resign job for
+// every action whose LATEST version is signed only by revoked keys, in an org that is not erased;
+// never for an action that was never signed. The re-sign job then signs the same bytes with a key
+// that is not revoked (0117). Tenants A and B, C for the erasure; two sites (A's and B's).
+import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { type CheckOutcome, cmsDrafts, jobs, recordVerification, withOrg } from "../src/index.js";
+import { T0, action, authorize, move, queue, workflow } from "./action-fixtures.js";
+import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
+import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
+
+type K = "A" | "B" | "C";
+type Claim = { job_id: string; claim_token: string; action_id: string };
+type Key = { kid: string; raw: Buffer; priv: KeyObject; iss: string };
+type Json = null | string | number | Json[] | { [k: string]: Json };
+
+const ISS = "https://api.resign.example";
+const ISS_RETIRED = "https://api.resign-retired.example";
+
+/** RFC 8785 for the payload's shapes: sorted keys, no spaces; strings and integers only. */
+const jcs = (v: Json): string =>
+  Array.isArray(v)
+    ? `[${v.map(jcs).join(",")}]`
+    : v !== null && typeof v === "object"
+      ? `{${Object.keys(v)
+          .sort()
+          .map((k) => `${JSON.stringify(k)}:${jcs(v[k] ?? null)}`)
+          .join(",")}}`
+      : JSON.stringify(v);
+
+const newKey = (iss: string): Key => {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const raw = Buffer.from(publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+  const h = createHash("sha256").update(raw).digest("hex").slice(0, 8);
+  return { kid: `lr-202612-${h}`, raw, priv: privateKey, iss };
+};
+const sha = (b: Buffer) => createHash("sha256").update(b).digest();
+
+describePg("queue_receipt_resign (0118, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  const ten = {} as Record<K, DelegatedTenant>;
+  const old = newKey(ISS);
+  const fresh = newKey(ISS);
+  const retired = newKey(ISS_RETIRED);
+  let n = 0;
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    for (const k of ["A", "B", "C"] as const) {
+      const t = await delegatedTenant(pgx, k, 100_000_000n);
+      await pgx.admin.insert(cmsDrafts).values(
+        Array.from({ length: 12 }, (_, i) => ({
+          orgId: t.org,
+          siteId: t.site,
+          postId: String(500 + i),
+        })),
+      );
+      ten[k] = t;
+    }
+    // The first key of each issuer is active at once. `fresh` is added 25 hours ahead; setup only,
+    // as the owner with the guard off, its activation is moved into the past.
+    for (const key of [old, retired])
+      await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [
+        key.kid,
+        key.raw,
+        key.iss,
+      ]);
+    await pgx.adminPool.query(
+      "select add_receipt_signing_key($1, $2, $3, now() + interval '25 hours')",
+      [fresh.kid, fresh.raw, fresh.iss],
+    );
+    await pgx.adminPool.query(`begin;
+      alter table receipt_signing_keys disable trigger user;
+      update receipt_signing_keys set activated_at = now() - interval '1 minute' where kid = '${fresh.kid}';
+      alter table receipt_signing_keys enable trigger user;
+      commit;`);
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  const succeeded = async (k: K) => {
+    const t = ten[k];
+    const w = await withOrg(pgx.app, t.org, (tx) => workflow(tx, t, `w${String(++n)}`));
+    const a = await withOrg(pgx.app, t.org, (tx) => action(tx, t, w, `s${String(n)}`));
+    await withOrg(pgx.app, t.org, (tx) => authorize(tx, t, a));
+    await withOrg(pgx.app, t.org, (tx) => queue(tx, t, a));
+    await withOrg(pgx.app, t.org, (tx) =>
+      move(tx, t.org, a.id, "execution", "QUEUED", "DISPATCHING"),
+    );
+    await move(pgx.admin, t.org, a.id, "execution", "DISPATCHING", "SUCCEEDED");
+    return a.id;
+  };
+  const claimOf = async (k: K, actionId: string, kind = "receipt_sign"): Promise<Claim> => {
+    const got = await withOrg(pgx.worker, ten[k].org, (tx) =>
+      queryRows<Claim>(
+        tx,
+        sql`select job_id, claim_token, action_id from claim_jobs(1000, clock_timestamp(), 600, array[${kind}])`,
+      ),
+    );
+    const mine = got.find((c) => c.action_id === actionId);
+    if (mine === undefined) throw new Error(`no ${kind} job was claimed for the action`);
+    return mine;
+  };
+  const input = async (k: K, c: Claim) =>
+    (
+      await withOrg(pgx.worker, ten[k].org, (tx) =>
+        queryRows<{ p: Record<string, Json> }>(
+          tx,
+          sql`select receipt_sign_input(${c.job_id}::uuid, ${c.claim_token}::uuid) as p`,
+        ),
+      )
+    )[0]?.p ?? {};
+  /** Signs the content at a version with a key and stores it through the writer. */
+  const signAs = async (k: K, c: Claim, p: Record<string, Json>, version: number, key: Key) => {
+    const payload = Buffer.from(jcs({ ...p, iss: key.iss, receipt_version: version }), "utf8");
+    return withOrg(pgx.worker, ten[k].org, (tx) =>
+      queryRows<{ v: number }>(
+        tx,
+        sql`select record_receipt_signature(${c.job_id}::uuid, ${c.claim_token}::uuid, ${payload},
+              ${sha(payload)}, ${key.kid}, ${sign(null, payload, key.priv)}, clock_timestamp()) as v`,
+      ),
+    ).then((r) => r[0]?.v);
+  };
+  /** A re-sign job inserted by the owner (as queue_receipt_resign would), then claimed. */
+  const resignJob = async (k: K, actionId: string) => {
+    await pgx.admin
+      .insert(jobs)
+      .values({
+        orgId: ten[k].org,
+        kind: "receipt_resign",
+        actionId,
+        runAfter: new Date(Date.now() - 1000),
+      })
+      .onConflictDoNothing();
+    return claimOf(k, actionId, "receipt_resign");
+  };
+  const verified = async (k: K, actionId: string, result: CheckOutcome["result"]) => {
+    const t = ten[k];
+    const [j] = await withOrg(pgx.app, t.org, (tx) =>
+      tx.insert(jobs).values({ orgId: t.org, kind: "verify", actionId, runAfter: T0 }).returning(),
+    );
+    const [v] = (
+      await queryRows<{ job_id: string; claim_token: string }>(
+        pgx.worker,
+        sql`select job_id, claim_token from claim_jobs(1000, ${T0.toISOString()}::timestamptz, 60, array['verify'])`,
+      )
+    ).filter((r) => r.job_id === j?.id);
+    await withOrg(pgx.worker, t.org, (tx) =>
+      recordVerification(
+        tx,
+        { jobId: v?.job_id ?? "", claimToken: v?.claim_token ?? "", orgId: t.org, actionId },
+        [
+          {
+            check: "rest_readback",
+            result,
+            evidence: { status: "publish" },
+            checkedAt: new Date(T0.getTime() + 1000),
+          },
+        ],
+        new Date(T0.getTime() + 2000),
+      ),
+    );
+  };
+  /** Version 1 signed by the given keys (the first by the sign job, the others by re-sign jobs). */
+  const signedV1 = async (k: K, keys: Key[]) => {
+    const a = await succeeded(k);
+    const c = await claimOf(k, a);
+    const p = await input(k, c);
+    for (const [i, key] of keys.entries())
+      expect(await signAs(k, i === 0 ? c : await resignJob(k, a), p, 1, key)).toBe(1);
+    return a;
+  };
+  const queuedResign = async () =>
+    (
+      await queryRows<{ action_id: string }>(
+        pgx.admin,
+        sql`select action_id from jobs where kind = 'receipt_resign' and status = 'queued' order by action_id`,
+      )
+    ).map((r) => r.action_id);
+
+  it("queues exactly the actions whose latest version is signed only by revoked keys, in orgs not erased, for each tenant", async () => {
+    // Only the revoked key, in A and in B: queued.
+    const onlyOldA = await signedV1("A", [old]);
+    const onlyOldB = await signedV1("B", [old]);
+    // Also by a key that is not revoked: not queued.
+    const bothA = await signedV1("A", [old, fresh]);
+    // By a key that is only retired: its signature stays valid, not queued.
+    const retiredB = await signedV1("B", [retired]);
+    // Latest version by the revoked key only, an older one by a good key: queued.
+    const latestOldB = await signedV1("B", [fresh]);
+    await verified("B", latestOldB, "pass");
+    const c2 = await claimOf("B", latestOldB);
+    expect(await signAs("B", c2, await input("B", c2), 2, old)).toBe(2);
+    // The reverse: an older version by the revoked key only, the latest by a good key: not queued.
+    const latestFreshA = await signedV1("A", [old]);
+    await verified("A", latestFreshA, "pass");
+    const c3 = await claimOf("A", latestFreshA);
+    expect(await signAs("A", c3, await input("A", c3), 2, fresh)).toBe(2);
+    // Never signed: not queued (no back-signing).
+    const neverA = await succeeded("A");
+    // An erased org's action signed by the revoked key: not queued.
+    const erasedC = await signedV1("C", [old]);
+    const [person] = await queryRows<{ id: string }>(
+      pgx.admin,
+      sql`with p as (insert into people (id, email) values (gen_random_uuid(), 'owner@c.example') returning id)
+          insert into users (id, org_id, display_name, person_id)
+          select gen_random_uuid(), ${ten.C.org}::uuid, 'owner', p.id from p returning person_id as id`,
+    );
+    await withOrg(pgx.worker, ten.C.org, (tx) =>
+      tx.execute(
+        sql`select finish_job(d.job_id, 'done', d.claim_token)
+            from claim_jobs(1000, ${T0.toISOString()}::timestamptz, 600, array['dispatch']) d`,
+      ),
+    );
+    await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [
+      ten.C.org,
+    ]);
+    await pgx.adminPool.query(
+      "select class from erase_account($1::uuid, 'operator one', 'request', false)",
+      [person?.id],
+    );
+
+    await pgx.adminPool.query("select retire_receipt_signing_key($1)", [retired.kid]);
+    // Before the revocation nothing is stale.
+    expect((await pgx.adminPool.query("select queue_receipt_resign() as n")).rows[0]).toEqual({
+      n: 0,
+    });
+    await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'compromised')", [old.kid]);
+    expect((await pgx.adminPool.query("select queue_receipt_resign() as n")).rows[0]).toEqual({
+      n: 3,
+    });
+    const want = [onlyOldA, onlyOldB, latestOldB].sort();
+    expect(await queuedResign()).toEqual(want);
+    for (const a of [bothA, retiredB, latestFreshA, neverA, erasedC])
+      expect(await queuedResign()).not.toContain(a);
+    // The jobs belong to the action's own org.
+    const orgs = await queryRows<{ action_id: string; org_id: string }>(
+      pgx.admin,
+      sql`select action_id, org_id from jobs where kind = 'receipt_resign' and status = 'queued'`,
+    );
+    for (const r of orgs) expect(r.org_id).toBe(r.action_id === onlyOldA ? ten.A.org : ten.B.org);
+    // A second run queues nothing more: the queued jobs cover them.
+    expect((await pgx.adminPool.query("select queue_receipt_resign() as n")).rows[0]).toEqual({
+      n: 0,
+    });
+    expect(await queuedResign()).toEqual(want);
+
+    // The re-sign jobs sign the same bytes with the good key, at the same version. One claim takes
+    // them all (claim_jobs is cross-org); each is used in its own org.
+    const claimed = await withOrg(pgx.worker, ten.A.org, (tx) =>
+      queryRows<Claim>(
+        tx,
+        sql`select job_id, claim_token, action_id
+            from claim_jobs(1000, clock_timestamp(), 600, array['receipt_resign'])`,
+      ),
+    );
+    expect(claimed.map((c) => c.action_id).sort()).toEqual(want);
+    for (const [k, a, v] of [
+      ["A", onlyOldA, 1],
+      ["B", onlyOldB, 1],
+      ["B", latestOldB, 2],
+    ] as const) {
+      const r = claimed.find((c) => c.action_id === a) ?? ({} as Claim);
+      expect(await signAs(k, r, await input(k, r), v, fresh)).toBe(v);
+      const rows = await queryRows<{ kid: string; payload: Buffer }>(
+        pgx.admin,
+        sql`select kid, payload from receipt_signatures where action_id = ${a}::uuid and receipt_version = ${v}`,
+      );
+      expect(rows.map((x) => x.kid).sort()).toEqual([old.kid, fresh.kid].sort());
+      const [x, y] = rows.map((x) =>
+        Buffer.from(x.payload).toString("utf8").replace(fresh.iss, ""),
+      );
+      expect(x).toBe(y);
+    }
+    // Once re-signed, the action is no longer stale.
+    expect((await pgx.adminPool.query("select queue_receipt_resign() as n")).rows[0]).toEqual({
+      n: 0,
+    });
+  });
+
+  it("no runtime role may execute it", async () => {
+    const rows = await queryRows<{ role: string; run: boolean }>(
+      pgx.admin,
+      sql`select r.rolname::text as role, has_function_privilege(r.oid, 'queue_receipt_resign()', 'EXECUTE') as run
+            from pg_roles r
+           where r.rolname in ('levyrail_app', 'levyrail_auth', 'levyrail_ops', 'levyrail_worker')
+           order by 1`,
+    );
+    expect(rows).toHaveLength(4);
+    expect(rows.filter((r) => r.run)).toEqual([]);
+    await expectDbError(
+      withOrg(pgx.worker, ten.A.org, (tx) => tx.execute(sql`select queue_receipt_resign()`)),
+      /permission denied/,
+    );
+  });
+});
