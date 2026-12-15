@@ -389,69 +389,39 @@ describePg("queue_receipt_resign (0118, real Postgres)", () => {
     for (const r of orgs) expect((r as unknown as { same: boolean }).same).toBe(true);
   });
 
-  it("does not deadlock with defer_job on a claimed re-sign job, in either order (C4 S2)", async () => {
+  it("a claimed re-sign job is never doubled, a deferral is not held up, and a job that ended without a signature is not queued again (C4 S2, S4)", async () => {
     const key = await issuerKey("https://api.resign-race.example");
     const x = { A: await signedV1("A", [key]), B: await signedV1("B", [key]) };
     await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'compromised')", [key.kid]);
     // A claimed re-sign job for each (inserted by the owner, as an earlier run would).
     const claim = { A: await resignJob("A", x.A), B: await resignJob("B", x.B) };
-    const defer = (k: "A" | "B", c: Claim) =>
-      withOrg(pgx.worker, ten[k].org, (tx) =>
-        queryRows<{ r: string }>(
-          tx,
-          sql`select defer_job(${c.job_id}::uuid, ${c.claim_token}::uuid, clock_timestamp() + interval '1 hour') as r`,
-        ),
-      ).then((r) => r[0]?.r);
-
-    // 1. A deferral in flight (A): the run waits for it, then finds the job queued again and
-    //    queues only B's action.
-    let ran = false;
-    let run: Promise<number> | undefined;
+    // While they are claimed, a run queues nothing beside them.
+    await runQueue();
+    expect(await resignJobs(x.A)).toEqual(["claimed"]);
+    expect(await resignJobs(x.B)).toEqual(["claimed"]);
+    // A deferral in flight is not held up by a run (the run never takes A's lock), and a run
+    // during it queues nothing for A; once committed, A's job is queued again, alone.
     await withOrg(pgx.worker, ten.A.org, async (tx) => {
       const [r] = await queryRows<{ r: string }>(
         tx,
         sql`select defer_job(${claim.A.job_id}::uuid, ${claim.A.claim_token}::uuid, clock_timestamp() + interval '1 hour') as r`,
       );
       expect(r?.r).toBe("deferred");
-      run = runQueue().then((n) => {
-        ran = true;
-        return n;
-      });
-      await new Promise((r) => setTimeout(r, 500));
-      expect(ran).toBe(false);
+      await runQueue();
     });
-    // claim_jobs is cross-org, so jobs of earlier tests may be counted too; these two decide.
-    expect(await run).toBeGreaterThanOrEqual(1);
     expect(await resignJobs(x.A)).toEqual(["queued"]);
-    expect(await resignJobs(x.B)).toEqual(["claimed", "queued"]);
-
-    // 2. A run in flight (B's job is already queued; make A's claimed again first): the deferral
-    //    waits for it, then ends the claimed job as done, since the run's queued job covers it.
-    const again = await withOrg(pgx.worker, ten.A.org, (tx) =>
-      queryRows<Claim>(
-        tx,
-        sql`select job_id, claim_token, action_id
-            from claim_jobs(1000, clock_timestamp() + interval '2 hours', 600, array['receipt_resign'])`,
+    // B's job ends without a signature (as the worker ends one on drift, held for review): the
+    // action stays stale, but no later run queues it again.
+    await withOrg(pgx.worker, ten.B.org, (tx) =>
+      tx.execute(
+        sql`select finish_job(${claim.B.job_id}::uuid, 'done', ${claim.B.claim_token}::uuid)`,
       ),
     );
-    const cA = again.find((c) => c.action_id === x.A);
-    if (cA === undefined) throw new Error("A's deferred job was not claimed again");
-    const c = await pgx.adminPool.connect();
-    try {
-      await c.query("begin");
-      await c.query("select queue_receipt_resign() as n");
-      let deferred = false;
-      const d = defer("A", cA).then((r) => {
-        deferred = true;
-        return r;
-      });
-      await new Promise((r) => setTimeout(r, 500));
-      expect(deferred).toBe(false);
-      await c.query("commit");
-      expect(await d).toBe("done");
-    } finally {
-      c.release();
-    }
-    expect(await resignJobs(x.A)).toEqual(["done", "queued"]);
+    await runQueue();
+    await runQueue();
+    expect(await resignJobs(x.B)).toEqual(["done"]);
+    // The loop's stop rule: a run that returns fewer than its limit has exhausted the scan.
+    expect(await runQueue(1000)).toBeLessThan(1000);
+    expect(await runQueue()).toBe(0);
   });
 });

@@ -330,11 +330,13 @@ Old signatures stay valid; verifiers report `valid_key_retired` (ADR-018 §6).
   action has since been signed at a newer version by a key that is not revoked (a `receipt_sign`
   job queued during the outage ran after the re-sign job) needs no review; the ops script leaves
   it out. The function (`queue_receipt_resign(limit)`, 0118, owner only) works in batches: it
-  starts from the revoked keys' signatures, skips actions that already have a queued re-sign
-  job, takes at most `limit` actions (default 500) in action id order, locks them `FOR KEY SHARE`
-  in that order before it inserts (so a `defer_job` in flight and the run never wait on each other
-  in a cycle), and returns the number it queued; the ops script calls it until it returns 0, so no
-  single transaction holds every action a key signed (C4 S2, S3 on #1436). It refuses any caller
+  starts from the revoked keys' signatures and takes at most `limit` actions (default 500) in
+  action id order. It skips an action whose re-sign job is queued or claimed, and one whose re-sign
+  job created after that revocation has ended (it ended without a signature: drift, held for
+  review), so repeated calls converge. It locks its batch `FOR KEY SHARE` in id order before it
+  inserts, so a `defer_job` in flight and the run never wait on each other in a cycle, and returns
+  the number it queued. The ops script calls it, each call in its own transaction, until it
+  returns fewer than `limit` (C4 S2, S3, S4 on #1436). It refuses any caller
   that is not `READ COMMITTED` and runs in its own `READ COMMITTED`
   transaction after the revocation has committed: the writer reads the key row `FOR SHARE` (§2.4
   step 4), so the set it selects can no longer grow. For the same reason it never runs inside the
