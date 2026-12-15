@@ -498,33 +498,35 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
     const asA = (run: (tx: Db) => Promise<unknown>) => withOrg(app, ten.A.org, run);
     const leak = /SUCCEEDED|DISPATCHING|is not allowed|, not /;
     for (const attempt of [
-      asA((tx) =>
-        tx.insert(actionEvents).values({
-          orgId: ten.B.org,
-          actionId: b.id,
-          axis: "execution",
-          fromStatus: "PENDING",
-          toStatus: "QUEUED",
-          actorKind: "system",
-          source: "dispatch",
-          occurredAt: T0,
-        }),
-      ),
-      asA((tx) =>
-        tx.insert(publishAttempts).values({
-          orgId: ten.B.org,
-          actionId: b.id,
-          attemptNo: 1,
-          siteId: ten.B.site,
-          postId: "1",
-          snapshotHash: hex("x"),
-          startedAt: T0,
-        }),
-      ),
+      () =>
+        asA((tx) =>
+          tx.insert(actionEvents).values({
+            orgId: ten.B.org,
+            actionId: b.id,
+            axis: "execution",
+            fromStatus: "PENDING",
+            toStatus: "QUEUED",
+            actorKind: "system",
+            source: "dispatch",
+            occurredAt: T0,
+          }),
+        ),
+      () =>
+        asA((tx) =>
+          tx.insert(publishAttempts).values({
+            orgId: ten.B.org,
+            actionId: b.id,
+            attemptNo: 1,
+            siteId: ten.B.site,
+            postId: "1",
+            snapshotHash: hex("x"),
+            startedAt: T0,
+          }),
+        ),
     ]) {
       let message = "";
       try {
-        await attempt;
+        await attempt();
       } catch (err) {
         for (let e: unknown = err; e instanceof Error; e = e.cause) message += `${e.message}\n`;
       }

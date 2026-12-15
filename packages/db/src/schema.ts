@@ -4440,7 +4440,8 @@ export const receiptSigningKeys = pgTable(
     ),
     check(
       "receipt_signing_keys_issuer",
-      sql`${t.issuer} ~ '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$' OR ${t.issuer} ~ '^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$'`,
+      // The contract's ReceiptIssuer (0116): DNS labels of at most 63 characters, 267 in all.
+      sql`length(${t.issuer}) <= 267 AND (${t.issuer} ~ '^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$' OR ${t.issuer} ~ '^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$')`,
     ),
     check(
       "receipt_signing_keys_revoke_reason",

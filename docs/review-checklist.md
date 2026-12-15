@@ -18,6 +18,10 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is the reviewer on a model different from the author's (C4 for `core`; for other code PRs
       the session that commented "[Cn] nhận review #<PR>"; C1 for C4's PRs)?
 
+- [ ] Is every public text of the PR (description, comments, commits, docs) neutral English, with
+      no person's name, no "needs <person> approval", no decision list addressed to a person and no
+      Vietnamese summary? Those go to the private ops tracker (CLAUDE.md rule 13).
+
 ## 1. Tenant
 
 - [ ] Does tenant scope (org, agent) come only from the key/credential, never from the body?

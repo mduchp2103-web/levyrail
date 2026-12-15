@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
 
 /**
@@ -21,6 +22,24 @@ export interface PublicReceipt {
       readonly checked_at: string;
     }[];
   };
+  /**
+   * Spec §6.6d, both `planned`: absent until signing runs on production. Read as `unknown`: only
+   * an array and a string or null are used, anything else shows no signature line.
+   */
+  readonly signatures?: unknown;
+  readonly unsigned_reason?: unknown;
+}
+
+/**
+ * The receipt's signature line (ADR-018 §7). Only `signatures: []` gives one: "not signed" with
+ * the case `unsigned_reason` names. Present signatures give none until the verifier of ADR-018 §6
+ * is wired, so this page never says "signed" on its own; absent or ill-typed fields give none.
+ */
+function unsignedNote(r: PublicReceipt) {
+  if (!Array.isArray(r.signatures)) return null;
+  const reason = r.unsigned_reason;
+  if (reason !== undefined && reason !== null && typeof reason !== "string") return null;
+  return unsignedVerdict(r.signatures, reason);
 }
 
 type State =
@@ -127,6 +146,7 @@ export function PublicReceiptPage({
     );
   const { receipt } = state;
   const passed = receipt.verification.checks;
+  const signature = unsignedNote(receipt);
   return (
     <main>
       <h1>Levyrail receipt</h1>
@@ -149,6 +169,7 @@ export function PublicReceiptPage({
           </>
         )}
       </dl>
+      {signature !== null && <SignatureNote verdict={signature} />}
       <h2>Checks that passed</h2>
       <ul>
         {passed.map((c, i) => (
