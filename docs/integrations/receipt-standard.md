@@ -1,8 +1,8 @@
 # Levyrail receipt standard: signed receipts and anchoring
 
-- Status: **specified, not live.** Neither signing nor anchoring runs on production yet. Every
-  "Levyrail does" below means "Levyrail will do, as specified", until the status line of each part
-  says otherwise. The verifier libraries named here are specified and not published.
+- Status: **specified, not live.** Neither signing nor anchoring runs on production yet. Read every
+  "Levyrail does" below as "Levyrail will do, as specified", until the table in §9 marks that part
+  live. The verifier libraries named here are specified and not published.
 - Sources: ADR-018 (the signed payload and the verifier), ADR-018a (keys and signatures), ADR-020
   §2.7 and §3.6 (`v2`), ADR-023 (anchoring). When this document and an ADR disagree, the ADR wins
   and this document is fixed.
@@ -13,14 +13,14 @@
 
 ## 1. What a receipt proves, and what it does not
 
-A Levyrail receipt records one action of an AI agent: what was approved, whether it ran, and what
-an independent read found afterwards. A **signed** receipt adds that Levyrail recorded exactly
-these fields, and a later change would break the signature. An **anchored** receipt adds that the
-signature existed no later than a block on a public chain.
+A Levyrail receipt records one action of an AI agent: what was approved, whether it ran, and what an
+independent read found afterwards. A **signed** receipt also shows that Levyrail recorded exactly
+these fields: any later change breaks the signature. An **anchored** receipt also shows that the
+signature existed no later than the time of a block on a public chain.
 
 It does **not** prove:
 
-- that what Levyrail recorded is true: it attests what Levyrail recorded;
+- that what Levyrail recorded is true, only that Levyrail recorded it;
 - that the action happened at a given time: only that the signed receipt existed by the anchoring
   block's time;
 - that no receipt was left out of a day's batch;
@@ -31,10 +31,10 @@ It does **not** prove:
 "Signed" never means "verified". A signed receipt may show `FAILED`, `UNKNOWN` or `NOT_CHECKED`;
 only a `verification.status` of `VERIFIED` means an independent read confirmed the result.
 
-Two more things a reader should know: the `tree_size` written on chain shows the day's number of
-signatures, across all customers, only up to a power-of-two bucket; and after an org's data is
-erased, Levyrail can no longer rebuild that org's leaves, though a copy of a receipt that holds its
-salt still verifies.
+Two more things a reader should know: the `tree_size` written on chain reveals the day's number of
+signatures, across all customers, only rounded up to a power of two (at least 16); and after an
+org's data is erased, Levyrail can no longer rebuild that org's leaves, though a copy of a receipt
+that holds its salt still verifies.
 
 ## 2. The signed payload
 
@@ -128,9 +128,9 @@ Levyrail members:
   `active`. An `active` key may have an `activated_at` in the future, so a cached JWKS knows it
   before its first signature. Every revoked key also carries `untrusted_from` (§6.4). No private
   member (`d`) is ever listed.
-- Retired and revoked keys stay listed for ever. Only a JWK with `kty` `OKP`, `crv` `Ed25519`, `alg`
-  `EdDSA` and a 32-byte `x` is used; any other is treated as absent. A `status` a verifier does not
-  know counts as `revoked`.
+- Retired and revoked keys stay listed permanently. Only a JWK with `kty` `OKP`, `crv` `Ed25519`,
+  `alg` `EdDSA` and a 32-byte `x` is used; any other is treated as absent. A `status` a verifier
+  does not know counts as `revoked`.
 - Staging and production never share a key: each key belongs to one issuer.
 
 ## 5. Verifying one JWS
@@ -196,9 +196,9 @@ diagnostic `untrusted_payload` may be returned, which must never be shown as sig
 
 ## 6. Anchoring
 
-Once a day, Levyrail commits the signatures that are not yet in a batch and were made before the
-day's cut to one Merkle root, and writes the root on Base and on Solana. No customer data goes on
-chain. A day with no signature writes nothing.
+Once a day, Levyrail takes every signature made before the day's cut that is not yet in a batch,
+commits them to one Merkle root, and writes that root on Base and on Solana. No customer data goes
+on chain. A day with no signature writes nothing.
 
 ### 6.1 Leaves and the tree
 
@@ -318,11 +318,13 @@ No library is needed to check the on-chain part:
 
 ## 7. Test vectors
 
-Planned, shared by both libraries (not merged yet):
+Shared by both libraries:
 
-- `tests/contract/fixtures/signed-receipts/`: one valid JWS and each failing case of §5, with test
-  keys made for the vectors and marked so;
-- `tests/contract/fixtures/receipt-anchors/`: proofs for `included`, `not_included`,
+- `tests/contract/fixtures/signed-receipts/` (on `main`): the canonical form (`canonicalize.json`),
+  the payload check (`payloads.json`) and the JWS results of §5 (`jws.json`, run by the TypeScript
+  library today), with test keys made for the vectors and marked so. The receipt-level cases (`payload_mismatch`,
+  `older_version_signed`) are planned;
+- `tests/contract/fixtures/receipt-anchors/` (planned): proofs for `included`, `not_included`,
   `label_mismatch` and `malformed`, plus the transparency-dev Merkle reference vectors.
 
 A verifier in another language should pass both sets.
@@ -336,13 +338,14 @@ A verifier in another language should pass both sets.
 
 ## 9. Status of each part
 
-| Part                                                    | Status                          |
-| ------------------------------------------------------- | ------------------------------- |
-| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020)    | Specified; signing not live     |
-| `verifyReceipt` (TypeScript), `verify_receipt` (Python) | Specified; not written          |
-| Anchoring (ADR-023)                                     | Specified; not live             |
-| Anchor addresses document                               | Specified; no address published |
-| Test vectors                                            | Planned                         |
+| Part                                                 | Status                                                                   |
+| ---------------------------------------------------- | ------------------------------------------------------------------------ |
+| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020) | Specified; signing not live                                              |
+| `verifyReceipt` (TypeScript)                         | Written, JWS level; not published                                        |
+| Python verifier                                      | Canonical form and payload check written; `verify_receipt` (JWS) planned |
+| Anchoring (ADR-023)                                  | Specified; not live                                                      |
+| Anchor addresses document                            | Specified; no address published                                          |
+| Test vectors                                         | JWS level on `main`; rest planned                                        |
 
 This table is updated in the same PR that makes a part live. Public pages say "signed" or "anchored"
 only once that part runs on production.
