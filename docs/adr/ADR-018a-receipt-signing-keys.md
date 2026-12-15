@@ -241,7 +241,16 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   give no `target` at all. Both receipts show this same value as `target.host`: the public receipt
   takes it instead of the host of the `public_url` evidence link, which stays a link; the private
   receipt gains it for a `cms_post` (C3 contract and spec, C2 route). `compareReceipt`'s strict
-  rule then holds for both shapes.
+  rule then holds for both shapes. Every reader (API routes, UI, SDK) takes `target.host` from
+  this builder (`receipt_payload_core`, or the stored signed payload), never recomputes it from
+  `base_url`: `receipt_link_host` is a string rule, not a WHATWG URL parse, and the two can differ
+  for URLs the HTTPS check on `cms_sites.base_url` admits (an empty port, a trailing-dot or
+  short-form IPv4, percent-encoded or non-ASCII hosts; C4 S1 on #1405). The shared vectors of
+  #1394 cover the host rule, not the URL-to-host step.
+- **`schema`** is `levyrail.signed_receipt.v1` for every action today, with no `undoes` field:
+  `actions.undoes_action_id` exists in no migration yet. ADR-020's migration that adds it must
+  extend `receipt_payload_core` in the same PR (v2 = v1 plus `undoes`, ADR-020 §3.6), with a
+  version test (C4 S2 on #1405).
 - `jobs_one_open_per_action_kind` (0013: one queued or claimed job per action and kind) leaves out
   the two new kinds; instead a partial unique index allows at most one **queued** job of each of
   them per action. A claimed `receipt_sign` job and one queued behind it may coexist, so an event
