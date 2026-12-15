@@ -19,6 +19,7 @@ import { ExactSvmScheme } from "@x402/svm/exact/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const PINNED = "2.34.0";
+const KIT = "8.6.0";
 const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
@@ -26,19 +27,20 @@ const DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 const MINT = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 const BLOCKHASH = "EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N";
 
-function installedVersion(): string {
+// The version of the copy that `entry` resolves to: the package.json named `name` above it.
+function installedVersion(name: string, entry: string): string {
   const require = createRequire(import.meta.url);
-  let dir = dirname(require.resolve("@x402/svm/exact/client"));
+  let dir = dirname(require.resolve(entry));
   for (;;) {
     const file = join(dir, "package.json");
     try {
       const json = JSON.parse(readFileSync(file, "utf8")) as { name?: unknown; version?: unknown };
-      if (json.name === "@x402/svm" && typeof json.version === "string") return json.version;
+      if (json.name === name && typeof json.version === "string") return json.version;
     } catch {
       // not this directory
     }
     const up = dirname(dir);
-    if (up === dir) throw new Error("@x402/svm package.json not found");
+    if (up === dir) throw new Error(`${name} package.json not found`);
     dir = up;
   }
 }
@@ -91,7 +93,14 @@ interface Memo {
   data: string;
 }
 
-async function stockMemos(extra: Record<string, unknown>): Promise<Memo[]> {
+interface Built {
+  memos: Memo[];
+  // The account count of each token-program instruction: the positive control that the decoder
+  // exposes account lists in the shape the memo check reads (TransferChecked lists four).
+  transfers: number[];
+}
+
+async function stockPayment(extra: Record<string, unknown>): Promise<Built> {
   const payer = await generateKeyPairSigner();
   const payee = await generateKeyPairSigner();
   const feePayer = await generateKeyPairSigner();
@@ -113,12 +122,15 @@ async function stockMemos(extra: Record<string, unknown>): Promise<Memo[]> {
   if (message.version !== 0)
     throw new Error(`unexpected message version ${String(message.version)}`);
   const keys = message.staticAccounts;
-  return message.instructions
-    .filter((ix) => keys[ix.programAddressIndex] === MEMO_PROGRAM)
-    .map((ix) => ({
-      accounts: ix.accountIndices?.length ?? 0,
-      data: new TextDecoder().decode(ix.data ?? new Uint8Array()),
-    }));
+  const of = (program: string) =>
+    message.instructions.filter((ix) => keys[ix.programAddressIndex] === program);
+  // kit omits `accountIndices` when the list is empty, hence `?? 0`; `transfers` guards it.
+  const memos = of(MEMO_PROGRAM).map((ix) => {
+    if (ix.data === undefined) throw new Error("memo instruction without data");
+    return { accounts: ix.accountIndices?.length ?? 0, data: new TextDecoder().decode(ix.data) };
+  });
+  const transfers = of(TOKEN_PROGRAM).map((ix) => ix.accountIndices?.length ?? 0);
+  return { memos, transfers };
 }
 
 afterEach(() => {
@@ -128,30 +140,32 @@ afterEach(() => {
 
 describe("@x402/svm pin (ADR-019a §3a.4)", () => {
   it(`is installed at exactly ${PINNED}; moving the pin needs the memo rule re-checked`, () => {
-    expect(installedVersion()).toBe(PINNED);
+    expect(installedVersion("@x402/svm", "@x402/svm/exact/client")).toBe(PINNED);
+  });
+
+  it(`decodes with @solana/kit ${KIT}, whose instruction shape the memo check reads`, () => {
+    expect(installedVersion("@solana/kit", "@solana/kit")).toBe(KIT);
   });
 
   it("the stock client's own memo (a random nonce) lists no account", async () => {
-    vi.stubGlobal("fetch", vi.fn(fakeFetch));
-    const memos = await stockMemos({});
+    const fake = vi.fn(fakeFetch);
+    vi.stubGlobal("fetch", fake);
+    const { memos, transfers } = await stockPayment({});
+    expect(transfers).toEqual([4]);
     expect(memos).toHaveLength(1);
     expect(memos[0]?.accounts).toBe(0);
     expect(memos[0]?.data).toMatch(/^[0-9a-f]{32}$/);
+    // The only outbound call is the mint read, to the fake at the configured URL: the blockhash
+    // given in extra is used as is.
     expect(seen).toEqual(["getAccountInfo"]);
+    expect(fake).toHaveBeenCalledTimes(1);
+    expect(String(fake.mock.calls[0]?.[0])).toBe("http://rpc.invalid");
   });
 
   it("a memo given by the seller in extra.memo also lists no account", async () => {
     vi.stubGlobal("fetch", vi.fn(fakeFetch));
-    const memos = await stockMemos({ memo: "levyrail:0123456789abcdef" });
+    const { memos, transfers } = await stockPayment({ memo: "levyrail:0123456789abcdef" });
+    expect(transfers).toEqual([4]);
     expect(memos).toEqual([{ accounts: 0, data: "levyrail:0123456789abcdef" }]);
-  });
-
-  it("the fake answers only the mint read, so the test cannot reach a network", async () => {
-    const fake = vi.fn(fakeFetch);
-    vi.stubGlobal("fetch", fake);
-    await stockMemos({});
-    // One call, to the configured URL: the blockhash given in extra is used as is.
-    expect(fake).toHaveBeenCalledTimes(1);
-    expect(String(fake.mock.calls[0]?.[0])).toBe("http://rpc.invalid");
   });
 });
