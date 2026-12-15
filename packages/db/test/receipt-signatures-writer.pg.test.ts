@@ -66,7 +66,7 @@ describePg("record_receipt_signature (0117, real Postgres)", () => {
     for (const k of ["A", "B", "C"] as const) {
       const t = await delegatedTenant(pgx, k, 100_000_000n);
       await pgx.admin.insert(cmsDrafts).values(
-        Array.from({ length: 12 }, (_, i) => ({
+        Array.from({ length: 24 }, (_, i) => ({
           orgId: t.org,
           siteId: t.site,
           postId: String(500 + i),
@@ -766,5 +766,96 @@ describePg("record_receipt_signature (0117, real Postgres)", () => {
     });
     expect(shadow).toBe(0);
     expect((await stored(a)).map((x) => x.kid)).toEqual([key1.kid]);
+  });
+
+  it("only a READ COMMITTED caller may write: a REPEATABLE READ snapshot is refused (C4 S1)", async () => {
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      const c = await claimOf(k, a);
+      const s = signed(await input(k, c), 1);
+      for (const isolationLevel of ["repeatable read", "serializable"] as const) {
+        const got = await code(
+          pgx.worker.transaction(
+            async (tx) => {
+              await tx.execute(sql`select set_config('app.org_id', ${ten[k].org}, true)`);
+              return recordIn(tx, c, s);
+            },
+            { isolationLevel },
+          ),
+        );
+        expect(got).toBe("0A000");
+      }
+      expect(await stored(a)).toEqual([]);
+      expect(await record(k, c, s)).toBe(1);
+    }
+  });
+
+  it("an event writer on the same action waits for a signer holding the locks, then lands after it, with no deadlock (C4 S2)", async () => {
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      const c = await claimOf(k, a);
+      const s = signed(await input(k, c), 1);
+      let landed = false;
+      let writer: Promise<void> | undefined;
+      await withOrg(pgx.worker, ten[k].org, async (tx) => {
+        expect(await recordIn(tx, c, s)).toBe(1);
+        // A second connection records a verification of the same action while the signer's
+        // transaction still holds the advisory lock and the action row.
+        writer = verified(k, a, "pass").then(() => {
+          landed = true;
+        });
+        await new Promise((r) => setTimeout(r, 500));
+        expect(landed).toBe(false);
+      });
+      await writer;
+      expect(landed).toBe(true);
+      // The signature covers the content before the verification; the verification queued a new
+      // job, so the newer content is signed as version 2.
+      const rows = await stored(a);
+      expect(rows.map((r) => r.receipt_version)).toEqual([1]);
+      expect(await code(record(k, await claimOf(k, a), signed(await core(a), 2)))).toBe("accepted");
+    }
+  });
+
+  it("a claim whose lease expired, and the old token after the job was claimed again, write nothing; the new holder writes (C4 S2)", async () => {
+    // Last in the file: claiming at a later time reclaims every job whose lease ended by then.
+    const later = new Date(Date.now() + 11 * 60_000);
+    const ids: Record<"A" | "B", { a: string; c: Claim; s: Signed }> = {} as never;
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      const c = await claimOf(k, a);
+      ids[k] = { a, c, s: signed(await input(k, c), 1) };
+    }
+    for (const k of ["A", "B"] as const) {
+      const { a, c, s } = ids[k];
+      // The lease (600 s) has ended at `later`.
+      expect(await code(record(k, c, s, pgx.worker, later))).not.toMatch(/^(accepted|LRR)/);
+      expect(await stored(a)).toEqual([]);
+    }
+    // One claim at `later` reclaims every expired job (claim_jobs is cross-org), these two included.
+    const reclaimed = await withOrg(pgx.worker, ten.A.org, (tx) =>
+      queryRows<Claim>(
+        tx,
+        sql`select job_id, claim_token, action_id
+            from claim_jobs(1000, ${later.toISOString()}::timestamptz, 600, array['receipt_sign'])`,
+      ),
+    );
+    const again = {} as Record<"A" | "B", Claim>;
+    for (const k of ["A", "B"] as const) {
+      const mine = reclaimed.find((r) => r.action_id === ids[k].a);
+      if (mine === undefined) throw new Error("the expired job was not claimed again");
+      again[k] = mine;
+    }
+    for (const k of ["A", "B"] as const) {
+      const { a, c, s } = ids[k];
+      expect(again[k].job_id).toBe(c.job_id);
+      expect(again[k].claim_token).not.toBe(c.claim_token);
+      // The first holder's token no longer counts, whatever time it says.
+      expect(await code(record(k, c, s))).not.toMatch(/^(accepted|LRR)/);
+      expect(await code(record(k, c, s, pgx.worker, later))).not.toMatch(/^(accepted|LRR)/);
+      expect(await stored(a)).toEqual([]);
+      expect(await record(k, again[k], s, pgx.worker, later)).toBe(1);
+      expect(await jobStatus(c.job_id)).toBe("done");
+    }
   });
 });
