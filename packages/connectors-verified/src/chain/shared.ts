@@ -48,6 +48,13 @@ export type ChainFact =
   | "unsupported_transaction"
   | "unsupported_signer"
   | "unsupported_destination";
+/** The one order a chain file emits its facts in, so that two equal readings compare equal. */
+export const CHAIN_FACTS: readonly ChainFact[] = [
+  "unsupported_transaction_version",
+  "unsupported_transaction",
+  "unsupported_signer",
+  "unsupported_destination",
+];
 
 /**
  * What one source says about the transaction, normalised so that two sources can be compared
@@ -56,13 +63,20 @@ export type ChainFact =
 export interface ChainReading {
   readonly version: number;
   readonly family: ChainFamily;
+  /**
+   * The chain identity as the source reported it, in CAIP-2 form (`eip155:` and the decimal of
+   * `eth_chainId`; `solana:` and the first 32 characters of the genesis hash), and the asset whose
+   * transfers are listed (the token contract or the mint). Both must equal the approval.
+   */
+  readonly network: string;
+  readonly asset: string;
   /** The payer's and the payee's account in the chain's terms (Solana: ATA(w), ATA(p)). */
   readonly payer_account: string;
   readonly payee_account: string;
   /** `false` when the transaction failed (`status` 0, `meta.err` set). */
   readonly succeeded: boolean;
   readonly final: boolean;
-  /** Block number or slot (decimal string), its hash, and its time in whole seconds. */
+  /** Block number or slot (decimal string), its hash, and its time in whole seconds (Unix). */
   readonly block: { readonly number: string; readonly hash: string; readonly time: number };
   /** Of a failed transaction only: whether its binding is visible and binds (§3a.5). */
   readonly failed_binds: boolean;
@@ -127,7 +141,8 @@ export const nonceEncodings = (nonce: string): { eip3009: string; memo: string }
 };
 
 const base58Length = (s: string): number | null => {
-  if (!BASE58.test(s)) return null;
+  // 64 bytes take 64 to 88 characters; a longer string is refused before any arithmetic.
+  if (s.length < 64 || s.length > 88 || !BASE58.test(s)) return null;
   const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
   let n = 0n;
   for (const c of s) n = n * 58n + BigInt(ALPHABET.indexOf(c));
@@ -152,7 +167,82 @@ export const transactionIdOf = (network: string, id: string): string | null => {
   return null;
 };
 
+/** A canonical unsigned integer string, as the contract's `AtomicAmount` (rule 1). */
+const AMOUNT = /^(0|[1-9][0-9]{0,77})$/;
 const big = (s: string): bigint => BigInt(s);
+/** The latest block time taken as seconds: later than year 5138 means the unit is wrong. */
+const MAX_BLOCK_SECONDS = 1e11;
+
+/** With the `u` flag a paired surrogate is one code point; only a lone one matches. */
+const LONE_SURROGATE = /\p{Cs}/u;
+const isIndex = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0;
+const isText = (s: unknown): s is string => typeof s === "string" && !LONE_SURROGATE.test(s);
+
+/**
+ * The reading has the shape `ChainReading` promises, so that comparing and judging it cannot
+ * throw (a malformed reading is `source_unusable`, never a verdict). Amounts are only checked to
+ * be strings here: a non-canonical amount is the transaction's fact (step 8), not the source's.
+ */
+const wellFormed = (reading: ChainReading): boolean => {
+  // A source's reading is untrusted data: checked field by field as `unknown`.
+  type Loose = Record<string, unknown>;
+  const obj = (x: unknown): Loose | null =>
+    typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Loose) : null;
+  const r = obj(reading);
+  if (r === null) return false;
+  const positionOk = (x: unknown): boolean => {
+    const p = obj(x);
+    if (p === null || p.family !== r.family) return false;
+    return p.family === "evm"
+      ? isIndex(p.log_index)
+      : isIndex(p.outer) && (p.inner === null || isIndex(p.inner));
+  };
+  const transferOk = (x: unknown): boolean => {
+    const t = obj(x);
+    return (
+      t !== null &&
+      [t.from, t.to, t.from_owner, t.to_owner, t.amount].every(isText) &&
+      typeof t.bound === "boolean" &&
+      positionOk(t.position)
+    );
+  };
+  const factRank = (f: unknown): number => CHAIN_FACTS.indexOf(f as ChainFact);
+  const block = obj(r.block);
+  const { transfers, facts } = r;
+  return (
+    [r.network, r.asset, r.payer_account, r.payee_account].every(isText) &&
+    [r.succeeded, r.final, r.failed_binds].every((b) => typeof b === "boolean") &&
+    block !== null &&
+    isText(block.number) &&
+    isText(block.hash) &&
+    Number.isSafeInteger(block.time) &&
+    (block.time as number) > 0 &&
+    (block.time as number) < MAX_BLOCK_SECONDS &&
+    Array.isArray(transfers) &&
+    transfers.every(transferOk) &&
+    Array.isArray(facts) &&
+    // each fact known, once, in the order of CHAIN_FACTS
+    facts.every((f, i) => factRank(f) >= 0 && (i === 0 || factRank(f) > factRank(facts[i - 1])))
+  );
+};
+
+/**
+ * The reading is of the approved chain and asset, and its accounts are the approved ones: on Base
+ * the payer's and the payee's account are the wallet and `pay_to`; on both chains a transfer from
+ * the payer's account is owned by the wallet and one into the payee's account by `pay_to`. A
+ * reading that breaks this is the source's error (`source_unusable`), never a verdict.
+ */
+const ofTheApproval = (r: ChainReading, a: Approved): boolean =>
+  r.network === a.network &&
+  r.asset === a.asset &&
+  (r.family !== "evm" || (r.payer_account === a.wallet && r.payee_account === a.pay_to)) &&
+  r.transfers.every(
+    (t) =>
+      (t.from !== r.payer_account || t.from_owner === a.wallet) &&
+      (t.to !== r.payee_account || t.to_owner === a.pay_to) &&
+      (t.from !== r.payee_account || t.from_owner === a.pay_to) &&
+      (t.to !== r.payer_account || t.to_owner === a.wallet),
+  );
 
 /**
  * Judge one bound reading that both sources agree on, from step 10 down (ADR-019a §3a.2, §3a.5).
@@ -168,6 +258,24 @@ const judgeReading = (r: ChainReading, a: Approved, fallback: boolean): Judgemen
   if (r.facts.includes("unsupported_transaction_version"))
     return none("unsupported_transaction_version");
   if (r.facts.includes("unsupported_transaction")) return none("unsupported_transaction");
+  // An amount that is not a canonical integer cannot be judged (§3a.1); nothing passes on zero.
+  if (
+    !AMOUNT.test(a.amount) ||
+    a.amount === "0" ||
+    !r.transfers.every((t) => AMOUNT.test(t.amount))
+  )
+    return none("unsupported_transaction");
+  const bound = r.transfers.filter((t) => t.bound);
+  const toPayee = bound.filter((t) => t.to === r.payee_account);
+  if (r.succeeded) {
+    // Paid from elsewhere (§3a.2, step 8): a bound transfer not from the payer's account, or the
+    // payee paid by another route with no bound transfer to it. A fact, never a fail.
+    const elsewhere = r.transfers.some(
+      (t) => t.to === r.payee_account && t.from !== r.payer_account,
+    );
+    if (bound.some((t) => t.from !== r.payer_account) || (toPayee.length === 0 && elsewhere))
+      return none("unsupported_transaction");
+  }
   if (!r.final) return none("pending_finality");
   if (r.block.time * 1000 < a.nonce_at_ms - CLOCK_ALLOWANCE_MS) return none("clock_anomaly");
   // Beyond this point a result rests on the binding; Solana's is not yet proven (step 14).
@@ -178,29 +286,29 @@ const judgeReading = (r: ChainReading, a: Approved, fallback: boolean): Judgemen
     if (!r.failed_binds || r.family === "evm") return none("unbound_transfer");
     return held({ result: "fail", reason: null, failed: ["failed_transaction"], transfer: null });
   }
-  const bound = r.transfers.filter((t) => t.bound);
-  if (bound.length === 0) return none("unbound_transfer");
+  const first = bound[0];
+  if (first === undefined) return none("unbound_transfer");
   if (r.facts.includes("unsupported_signer")) return none("unsupported_signer");
   if (r.facts.includes("unsupported_destination")) return none("unsupported_destination");
-  const toPayee = bound.filter((t) => t.to === r.payee_account);
-  // The payee paid by another route, with no bound transfer to it: a fact, never a fail.
-  const elsewhere = r.transfers.some((t) => t.to === r.payee_account && t.from !== r.payer_account);
-  if (toPayee.length === 0 && elsewhere) return none("unsupported_transaction");
-  const otherLegs = r.transfers.some(
-    (t) => !t.bound && t.from === r.payer_account && t.to !== r.payee_account,
-  );
+  // Another account of the payee than the one the chain names is a destination the check does not
+  // follow (§3a.3), whatever the chain file found.
+  if (bound.some((t) => t.to !== r.payee_account && t.to_owner === a.pay_to))
+    return none("unsupported_destination");
+  // Other legs (§3a.2): on Base an unbound transfer from the wallet next to a bound one; on Solana
+  // a bound transaction has none, and one listed anyway is treated the same.
+  const otherLegs = r.transfers.some((t) => !t.bound && t.from === r.payer_account);
   if (r.transfers.some((t) => t.from === r.payee_account))
     return held(none("refund_in_transaction"));
-  if ((toPayee.length > 0 && toPayee.length < bound.length) || (toPayee.length > 0 && otherLegs))
+  if ((toPayee.length > 0 && toPayee.length < bound.length) || otherLegs)
     return held(none("split_payment"));
   if (toPayee.length > 1) return held(none("multiple_matches"));
-  const t = toPayee[0] ?? bound[0];
-  if (t === undefined) return none("unbound_transfer");
-  if (toPayee.length === 0) {
+  const t = toPayee[0];
+  if (t === undefined) {
     // Paid elsewhere: the evidence shows the first bound transfer, and names each field that
     // differs from the approval.
-    const failed: ChainFailed[] = big(t.amount) !== big(a.amount) ? ["payee", "amount"] : ["payee"];
-    return held({ result: "fail", reason: null, failed, transfer: t });
+    const failed: ChainFailed[] =
+      big(first.amount) !== big(a.amount) ? ["payee", "amount"] : ["payee"];
+    return held({ result: "fail", reason: null, failed, transfer: first });
   }
   if (big(t.amount) !== big(a.amount))
     return held({ result: "fail", reason: null, failed: ["amount"], transfer: t });
@@ -221,22 +329,37 @@ export const judge = (input: JudgeInput): Judgement => {
   });
   const family = familyOf(input.approved.network);
   if (!input.network_enabled) return none("network_disabled");
-  if (family === null || input.answers.length < 2) return none("no_sources");
-  if (transactionIdOf(input.approved.network, input.transaction) === null) return none("not_found");
   const [x, y] = input.answers;
-  if (x === undefined || y === undefined || x.label === y.label) return none("no_sources");
+  if (family === null || x === undefined || y === undefined || x.label === y.label)
+    return none("no_sources");
+  // A malformed id ends at once, without a read (§3.1), so it wins over the sources' state.
+  if (transactionIdOf(input.approved.network, input.transaction) === null) return none("not_found");
   if (x.kind === "unreachable" || y.kind === "unreachable") return none("source_unreachable");
   if (x.kind === "unusable" || y.kind === "unusable") return none("source_unusable");
   if (x.kind === "reading" && y.kind === "reading") {
     for (const r of [x.reading, y.reading])
-      if (r.version !== CHAIN_READING_VERSION || r.family !== family)
+      if (r.version !== CHAIN_READING_VERSION || r.family !== family || !wellFormed(r))
         return none("source_unusable");
     if (jcs(x.reading) !== jcs(y.reading)) return none("sources_disagree");
-    return judgeReading(x.reading, input.approved, input.solana_fallback);
+    if (!ofTheApproval(x.reading, input.approved)) return none("source_unusable");
+    try {
+      return judgeReading(x.reading, input.approved, input.solana_fallback);
+    } catch {
+      // Never a verdict from a reading the judge could not handle.
+      return none("source_unusable");
+    }
   }
   // One finds it and the other does not: never `not_found`, never a pass on one source.
   if (x.kind !== y.kind) return none("sources_disagree");
   return none("not_found");
+};
+
+const agreed = (p: ChainReading, q: ChainReading): boolean => {
+  try {
+    return wellFormed(p) && wellFormed(q) && jcs(p) === jcs(q);
+  } catch {
+    return false;
+  }
 };
 
 /** The SHA-256 of a reading's canonical JSON (ADR-019a §3a.6). */
@@ -253,8 +376,12 @@ export const evidenceOf = (
   fetchedAt: string,
 ): ChainPaymentEvidence => {
   const a = input.approved;
-  const first = input.answers[0];
-  const reading = first?.kind === "reading" ? first.reading : null;
+  // Only a reading both sources agree on is shown; a disagreement shows none.
+  const [x, y] = input.answers;
+  const reading =
+    x?.kind === "reading" && y?.kind === "reading" && agreed(x.reading, y.reading)
+      ? x.reading
+      : null;
   const t = j.transfer;
   const tx = transactionIdOf(a.network, input.transaction) ?? input.transaction;
   const fits = (s: string | null) => (s !== null && chainAddressFits(a.network, s) ? s : null);
@@ -271,7 +398,7 @@ export const evidenceOf = (
     // (Solana's transfer names token accounts; the evidence names their owners)
     payer: t === null ? null : fits(t.from_owner),
     payee: t === null ? null : fits(t.to_owner),
-    asset: t === null ? null : a.asset,
+    asset: t === null || reading === null ? null : fits(reading.asset),
     amount: t === null ? null : t.amount,
     nonce: a.nonce,
     // a failed transaction that binds matched the nonce without a transfer (§3a.5)
@@ -279,8 +406,10 @@ export const evidenceOf = (
     final: reading?.final ?? null,
     sources: input.answers.slice(0, 2).map((s) => ({
       label: s.label,
-      reading_version: s.kind === "reading" ? s.reading.version : null,
-      reading_sha256: s.kind === "reading" ? readingDigest(s.reading) : null,
+      // a malformed reading has no digest (it cannot be put in canonical form)
+      reading_version: s.kind === "reading" && wellFormed(s.reading) ? s.reading.version : null,
+      reading_sha256:
+        s.kind === "reading" && wellFormed(s.reading) ? readingDigest(s.reading) : null,
     })),
     reason: j.reason,
     failed: [...j.failed],
