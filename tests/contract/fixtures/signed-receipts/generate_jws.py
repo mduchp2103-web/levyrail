@@ -121,7 +121,7 @@ JWKS = {
 }
 # Every small-order point (the eight canonical encodings) and the non-canonical key encodings: each
 # is absent, whatever an engine would make of it.
-SMALL_ORDER_KEYS = {
+UNUSABLE_KEYS = {
     "small_order_identity": IDENTITY,
     "small_order_2": bytes.fromhex("ec" + "ff" * 30 + "7f"),
     "small_order_4a": bytes(32),
@@ -132,8 +132,11 @@ SMALL_ORDER_KEYS = {
     "small_order_8d": bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa"),
     "key_y_equal_p": (2**255 - 19).to_bytes(32, "little"),
     "key_identity_with_sign_bit": IDENTITY[:31] + b"\x80",
+    "key_order_2_with_sign_bit": bytes.fromhex("ec" + "ff" * 31),
+    "key_y_equal_p_plus_1": bytes.fromhex("ee" + "ff" * 30 + "7f"),
+    "key_y_equal_p_with_sign_bit": bytes.fromhex("ed" + "ff" * 31),
 }
-for name, x in SMALL_ORDER_KEYS.items():
+for name, x in UNUSABLE_KEYS.items():
     JWKS[name] = {"issuer": ISSUER, "keys": [small_order_key(x)]}
 
 PAYLOAD = {
@@ -254,7 +257,7 @@ CASES = [
     ("status active with retired_at set is retired", GOOD, "active_with_retired_at", ISSUER, "valid_key_retired", ACTIVE.kid),
 ] + [
     (f"a listed key that is not usable ({name})", FORGED, name, ISSUER, "unknown_kid", SMALL_ORDER_KID)
-    for name in SMALL_ORDER_KEYS
+    for name in UNUSABLE_KEYS
 ]
 
 doc = {

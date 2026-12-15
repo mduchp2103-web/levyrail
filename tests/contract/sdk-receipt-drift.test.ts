@@ -73,6 +73,33 @@ const HOSTS = [
   "shop.example.com\n",
   "shop_a.example.com",
   "",
+  "a.localhost",
+  "a.localdomain",
+  "a.lan",
+  "a.home",
+  "a.corp",
+  "a.intranet",
+  "a.invalid",
+  "127.0.0.1",
+  "223.255.255.254",
+  "100.63.255.255",
+  "100.127.0.1",
+  "169.253.1.1",
+  "172.15.0.1",
+  "172.31.255.255",
+  "192.0.0.1",
+  "192.0.1.1",
+  "198.17.0.1",
+  "198.19.0.1",
+  "198.20.0.1",
+  "198.51.101.1",
+  "203.0.114.1",
+  "8.8.8.255",
+  "8.8.8.256",
+  `${"a".repeat(64)}.com`,
+  "a.0x",
+  "a.1a",
+  "a.0xg",
 ];
 
 const ISSUERS = [
@@ -90,6 +117,15 @@ const ISSUERS = [
   `https://${[label63, label63, label63, label63, label63].join(".")}`,
   "https://",
   "ftp://api.levyrail.com",
+  `https://${[label63, label63, label63, label63, "aaa"].join(".")}`,
+  `https://${[label63, label63, label63, label63, "aaaa"].join(".")}`,
+  "https://api.levyrail.com:12345",
+  "https://api.levyrail.com:",
+  "https://api.levyrail.com:1",
+  "https://localhost",
+  "https://api",
+  "http://127.0.0.2",
+  "https://api.levyrail.com\n",
 ];
 
 const TYPES = [
@@ -104,6 +140,13 @@ const TYPES = [
   "cms.publish-post",
   "1cms.publish_post",
   "cms.publish.post",
+  "a.1b",
+  "a._b",
+  "_a.b",
+  "cms2.publish_post",
+  ".b",
+  "a.",
+  "cms.publish_post\n",
 ];
 
 const LABELS = [
@@ -115,6 +158,9 @@ const LABELS = [
   "1a",
   "a-b",
   "",
+  "http_200",
+  "_a",
+  "post_status\n",
 ];
 
 describe("the SDK's payload check agrees with the contract (issue #1394)", () => {
@@ -136,9 +182,10 @@ describe("the SDK's payload check agrees with the contract (issue #1394)", () =>
     expect(sdkAccepts(payload)).toBe(CheckLabel.safeParse(check).success);
   });
 
-  it.each([...EVIDENCE_LEVELS, "strong", "VERIFIED", ""])("evidence_level %j", (level) => {
+  it.each([...EVIDENCE_LEVELS, "strong", "VERIFIED", "", null])("evidence_level %j", (level) => {
     const payload = { ...base, verification: { ...base.verification, evidence_level: level } };
-    expect(sdkAccepts(payload)).toBe((EVIDENCE_LEVELS as readonly string[]).includes(level));
+    const contract = level === null || (EVIDENCE_LEVELS as readonly string[]).includes(level);
+    expect(sdkAccepts(payload)).toBe(contract);
   });
 
   it("the samples cover both answers for every rule", () => {
