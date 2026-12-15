@@ -14,15 +14,18 @@
 -- action (never signed). The org check is defence in depth: erasure deletes an org's signatures
 -- with its marker (0114).
 --
--- Batches (C4 S3): the scan starts from the revoked keys' rows (receipt_signatures_kid_idx), skips
--- actions that already have a queued re-sign job, and takes at most p_limit actions in action id
--- order. The ops script calls it until it returns 0. Each call holds its locks only for its batch.
+-- Batches (C4 S3, S4): the scan starts from the revoked keys' rows (receipt_signatures_kid_idx) and
+-- takes at most p_limit actions in action id order. It skips an action whose re-sign job is queued
+-- or claimed (that job covers it), and one whose re-sign job was created after the revocation that
+-- left its latest version unsigned and has ended: that job ended without a signature (drift, held
+-- for review, §2.7), and queueing it again would repeat it. So repeated calls converge: the ops
+-- script calls it until it returns fewer than p_limit (the scan is then exhausted), each call in
+-- its own transaction, holding its locks only for its batch.
 --
 -- Lock order (C4 S2): defer_job (0115) locks the action FOR UPDATE and then writes a queued job.
--- This function locks its batch's actions FOR KEY SHARE, in id order, before it inserts, so it
--- either waits for a deferral in flight (whose queued job then makes its insert a no-op, ON
--- CONFLICT DO NOTHING on the one-queued index) or makes that deferral wait and end the claimed job
--- as done. It never holds an uncommitted queued row while it waits for an action lock.
+-- An action with a claimed re-sign job is never in a batch, and this function locks its batch's
+-- actions FOR KEY SHARE, in id order, before it inserts (ON CONFLICT DO NOTHING on the one-queued
+-- index), so it never holds an uncommitted queued row while it waits for an action lock.
 --
 -- SECURITY INVOKER on purpose: guard_receipt_jobs (0115) lets only the owner of jobs insert these
 -- kinds, so a caller that is not the owner (a superuser included) is refused there. Returns the
@@ -57,7 +60,16 @@ BEGIN
              AND NOT EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = c.org_id)
              AND NOT EXISTS (SELECT 1 FROM public.jobs q
                               WHERE q.action_id = c.action_id AND q.kind = 'receipt_resign'
-                                AND q.status = 'queued')
+                                AND (q.status IN ('queued', 'claimed')
+                                     OR q.created_at >= (SELECT max(k3.revoked_at)
+                                                           FROM public.receipt_signatures s3
+                                                           JOIN public.receipt_signing_keys k3
+                                                             ON k3.kid = s3.kid
+                                                          WHERE s3.action_id = c.action_id
+                                                            AND s3.receipt_version =
+                                                                (SELECT max(m3.receipt_version)
+                                                                   FROM public.receipt_signatures m3
+                                                                  WHERE m3.action_id = c.action_id))))
            ORDER BY c.action_id
            LIMIT p_limit) b;
   IF pg_catalog.cardinality(ids) = 0 THEN
