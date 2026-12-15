@@ -113,20 +113,29 @@ If the compromised key is already retired and not in use, only steps 1, 4 and 5 
 ## 6. The ops script (`infra/ops/receipt-keys.sh`)
 
 Run on a machine of the maintainer that can reach the database. It needs only the owner connection string of that environment
-(the same `MIGRATION_DATABASE_URL` value the migrate job uses), in the environment of that one command, never on its command
-line, and it prints only public values (kid, status, issuer, times). It never reads, prints or stores a private key.
+(the same `MIGRATION_DATABASE_URL` value the migrate job uses). Enter it with `read -rs`, so it is never on a command line (and
+so not in the shell history), and drop it afterwards. The script prints only public values (kid, status, issuer, times) and
+the target `host:port/database` before a retire or revoke. It never reads, prints or stores a private key.
 
 ```sh
-MIGRATION_DATABASE_URL='<owner url>' infra/ops/receipt-keys.sh list
-MIGRATION_DATABASE_URL='<owner url>' infra/ops/receipt-keys.sh add lr-202612-5664c620 <64 hex characters> https://api.example.com
-MIGRATION_DATABASE_URL='<owner url>' infra/ops/receipt-keys.sh add <kid> <64 hex> <issuer> 2026-12-20T10:00:00Z   # a rotation
-MIGRATION_DATABASE_URL='<owner url>' infra/ops/receipt-keys.sh retire <kid>
-MIGRATION_DATABASE_URL='<owner url>' infra/ops/receipt-keys.sh revoke <kid> compromised
+read -rs MIGRATION_DATABASE_URL; export MIGRATION_DATABASE_URL     # paste the owner URL, Enter
+infra/ops/receipt-keys.sh list
+infra/ops/receipt-keys.sh add lr-202612-5664c620 <64 hex characters> https://api.example.com
+infra/ops/receipt-keys.sh add <kid> <64 hex> <issuer> 2026-12-20T10:00:00Z     # a rotation
+infra/ops/receipt-keys.sh retire <kid>
+infra/ops/receipt-keys.sh revoke <kid> compromised
+unset MIGRATION_DATABASE_URL
 ```
 
 - `<64 hex characters>` is the public key line printed in §2. `<issuer>` is the API's public origin of **that** environment and must
   equal `LEVYRAIL_RECEIPT_ISSUER` on the API (the route lists the keys of that issuer only).
-- A wrong input is refused before the database is touched (exit 2, with a message; a connection that fails also exits 2); a refusal of the database (the kid does not match the key,
+- `retire` and `revoke` cannot be undone. They print the target and the key's current row, then ask you to **type the kid
+  again**; from a script pass `--yes` as the last argument. A repeated call prints that it is already done and changes nothing;
+  a `revoke` with a different reason than the first one is refused (the first reason stays).
+- `add` checks on your machine that the kid is the one derived from the public key you pass (ADR-018a §2.1), so a private key
+  or seed pasted by mistake is refused before anything is sent. The script refuses a weak TLS mode off this machine
+  (`sslmode` must be `require` or stronger) and ignores any inherited `PG*` environment variable.
+- A wrong input is refused before the database is touched (exit 2, with a message; a connection that fails also exits 2); a refusal of the database (
   the 24-hour wait, an unknown kid) shows its message and writes nothing. `retire` and `revoke` are set once: a second call
   changes nothing.
 - `list` before and after each change, and keep the output in the private incident record, never in a public issue.

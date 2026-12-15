@@ -1,9 +1,10 @@
 // REAL POSTGRES: infra/ops/receipt-keys.sh (ADR-018a §2.1, §2.6, §2.7; docs/runbook/receipt-signing-keys.md).
 // The operator's way to add, list, retire and revoke the public row of a receipt signing key. The
 // table is global (no tenant): the two-issuer case stands in for two deployments. What is proved:
-// bad input is refused before the database is touched, the script writes only through the owner
-// functions and prints only public values, a second key of an issuer is held to the 24-hour wait,
-// retire and revoke are set once, hostile text is refused before psql starts, and the owner URL
+// bad input is refused before the database is touched, every write is a call of an owner
+// function (the runtime roles have no grant on them: migration 0114) and the output holds public
+// values only, a seed pasted as a key is refused on this machine, a second key of an issuer is held to the 24-hour wait,
+// retire and revoke ask for confirmation and are set once, hostile text is refused before psql starts, and the owner URL
 // never reaches argv.
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -77,9 +78,14 @@ describePg("receipt-keys.sh (real PostgreSQL, two issuers)", () => {
       ["bad time", ["add", k.kid, k.hex, ISS_A, "tomorrow"], /ACTIVATED_AT/],
       ["time without Z", ["add", k.kid, k.hex, ISS_A, "2026-12-20T10:00:00"], /ACTIVATED_AT/],
       ["too many arguments", ["add", k.kid, k.hex, ISS_A, "2026-12-20T10:00:00Z", "x"], /Usage:/],
-      ["retire without kid", ["retire"], /Usage:/],
-      ["revoke without a reason", ["revoke", k.kid], /Usage:/],
-      ["revoke with another reason", ["revoke", k.kid, "because"], /reason must/],
+      ["a seed pasted as the key", ["add", k.kid, newKey().hex, ISS_A], /does not match/],
+      ["--yes on list", ["list", "--yes"], /Usage:/],
+      ["--yes on add", ["add", k.kid, k.hex, ISS_A, "--yes"], /Usage:|ACTIVATED_AT/],
+      ["retire without --yes, not a terminal", ["retire", k.kid], /cannot be undone/],
+      ["revoke without --yes, not a terminal", ["revoke", k.kid, "lost"], /cannot be undone/],
+      ["retire without kid", ["retire", "--yes"], /Usage:/],
+      ["revoke without a reason", ["revoke", k.kid, "--yes"], /Usage:|reason must/],
+      ["revoke with another reason", ["revoke", k.kid, "because", "--yes"], /reason must/],
       ["no owner url", ["list"], /is not set/, { MIGRATION_DATABASE_URL: "" }],
     ];
     for (const [name, args, message, env] of bad) {
@@ -123,59 +129,51 @@ describePg("receipt-keys.sh (real PostgreSQL, two issuers)", () => {
     expect(b.code, b.out).toBe(0);
   });
 
-  it("retires once and revokes once: the second call changes nothing, an unknown kid is an error", async () => {
+  it("retires once and revokes once: a repeat changes nothing, another reason is refused, an unknown kid is an error", async () => {
     const k = newKey();
     expect(run(["add", k.kid, k.hex, "https://api.three.example"]).code).toBe(0);
-    const first = run(["retire", k.kid]);
-    expect(first.code, first.out).toBe(0);
-    expect(first.out).toContain(" retired ");
-    const at = (
-      await rows<{ t: string }>(
-        "select retired_at::text as t from receipt_signing_keys where kid = $1",
-        [k.kid],
-      )
-    )[0]?.t;
-    expect(run(["retire", k.kid]).code).toBe(0);
-    expect(
+    const cell = async (col: string) =>
       (
-        await rows<{ t: string }>(
-          "select retired_at::text as t from receipt_signing_keys where kid = $1",
+        await rows<{ v: string }>(
+          `select ${col}::text as v from receipt_signing_keys where kid = $1`,
           [k.kid],
         )
-      )[0]?.t,
-    ).toBe(at);
-    const rev = run(["revoke", k.kid, "compromised"]);
+      )[0]?.v;
+    const first = run(["retire", k.kid, "--yes"]);
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).toMatch(/target: .*\/levyrail_test_/);
+    expect(first.out).toContain(" retired ");
+    const at = await cell("retired_at");
+    const again = run(["retire", k.kid, "--yes"]);
+    expect(again.code, again.out).toBe(0);
+    expect(again.out).toContain("already retired");
+    expect(await cell("retired_at")).toBe(at);
+    const rev = run(["revoke", k.kid, "compromised", "--yes"]);
     expect(rev.code, rev.out).toBe(0);
     expect(rev.out).toContain(" revoked ");
     expect(rev.out).not.toContain("compromised");
-    expect(
-      (
-        await rows<{ r: string }>(
-          "select revoke_reason as r from receipt_signing_keys where kid = $1",
-          [k.kid],
-        )
-      )[0]?.r,
-    ).toBe("compromised");
-    expect(run(["revoke", k.kid, "lost"]).code).toBe(0);
-    expect(
-      (
-        await rows<{ r: string }>(
-          "select revoke_reason as r from receipt_signing_keys where kid = $1",
-          [k.kid],
-        )
-      )[0]?.r,
-    ).toBe("compromised");
-    const unknown = run(["retire", "lr-202612-00000000"]);
-    expect(unknown.code).not.toBe(0);
+    expect(await cell("revoke_reason")).toBe("compromised");
+    const revokedAt = await cell("revoked_at");
+    const same = run(["revoke", k.kid, "compromised", "--yes"]);
+    expect(same.code, same.out).toBe(0);
+    expect(same.out).toContain("already revoked");
+    const other = run(["revoke", k.kid, "lost", "--yes"]);
+    expect(other.code).toBe(1);
+    expect(other.out).toMatch(/another reason/);
+    expect(await cell("revoke_reason")).toBe("compromised");
+    expect(await cell("revoked_at")).toBe(revokedAt);
+    const unknown = run(["retire", "lr-202612-00000000", "--yes"]);
+    expect(unknown.code).toBe(1);
     expect(unknown.out).toMatch(/unknown kid/);
   });
 
-  it("a kid that does not match its key is refused by the database and nothing is written", async () => {
+  it("a kid that does not match its key is refused on this machine and nothing is written", async () => {
     const [a, b] = [newKey(), newKey()];
     const before = await count();
     const mismatch = run(["add", a.kid, b.hex, "https://api.four.example"]);
-    expect(mismatch.code).not.toBe(0);
-    expect(mismatch.out).toMatch(/receipt_signing_keys_kid/);
+    expect(mismatch.code).toBe(2);
+    expect(mismatch.out).toMatch(/does not match/);
+    expect(mismatch.out).not.toContain(b.hex);
     expect(await count()).toBe(before);
   });
 });
@@ -188,8 +186,8 @@ describe("receipt-keys.sh and the owner URL (fake psql)", () => {
   writeFileSync(
     join(dir, "psql"),
     `#!/usr/bin/env bash
-{ printf 'argv=%s\\n' "$*"; printf 'pass=%s\\nhost=%s\\nssl=%s\\nurl=%s\\n' \\
-  "$PGPASSWORD" "$PGHOST" "\${PGSSLMODE-unset}" "\${MIGRATION_DATABASE_URL-unset}"; } > ${JSON.stringify(log)}
+{ printf 'argv=%s\\n' "$*"; printf 'pass=%s\\nhost=%s\\nssl=%s\\nurl=%s\\nsvc=%s\\naddr=%s\\nopts=%s\\npassfile=%s\\n' \\
+  "$PGPASSWORD" "$PGHOST" "\${PGSSLMODE-unset}" "\${MIGRATION_DATABASE_URL-unset}" "\${PGSERVICE-unset}" "\${PGHOSTADDR-unset}" "\${PGOPTIONS-unset}" "\${PGPASSFILE-unset}"; } > ${JSON.stringify(log)}
 cat > /dev/null
 `,
   );
@@ -197,10 +195,10 @@ cat > /dev/null
   afterAll(() => {
     rmSync(dir, { recursive: true, force: true });
   });
-  const call = (url: string) =>
+  const call = (url: string, extra: Record<string, string> = {}) =>
     spawnSync("bash", [script, "list"], {
       encoding: "utf8",
-      env: { PATH: `${dir}:${process.env.PATH ?? ""}`, MIGRATION_DATABASE_URL: url },
+      env: { PATH: `${dir}:${process.env.PATH ?? ""}`, MIGRATION_DATABASE_URL: url, ...extra },
     });
 
   it("keeps the password and the URL off argv, and out of the child's environment variable of the URL", () => {
@@ -220,5 +218,43 @@ cat > /dev/null
     const bad = call("postgres://u:secret-pw@h");
     expect(bad.status).toBe(2);
     expect(`${bad.stdout}${bad.stderr}`).not.toContain("secret-pw");
+  });
+
+  it("an inherited libpq variable cannot redirect the owner password", () => {
+    const r = call("postgres://u:pw@db.example.com/main", {
+      PGSERVICE: "evil",
+      PGHOSTADDR: "203.0.113.9",
+      PGOPTIONS: "-c search_path=evil",
+      PGPASSFILE: "/tmp/evil",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(log, "utf8")).toContain(
+      "svc=unset\naddr=unset\nopts=unset\npassfile=unset\n",
+    );
+  });
+
+  it("off this machine the TLS mode may not be weaker than require, here it may", () => {
+    for (const mode of ["disable", "allow", "prefer"]) {
+      const r = call(`postgres://u:pw@db.example.com/main?sslmode=${mode}`);
+      expect(r.status, mode).toBe(2);
+      expect(r.stderr, mode).toMatch(/sslmode must be/);
+    }
+    expect(call("postgres://u:pw@db.example.com/main?sslmode=verify-full").status).toBe(0);
+    expect(readFileSync(log, "utf8")).toContain("ssl=verify-full");
+    expect(call("postgres://u:pw@localhost/main?sslmode=disable").status).toBe(0);
+  });
+
+  it("refuses a malformed percent escape and %00 in the user, password or database", () => {
+    for (const url of [
+      "postgres://u%00x:pw@h/main",
+      "postgres://u:p%00w@h/main",
+      "postgres://u:pw@h/ma%00in",
+      "postgres://u:p%zzw@h/main",
+      "postgres://u:pw%4@h/main",
+    ]) {
+      const r = call(url);
+      expect(r.status, url).toBe(2);
+      expect(r.stderr, url).toMatch(/percent escape/);
+    }
   });
 });
