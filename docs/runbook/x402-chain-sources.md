@@ -68,13 +68,13 @@ verifies real Base and Solana mainnet payments from **18/12**; 18–22/12 are te
 late or expired, two operators disagreeing, finality). Production is unchanged and goes live only in its own window (§5).
 
 **Order matters:** nothing here works until the code that reads mainnet is on `main` and the staging worker runs a commit that
-has it. Do steps 1–7 first (they only prepare), then step 8 and the checks once the coordinator or C3 posts the commit on #278.
+has it. Do steps 1–7 first (they only prepare), then step 8 and the checks once the commit that has the chain code is announced.
 
 > **The mainnet switch (ADR-019a §3a.7):** `LEVYRAIL_X402_MAINNET`, `off` or `on`, default `off`, the same value on `levyrail-api` and
 > `levyrail-worker`. `render.yaml` declares it as `off` on both. While it is `off`, a Base mainnet payment works as today (the agent
 > reports it, it is never checked on chain), a Solana mainnet proposal is refused (`422`), and no mainnet read is made; the RPC variables
-> alone decide nothing. A Blueprint Sync would reset the value to `off` without notice (the safe direction), so check the dashboard after any
-> Blueprint operation. Turn it **on** only
+> alone decide nothing. A Blueprint Sync would reset the value to `off` on both services at once, without notice (the safe direction, and no half-on state to undo),
+> so check the dashboard after any Blueprint operation and, if it was on, turn it on again in the order of step 8. Turn it **on** only
 > after steps 1–7 below and only once the chain code is on `main` and running on staging (step 8).
 >
 > **Low limits while mainnet is new (ADR-019a §3a.7, C1's migration):** a ceiling per payment and per wallet key per day applies on
