@@ -94,6 +94,11 @@ export interface ApiDeps {
    * at wiring): a deployment may only lower the 600 s, a request may only ask for less still.
    */
   readonly tokenTtlSeconds?: number;
+  /**
+   * `LEVYRAIL_RECEIPT_ISSUER` (ADR-018a §2.2): the public origin whose receipt keys this API lists
+   * at `/.well-known/levyrail-receipt-keys.json`. Absent → that route answers 503.
+   */
+  readonly receiptIssuer?: string;
   /** Currency of receipt cost lines (LEVYRAIL_COST_CURRENCY at wiring); default USD. */
   readonly costCurrency?: string;
   /**
