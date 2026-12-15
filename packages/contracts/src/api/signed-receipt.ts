@@ -3,7 +3,7 @@ import { OutRfc3339 } from "./common.js";
 
 /**
  * Signed receipts (ADR-018, ADR-018a; docs/api-spec-v1.md §6.6d): the `signatures[]` that both
- * receipts carry, why a receipt has none, and the public keys of
+ * receipts carry, whether the current content is signed and why not, and the public keys of
  * `GET /.well-known/levyrail-receipt-keys.json`. All `planned` until the worker signs on production:
  * a receipt served before that has neither field. Nothing here is signed: `receipt_version`, `kid`
  * and `signed_at` beside a JWS are labels, and a verifier trusts only what is inside the JWS.
@@ -108,8 +108,9 @@ export const checkSigningFields = (
       fail(["unsigned_reason"], "an unsigned receipt says why: unsigned_reason is not null");
     return;
   }
-  if (r.unsigned_reason !== null && NEVER_SIGNED_REASONS.includes(r.unsigned_reason))
-    fail(["unsigned_reason"], `${r.unsigned_reason} describes an action never signed`);
+  const reason = r.unsigned_reason;
+  if (typeof reason === "string" && NEVER_SIGNED_REASONS.includes(reason))
+    fail(["unsigned_reason"], `${reason} describes an action never signed`);
 };
 
 /**

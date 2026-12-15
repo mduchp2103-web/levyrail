@@ -2078,9 +2078,10 @@ production and absent before that (a client reads an absent `signatures` as "not
   and refuses an entry whose labels differ from it. `signed_at` is when Levyrail recorded the
   signature.
 - A non-empty `signatures` does not mean that the content shown is signed: an older version may be
-  signed while the current content is not yet (or is held). `unsigned_reason` says which: the
-  verifier reads it and answers `older_version_signed` when it is set (ADR-018 §4, §6, amended by
-  #1388).
+  signed while the current content is not yet (or is held). `unsigned_reason` says which: when it
+  is set, a verifier compares only the fields no later version can change and, if the older
+  signature checks out, answers `older_version_signed`, never "signed" (ADR-018 §4, §6 step 4,
+  amended by #1388); otherwise its result stays as it is (`key_revoked`, `payload_mismatch`, …).
 - `[]` means not signed, never an error. `unsigned_reason` is about the current content: `null`
   exactly when it equals the newest signed payload (apart from `iss` and `receipt_version`), and
   otherwise the case of ADR-018 §7. With `signatures: []` it is never `null`; beside older
