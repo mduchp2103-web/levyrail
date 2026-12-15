@@ -236,8 +236,9 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
 - **`target.host`** (amends ADR-018 §2 and spec §6.6; C4 7733163522): the public host of the
   action's **site** `base_url`, through the one public-host rule (`receipt_public_host`, defined by
   the shared vectors of #1394), the host ASCII lower-cased and its port dropped. `cms_sites` is
-  append-only (0013) and an action's site is fixed at create, so the host is the same in every
-  signed version. A host that is not public, and every action without a site (generic actions),
+  append-only (0013) except that an erasure rewrites `base_url` (0067), and an action's site is
+  fixed at create, so the host is the same in every signed version (an erased org is never signed,
+  §2.8). A host that is not public, and every action without a site (generic actions),
   give no `target` at all. Both receipts show this same value as `target.host`: the public receipt
   takes it instead of the host of the `public_url` evidence link, which stays a link; the private
   receipt gains it for a `cms_post` (C3 contract and spec, C2 route). `compareReceipt`'s strict
@@ -330,7 +331,16 @@ Old signatures stay valid; verifiers report `valid_key_retired` (ADR-018 §6).
   job queued during the outage ran after the re-sign job) needs no review; the ops script leaves
   it out. The function (`queue_receipt_resign`, 0118, owner only) runs in its own `READ COMMITTED`
   transaction after the revocation has committed: the writer reads the key row `FOR SHARE` (§2.4
-  step 4), so the set it selects can no longer grow.
+  step 4), so the set it selects can no longer grow. For the same reason it never runs inside the
+  revocation's own transaction: a signer in flight takes the action locks before the key row
+  `FOR SHARE`, so a transaction that holds the revoked key row and then queues jobs for those
+  actions could wait on a signer that waits on it (C4 nit on #1429).
+- An issuer change cannot re-sign old receipts. The stored payload's `iss` is part of its bytes, so
+  a key of a new issuer gives other bytes for the same content at the latest version: the writer
+  refuses that as a plain "version out of order" error (not drift, the content being equal), and
+  the job is retried until it is ended by hand. Re-signing after a domain change is therefore not
+  supported in v1. The ops script runs the function only when a non-revoked key of the stored
+  payload's issuer is active (C4 nit on #1429).
 - A stored signature that does not verify (C4 S3 on #1429). The writer checks only that the
   signature is 64 bytes and trusts the worker, which verifies its own JWS with the published key
   before sending it (§2.2). If a faulty worker still stores a wrong signature, that row stays for
