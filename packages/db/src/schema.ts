@@ -4399,8 +4399,8 @@ export const receiptPublications = pgTable(
 export const RECEIPT_KEY_REVOKE_REASONS = ["compromised", "lost", "other"] as const;
 /**
  * One Ed25519 public key that signs receipts for one issuer (ADR-018a §2.3). Global (the keys are
- * Levyrail's, not a tenant's): every runtime role reads it, none writes it. Rows are added, retired
- * and revoked only by the three owner functions; nothing else ever changes.
+ * Levyrail's, not a tenant's): `levyrail_app` (and the worker) reads it, no runtime role writes it.
+ * Rows are added, retired and revoked only by the three owner functions; nothing else ever changes.
  */
 export const receiptSigningKeys = pgTable(
   "receipt_signing_keys",

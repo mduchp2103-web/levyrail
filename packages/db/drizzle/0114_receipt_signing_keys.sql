@@ -61,6 +61,12 @@ GRANT SELECT ON receipt_signing_keys TO levyrail_app;
 CREATE FUNCTION receipt_signing_keys_new() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
+  -- The lock serialises the adds of one issuer only if the check below reads after it: under
+  -- REPEATABLE READ or SERIALIZABLE its snapshot could predate another add's commit.
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'receipt_signing_keys: a key is added under READ COMMITTED'
+      USING ERRCODE = 'invalid_transaction_state';
+  END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended('receipt_signing_keys:' || NEW.issuer, 0));
   NEW.created_at := pg_catalog.statement_timestamp();
@@ -88,7 +94,8 @@ CREATE TRIGGER receipt_signing_keys_new BEFORE INSERT ON "receipt_signing_keys"
   FOR EACH ROW EXECUTE FUNCTION receipt_signing_keys_new();
 --> statement-breakpoint
 -- Append-only: no delete or truncate; an update may only set retired_at, or revoked_at with its
--- reason, from null. Nothing is ever cleared or changed back.
+-- reason, from null. Nothing is ever cleared or changed back. A time that is set is the time of
+-- the write, whatever the statement says: no key is retired or revoked in the past or the future.
 CREATE FUNCTION receipt_signing_keys_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -99,6 +106,12 @@ BEGIN
      AND (OLD.revoked_at IS NULL
           OR (NEW.revoked_at IS NOT DISTINCT FROM OLD.revoked_at
               AND NEW.revoke_reason IS NOT DISTINCT FROM OLD.revoke_reason)) THEN
+    IF OLD.retired_at IS NULL AND NEW.retired_at IS NOT NULL THEN
+      NEW.retired_at := pg_catalog.statement_timestamp();
+    END IF;
+    IF OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL THEN
+      NEW.revoked_at := pg_catalog.statement_timestamp();
+    END IF;
     RETURN NEW;
   END IF;
   RAISE EXCEPTION 'receipt_signing_keys: only retired_at and revoked_at (with its reason) may be set, once; % is not allowed', TG_OP
@@ -187,8 +200,8 @@ CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "receipt_signatures"
   FOR EACH ROW EXECUTE FUNCTION erasure_guard('refuse');
 --> statement-breakpoint
 -- Only the table's owner inserts (the pattern of 0107): the writer record_receipt_signature (next
--- migration) is an owner function. Append-only: no update or truncate; a delete only by erasure
--- (levyrail.erasure on, the row's org erased), as erasure_apply does below.
+-- migration) is an owner function; signed_at is set here. Append-only: no update or truncate; a
+-- delete only by erasure (levyrail.erasure on, the row's org erased), as erasure_apply does below.
 CREATE FUNCTION receipt_signatures_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -199,6 +212,8 @@ BEGIN
       RAISE EXCEPTION 'receipt_signatures: a signature is written by record_receipt_signature only'
         USING ERRCODE = 'insufficient_privilege';
     END IF;
+    -- signed_at is the time of the write (§2.4), never a value the writer passes.
+    NEW.signed_at := pg_catalog.statement_timestamp();
     RETURN NEW;
   END IF;
   IF TG_OP = 'DELETE' AND pg_catalog.current_setting('levyrail.erasure', true) = 'on'
