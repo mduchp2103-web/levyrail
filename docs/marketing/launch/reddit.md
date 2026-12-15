@@ -3,7 +3,7 @@
 > Draft — not published. Read the rules in [README.md](README.md) first.
 
 Before posting, read each subreddit's current rules (self-promotion, flair, link posts, account age)
-and follow them; they change. Post from Đức's own account, say plainly that he is the founder, and
+and follow them; they change. Post from the founder's own account, say plainly that the poster is the founder, and
 answer comments himself. Do not post both on the same day. Post on launch day; if accounts are not
 open to everyone yet, say "opening for early access" instead of "now launching".
 

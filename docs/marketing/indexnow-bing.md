@@ -1,4 +1,4 @@
-# IndexNow and Bing: steps for Đức
+# IndexNow and Bing: steps for the maintainer
 
 ChatGPT search uses Bing's index, so Levyrail and its founder only show up there once Bing has
 crawled the site. Two things help it along. Both are done by hand once `levyrail.com` serves the

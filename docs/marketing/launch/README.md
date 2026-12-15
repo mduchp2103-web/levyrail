@@ -1,6 +1,6 @@
 # Launch post drafts
 
-> Drafts — not published. For Đức to post by hand on launch day.
+> Drafts — not published. For the maintainer to post by hand on launch day.
 
 One file per channel:
 
