@@ -8,7 +8,7 @@
 -- is the shared vectors file packages/contracts/test-vectors/public-host.json: the contract test and
 -- the DB test both read that file only. NULL means "not public": the payload then has no target host.
 CREATE FUNCTION receipt_public_host(p_host text) RETURNS text
-LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   h text := regexp_replace(p_host, ':[0-9]{1,5}$', '');
   o int[];
@@ -49,7 +49,7 @@ $$;
 -- (`${protocol}//${host}${pathname}`), so the host is already WHATWG-normalised (lower case,
 -- punycode, default port dropped). Only https counts; anything else has no host.
 CREATE FUNCTION receipt_link_host(p_url text) RETURNS text
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT public.receipt_public_host(substring(p_url FROM '^https://([^/?#@]+)(?:[/?#]|$)'))
 $$;
 --> statement-breakpoint
@@ -60,7 +60,7 @@ REVOKE ALL ON FUNCTION receipt_link_host(text) FROM PUBLIC;
 -- A time as the payload carries it (ADR-018 §2): UTC, exactly three fractional digits, Z.
 -- to_char's MS truncates (14:00:00.9995 → .999), never rounds, as the ADR requires.
 CREATE FUNCTION receipt_time(p_t timestamptz) RETURNS text
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT to_char(p_t AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 $$;
 --> statement-breakpoint
