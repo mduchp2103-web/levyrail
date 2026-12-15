@@ -3,8 +3,8 @@
 - Status: **Proposed** (wave 2; coordinator 7736764842)
 - Date: 2026-12-15
 - Ticket: AgentKit plugin · hard rules 1, 2, 5, 6, 8, 10 and 16
-- Agreed so far: the interface sketch on #278 (C3 7737558256). This ADR replaces its tool names with
-  the MCP server's (§2.2).
+- Agreed so far: the interface sketch on #278 (C3 7737558256). This ADR replaces its action names
+  (§2.2). An independent review of the first draft changed §2.1–§2.3 and §4.
 - Follows: ADR-009 (the `x402.payment` type), ADR-019 and ADR-019a (the nonce, the memo and the
   Builder Code service code). It changes no API, schema or receipt meaning. It is an ADR because it
   adds a published package that signs payments in the agent's wallet (rule 8).
@@ -25,83 +25,126 @@ and the Builder Code service code (ADR-019a §4) part of how such an agent pays.
 
 ### 2.1 The package
 
-`@levyrail/agentkit` in `integrations/agentkit/`, Apache-2.0, as the other client libraries
-(`LICENSING.md`).
+`@levyrail/agentkit` in `integrations/agentkit/`, Apache-2.0, as the other client libraries. The
+PR that creates it adds its row to `LICENSING.md` and its own `LICENSE` and `NOTICE`.
 
-- **Dependencies:** `@levyrail/sdk` (workspace), and `@coinbase/agentkit` and `zod` as **peer**
-  dependencies with a tested minimum version. No other runtime dependency.
+- **Dependencies:**
+  - `@levyrail/sdk` (workspace).
+  - Peer dependencies, each with a tested minimum version:
+    - `@coinbase/agentkit` and `zod`;
+    - the Solana libraries that AgentKit's Solana wallet provider already requires, to build the
+      transaction.
+  - The EIP-3009 typed data and the x402 payment header are written in the package, with vectors.
+  - Any other runtime dependency is named and justified in the PR that adds it.
 - **Entry:** `levyrailActionProvider({ apiKey, baseUrl? })` returns an `ActionProvider`. `apiKey` is
   required and is the agent's Levyrail API key. `baseUrl` defaults to the production origin and
   follows the SDK's rule: `https://`, or `http://` to a loopback host only.
 - **Scope:** every call goes through `@levyrail/sdk` to the public v1 API with that key. Tenant
   scope (org, client, agent) comes from the key on the server (rule 2); no action takes an org,
   client or agent id as input. No new route.
-- **Networks:** `supportsNetwork` is true for the networks of ADR-009's closed list. Which of them
-  Levyrail accepts is the server's answer, including whether mainnet is on; the package never
-  decides it.
+- **Networks:** `supportsNetwork` maps AgentKit's network description to CAIP-2. EVM `chainId` 8453
+  and 84532 map to `eip155:<chainId>`; the Solana mainnet and devnet network ids map to the CAIP-2
+  ids of ADR-019a §3.1. It answers true only for networks on the closed list of ADR-009 as amended
+  by ADR-019a §3.1. Which of them Levyrail accepts, and whether mainnet is on, is the server's
+  answer; the package never decides it.
+- **Wallets:** version 1 supports wallet providers whose own key signs. On EVM that is EIP-712
+  typed-data signing by an externally owned account; on Solana, the wallet signs the transaction
+  and pays its fee. A smart-contract wallet, or a provider that signs neither way, is refused before
+  any Levyrail call, with a message.
 
 ### 2.2 The actions
 
-The names are the MCP server's tools with a `levyrail_` prefix, since an agent mixes action
-providers. Each takes the same input as the MCP tool and returns its answer as JSON text.
+The actions are named after the MCP server's tools (`propose_action`, `check_budget`, `get_action`,
+`list_actions`, `report_result`, `get_receipt`), plus `pay_x402`. The provider's name is
+`levyrail`. AgentKit may prefix each action's name with the provider's name; the package's tests pin
+the names an agent actually sees.
 
-| Action                    | What it does                                                       |
-| ------------------------- | ------------------------------------------------------------------ |
-| `levyrail_propose_action` | `POST /v1/actions`, as MCP `propose_action`                        |
-| `levyrail_check_budget`   | as MCP `check_budget`                                              |
-| `levyrail_get_action`     | as MCP `get_action`                                                |
-| `levyrail_list_actions`   | as MCP `list_actions`                                              |
-| `levyrail_report_result`  | as MCP `report_result`                                             |
-| `levyrail_get_receipt`    | as MCP `get_receipt`                                               |
-| `levyrail_pay_x402`       | pays an **approved** `x402.payment` action from the agent's wallet |
+- The six plain actions take the MCP tools' input schemas from one shared module, so the two cannot
+  drift. A test runs both against the same mock and requires the same answers.
+- `report_result` refuses an `x402.payment` action and names `pay_x402`. Such an action is reported
+  only by `pay_x402`, which holds its token and sends the full `x402` block (ADR-009 §2.6).
 
-The six plain actions share the MCP server's input schemas through one module, so the two cannot
-drift. A test runs both against the same mock and requires the same answers.
+### 2.3 `pay_x402`
 
-### 2.3 `levyrail_pay_x402`
+Input: `action_id` and `resource_url`, the full URL with its query. The payload stores the query
+only as a hash (ADR-009 §2.3a), so the URL must come from the agent. Every check below happens
+**before** the token is requested, so a refusal leaves no hold `HELD` (ADR-009 §2.4). Steps, in
+this order:
 
-Input: `action_id`. Steps, in this order:
+1. **Read the action.** It must be of type `x402.payment`, with `authorization` `AUTHORIZED` and
+   `execution` `NOT_STARTED`. Any other execution state is refused, with that state and the receipt
+   link. Requesting the token moves the action to `DISPATCHING`, so a second call, in this process
+   or another, cannot pay it again.
+2. **The payer.** The wallet provider's address and network must equal the payload's `wallet` and
+   `network`. EVM addresses are compared lower-cased; Solana addresses exactly (ADR-019a §3.1).
+   Otherwise the payment would fall outside the wallet limit and could not be bound.
+3. **The resource.** `resource_url`'s origin and path must equal the payload's `resource`. When it
+   has a query, its SHA-256 must equal `resource_query_sha256`. Without a query, that key must be
+   absent. Version 1 pays `GET` resources only, since the payload names no method.
+4. **The price.** One unpaid `GET` of `resource_url`, following no redirect, must answer `402`. The
+   package keeps the `accepts` entries whose `scheme` is `exact` and which match the payload
+   exactly:
+   - network: the entry's name mapped to CAIP-2;
+   - asset: the token contract on EVM, the mint on Solana;
+   - `payTo`;
+   - amount: v1 `maxAmountRequired` or v2 `amount`, as an atomic integer.
 
-1. Read the action. Its status must be `APPROVED` and its type `x402.payment`. Anything else is an
-   error returned to the agent; nothing is paid.
-2. Request the execution token (ADR-007), which carries `x402.nonce` (ADR-019 §2.3), with an
-   `Idempotency-Key` derived from the action id. A replay therefore returns the same token and the
-   same nonce.
-3. Fetch the resource **only at the approved URL**, with the approved method. The `402` answer's
-   `accepts` entry must match the approved snapshot exactly: network, asset, `payTo` and amount.
-   Any difference stops here with an error naming the field, and nothing is signed.
-4. Build the x402 `exact` payment with the agent's wallet provider:
-   - **EVM:** the EIP-3009 authorization uses the token's nonce as its `nonce`, signed with the
-     wallet provider's typed-data signing. When the server declares the `builder-code` extension,
-     Levyrail's code is added as one service code `s` (ADR-019a §4).
-   - **Solana:** the transfer is followed by exactly one Memo v2 instruction carrying the nonce as
-     64 lower-case hex without `0x` (ADR-019a §3.4). A seller `extra.memo` means the payment cannot
-     be bound; the action stops with an error before signing and never pays unbound.
-5. Retry the request with the payment header, **once**. The settlement answer's transaction id is
-   reported with `levyrail_report_result` (ADR-009 §2.6).
+   Exactly one entry must match; none or several stops with an error naming the fields. On Solana,
+   an entry with the seller's own `extra.memo` stops here. That is stricter than ADR-019a §3.4,
+   where such a payment proceeds and ends `unbound_transfer`. It is a deliberate difference: this
+   package never pays what Levyrail cannot bind.
 
-**Unknown outcome (rule 5).** Once the paid request has been sent, it is never sent again. If the
-answer does not arrive or carries no transaction id, the action reports what is known (`unknown`,
-with the transaction id when there is one) and returns. Levyrail's on-chain check (ADR-019) decides
-`VERIFIED`, `FAILED` or `UNKNOWN`. The returned text says the payment may have happened and must not
-be repeated.
+5. **The token**, through the SDK, with the `Idempotency-Key` `agentkit-token-<action_id>`, so a
+   replay returns the same token and nonce. A refusal (for example `wallet_limit_changed`, the kill
+   switch, or an authorization that is no longer valid) stops with that problem code; nothing is
+   paid.
+6. **Sign** with the wallet provider:
+   - **EVM:** an EIP-3009 `transferWithAuthorization`:
+     - `nonce` is the token's `x402.nonce`;
+     - the EIP-712 domain's `verifyingContract` is the approved asset;
+     - `validBefore` is no later than the token's expiry, or the entry's `maxTimeoutSeconds` from
+       now, whichever comes first.
 
-- **In one process**, the provider marks the action as sent before the paid request goes out. A
-  second call for the same action then returns that state instead of paying again.
-- **Across processes**, the package has no shared state:
-  - On EVM, a second payment would reuse the same nonce. EIP-3009 refuses a used authorization, so
-    it cannot settle.
-  - On Solana, nothing on chain stops a second transfer with the same memo. This is a stated limit:
-    the README tells developers to run one provider per agent, and the second payment is left for
-    Levyrail's check, never retried by the package.
+     When the server declares the `builder-code` extension, Levyrail's code is added as one service
+     code `s` (ADR-019a §4).
+
+   - **Solana:** the transfer, followed by exactly one Memo v2 instruction carrying the nonce as 64
+     lower-case hex without `0x` (ADR-019a §3.4).
+7. **Pay once.** The provider marks the action as sent in memory. It then sends the `GET` with the
+   payment header **once**, following no redirect.
+8. **Report** through the SDK with the held token, from the settlement answer:
+   - success with a transaction id: `succeeded` with the full `x402` block (ADR-009 §2.6);
+   - failure with a transaction id: `failed` with that transaction;
+   - failure with none: `failed` without a transaction (the hold is released);
+   - no answer, or none that can be read: `unknown`, with the transaction id if one is known.
+
+   A report is a Levyrail call that is safe to repeat with the same key (spec §4.2). It is retried
+   as the SDK retries. If it still fails, the action returns the transaction id and the exact
+   report input, so it can be sent again unchanged.
+
+**Unknown outcome (rule 5).** The paid request is never sent twice, after a timeout, an error or a
+second call. Steps 1 and 5 make a second call find the action past `NOT_STARTED` and refuse it.
+Levyrail's on-chain check (ADR-019) decides `VERIFIED`, `FAILED` or `UNKNOWN`. When the outcome is
+not known, the returned text says the payment may have happened and must not be repeated.
+
+- **Stated limit:** two calls that read `NOT_STARTED` at the same moment, in different processes,
+  could both reach step 5. The token's idempotency gives both the same token and nonce.
+  - On EVM only one of them can settle: EIP-3009 refuses a used nonce for the same payer and
+    asset.
+  - On Solana nothing on chain stops the second transfer.
+
+  The README says to run one provider per agent.
 
 **Keys.** The package never reads, stores or logs a private key or seed. Signing happens only
 through the wallet provider the developer configured. The Levyrail API key never appears in an
 error, log line or returned text.
 
-**Text.** Returned text says "payment sent; Levyrail will verify it on chain", never "verified" or
-"paid". The Builder Code is described only as "Levyrail's code is attached when you pay through this
-package" (ADR-019a §6).
+**Text.**
+
+- Returned text says "payment sent; Levyrail will verify it on chain", never "verified" or "paid".
+- On a test network it says "test network".
+- The Builder Code is described only as "Levyrail's code is attached when you pay through this
+  package" (ADR-019a §4(a)).
 
 ### 2.4 Release
 
@@ -117,29 +160,47 @@ becomes true, and every public text about the package follows rule 10.
   requires.
 - **Retrying the paid request on a timeout:** rule 5.
 - **Choosing the network or the mainnet switch in the package:** the server's networks list and its
-  flag decide (ADR-009, ADR-019).
+  flag decide (ADR-009, ADR-019, ADR-019a §3.1).
+- **Paying a seller-memo `402` unbound,** as ADR-019a §3.4 allows the SDK: this package's purpose
+  is a payment Levyrail can bind.
 
 ## 4. Tests
 
-With a fake wallet provider (EVM and Solana) and the existing mock API (`tests/contract/mock`):
+The tests use a fake wallet provider for EVM and Solana, the existing mock API
+(`tests/contract/mock`) and a fake paid resource.
 
-- schemas and answers equal to the MCP server's for the six plain actions;
-- `levyrail_pay_x402`:
-  - pays only an `APPROVED` `x402.payment`;
-  - refuses a `402` that differs from the snapshot in each field;
-  - uses the token's nonce (EVM) and memo (Solana), and exactly one memo;
-  - adds the service code only when the server declares the extension;
-  - refuses a seller memo;
-  - never sends the paid request twice, after a timeout, an error or a second call;
-  - reports the transaction id;
-- no key-shaped string in any error, log or answer;
-- two tenants: two keys see only their own actions.
+- **The six plain actions:** the same schemas and answers as the MCP server's; the action names an
+  agent sees are pinned; `report_result` refuses `x402.payment`.
+- **`pay_x402` stops before the token, with nothing requested from Levyrail after the read, when:**
+  - the action is not `AUTHORIZED`, or its execution is past `NOT_STARTED` (a second call after a
+    restart is one such case);
+  - the payer or the network differs;
+  - the origin, the path, the query hash, or the query's presence differs;
+  - a redirect is answered;
+  - there is no `exact` entry, or each field of a `402` entry differs in turn;
+  - several entries match;
+  - a Solana seller memo is set;
+  - the wallet is a smart-contract wallet.
+- **`pay_x402` stops at the token, with nothing paid,** on `wallet_limit_changed`, the kill switch,
+  or an expired authorization.
+- **It signs and pays exactly as specified:**
+  - the token's nonce (EVM) and memo (Solana), with exactly one memo;
+  - `verifyingContract` and the bounded `validBefore`;
+  - the service code only when the server declares the extension.
+- **It pays once:** the paid request is sent once after a timeout, an error, or a second call.
+- **It reports from the settlement answer:**
+  - `succeeded` with the full block;
+  - `failed` with and without a transaction;
+  - `unknown`;
+  - a report call that fails returns the exact input to send again.
+- **Text:** the test-network wording; no key-shaped string in any error, log line or answer.
+- **Tenants:** two keys see only their own actions.
 
 ## 5. Plan
 
 1. This ADR (docs only, core; C4 is the gate).
 2. The package with the six plain actions and the shared schema module (C3).
-3. `levyrail_pay_x402`, after ADR-019/019a's contract and the SDK's nonce, memo and service code
+3. `pay_x402`, after ADR-019/019a's contract and the SDK's nonce, memo and service code
    (ADR-019 §6 step 4).
 4. Staging: an AgentKit agent with the staging wallet pays a test-network resource end to end;
    mainnet with the flag on, once the maintainer funds the wallet.
