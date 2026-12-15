@@ -18,7 +18,9 @@
 # revoked key (ADR-018a §2.7; the worker then signs it again with an active key). Run it after a
 # revoke has committed. It calls queue_receipt_resign(BATCH) in a transaction of its own (READ
 # COMMITTED, as the function requires) until a call returns fewer than BATCH (default 500, 1 to
-# 10000), then prints the total. Safe to run again: an action with a queued or claimed re-sign job is
+# 10000), then prints the total and lists the actions that need manual review (a re-sign ended without a
+# signature). It refuses while an issuer with a revoked key has no active key, and stops after 100000 calls.
+# Safe to run again: an action with a queued or claimed re-sign job is
 # skipped, and so is one whose re-sign job ended without a signature after the latest revocation.
 #
 # KID is lr-YYYYMM-<8 hex>, PUBLIC_KEY_HEX the raw 32-byte public key as 64 hex characters,
@@ -216,6 +218,26 @@ fi
 
 if [[ $action == resign ]]; then
   echo "target: $PGHOST:$PGPORT/$PGDATABASE" >&2
+  # ADR-018a §2.7: a re-sign job stores the same bytes, so it needs an active key of the SAME issuer
+  # as the stored payload. Refuse while an issuer with a revoked key that has signed receipts has no
+  # key that can sign (not revoked, not retired, activated): the jobs would only wait and retry.
+  # Add the new key first (`add`; the 24-hour wait is waived when every other key is revoked).
+  nokey=$(sql <<'SQL'
+\set VERBOSITY terse
+SELECT DISTINCT k.issuer FROM public.receipt_signing_keys k
+ WHERE k.revoked_at IS NOT NULL
+   AND EXISTS (SELECT 1 FROM public.receipt_signatures s WHERE s.kid = k.kid)
+   AND NOT EXISTS (SELECT 1 FROM public.receipt_signing_keys a
+                    WHERE a.issuer = k.issuer AND a.revoked_at IS NULL AND a.retired_at IS NULL
+                      AND a.activated_at <= clock_timestamp())
+ ORDER BY 1;
+SQL
+)
+  if [[ -n $nokey ]]; then
+    echo "resign: no active key for these issuers, so nothing was queued; add a key first (receipt-keys.sh add ...):" >&2
+    printf '  %s\n' $nokey >&2
+    exit 1
+  fi
   total=0
   calls=0
   while :; do
@@ -237,6 +259,36 @@ SQL
     (( calls < 100000 )) || { echo "resign: stopping after $calls batches; run it again." >&2; exit 1; }
   done
   echo "resign: done. $total job(s) queued in $calls batch(es)."
+  # ADR-018a §2.7: actions whose re-sign job ended without a signature (drift, held for review) after
+  # the revocation, and whose latest version is still signed only by revoked keys: manual review.
+  # An action signed since at a newer version by a key that is not revoked is left out.
+  review=$(sql <<'SQL'
+\set VERBOSITY terse
+SELECT c.action_id::text FROM (SELECT DISTINCT s.action_id, s.org_id FROM public.receipt_signatures s
+                                JOIN public.receipt_signing_keys k ON k.kid = s.kid
+                               WHERE k.revoked_at IS NOT NULL) c
+ WHERE NOT EXISTS (SELECT 1 FROM public.receipt_signatures g
+                     JOIN public.receipt_signing_keys gk ON gk.kid = g.kid
+                    WHERE g.action_id = c.action_id AND gk.revoked_at IS NULL
+                      AND g.receipt_version = (SELECT max(m.receipt_version) FROM public.receipt_signatures m
+                                                WHERE m.action_id = c.action_id))
+   AND NOT EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = c.org_id)
+   AND EXISTS (SELECT 1 FROM public.jobs q
+                WHERE q.action_id = c.action_id AND q.kind = 'receipt_resign'
+                  AND q.status NOT IN ('queued', 'claimed')
+                  AND q.created_at >= (SELECT max(k3.revoked_at) FROM public.receipt_signatures s3
+                                         JOIN public.receipt_signing_keys k3 ON k3.kid = s3.kid
+                                        WHERE s3.action_id = c.action_id
+                                          AND s3.receipt_version = (SELECT max(m3.receipt_version)
+                                                                      FROM public.receipt_signatures m3
+                                                                     WHERE m3.action_id = c.action_id)))
+ ORDER BY 1 LIMIT 100;
+SQL
+)
+  if [[ -n $review ]]; then
+    echo "resign: manual review needed (a re-sign job ended without a signature; the receipt is still signed only by revoked keys):"
+    printf '  %s\n' $review
+  fi
   exit 0
 fi
 

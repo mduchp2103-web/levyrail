@@ -86,30 +86,47 @@ describePg("receipt-keys.sh resign (real PostgreSQL)", () => {
 });
 
 // No database: a fake psql answers the batches of `resign` from a list, so the stop rule (a call that
-// returns fewer than BATCH ends the run) and the transaction of each call are checked on their own.
+// returns fewer than BATCH ends the run), the transaction of each call, a failing psql and the two
+// checks around the loop are checked on their own. Answer "FAIL" makes that call exit 3 with an error.
 describe("receipt-keys.sh resign (fake psql)", () => {
   const dir = mkdtempSync(join(tmpdir(), "rk-resign-"));
-  const answers = join(dir, "answers.txt");
-  const seen = join(dir, "seen.sql");
-  const counter = join(dir, "n");
+  const files = {
+    answers: join(dir, "answers.txt"),
+    seen: join(dir, "seen.sql"),
+    counter: join(dir, "n"),
+    nokey: join(dir, "nokey.txt"),
+    review: join(dir, "review.txt"),
+  };
   writeFileSync(
     join(dir, "psql"),
     `#!/usr/bin/env bash
-n=$(cat ${JSON.stringify(counter)} 2>/dev/null || echo 0)
-n=$((n + 1)); echo $n > ${JSON.stringify(counter)}
-cat >> ${JSON.stringify(seen)}
-echo '-----' >> ${JSON.stringify(seen)}
-sed -n "\${n}p" ${JSON.stringify(answers)}
+in=$(cat)
+printf '%s\\n-----\\n' "$in" >> ${JSON.stringify(files.seen)}
+case $in in
+  *"SELECT DISTINCT k.issuer"*) cat ${JSON.stringify(files.nokey)}; exit 0 ;;
+  *"SELECT c.action_id"*) cat ${JSON.stringify(files.review)}; exit 0 ;;
+esac
+n=$(cat ${JSON.stringify(files.counter)} 2>/dev/null || echo 0)
+n=$((n + 1)); echo $n > ${JSON.stringify(files.counter)}
+a=$(sed -n "\${n}p" ${JSON.stringify(files.answers)})
+if [[ $a == FAIL ]]; then echo 'ERROR: canceling statement due to lock timeout' >&2; exit 3; fi
+echo "$a"
 `,
   );
   chmodSync(join(dir, "psql"), 0o755);
   afterAll(() => {
     rmSync(dir, { recursive: true, force: true });
   });
-  const go = (list: number[], args: string[]) => {
-    writeFileSync(answers, `${list.join("\n")}\n`);
-    writeFileSync(counter, "0");
-    writeFileSync(seen, "");
+  const go = (
+    list: (number | string)[],
+    args: string[],
+    extra: { nokey?: string; review?: string } = {},
+  ) => {
+    writeFileSync(files.answers, `${list.join("\n")}\n`);
+    writeFileSync(files.counter, "0");
+    writeFileSync(files.seen, "");
+    writeFileSync(files.nokey, extra.nokey ?? "");
+    writeFileSync(files.review, extra.review ?? "");
     const r = spawnSync("bash", [script, "resign", ...args], {
       encoding: "utf8",
       env: {
@@ -117,14 +134,19 @@ sed -n "\${n}p" ${JSON.stringify(answers)}
         MIGRATION_DATABASE_URL: "postgres://u:pw@localhost/main",
       },
     });
-    return { code: r.status, out: `${r.stdout}${r.stderr}`, sql: readFileSync(seen, "utf8") };
+    return {
+      code: r.status,
+      out: `${r.stdout}${r.stderr}`,
+      sql: readFileSync(files.seen, "utf8"),
+    };
   };
+  const batches = (sql: string) => sql.split("queue_receipt_resign").length - 1;
 
   it("calls again while a batch is full and stops at the first one that is not", () => {
     const r = go([5, 5, 5, 2], ["5"]);
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("resign: done. 17 job(s) queued in 4 batch(es).");
-    expect(r.sql.split("-----").length - 1).toBe(4);
+    expect(batches(r.sql)).toBe(4);
   });
 
   it("stops after one call when the first batch is not full, and also on 0", () => {
@@ -144,10 +166,35 @@ sed -n "\${n}p" ${JSON.stringify(answers)}
   });
 
   it("an answer that is not a number stops the run with an error and no total", () => {
-    writeFileSync(answers, "oops\n");
-    const r = go([], ["5"]);
+    const r = go(["oops"], ["5"]);
     expect(r.code).toBe(1);
     expect(r.out).toContain("unexpected answer");
     expect(r.out).not.toContain("resign: done.");
+  });
+
+  it("a psql failure after a good batch stops the run: the error is shown, the exit is not 0, no total", () => {
+    const r = go([5, "FAIL"], ["5"]);
+    expect(r.code).toBe(3);
+    expect(r.out).toContain("resign: batch 1 queued 5");
+    expect(r.out).toContain("lock timeout");
+    expect(r.out).not.toContain("resign: done.");
+    expect(batches(r.sql)).toBe(2);
+  });
+
+  it("refuses, before any batch, while an issuer has no active key, and names it", () => {
+    const r = go([5], ["5"], { nokey: "https://api.one.example\nhttps://api.two.example\n" });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("https://api.one.example");
+    expect(r.out).toContain("https://api.two.example");
+    expect(r.out).not.toContain("resign: done.");
+    expect(batches(r.sql)).toBe(0);
+  });
+
+  it("lists the actions for manual review after the total, and nothing when there are none", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const r = go([1], ["5"], { review: `${id}\n` });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/resign: done\.[\s\S]*manual review needed[\s\S]*11111111-1111/);
+    expect(go([1], ["5"]).out).not.toContain("manual review");
   });
 });

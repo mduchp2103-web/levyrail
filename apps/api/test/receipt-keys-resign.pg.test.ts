@@ -128,14 +128,40 @@ describePg("receipt-keys.sh resign on signed actions (real PostgreSQL, two tenan
     // Before any revocation there is nothing to re-sign.
     expect(run(["resign"]).out).toContain("resign: done. 0 job(s) queued in 1 batch(es).");
     expect(run(["revoke", kA.kid, "compromised", "--yes"]).code).toBe(0);
+    // ADR-018a §2.7: no active key of issuer A, so nothing is queued and the issuer is named.
+    const refused = run(["resign"]);
+    expect(refused.code, refused.out).toBe(1);
+    expect(refused.out).toContain(ISS_A);
+    expect(refused.out).not.toContain(ISS_B);
+    expect(refused.out).not.toContain("resign: done.");
+    expect(await resignJobs(A.id)).toBe(0);
+    // A new key of issuer A (the 24-hour wait is waived: every other key of it is revoked).
+    const kA2 = newKey();
+    expect(run(["add", kA2.kid, kA2.hex, ISS_A]).code).toBe(0);
     const first = run(["resign", "1"]);
     expect(first.code, first.out).toBe(0);
     // batch size 1: one job queued, then a call that queues none ends the run
     expect(first.out).toContain("resign: done. 1 job(s) queued in 2 batch(es).");
+    expect(first.out).not.toContain("manual review");
     expect(await resignJobs(A.id)).toBe(1);
     expect(await resignJobs(B.id)).toBe(0);
     const again = run(["resign"]);
     expect(again.out).toContain("resign: done. 0 job(s) queued in 1 batch(es).");
+    expect(await resignJobs(A.id)).toBe(1);
+    // The job ends without a signature (drift): nothing is queued again, and A's action (not B's)
+    // is listed for manual review.
+    await pgx.adminPool.query(`begin;
+      alter table jobs disable trigger user;
+      update jobs set status = 'cancelled', lease_until = null, claim_token = null
+       where action_id = '${A.id}' and kind = 'receipt_resign';
+      alter table jobs enable trigger user;
+      commit;`);
+    const review = run(["resign"]);
+    expect(review.code, review.out).toBe(0);
+    expect(review.out).toContain("resign: done. 0 job(s) queued in 1 batch(es).");
+    expect(review.out).toContain("manual review needed");
+    expect(review.out).toContain(A.id);
+    expect(review.out).not.toContain(B.id);
     expect(await resignJobs(A.id)).toBe(1);
   });
 });
