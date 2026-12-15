@@ -28,7 +28,7 @@ export const normalizeEmail = (raw: string): string | null => {
   return at <= 0 || at !== email.lastIndexOf("@") || at === email.length - 1 ? null : email;
 };
 /** A request may send the address as typed; the server normalises it. */
-const EmailIn = z
+export const EmailIn = z
   .string()
   .refine((s) => normalizeEmail(s) !== null, {
     message: "an address with one @, no blank or control character, at most 254 bytes",
