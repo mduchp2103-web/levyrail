@@ -234,7 +234,7 @@ reference (a shared response, parameter, header or request body), or a reference
 not in the document, makes it stop with an error instead of reading the target as empty; the
 document is written out in full until the checker is extended.
 
-**Open sets.** An enum cannot grow after the freeze, so twelve sets are open from the start: the
+**Open sets.** An enum cannot grow after the freeze, so twelve sets are open (eleven from the start, the twelfth added with §4.14a): the
 problem `code`, the usage `plan`, the cost-line `kind`, the cost `basis`, the verification `check`,
 the action `type`, the `actor.kind` of a receipt event (`user`, `agent`, `system` today), the
 `snapshot_schema` of a proposal (`levyrail.action.v1` today), the `reason` of a receipt's `policy`

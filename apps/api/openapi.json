@@ -16762,7 +16762,7 @@
                                         "log_index": {
                                           "type": "integer",
                                           "minimum": 0,
-                                          "maximum": 65535
+                                          "maximum": 2147483647
                                         },
                                         "builder_codes": {
                                           "anyOf": [

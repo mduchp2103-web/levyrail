@@ -256,7 +256,14 @@ const ChainAddress = z.union([AddressOut, SolanaAddress]);
 const SourceLabel = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);
 /** A decimal string of a Base block number or a Solana slot. */
 const BlockNumber = z.string().regex(/^(0|[1-9][0-9]{0,19})$/);
+/** A Solana instruction index. */
 const Index = z.number().int().min(0).max(65535);
+/** A Base log index is block-wide: a wide bound. */
+const LogIndex = z
+  .number()
+  .int()
+  .min(0)
+  .max(2 ** 31 - 1);
 
 /**
  * The part of the evidence that only one chain family has (ADR-019 §2.8 `chain_specific`, ADR-019a
@@ -267,7 +274,7 @@ const ChainSpecific = z.discriminatedUnion("family", [
   z
     .object({
       family: z.literal("evm"),
-      log_index: Index,
+      log_index: LogIndex,
       builder_codes: z
         .object({
           /** The one source the read came from. */

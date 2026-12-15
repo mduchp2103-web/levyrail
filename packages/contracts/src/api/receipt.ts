@@ -395,7 +395,11 @@ export const ChainPaymentResult = resultOf("chain_payment", ChainPaymentEvidence
       if (a !== null && !chainAddressFits(e.network, a)) fail("an address of the network", k);
     }
     const codes = e.chain_specific?.family === "evm" ? e.chain_specific.builder_codes : null;
-    if (codes !== null && (codes.present === null) !== (codes.read === "unavailable"))
+    const unread = codes?.read === "unavailable";
+    if (
+      codes !== null &&
+      ((codes.present === null) !== unread || (codes.levyrail_in_s === null) !== unread)
+    )
       fail("a Builder Code read that was not made says nothing", "chain_specific");
     if (r.result === "unknown") {
       if (e.reason === null) fail("an unknown has a reason", "reason");
@@ -1258,6 +1262,16 @@ export const ActionReceiptV1 = z
         return;
       }
       if (e.network !== pay.network) fail(at("network"), "a chain read is on the approved network");
+      if (x.result === "fail" && !e.failed.includes("failed_transaction")) {
+        // A fail is a bound transfer of the approved wallet whose own evidence shows the
+        // difference it names, and only that (ADR-019a §3a.2, §3a.4).
+        if (e.payer !== pay.wallet)
+          fail(at("payer"), "a fail is a transfer of the approved wallet");
+        if (e.failed.includes("amount") !== (e.amount !== pay.amount))
+          fail(at("amount"), "amount is named exactly when it differs from the approval");
+        if (e.failed.includes("payee") !== (e.payee !== pay.pay_to))
+          fail(at("payee"), "payee is named exactly when it differs from the approval");
+      }
       if (x.result !== "pass") return;
       for (const [k, approved] of [
         ["payer", pay.wallet],

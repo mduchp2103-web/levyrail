@@ -102,6 +102,8 @@ describe("a chain_payment result", () => {
   it("passes on a final, bound reading of two sources, on Base and on Solana", () => {
     expect(accepts(result("pass", {}))).toBe(true);
     expect(accepts(result("pass", solana))).toBe(true);
+    const wide = { ...evidence.chain_specific, log_index: 120000 };
+    expect(accepts(result("pass", { chain_specific: wide }))).toBe(true);
     const unread = {
       source: "operator-a",
       read: "unavailable",
@@ -241,6 +243,24 @@ describe("a chain_payment result", () => {
           builder_codes: { source: "operator-a", read: "ok", present: null, levyrail_in_s: null },
         },
       },
+      {
+        chain_specific: {
+          ...evidence.chain_specific,
+          builder_codes: { source: "operator-a", read: "ok", present: true, levyrail_in_s: null },
+        },
+      },
+      {
+        chain_specific: {
+          ...evidence.chain_specific,
+          builder_codes: {
+            source: "operator-a",
+            read: "unavailable",
+            present: null,
+            levyrail_in_s: true,
+          },
+        },
+      },
+      { chain_specific: { ...evidence.chain_specific, log_index: 2 ** 31 } },
       { payer: `0x${"A".repeat(40)}` },
       { amount: "01" },
       { amount: 1000000 },
@@ -297,9 +317,23 @@ describe("the testnet flag of the receipt's x402 block", () => {
   });
 });
 
-/** A verified x402 payment: a generic target, its one chain_payment passed. */
+const EVIDENCE: Record<string, string> = {
+  NOT_CHECKED: "self_reported",
+  VERIFIED: "verified",
+  FAILED: "self_reported",
+  UNKNOWN: "self_reported",
+};
+/** An x402 payment: a generic target, its one chain_payment with the result given. */
 function receipt(type: string, planned: string[], results: object[], x402: object | null) {
-  const status = results.length === 0 ? "NOT_CHECKED" : "VERIFIED";
+  const outcomes = results.map((x) => (x as { result: string }).result);
+  const status =
+    results.length === 0
+      ? "NOT_CHECKED"
+      : outcomes.includes("fail")
+        ? "FAILED"
+        : outcomes.includes("unknown")
+          ? "UNKNOWN"
+          : "VERIFIED";
   const event = (seq: number, axis: string, from: string, to: string, source: string) => ({
     seq,
     axis,
@@ -322,7 +356,7 @@ function receipt(type: string, planned: string[], results: object[], x402: objec
     type,
     execution_mode: "delegated",
     sandbox: false,
-    evidence_level: status === "VERIFIED" ? "verified" : "self_reported",
+    evidence_level: EVIDENCE[status],
     target: { kind: "generic", host: "api.example.com", url: "https://api.example.com/data" },
     snapshot: {
       schema: "levyrail.action.v1",
@@ -382,9 +416,9 @@ function receipt(type: string, planned: string[], results: object[], x402: objec
       event(1, "authorization", "PENDING", "AUTHORIZED", "approval"),
       event(2, "execution", "NOT_STARTED", "DISPATCHING", "token"),
       event(3, "execution", "DISPATCHING", "SUCCEEDED", "report"),
-      ...(status === "VERIFIED"
-        ? [event(4, "verification", "NOT_CHECKED", status, "verifier")]
-        : []),
+      ...(status === "NOT_CHECKED"
+        ? []
+        : [event(4, "verification", "NOT_CHECKED", status, "verifier")]),
     ],
     x402,
   };
@@ -403,7 +437,9 @@ describe("a chain_payment on the receipt of an x402 payment", () => {
     expect(parses(receipt("x402.payment", ["chain_payment", "http_check"], [PASS], block))).toBe(
       false,
     );
-    expect(parses(receipt("custom.pay", ["chain_payment"], [PASS], null))).toBe(false);
+    const unknown = unknownOf("pending_finality");
+    expect(parses(receipt("x402.payment", ["chain_payment"], [unknown], block))).toBe(true);
+    expect(parses(receipt("custom.pay", [], [unknown], null))).toBe(false);
     expect(parses(receipt("x402.payment", ["chain_payment"], [PASS], null))).toBe(false);
     for (const over of [
       { network: "eip155:84532" },
@@ -416,5 +452,19 @@ describe("a chain_payment on the receipt of an x402 payment", () => {
         parses(receipt("x402.payment", ["chain_payment"], [result("pass", over)], block)),
         JSON.stringify(over),
       ).toBe(false);
+  });
+
+  it("fails only on a transfer of the approved wallet that shows the difference it names", () => {
+    const failOf = (over: object) =>
+      parses(receipt("x402.payment", ["chain_payment"], [result("fail", over)], block));
+    expect(failOf({ failed: ["amount"], amount: "1000001" })).toBe(true);
+    expect(failOf({ failed: ["payee"], payee: `0x${"3".repeat(40)}` })).toBe(true);
+    for (const bad of [
+      { failed: ["amount"] },
+      { failed: ["payee"] },
+      { failed: ["payee"], payee: `0x${"3".repeat(40)}`, amount: "1000001" },
+      { failed: ["amount"], amount: "1000001", payer: `0x${"4".repeat(40)}` },
+    ])
+      expect(failOf(bad), JSON.stringify(bad)).toBe(false);
   });
 });
