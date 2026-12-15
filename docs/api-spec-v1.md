@@ -269,7 +269,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
-| `GET /v1/onboarding`                            | session | –                   | `planned`     | C3 contract, C1 db (§4.17)           |
+| `GET /v1/onboarding`                            | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
 | `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -1511,7 +1511,7 @@ so `sandbox: true` never says that the customer's own call had no effect (ADR-01
 | `sandbox_type_unsupported`   | 422    | no        | A sandbox key proposed a type other than `http.request` or `custom.*`; nothing is written.            |
 | `sandbox_receipt_not_public` | 409    | no        | The action was proposed with a sandbox key, so its receipt cannot be made public; nothing is written. |
 
-### 4.17 `GET /v1/onboarding` — the first-run checklist (`planned`)
+### 4.17 `GET /v1/onboarding` — the first-run checklist (`implemented`)
 
 The dashboard's checklist (`/start` and the first welcome screen, C5, #278 7604429261), answered in
 one request. Session only, any person of the org; no CSRF (a read). Without a session it is `401`; a
