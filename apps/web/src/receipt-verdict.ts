@@ -11,7 +11,23 @@ import type { SignatureVerdict } from "./SignatureNote.js";
 export const RECEIPT_KEYS_PATH = "/.well-known/levyrail-receipt-keys.json";
 
 /** The verifier's answer as planned. Read as `unknown`: an unknown verdict does not check out. */
-export type ReceiptVerifier = (receipt: unknown, jwks: unknown) => Promise<unknown>;
+export type ReceiptVerifier = (
+  receipt: unknown,
+  jwks: unknown,
+  options: { readonly expectedIssuer: string },
+) => Promise<unknown>;
+
+/**
+ * What the page needs to check a signature: the verifier, and the issuer it must accept.
+ * `expectedIssuer` is required (ADR-018 §6): this deployment's own configured API origin, the
+ * value of the API's `LEVYRAIL_RECEIPT_ISSUER`, set at build time by whoever wires PR 2c. Never
+ * take it from the keys file (`issuer`) or from the receipt (`iss`): a borrowed issuer with the
+ * attacker's own key would then read as signed.
+ */
+export interface SignatureCheck {
+  readonly verifier: ReceiptVerifier;
+  readonly expectedIssuer: string;
+}
 
 /** A §7 case that `SignatureNote` does not hold yet (amended in #1388). */
 export type ExtraLine =
@@ -25,6 +41,9 @@ export type ExtraLine =
       readonly kind: "older_version_signed";
       readonly version: number;
       readonly retired: boolean;
+      /** What version M's signed payload says (ADR-018 §6, §7): shown beside the text. */
+      readonly execution: "SUCCEEDED" | "FAILED" | "UNKNOWN";
+      readonly verification: "VERIFIED" | "FAILED" | "UNKNOWN" | "NOT_CHECKED";
       /** The receipt's own `unsigned_reason`: which §7 sentence applies. */
       readonly reason: "not_yet" | "held" | "other";
     };
@@ -50,6 +69,22 @@ const isInstant = (v: unknown): v is string =>
 /** `2026-12-10T08:00:00Z` → `2026-12-10`; anything else is not a date this page prints. */
 const day = (v: unknown): string | null => (isInstant(v) ? v.slice(0, 10) : null);
 
+const EXECUTION = ["SUCCEEDED", "FAILED", "UNKNOWN"] as const;
+const VERIFICATION = ["VERIFIED", "FAILED", "UNKNOWN", "NOT_CHECKED"] as const;
+const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T =>
+  typeof v === "string" && (list as readonly string[]).includes(v);
+/**
+ * The verdict's payload is the one this line speaks for: signed by the expected issuer, for the
+ * version the verdict names. The verifier checks both already; a disagreement here means the
+ * answer cannot be shown as signed.
+ */
+const payloadOf = (verdict: unknown, version: number, expectedIssuer: string): unknown => {
+  const payload = field(verdict, "payload");
+  return field(payload, "iss") === expectedIssuer && field(payload, "receipt_version") === version
+    ? payload
+    : undefined;
+};
+
 const UNSIGNED: Readonly<Record<string, "sandbox" | "held" | "before_signing" | "not_yet">> = {
   sandbox: "sandbox",
   held_for_review: "held",
@@ -63,7 +98,11 @@ const UNSIGNED: Readonly<Record<string, "sandbox" | "held" | "before_signing" | 
  * `unsigned_reason` picks the §7 sentence. Anything not exactly a known verdict does not check
  * out (ADR-018 §6: unknown verdicts never read as signed).
  */
-export function signatureLine(verdict: unknown, receipt: unknown): SignatureLine {
+export function signatureLine(
+  verdict: unknown,
+  receipt: unknown,
+  expectedIssuer: string,
+): SignatureLine {
   const kind = field(verdict, "verdict");
   const reason = field(receipt, "unsigned_reason");
   switch (kind) {
@@ -78,6 +117,7 @@ export function signatureLine(verdict: unknown, receipt: unknown): SignatureLine
       const kid = field(verdict, "kid");
       const older = field(verdict, "older_revoked");
       if (!isVersion(version) || !isText(kid) || typeof older !== "boolean") return NOT_OK;
+      if (payloadOf(verdict, version, expectedIssuer) === undefined) return NOT_OK;
       // Spec §6.6d: a set `unsigned_reason` means the content shown is not signed, whatever a
       // verifier says; the two disagreeing is not a signature this page may show.
       if (reason !== null && reason !== undefined) return NOT_OK;
@@ -115,6 +155,10 @@ export function signatureLine(verdict: unknown, receipt: unknown): SignatureLine
       const inner = field(verdict, "inner");
       if (!isVersion(version) || (inner !== "valid" && inner !== "valid_key_retired"))
         return NOT_OK;
+      const payload = payloadOf(verdict, version, expectedIssuer);
+      const execution = field(field(payload, "execution"), "status");
+      const verification = field(field(payload, "verification"), "status");
+      if (!oneOf(EXECUTION, execution) || !oneOf(VERIFICATION, verification)) return NOT_OK;
       const own = field(verdict, "unsigned_reason");
       return {
         note: "extra",
@@ -122,6 +166,8 @@ export function signatureLine(verdict: unknown, receipt: unknown): SignatureLine
           kind: "older_version_signed",
           version,
           retired: inner === "valid_key_retired",
+          execution,
+          verification,
           reason:
             own === "not_signed_yet" ? "not_yet" : own === "held_for_review" ? "held" : "other",
         },
@@ -157,7 +203,7 @@ export function extraWords(line: ExtraLine): { readonly text: string; readonly w
             ? `Not signed: held for review by Levyrail; ${v} was ${signed}`
             : `Not signed; ${v} was ${signed}`;
       return {
-        text: `${lead}. What is shown here is not covered by that signature.`,
+        text: `${lead}. Version ${String(line.version)} recorded execution ${line.execution} and verification ${line.verification}. What is shown here is not covered by that signature.`,
         warning: false,
       };
     }

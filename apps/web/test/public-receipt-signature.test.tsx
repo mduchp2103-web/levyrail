@@ -8,6 +8,7 @@
 //   offers to try again.
 // Two tenants (rule 16): receipts of two orgs on two sites.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiClient } from "../src/api.js";
 import { PublicReceiptPage } from "../src/PublicReceipt.js";
@@ -17,6 +18,14 @@ import type { ReceiptVerifier } from "../src/receipt-verdict.js";
 afterEach(cleanup);
 
 const KEYS = "/.well-known/levyrail-receipt-keys.json";
+/** This deployment's issuer, as configured; the keys file and the receipt never choose it. */
+const ISS = "https://api.levyrail.example";
+const pay = (receipt_version: number, iss = ISS) => ({
+  iss,
+  receipt_version,
+  execution: { status: "SUCCEEDED", closed_at: "2026-12-02T09:59:00.000Z" },
+  verification: { status: "VERIFIED", evidence_level: "readback", checks: [] },
+});
 const JWKS = { keys: [{ kty: "OKP", crv: "Ed25519", kid: "k2", x: "AAAA" }] };
 const label = (receipt_version: number, kid: string, signed_at: string) => ({
   receipt_version,
@@ -70,7 +79,11 @@ function show(
     () => "",
   );
   const view = render(
-    <PublicReceiptPage client={client} publicId={publicId} verifier={verifier} />,
+    <PublicReceiptPage
+      client={client}
+      publicId={publicId}
+      signatureCheck={verifier && { verifier, expectedIssuer: ISS }}
+    />,
   );
   return { calls, client, view };
 }
@@ -134,7 +147,7 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
       verdict: "valid",
       version: 2,
       kid: "k2",
-      payload: {},
+      payload: pay(2),
       older_revoked: false,
     });
     expect(line?.textContent).toBe(
@@ -149,7 +162,7 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
       verdict: "valid_key_retired",
       version: 2,
       kid: "k2",
-      payload: {},
+      payload: pay(2),
       older_revoked: true,
     });
     expect(line?.textContent).toContain("key k2, key since retired.");
@@ -162,7 +175,12 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
     ["version not a whole number", { version: 1.5, kid: "k2" }],
     ["no kid", { version: 2, kid: "" }],
   ])("valid but %s: does not check out", async (_, part) => {
-    const line = await lineFor({ verdict: "valid", payload: {}, older_revoked: false, ...part });
+    const line = await lineFor({
+      verdict: "valid",
+      payload: pay(typeof part.version === "number" ? part.version : 2),
+      older_revoked: false,
+      ...part,
+    });
     expect(line?.textContent).toBe("This signature does not check out");
     expect(line?.getAttribute("data-tone")).toBe("warning");
   });
@@ -237,24 +255,24 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
     unsigned_reason,
     inner,
     kid: "k1",
-    payload: {},
+    payload: pay(1),
   });
   it.each([
     [
       older("not_signed_yet"),
-      "Not signed yet: this content is newer than version 1, which was signed by Levyrail. What is shown here is not covered by that signature.",
+      "Not signed yet: this content is newer than version 1, which was signed by Levyrail. Version 1 recorded execution SUCCEEDED and verification VERIFIED. What is shown here is not covered by that signature.",
     ],
     [
       older("held_for_review"),
-      "Not signed: held for review by Levyrail; version 1 was signed by Levyrail. What is shown here is not covered by that signature.",
+      "Not signed: held for review by Levyrail; version 1 was signed by Levyrail. Version 1 recorded execution SUCCEEDED and verification VERIFIED. What is shown here is not covered by that signature.",
     ],
     [
       older("a_reason_added_later"),
-      "Not signed; version 1 was signed by Levyrail. What is shown here is not covered by that signature.",
+      "Not signed; version 1 was signed by Levyrail. Version 1 recorded execution SUCCEEDED and verification VERIFIED. What is shown here is not covered by that signature.",
     ],
     [
       older("not_signed_yet", "valid_key_retired"),
-      "Not signed yet: this content is newer than version 1, which was signed by Levyrail, key since retired. What is shown here is not covered by that signature.",
+      "Not signed yet: this content is newer than version 1, which was signed by Levyrail, key since retired. Version 1 recorded execution SUCCEEDED and verification VERIFIED. What is shown here is not covered by that signature.",
     ],
   ])(
     "older_version_signed %#: neutral, and says the shown content is not covered",
@@ -309,7 +327,7 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
             ? json(503, { type: "about:blank", status: 503, code: "service_unavailable" })
             : json(200, JWKS),
       },
-      says({ verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false }).v,
+      says({ verdict: "valid", version: 2, kid: "k2", payload: pay(2), older_revoked: false }).v,
     );
     await shown();
     await settle();
@@ -349,12 +367,18 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
     await settle();
     expect(asked).toEqual(["blog-a.example"]); // org A's verdict is pending at the switch
     expect(note()?.textContent).toBe("Checking the signature…");
-    view.rerender(<PublicReceiptPage client={client} publicId="pub_b" verifier={verifier} />);
+    view.rerender(
+      <PublicReceiptPage
+        client={client}
+        publicId="pub_b"
+        signatureCheck={{ verifier, expectedIssuer: ISS }}
+      />,
+    );
     await screen.findByText("shop-b.example");
     await settle();
     expect(asked).toEqual(["blog-a.example", "shop-b.example"]);
     await act(async () => {
-      answerA({ verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false });
+      answerA({ verdict: "valid", version: 2, kid: "k2", payload: pay(2), older_revoked: false });
       await new Promise<void>((r) => setTimeout(r, 0));
     });
     expect(note()?.textContent).toBe("This signature does not check out");
@@ -363,22 +387,22 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
 
   it("valid while the receipt itself says why it is not signed: does not check out", async () => {
     const line = await lineFor(
-      { verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false },
+      { verdict: "valid", version: 2, kid: "k2", payload: pay(2), older_revoked: false },
       { ...SIGNED_A, unsigned_reason: "held_for_review" },
     );
     expect(line?.textContent).toBe("This signature does not check out");
   });
 
   it.each([
-    ["no older_revoked", { verdict: "valid", version: 2, kid: "k2", payload: {} }, SIGNED_A],
+    ["no older_revoked", { verdict: "valid", version: 2, kid: "k2", payload: pay(2) }, SIGNED_A],
     [
       "a label with no signed_at",
-      { verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false },
+      { verdict: "valid", version: 2, kid: "k2", payload: pay(2), older_revoked: false },
       { ...SIGNED_A, signatures: [{ receipt_version: 2, kid: "k2", jws: "h.p.s" }] },
     ],
     [
       "a signed_at that is not a UTC instant",
-      { verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false },
+      { verdict: "valid", version: 2, kid: "k2", payload: pay(2), older_revoked: false },
       { ...SIGNED_A, signatures: [label(2, "k2", "yesterday, around noon")] },
     ],
     [
@@ -437,7 +461,10 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
       <PublicReceiptPage
         client={client}
         publicId="pub_a"
-        verifier={says({ verdict: "unknown_kid", version: 2 }).v}
+        signatureCheck={{
+          verifier: says({ verdict: "unknown_kid", version: 2 }).v,
+          expectedIssuer: ISS,
+        }}
       />,
     );
     await settle();
@@ -456,17 +483,140 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
       () => "",
     );
     const view = render(
-      <ReceiptSignature client={client} receipt={SIGNED_A} verifier={verifier} />,
+      <ReceiptSignature
+        client={client}
+        receipt={SIGNED_A}
+        check={{ verifier, expectedIssuer: ISS }}
+      />,
     );
     await settle();
     expect(note()?.textContent).toBe("Checking the signature…");
-    view.rerender(<ReceiptSignature client={client} receipt={SIGNED_B} verifier={verifier} />);
+    view.rerender(
+      <ReceiptSignature
+        client={client}
+        receipt={SIGNED_B}
+        check={{ verifier, expectedIssuer: ISS }}
+      />,
+    );
     await settle();
     expect(note()?.textContent).toBe("This signature does not check out");
     await act(async () => {
-      answerA({ verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false });
+      answerA({ verdict: "valid", version: 2, kid: "k2", payload: pay(2), older_revoked: false });
       await new Promise<void>((r) => setTimeout(r, 0));
     });
     expect(note()?.textContent).toBe("This signature does not check out");
+  });
+
+  // S2 (C4): the issuer is this deployment's, passed in; never the keys file's or the receipt's.
+  it("the verifier is told the configured issuer, not the keys file's nor the receipt's", async () => {
+    const seen: unknown[] = [];
+    const verifier: ReceiptVerifier = (_r, _k, options) => {
+      seen.push(options);
+      return Promise.resolve({ verdict: "unknown_kid", version: 2 });
+    };
+    show(
+      {
+        "/public/receipts/pub_a": () => json(200, { ...SIGNED_A, iss: "https://evil.example" }),
+        [KEYS]: () => json(200, { ...JWKS, issuer: "https://evil.example" }),
+      },
+      verifier,
+    );
+    await shown();
+    await settle();
+    expect(seen).toEqual([{ expectedIssuer: ISS }]);
+  });
+
+  it.each([
+    ["signed by another issuer", pay(2, "https://evil.example")],
+    ["for another version", pay(1)],
+    ["missing", undefined],
+  ])("valid with a payload %s: never reads as signed", async (_, payload) => {
+    const line = await lineFor({
+      verdict: "valid",
+      version: 2,
+      kid: "k2",
+      payload,
+      older_revoked: false,
+    });
+    expect(line?.textContent).toBe("This signature does not check out");
+  });
+
+  // S1 (C4): older_version_signed shows what version M's signed payload says.
+  it("older_version_signed shows version M's own execution and verification status", async () => {
+    const line = await lineFor({
+      verdict: "older_version_signed",
+      version: 1,
+      unsigned_reason: "not_signed_yet",
+      inner: "valid",
+      kid: "k1",
+      payload: {
+        ...pay(1),
+        execution: { status: "FAILED", closed_at: "2026-12-01T09:00:00.000Z" },
+        verification: { status: "NOT_CHECKED", evidence_level: null, checks: [] },
+      },
+    });
+    expect(line?.textContent).toContain(
+      "Version 1 recorded execution FAILED and verification NOT_CHECKED.",
+    );
+  });
+
+  it.each([
+    ["no payload", undefined],
+    ["another issuer", pay(1, "https://evil.example")],
+    ["another version", pay(2)],
+    ["an execution status it never has", { ...pay(1), execution: { status: "RUNNING" } }],
+    ["no verification status", { ...pay(1), verification: {} }],
+  ])("older_version_signed with %s: does not check out", async (_, payload) => {
+    const line = await lineFor({
+      verdict: "older_version_signed",
+      version: 1,
+      unsigned_reason: "not_signed_yet",
+      inner: "valid",
+      kid: "k1",
+      payload,
+    });
+    expect(line?.textContent).toBe("This signature does not check out");
+  });
+
+  // S3 (C4): a finished line is never shown against another receipt, not for one render.
+  it("the line itself: after a swap to receipt B, A's finished line is never committed for B", async () => {
+    const verifier: ReceiptVerifier = (r) =>
+      r === SIGNED_A
+        ? Promise.resolve({
+            verdict: "valid",
+            version: 2,
+            kid: "k2",
+            payload: pay(2),
+            older_revoked: false,
+          })
+        : new Promise(() => undefined);
+    const client = createApiClient(
+      () => json(200, JWKS),
+      () => "",
+    );
+    const commits: string[] = [];
+    function Probe({ of }: { of: unknown }) {
+      useLayoutEffect(() => {
+        commits.push(
+          `${of === SIGNED_A ? "A" : "B"}:${document.querySelector('[data-region="signature"]')?.textContent ?? ""}`,
+        );
+      });
+      return null;
+    }
+    const at = (r: unknown) => (
+      <>
+        <ReceiptSignature client={client} receipt={r} check={{ verifier, expectedIssuer: ISS }} />
+        <Probe of={r} />
+      </>
+    );
+    const view = render(at(SIGNED_A));
+    await settle();
+    expect(note()?.textContent).toMatch(/^Signed by Levyrail \(version 2\)/);
+    view.rerender(at(SIGNED_B));
+    await settle();
+    const forB = commits.filter((c) => c.startsWith("B:"));
+    expect(forB.length).toBeGreaterThan(0);
+    expect(forB.filter((c) => c.includes("Signed by"))).toEqual([]);
+    expect(note()?.textContent).toBe("Checking the signature…");
   });
 });

@@ -4,7 +4,7 @@ import {
   extraWords,
   RECEIPT_KEYS_PATH,
   signatureLine,
-  type ReceiptVerifier,
+  type SignatureCheck,
   type SignatureLine,
 } from "./receipt-verdict.js";
 import { SignatureNote } from "./SignatureNote.js";
@@ -37,27 +37,45 @@ function Frame({ warning, children }: { warning: boolean; children: React.ReactN
 export function ReceiptSignature({
   client,
   receipt,
-  verifier,
+  check,
 }: {
   client: ApiClient;
   /** The receipt exactly as the API answered: the verifier checks this object. */
   receipt: unknown;
-  verifier: ReceiptVerifier;
+  check: SignatureCheck;
 }) {
   const [state, setState] = useState<State>({ kind: "checking" });
   const [attempt, setAttempt] = useState(0);
-  // The verifier of the first render is used: a new function per render must not check again.
-  const verify = useRef(verifier);
+  // Another receipt: its line starts over in this very render, so a finished line of the previous
+  // receipt (possibly "Signed by Levyrail") is never shown against it, not even once.
+  const [shownFor, setShownFor] = useState(receipt);
+  if (shownFor !== receipt) {
+    setShownFor(receipt);
+    setState({ kind: "checking" });
+  }
+  // The latest verifier and issuer are used when a check starts; a new object per render (an
+  // inline prop) does not start one.
+  const latest = useRef(check);
+  useEffect(() => {
+    latest.current = check;
+  });
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let current = true;
     setState({ kind: "checking" });
     client
       .request<unknown>("GET", RECEIPT_KEYS_PATH)
-      .then((jwks) => verify.current(receipt, jwks))
+      .then((jwks) => {
+        const { verifier, expectedIssuer } = latest.current;
+        return verifier(receipt, jwks, { expectedIssuer }).then((verdict) => ({
+          verdict,
+          expectedIssuer,
+        }));
+      })
       .then(
-        (verdict) => {
-          if (current) setState({ kind: "done", line: signatureLine(verdict, receipt) });
+        ({ verdict, expectedIssuer }) => {
+          if (current)
+            setState({ kind: "done", line: signatureLine(verdict, receipt, expectedIssuer) });
         },
         // No keys, or a verifier that threw: no verdict, so nothing is claimed either way.
         () => {
