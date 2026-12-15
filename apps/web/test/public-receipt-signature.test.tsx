@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiClient } from "../src/api.js";
 import { PublicReceiptPage } from "../src/PublicReceipt.js";
+import { ReceiptSignature } from "../src/ReceiptSignature.js";
 import type { ReceiptVerifier } from "../src/receipt-verdict.js";
 
 afterEach(cleanup);
@@ -330,10 +331,15 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
 
   it("two tenants: a late verdict for org A's receipt is not shown on org B's", async () => {
     let answerA: (v: unknown) => void = () => undefined;
-    const verifier: ReceiptVerifier = (r) =>
-      r === SIGNED_A
+    const asked: string[] = [];
+    const host = (r: unknown) =>
+      String((r as { target?: { host?: unknown } } | null)?.target?.host);
+    const verifier: ReceiptVerifier = (r) => {
+      asked.push(host(r));
+      return host(r) === "blog-a.example"
         ? new Promise((res) => (answerA = res))
         : Promise.resolve({ verdict: "unknown_kid", version: 1 });
+    };
     const answers = {
       ...receiptA(),
       "/public/receipts/pub_b": () => json(200, SIGNED_B),
@@ -341,14 +347,126 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
     const { client, view } = show(answers, verifier, "pub_a");
     await shown();
     await settle();
+    expect(asked).toEqual(["blog-a.example"]); // org A's verdict is pending at the switch
+    expect(note()?.textContent).toBe("Checking the signature…");
     view.rerender(<PublicReceiptPage client={client} publicId="pub_b" verifier={verifier} />);
     await screen.findByText("shop-b.example");
     await settle();
+    expect(asked).toEqual(["blog-a.example", "shop-b.example"]);
     await act(async () => {
       answerA({ verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false });
       await new Promise<void>((r) => setTimeout(r, 0));
     });
     expect(note()?.textContent).toBe("This signature does not check out");
     expect(document.body.textContent).not.toMatch(/blog-a\.example|Signed by/);
+  });
+
+  it("valid while the receipt itself says why it is not signed: does not check out", async () => {
+    const line = await lineFor(
+      { verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false },
+      { ...SIGNED_A, unsigned_reason: "held_for_review" },
+    );
+    expect(line?.textContent).toBe("This signature does not check out");
+  });
+
+  it.each([
+    ["no older_revoked", { verdict: "valid", version: 2, kid: "k2", payload: {} }, SIGNED_A],
+    [
+      "a label with no signed_at",
+      { verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false },
+      { ...SIGNED_A, signatures: [{ receipt_version: 2, kid: "k2", jws: "h.p.s" }] },
+    ],
+    [
+      "a signed_at that is not a UTC instant",
+      { verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false },
+      { ...SIGNED_A, signatures: [label(2, "k2", "yesterday, around noon")] },
+    ],
+    [
+      "a revoked_at with an offset",
+      { verdict: "key_revoked", version: 2, kid: "k2", revoked_at: "2026-12-10T23:30:00-05:00" },
+      SIGNED_A,
+    ],
+    [
+      "a revoked_at that is no date",
+      { verdict: "key_revoked", version: 2, kid: "k2", revoked_at: "9999-99-99T00:00:00Z" },
+      SIGNED_A,
+    ],
+  ])("%s: does not check out", async (_, v, r) => {
+    const line = await lineFor(v, r);
+    expect(line?.textContent).toBe("This signature does not check out");
+  });
+
+  it("key_revoked with no date while the receipt says why it is not signed", async () => {
+    const line = await lineFor(
+      { verdict: "key_revoked", version: 1, kid: "k1", revoked_at: null },
+      { ...SIGNED_A, unsigned_reason: "not_signed_yet" },
+    );
+    expect(line?.textContent).toBe(
+      "Not signed; an earlier version's signature is no longer trusted: Levyrail revoked its key",
+    );
+  });
+
+  it("Try again after a verifier that threw: checks again, and the focus stays in the line", async () => {
+    let runs = 0;
+    const verifier: ReceiptVerifier = () =>
+      ++runs === 1
+        ? Promise.reject(new Error("bug"))
+        : Promise.resolve({ verdict: "unknown_kid", version: 2 });
+    show(receiptA(), verifier);
+    await shown();
+    await settle();
+    const region = note()?.parentElement;
+    const again = screen.getByRole("button", { name: "Try again" });
+    again.focus();
+    fireEvent.click(again);
+    expect(document.activeElement).toBe(region);
+    await settle();
+    expect(runs).toBe(2);
+    expect(note()?.textContent).toBe("This signature does not check out");
+    expect(document.activeElement).toBe(region);
+  });
+
+  it("a new verifier function on each render does not check again", async () => {
+    const { client, view, calls } = show(
+      receiptA(),
+      says({ verdict: "unknown_kid", version: 2 }).v,
+    );
+    await shown();
+    await settle();
+    view.rerender(
+      <PublicReceiptPage
+        client={client}
+        publicId="pub_a"
+        verifier={says({ verdict: "unknown_kid", version: 2 }).v}
+      />,
+    );
+    await settle();
+    expect(calls.filter((c) => c === KEYS)).toHaveLength(1);
+    expect(note()?.textContent).toBe("This signature does not check out");
+  });
+
+  it("the line itself: a late verdict for receipt A is dropped once it shows receipt B", async () => {
+    let answerA: (v: unknown) => void = () => undefined;
+    const verifier: ReceiptVerifier = (r) =>
+      r === SIGNED_A
+        ? new Promise((res) => (answerA = res))
+        : Promise.resolve({ verdict: "unknown_kid", version: 1 });
+    const client = createApiClient(
+      () => json(200, JWKS),
+      () => "",
+    );
+    const view = render(
+      <ReceiptSignature client={client} receipt={SIGNED_A} verifier={verifier} />,
+    );
+    await settle();
+    expect(note()?.textContent).toBe("Checking the signature…");
+    view.rerender(<ReceiptSignature client={client} receipt={SIGNED_B} verifier={verifier} />);
+    await settle();
+    expect(note()?.textContent).toBe("This signature does not check out");
+    await act(async () => {
+      answerA({ verdict: "valid", version: 2, kid: "k2", payload: {}, older_revoked: false });
+      await new Promise<void>((r) => setTimeout(r, 0));
+    });
+    expect(note()?.textContent).toBe("This signature does not check out");
   });
 });

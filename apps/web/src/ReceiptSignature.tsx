@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "./api.js";
 import {
   extraWords,
@@ -46,12 +46,15 @@ export function ReceiptSignature({
 }) {
   const [state, setState] = useState<State>({ kind: "checking" });
   const [attempt, setAttempt] = useState(0);
+  // The verifier of the first render is used: a new function per render must not check again.
+  const verify = useRef(verifier);
+  const region = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let current = true;
     setState({ kind: "checking" });
     client
       .request<unknown>("GET", RECEIPT_KEYS_PATH)
-      .then((jwks) => verifier(receipt, jwks))
+      .then((jwks) => verify.current(receipt, jwks))
       .then(
         (verdict) => {
           if (current) setState({ kind: "done", line: signatureLine(verdict, receipt) });
@@ -64,10 +67,11 @@ export function ReceiptSignature({
     return () => {
       current = false;
     };
-  }, [client, receipt, verifier, attempt]);
+  }, [client, receipt, attempt]);
 
   return (
-    <div aria-live="polite" data-region="signature">
+    // The region takes the focus from "Try again", whose button goes away while checking.
+    <div aria-live="polite" data-region="signature" tabIndex={-1} ref={region}>
       {state.kind === "checking" && <Frame warning={false}>Checking the signature…</Frame>}
       {state.kind === "failed" && (
         <Frame warning={false}>
@@ -75,6 +79,7 @@ export function ReceiptSignature({
           <button
             type="button"
             onClick={() => {
+              region.current?.focus();
               setAttempt((n) => n + 1);
             }}
           >

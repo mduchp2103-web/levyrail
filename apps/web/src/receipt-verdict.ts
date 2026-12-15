@@ -41,9 +41,14 @@ const field = (o: unknown, name: string): unknown =>
 const isVersion = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
 const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
+/** A UTC instant as the API writes them (`2026-12-02T10:00:00Z`, optional fraction), a real day. */
+const isInstant = (v: unknown): v is string =>
+  typeof v === "string" &&
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(v) &&
+  !Number.isNaN(Date.parse(v)) &&
+  new Date(Date.parse(v)).toISOString().slice(0, 10) === v.slice(0, 10);
 /** `2026-12-10T08:00:00Z` → `2026-12-10`; anything else is not a date this page prints. */
-const day = (v: unknown): string | null =>
-  typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v) ? v.slice(0, 10) : null;
+const day = (v: unknown): string | null => (isInstant(v) ? v.slice(0, 10) : null);
 
 const UNSIGNED: Readonly<Record<string, "sandbox" | "held" | "before_signing" | "not_yet">> = {
   sandbox: "sandbox",
@@ -73,6 +78,9 @@ export function signatureLine(verdict: unknown, receipt: unknown): SignatureLine
       const kid = field(verdict, "kid");
       const older = field(verdict, "older_revoked");
       if (!isVersion(version) || !isText(kid) || typeof older !== "boolean") return NOT_OK;
+      // Spec §6.6d: a set `unsigned_reason` means the content shown is not signed, whatever a
+      // verifier says; the two disagreeing is not a signature this page may show.
+      if (reason !== null && reason !== undefined) return NOT_OK;
       // The label of exactly this signature: the API built both from one row, so none is wrong.
       const labels = field(receipt, "signatures");
       const label: unknown = Array.isArray(labels)
@@ -81,7 +89,7 @@ export function signatureLine(verdict: unknown, receipt: unknown): SignatureLine
           )
         : undefined;
       const signedAt = field(label, "signed_at");
-      if (!isText(signedAt)) return NOT_OK;
+      if (!isInstant(signedAt)) return NOT_OK;
       return standard({
         kind: "valid",
         version,
