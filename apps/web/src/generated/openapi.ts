@@ -2530,6 +2530,7 @@ export interface components {
             unknown: number;
             not_checked: number;
         };
+        /** @description Below ten counted organisations all five counts are null; otherwise the three outcome fields are set, and `chain_verified_payments` and `signed_receipts` may be null on their own (spec §6.6c). */
         PublicMetricsResponse: {
             /** @description The start of the UTC day of the snapshot, `YYYY-MM-DDT00:00:00Z`. */
             as_of: string;

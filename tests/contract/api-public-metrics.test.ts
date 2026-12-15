@@ -59,6 +59,8 @@ describe("GET /public/metrics", () => {
     expect(metricsOk({ ...measured, chain_verified_payments: null, signed_receipts: null })).toBe(
       true,
     );
+    expect(metricsOk({ ...measured, chain_verified_payments: null })).toBe(true);
+    expect(metricsOk({ ...measured, signed_receipts: null })).toBe(true);
   });
 
   it("pins the exact key set: a missing key, an extra key or a rate is refused", () => {
@@ -69,7 +71,7 @@ describe("GET /public/metrics", () => {
     for (const extra of ["verified_rate", "percentage", "total", "org_id", "reservations"])
       expect(metricsOk({ ...measured, [extra]: 1 }), extra).toBe(false);
     expect(metricsOk({ ...measured, outcomes_all_time: { ...outcomes, total: 8 } })).toBe(false);
-    const { not_checked: _, ...three } = outcomes;
+    const three = { verified: 5, failed: 2, unknown: 1 };
     expect(metricsOk({ ...measured, outcomes_all_time: three })).toBe(false);
   });
 
@@ -77,6 +79,7 @@ describe("GET /public/metrics", () => {
     expect(metricsOk({ ...measured, outcomes_30d: null })).toBe(false);
     expect(metricsOk({ ...measured, organizations_with_verified_action: null })).toBe(false);
     expect(metricsOk({ ...unmeasured, outcomes_30d: outcomes })).toBe(false);
+    expect(metricsOk({ ...unmeasured, outcomes_all_time: outcomes })).toBe(false);
     for (const k of [
       "organizations_with_verified_action",
       "chain_verified_payments",
@@ -100,6 +103,8 @@ describe("GET /public/metrics", () => {
       "2027-03-01T00:00:00.000Z",
       "2027-03-01",
       "2027-13-01T00:00:00Z",
+      "2027-02-31T00:00:00Z",
+      "2027-04-31T00:00:00Z",
     ])
       expect(metricsOk({ ...measured, as_of: t }), t).toBe(false);
   });
@@ -119,6 +124,10 @@ describe("GET /public/metrics", () => {
     expect(JSON.stringify(get?.responses["200"])).toContain("public, max-age=3600");
     expect(JSON.stringify(get?.responses["200"])).toContain("public, max-age=60");
     expect(get?.responses["503"]?.description).toContain("service_unavailable");
+    const retry = (
+      get?.responses["503"] as { headers?: Record<string, { required?: boolean }> } | undefined
+    )?.headers?.["Retry-After"];
+    expect(retry?.required).toBe(true);
   });
 });
 
@@ -127,6 +136,8 @@ describe("POST /public/plan-reservations", () => {
     expect(PlanReservationRequest.safeParse(reservation).error).toBeUndefined();
     for (const plan of ["plan_1", "plan_3"]) expect(reserveOk({ ...reservation, plan })).toBe(true);
     expect(reserveOk({ ...reservation, clients: 1000 })).toBe(true);
+    // any string: the human check decides (spec §6.2)
+    expect(reserveOk({ ...reservation, human_check: "" })).toBe(true);
   });
 
   it("refuses a missing field, a free-text field, an unknown plan or version, and consent not true", () => {
@@ -178,6 +189,10 @@ describe("POST /public/plan-reservations", () => {
     expect(params.map((p) => p.name)).not.toContain("Idempotency-Key");
     expect(post?.responses["400"]?.description).toContain("turnstile_failed");
     expect(post?.responses["503"]?.description).toContain("service_unavailable");
+    const retry = (
+      post?.responses["503"] as { headers?: Record<string, { required?: boolean }> } | undefined
+    )?.headers?.["Retry-After"];
+    expect(retry?.required).toBe(true);
   });
 });
 
@@ -186,7 +201,7 @@ describe("spec §6.6c", () => {
   const section = spec.slice(spec.indexOf("### 6.6c "), spec.indexOf("### 6.7 "));
 
   it("its examples match the contract and its table names exactly the response keys", () => {
-    const [metrics, body] = [...section.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) =>
+    const [metrics, body] = [...section.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m): unknown =>
       JSON.parse(m[1] ?? ""),
     );
     expect(PublicMetricsResponse.safeParse(metrics).error).toBeUndefined();
@@ -210,6 +225,9 @@ describe("spec §6.6c", () => {
       "public, max-age=60`",
       "**all five** counts are `null`",
       "no rate, no percentage",
+      "at most 4 KiB",
+      "there is no `403`",
+      "`Cache-Control: no-store`",
     ])
       expect(flat, s).toContain(s);
     const index = specTable(spec, "## 2. Endpoint index");

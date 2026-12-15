@@ -1964,7 +1964,9 @@ account. In every case it can, it answers `303` to `/connectors?connected=<provi
 ### 6.6c Public numbers and plan reservations (ADR-022; `planned`)
 
 Both routes take no credential, read no tenant from anything and are the website's
-(`x-levyrail-audience: dashboard`): the SDKs and the MCP server leave them out. The contract is
+(`x-levyrail-audience: dashboard`): only Levyrail's own page and form call them, so the SDKs and
+the MCP server leave them out (unlike `GET /public/receipts/{public_id}`, which a reader of a
+receipt calls; exposing the numbers to an SDK later would be an addition). The contract is
 `packages/contracts/src/api/public-metrics.ts`. (ADR-022 §6 names this section §6.6b, which the
 connect buttons already use.)
 
@@ -1998,13 +2000,15 @@ connect buttons already use.)
 - There is no rate, no percentage, no total and no breakdown, and no other key.
 - `Cache-Control: public, max-age=3600` when `as_of` is today (UTC), `public, max-age=60` for an
   older snapshot. Only `GET` is served (any other method is `405`); a query string is not read.
-- No snapshot yet, or a failed read: `503 service_unavailable`, with `Retry-After`. An old number is never served as
+- No snapshot yet, or a failed read: `503 service_unavailable`, with `Retry-After` (a constant
+  number of seconds). An old number is never served as
   new: the answer carries its own `as_of`. Rate limit: the per-IP class of the public receipt,
   `429 rate_limited`.
 
 `POST /public/plan-reservations` reserves a place for a paid plan. It is not a payment: nothing is
 charged, nothing is promised and no e-mail is sent (ADR-022 §4). The body is `application/json`
-and closed; an unknown field is `400 validation_failed`:
+and closed, at most 4 KiB; an unknown field, a larger body or another content type is
+`400 validation_failed` (413 and 415 are not used):
 
 ```json
 {
@@ -2023,14 +2027,20 @@ and closed; an unknown field is `400 validation_failed`:
   `CONSENT_TEXT_VERSIONS` in the contract, naming the consent sentence and privacy text the
   submitter was shown; `plan-reservation-v0` is the placeholder wording of ADR-022 §4 until its
   text is approved. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
-  `human_check`: the Turnstile token; any string, and a failed check is `400 turnstile_failed`.
+  `human_check`: the Turnstile token, with the rules of `turnstile_token` in §6.2; any string, and
+  a failed check is `400 turnstile_failed`.
 - There is no free-text field. The server sets `consented_at` from its own clock and stores no IP
   address, user agent or other header.
 - `202 {}`, the same for a new and for an address already there. Limits: `429 rate_limited` at
-  five per IP per hour and three per address per day. `503 service_unavailable` (with `Retry-After`) when the human
-  check is not configured or the daily ceiling of 500 attempts is reached. Every attempt that
-  passes the human check counts, so no limit tells whether an address was already there.
-- The route accepts the web origin only (no wildcard CORS).
+  five per IP per hour and three per address per day. `503 service_unavailable` (with
+  `Retry-After`) when the human check is not configured or the daily ceiling of 500 attempts is
+  reached. Every attempt that passes the human check counts, so no limit tells whether an address
+  was already there.
+- `Retry-After` of a `503` is the seconds until the next UTC midnight when the daily ceiling is
+  reached, and a constant otherwise.
+- The web origin is enforced by CORS only: the answer names the web origin and no other (no
+  wildcard). The server refuses nothing by `Origin`, so there is no `403`.
+- Every problem answer of both routes is `Cache-Control: no-store`, so no cache keeps an error.
 
 ### 6.7 Problem codes of ADR-005
 

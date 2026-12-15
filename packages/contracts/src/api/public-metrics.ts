@@ -13,6 +13,14 @@ const Count = z.number().int().nonnegative();
 const UtcDayStart = z
   .string()
   .regex(/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T00:00:00Z$/)
+  // a day that exists: `2027-02-31` matches the pattern but is not a date
+  .refine(
+    (s) => {
+      const t = Date.parse(s);
+      return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s.slice(0, 10);
+    },
+    { message: "a calendar day that exists" },
+  )
   .meta({ description: "The start of the UTC day of the snapshot, `YYYY-MM-DDT00:00:00Z`." });
 
 /**
@@ -50,6 +58,10 @@ export const PublicMetricsResponse = z
     signed_receipts: Count.nullable(),
   })
   .strict()
+  .meta({
+    description:
+      "Below ten counted organisations all five counts are null; otherwise the three outcome fields are set, and `chain_verified_payments` and `signed_receipts` may be null on their own (spec §6.6c).",
+  })
   .refine(
     (m) => {
       const below = m.outcomes_all_time === null;
@@ -83,7 +95,7 @@ export const PlanReservationRequest = z
     clients: z.number().int().min(1).max(1000),
     consent: z.literal(true),
     consent_text_version: z.enum(CONSENT_TEXT_VERSIONS),
-    // Any string: the human check decides and answers `400 turnstile_failed` (spec §6.2).
+    // Any string, as `turnstile_token` of spec §6.2: the human check decides (`400 turnstile_failed`).
     human_check: z.string(),
   })
   .strict();

@@ -19223,7 +19223,8 @@
           "organizations_with_verified_action",
           "chain_verified_payments",
           "signed_receipts"
-        ]
+        ],
+        "description": "Below ten counted organisations all five counts are null; otherwise the three outcome fields are set, and `chain_verified_payments` and `signed_receipts` may be null on their own (spec §6.6c)."
       },
       "PlanReservationAccepted": {
         "type": "object",
