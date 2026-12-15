@@ -2,6 +2,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { ReceiptSignature } from "./ReceiptSignature.js";
+import type { SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
 
@@ -95,9 +97,15 @@ export function PublicReceiptPage({
   client,
   publicId,
   copy,
+  signatureCheck,
 }: {
   client: ApiClient;
   publicId: string;
+  /**
+   * The verifier of ADR-018 §6 (`verifyReceiptSignatures`, C3's PR 2c) and the issuer it must
+   * accept. Without it, present signatures show no line: this page never says "signed" on its own.
+   */
+  signatureCheck?: SignatureCheck | undefined;
   /** The clipboard, for the badge's Copy button; tests pass their own. */
   copy?: ((text: string) => Promise<void>) | undefined;
 }) {
@@ -170,6 +178,11 @@ export function PublicReceiptPage({
         )}
       </dl>
       {signature !== null && <SignatureNote verdict={signature} />}
+      {signatureCheck !== undefined &&
+        Array.isArray(receipt.signatures) &&
+        receipt.signatures.length > 0 && (
+          <ReceiptSignature client={client} receipt={receipt} check={signatureCheck} />
+        )}
       <h2>Checks that passed</h2>
       <ul>
         {passed.map((c, i) => (

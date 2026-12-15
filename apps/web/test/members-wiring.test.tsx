@@ -59,7 +59,9 @@ describe("Members screen behind VITE_MEMBERS", () => {
     await screen.findByRole("heading", { name: "Page not found" });
     expect(screen.queryByRole("link", { name: "Members" })).toBeNull();
     expect(asked).not.toContain("GET /v1/members");
-    expect(document.title).toBe("Page not found · Levyrail");
+    await waitFor(() => {
+      expect(document.title).toBe("Page not found · Levyrail");
+    });
   });
 
   it("flag on: a nav link, the screen, its title, and the workspace's own members", async () => {
