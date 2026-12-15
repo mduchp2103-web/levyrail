@@ -796,7 +796,10 @@ describePg("execution tokens (0052, real Postgres)", () => {
       reason: "token_expired",
       actorKind: "system",
     });
-    const [done] = await pgx.admin.select().from(jobs).where(eq(jobs.actionId, h.action));
+    const [done] = await pgx.admin
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.actionId, h.action), eq(jobs.kind, "token_expiry")));
     expect(done?.status).toBe("done");
     const [a] = await pgx.admin.select().from(actions).where(eq(actions.id, h.action));
     expect(a).toMatchObject({ closedAt: null, evidenceLevel: null });
