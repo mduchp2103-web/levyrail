@@ -8,7 +8,9 @@ import {
   CHAIN_PAYMENT_REASONS,
   ChainPaymentResult,
   ExecutionTokenResponse,
+  PublicUnsignedReason,
   ReceiptX402,
+  UnsignedReason,
 } from "../../packages/contracts/src/api/index.js";
 import openapi from "../../apps/api/openapi.json" with { type: "json" };
 
@@ -466,5 +468,47 @@ describe("a chain_payment on the receipt of an x402 payment", () => {
       { failed: ["amount"], amount: "1000001", payer: `0x${"4".repeat(40)}` },
     ])
       expect(failOf(bad), JSON.stringify(bad)).toBe(false);
+  });
+});
+
+describe("a test-network payment is never signed, and says so (review S1)", () => {
+  it("has its own unsigned reason, on a test-network x402 receipt only, never public", () => {
+    const unsigned = (x402: object | null, type = "x402.payment") => ({
+      ...receipt(type, [], [], x402),
+      signatures: [],
+      unsigned_reason: "test_network",
+    });
+    expect(UnsignedReason.safeParse("test_network").success).toBe(true);
+    expect(PublicUnsignedReason.safeParse("test_network").success).toBe(false);
+    expect(parses(unsigned({ ...block, testnet: true }))).toBe(true);
+    expect(parses(unsigned({ ...block, testnet: false }))).toBe(false);
+    expect(parses(unsigned(block))).toBe(false);
+    expect(parses(unsigned(null, "custom.pay"))).toBe(false);
+  });
+});
+
+describe("a succeeded report that names no transaction (review S4, ADR-019a §3a.9)", () => {
+  const none = unknownOf("not_found", { transaction: null });
+  const noReport = { ...block, reported: null };
+  it("ends unknown not_found with nothing read", () => {
+    expect(accepts(none)).toBe(true);
+    expect(accepts(unknownOf("pending_finality", { transaction: null }))).toBe(false);
+    expect(accepts({ ...PASS, evidence: { ...PASS.evidence, transaction: null } })).toBe(false);
+    for (const over of [
+      { block: { number: "1", hash: "h" } },
+      { final: false },
+      { nonce_matched: false },
+      { sources: sources.slice(0, 1) },
+    ])
+      expect(
+        accepts(unknownOf("not_found", { transaction: null, ...over })),
+        JSON.stringify(over),
+      ).toBe(false);
+  });
+  it("is the receipt's case exactly when there is no report", () => {
+    expect(parses(receipt("x402.payment", ["chain_payment"], [none], noReport))).toBe(true);
+    expect(parses(receipt("x402.payment", ["chain_payment"], [none], block))).toBe(false);
+    const read = unknownOf("not_found");
+    expect(parses(receipt("x402.payment", ["chain_payment"], [read], noReport))).toBe(false);
   });
 });

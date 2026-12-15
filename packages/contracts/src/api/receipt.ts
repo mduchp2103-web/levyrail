@@ -375,11 +375,13 @@ const X402_TYPE = "x402.payment";
 /**
  * `chain_payment` (ADR-019 §2.2, ADR-019a §3a; spec §4.14a, `planned`). The evidence has the forms
  * of its network's family. A pass and a fail both rest on a final, bound reading that two sources
- * with distinct labels agree on (precedence, ADR-019a §3a.5), and have no
- * reason. A pass holds every
- * field of one transfer of a positive amount and names nothing failed. A fail names what failed,
- * each once: `payee` and `amount` hold the transfer; `failed_transaction` stands alone and never on
- * Base, where a reverted transaction binds nothing. An unknown has a reason and names nothing.
+ * with distinct labels agree on (precedence, ADR-019a §3a.5), and have no reason. A pass holds
+ * every field of one transfer of a positive amount and names nothing failed. With two or more bound
+ * transfers none to the payee, a fail holds the first by position (ADR-019a §3a.2). A report with
+ * no transaction ends unknown `not_found` with nothing read (ADR-019a §3a.9). A fail names what
+ * failed, each once: `payee` and `amount` hold the transfer; `failed_transaction` stands alone and
+ * never on Base, where a reverted transaction binds nothing. An unknown has a reason and names
+ * nothing.
  */
 export const ChainPaymentResult = resultOf("chain_payment", ChainPaymentEvidence).superRefine(
   (r, ctx) => {
@@ -402,6 +404,15 @@ export const ChainPaymentResult = resultOf("chain_payment", ChainPaymentEvidence
       ((codes.present === null) !== unread || (codes.levyrail_in_s === null) !== unread)
     )
       fail("a Builder Code read that was not made says nothing", "chain_specific");
+    if (e.transaction === null) {
+      // Nothing was read (ADR-019a §3a.9).
+      if (r.result !== "unknown" || e.reason !== "not_found")
+        fail("no transaction ends unknown not_found", "transaction");
+      for (const k of ["block", "chain_specific", "payer", "payee", "asset", "amount"] as const)
+        if (e[k] !== null) fail("no transaction, nothing read", k);
+      if (e.nonce_matched !== null || e.final !== null || e.sources.length > 0)
+        fail("no transaction, nothing read", "sources");
+    }
     if (r.result === "unknown") {
       if (e.reason === null) fail("an unknown has a reason", "reason");
       if (e.failed.length > 0) fail("an unknown names nothing failed", "failed");
@@ -956,6 +967,11 @@ export const ActionReceiptV1 = z
       ctx.addIssue({ code: "custom", message, path });
     };
     checkSigningFields(r, fail);
+    // A test-network payment is never signed, and only it says so (spec §4.14a).
+    if (r.unsigned_reason === "test_network" && r.x402?.testnet !== true)
+      fail(["unsigned_reason"], "test_network is the reason of a test-network x402 payment only");
+    if (r.x402?.testnet === true && (r.signatures?.length ?? 0) > 0)
+      fail(["signatures"], "a test-network x402 payment is never signed");
     if (r.receipt_id !== `rcpt_${r.action_id}`) fail(["receipt_id"], "rcpt_ and the action id");
 
     // The shape of the action follows its mode (ADR-006 §2.7, ADR-007 §2.2).
@@ -1263,6 +1279,8 @@ export const ActionReceiptV1 = z
         return;
       }
       if (e.network !== pay.network) fail(at("network"), "a chain read is on the approved network");
+      if ((e.transaction === null) !== (pay.reported === null))
+        fail(at("transaction"), "the transaction is the reported one, or none without a report");
       if (x.result === "fail" && !e.failed.includes("failed_transaction")) {
         // A fail is a bound transfer of the approved wallet whose own evidence shows the
         // difference it names, and only that (ADR-019a §3a.2, §3a.4).
