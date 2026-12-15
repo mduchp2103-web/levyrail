@@ -2134,6 +2134,10 @@ JWKS (RFC 7517) of this deployment's issuer only:
   padding (the example is the test key of RFC 8037 §A.2). There is never a private member (`d`).
   v1 lists Ed25519 keys only (another algorithm is a new ADR).
 - This document is not `/.well-known/levyrail-jwks.json`, the older key set of the tax archive.
+- When this deployment cannot serve its keys (no receipt issuer is configured, or a key cannot be
+  listed as described here), the answer is `503 service_unavailable` with
+  `Cache-Control: no-store` (`Retry-After` only when a time is known), never a partial or
+  non-conforming list. A verifier keeps the keys it has and tries again later.
 - `untrusted_from` is set exactly on a revoked key: the earliest time its private key may have been
   in other hands, at or after `created_at` and at or before `revoked_at` (`revoked_at` itself for a
   lost key). It comes from ADR-023 §4.3 (amending ADR-018 §5); an on-chain anchor older than it
