@@ -1081,6 +1081,7 @@ html.no-splash #splash {
   .verified-badge textarea {
     min-height: calc(4 * 1.3em + 18px); /* the whole code in four lines on a 320–640px phone */
   }
+}
 
 /* ADR-022 public pages (C8): a field's own reason under it, and a status line that keeps its
    height while empty, so a message after a send moves nothing. */
