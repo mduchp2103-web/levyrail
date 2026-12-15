@@ -22,8 +22,6 @@ const blueprint = parse(
 ) as {
   services: Service[];
 };
-const vars = (name: string): EnvVar[] =>
-  blueprint.services.find((s) => s.name === name)?.envVars ?? [];
 const SOURCES = [
   "LEVYRAIL_CHAIN_RPC_BASE_1",
   "LEVYRAIL_CHAIN_RPC_BASE_2",
@@ -36,9 +34,15 @@ const SOURCES = [
 ];
 
 describe("x402 chain variables in render.yaml", () => {
+  it("the two services these tests are about exist", () => {
+    const names = blueprint.services.map((s) => s.name);
+    expect(names).toContain("levyrail-api");
+    expect(names).toContain("levyrail-worker");
+  });
+
   it("the eight chain read sources are on the worker only, each typed by hand (no value, no generated value)", () => {
     for (const s of blueprint.services) {
-      const has = vars(s.name).filter((v) => v.key?.startsWith("LEVYRAIL_CHAIN_"));
+      const has = (s.envVars ?? []).filter((v) => v.key?.startsWith("LEVYRAIL_CHAIN_"));
       if (s.name === "levyrail-worker") {
         expect(has.map((v) => v.key).sort()).toEqual([...SOURCES].sort());
         for (const v of has) expect(v, v.key).toEqual({ key: v.key, sync: false });
@@ -50,7 +54,7 @@ describe("x402 chain variables in render.yaml", () => {
 
   it("the mainnet switch is off in the file, on the API and the worker and nowhere else", () => {
     for (const s of blueprint.services) {
-      const has = vars(s.name).filter((v) => v.key === "LEVYRAIL_X402_MAINNET");
+      const has = (s.envVars ?? []).filter((v) => v.key === "LEVYRAIL_X402_MAINNET");
       if (s.name === "levyrail-api" || s.name === "levyrail-worker")
         expect(has, s.name).toEqual([{ key: "LEVYRAIL_X402_MAINNET", value: "off" }]);
       else expect(has, s.name).toEqual([]);

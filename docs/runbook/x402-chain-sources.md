@@ -19,7 +19,7 @@ chat, a pull request, an issue, a log or a test fixture.
 ## 1. What is configured
 
 Each chain read source is **one variable on the worker service only** (`levyrail-worker`), entered by hand in the dashboard.
-`render.yaml` does not declare these yet; a later code PR adds them as `sync: false`. The API, MCP and migrate services do not get
+`render.yaml` declares them on the worker as `sync: false` (no value in the file); enter each value by hand. The API, MCP and migrate services do not get
 them (ADR-019 §2.6, rule 16).
 
 | Variable                                   | Network        | Where                                                   |
@@ -72,11 +72,15 @@ has it. Do steps 1–7 first (they only prepare), then step 8 and the checks onc
 
 > **The mainnet switch (ADR-019a §3a.7):** `LEVYRAIL_X402_MAINNET`, `off` or `on`, default `off`, the same value on `levyrail-api` and
 > `levyrail-worker`. `render.yaml` declares it as `off` on both. While it is `off`, a Base mainnet payment works as today (the agent
-> reports it, it is never checked on chain) and no mainnet read is made; the RPC variables alone decide nothing. Turn it **on** only
-> after step 1 to 7 below and only once the chain code is on `main` and running on staging (step 8).
+> reports it, it is never checked on chain), a Solana mainnet proposal is refused (`422`), and no mainnet read is made; the RPC variables
+> alone decide nothing. A Blueprint Sync would reset the value to `off` without notice (the safe direction), so check the dashboard after any
+> Blueprint operation. Turn it **on** only
+> after steps 1–7 below and only once the chain code is on `main` and running on staging (step 8).
 >
 > **Low limits while mainnet is new (ADR-019a §3a.7, C1's migration):** a ceiling per payment and per wallet key per day applies on
-> mainnet whatever limit is set in the dashboard, so a mistake cannot move more than the ceiling. The test payments are a few cents each, far below it.
+> mainnet whatever limit is set in the dashboard, once that migration is on staging (1 USDC per payment and 5 USDC per wallet key per day to start with, the lower of it and the org's own limit); it
+> applies to payments made through Levyrail. The real cap on what can be lost is the small balance of the test wallet (step 3). The test payments are a few
+> cents each, far below the ceiling.
 
 ### What the maintainer does ("needs maintainer action")
 
@@ -118,11 +122,13 @@ has it. Do steps 1–7 first (they only prepare), then step 8 and the checks onc
       It does not change verification (ADR-019a §4(b)); it only attributes payments made through the Levyrail SDK on a facilitator
       that supports the extension.
 - [ ] **7. Hand the six public addresses (one test wallet and two payees per network) to C3 and C4 on #278**, never a key or a seed.
-- [ ] **8. Turn the switch on, staging only, when the coordinator or C3 says the chain code is on staging:** Render →
-      `levyrail-api` (staging) → Environment → `LEVYRAIL_X402_MAINNET` = `on`, then the same on `levyrail-worker` (staging). Save
-      only, then _Deploy a specific commit_ on the api first, then the worker. Production keeps `off` until its own window.
-      To stop at any moment: set `off` on both, Save only, deploy the commit currently live; a check already queued ends
-      `network_disabled` and nothing else changes.
+- [ ] **8. Turn the switch on, staging only, when the coordinator or C3 says the chain code is on staging.** Order matters: the
+      **worker first, then the API**. If the API is `on` while the worker is still `off`, the API plans a check that the worker then ends
+      `network_disabled`, for good. Render → `levyrail-worker` (staging) → Environment → `LEVYRAIL_X402_MAINNET` = `on`, Save only,
+      _Deploy a specific commit_; then the same on `levyrail-api` (staging). Production keeps `off` until its own window.
+      To stop at any moment, the other way round: **API first, then worker**, each set to `off`, Save only, deploy the commit
+      currently live. Checks already queued end `network_disabled` (terminal), new Base mainnet payments go back to self-reported, and a
+      Solana mainnet proposal is refused (`422`).
 
 ### Checks after the staging worker runs the commit
 

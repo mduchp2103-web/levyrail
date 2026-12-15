@@ -218,7 +218,7 @@ services:
         value: "off"
       # Chain read sources for the on-chain x402 check (ADR-019 §2.6, ADR-019a §3.5, docs/runbook/x402-chain-sources.md):
       # `<operator label>|<https URL>`, two different operators per network. The URL is a SECRET (some providers put
-      # the key in the path): typed by hand, never on the API, MCP or migrate services. Unset: the check ends
+      # the key in the path): typed by hand, on this service only. Unset: the check ends
       # `unknown` `no_sources`. Test networks on staging first; mainnet on staging for the read-only tests (runbook §4).
       - key: LEVYRAIL_CHAIN_RPC_BASE_SEPOLIA_1
         sync: false
