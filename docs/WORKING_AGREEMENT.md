@@ -4,7 +4,7 @@
 
 ## 1. Ai làm gì (Brief 34, 34d)
 
-Bảy phiên Claude chạy song song, mỗi phiên một vùng (từ Brief 34d, 30/11). C4 và C6 chia nhau cổng review của PR `core` (§4b); PR code không core do một phiên khác model với tác giả duyệt (§4). Codex không giữ vùng nào và không là cổng: Codex audit mẫu sau merge (§4b). Đức là chủ sản phẩm: chốt scope, ADR còn tranh cãi, deploy, credentials, tiền, và duyệt thay đổi CI. Founder không làm thao tác tay giữa phiên: việc thật sự cần founder thì ghi vào file progress cuối phiên, rồi làm tiếp việc khác.
+Bảy phiên Claude chạy song song, mỗi phiên một vùng (từ Brief 34d, 30/11). C4 và C6 chia nhau cổng review của PR `core` (§4b); PR code không core do một phiên khác model với tác giả duyệt (§4). Codex không giữ vùng nào và không là cổng: Codex audit mẫu sau merge (§4b). Maintainer là chủ sản phẩm: chốt scope, ADR còn tranh cãi, deploy, credentials, tiền, và duyệt thay đổi CI. Founder không làm thao tác tay giữa phiên: việc thật sự cần founder thì ghi vào file progress cuối phiên, rồi làm tiếp việc khác.
 
 | Phiên | Vùng (một vùng một chủ) |
 |---|---|
@@ -18,7 +18,7 @@ Bảy phiên Claude chạy song song, mỗi phiên một vùng (từ Brief 34d, 
 | **Codex** | Không giữ vùng nào. Không chặn merge, không chặn staging. Audit mẫu sau merge khi có hạn mức (§4b) |
 
 - `apps/api/src/app.ts` (đăng ký route): ai cần thì thêm đúng dòng của mình; PR merge sau tự giải xung đột.
-- `.github/workflows/**`: PR riêng, ghi **"CẦN ĐỨC DUYỆT"**. Riêng việc gỡ bước CI phần thuế ở LEV-005a: founder đã duyệt trước (24/11).
+- `.github/workflows/**`: PR riêng, ghi **"needs maintainer approval"**. Riêng việc gỡ bước CI phần thuế ở LEV-005a: founder đã duyệt trước (24/11).
 - `tests/adversarial/**`: không ai sửa test có sẵn cho khớp code. C4 được **thêm** ca đối kháng mới vào `tests/adversarial/**` hoặc `tests/critical/**` (Brief 34c §3); test cho bốn lỗi không được có vào `tests/critical/**`.
 - File hay thư mục không có trong bảng (file cấu hình gốc, `docs/lev-*/`, `docs/progress/`): phiên cần thì sửa đúng phần của mình trong PR của mình và ghi rõ trong mô tả.
 
@@ -54,7 +54,7 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 **Phiên đang chạy:**
 - C1, C2, C3, C4.
-- C5: dashboard UX và onboarding trong `apps/web` (C8 làm UI đợt 2 ở đó khi chạy lại; ngoài hai phần này `apps/web/**` vẫn thuộc C2 cho tới khi Đức quyết).
+- C5: dashboard UX và onboarding trong `apps/web` (C8 làm UI đợt 2 ở đó khi chạy lại; ngoài hai phần này `apps/web/**` vẫn thuộc C2 cho tới khi maintainer quyết).
 - **C7** (Opus): reviewer của PR không core. Không viết code sản phẩm, không merge thay ai.
 - C6 (nội dung) và **C8** (Opus, UI của tính năng đợt 2) nghỉ tới **T4 16/12 14:00 Warsaw**.
 
@@ -71,7 +71,7 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 - `apps/worker/**`, `packages/core/**`, `packages/actions-core/**`, verifier.
 - Tiền, ngân sách và thuế: `packages/money`, `fx`, `quote-service`, `x402-*`, `taxid`, `vat-info`.
 - Token và lời gọi ra ngoài: `packages/oauth-core`, `bounded-http`, `connectors*`, `cms-wordpress`, `model-gateway`, `notify`, `mcp-server`.
-- `.github/workflows/**` (CẦN ĐỨC DUYỆT), `render.yaml`, `infra/checks/**`.
+- `.github/workflows/**` (needs maintainer approval), `render.yaml`, `infra/checks/**`.
 - ADR mới hoặc ADR được sửa.
 - Sửa test đã merge ở bất cứ đâu, và mọi sửa trong `tests/critical/**`.
 - Việc không đảo ngược được.
@@ -120,7 +120,7 @@ Sai kiểu là finding chặn.
 **Phiên:** C1 Lõi (đường găng: LEV-012, LEV-013, LEV-004) · C2 Nền tảng + Web (auth, CI, infra, staging, runbook, toàn bộ `apps/web`; nhận vùng C5 và C7) · C3 Kết nối (thêm route delegated A5, dựng trên từng slice của C1 ngay khi slice vào `main`) · C4 Reviewer (cổng `core` cho C1, C2, C3; `tests/critical`). **C5, C6, C7 không còn hoạt động (vùng C7 → C2).** Mục "vùng" ở §1 đọc theo đó.
 
 **Review: mỗi PR đúng một lớp độc lập.**
-- PR `core` (migration, contracts/OpenAPI, auth, tiền và ngân sách, token, `.github/workflows/**` (CẦN ĐỨC DUYỆT), sửa test đã merge, việc không đảo ngược, và mọi vùng `core` của CLAUDE.md luật 14/15: `packages/db`, worker, verifier, model gateway, mọi lời gọi ra ngoài; không chắc → core): tác giả tự chạy checklist và test, **không** gọi subagent review trước. **C4 review một lượt**; lượt sau chỉ đọc phần chênh; nit không chặn. Merge khi có `[C4] No blocking findings at <SHA>` trên đúng head và CI xanh (điều kiện carry ở §4d giữ nguyên).
+- PR `core` (migration, contracts/OpenAPI, auth, tiền và ngân sách, token, `.github/workflows/**` (needs maintainer approval), sửa test đã merge, việc không đảo ngược, và mọi vùng `core` của CLAUDE.md luật 14/15: `packages/db`, worker, verifier, model gateway, mọi lời gọi ra ngoài; không chắc → core): tác giả tự chạy checklist và test, **không** gọi subagent review trước. **C4 review một lượt**; lượt sau chỉ đọc phần chênh; nit không chặn. Merge khi có `[C4] No blocking findings at <SHA>` trên đúng head và CI xanh (điều kiện carry ở §4d giữ nguyên).
 - PR không core: **một subagent khác model** review (Fable → opus; Opus → fable, không thì sonnet; Sonnet → opus), ghi vào dòng `Self-review`; CI xanh trên đúng head thì tác giả tự merge.
 - **Bỏ "đọc sau merge"** (§4d A4, A6 phần liên quan, bảng §4d "PR chỉ có docs"). PR của C4: subagent khác model rồi tự merge.
 
@@ -141,7 +141,7 @@ Phần A hiệu lực từ 1/12 13:25; phần B từ 2/12 14:00.
 - PR `core`: migration, `packages/db`, worker, verifier, tiền/budget, model gateway, auth và tách
   tenant, mọi lời gọi ra ngoài;
 - PR đụng `packages/contracts/**`, `apps/api/openapi*.json` hoặc spec API (tới khi đóng băng 7–8/12);
-- `.github/workflows/**` (founder duyệt, "CẦN ĐỨC DUYỆT");
+- `.github/workflows/**` (maintainer duyệt, "needs maintainer approval");
 - **sửa test đã merge** (luật 9);
 - **mọi thứ không đảo ngược được:** secret/credentials, migration, gửi email, thanh toán, gọi CMS
   của khách, xoá dữ liệu.
@@ -318,7 +318,7 @@ Commands: pnpm lint ✅ · typecheck ✅ · test ✅ (N tests)
 ## 8. Khi tác giả và người review không đồng ý
 
 1. Finding sai thì tác giả trả lời trong PR, kèm bằng chứng (file, test, đoạn trong bản final hoặc ADR).
-2. Sau một lượt qua lại vẫn chưa thống nhất: dừng PR đó, ghi **"CẦN ĐỨC QUYẾT"** ở đầu mô tả, tóm tắt hai phương án trong tối đa 5 dòng. Chuyển sang việc không phụ thuộc.
+2. Sau một lượt qua lại vẫn chưa thống nhất: dừng PR đó, ghi **"needs maintainer decision"** ở đầu mô tả; tóm tắt hai phương án (tối đa 5 dòng) đặt ở tracker riêng (levyrail-ops #1), không đặt trên repo công khai. Chuyển sang việc không phụ thuộc.
 3. Không AI nào được lẳng lặng đổi API, schema hay ý nghĩa receipt. Muốn đổi thì viết ADR trước.
 
 ## 9. Luật chung không bao giờ phá
