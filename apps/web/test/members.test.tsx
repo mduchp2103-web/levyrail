@@ -384,6 +384,24 @@ describe("Members: two tenants", () => {
     expect(button("Change role for Admin B").hasAttribute("disabled")).toBe(false);
   });
 
+  it("a late refusal for org A after the switch reads nothing of org A into org B", async () => {
+    let refuseLate: (e: unknown) => void = () => undefined;
+    const a = fake(orgA(), () => new Promise<Member>((_, no) => (refuseLate = no)));
+    const view = render(<Members api={a} />);
+    await screen.findByText("Owner A (you)", { selector: "td" });
+    fireEvent.change(select("Role for Viewer A"), { target: { value: "admin" } });
+    press(button("Change role for Viewer A"));
+    view.rerender(<Members api={fake(orgB())} />);
+    await screen.findByText("Owner B (you)", { selector: "td" });
+    await act(async () => {
+      refuseLate(new ApiProblem({ status: 404, code: "not_found" }));
+      await new Promise<void>((r) => setTimeout(r, 0));
+    });
+    await settle();
+    expect(document.body.textContent).not.toMatch(/Owner A|Viewer A|Second Owner A/);
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+  });
+
   it("an org B member who is not an owner sees org B's roles as text", async () => {
     render(
       <Members
