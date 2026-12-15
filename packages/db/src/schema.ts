@@ -111,6 +111,9 @@ export const organizations = pgTable("organizations", {
   parentOrgId: uuid("parent_org_id").references((): AnyPgColumn => organizations.id),
   name: text("name").notNull(),
   createdAt: createdAt(),
+  // ADR-022 §2.4: Levyrail's own demo account and staging seeds, left out of the public numbers.
+  // Set only by the table owner (guard trigger, 0116).
+  internal: boolean("internal").notNull().default(false),
 });
 
 export const jurisdictions = pgTable("jurisdictions", {
