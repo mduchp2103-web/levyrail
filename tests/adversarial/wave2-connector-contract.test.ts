@@ -5,15 +5,19 @@ import { describe, it } from "vitest";
 const providers = [
   ["WooCommerce", false],
   ["Ghost", false],
-  ["Google Sheets", false],
-  ["Google Docs", false],
-  ["Google Drive drive.file", true],
   ["Airtable", false],
   ["HubSpot", false],
   ["Mailchimp", true],
-  ["QuickBooks", true],
+  ["Google Sheets", false],
+  ["Google Docs", false],
+  ["Google Drive drive.file", true],
+  ["Xero", false],
+  ["LinkedIn", false],
+  ["X", false],
+  ["Facebook", false],
 ] as const;
 
+// Google Sheets, Docs and Drive, Xero, LinkedIn, X and Facebook are post-launch.
 describe.each(providers)("%s connector (#1311, #1312)", (_provider, writableGrant) => {
   it.todo("#1312 enforces the two-tenant and two-provider-account boundary");
   it.todo("#1312 records verification only from an independent read-only request");
@@ -36,4 +40,19 @@ describe.each(["Teams", "Discord"])("%s approval channel (#278, F2)", () => {
   it.todo("#278 binds the approval to its tenant, channel, message and authenticated person");
 });
 
-// KSeF is explicitly deferred to its own ADR by TEMPLATE.md §1.
+describe("published Teams and WooCommerce specs (#1334, #1335)", () => {
+  it.todo("#1335 validates the Bot Framework token signature, audience, expiry and tenant");
+  it.todo("#1335 accepts an approval only for the current authorized member and message");
+  it.todo("#1334 a successful provider write report needs independent GET evidence");
+  it.todo(
+    "#1334 delayed visibility stays UNKNOWN and uses the documented read-only retry schedule",
+  );
+  it.todo("#1334 binds sealed credentials and reads to the authorized store and tenant");
+});
+
+// KSeF and QuickBooks are out of launch scope.
+
+describe.each(["Telegram channel", "Bluesky", "Farcaster"])("%s social channel", () => {
+  it.todo("#1372 verifies the authorized tenant and account using independent read-only evidence");
+  it.todo("#1374 keeps unavailable or delayed provider evidence UNKNOWN within the retry limit");
+});
