@@ -5,12 +5,16 @@ from __future__ import annotations
 
 import json
 import math
-from decimal import Decimal
+from decimal import Context, Decimal
 from typing import Any
 
 #: Nesting deeper than this is refused, as in the TypeScript SDK: a signed payload is four deep.
 MAX_DEPTH = 64
 _SAFE = 2**53
+
+
+# repr gives at most 17 digits; a fixed context keeps the caller's precision out of it.
+_EXACT = Context(prec=40)
 
 
 class CanonicalizeError(ValueError):
@@ -24,7 +28,7 @@ def _number(x: float, path: str) -> str:
     if x == 0:
         return "0"
     sign = "-" if x < 0 else ""
-    digits_tuple, exp = Decimal(repr(abs(x))).normalize().as_tuple()[1:]
+    digits_tuple, exp = _EXACT.normalize(Decimal(repr(abs(x)))).as_tuple()[1:]
     digits = "".join(map(str, digits_tuple))
     k = len(digits)
     n = int(exp) + k  # the position of the decimal point, as ECMAScript counts it
@@ -62,7 +66,7 @@ def _serialize(v: Any, path: str, depth: int) -> str:
     if isinstance(v, int):
         # An IEEE 754 double, as every JSON number is for RFC 8785: a large integer is rounded.
         if -_SAFE < v < _SAFE:
-            return str(v)
+            return int.__repr__(v)  # not str(): a subclass may print itself otherwise
         try:
             return _number(float(v), path)
         except OverflowError:

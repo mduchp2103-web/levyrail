@@ -96,12 +96,24 @@ def _public_host(host: str) -> bool:
     return not re.fullmatch(r"0x[0-9a-f]*|[0-9]+", last) and last not in _LOCAL_SUFFIXES
 
 
+_INDEX = re.compile(r"0|[1-9][0-9]*")
+_MAX_INDEX = 2**32 - 2
+
+
+def _js_key_order(k: Any) -> tuple[int, int]:
+    """Object.keys order: array-index keys first, ascending; then the rest as inserted (sort is
+    stable)."""
+    if isinstance(k, str) and _INDEX.fullmatch(k) and int(k) <= _MAX_INDEX:
+        return (0, int(k))
+    return (1, 0)
+
+
 def _exact(
     v: Any, path: str, required: list[str], optional: tuple[str, ...] = ()
 ) -> dict[str, Any]:
     if not isinstance(v, dict):
         raise _Bad(path, "not an object")
-    for k in v:
+    for k in sorted(v, key=_js_key_order):
         if k not in required and k not in optional:
             raise _Bad(f"{path}.{k}", "unknown key")
     for k in required:
