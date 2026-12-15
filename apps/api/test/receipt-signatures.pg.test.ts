@@ -1,0 +1,331 @@
+// REAL POSTGRES, ADR-018 §4 and ADR-018a §2.4 (spec §6.6d): `signatures[]` and `unsigned_reason` on
+// the private receipt (`GET /v1/actions/{id}/receipt`) and the public one (`GET
+// /public/receipts/{public_id}`). The signature is made through the worker's own writer
+// (`receipt_sign_input`, `record_receipt_signature`); the API only rebuilds the compact JWS from
+// the stored kid, payload and signature, which this test verifies with the key's public half.
+// Tenants A and B, each with its own site, agent, user and keys: a tenant sees only its own
+// signatures. Without `LEVYRAIL_RECEIPT_ISSUER` neither field is served.
+import {
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  sign,
+  verify as edVerify,
+} from "node:crypto";
+import { PublicReceiptV1, ActionReceiptV1 } from "@levyrail/contracts/api";
+import {
+  actionEvents,
+  actions,
+  createApiKey,
+  issueExecutionToken,
+  jobs,
+  setReceiptPublication,
+  verificationResults,
+  withOrg,
+} from "@levyrail/db";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { T0, hex } from "../../../packages/db/test/action-fixtures.js";
+import {
+  type DelegatedTenant,
+  delegatedTenant,
+  reportDelegated,
+} from "../../../packages/db/test/delegated-fixtures.js";
+import {
+  type FreshPostgres,
+  describePg,
+  freshPostgres,
+  queryRows,
+} from "../../../packages/db/test/pg.js";
+import { createApp } from "../src/index.js";
+import { PEPPER, call } from "./actions-harness.js";
+
+const CHECK_URL = "https://shop.example.com/orders/1234";
+const ISS = "https://api.signed-receipts.example";
+type Json = null | string | number | Json[] | { [k: string]: Json };
+const jcs = (v: Json): string =>
+  Array.isArray(v)
+    ? `[${v.map(jcs).join(",")}]`
+    : v !== null && typeof v === "object"
+      ? `{${Object.keys(v)
+          .sort()
+          .map((k) => `${JSON.stringify(k)}:${jcs(v[k] ?? null)}`)
+          .join(",")}}`
+      : JSON.stringify(v);
+
+const headerB64 = (k: string) =>
+  Buffer.from(`{"alg":"EdDSA","kid":"${k}","typ":"levyrail-receipt+jws"}`).toString("base64url");
+
+describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let app: ReturnType<typeof createApp>;
+  let noIssuer: ReturnType<typeof createApp>;
+  let n = 0;
+  type Claim = { job_id: string; claim_token: string; action_id: string };
+  const claimed = new Map<string, Claim>();
+  const pair = generateKeyPairSync("ed25519");
+  const raw = Buffer.from(pair.publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+  const kid = `lr-202612-${createHash("sha256").update(raw).digest("hex").slice(0, 8)}`;
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [kid, raw, ISS]);
+    app = createApp({ db: pgx.app, apiKey: { pepper: PEPPER }, receiptIssuer: ISS });
+    noIssuer = createApp({ db: pgx.app, apiKey: { pepper: PEPPER } });
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  interface Made {
+    action: string;
+    readKey: string;
+  }
+
+  /**
+   * A delegated `http.request` that declares one `http_check`, proposed through the API, approved
+   * by a person, given its token, reported `succeeded`, and verified by one public page read (the
+   * rows and the event as `recordVerification` writes them).
+   */
+  const made = async (t: DelegatedTenant): Promise<Made> => {
+    const agent = await createApiKey(pgx.admin, t.org, ["actions:write", "actions:read"], {
+      pepper: PEPPER,
+      agentId: t.agent,
+    });
+    const human = await createApiKey(pgx.admin, t.org, ["approvals:decide", "actions:read"], {
+      pepper: PEPPER,
+      userId: t.user,
+    });
+    const proposed = await call(
+      app,
+      "POST",
+      "/v1/actions",
+      agent.key,
+      {
+        type: "http.request",
+        payload: {
+          method: "POST",
+          url: "https://api.example.com/v1/orders",
+          summary: `Create order of ${t.org}`,
+          verification: { check: "http_check", url: CHECK_URL, expect: { status: 200 } },
+        },
+        estimate: { amount_micros: "1000", currency: "USD" },
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      },
+      `k-${String(++n)}`,
+    );
+    expect(proposed.status).toBe(201);
+    const p = (await proposed.json()) as { action_id: string; snapshot_hash: string };
+    const decided = await call(app, "POST", `/v1/approvals/${p.action_id}/decision`, human.key, {
+      decision: "approve",
+      snapshot_hash: p.snapshot_hash,
+    });
+    expect([200, 201]).toContain(decided.status);
+    const tokenId = crypto.randomUUID();
+    const tokenHash = hex(`token:${p.action_id}`);
+    await withOrg(pgx.app, t.org, (tx) =>
+      issueExecutionToken(tx, {
+        actionId: p.action_id,
+        tokenId,
+        apiKeyId: agent.id,
+        kid: "k1",
+        tokenHash,
+        expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 300_000),
+        idempotencyKey: `issue:${p.action_id}`,
+      }),
+    );
+    await reportDelegated(
+      pgx.app,
+      { org: t.org, key: agent.id, action: p.action_id, op: "", tokenId, tokenHash },
+      "succeeded",
+    );
+    await verify(t, p.action_id, "public");
+    const reader = await createApiKey(pgx.admin, t.org, ["actions:read", "receipts:read"], {
+      pepper: PEPPER,
+      userId: t.user,
+    });
+    return { action: p.action_id, readKey: reader.key };
+  };
+
+  /** One verifier run with one passing page read of this address class, and its event. */
+  const verify = (t: DelegatedTenant, actionId: string, addressClass: "public" | "dev_allowed") =>
+    withOrg(pgx.admin, t.org, async (tx) => {
+      const [job] = await tx
+        .insert(jobs)
+        .values({ orgId: t.org, kind: "verify", actionId, runAfter: T0 })
+        .returning();
+      const [row] = await tx
+        .insert(verificationResults)
+        .values({
+          orgId: t.org,
+          actionId,
+          jobId: job?.id ?? "",
+          check: "http_check",
+          result: "pass",
+          addressClass,
+          evidence: {
+            fetched_at: T0.toISOString(),
+            url: CHECK_URL,
+            final_url: CHECK_URL,
+            redirects: [],
+            http_status: 200,
+            body_bytes: 10,
+            body_sha256: hex(`body:${actionId}`),
+            expected: { status: 200 },
+            checks: { status: true, body_contains: null, body_sha256: null },
+            error: null,
+          },
+          checkedAt: T0,
+        })
+        .returning();
+      const [a] = await tx.select().from(actions).where(eq(actions.id, actionId));
+      await tx.insert(actionEvents).values({
+        orgId: t.org,
+        actionId,
+        axis: "verification",
+        fromStatus: a?.verificationStatus ?? "",
+        toStatus: "VERIFIED",
+        actorKind: "system",
+        source: "verifier",
+        data: { results: [row?.id ?? ""] },
+        occurredAt: T0,
+      });
+      await tx.execute(sql`select finish_job(${job?.id ?? ""}::uuid, 'cancelled', null)`);
+    });
+
+  /** The selection, by a person of the action's own org (as the publication route makes it). */
+  const publish = async (t: DelegatedTenant, actionId: string, on: boolean) =>
+    (
+      await withOrg(pgx.app, t.org, (tx) =>
+        setReceiptPublication(tx, { actionId, userId: t.user, public: on }),
+      )
+    ).publicId;
+
+  /** Signs the action's current content once, as the worker does, and returns the payload. */
+  const signIt = async (t: DelegatedTenant, actionId: string, version: number) => {
+    // claim_jobs is cross-org: one call claims every due job, so keep what it returned.
+    if (!claimed.has(actionId)) {
+      const claims = await withOrg(pgx.worker, t.org, (tx) =>
+        queryRows<Claim>(
+          tx,
+          sql`select job_id, claim_token, action_id from claim_jobs(1000, clock_timestamp(), 600, array['receipt_sign'])`,
+        ),
+      );
+      for (const x of claims) claimed.set(x.action_id, x);
+    }
+    const c = claimed.get(actionId);
+    if (c === undefined) throw new Error("no receipt_sign job was claimed");
+    const [p] = await withOrg(pgx.worker, t.org, (tx) =>
+      queryRows<{ p: Record<string, Json> }>(
+        tx,
+        sql`select receipt_sign_input(${c.job_id}::uuid, ${c.claim_token}::uuid) as p`,
+      ),
+    );
+    const payload = Buffer.from(
+      jcs({ ...(p?.p ?? {}), iss: ISS, receipt_version: version }),
+      "utf8",
+    );
+    await withOrg(pgx.worker, t.org, (tx) =>
+      tx.execute(
+        sql`select record_receipt_signature(${c.job_id}::uuid, ${c.claim_token}::uuid, ${payload},
+              ${createHash("sha256").update(payload).digest()}, ${kid},
+              ${sign(null, Buffer.from(`${headerB64(kid)}.${payload.toString("base64url")}`, "ascii"), pair.privateKey)}, clock_timestamp())`,
+      ),
+    );
+    return payload;
+  };
+
+  const private_ = async (m: Made, a = app) =>
+    a.request(`/v1/actions/${m.action}/receipt`, {
+      headers: { authorization: `Bearer ${m.readKey}` },
+    });
+
+  /** Checks a compact JWS the way a verifier would: header, payload bytes and the signature. */
+  const checkJws = (jws: string, payload: Buffer) => {
+    const [h, p, s] = jws.split(".");
+    expect(Buffer.from(h ?? "", "base64url").toString("utf8")).toBe(
+      `{"alg":"EdDSA","kid":"${kid}","typ":"levyrail-receipt+jws"}`,
+    );
+    expect(Buffer.from(p ?? "", "base64url").equals(payload)).toBe(true);
+    expect(
+      edVerify(
+        null,
+        Buffer.from(`${h ?? ""}.${p ?? ""}`, "ascii"),
+        createPublicKey(pair.publicKey.export({ format: "pem", type: "spki" })),
+        Buffer.from(s ?? "", "base64url"),
+      ),
+    ).toBe(true);
+  };
+
+  it("serves an unsigned action as signatures [] with not_signed_yet, on both receipts", async () => {
+    const t = await delegatedTenant(pgx, `SgU${String(++n)}`, 1_000_000n);
+    const m = await made(t);
+    const priv = ActionReceiptV1.parse(await (await private_(m)).json());
+    expect(priv.signatures).toEqual([]);
+    expect(priv.unsigned_reason).toBe("not_signed_yet");
+    const publicId = await publish(t, m.action, true);
+    const pub = PublicReceiptV1.parse(
+      await (await app.request(`/public/receipts/${publicId}`)).json(),
+    );
+    expect(pub.signatures).toEqual([]);
+    expect(pub.unsigned_reason).toBe("not_signed_yet");
+  });
+
+  it("serves the compact JWS of a signed action, verified with the key, on both receipts; unsigned_reason null", async () => {
+    const t = await delegatedTenant(pgx, `SgS${String(++n)}`, 1_000_000n);
+    const m = await made(t);
+    const payload = await signIt(t, m.action, 1);
+    const priv = ActionReceiptV1.parse(await (await private_(m)).json());
+    expect(priv.unsigned_reason).toBeNull();
+    expect(priv.signatures).toHaveLength(1);
+    const [s] = priv.signatures ?? [];
+    expect([s?.receipt_version, s?.kid]).toEqual([1, kid]);
+    checkJws(s?.jws ?? "", payload);
+    const publicId = await publish(t, m.action, true);
+    const pub = PublicReceiptV1.parse(
+      await (await app.request(`/public/receipts/${publicId}`)).json(),
+    );
+    expect(pub.unsigned_reason).toBeNull();
+    expect(pub.signatures).toEqual(priv.signatures);
+  });
+
+  it("shows a tenant only its own signatures; another tenant's key gets the generic 404", async () => {
+    const a = await delegatedTenant(pgx, `SgA${String(++n)}`, 1_000_000n);
+    const b = await delegatedTenant(pgx, `SgB${String(++n)}`, 1_000_000n);
+    const ma = await made(a);
+    const mb = await made(b);
+    const pa = await signIt(a, ma.action, 1);
+    // B's action is not signed yet: B sees [], never A's row.
+    const seenB = ActionReceiptV1.parse(await (await private_(mb)).json());
+    expect(seenB.signatures).toEqual([]);
+    expect(seenB.unsigned_reason).toBe("not_signed_yet");
+    const pb = await signIt(b, mb.action, 1);
+    const seenA = ActionReceiptV1.parse(await (await private_(ma)).json());
+    const seenB2 = ActionReceiptV1.parse(await (await private_(mb)).json());
+    checkJws(seenA.signatures?.[0]?.jws ?? "", pa);
+    checkJws(seenB2.signatures?.[0]?.jws ?? "", pb);
+    expect(seenA.signatures?.[0]?.jws).not.toBe(seenB2.signatures?.[0]?.jws);
+    // B's key asks for A's action: the same 404 as an unknown id, and no signature in the body.
+    const cross = await private_({ action: ma.action, readKey: mb.readKey });
+    expect(cross.status).toBe(404);
+    expect(await cross.text()).not.toContain("jws");
+  });
+
+  it("serves neither field when the API has no issuer", async () => {
+    const t = await delegatedTenant(pgx, `SgN${String(++n)}`, 1_000_000n);
+    const m = await made(t);
+    await signIt(t, m.action, 1);
+    const body = (await (await private_(m, noIssuer)).json()) as Record<string, unknown>;
+    expect(ActionReceiptV1.safeParse(body).success).toBe(true);
+    expect(Object.hasOwn(body, "signatures")).toBe(false);
+    expect(Object.hasOwn(body, "unsigned_reason")).toBe(false);
+    const publicId = await publish(t, m.action, true);
+    const pub = (await (await noIssuer.request(`/public/receipts/${publicId}`)).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(PublicReceiptV1.safeParse(pub).success).toBe(true);
+    expect(Object.hasOwn(pub, "signatures")).toBe(false);
+    expect(Object.hasOwn(pub, "unsigned_reason")).toBe(false);
+  });
+});

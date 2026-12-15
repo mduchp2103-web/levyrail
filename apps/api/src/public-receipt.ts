@@ -209,6 +209,10 @@ export function projectPublicReceipt(r: ActionReceiptV1): PublicReceiptV1 | null
             })),
       },
       ...(cms ? cmsParts() : {}),
+      // Both or neither (ADR-018 §4); a public receipt is never a sandbox action's.
+      ...(r.signatures === undefined || r.unsigned_reason === undefined
+        ? {}
+        : { signatures: r.signatures, unsigned_reason: r.unsigned_reason }),
     };
   };
 

@@ -36,6 +36,7 @@ import {
   users,
   verificationResults,
 } from "@levyrail/db";
+import { readSigningFields } from "./receipt-signing-fields.js";
 import { type Rational, ZERO, add, rational, roundToScale } from "@levyrail/money";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -662,6 +663,8 @@ export async function buildReceipt(
   orgId: string,
   actionId: string,
   currency: string,
+  /** The API's `LEVYRAIL_RECEIPT_ISSUER`; unset: the receipt has no signing fields (ADR-018 §4). */
+  issuer: string | null = null,
 ): Promise<ActionReceiptV1> {
   const [a] = await tx
     .select()
@@ -955,5 +958,10 @@ export async function buildReceipt(
       occurred_at: iso(e.occurredAt),
     })),
   };
-  return checked(ActionReceiptV1, receipt, "receipt");
+  const signing = await readSigningFields(tx, a.id, issuer);
+  return checked(
+    ActionReceiptV1,
+    signing === null ? receipt : { ...receipt, ...signing },
+    "receipt",
+  );
 }

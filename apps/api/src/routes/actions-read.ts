@@ -92,7 +92,9 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
     // One read-only REPEATABLE READ snapshot for the ownership check and every receipt read.
     const receipt = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
       const owned = await findOwnedAction(tx, principal, id);
-      return owned === undefined ? null : buildReceipt(tx, key.orgId, id, currency);
+      return owned === undefined
+        ? null
+        : buildReceipt(tx, key.orgId, id, currency, deps.receiptIssuer ?? null);
     });
     return receipt === null ? notFound() : c.json(receipt, 200);
   });

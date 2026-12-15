@@ -36,7 +36,7 @@ export function registerPublicReceiptRoute(app: Hono<Env>, deps: ApiDeps): void 
       if (found === null) return refused();
       const { orgId, actionId } = found;
       const receipt = await withOrgSnapshot(deps.db, orgId, (tx) =>
-        buildReceipt(tx, orgId, actionId, currency),
+        buildReceipt(tx, orgId, actionId, currency, deps.receiptIssuer ?? null),
       );
       body = projectPublicReceipt(receipt);
     } catch {
