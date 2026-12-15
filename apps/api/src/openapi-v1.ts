@@ -1664,10 +1664,9 @@ const DEFS: readonly Def[] = [
         },
       ],
     ],
-    retryAfterOptional: true,
     errors: {
       "503":
-        "service_unavailable, with `Cache-Control: no-store` (this deployment cannot serve its keys now: no receipt issuer is configured, or a key cannot be listed as this document requires)",
+        "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment cannot serve its keys now: no receipt issuer is configured, or a key cannot be listed as this document requires)",
     },
   },
 ];

@@ -12130,7 +12130,7 @@
             }
           },
           "503": {
-            "description": "service_unavailable, with `Cache-Control: no-store` (this deployment cannot serve its keys now: no receipt issuer is configured, or a key cannot be listed as this document requires)",
+            "description": "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment cannot serve its keys now: no receipt issuer is configured, or a key cannot be listed as this document requires)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12141,7 +12141,7 @@
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
-                "required": false,
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
