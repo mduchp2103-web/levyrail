@@ -327,4 +327,41 @@ describePg("migration 0112 on a database that has entries (real Postgres)", () =
       await d.close();
     }
   });
+
+  it("with rows of two orgs and both organization rows held FOR UPDATE, the run ends with both foreign keys validated", async () => {
+    const d = await before0112();
+    const c = await d.adminPool.connect();
+    try {
+      for (const k of ["A", "B"] as const) {
+        const op = await d.kit.pending(k);
+        await d.kit.entry(k, op, 1n, 1n);
+      }
+      await c.query("begin");
+      await c.query(`select 1 from organizations where id = any($1::uuid[]) for update`, [
+        [d.ten.A.org, d.ten.B.org],
+      ]);
+      const upgrading = d.upgrade().then(
+        () => "migrated",
+        (e: unknown) => e,
+      );
+      await pastDeadlockCheck(d.admin);
+      expect(await upgrading).toBe("migrated");
+      await c.query("commit");
+      const [v] = await queryRows<{ n: number }>(
+        d.admin,
+        sql`select count(*)::int as n from pg_constraint
+            where conrelid = 'budget_spent_months'::regclass and contype = 'f' and convalidated`,
+      );
+      expect(v?.n).toBe(2);
+      const rows = await queryRows<{ org_id: string }>(
+        d.admin,
+        sql`select org_id from budget_spent_months order by org_id`,
+      );
+      expect(rows.map((r) => r.org_id).sort()).toEqual([d.ten.A.org, d.ten.B.org].sort());
+      expect(await queryRows(d.admin, sql`select * from budget_month_spent_drift()`)).toEqual([]);
+    } finally {
+      c.release();
+      await d.close();
+    }
+  }, 60_000);
 });

@@ -3227,7 +3227,7 @@
       "get": {
         "operationId": "getOnboarding",
         "summary": "The first-run checklist: six steps, each read from the data of the session's org when asked, none stored (session; spec §4.17)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
