@@ -1,0 +1,383 @@
+// The chain-neutral judge of `chain_payment` (ADR-019a §2, §3a; spec §4.14a): every step of the
+// precedence of §3a.5 on both families, the nonce encodings, the transaction-id forms, and the
+// evidence of each judgement checked against the contract's `ChainPaymentResult`.
+import { ChainPaymentResult } from "@levyrail/contracts/api";
+import { describe, expect, it } from "vitest";
+import {
+  type ChainReading,
+  type ChainTransfer,
+  type JudgeInput,
+  type SourceAnswer,
+  evidenceOf,
+  judge,
+  nonceEncodings,
+  readingDigest,
+  transactionIdOf,
+} from "../src/chain/shared.js";
+
+const WALLET = `0x${"1".repeat(40)}`;
+const PAY_TO = `0x${"2".repeat(40)}`;
+const OTHER = `0x${"3".repeat(40)}`;
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const NONCE = `0x${"0f".repeat(32)}`;
+const TX = `0x${"ab".repeat(32)}`;
+const NONCE_AT = Date.parse("2026-12-18T10:00:00Z");
+const T = "2026-12-18T10:00:30Z";
+
+const SOL_W = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const SOL_P = "8WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const ATA_W = "7WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const ATA_P = "6WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const ATA_X = "5WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const SOL_X = "4WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const SOL_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const SOL_TX = "5".repeat(87) + "1";
+
+const evm = (over: Partial<ChainTransfer> = {}): ChainTransfer => ({
+  from: WALLET,
+  to: PAY_TO,
+  from_owner: WALLET,
+  to_owner: PAY_TO,
+  amount: "1000000",
+  bound: true,
+  position: { family: "evm", log_index: 7 },
+  ...over,
+});
+const sol = (over: Partial<ChainTransfer> = {}): ChainTransfer => ({
+  from: ATA_W,
+  to: ATA_P,
+  from_owner: SOL_W,
+  to_owner: SOL_P,
+  amount: "1000000",
+  bound: true,
+  position: { family: "solana", outer: 2, inner: null },
+  ...over,
+});
+const reading = (family: "evm" | "solana", over: Partial<ChainReading> = {}): ChainReading => ({
+  version: 1,
+  family,
+  payer_account: family === "evm" ? WALLET : ATA_W,
+  payee_account: family === "evm" ? PAY_TO : ATA_P,
+  succeeded: true,
+  final: true,
+  block: {
+    number: "24000000",
+    hash: family === "evm" ? `0x${"cd".repeat(32)}` : "H".repeat(44),
+    time: NONCE_AT / 1000 + 4,
+  },
+  failed_binds: false,
+  transfers: [family === "evm" ? evm() : sol()],
+  facts: [],
+  ...over,
+});
+const both = (r: ChainReading): SourceAnswer[] => [
+  { label: "operator-a", kind: "reading", reading: r },
+  { label: "operator-b", kind: "reading", reading: r },
+];
+const base = (answers: SourceAnswer[], over: Partial<JudgeInput> = {}): JudgeInput => ({
+  approved: {
+    network: "eip155:8453",
+    wallet: WALLET,
+    pay_to: PAY_TO,
+    asset: USDC,
+    amount: "1000000",
+    nonce: NONCE,
+    nonce_at_ms: NONCE_AT,
+  },
+  transaction: TX,
+  network_enabled: true,
+  solana_fallback: true,
+  answers,
+  ...over,
+});
+const solana = (answers: SourceAnswer[], over: Partial<JudgeInput> = {}): JudgeInput =>
+  base(answers, {
+    approved: {
+      network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      wallet: SOL_W,
+      pay_to: SOL_P,
+      asset: SOL_USDC,
+      amount: "1000000",
+      nonce: NONCE,
+      nonce_at_ms: NONCE_AT,
+    },
+    transaction: SOL_TX,
+    solana_fallback: false,
+    ...over,
+  });
+/** The judgement, and its evidence checked against the contract. */
+const run = (input: JudgeInput) => {
+  const j = judge(input);
+  const evidence = evidenceOf(input, j, T);
+  const parsed = ChainPaymentResult.safeParse({
+    result_id: "01900000-0000-7000-8000-0000000000c1",
+    check: "chain_payment",
+    result: j.result,
+    checked_at: T,
+    evidence,
+  });
+  expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+  return [j.result, j.reason ?? j.failed.join("+")];
+};
+
+describe("the nonce and the transaction id", () => {
+  it("encodes one nonce two ways, and refuses another form", () => {
+    expect(nonceEncodings(NONCE)).toEqual({ eip3009: NONCE, memo: "0f".repeat(32) });
+    expect(() => nonceEncodings("0f".repeat(32))).toThrow();
+    expect(() => nonceEncodings(NONCE.toUpperCase())).toThrow();
+  });
+  it("takes a Base hash lower-cased and a Solana signature of 64 bytes, nothing else", () => {
+    expect(transactionIdOf("eip155:8453", TX.toUpperCase().replace("0X", "0x"))).toBe(TX);
+    expect(transactionIdOf("eip155:8453", TX.slice(0, 64))).toBeNull();
+    expect(transactionIdOf("solana:x", SOL_TX)).toBe(SOL_TX);
+    expect(transactionIdOf("solana:x", "5".repeat(40))).toBeNull();
+    expect(transactionIdOf("solana:x", "0".repeat(88))).toBeNull();
+    expect(transactionIdOf("cosmos:hub", TX)).toBeNull();
+  });
+});
+
+describe("the precedence of ADR-019a §3a.5", () => {
+  const ok = reading("evm");
+  it("passes on a final, bound transfer of what was approved, on two agreeing sources", () => {
+    expect(run(base(both(ok)))).toEqual(["pass", "pass".slice(0, 0)]);
+    expect(run(solana(both(reading("solana"))))).toEqual(["pass", ""]);
+  });
+
+  it("ends early on the switch, the sources and the id", () => {
+    expect(run(base(both(ok), { network_enabled: false }))).toEqual([
+      "unknown",
+      "network_disabled",
+    ]);
+    expect(run(base(both(ok).slice(0, 1)))).toEqual(["unknown", "no_sources"]);
+    const same = both(ok).map((a) => ({ ...a, label: "operator-a" }));
+    expect(run(base(same))).toEqual(["unknown", "no_sources"]);
+    expect(run(base(both(ok), { transaction: "nope" }))).toEqual(["unknown", "not_found"]);
+    const [a] = both(ok);
+    if (a === undefined) throw new Error("fixture");
+    expect(run(base([a, { label: "operator-b", kind: "unreachable" }]))).toEqual([
+      "unknown",
+      "source_unreachable",
+    ]);
+    expect(
+      run(
+        base([
+          { label: "operator-a", kind: "unreachable" },
+          { label: "operator-b", kind: "unusable" },
+        ]),
+      ),
+    ).toEqual(["unknown", "source_unreachable"]);
+    expect(run(base([a, { label: "operator-b", kind: "unusable" }]))).toEqual([
+      "unknown",
+      "source_unusable",
+    ]);
+    expect(run(base([a, { label: "operator-b", kind: "not_found" }]))).toEqual([
+      "unknown",
+      "sources_disagree",
+    ]);
+    expect(
+      run(
+        base([
+          { label: "operator-a", kind: "not_found" },
+          { label: "operator-b", kind: "not_found" },
+        ]),
+      ),
+    ).toEqual(["unknown", "not_found"]);
+    const other = { ...ok, block: { ...ok.block, hash: `0x${"ee".repeat(32)}` } };
+    expect(run(base([a, { label: "operator-b", kind: "reading", reading: other }]))).toEqual([
+      "unknown",
+      "sources_disagree",
+    ]);
+    const hidden = {
+      ...ok,
+      transfers: [
+        ...ok.transfers,
+        evm({ from: PAY_TO, to: WALLET, from_owner: PAY_TO, to_owner: WALLET, bound: false }),
+      ],
+    };
+    expect(run(base([a, { label: "operator-b", kind: "reading", reading: hidden }]))).toEqual([
+      "unknown",
+      "sources_disagree",
+    ]);
+    expect(run(base(both({ ...ok, version: 2 })))).toEqual(["unknown", "source_unusable"]);
+    expect(run(base(both(reading("solana"))))).toEqual(["unknown", "source_unusable"]);
+  });
+
+  it("ends on the facts of the transaction, finality and the clock", () => {
+    expect(run(base(both({ ...ok, facts: ["unsupported_transaction_version"] })))).toEqual([
+      "unknown",
+      "unsupported_transaction_version",
+    ]);
+    expect(
+      run(base(both({ ...ok, facts: ["unsupported_transaction", "unsupported_signer"] }))),
+    ).toEqual(["unknown", "unsupported_transaction"]);
+    expect(run(base(both({ ...ok, final: false })))).toEqual(["unknown", "pending_finality"]);
+    const early = (s: number) => ({ ...ok, block: { ...ok.block, time: NONCE_AT / 1000 - s } });
+    expect(run(base(both(early(60))))).toEqual(["pass", ""]);
+    expect(run(base(both(early(61))))).toEqual(["unknown", "clock_anomaly"]);
+  });
+
+  it("is unbound without a bound transfer, and a reverted Base transaction never binds", () => {
+    expect(run(base(both({ ...ok, transfers: [evm({ bound: false })] })))).toEqual([
+      "unknown",
+      "unbound_transfer",
+    ]);
+    expect(run(base(both({ ...ok, transfers: [] })))).toEqual(["unknown", "unbound_transfer"]);
+    expect(run(base(both({ ...ok, succeeded: false, failed_binds: true })))).toEqual([
+      "unknown",
+      "unbound_transfer",
+    ]);
+  });
+
+  it("fails a failed Solana transaction whose binding binds, and holds it under the fallback", () => {
+    const failed = reading("solana", { succeeded: false, failed_binds: true, transfers: [] });
+    expect(run(solana(both(failed)))).toEqual(["fail", "failed_transaction"]);
+    expect(run(solana(both({ ...failed, failed_binds: false })))).toEqual([
+      "unknown",
+      "unbound_transfer",
+    ]);
+    expect(run(solana(both(failed), { solana_fallback: true }))).toEqual([
+      "unknown",
+      "binding_unconfirmed",
+    ]);
+  });
+
+  it("ends on an unsupported signer or destination before any verdict", () => {
+    expect(run(solana(both(reading("solana", { facts: ["unsupported_signer"] }))))).toEqual([
+      "unknown",
+      "unsupported_signer",
+    ]);
+    expect(run(solana(both(reading("solana", { facts: ["unsupported_destination"] }))))).toEqual([
+      "unknown",
+      "unsupported_destination",
+    ]);
+  });
+
+  it("finds a refund, a split, two matches, and the payee paid by another route", () => {
+    const refund = evm({
+      from: PAY_TO,
+      to: WALLET,
+      from_owner: PAY_TO,
+      to_owner: WALLET,
+      bound: false,
+    });
+    expect(run(base(both({ ...ok, transfers: [evm(), refund] })))).toEqual([
+      "unknown",
+      "refund_in_transaction",
+    ]);
+    const leg = evm({
+      to: OTHER,
+      to_owner: OTHER,
+      bound: false,
+      position: { family: "evm", log_index: 9 },
+    });
+    expect(run(base(both({ ...ok, transfers: [evm(), leg] })))).toEqual([
+      "unknown",
+      "split_payment",
+    ]);
+    const solLeg = sol({
+      to: ATA_X,
+      to_owner: SOL_X,
+      position: { family: "solana", outer: 3, inner: null },
+    });
+    expect(run(solana(both(reading("solana", { transfers: [sol(), solLeg] }))))).toEqual([
+      "unknown",
+      "split_payment",
+    ]);
+    expect(
+      run(
+        solana(
+          both(
+            reading("solana", {
+              transfers: [sol(), sol({ position: { family: "solana", outer: 3, inner: null } })],
+            }),
+          ),
+        ),
+      ),
+    ).toEqual(["unknown", "multiple_matches"]);
+    const via = sol({
+      from: ATA_X,
+      from_owner: SOL_X,
+      bound: false,
+      position: { family: "solana", outer: 4, inner: null },
+    });
+    const out = sol({ to: ATA_X, to_owner: SOL_X });
+    expect(run(solana(both(reading("solana", { transfers: [out, via] }))))).toEqual([
+      "unknown",
+      "unsupported_transaction",
+    ]);
+  });
+
+  it("fails on the payee or the amount, the same way on both chains", () => {
+    expect(run(base(both({ ...ok, transfers: [evm({ amount: "1000001" })] })))).toEqual([
+      "fail",
+      "amount",
+    ]);
+    expect(run(base(both({ ...ok, transfers: [evm({ to: OTHER, to_owner: OTHER })] })))).toEqual([
+      "fail",
+      "payee",
+    ]);
+    expect(
+      run(base(both({ ...ok, transfers: [evm({ to: OTHER, to_owner: OTHER, amount: "5" })] }))),
+    ).toEqual(["fail", "payee+amount"]);
+    expect(
+      run(solana(both(reading("solana", { transfers: [sol({ to: ATA_X, to_owner: SOL_X })] })))),
+    ).toEqual(["fail", "payee"]);
+    expect(
+      run(solana(both(reading("solana", { transfers: [sol({ amount: "999999" })] })))),
+    ).toEqual(["fail", "amount"]);
+  });
+
+  it("holds every Solana result that rests on the binding while the fallback holds", () => {
+    const held = (r: ChainReading) => run(solana(both(r), { solana_fallback: true }));
+    expect(held(reading("solana"))).toEqual(["unknown", "binding_unconfirmed"]);
+    expect(held(reading("solana", { transfers: [sol({ amount: "1" })] }))).toEqual([
+      "unknown",
+      "binding_unconfirmed",
+    ]);
+    expect(
+      held(
+        reading("solana", {
+          transfers: [
+            sol(),
+            sol({ from: ATA_P, from_owner: SOL_P, to: ATA_W, to_owner: SOL_W, bound: false }),
+          ],
+        }),
+      ),
+    ).toEqual(["unknown", "binding_unconfirmed"]);
+    // what does not rest on the binding is unchanged
+    expect(held(reading("solana", { final: false }))).toEqual(["unknown", "pending_finality"]);
+    expect(held(reading("solana", { transfers: [sol({ bound: false })] }))).toEqual([
+      "unknown",
+      "unbound_transfer",
+    ]);
+    // Base is never held
+    expect(run(base(both(ok), { solana_fallback: true }))).toEqual(["pass", ""]);
+  });
+});
+
+describe("the evidence", () => {
+  it("names the sources by label, version and digest, the transfer's owners, and no URL", () => {
+    const input = solana(both(reading("solana")));
+    const e = evidenceOf(input, judge(input), T);
+    expect(e.payer).toBe(SOL_W);
+    expect(e.payee).toBe(SOL_P);
+    expect(e.chain_specific).toEqual({ family: "solana", outer: 2, inner: null });
+    expect(e.sources).toEqual([
+      { label: "operator-a", reading_version: 1, reading_sha256: readingDigest(reading("solana")) },
+      { label: "operator-b", reading_version: 1, reading_sha256: readingDigest(reading("solana")) },
+    ]);
+    expect(JSON.stringify(e)).not.toMatch(/https?:/);
+  });
+  it("lower-cases a Base hash, and keeps a malformed id as reported", () => {
+    const upper = `0x${"AB".repeat(32)}`;
+    expect(
+      evidenceOf(
+        base(both(reading("evm")), { transaction: upper }),
+        judge(base(both(reading("evm")))),
+        T,
+      ).transaction,
+    ).toBe(TX);
+    const bad = base(both(reading("evm")), { transaction: "nope" });
+    expect(evidenceOf(bad, judge(bad), T).transaction).toBe("nope");
+  });
+});
