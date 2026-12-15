@@ -113,8 +113,8 @@ export interface JudgeInput {
    * `pay_to` on Base, ATA(w) and ATA(p) on Solana (§3a.3). A reading naming others is unusable.
    */
   readonly accounts: { readonly payer: string; readonly payee: string };
-  /** The transaction id as reported. */
-  readonly transaction: string;
+  /** The transaction id as reported; `null` when the succeeded report named none (§3a.9). */
+  readonly transaction: string | null;
   /** The operator's switch allows this network (test networks: always). */
   readonly network_enabled: boolean;
   /** Solana's binding is not yet proven on a real network (ADR-019a §3a.4). */
@@ -129,7 +129,29 @@ export interface Judgement {
   readonly failed: readonly ChainFailed[];
   /** The transfer a pass or a fail rests on. */
   readonly transfer: ChainTransfer | null;
+  /**
+   * The check ends here (spec §4.14a, the "Terminal" column); `false` means the re-check job reads
+   * again. `not_found` is terminal only for a malformed id or no transaction at all; from two
+   * sources that find nothing it is re-checked, and the job ends it after one hour.
+   */
+  readonly terminal: boolean;
 }
+
+/** The reasons the re-check job reads again (spec §4.14a); every other ending is terminal. */
+const RECHECKED: readonly ChainReason[] = [
+  "source_unreachable",
+  "source_unusable",
+  "sources_disagree",
+  "not_found",
+  "pending_finality",
+];
+const unknownOf = (reason: ChainReason, terminal = !RECHECKED.includes(reason)): Judgement => ({
+  result: "unknown",
+  reason,
+  failed: [],
+  transfer: null,
+  terminal,
+});
 
 const HEX64 = /^0x[0-9a-f]{64}$/;
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
@@ -183,6 +205,8 @@ const BLOCK_NUMBER = /^(0|[1-9][0-9]{0,19})$/;
 const ASCII_ID = /^[\x21-\x7E]{1,255}$/;
 const MAX_LOG_INDEX = 2 ** 31 - 1;
 const MAX_INDEX = 65_535;
+/** CAIP-2, as the contract's `Network`. */
+const NETWORK = /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/;
 const SOURCE_LABEL = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const EVM_ADDRESS = /^0x[0-9a-f]{40}$/;
 const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -259,6 +283,8 @@ const wellFormed = (reading: unknown): reading is ChainReading => {
     return (
       t !== null &&
       [t.from, t.to, t.from_owner, t.to_owner].every(address) &&
+      // on Base an address is its own owner
+      (family !== "evm" || (t.from_owner === t.from && t.to_owner === t.to)) &&
       typeof t.amount === "string" &&
       t.amount.length <= 100 &&
       typeof t.bound === "boolean" &&
@@ -295,26 +321,33 @@ const wellFormed = (reading: unknown): reading is ChainReading => {
 
 /**
  * The reading is of the approved chain and asset and names the approved accounts (on Base the
- * wallet and `pay_to`; on Solana the ATAs the chain file derived). In a succeeded transaction a
- * transfer from or to one of those accounts is owned by the wallet or `pay_to` as the account
- * says; a failed transaction skips the owner cross-check (§3a.3). A reading that breaks this is
+ * wallet and `pay_to`; on Solana the ATAs the chain file derived). A reading that breaks this is
  * the source's error (`source_unusable`, step 4), never a verdict.
  */
 const ofTheApproval = (r: ChainReading, input: JudgeInput): boolean => {
   const a = input.approved;
   const { payer, payee } = input.accounts;
-  const owned = (account: string, owner: string): boolean =>
-    (account !== payer || owner === a.wallet) && (account !== payee || owner === a.pay_to);
   return (
     r.family === familyOf(a.network) &&
     r.network === a.network &&
     r.asset === a.asset &&
     r.payer_account === payer &&
     r.payee_account === payee &&
-    (r.family !== "evm" || (payer === a.wallet && payee === a.pay_to)) &&
-    (!r.succeeded ||
-      r.transfers.every((t) => owned(t.from, t.from_owner) && owned(t.to, t.to_owner)))
+    (r.family !== "evm" || (payer === a.wallet && payee === a.pay_to))
   );
+};
+
+/**
+ * The owner cross-check of a succeeded transaction (ADR-019a §3a.3): a transfer from or to the
+ * payer's or the payee's account is owned by the wallet or `pay_to`. A mismatch is a fact of the
+ * transaction (an owner changed inside it), terminal `unsupported_transaction` at step 8: never a
+ * re-check, so a crafted transaction cannot hold one of the org's re-check slots. (A source that
+ * leaves out both balance sides is the chain file's `unusable` answer, re-checked.)
+ */
+const ownersHold = (r: ChainReading, a: Approved, payer: string, payee: string): boolean => {
+  const owned = (account: string, owner: string): boolean =>
+    (account !== payer || owner === a.wallet) && (account !== payee || owner === a.pay_to);
+  return r.transfers.every((t) => owned(t.from, t.from_owner) && owned(t.to, t.to_owner));
 };
 
 /**
@@ -341,12 +374,7 @@ const approvalOk = (input: JudgeInput): boolean => {
  * The caller has already ended the source, agreement and existence steps.
  */
 const judgeReading = (r: ChainReading, a: Approved, fallback: boolean): Judgement => {
-  const none = (reason: ChainReason): Judgement => ({
-    result: "unknown",
-    reason,
-    failed: [],
-    transfer: null,
-  });
+  const none = (reason: ChainReason): Judgement => unknownOf(reason);
   if (r.facts.includes("unsupported_transaction_version"))
     return none("unsupported_transaction_version");
   if (r.facts.includes("unsupported_transaction")) return none("unsupported_transaction");
@@ -354,6 +382,8 @@ const judgeReading = (r: ChainReading, a: Approved, fallback: boolean): Judgemen
   // judged on its binding only (§3a.5), so its transfers are not read. (The approval's own amount,
   // never zero, was checked by `judge`.)
   if (r.succeeded && !r.transfers.every((t) => AMOUNT.test(t.amount)))
+    return none("unsupported_transaction");
+  if (r.succeeded && !ownersHold(r, a, r.payer_account, r.payee_account))
     return none("unsupported_transaction");
   const bound = r.transfers.filter((t) => t.bound);
   const toPayee = bound.filter((t) => t.to === r.payee_account);
@@ -374,7 +404,13 @@ const judgeReading = (r: ChainReading, a: Approved, fallback: boolean): Judgemen
   if (!r.succeeded) {
     // A failed transaction is judged on its binding only; a reverted Base one never binds.
     if (!r.failed_binds || r.family === "evm") return none("unbound_transfer");
-    return held({ result: "fail", reason: null, failed: ["failed_transaction"], transfer: null });
+    return held({
+      result: "fail",
+      reason: null,
+      failed: ["failed_transaction"],
+      transfer: null,
+      terminal: true,
+    });
   }
   const first = bound[0];
   if (first === undefined) return none("unbound_transfer");
@@ -398,11 +434,11 @@ const judgeReading = (r: ChainReading, a: Approved, fallback: boolean): Judgemen
     // differs from the approval.
     const failed: ChainFailed[] =
       big(first.amount) !== big(a.amount) ? ["payee", "amount"] : ["payee"];
-    return held({ result: "fail", reason: null, failed, transfer: first });
+    return held({ result: "fail", reason: null, failed, transfer: first, terminal: true });
   }
   if (big(t.amount) !== big(a.amount))
-    return held({ result: "fail", reason: null, failed: ["amount"], transfer: t });
-  return held({ result: "pass", reason: null, failed: [], transfer: t });
+    return held({ result: "fail", reason: null, failed: ["amount"], transfer: t, terminal: true });
+  return held({ result: "pass", reason: null, failed: [], transfer: t, terminal: true });
 };
 
 /**
@@ -411,12 +447,7 @@ const judgeReading = (r: ChainReading, a: Approved, fallback: boolean): Judgemen
  * re-check job's, outside this function.
  */
 export const judge = (input: JudgeInput): Judgement => {
-  const none = (reason: ChainReason): Judgement => ({
-    result: "unknown",
-    reason,
-    failed: [],
-    transfer: null,
-  });
+  const none = (reason: ChainReason): Judgement => unknownOf(reason);
   try {
     const family = familyOf(input.approved.network);
     if (!input.network_enabled) return none("network_disabled");
@@ -426,15 +457,19 @@ export const judge = (input: JudgeInput): Judgement => {
       x === undefined ||
       y === undefined ||
       x.label === y.label ||
-      !SOURCE_LABEL.test(x.label) ||
-      !SOURCE_LABEL.test(y.label)
+      !labelOk(x.label) ||
+      !labelOk(y.label)
     )
       return none("no_sources");
     // Levyrail's own malformed approval: never a verdict, and no source to blame.
     if (!approvalOk(input)) return none("unsupported_transaction");
-    // A malformed id ends at once, without a read (§3.1), so it wins over the sources' state.
-    if (transactionIdOf(input.approved.network, input.transaction) === null)
-      return none("not_found");
+    // No transaction (§3a.9), or a malformed id (§3.1): nothing to read, terminal at once, so it
+    // wins over the sources' state.
+    if (
+      input.transaction === null ||
+      transactionIdOf(input.approved.network, input.transaction) === null
+    )
+      return unknownOf("not_found", true);
     if (x.kind === "unreachable" || y.kind === "unreachable") return none("source_unreachable");
     if (x.kind === "unusable" || y.kind === "unusable") return none("source_unusable");
     // Step 4 before step 5: each reading is checked on its own before the two are compared.
@@ -453,6 +488,8 @@ export const judge = (input: JudgeInput): Judgement => {
     return none("source_unusable");
   }
 };
+
+const labelOk = (label: unknown): boolean => typeof label === "string" && SOURCE_LABEL.test(label);
 
 /** Both readings usable and equal: the only reading the evidence shows. */
 const agreed = (input: JudgeInput, p: unknown, q: unknown): p is ChainReading => {
@@ -475,14 +512,42 @@ export const readingDigest = (r: ChainReading): string => jcsSha256(r);
 /**
  * The private evidence of a judgement (spec §4.14a): what the agreed reading showed, the sources by
  * label, version and digest, never a URL or a key. `builder_codes` is Base's information read,
- * added by the chain file; `null` here.
+ * added by the chain file; `null` here. `null` as a whole when the approval's own network or nonce,
+ * or the reported id, is out of its form: Levyrail's error, which no evidence can show; the caller
+ * holds the check for manual review instead of storing a result.
  */
 export const evidenceOf = (
   input: JudgeInput,
   j: Judgement,
   fetchedAt: string,
-): ChainPaymentEvidence => {
+): ChainPaymentEvidence | null => {
   const a = input.approved;
+  if (
+    familyOf(a.network) === null ||
+    !NETWORK.test(a.network) ||
+    !HEX64.test(a.nonce) ||
+    (input.transaction !== null && !ASCII_ID.test(input.transaction))
+  )
+    return null;
+  if (input.transaction === null)
+    // nothing was read (§3a.9)
+    return {
+      network: a.network,
+      transaction: null,
+      block: null,
+      chain_specific: null,
+      payer: null,
+      payee: null,
+      asset: null,
+      amount: null,
+      nonce: a.nonce,
+      nonce_matched: null,
+      final: null,
+      sources: [],
+      reason: j.reason,
+      failed: [...j.failed],
+      fetched_at: fetchedAt,
+    };
   // Only a reading both sources agree on is shown; a disagreement shows none.
   const [x, y] = input.answers;
   const reading =
@@ -515,7 +580,7 @@ export const evidenceOf = (
     // a label out of its form is not shown (such sources were never judged: `no_sources`)
     sources: input.answers
       .slice(0, 2)
-      .filter((s) => SOURCE_LABEL.test(s.label))
+      .filter((s) => labelOk(s.label))
       .map((s) => ({
         label: s.label,
         // a malformed reading has no digest (it cannot be put in canonical form)
