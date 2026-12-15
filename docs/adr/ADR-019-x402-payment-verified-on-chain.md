@@ -1,7 +1,7 @@
 # ADR-019 — x402 payments verified on chain
 
-- Status: **Accepted**, as amended by ADR-019a §3.6 (C4 7737709509; before the debut, coordinator
-  7651788057). Where ADR-019a §3.6 differs from a sentence here, ADR-019a §3.6 wins.
+- Status: **Accepted**, as amended by ADR-019a §3a (C4 7737709509; before the debut, coordinator
+  7651788057). Where ADR-019a §3a differs from a sentence here, ADR-019a §3a wins.
 - Date: 2026-12-12
 - Ticket: x402 on-chain verification · hard rules 1, 2, 3, 5, 6, 10 and 16
 - Amends:
