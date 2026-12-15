@@ -93,10 +93,10 @@ mint), off-curve owners allowed. Write ATA(w) for the wallet's and ATA(p) for th
 
 - **Binding:** the transaction is bound to this action when it carries **exactly one** Memo
   instruction of the SPL Memo program v2 (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) among the
-  **outer** instructions, placed after the transfer, whose UTF-8 data is the action's nonce as 64
-  lower-case hex (§3.4), and whose only account is the approved wallet as a signer (§3a.4). Memo
-  v1 and memos inside inner instructions do not count. Any other memo data or accounts, no memo, or
-  two or more: not bound.
+  **outer** instructions, placed after the transfer (when the transaction has one), whose UTF-8
+  data is the action's nonce as 64 lower-case hex (§3.4), and whose only account is the approved
+  wallet as a signer (§3a.4). Memo v1 and memos inside inner instructions do not count. Any other
+  memo data or accounts, no memo, or two or more: not bound.
 - **Transfers considered:** every `transferChecked` and `transfer` of the SPL Token program, outer
   and inner, whose source is ATA(w) (for `transfer`, which carries no mint, the derived ATA(w) of the
   USDC mint already fixes the mint; the owners are then cross-checked, §3a.3).
@@ -113,8 +113,8 @@ mint), off-curve owners allowed. Write ATA(w) for the wallet's and ATA(p) for th
     `unknown` `split_payment` (terminal), never `fail`;
   - no transfer from ATA(w) at all, in a succeeded transaction → `unbound_transfer`;
   - a failed transaction (`meta.err` not null) → `fail`, judged on its binding only (§3a.5).
-  - While the fallback of §3a.4 holds, every Solana result above that rests on the binding is
-    `binding_unconfirmed` instead (§3a.5).
+  - While the fallback of §3a.4 holds, every result above except `unbound_transfer` rests on the
+    binding and is `binding_unconfirmed` instead (§3a.5).
 - **Not bound:** `unknown` `unbound_transfer`, as a foreign nonce on Base.
 - **Refund:** any transfer of the mint whose source is ATA(p), to whatever account, →
   `refund_in_transaction` (it fails safe).
@@ -202,6 +202,10 @@ Its parts:
   `split_payment` (terminal). On Solana a bound transaction has no unbound transfer from ATA(w).
 - **Refund:** any listed transfer whose **source is the payee's account** is
   `refund_in_transaction`.
+- **Paid from elsewhere:** a listed transfer into the payee's account whose source is not the
+  payer's account, when no bound transfer goes to the payee's account, is `unknown`
+  `unsupported_transaction` (terminal), never `fail`: the payee may have been paid by another
+  route (for example ATA(w) → an intermediate account → ATA(p)).
 
 ### 3a.3 Solana: the reads, accounts and owners (F1, F6)
 
@@ -211,11 +215,13 @@ Its parts:
     text only, without its accounts.
 
   Both use `commitment: "finalized"` and `maxSupportedTransactionVersion: 0`. Both answers of one
-  source must describe the same transaction, or that source is `source_unusable`: the same
-  signature and slot, and the same message, meaning the same recent blockhash and the same outer
-  instruction list (program, accounts and data of each, in order). The memo is matched by its
-  position: the outer index found in the `json` read is the same instruction in the `jsonParsed`
-  read. The two-source rule of §3a.6 covers both.
+  source must describe the same transaction, or that source is `source_unusable`. "The same"
+  means, on what both encodings show: the same signatures and slot; the same recent blockhash;
+  the same ordered account-key list (static keys, then loaded writable, then loaded read-only);
+  the same number of outer instructions and the same program id at each outer index; and, where
+  `jsonParsed` leaves an instruction unparsed, the same accounts and data. The memo is matched by
+  its position: the parsed text at that outer index must equal the UTF-8 of the raw data at the
+  same index in the `json` read. The two-source rule of §3a.6 covers both.
 
 - In the raw answer:
   - an instruction's program is `accountKeys[programIdIndex]`, with the loaded addresses appended
@@ -225,21 +231,27 @@ Its parts:
   - its accounts are indices into the same list;
   - a key is a signer when its index is below `header.numRequiredSignatures`;
   - memo data is base58-decoded, then read as UTF-8.
-- **Owner cross-check** in a succeeded transaction, for ATA(w), ATA(p) and every listed
-  destination. An account created or closed in the transaction appears in only one of
-  `preTokenBalances` and `postTokenBalances`; **one side present suffices**.
-  - Each side that is present must give the `owner` and `mint` of the derivation, and when both are
-    present they must agree with each other. Otherwise the result is `unknown`
-    `unsupported_transaction` (terminal): an owner changed inside the transaction is a fact of it.
-  - Neither side present for an account a listed transfer uses is `source_unusable`
-    (re-checked): a source that leaves out a balance it must hold.
+- **Owner cross-check** in a succeeded transaction, for every account a listed transfer uses. An
+  account created or closed in the transaction appears in only one of `preTokenBalances` and
+  `postTokenBalances`; **one side present suffices**.
+  - For ATA(w) and ATA(p): each side that is present gives the derived owner and the approved
+    mint.
+  - For any other listed account: each side that is present gives the approved mint, and both
+    sides, when present, give the same owner. That owner feeds the Destinations rule below.
+  - Otherwise the result is `unknown` `unsupported_transaction` (terminal): an owner changed
+    inside the transaction is a fact of it.
+  - Neither side present is `source_unusable` (re-checked): a source that leaves out a balance it
+    must hold. An account created and closed in the same transaction is also in neither list; it
+    is accepted as `source_unusable` too, since a reading cannot tell it from a faulty source.
 - **Destinations:**
   - a destination that is not ATA(p) but whose owner is `pay_to` is `unsupported_destination`
     (terminal);
   - a destination owned by anyone else is `fail` (payee).
-- **A failed transaction** (`meta.err` not null) is judged on its binding only (§3a.5). The
-  consistency checks above apply to succeeded transactions only, since a failed one may hold
-  exactly the inconsistency that made it fail.
+- **A failed transaction** (`meta.err` not null) is judged on its binding only (§3a.5). It skips
+  the owner cross-check, the amount, mint and decimals checks of §3a.1 and the unparsed-Token rule
+  of §3.2, since it may hold exactly the inconsistency that made it fail. The two-reads match
+  above, the two-source rule (§3a.6), `blockTime` and the genesis check still apply: its binding
+  rests on the `json` read.
 
 ### 3a.4 Binding (F1 and the Base nit)
 
@@ -263,17 +275,20 @@ Its parts:
   their own client. This is a stated residual risk for the audit of 23/12.
 - **A second residual risk:** on Solana the nonce is not single-use on chain (unlike EIP-3009 on
   Base). A client that retried could pay twice, and one transaction would still pass. Levyrail's
-  client libraries never retry the paid request (ADR-024 §2.3).
+  client libraries never retry the paid request (ADR-024 §2.3). For the same reason, a reported
+  failed transaction ends `fail` even if a later manual payment with the same memo succeeded.
 - **The client version pin:** the rule depends on how x402 clients build their memo. It was checked
   against the stock SVM client `@x402/svm` 2.34.0, by reading its published source; the repository
   does not depend on it today. The PR that adds `shared.ts` and `port.ts` (§7 step 1) adds it as
   a dev dependency of `packages/connectors-verified`, pinned exactly. A test builds a stock-client Solana payment in
   memory (no network) and asserts that its memo lists no account. It also asserts the installed
   version, so a version change **fails loudly**, and the rule is re-checked before the pin moves.
-- **Fallback until it is proven on a real network:** a Solana reading that would be `pass` is
-  `unknown` `binding_unconfirmed`. The reason is **terminal**: no re-check slot is held and nothing
-  is read again, since only a code change can alter it. The evidence keeps each source's full
-  normalised reading (§3a.6), so the lift can re-judge stored results without a chain read.
+- **Fallback until it is proven on a real network:** a bound Solana reading that would
+  otherwise end at 15–19 of §3a.5 (`refund_in_transaction`, `split_payment`, `multiple_matches`,
+  `fail`, `pass`) is `unknown` `binding_unconfirmed`. The reason is **terminal**: no re-check
+  slot is held and nothing is read again, since only a code change can alter it. The evidence
+  keeps each source's full normalised reading (§3a.6), so the lift can re-judge stored results
+  without a chain read.
   - The fallback is lifted only by the PR that adds the recorded vector
     `fixtures/chain/solana-devnet/pass-signer-memo.json` (§5): a signer-listed memo accepted by a
     real facilitator and settled on devnet.
@@ -296,7 +311,7 @@ Its parts:
   - Of reasons 10–18 below, only `clock_anomaly`, `unbound_transfer`, `binding_unconfirmed` and
     `fail` apply to it; the transfer reasons (`unsupported_signer`, `unsupported_destination`,
     `refund_in_transaction`, `split_payment`, `multiple_matches`) do not. Reasons 1–9 apply as to
-    any reading, except the consistency checks of §3a.3, which a failed transaction skips.
+    any reading, except the checks of §3a.3 that a failed transaction skips.
   - Why the chains differ: a failed Solana transaction keeps its message, so its memo is visible;
     a reverted Base transaction has no logs, so no `AuthorizationUsed` binds it and it is always
     `unbound_transfer`.
@@ -382,7 +397,9 @@ Its parts:
 - Owners:
   - C1: the closed list, the ceiling and the limit check;
   - C2: the variable, `render.yaml` and the runbook;
-  - C3: the spec text, including the `network_disabled` text.
+  - C3: the spec text, including the `network_disabled` text and the new reason
+    `unsupported_transaction` (terminal, with its receipt text), which `shared.ts` adds to its
+    reason list in its first PR.
 
 ### 3a.8 Evidence and the port (nits)
 
@@ -467,6 +484,8 @@ Answers to the coordinator's questions:
     candidate for `pass`);
   - a token balance missing on both sides for a listed account (`source_unusable`);
   - a bound Solana transaction whose one transfer from ATA(w) goes elsewhere (`fail`, payee);
+  - a bound transaction in which the payee's account is paid from another source and no bound
+    transfer reaches it (`unsupported_transaction`);
   - a memo whose wallet or program is a loaded address (`unbound_transfer`);
   - a non-ATA destination owned by the payee (`unsupported_destination`);
   - a second leg from the payer on Base (`split_payment`);
@@ -474,9 +493,9 @@ Answers to the coordinator's questions:
   - a mainnet check while the switch is off (`network_disabled`);
   - the two Solana reads of one source describing different transactions (`source_unusable`);
   - a failed Solana transaction with a bound memo whose balances are inconsistent (`fail`);
-  - while the fallback holds, each Solana vector above expected as `fail`,
-    `refund_in_transaction`, `split_payment` or `multiple_matches` names `binding_unconfirmed` as
-    its current result and the other as its result after the lift;
+  - while the fallback holds, each Solana vector above expected as `pass` (or a candidate for it),
+    `fail`, `refund_in_transaction`, `split_payment` or `multiple_matches` names
+    `binding_unconfirmed` as its current result and the other as its result after the lift;
   - for each adjacent pair in the precedence list that can occur together, one reading that meets
     both (the higher wins).
 - Recording is a manual script, never run in CI; CI only replays. Until the staging wallet exists the
