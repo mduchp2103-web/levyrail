@@ -1,7 +1,7 @@
 // REAL POSTGRES, docs/api-spec-v1.md §6.6d: `GET /.well-known/levyrail-receipt-keys.json` under
 // role levyrail_app. Two issuers (A, B), each with its own keys, and a session of a tenant to
 // prove that no credential is read. What is proved: the answer lists only the configured issuer's
-// keys, retired and revoked ones included, a future `activated_at` is listed, the body meets the
+// keys, retired ones included, a key not yet activated is listed, a revoked key makes it a 503, the body meets the
 // contract and holds no private member, the cache header is the public five minutes, an
 // Authorization header or a cookie changes nothing, and only GET is served.
 import { createHash, generateKeyPairSync } from "node:crypto";
@@ -13,6 +13,7 @@ import { PEPPER } from "./actions-harness.js";
 
 const ISS_A = "https://api.a.example";
 const ISS_B = "https://api.b.example";
+const ISS_C = "https://api.c.example";
 const PATH = "/.well-known/levyrail-receipt-keys.json";
 const HOUR = 3_600_000;
 
@@ -27,8 +28,10 @@ describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
   let pgx: FreshPostgres;
   let appA: ReturnType<typeof createApp>;
   let appB: ReturnType<typeof createApp>;
+  let appC: ReturnType<typeof createApp>;
   let unset: ReturnType<typeof createApp>;
-  const [active, retired, revoked, future, ofB] = Array.from({ length: 5 }, newKey) as [
+  const [active, retired, revoked, future, ofB, ofC] = Array.from({ length: 6 }, newKey) as [
+    Key,
     Key,
     Key,
     Key,
@@ -49,10 +52,12 @@ describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
     const base = { db: pgx.app, apiKey: { pepper: PEPPER } };
     appA = createApp({ ...base, receiptIssuer: ISS_A });
     appB = createApp({ ...base, receiptIssuer: ISS_B });
+    appC = createApp({ ...base, receiptIssuer: ISS_C });
     unset = createApp(base);
     const now = Date.now();
     await add(retired, ISS_A, new Date(now + 1000));
-    await add(revoked, ISS_A, new Date(now + 26 * HOUR));
+    await add(ofC, ISS_C, new Date(now + 1000));
+    await add(revoked, ISS_C, new Date(now + 26 * HOUR));
     await add(active, ISS_A, new Date(now + 27 * HOUR));
     await add(future, ISS_A, new Date(now + 48 * HOUR));
     await add(ofB, ISS_B, new Date(now + 1000));
@@ -74,7 +79,6 @@ describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
     expect(body.issuer).toBe(ISS_A);
     expect(body.keys.map((k) => [k.kid, k.status])).toEqual([
       [retired.kid, "retired"],
-      [revoked.kid, "revoked"],
       [active.kid, "active"],
       [future.kid, "active"],
     ]);
@@ -109,11 +113,18 @@ describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
     }
   });
 
-  it("pins the interim untrusted_from: the creation of a revoked key, null on every other", async () => {
-    const body = ReceiptKeysResponse.parse(await (await get(appA)).json());
-    for (const k of body.keys)
-      expect(k.untrusted_from, k.status).toBe(k.status === "revoked" ? k.created_at : null);
-    expect(body.keys.filter((k) => k.status === "revoked")).toHaveLength(1);
+  it("answers 503, no-store, with a Retry-After and no key at all, when one key is revoked (no untrusted_from yet)", async () => {
+    const res = await get(appC);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("retry-after")).toBe("300");
+    expect(res.headers.get("content-type")).toContain("application/problem+json");
+    const text = await res.text();
+    expect(text).not.toContain(ofC.kid);
+    expect(text).not.toContain(revoked.kid);
+    // Every key of a body served is `untrusted_from: null`: no key of it is revoked.
+    const ok = ReceiptKeysResponse.parse(await (await get(appA)).json());
+    for (const k of ok.keys) expect([k.status, k.untrusted_from]).toEqual([k.status, null]);
   });
 
   it("is public: five minutes of cache, and no credential changes the answer", async () => {
@@ -142,6 +153,7 @@ describePg("receipt keys route (api-spec §6.6d, real Postgres)", () => {
     const res = await get(unset);
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("retry-after")).toBe("300");
     expect(res.headers.get("content-type")).toContain("application/problem+json");
   });
 });

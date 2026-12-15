@@ -13,6 +13,8 @@ import { sendProblem } from "../problems.js";
 
 const PUBLIC_CACHE = { "Cache-Control": "public, max-age=300" } as const;
 const NO_STORE = { "Cache-Control": "no-store" } as const;
+/** A configuration gap has no known end: a constant, as long as the cache window of a `200`. */
+const RETRY = { "Retry-After": "300" } as const;
 
 const jwk = (k: ReceiptSigningKeyRow) => ({
   kty: "OKP" as const,
@@ -27,10 +29,9 @@ const jwk = (k: ReceiptSigningKeyRow) => ({
   activated_at: k.activatedAt.toISOString(),
   retired_at: k.retiredAt?.toISOString() ?? null,
   revoked_at: k.revokedAt?.toISOString() ?? null,
-  // Until the column of ADR-023 §4.3 exists: the earliest time the private key may have been in
-  // other hands is taken as its creation, the safest value (ADR-023 §6 backfills revoked keys
-  // the same way). Never null on a revoked key, and null on every other.
-  untrusted_from: k.revokedAt === null ? null : k.createdAt.toISOString(),
+  // The contract requires `untrusted_from` on a revoked key (ADR-023 §4.3) and the column comes
+  // with its own migration (#1401): until then no revoked key can be listed (see the route).
+  untrusted_from: null,
 });
 
 export function registerReceiptKeysRoute(app: Hono<Env>, deps: ApiDeps): void {
@@ -39,10 +40,17 @@ export function registerReceiptKeysRoute(app: Hono<Env>, deps: ApiDeps): void {
     const issuer = deps.receiptIssuer;
     if (issuer === undefined) {
       deps.logger?.error("receipt keys: LEVYRAIL_RECEIPT_ISSUER is not configured");
-      return sendProblem(problem("service_unavailable"), NO_STORE);
+      return sendProblem(problem("service_unavailable"), { ...NO_STORE, ...RETRY });
     }
     try {
       const rows = await listReceiptSigningKeys(deps.db, issuer);
+      // A revoked key cannot meet the contract before #1401 (no `untrusted_from`): the answer is
+      // 503, never a partial list (a verifier would read the missing key as unknown) and never a
+      // guessed value (spec §6.6d). No key is revoked before that column exists.
+      if (rows.some((k) => k.status === "revoked")) {
+        deps.logger?.error("receipt keys: a revoked key cannot be listed yet");
+        return sendProblem(problem("service_unavailable"), { ...NO_STORE, ...RETRY });
+      }
       const body = ReceiptKeysResponse.safeParse({ issuer, keys: rows.map(jwk) });
       // A key that does not meet the contract is a defect to see, never a wrong body to serve.
       if (!body.success) {
