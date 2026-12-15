@@ -9,8 +9,8 @@ ALTER TABLE "receipt_signing_keys" ADD CONSTRAINT "receipt_signing_keys_issuer" 
 --
 -- receipt_public_host: the public-host rule of the public receipt (spec §6.6; contract PublicHost in
 -- packages/contracts/src/api/auth.ts, with apps/api hostWithoutPort), ported to SQL. Its definition
--- is the shared vectors file packages/contracts/test-vectors/public-host.json: the contract test and
--- the DB test both read that file only. NULL means "not public": the payload then has no target host.
+-- will be the shared vectors file packages/contracts/test-vectors/public-host.json (#1394): once it
+-- lands, the contract test and the DB test both read that file only. NULL means "not public": the payload then has no target host.
 CREATE FUNCTION receipt_public_host(p_host text) RETURNS text
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -52,11 +52,13 @@ $$;
 -- The public host of an https URL: the host part, ASCII lower-cased (as a WHATWG URL would),
 -- through receipt_public_host. A URL with user info, another scheme, or a host that is not public
 -- (an IDN not already in its A-label form included) has none.
+-- A port above 65535 (which a WHATWG URL refuses) gives no host either.
 CREATE FUNCTION receipt_link_host(p_url text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT public.receipt_public_host(
-    translate(substring(p_url FROM '^[Hh][Tt][Tt][Pp][Ss]://([^/?#@]+)(?:[/?#]|$)'),
-              'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))
+  SELECT CASE WHEN coalesce(substring(hp FROM ':([0-9]{1,5})$')::int, 0) > 65535 THEN NULL
+              ELSE public.receipt_public_host(
+                translate(hp, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')) END
+    FROM (SELECT substring(p_url FROM '^[Hh][Tt][Tt][Pp][Ss]://([^/?#@]+)(?:[/?#]|$)') AS hp) u
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION receipt_public_host(text) FROM PUBLIC;
@@ -64,10 +66,19 @@ REVOKE ALL ON FUNCTION receipt_public_host(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION receipt_link_host(text) FROM PUBLIC;
 --> statement-breakpoint
 -- A time as the payload carries it (ADR-018 §2): UTC, exactly three fractional digits, Z.
--- to_char's MS truncates (14:00:00.9995 → .999), never rounds, as the ADR requires.
+-- to_char's MS truncates (14:00:00.9995 → .999), never rounds, as the ADR requires. A time with
+-- no such form (NULL, ±infinity, a year outside 1–9999 in UTC) is refused: nothing is signed
+-- that no verifier would accept.
 CREATE FUNCTION receipt_time(p_t timestamptz) RETURNS text
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT to_char(p_t AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF p_t IS NULL OR NOT isfinite(p_t)
+     OR extract(year FROM p_t AT TIME ZONE 'UTC') NOT BETWEEN 1 AND 9999 THEN
+    RAISE EXCEPTION 'receipt_time: % has no payload form', coalesce(p_t::text, 'NULL')
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN to_char(p_t AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+END
 $$;
 --> statement-breakpoint
 -- The allowlisted fields of the signed payload (ADR-018 §2), without iss and receipt_version,
@@ -131,7 +142,7 @@ REVOKE ALL ON FUNCTION receipt_payload_core(uuid) FROM PUBLIC;
 -- action and an action whose execution is not closed (plain errors: no job is ever queued for
 -- either). LRR01–LRR05 are the five refusal classes of ADR-018a §2.4.
 CREATE FUNCTION receipt_sign_input(p_job uuid, p_claim uuid) RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   j public.jobs%ROWTYPE;
   a public.actions%ROWTYPE;

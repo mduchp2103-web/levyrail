@@ -232,7 +232,14 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
             'https://Blog.Shop-A.com/wp', 'https://news.b-shop.org:8443/', 'https://shop.example/',
             'http://blog.shop-a.com/', 'https://user@blog.shop-a.com/', 'https://10.0.0.1/',
             'https://8.8.8.8/x', 'https://xn--bcher-kva.de/', 'https://bücher.de/',
-            'https://intranet.corp/', 'https://blog.shop-a.com./']) as u`,
+            'https://intranet.corp/', 'https://blog.shop-a.com./', 'https://a.com:99999/',
+            'https://a.com:65535/', 'https://100.64.0.1/', 'https://100.63.255.255/',
+            'https://172.15.0.1/', 'https://172.16.0.1/', 'https://172.31.255.255/',
+            'https://172.32.0.1/', 'https://169.254.1.1/', 'https://192.0.2.1/',
+            'https://198.18.0.1/', 'https://198.20.0.1/', 'https://224.0.0.1/',
+            'https://08.8.8.8/', 'https://a.0x1f/', 'https://a.123/', 'https://a.b1/',
+            ${`https://${"a".repeat(63)}.com/`}, ${`https://${"a".repeat(64)}.com/`},
+            ${`https://${["a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(59)].join(".")}.com/`}]) as u`,
     );
     expect(Object.fromEntries(rows.map((r) => [r.u, r.h]))).toEqual({
       "https://Blog.Shop-A.com/wp": "blog.shop-a.com",
@@ -246,6 +253,28 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
       "https://bücher.de/": null,
       "https://intranet.corp/": null,
       "https://blog.shop-a.com./": null,
+      "https://a.com:99999/": null,
+      "https://a.com:65535/": "a.com",
+      "https://100.64.0.1/": null,
+      "https://100.63.255.255/": "100.63.255.255",
+      "https://172.15.0.1/": "172.15.0.1",
+      "https://172.16.0.1/": null,
+      "https://172.31.255.255/": null,
+      "https://172.32.0.1/": "172.32.0.1",
+      "https://169.254.1.1/": null,
+      "https://192.0.2.1/": null,
+      "https://198.18.0.1/": null,
+      "https://198.20.0.1/": "198.20.0.1",
+      "https://224.0.0.1/": null,
+      "https://08.8.8.8/": null,
+      "https://a.0x1f/": null,
+      "https://a.123/": null,
+      "https://a.b1/": "a.b1",
+      [`https://${"a".repeat(63)}.com/`]: `${"a".repeat(63)}.com`,
+      [`https://${"a".repeat(64)}.com/`]: null,
+      // 63+1+63+1+63+1+59+4 = 255 characters of host: over 253.
+      [`https://${["a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(59)].join(".")}.com/`]:
+        null,
     });
   });
 
@@ -275,11 +304,89 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
       add(`https://${"a".repeat(64)}.example.com`),
       /receipt_signing_keys_issuer/,
     );
-    // Four 63-character labels and a 2-character one: 255 characters of host, over 267 in all.
+    // Four 63-character labels and a 2-character one: 257 characters of host, 269 in all (over 267).
     await expectDbError(
       add(`https://${[l63, l63, l63, l63, "ab"].join(".")}:443`),
       /receipt_signing_keys_issuer/,
     );
+  });
+
+  it("the order is byte order of the formatted strings: not the stored times, not the database's collation", async () => {
+    const a = await dispatching("A");
+    await move(pgx.admin, ten.A.org, a.id, "execution", "DISPATCHING", "SUCCEEDED");
+    const [j] = await withOrg(app, ten.A.org, (tx) =>
+      tx
+        .insert(jobs)
+        .values({ orgId: ten.A.org, kind: "verify", actionId: a.id, runAfter: T0 })
+        .returning(),
+    );
+    const [v] = (
+      await queryRows<{ job_id: string; claim_token: string }>(
+        pgx.worker,
+        sql`select job_id, claim_token from claim_jobs(50, ${T0.toISOString()}::timestamptz, 60, array['verify'])`,
+      )
+    ).filter((r) => r.job_id === j?.id);
+    // All four within one millisecond. Stored-time order would put rest_readback first; byte
+    // order of the equal formatted times leaves the labels to decide, and in "C" '_' (0x5f)
+    // sorts before 'b' (0x62), which a linguistic collation would not do.
+    const row = (check: string, micros: string) => ({
+      check,
+      result: "pass",
+      address_class: check === "public_url" ? "public" : null,
+      evidence: {},
+      checked_at: `2027-03-04T10:00:00.${micros}Z`,
+    });
+    const checks = [
+      row("rest_readback", "123000"),
+      row("public_url", "123900"),
+      row("ab", "123500"),
+      row("a_b", "123600"),
+    ];
+    await withOrg(pgx.worker, ten.A.org, (tx) =>
+      tx.execute(
+        sql`select record_verification(${v?.job_id}::uuid, ${v?.claim_token}::uuid,
+              ${JSON.stringify(checks)}::jsonb, ${T0.toISOString()}::timestamptz)`,
+      ),
+    );
+    const p = (await input("A", await claimOf("A", a.id))) as {
+      verification: { checks: { check: string; checked_at: string }[] };
+    };
+    expect(p.verification.checks.map((c) => `${c.checked_at} ${c.check}`)).toEqual([
+      "2027-03-04T10:00:00.123Z a_b",
+      "2027-03-04T10:00:00.123Z ab",
+      "2027-03-04T10:00:00.123Z public_url",
+      "2027-03-04T10:00:00.123Z rest_readback",
+    ]);
+  });
+
+  it("a time with no payload form is refused, never signed as null or a false date", async () => {
+    for (const t of ["infinity", "-infinity", "0001-03-01 BC", "10000-01-01 00:00:00+00"])
+      await expectDbError(
+        queryRows(pgx.admin, sql`select receipt_time(${t}::timestamptz)`),
+        /has no payload form/,
+      );
+    await expectDbError(
+      queryRows(pgx.admin, sql`select receipt_time(null)`),
+      /has no payload form/,
+    );
+    // The edges of the range still format.
+    const [r] = await queryRows<{ lo: string; hi: string }>(
+      pgx.admin,
+      sql`select receipt_time('0001-01-01 00:00:00+00') as lo,
+                 receipt_time('9999-12-31 23:59:59.999999+00') as hi`,
+    );
+    expect(r).toEqual({ lo: "0001-01-01T00:00:00.000Z", hi: "9999-12-31T23:59:59.999Z" });
+  });
+
+  it("an action whose execution is not closed is not read, even if a job exists", async () => {
+    const a = await dispatching("B");
+    await pgx.admin.insert(jobs).values({
+      orgId: ten.B.org,
+      kind: "receipt_sign",
+      actionId: a.id,
+      runAfter: new Date(Date.now() - 1000),
+    });
+    await expectDbError(input("B", await claimOf("B", a.id)), /the execution is not closed/);
   });
 
   it("an UNKNOWN execution has closed_at null; a FAILED one has its time; no verification gives NOT_CHECKED and no checks", async () => {
