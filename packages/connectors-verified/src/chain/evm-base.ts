@@ -1,5 +1,5 @@
 // Base's part of the on-chain check `chain_payment` (ADR-019 §2.3, §2.4, §2.7; ADR-019a §2, §3a,
-// §4): one reading per configured source, through the `chain_read` port only, normalised into the
+// §5): one reading per configured source, through the `chain_read` port only, normalised into the
 // `ChainReading` that `judge` in `shared.ts` compares and judges. This file never decides a result.
 // Every JSON-RPC answer is untrusted: a quantity is parsed only as `bigint` from canonical hex,
 // anything out of its form makes that source `unusable` (re-checked), never a verdict.
@@ -192,12 +192,16 @@ const ask = async (
 };
 
 /** The block a number names, as this source has it: its number checked, its hash and time. */
-const blockOf = (value: unknown, number: bigint | null): { hash: string; time: bigint } => {
+const blockOf = (
+  value: unknown,
+  number: bigint | null,
+): { number: bigint; hash: string; time: bigint } => {
   const b = object(value);
-  if (number !== null && quantity(field(b, "number")) !== number) unusable();
+  const n = quantity(field(b, "number"));
+  if (number !== null && n !== number) unusable();
   const time = quantity(field(b, "timestamp"));
   if (time <= 0n || time >= MAX_BLOCK_SECONDS) unusable();
-  return { hash: hash(field(b, "hash")), time };
+  return { number: n, hash: hash(field(b, "hash")), time };
 };
 
 /**
@@ -221,8 +225,9 @@ const readSource = async (
     const rawReceipt = await ask(port, source, "eth_getTransactionReceipt", [tx]);
     if (rawReceipt === null) return { label, kind: "not_found" };
     const receipt = receiptOf(rawReceipt, tx, a);
-    const finalized = object(await ask(port, source, "eth_getBlockByNumber", ["finalized", false]));
-    const finalNumber = quantity(field(finalized, "number"));
+    const finalized = await ask(port, source, "eth_getBlockByNumber", ["finalized", false]);
+    // the finalized block is read in full form (number, hash, time), though only its number is used
+    const finalNumber = blockOf(finalized, null).number;
     const number = `0x${receipt.blockNumber.toString(16)}`;
     const rawBlock = await ask(port, source, "eth_getBlockByNumber", [number, false]);
     // a source that names a block it then does not have is out of form

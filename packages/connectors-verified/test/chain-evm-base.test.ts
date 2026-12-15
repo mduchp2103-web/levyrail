@@ -1,8 +1,10 @@
-// Base's reader of `chain_payment` (ADR-019 §2.3, §2.4, §2.7, §5 item 1; ADR-019a §3a, §4, §5),
+// Base's reader of `chain_payment` (ADR-019 §2.3, §2.4, §2.7, §5 item 1; ADR-019a §3a, §5),
 // end to end through `judge`: in-memory fakes of the `chain_read` port answer with JSON-RPC results
 // in the shape a Base node returns them (derived vectors, ADR-019a §5: no network), and every
 // judgement's evidence is checked against the contract's `ChainPaymentResult`.
 import { ChainPaymentResult } from "@levyrail/contracts/api";
+import { isDeepStrictEqual } from "node:util";
+
 import { describe, expect, it } from "vitest";
 import { AUTHORIZATION_USED_TOPIC, TRANSFER_TOPIC, readBase } from "../src/chain/evm-base.js";
 import {
@@ -119,7 +121,6 @@ interface World {
   receipt: unknown;
   finalized: unknown;
   block: unknown;
-  tx: unknown;
 }
 const SECONDS = NONCE_AT / 1000;
 const world = (logs: RawLog[] = pay(41), over: Partial<World> = {}): World => ({
@@ -127,7 +128,6 @@ const world = (logs: RawLog[] = pay(41), over: Partial<World> = {}): World => ({
   receipt: receipt(logs),
   finalized: block(BLOCK + 10n, `0x${"f1".repeat(32)}`, SECONDS + 30),
   block: block(BLOCK, BLOCK_HASH, SECONDS + 1),
-  tx: { hash: TX, from: FACILITATOR, to: USDC, input: "0xe3ee160e" },
   ...over,
 });
 
@@ -144,14 +144,20 @@ const unavailable = (code: "refused" | "unreachable" | "unusable"): ChainReadAns
 });
 
 /**
- * A fake of the port over one world per source label. It asserts that each call is exactly what
- * `checkedCall` returns (so nothing unchecked is sent), and refuses anything else.
+ * A fake of the port over one world per source label. A call that is not exactly, and as frozen
+ * as, what `checkedCall` returns is recorded in `violations` and refused; every test asserts the
+ * list empty. Recording, not throwing: a throw inside the port could be caught by the reader.
  */
 const fakePort = (worlds: Record<string, World>) => {
   const calls: { label: string; call: ChainCall }[] = [];
+  const violations: unknown[] = [];
   const port: ChainReadPort = (source, call) => {
     calls.push({ label: source.label, call });
-    expect(checkedCall("evm", call)).toEqual(call);
+    const checked = checkedCall("evm", call);
+    if (checked === null || !Object.isFrozen(call) || !isDeepStrictEqual(checked, call)) {
+      violations.push(call);
+      return Promise.resolve(unavailable("refused"));
+    }
     const w = worlds[source.label];
     if (w === undefined) return Promise.resolve(unavailable("refused"));
     const [first] = call.params;
@@ -161,8 +167,6 @@ const fakePort = (worlds: Record<string, World>) => {
           return w.chainId;
         case "eth_getTransactionReceipt":
           return w.receipt;
-        case "eth_getTransactionByHash":
-          return w.tx;
         case "eth_getBlockByNumber":
           if (first === "finalized") return w.finalized;
           if (first === BLOCK_HEX) return w.block;
@@ -175,7 +179,7 @@ const fakePort = (worlds: Record<string, World>) => {
     if (r === FAIL) return Promise.reject(new Error("transport"));
     return Promise.resolve(answerOf(r));
   };
-  return { port, calls };
+  return { port, calls, violations };
 };
 
 const input = (answers: JudgeInput["answers"], over: Partial<JudgeInput> = {}): JudgeInput => ({
@@ -194,9 +198,10 @@ const check = async (
   b: World = a,
   over: { transaction?: string; network_enabled?: boolean; approved?: Approved } = {},
 ) => {
-  const { port, calls } = fakePort({ "operator-a": a, "operator-b": b });
+  const { port, calls, violations } = fakePort({ "operator-a": a, "operator-b": b });
   const ap = over.approved ?? approved;
   const answers = await readBase(port, SOURCES, ap, over.transaction ?? TX);
+  expect(violations).toEqual([]);
   const i = input(answers, {
     approved: ap,
     transaction: over.transaction ?? TX,
@@ -237,7 +242,7 @@ describe("Base: the cases of ADR-019 §5 item 1, through judge", () => {
     expect(JSON.stringify(evidence)).not.toMatch(/https?:|example/);
   });
 
-  it("reads only the four listed methods, blocks with `false`, in order per source", async () => {
+  it("makes four calls of three listed methods, blocks with `false`, in order", async () => {
     const { calls } = await check(world());
     const a = calls.filter((c) => c.label === "operator-a").map((c) => c.call);
     expect(a).toEqual([
@@ -303,8 +308,15 @@ describe("Base: the cases of ADR-019 §5 item 1, through judge", () => {
     expect(await run(world(gap))).toEqual(["unknown", "unsupported_transaction"]);
   });
 
-  it("finds two bound transfers or two authorizations: multiple_matches", async () => {
+  it("finds two bound transfers: multiple_matches", async () => {
     expect(await run(world([...pay(41), ...pay(43)]))).toEqual(["unknown", "multiple_matches"]);
+  });
+
+  it("finds a second authorization of the wallet with another nonce: split_payment", async () => {
+    // ADR-019 §5 item 1 "two authorizations": the other transfer leaves the payer unbound (§3a.2)
+    const other = `0x${"9d".repeat(32)}`;
+    const two = [...pay(41), auth(43, WALLET, other), transfer(44, WALLET, OTHER)];
+    expect(await run(world(two))).toEqual(["unknown", "split_payment"]);
   });
 
   it("passes a deploy-plus-pay transaction (ERC-6492) with one bound transfer", async () => {
@@ -370,12 +382,23 @@ describe("Base: the cases of ADR-019 §5 item 1, through judge", () => {
     expect(await run(world(), notYet)).toEqual(["unknown", "sources_disagree"]);
     const later = world(pay(41), { block: block(BLOCK, BLOCK_HASH, SECONDS + 2) });
     expect(await run(world(), later)).toEqual(["unknown", "sources_disagree"]);
+    // each source self-consistent, on another block hash (ADR-019 §2.6: agree on the block hash)
+    const h2 = `0x${"b2".repeat(32)}`;
+    const logs2 = pay(41).map((l) => ({ ...l, blockHash: h2 }));
+    const fork = world(logs2, {
+      receipt: receipt(logs2, { blockHash: h2 }),
+      block: block(BLOCK, h2, SECONDS + 1),
+    });
+    const { outcome, j } = await check(world(), fork);
+    expect(outcome).toEqual(["unknown", "sources_disagree"]);
+    expect(j.terminal).toBe(false);
   });
 
   it("is no_sources with one source only, and reads nothing", async () => {
-    const { port, calls } = fakePort({ "operator-a": world() });
+    const { port, calls, violations } = fakePort({ "operator-a": world() });
     const answers = await readBase(port, [SOURCE_A], approved, TX);
     expect(calls).toEqual([]);
+    expect(violations).toEqual([]);
     expect(judge(input(answers))).toMatchObject({
       result: "unknown",
       reason: "no_sources",
@@ -441,10 +464,20 @@ describe("Base: the cases of ADR-019a §5 and the sources' answers", () => {
       LEVYRAIL_CHAIN_RPC_BASE_SEPOLIA_1: "operator-a|https://rpc-a.example/k",
       LEVYRAIL_CHAIN_RPC_BASE_SEPOLIA_2: "operator-b|https://rpc-b.example/k",
     });
-    const { port, calls } = fakePort({ "operator-a": world(), "operator-b": world() });
+    const { port, calls, violations } = fakePort({ "operator-a": world(), "operator-b": world() });
     const answers = await readBase(port, sources["eip155:84532"] ?? [], approved, TX);
     expect(answers.map((a) => a.kind)).toEqual(["unusable", "unusable"]);
     expect(calls).toEqual([]);
+    expect(violations).toEqual([]);
+    // a Solana source given for Base is not read either
+    const sol = loadChainSources({
+      LEVYRAIL_CHAIN_RPC_SOLANA_1: "operator-a|https://rpc-a.example/k",
+      LEVYRAIL_CHAIN_RPC_SOLANA_2: "operator-b|https://rpc-b.example/k",
+    }).sources["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"];
+    const other = fakePort({ "operator-a": world(), "operator-b": world() });
+    const solAnswers = await readBase(other.port, sol ?? [], approved, TX);
+    expect(solAnswers.map((a) => a.kind)).toEqual(["unusable", "unusable"]);
+    expect(other.calls).toEqual([]);
   });
 
   it("finds an authorization that binds but that no transfer follows: unsupported", async () => {
@@ -471,6 +504,8 @@ describe("Base: the cases of ADR-019a §5 and the sources' answers", () => {
 
   it("takes logs in log-index order whatever order the source lists them in", async () => {
     expect(await run(world([...pay(41)].reverse()))).toEqual(["pass", ""]);
+    // the highest log index the contract takes (2^31 − 1) is read
+    expect(await run(world(pay(2 ** 31 - 2)))).toEqual(["pass", ""]);
   });
 
   it("takes upper-case hashes and checksummed addresses as their lower-case forms", async () => {
@@ -480,6 +515,17 @@ describe("Base: the cases of ADR-019a §5 and the sources' answers", () => {
       receipt: receipt(logs, { blockHash: upper(BLOCK_HASH), transactionHash: upper(TX) }),
     });
     expect(await run(world(), shouting)).toEqual(["pass", ""]);
+    // upper-case topics (the authorizer word, the nonce) and an upper-case canonical block hash
+    const loud = pay(41).map((l) => ({ ...l, topics: l.topics.map(upper) }));
+    const topics = world(loud, { block: block(BLOCK, upper(BLOCK_HASH), SECONDS + 1) });
+    expect(await run(world(), topics)).toEqual(["pass", ""]);
+  });
+
+  it("never passes an approval whose addresses are not in their lower-case form", async () => {
+    const mixed = { ...approved, wallet: `0x${WALLET.slice(2).toUpperCase()}` };
+    const { j } = await check(world(), world(), { approved: mixed });
+    expect(j.result).toBe("unknown");
+    expect(j.terminal).toBe(true);
   });
 
   it("refuses each answer out of its form as source_unusable, never a verdict", async () => {
@@ -535,6 +581,21 @@ describe("Base: the cases of ADR-019a §5 and the sources' answers", () => {
       ["block time zero", world(pay(41), { block: block(BLOCK, BLOCK_HASH, 0) })],
       ["block time in milliseconds", world(pay(41), { block: block(BLOCK, BLOCK_HASH, NONCE_AT) })],
       ["finalized without a number", world(pay(41), { finalized: { hash: BLOCK_HASH } })],
+      ["finalized without a hash", world(pay(41), { finalized: { number: hex(BLOCK + 10n) } })],
+      [
+        "a log of another transaction",
+        world([auth(41), { ...transfer(42), transactionHash: `0x${"7c".repeat(32)}` }]),
+      ],
+      ["a log of another block number", world([auth(41), { ...transfer(42), blockNumber: "0x1" }])],
+      [
+        "a topic that is not hex",
+        world([auth(41), { ...transfer(42), topics: [TRANSFER_TOPIC, "0xzz", topicOf(PAY_TO)] }]),
+      ],
+      ["transfer data that is not hex", world([auth(41), { ...transfer(42), data: "0xzz" }])],
+      [
+        "a log with five topics",
+        world([auth(41), { ...transfer(42), topics: [...transfer(42).topics, NONCE, NONCE] }]),
+      ],
     ];
     for (const [name, w] of cases)
       expect(await run(world(), w), name).toEqual(["unknown", "source_unusable"]);

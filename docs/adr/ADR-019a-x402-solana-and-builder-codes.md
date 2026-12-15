@@ -567,7 +567,11 @@ Answers to the coordinator's questions:
    - quantities are parsed only as `bigint` from hex;
    - the URL is never in a log, error, `/ready`, job payload or evidence.
 2. In parallel: `evm-base.ts` (with the Builder Code read) and `solana.ts`, each with its own
-   vectors, by two subagents on separate files (C3).
+   vectors, by two subagents on separate files (C3). `evm-base.ts` comes in two PRs (C4
+   7752421948): the payment reader first, then the Builder Code read. Its interface is
+   `readBase(port, sources, approved, transaction) → SourceAnswer[]`, one answer per source for
+   `judge`, in place of the `readPayment(port, network, txRef, nonce)` of §2: binding needs the
+   wallet and `pay_to` as well as the nonce.
 3. SDK and MCP server: nonce (Base), memo (Solana), Levyrail's service code (Base) (C3).
 4. Recorded vectors from the staging wallet (C3 with C2), before the debut.
 
