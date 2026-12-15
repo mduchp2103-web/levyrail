@@ -38,15 +38,13 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
     app = pgx.app;
     for (const k of ["A", "B", "C"] as const) {
       const t = await delegatedTenant(pgx, k, 100_000_000n);
-      await pgx.admin
-        .insert(cmsDrafts)
-        .values(
-          Array.from({ length: 12 }, (_, i) => ({
-            orgId: t.org,
-            siteId: t.site,
-            postId: String(300 + i),
-          })),
-        );
+      await pgx.admin.insert(cmsDrafts).values(
+        Array.from({ length: 12 }, (_, i) => ({
+          orgId: t.org,
+          siteId: t.site,
+          postId: String(300 + i),
+        })),
+      );
       ten[k] = t;
     }
   });
@@ -255,6 +253,23 @@ describePg("receipt_sign_input (0116, real Postgres)", () => {
     );
     // The holder still reads it after all of that.
     expect(await input("A", c)).toMatchObject({ action_id: a.id });
+  });
+
+  it("only the worker role may execute receipt_sign_input; no runtime role may execute the builder or its helpers", async () => {
+    const rows = await queryRows<{ fn: string; role: string; run: boolean }>(
+      pgx.admin,
+      sql`select f.fn, r.rolname::text as role, has_function_privilege(r.oid, f.fn, 'EXECUTE') as run
+            from pg_roles r,
+                 unnest(array['receipt_sign_input(uuid,uuid)', 'receipt_payload_core(uuid)',
+                              'receipt_time(timestamptz)', 'receipt_public_host(text)',
+                              'receipt_link_host(text)']) as f(fn)
+           where r.rolname in ('levyrail_app', 'levyrail_auth', 'levyrail_ops', 'levyrail_worker')
+           order by 1, 2`,
+    );
+    expect(rows.filter((r) => r.run)).toEqual([
+      { fn: "receipt_sign_input(uuid,uuid)", role: "levyrail_worker", run: true },
+    ]);
+    expect(rows).toHaveLength(20);
   });
 
   it("a sandbox action is not signed even if a job exists", async () => {
