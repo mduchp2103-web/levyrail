@@ -210,13 +210,13 @@ give for each token account. No other method is used.
     sign only with their own client, never with one a seller supplies. This is a stated residual
     risk for the audit of 23/12.
   - The rule depends on how x402 clients build their memo. It was checked against the stock SVM
-    client at `@x402/svm` 2.34.0. A test pins that version and **fails loudly when it changes**, so
-    a stock client that starts listing accounts is caught. The rule is then re-checked before the pin
-    moves.
+    client at `@x402/svm` 2.34.0. A test pins that version and **fails loudly when it changes**,
+    so a stock client that starts listing accounts is caught. The rule is then re-checked before
+    the pin moves.
   - **Fallback until it is proven on a real network:** a Solana reading that would be `pass` is
-    `unknown` `binding_unconfirmed`. The reason is **not terminal**, and the evidence keeps the whole
-    normalised reading (§3.6.6). A later rule change can therefore re-judge stored evidence without a
-    new chain read.
+    `unknown` `binding_unconfirmed`. The reason is **not terminal**, and the evidence keeps the
+    whole normalised reading (§3.6.6). A later rule change can therefore re-judge stored evidence
+    without a new chain read.
     - The fallback is lifted only by the PR that adds the recorded vector
       `fixtures/chain/solana-devnet/pass-signer-memo.json` (§5): a signer-listed memo accepted by a
       real facilitator and settled on devnet.
