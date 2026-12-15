@@ -12070,7 +12070,7 @@
       "get": {
         "operationId": "getReceiptKeys",
         "summary": "The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "security": [],
         "responses": {

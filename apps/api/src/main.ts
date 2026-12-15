@@ -1,6 +1,7 @@
 import { type TokenKeys, TokenKeyError, loadTokenKeys } from "@levyrail/actions-core";
 import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
+import { ReceiptIssuer } from "@levyrail/contracts/api";
 import {
   type Db,
   ConnectorKeyError,
@@ -67,6 +68,12 @@ export interface ApiConfig {
    * 1 to 600, default 600. A deployment may only lower it.
    */
   readonly tokenTtlSeconds: number;
+  /**
+   * `LEVYRAIL_RECEIPT_ISSUER` (ADR-018a §2.2): the API's public origin, as the keys of the
+   * database name it. Null when not set: the keys route then answers 503. A value that is set
+   * and wrong refuses the start.
+   */
+  readonly receiptIssuer: string | null;
 }
 
 /**
@@ -107,6 +114,21 @@ function tokenKeysOf(env: Env): TokenKeys | null {
   }
 }
 
+/** The issuer of receipt keys: the same check as `receipt_signing_keys_issuer` (the contract's). */
+function receiptIssuerOf(env: Env): string | null {
+  const raw = env.LEVYRAIL_RECEIPT_ISSUER;
+  if (raw === undefined || raw === "") return null;
+  // The contract admits http://localhost for development only; a production JWKS names https.
+  if (
+    !ReceiptIssuer.safeParse(raw).success ||
+    (!raw.startsWith("https://") && env.LEVYRAIL_ENV !== "development")
+  )
+    throw new ApiConfigError(
+      "LEVYRAIL_RECEIPT_ISSUER must be an https origin (no path, no trailing slash)",
+    );
+  return raw;
+}
+
 /**
  * Reads the API's configuration from the environment (rule 16). The start-up check runs first,
  * so a development variable outside development refuses the start before anything else is read.
@@ -135,6 +157,7 @@ export function loadApiConfig(env: Env): ApiConfig {
   return {
     databaseUrl,
     apiKeyPepper,
+    receiptIssuer: receiptIssuerOf(env),
     tokenKeys: tokenKeysOf(env),
     tokenTtlSeconds: integer(env, "LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS", 600, 1, 600),
     port: integer(env, "PORT", 8080, 0, 65535), // 0: the system picks a free port (tests)
@@ -397,6 +420,7 @@ async function startApi(
     killSwitchWaitMs: config.killSwitchWaitMs,
     ...(config.tokenKeys === null ? {} : { tokenKeys: config.tokenKeys }),
     tokenTtlSeconds: config.tokenTtlSeconds,
+    ...(config.receiptIssuer === null ? {} : { receiptIssuer: config.receiptIssuer }),
     logger,
     rateLimit: {
       ipHashKey: auth.ipHashKey,

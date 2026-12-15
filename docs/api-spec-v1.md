@@ -315,7 +315,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /public/receipts/{public_id}`              | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/metrics`                           | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
 | `POST /public/plan-reservations`                | none    | –                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
-| `GET /.well-known/levyrail-receipt-keys.json`   | none    | –                   | `planned`     | C2 · ADR-018 §5 (§6.6d)              |
+| `GET /.well-known/levyrail-receipt-keys.json`   | none    | –                   | `implemented` | C2 · ADR-018 §5 (§6.6d)              |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -2104,7 +2104,8 @@ production and absent before that (a client reads an absent `signatures` as "not
 - "Signed by Levyrail" means Levyrail recorded the receipt as shown. It is not `VERIFIED` (rule 6)
   and makes no compliance, tax or legal claim (rule 10).
 
-`GET /.well-known/levyrail-receipt-keys.json` takes no credential and answers `200` with
+`GET /.well-known/levyrail-receipt-keys.json` (`implemented`; the `signatures` fields above stay
+`planned`) takes no credential and answers `200` with
 `Cache-Control: public, max-age=300` (never `no-store`). The body (`ReceiptKeysResponse`) is a
 JWKS (RFC 7517) of this deployment's issuer only:
 
