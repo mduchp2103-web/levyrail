@@ -1,6 +1,7 @@
 # ADR-019a — x402 on chain: the shared part, Solana, test vectors and Base Builder Codes
 
-- Status: **Proposed** (before the debut; coordinator 7659876630 point 3 and 7662879375)
+- Status: **Accepted** with §3.6 (C4 7737709509: F1 blocking, F2–F7 and nits; coordinator
+  7659876630 point 3 and 7662879375)
 - Date: 2026-12-13
 - Ticket: x402 on-chain verification · hard rules 1, 2, 6, 10 and 16
 - Follows: **ADR-019** (#1321, the Base decision). Everything in ADR-019 holds for Solana unless
@@ -8,8 +9,11 @@
 - Amends:
   - ADR-009 §2.3 and §2.6, and the wallet-limit rules of ADR-009 §2.4: addresses, assets and the
     closed list per network (§3.1; C1's list, adapter and limits);
-  - ADR-019 §2.2 (three more `unknown` reasons, §3.3), §2.7 (the method lists, §2 and §4) and §2.8
-    (the evidence gains a chain-specific part, §2).
+  - ADR-019 §2.2 (more `unknown` reasons, §3.3 and §3.6; the binding and precedence, §3.6.4 and
+    §3.6.5), §2.3 (binding on Base, §3.6.4), §2.6 (what two sources agree on, §3.6.6), §2.7 (the
+    method lists, §2, §4 and §3.6.8) and §2.8 (the evidence gains a chain-specific part and source
+    digests, §2 and §3.6);
+  - ADR-009 §2.3 and §2.4 for mainnet: the switch and the low limits (§3.6.7).
 - Owner of the code that follows: as ADR-019 §6. The shared part and each chain's part are separate
   files, so Base and Solana can be written in parallel without touching the same file (§2).
 
@@ -90,8 +94,9 @@ mint), off-curve owners allowed. Write ATA(w) for the wallet's and ATA(p) for th
 - **Binding:** the transaction is bound to this action when it carries **exactly one** Memo
   instruction of the SPL Memo program v2 (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) among the
   **outer** instructions, placed after the transfer, whose UTF-8 data is the action's nonce as 64
-  lower-case hex (§3.4). Memo v1 and memos inside inner instructions do not count. Any other memo
-  data, none, or two or more: not bound.
+  lower-case hex (§3.4), and whose only account is the approved wallet as a signer (§3.6.4). Memo
+  v1 and memos inside inner instructions do not count. Any other memo data or accounts, no memo, or
+  two or more: not bound.
 - **Transfers considered:** every `transferChecked` and `transfer` of the SPL Token program, outer
   and inner, whose source is ATA(w) (for `transfer`, which carries no mint, the derived ATA(w) of the
   USDC mint already fixes the mint, so no token-balance lookup is used).
@@ -107,7 +112,7 @@ mint), off-curve owners allowed. Write ATA(w) for the wallet's and ATA(p) for th
   - transfers from ATA(w) to other destinations next to the one to ATA(p) (an x402 split payment) →
     `unknown` `split_payment` (terminal), never `fail`;
   - no transfer from ATA(w) at all → `unbound_transfer`;
-  - a failed transaction (`meta.err` not null) → `fail`.
+  - a failed transaction (`meta.err` not null) → `fail` (§3.6.5).
 - **Not bound:** `unknown` `unbound_transfer`, as a foreign nonce on Base.
 - **Refund:** any transfer of the mint whose source is ATA(p), to whatever account, →
   `refund_in_transaction` (it fails safe).
@@ -120,7 +125,8 @@ mint), off-curve owners allowed. Write ATA(w) for the wallet's and ATA(p) for th
 - The x402 SVM `exact` scheme requires the client to include one Memo: the seller's `extra.memo` if
   it set one, otherwise a random value of at least 16 bytes in hex. **Levyrail's memo is that memo:**
   `@levyrail/sdk` and `@levyrail/mcp-server` put the 64-hex nonce where the stock client would put
-  its random value, after the transfer, so there is still exactly one memo.
+  its random value, after the transfer, so there is still exactly one memo. They list the wallet as
+  the memo's one signer account (§3.6.4), which the stock client never does.
 - **When the seller sets its own `extra.memo`**, the memo must be the seller's: the payment is not
   bound and ends `unbound_transfer`, never `VERIFIED` and never `FAILED`. The integration guide says
   so.
@@ -138,6 +144,139 @@ mint), off-curve owners allowed. Write ATA(w) for the wallet's and ATA(p) for th
 - Evidence: as ADR-019 §2.8, with the signature for the tx hash, the slot for the block, and in
   `chain_specific` the instruction's position (outer index, inner index). The per-org evidence key
   uses `provider` `solana` and `object_id` = network + signature + position.
+
+### 3.6 Rules for both chains (C4 7737709509, before acceptance)
+
+These rules amend ADR-019 §2.2, §2.3, §2.6, §2.7 and §2.8, and §3.2–§3.5 above. Where they differ
+from an earlier sentence, they win.
+
+#### 3.6.1 Amounts (F2, rule 1)
+
+- **EVM:** the `Transfer` log's `value` (a 32-byte word) and every JSON-RPC quantity (hex) are
+  parsed to `bigint` only (ADR-019 §2.7).
+- **Solana:** `transferChecked` uses `tokenAmount.amount`, and `transfer` uses `amount`. Both are
+  the raw integer **string**, parsed to `bigint`. `uiAmount` and `uiAmountString` are never read.
+  - A `transferChecked` must also name the approved mint, with the decimals of the closed list (6
+    for USDC).
+  - A `transferChecked` from ATA(w) with another mint or other decimals is `unknown`
+    `source_unusable`.
+- An amount that does not parse as an unsigned integer is `source_unusable`, on both chains.
+
+#### 3.6.2 What a reading holds: transfers that matter, refunds (F5)
+
+`ChainReading` (§2) lists **every transfer of the approved asset in the transaction whose source or
+destination is the payer's account or the payee's account**, outer and inner. On EVM these are
+`Transfer` logs of the approved asset address with `from` or `to` equal to the wallet or `pay_to`.
+On Solana they are SPL Token transfers with source or destination equal to ATA(w) or ATA(p).
+
+- **Refund:** any listed transfer whose **source is the payee's account**, on either chain:
+  `unknown` `refund_in_transaction`.
+- **Other legs:** a transfer from the payer's account to any destination other than the payee's,
+  next to the bound one, is `unknown` `split_payment` (terminal). This applies on Base too.
+- **Bound transfers:** the transfers the binding selects (§3.6.4). There must be exactly one;
+  two or more is `multiple_matches`.
+
+#### 3.6.3 Accounts and owners on Solana (F6)
+
+The adapter derives ATA(w) and ATA(p), with no lookup. It then **cross-checks owners** in the same
+`getTransaction` answer: the `owner` and `mint` that `preTokenBalances` and `postTokenBalances`
+give for each token account. No other method is used.
+
+- If the owner or mint of ATA(w) or ATA(p) disagrees with the derivation, or is missing for an
+  account a listed transfer uses, the result is `source_unusable`.
+- A destination that is not ATA(p) but whose owner is `pay_to` is `unknown`
+  `unsupported_destination` (terminal). The x402 `exact` scheme pays the payee's ATA.
+- A destination owned by anyone else is `fail` (payee).
+
+#### 3.6.4 Binding (F1; and the Base nit)
+
+- **Base:** a transfer is bound when its `AuthorizationUsed` has **both** the approved wallet as
+  `authorizer` **and** this action's nonce.
+  - This action's nonce used by **another** authorizer is `unknown` `unbound_transfer`, never
+    `fail`. The nonce is not secret, so that payment says nothing about this action's wallet.
+  - This replaces "a bound transfer … differs in payer → `fail`" in ADR-019 §2.2. Payer can no
+    longer differ in a bound transfer.
+- **Solana** (finding F1 — blocking — C3): the binding memo of §3.3 must also list **exactly one
+  account, the approved wallet, as a signer**. The Memo v2 program requires every listed account
+  to have signed.
+  - A memo equal to the nonce with no account, another account, or more than one account is not
+    bound: `unknown` `unbound_transfer`.
+  - The memo is matched by **program id** (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`), never by
+    a parsed instruction name.
+  - This rule depends on how x402 clients build their memo. It was checked against the stock SVM
+    client at `@x402/svm` 2.34.0. A test pins the version checked, and the rule is re-checked
+    whenever the scheme changes.
+  - **Fallback until it is proven on a real network:** a Solana reading that would be `pass` is
+    `unknown` `binding_unconfirmed`, re-checked. This holds until a recorded vector (§5) shows a
+    signer-listed memo accepted by a facilitator and settled. The PR that adds that vector removes
+    the fallback, and C4 is the gate for it.
+
+#### 3.6.5 Failed transactions and precedence (F4)
+
+- **A failed transaction:**
+  - is `fail` only when its binding is visible and matches. On Solana the message still holds the
+    instructions, so §3.6.4 applies.
+  - is `unknown` `unbound_transfer` when no binding is visible. On Base a reverted transaction has
+    no logs, so it is always this case.
+- **Precedence:** when several outcomes apply, the first in this list is the result:
+  1. `no_sources`;
+  2. `source_unreachable`, `source_unusable`, `sources_disagree`;
+  3. `not_found`;
+  4. `unsupported_transaction_version`;
+  5. `pending_finality`, `finality_timeout`;
+  6. `clock_anomaly`;
+  7. `unbound_transfer`, `binding_unconfirmed`;
+  8. `unsupported_signer`, `unsupported_destination`;
+  9. `refund_in_transaction`, `split_payment`, `multiple_matches`;
+  10. `fail`;
+  11. `pass`.
+
+  A doubt about the reading, or about the binding, therefore never ends as `fail`.
+
+#### 3.6.6 Two sources (F7; amends ADR-019 §2.6)
+
+- The two sources must agree on the **whole normalised `ChainReading`**:
+  - found, succeeded, final;
+  - the block (hash on Base; slot and blockhash on Solana) and its time;
+  - the chain identity;
+  - the bound transfers and every listed transfer of §3.6.2.
+
+  Any difference is `sources_disagree`, re-checked.
+
+- One source finds the transaction and the other does not: `sources_disagree`, re-checked until
+  `finality_timeout`. It is never `not_found`, and never `pass` on one source.
+- The evidence stores, for each source, its label and the SHA-256 of its normalised reading (the
+  nit).
+
+#### 3.6.7 The mainnet switch and low limits (F3)
+
+- **`LEVYRAIL_X402_MAINNET`**, `off` (default) or `on`, read by the API and the worker. It covers
+  the mainnet networks of the closed list: `eip155:8453` and Solana mainnet. Test networks are not
+  affected.
+  - **While `off`:** a proposal of `x402.payment` on a mainnet network is refused like a network
+    outside the closed list (ADR-009 §2.3: `422 invalid_payload`). The worker makes no read for a
+    mainnet `chain_payment`; a check queued before the switch went off ends `unknown`
+    `network_disabled` (terminal).
+  - The presence of RPC variables no longer decides anything alone.
+- **Low limits while mainnet is new:** two operator variables in atomic units:
+  `LEVYRAIL_X402_MAINNET_MAX_PAYMENT` (default 1 USDC) and `LEVYRAIL_X402_MAINNET_MAX_DAY` (default
+  5 USDC per wallet per day). They cap every org's ADR-009 wallet limits on mainnet: an org's own
+  limit can be lower, never higher. ADR-019 §2.5's per-org and per-minute read limits apply
+  unchanged.
+- Owners:
+  - C1: the closed list, the propose refusal and the limit functions;
+  - C2: the variables, `render.yaml` and the runbook;
+  - C3: the spec text.
+
+#### 3.6.8 Evidence and the port (nits)
+
+- **Evidence:**
+  - the Base transaction hash is lower-cased before it is stored or used in the evidence key;
+  - Builder Code data records the one source it came from (§4(c));
+  - each source's reading digest, as in §3.6.6.
+- **Port:** the port keeps one method list per network family. An EVM origin is sent only the
+  EVM methods, a Solana origin only `getTransaction` and `getGenesisHash`, and anything else is
+  refused.
 
 ## 4. Base Builder Codes (coordinator 7662879375)
 
@@ -198,6 +337,18 @@ Answers to the coordinator's questions:
   transfer, two memos, a memo only in an inner instruction, a v0 transaction with a lookup table, an
   unparsed Token instruction, a newer transaction version, and a smart-wallet payment (off-curve
   owner, its ATA derived).
+- **Added by §3.6:**
+  - a memo equal to the nonce with no account, and one with another account (`unbound_transfer`);
+  - a signer-listed memo (`binding_unconfirmed` until the recorded vector, then `pass`);
+  - this nonce used by another authorizer on Base (`unbound_transfer`);
+  - a reverted Base transaction (`unbound_transfer`);
+  - a `transferChecked` with another mint or other decimals (`source_unusable`);
+  - an owner that disagrees in the token balances (`source_unusable`);
+  - a non-ATA destination owned by the payee (`unsupported_destination`);
+  - a second leg from the payer on Base (`split_payment`);
+  - one source that finds the transaction while the other does not (`sources_disagree`);
+  - a mainnet check while the switch is off (`network_disabled`);
+  - one vector per step of the precedence list where two outcomes apply.
 - Recording is a manual script, never run in CI; CI only replays. Until the staging wallet exists the
   code is written against derived vectors; the PR with the recorded ones lands before the debut.
 
