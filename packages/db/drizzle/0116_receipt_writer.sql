@@ -9,8 +9,10 @@ ALTER TABLE "receipt_signing_keys" ADD CONSTRAINT "receipt_signing_keys_issuer" 
 --
 -- receipt_public_host: the public-host rule of the public receipt (spec §6.6; contract PublicHost in
 -- packages/contracts/src/api/auth.ts, with apps/api hostWithoutPort), ported to SQL. Its definition
--- will be the shared vectors file packages/contracts/test-vectors/public-host.json (#1394): once it
--- lands, the contract test and the DB test both read that file only. NULL means "not public": the payload then has no target host.
+-- is the shared vectors file tests/contract/fixtures/signed-receipts/public-host.json (#1394, merged
+-- in #1425): the contract, SDK and DB tests all read that file. NULL means "not public": the
+-- payload then has no target host. Every reader takes target.host from the signed payload this
+-- builder made, never recomputed from base_url (ADR-018a §2.5).
 CREATE FUNCTION receipt_public_host(p_host text) RETURNS text
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
