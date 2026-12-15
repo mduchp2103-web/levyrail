@@ -124,7 +124,8 @@ mint), off-curve owners allowed. Write ATA(w) for the wallet's and ATA(p) for th
 
 - The x402 SVM `exact` scheme requires the client to include one Memo: the seller's `extra.memo` if
   it set one, otherwise a random value of at least 16 bytes in hex. **Levyrail's memo is that memo:**
-  `@levyrail/sdk` and `@levyrail/mcp-server` put the 64-hex nonce where the stock client would put
+  `@levyrail/sdk`, `@levyrail/mcp-server` and `@levyrail/agentkit` (ADR-024, which supersedes the
+  "after the debut" of ADR-019 §2.6) put the 64-hex nonce where the stock client would put
   its random value, after the transfer, so there is still exactly one memo. They list the wallet as
   the memo's one signer account (§3a.4), which the stock client never does.
 - **When the seller sets its own `extra.memo`**, the memo must be the seller's: the payment is not
@@ -239,25 +240,30 @@ Its parts:
   their own client. This is a stated residual risk for the audit of 23/12.
 - **The client version pin:** the rule depends on how x402 clients build their memo. It was checked
   against the stock SVM client `@x402/svm` 2.34.0, by reading its published source; the repository
-  does not depend on it today. PR B adds it as a dev dependency of
-  `packages/connectors-verified`, pinned exactly. A test builds a stock-client Solana payment in
+  does not depend on it today. The PR that adds `shared.ts` and `port.ts` (§7 step 1) adds it as
+  a dev dependency of `packages/connectors-verified`, pinned exactly. A test builds a stock-client Solana payment in
   memory (no network) and asserts that its memo lists no account. It also asserts the installed
   version, so a version change **fails loudly**, and the rule is re-checked before the pin moves.
 - **Fallback until it is proven on a real network:** a Solana reading that would be `pass` is
   `unknown` `binding_unconfirmed`. The reason is **terminal**: no re-check slot is held and nothing
-  is read again, since only a code change can alter it. The evidence keeps the whole normalised
-  reading (§3a.6), so the lift can re-judge stored results without a chain read.
+  is read again, since only a code change can alter it. The evidence keeps each source's full
+  normalised reading (§3a.6), so the lift can re-judge stored results without a chain read.
   - The fallback is lifted only by the PR that adds the recorded vector
     `fixtures/chain/solana-devnet/pass-signer-memo.json` (§5): a signer-listed memo accepted by a
     real facilitator and settled on devnet.
   - That PR also re-judges each stored `binding_unconfirmed` result once, from its evidence.
+    - The re-judge is a one-off worker job (owner C1). It records each new result through
+      `record_verification`: one event, the same evidence key, a new receipt version (rules 3 and
+      6). It is never a data update.
+    - An action that a person has already resolved in manual review keeps that resolution. The
+      re-judged result is added as evidence beside it and does not replace it.
   - C4 is the gate.
 
 ### 3a.5 Failed transactions and precedence (F4)
 
 - **A failed transaction:**
-  - When its binding is visible and binds, it is `fail`. On Solana the message still holds the
-    instructions.
+  - When its binding is visible and binds, it is `fail`, whether or not it holds a transfer from
+    ATA(w). On Solana the message still holds the instructions.
   - Otherwise it is `unbound_transfer`. A reverted Base transaction has no logs, so it is always
     `unbound_transfer`.
 - **Precedence.** One reading can meet several outcomes; its result is the first that applies, in
@@ -293,7 +299,8 @@ Its parts:
   included. Any difference is `sources_disagree` (re-checked).
 - One source finds the transaction and the other does not: `sources_disagree` (re-checked). It is
   never `not_found`, and never `pass` on one source.
-- The evidence stores, for each source, its label and the SHA-256 of its normalised reading.
+- The evidence stores, for each source, its label, its **full normalised reading** and that
+  reading's SHA-256. It is private evidence: no URL, no key (ADR-019 §2.8).
 
 ### 3a.7 The mainnet switch and low limits (F3)
 
@@ -301,14 +308,19 @@ Its parts:
   the **on-chain check** on mainnet networks: `eip155:8453`, and Solana mainnet once C1 adds it to
   the closed list. Test networks are not affected.
   - **While `off`:**
-    - A Base mainnet `x402.payment` works exactly as today (ADR-009: proposal, approval, token,
-      report, `self_reported`), with no `chain_payment` planned.
-    - Solana mainnet stays off the closed list, so a proposal is refused as any network outside
-      it (`422 invalid_payload`, spec §2 `x402.payment`).
+    - A Base mainnet `x402.payment` works as today (ADR-009: proposal, approval, token, report,
+      `self_reported`), with no `chain_payment` planned. The one difference is the ceiling below,
+      which applies whatever the switch.
+    - A Solana mainnet proposal is refused by the API's adapter before the database, as for a
+      network outside the closed list (`422 invalid_payload`, spec `x402.payment` payload). Solana
+      has no self-reported path.
     - A `chain_payment` queued before the switch went off ends `network_disabled` (terminal): "Not
       checked on chain: checks for this network are switched off".
-  - **While `on`:** mainnet proposals plan `chain_payment`, and Solana mainnet is on the closed
-    list.
+  - **While `on`:** mainnet proposals plan `chain_payment`, and Solana mainnet proposals are
+    accepted.
+  - **Where the list is decided:** the closed list, including Solana mainnet and its ceiling, is in
+    C1's migration and is the same for both switch positions. Only the API's adapter and the worker
+    read the switch; nothing in SQL does.
   - The presence of RPC variables alone decides nothing.
 - **Low limits while mainnet is new:**
   - a **ceiling per network** in the closed list (C1's migration), applied inside the same SQL
@@ -317,6 +329,11 @@ Its parts:
     key per day (5 USDC);
   - the wallet key is the per-org key of ADR-009 §2.4 (rule 2);
   - an org's own limit can be lower, never higher;
+  - the limit that applies is the lower of the org's own limit and the ceiling;
+  - it is checked at proposal, at approval and at token issue, exactly where ADR-009 §2.4a checks
+    the org's limits;
+  - `set_wallet_limit` still accepts a higher value, but that value cannot raise the limit that
+    applies;
   - a proposal over the ceiling gets ADR-009's existing wallet-limit refusal;
   - `limit_snapshot` records the ceiling when it is the limit that applied;
   - raising the ceiling is a migration (C1) with C4 as the gate.
@@ -412,7 +429,8 @@ Answers to the coordinator's questions:
   - a mainnet check while the switch is off (`network_disabled`);
   - the two Solana reads of one source describing different transactions (`source_unusable`);
   - a failed Solana transaction with a bound memo whose balances are inconsistent (`fail`);
-  - for each adjacent pair in the precedence list, one reading that meets both (the higher wins).
+  - for each adjacent pair in the precedence list that can occur together, one reading that meets
+    both (the higher wins).
 - Recording is a manual script, never run in CI; CI only replays. Until the staging wallet exists the
   code is written against derived vectors; the PR with the recorded ones lands before the debut.
 
