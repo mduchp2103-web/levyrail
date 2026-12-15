@@ -106,11 +106,13 @@ describe("signatures[] and unsigned_reason on both receipts", () => {
     }
   });
 
-  it("unsigned_reason is null exactly when there is a signature", () => {
+  it("signatures: [] always says why", () => {
     for (const r of [receipt, publicReceipt]) {
       const schema = r === receipt ? ActionReceiptV1 : PublicReceiptV1;
       expect(ok(schema, { ...r, signatures: [], unsigned_reason: null })).toBe(false);
-      expect(ok(schema, { ...r, ...signed, unsigned_reason: "not_signed_yet" })).toBe(false);
+      // ADR-018 §4 as amended by #1390: an older signed version beside unsigned current content.
+      expect(ok(schema, { ...r, ...signed, unsigned_reason: "not_signed_yet" })).toBe(true);
+      expect(ok(schema, { ...r, ...signed, unsigned_reason: "held_for_review" })).toBe(true);
       for (const reason of ["held_for_review", "before_signing_started", "not_signed_yet"])
         expect(ok(schema, { ...r, signatures: [], unsigned_reason: reason }), reason).toBe(true);
       for (const bad of ["invalid", "unsigned", "", 0])
