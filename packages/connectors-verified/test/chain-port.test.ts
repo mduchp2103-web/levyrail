@@ -9,6 +9,8 @@ import {
   type ChainCall,
   SecretUrl,
   callAllowed,
+  checkedCall,
+  isConfiguredSource,
   loadChainSources,
 } from "../src/chain/port.js";
 
@@ -186,5 +188,149 @@ describe("the sources", () => {
     expect(Object.values(sources).flat()).toEqual([]);
     expect(notes).toEqual([]);
     expect(() => loadChainSources({ LEVYRAIL_CHAIN_RPC_BASE_1: "|" })).not.toThrow();
+  });
+});
+
+describe("the review of the port (red before, green after)", () => {
+  const SOL = {
+    commitment: "finalized",
+    encoding: "jsonParsed",
+    maxSupportedTransactionVersion: 0,
+  };
+
+  it("sends only the call it rebuilt from what it checked (S1)", () => {
+    const inherited = Object.assign(Object.create(SOL) as object, {
+      minContextSlot: 1,
+      encoding2: "x",
+      rewards: true,
+    });
+    class Odd {
+      commitment = "finalized";
+      encoding = "json";
+      maxSupportedTransactionVersion = 0;
+      toJSON() {
+        return { commitment: "processed" };
+      }
+    }
+    for (const config of [inherited, new Odd()])
+      expect(checkedCall("solana", call("getTransaction", SIG, config))).toBeNull();
+    // a getter is read once: what is sent is the value that was checked
+    let reads = 0;
+    const flip = {
+      commitment: "finalized",
+      get encoding() {
+        reads++;
+        return reads === 1 ? "json" : "base64";
+      },
+      maxSupportedTransactionVersion: 0,
+    };
+    const sent = checkedCall("solana", call("getTransaction", SIG, flip));
+    expect(JSON.parse(JSON.stringify(sent))).toEqual({
+      method: "getTransaction",
+      params: [
+        SIG,
+        { commitment: "finalized", encoding: "json", maxSupportedTransactionVersion: 0 },
+      ],
+    });
+    let m = 0;
+    const sly = {
+      get method() {
+        m++;
+        return m === 1 ? "eth_chainId" : "eth_sendRawTransaction";
+      },
+      params: [],
+    };
+    expect(JSON.parse(JSON.stringify(checkedCall("evm", sly)))).toEqual({
+      method: "eth_chainId",
+      params: [],
+    });
+    const arr: unknown[] = [];
+    (arr as unknown as { toJSON: () => unknown }).toJSON = () => ["0xdead"];
+    expect(JSON.stringify(checkedCall("evm", { method: "eth_chainId", params: arr }))).toBe(
+      '{"method":"eth_chainId","params":[]}',
+    );
+    expect(Object.isFrozen(checkedCall("evm", call("eth_chainId")))).toBe(true);
+  });
+
+  it("refuses an unknown family (S2)", () => {
+    for (const family of [undefined, "solana ", "cosmos", ""])
+      expect(callAllowed(family as unknown as "evm", call("getGenesisHash")), String(family)).toBe(
+        false,
+      );
+  });
+
+  it("takes a trailing dot as the same host, and refuses credentials or a fragment (S3, S4)", () => {
+    const { sources, notes } = loadChainSources({
+      LEVYRAIL_CHAIN_RPC_BASE_1: "a|https://rpc.example.com/k",
+      LEVYRAIL_CHAIN_RPC_BASE_2: "b|https://rpc.example.com./k",
+      LEVYRAIL_CHAIN_RPC_BASE_SEPOLIA_1: "c|https://user:pass@rpc.example.com/k",
+      LEVYRAIL_CHAIN_RPC_BASE_SEPOLIA_2: "d|https://rpc.example.com@evil.example/k",
+      LEVYRAIL_CHAIN_RPC_SOLANA_1: "e|https://x.example/k#frag",
+    });
+    expect(sources["eip155:8453"]?.map((s) => s.label)).toEqual(["a"]);
+    expect(
+      Object.values(sources)
+        .flat()
+        .map((s) => s.label),
+    ).toEqual(["a"]);
+    expect(notes.map((n) => [n.label, n.problem])).toEqual([
+      ["b", "same_host"],
+      ["c", "malformed"],
+      ["d", "malformed"],
+      ["e", "malformed"],
+    ]);
+  });
+
+  it("has no inherited network, is frozen, and marks only the sources it made (N1, N2)", () => {
+    const loaded = loadChainSources({ LEVYRAIL_CHAIN_RPC_BASE_1: "a|https://a.example.com/" });
+    expect(loaded.sources["constructor"]).toBeUndefined();
+    expect(Object.isFrozen(loaded.sources)).toBe(true);
+    const made = loaded.sources["eip155:8453"]?.[0];
+    if (made === undefined) throw new Error("fixture");
+    expect(isConfiguredSource(made)).toBe(true);
+    expect(isConfiguredSource({ ...made })).toBe(false);
+  });
+
+  it("takes a Solana signature only as 64 bytes, as the transaction id (N3)", () => {
+    expect(callAllowed("solana", call("getTransaction", "z".repeat(88), SOL))).toBe(false);
+    expect(callAllowed("solana", call("getTransaction", "1".repeat(63), SOL))).toBe(false);
+  });
+
+  it("allows exactly the listed methods, no more (N4)", () => {
+    const sample: Record<string, unknown[]> = {
+      eth_chainId: [],
+      eth_getTransactionReceipt: [HASH],
+      eth_getTransactionByHash: [HASH],
+      eth_getBlockByNumber: ["finalized", false],
+      getTransaction: [SIG, SOL],
+      getGenesisHash: [],
+    };
+    for (const family of ["evm", "solana"] as const) {
+      const listed: readonly string[] = CHAIN_METHODS[family];
+      for (const [method, params] of Object.entries(sample))
+        expect(callAllowed(family, { method, params }), `${family} ${method}`).toBe(
+          listed.includes(method),
+        );
+    }
+  });
+
+  it("shows no URL by any copy of a source (N5)", () => {
+    const loaded = loadChainSources({ LEVYRAIL_CHAIN_RPC_BASE_1: "a|https://a.example.com/KEY" });
+    const s = loaded.sources["eip155:8453"]?.[0];
+    if (s === undefined) throw new Error("fixture");
+    for (const shown of [
+      // eslint-disable-next-line @typescript-eslint/no-misused-spread -- the copy is the test
+      JSON.stringify(structuredClone({ ...s, url: { ...s.url } })),
+      JSON.stringify(Object.entries(s.url)),
+      inspect(s, { customInspect: false, depth: 5 }),
+      inspect({ ...s }),
+    ])
+      expect(shown).not.toContain("KEY");
+    // several bars, or spaces around the label, are refused
+    const { notes } = loadChainSources({
+      LEVYRAIL_CHAIN_RPC_BASE_1: "a|b|https://a.example.com/",
+      LEVYRAIL_CHAIN_RPC_BASE_2: " a|https://b.example.com/",
+    });
+    expect(notes.map((n) => n.problem)).toEqual(["malformed", "malformed"]);
   });
 });

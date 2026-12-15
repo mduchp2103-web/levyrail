@@ -4,7 +4,7 @@
 // environment with each URL kept out of every log, error, job payload and evidence. The worker
 // supplies the transport (POST, the configured origin only, no redirect, the `bounded-http` time
 // and size limits) and parses quantities only as `bigint` from hex strings.
-import type { ChainFamily } from "./shared.js";
+import { type ChainFamily, transactionIdOf } from "./shared.js";
 
 export const CHAIN_READ_PORT = "chain_read";
 
@@ -34,62 +34,87 @@ export interface ChainCall {
 
 const HASH = /^0x[0-9a-f]{64}$/;
 const QUANTITY = /^0x(0|[1-9a-f][0-9a-f]{0,15})$/;
-const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 const SOLANA_ENCODINGS: readonly string[] = ["json", "jsonParsed"];
 
-const isPlain = (x: unknown): x is Record<string, unknown> =>
-  typeof x === "object" && x !== null && !Array.isArray(x);
+const call = (method: string, params: unknown[]): ChainCall =>
+  Object.freeze({ method, params: Object.freeze(params) });
 
 /**
- * `true` when this call may be sent to an origin of this family: a listed method with exactly the
- * parameters the check uses (ADR-019 §2.7; ADR-019a §3.2 and §3a.3). Everything else is refused
- * before it leaves, so a bug in a chain file cannot widen what the port sends.
+ * The call this family's origin may be sent, rebuilt from the primitives that were checked, or
+ * `null` (ADR-019 §2.7; ADR-019a §3.2, §3a.3, §3a.8): a listed method with exactly the parameters
+ * the check uses. The port sends only the returned call, never the one it was given, so a getter,
+ * an inherited key or a `toJSON` cannot make what is sent differ from what was checked, and a bug
+ * in a chain file cannot widen what the port sends. An unknown family is refused (default deny).
  */
-export const callAllowed = (family: ChainFamily, call: ChainCall): boolean => {
-  const { method, params } = call;
-  if (!Array.isArray(params)) return false;
+export const checkedCall = (family: ChainFamily, given: ChainCall): ChainCall | null => {
+  // each field is read once; only those values are used below
+  const method: unknown = given.method;
+  const raw: unknown = given.params;
+  if (!Array.isArray(raw) || Object.getPrototypeOf(raw) !== Array.prototype) return null;
+  const params = Array.from(raw as unknown[]);
+  const [first, second] = params;
   if (family === "evm") {
     switch (method) {
       case "eth_chainId":
-        return params.length === 0;
+        return params.length === 0 ? call(method, []) : null;
       case "eth_getTransactionReceipt":
       case "eth_getTransactionByHash":
-        return params.length === 1 && typeof params[0] === "string" && HASH.test(params[0]);
-      case "eth_getBlockByNumber": {
+        return params.length === 1 && typeof first === "string" && HASH.test(first)
+          ? call(method, [first])
+          : null;
+      case "eth_getBlockByNumber":
         // a block by number or the `finalized` tag, never with transaction bodies
-        const [block, full] = params as [unknown, unknown];
-        return (
-          params.length === 2 &&
-          (block === "finalized" || (typeof block === "string" && QUANTITY.test(block))) &&
-          full === false
-        );
-      }
+        return params.length === 2 &&
+          typeof first === "string" &&
+          (first === "finalized" || QUANTITY.test(first)) &&
+          second === false
+          ? call(method, [first, false])
+          : null;
       default:
-        return false;
+        return null;
     }
   }
+  // the type says a family, but the value is checked: an unknown one is refused (default deny)
+  if ((family as string) !== "solana") return null;
   switch (method) {
     case "getGenesisHash":
-      return params.length === 0;
+      return params.length === 0 ? call(method, []) : null;
     case "getTransaction": {
-      // the two reads of §3a.3, finalized, versioned transactions up to version 0
-      const [signature, config] = params as [unknown, unknown];
-      return (
-        params.length === 2 &&
-        typeof signature === "string" &&
-        SIGNATURE.test(signature) &&
-        isPlain(config) &&
-        Object.keys(config).length === 3 &&
-        config.commitment === "finalized" &&
-        typeof config.encoding === "string" &&
-        SOLANA_ENCODINGS.includes(config.encoding) &&
-        config.maxSupportedTransactionVersion === 0
-      );
+      // the two reads of §3a.3: finalized, versioned transactions up to version 0
+      if (params.length !== 2 || typeof first !== "string") return null;
+      if (transactionIdOf("solana:", first) === null) return null;
+      if (typeof second !== "object" || second === null || Array.isArray(second)) return null;
+      const proto: unknown = Object.getPrototypeOf(second);
+      if (proto !== Object.prototype && proto !== null) return null;
+      const keys = Object.keys(second);
+      const own = (k: string) => Object.hasOwn(second, k);
+      if (
+        keys.length !== 3 ||
+        !["commitment", "encoding", "maxSupportedTransactionVersion"].every(own)
+      )
+        return null;
+      const config = second as Record<string, unknown>;
+      const commitment = config.commitment;
+      const encoding = config.encoding;
+      const version = config.maxSupportedTransactionVersion;
+      return commitment === "finalized" &&
+        typeof encoding === "string" &&
+        SOLANA_ENCODINGS.includes(encoding) &&
+        version === 0
+        ? call(method, [
+            first,
+            Object.freeze({ commitment, encoding, maxSupportedTransactionVersion: 0 }),
+          ])
+        : null;
     }
     default:
-      return false;
+      return null;
   }
 };
+
+/** `true` when `checkedCall` allows this call. */
+export const callAllowed = (family: ChainFamily, given: ChainCall): boolean =>
+  checkedCall(family, given) !== null;
 
 /**
  * A source's URL, which may hold a key in its path (ADR-019 §2.6): it never prints. `String()`,
@@ -158,6 +183,11 @@ export interface ChainSources {
   readonly notes: readonly SourceNote[];
 }
 
+/** The sources `loadChainSources` made; the port sends to no other (ADR-019 §2.7). */
+const CONFIGURED = new WeakSet<ChainSource>();
+/** `true` only for a source the loader made from the worker's environment. */
+export const isConfiguredSource = (source: ChainSource): boolean => CONFIGURED.has(source);
+
 const LABEL = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 /**
@@ -169,7 +199,8 @@ const LABEL = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 export const loadChainSources = (
   env: Readonly<Record<string, string | undefined>>,
 ): ChainSources => {
-  const sources: Record<string, ChainSource[]> = {};
+  // no prototype: an unknown network reads `undefined`, never an inherited member
+  const sources = Object.create(null) as Record<string, readonly ChainSource[]>;
   const notes: SourceNote[] = [];
   for (const [network, variables] of Object.entries(CHAIN_SOURCE_VARIABLES)) {
     const family: ChainFamily = network.startsWith("eip155:") ? "evm" : "solana";
@@ -196,22 +227,35 @@ export const loadChainSources = (
         note("not_https");
         continue;
       }
+      // credentials or a fragment in the URL: a transport would echo them in its own errors
+      if (url.username !== "" || url.password !== "" || url.hash !== "") {
+        note("malformed");
+        continue;
+      }
+      // one host however it is spelled: `URL` lower-cases it and maps IDN to punycode; a trailing
+      // dot names the same host. Two hosts of one provider (or a name and its IP) cannot be told
+      // apart here: the runbook names two different operators (ADR-019 §2.6).
+      const host = url.hostname.endsWith(".") ? url.hostname.slice(0, -1) : url.hostname;
       if (usable.some((u) => u.source.label === named)) {
         note("same_label");
         continue;
       }
-      if (usable.some((u) => u.host === url.hostname)) {
+      if (usable.some((u) => u.host === host)) {
         note("same_host");
         continue;
       }
-      usable.push({
-        source: { label: named, network, family, url: new SecretUrl(url.href) },
-        host: url.hostname,
+      const source: ChainSource = Object.freeze({
+        label: named,
+        network,
+        family,
+        url: new SecretUrl(url.href),
       });
+      CONFIGURED.add(source);
+      usable.push({ source, host });
     }
-    sources[network] = usable.map((u) => u.source);
+    sources[network] = Object.freeze(usable.map((u) => u.source));
   }
-  return { sources, notes };
+  return Object.freeze({ sources: Object.freeze(sources), notes: Object.freeze(notes) });
 };
 
 /** What the port answers: the JSON-RPC `result`, or why there is none (never the URL). */
@@ -228,7 +272,8 @@ export type ChainReadAnswer =
     };
 
 /**
- * The worker's port: one call to one configured source. It must refuse, without sending, a call
- * that `callAllowed` refuses for the source's family.
+ * The worker's port: one call to one configured source. Before sending it refuses (`refused`) a
+ * source for which `isConfiguredSource` is false, and sends only what `checkedCall` returns for the
+ * source's family, never the call it was given.
  */
 export type ChainReadPort = (source: ChainSource, call: ChainCall) => Promise<ChainReadAnswer>;
