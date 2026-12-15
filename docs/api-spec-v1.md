@@ -1373,6 +1373,97 @@ validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spell
   did not, or another save came after. Another org's wallet with the same key is never involved:
   a version is judged against the org's own row only.
 
+### 4.14a The on-chain check `chain_payment` (`planned`)
+
+ADR-019 and ADR-019a (§3a wins where they differ). Nothing in this section is served yet; the
+sections above stay as they are until each part ships, and a client treats every field below as
+absent until then.
+
+**The nonce on the token.** The token response of an `x402.payment` action (§4.2) gains one
+additive field `x402`: `{ "nonce" }`, `0x` and 64 lower-case hex digits. It is drawn once per
+action, the first time a token is issued, and every answer for the action, a replay included,
+returns the same value. It is not secret. The agent uses it as the EIP-3009 `nonce` on Base, and as
+the Memo v2 data (the same 64 hex without `0x`) on Solana, with the wallet as the memo's one signer
+account; `@levyrail/sdk`, `@levyrail/mcp-server` and `@levyrail/agentkit` do both. Any other action
+type has no `x402` field. A payment without this nonce still goes through, but its receipt can never
+be `VERIFIED` or `FAILED` by this check (`unbound_transfer`).
+
+**The check.** On a mainnet network, while the operator's switch for on-chain checks is on, an
+`x402.payment` plans one check, `chain_payment` (`verification.planned_checks`). On a test network
+it is planned too. After a `succeeded` report that names a transaction, the server reads that
+transaction from two independent sources and compares it with the **approved** snapshot and the
+action's nonce, never with the report. Only a read can set the result: a report never does.
+
+- `pass`: final on both sources, which agree; one transfer bound to this action (its nonce, and on
+  Solana the wallet's signed memo), with the approved network, asset, payer, payee and amount
+  (exactly: one unit more is `fail`); no refund in the transaction. This is the one result that
+  can make the receipt `VERIFIED` (hard rule 6).
+- `fail`: only positive evidence that the claim is false. A bound transfer with another payee or
+  another amount, or a failed transaction whose binding is visible. The evidence names which
+  (`failed`).
+- `unknown`, with one reason. **Terminal** reasons end the check and list the action for manual
+  review; the others are read again (from 1 minute, doubling, at most hourly, for at most 24 hours).
+
+| Reason                            | Terminal  | Meaning                                                                   |
+| --------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `network_disabled`                | yes       | the operator switched on-chain checks off for this network                |
+| `no_sources`                      | yes       | fewer than two usable sources are configured                              |
+| `source_unreachable`              | no        | a source did not answer                                                   |
+| `source_unusable`                 | no        | a source answered something that cannot be read                           |
+| `sources_disagree`                | no        | the two sources differ on the reading                                     |
+| `not_found`                       | after 1 h | no source knows the transaction (a malformed id: at once)                 |
+| `unsupported_transaction_version` | yes       | a Solana transaction newer than this check reads                          |
+| `unsupported_transaction`         | yes       | the transaction itself cannot be judged (an owner, mint or amount)        |
+| `pending_finality`                | no        | not final yet                                                             |
+| `clock_anomaly`                   | yes       | a block more than 60 seconds before the nonce was drawn                   |
+| `unbound_transfer`                | yes       | no transfer bound to this action (another nonce, no nonce, a seller memo) |
+| `unsupported_signer`              | yes       | a Solana transfer signed by a delegate or a multisig                      |
+| `unsupported_destination`         | yes       | paid to another account of the payee                                      |
+| `binding_unconfirmed`             | yes       | Solana, until its binding is proven on a real network (ADR-019a §3a.4)    |
+| `refund_in_transaction`           | yes       | the payee pays back in the same transaction                               |
+| `split_payment`                   | yes       | the payer pays the payee and someone else in one transaction              |
+| `multiple_matches`                | yes       | more than one bound transfer                                              |
+| `finality_timeout`                | yes       | not confirmed within 24 hours                                             |
+| `recheck_limit`                   | yes       | the org already has 20 checks waiting to be read again                    |
+
+The reasons are an open set for a client: one it does not know reads as "held for review". When
+several apply, the order of ADR-019a §3a.5 decides.
+
+**The evidence** (private receipt only, under the result): `network`, `transaction` (as reported),
+`block` (`number` on Base or `slot` on Solana, a decimal string, and its `hash`), `position` (the
+`Transfer` log index on Base; the outer and inner instruction index on Solana), `payer`, `payee`,
+`asset`, `amount` (atomic string), `nonce_matched`, `final`, `sources` (each `{ "label",
+"reading_sha256" }`, two for a `pass`), `reason` (`null` on a `pass`), `failed` (`payee`, `amount`
+or `failed_transaction`; empty unless `fail`), `builder_codes` (Base only, information:
+`{ "read": "ok" | "unavailable", "present", "levyrail_in_s" }`, else `null`) and `read_at`. A field
+the read did not reach is `null`. No source URL or key is ever part of it. The full reading of each
+source is stored with the result and is not on the receipt.
+
+**What a person sees** (receipt texts): `pass` "Payment confirmed on chain"; `unbound_transfer`
+"Payment not linked to this action (it did not use Levyrail's nonce)"; `binding_unconfirmed`
+"Payment found on chain; its link to this action is not yet confirmed: held for review";
+`network_disabled` "Not checked on chain: checks for this network are switched off";
+`finality_timeout` "Not confirmed on chain within 24 h: held for review"; any other terminal
+reason "Could not confirm on chain: held for review"; a re-checked reason "Checking on chain".
+Nothing reads as a guarantee of the payment, custody or compliance (hard rule 10).
+
+**Test networks.** The receipt's `x402` block gains `testnet` (a boolean, from the closed list).
+A test-network receipt reads "test network", is never signed and cannot be published, and a
+`VERIFIED` on it is never shown as real money.
+
+**The public receipt** (§6.6, mainnet only, once published). A passing `chain_payment` counts as
+a public check: it appears in `verification.checks` with its name, result and time only. The
+public receipt and the signed payload carry no transaction id, address, amount, block or reason;
+those stay in the private evidence. The paid resource's host may still appear as `target.host`, and
+a payee's address is public in its 402 answer, so a reader may find the transfer on chain: the
+publish dialog of an `x402.payment` says so.
+
+**Limits while mainnet is new** (ADR-019a §3a.7). Each mainnet network has a ceiling, the same for
+every org: 1 USDC per payment and 5 USDC per wallet per day at first. The limit that applies is the
+lower of the org's own and the ceiling, at proposal, approval and token issue; a proposal over it
+gets `wallet_limit_exceeded`. A Solana mainnet proposal is `422 invalid_payload` while the switch is
+off.
+
 ### 4.15 Chat approval and alert settings (F2, `implemented`)
 
 docs/debut/f2-chat-approval-spec.md (§2 linking, §5 settings, §7 routes; founder decisions D1–D5).

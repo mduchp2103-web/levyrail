@@ -4,7 +4,7 @@ import { PublicUrlEvidence, RestReadbackEvidence } from "../action-api.js";
 import { AsciiId, Hash, OutRfc3339, Uuid, freeText } from "./common.js";
 import { CostV1 } from "./cost.js";
 import { ReceiptVat } from "./vat.js";
-import { ReceiptX402 } from "./x402.js";
+import { ChainPaymentEvidence, ReceiptX402 } from "./x402.js";
 import {
   ActionTypeName,
   EVIDENCE_LEVELS,
@@ -370,11 +370,43 @@ const connectorReadResult = resultOf("connector_read", ConnectorReadEvidence).su
   },
 );
 
+/**
+ * `chain_payment` (ADR-019 §2.2, ADR-019a §3a; spec §4.14a, `planned`): a pass is a final reading on
+ * two sources of a bound transfer, every field present, no reason and nothing failed; a fail is
+ * positive evidence and names what failed, with no reason; an unknown has a reason and names
+ * nothing failed.
+ */
+export const ChainPaymentResult = resultOf("chain_payment", ChainPaymentEvidence).superRefine(
+  (r, ctx) => {
+    const e = r.evidence;
+    const fail = (message: string, path: string) =>
+      ctx.addIssue({ code: "custom", message, path: ["evidence", path] });
+    if (r.result === "unknown") {
+      if (e.reason === null) fail("an unknown has a reason", "reason");
+      if (e.failed.length > 0) fail("an unknown names nothing failed", "failed");
+      return;
+    }
+    if (e.reason !== null) fail("a pass or a fail has no reason", "reason");
+    if (r.result === "fail") {
+      if (e.failed.length === 0) fail("a fail names what failed", "failed");
+      return;
+    }
+    if (e.failed.length > 0) fail("a pass names nothing failed", "failed");
+    if (e.nonce_matched !== true || e.final !== true)
+      fail("a pass is a final reading of a bound transfer", "final");
+    if (e.sources.length !== 2 || e.sources.some((s) => s.reading_sha256 === null))
+      fail("a pass rests on two sources, each with its reading", "sources");
+    for (const k of ["block", "position", "payer", "payee", "asset", "amount"] as const)
+      if (e[k] === null) fail("a pass holds every field of the transfer", k);
+  },
+);
+
 const VerificationResult = z.discriminatedUnion("check", [
   restReadbackResult,
   publicUrlResult,
   httpCheckResult,
   connectorReadResult,
+  ChainPaymentResult,
 ]);
 /**
  * A result whose evidence was erased with the action's content (LEV-010, ADR-010 §2.5): the verdict

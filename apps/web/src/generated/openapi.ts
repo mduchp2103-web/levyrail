@@ -1450,6 +1450,9 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             snapshot_hash: string;
+            x402?: {
+                nonce: string;
+            };
         };
         ReportResultResponse: {
             /** Format: uuid */
@@ -1936,6 +1939,48 @@ export interface components {
                         failed: ("wrong_parent" | "status" | "currency" | "amount" | "object_older_than_token" | "object_reused" | "text" | "properties" | "title" | "unrecognised") | null;
                         matched_by: ("reported" | "search") | null;
                         error: ("no_credential" | "provider_unavailable" | "read_failed" | "account_mismatch" | "invalid_plan" | "list_truncated" | "read_truncated" | "page_not_found" | "pending" | "ambiguous" | "no_match" | "reported_not_in_payment" | "reported_not_in_channel" | "same_second_as_token" | "item_not_found" | "not_published" | "malformed" | "reported_missing" | "scope_missing" | "unrecognised") | null;
+                    };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
+                    evidence: {
+                        network: string;
+                        transaction: string;
+                        block: {
+                            number: string | null;
+                            slot: string | null;
+                            hash: string;
+                        } | null;
+                        position: {
+                            log_index: number | null;
+                            outer: number | null;
+                            inner: number | null;
+                        } | null;
+                        payer: (string) | null;
+                        payee: (string) | null;
+                        asset: (string) | null;
+                        amount: string | null;
+                        nonce_matched: boolean | null;
+                        final: boolean | null;
+                        sources: {
+                            label: string;
+                            reading_sha256: string | null;
+                        }[];
+                        reason: ("network_disabled" | "no_sources" | "source_unreachable" | "source_unusable" | "sources_disagree" | "not_found" | "unsupported_transaction_version" | "unsupported_transaction" | "pending_finality" | "clock_anomaly" | "unbound_transfer" | "unsupported_signer" | "unsupported_destination" | "binding_unconfirmed" | "refund_in_transaction" | "split_payment" | "multiple_matches" | "finality_timeout" | "recheck_limit") | null;
+                        failed: ("payee" | "amount" | "failed_transaction")[];
+                        builder_codes: {
+                            /** @enum {string} */
+                            read: "ok" | "unavailable";
+                            present: boolean;
+                            levyrail_in_s: boolean;
+                        } | null;
+                        /** Format: date-time */
+                        read_at: string;
                     };
                 } | {
                     /** Format: uuid */
@@ -2433,6 +2478,7 @@ export interface components {
             } | null;
             mismatch: string[];
             note: string;
+            testnet?: boolean;
         };
         AuthProvidersResponse: {
             providers: string[];

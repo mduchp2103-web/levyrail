@@ -116,6 +116,11 @@ export const ReceiptX402 = z
     mismatch: z.array(Code).max(8),
     /** A fixed code: `not_sent_by_levyrail`. An open set. */
     note: Code,
+    /**
+     * True for a test network's token (the closed list): not real money, never signed or
+     * published. Absent before it ships (`planned`, spec §4.14a).
+     */
+    testnet: z.boolean().optional(),
   })
   .strict();
 export type ReceiptX402 = z.infer<typeof ReceiptX402>;
@@ -211,3 +216,86 @@ export const WalletLimitList = z
   })
   .strict();
 export type WalletLimitList = z.infer<typeof WalletLimitList>;
+
+/**
+ * The reasons of an `unknown` `chain_payment` result (ADR-019 §2.2, ADR-019a §3a.5, spec §4.14a).
+ * An open set for a client; the server writes only these. `planned`.
+ */
+export const CHAIN_PAYMENT_REASONS = [
+  "network_disabled",
+  "no_sources",
+  "source_unreachable",
+  "source_unusable",
+  "sources_disagree",
+  "not_found",
+  "unsupported_transaction_version",
+  "unsupported_transaction",
+  "pending_finality",
+  "clock_anomaly",
+  "unbound_transfer",
+  "unsupported_signer",
+  "unsupported_destination",
+  "binding_unconfirmed",
+  "refund_in_transaction",
+  "split_payment",
+  "multiple_matches",
+  "finality_timeout",
+  "recheck_limit",
+] as const;
+/** What a `fail` names (ADR-019a §3a.2, §3a.5); a payer that differs is never a `fail`. */
+export const CHAIN_PAYMENT_FAILED = ["payee", "amount", "failed_transaction"] as const;
+
+/** An address on chain as the evidence stores it: EVM lower-case, or Solana base58 (case kept). */
+const ChainAddress = z.union([AddressOut, z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/)]);
+/** The operator label of a source (ADR-019 §2.6): never its URL. */
+const SourceLabel = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
+/** A decimal string of a block number or slot. */
+const BlockNumber = z.string().regex(/^(0|[1-9][0-9]{0,19})$/);
+
+/**
+ * The private evidence of `chain_payment` (ADR-019 §2.8, ADR-019a §3.5, §3a.6, §4(c); spec §4.14a).
+ * A field the read did not reach is `null`. No source URL or key, ever: a source is its label and
+ * the SHA-256 of its full reading, which is stored with the result and not shown. `planned`.
+ */
+export const ChainPaymentEvidence = z
+  .object({
+    network: Network,
+    /** The transaction id as reported (a malformed one ends `not_found` without a read). */
+    transaction: AsciiId,
+    block: z
+      .object({ number: BlockNumber.nullable(), slot: BlockNumber.nullable(), hash: AsciiId })
+      .strict()
+      .nullable(),
+    /** The `Transfer` log index on Base; the outer and inner instruction index on Solana. */
+    position: z
+      .object({
+        log_index: z.number().int().min(0).nullable(),
+        outer: z.number().int().min(0).nullable(),
+        inner: z.number().int().min(0).nullable(),
+      })
+      .strict()
+      .nullable(),
+    payer: ChainAddress.nullable(),
+    payee: ChainAddress.nullable(),
+    asset: ChainAddress.nullable(),
+    amount: AtomicAmount.nullable(),
+    nonce_matched: z.boolean().nullable(),
+    final: z.boolean().nullable(),
+    sources: z
+      .array(z.object({ label: SourceLabel, reading_sha256: Hash.nullable() }).strict())
+      .max(2),
+    reason: z.enum(CHAIN_PAYMENT_REASONS).nullable(),
+    failed: z.array(z.enum(CHAIN_PAYMENT_FAILED)).max(3),
+    /** Base only, information: never part of the result (ADR-019a §4(c)). */
+    builder_codes: z
+      .object({
+        read: z.enum(["ok", "unavailable"]),
+        present: z.boolean(),
+        levyrail_in_s: z.boolean(),
+      })
+      .strict()
+      .nullable(),
+    read_at: OutRfc3339,
+  })
+  .strict();
+export type ChainPaymentEvidence = z.infer<typeof ChainPaymentEvidence>;

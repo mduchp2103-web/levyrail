@@ -14272,6 +14272,16 @@
           "snapshot_hash": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
+          },
+          "x402": {
+            "type": "object",
+            "properties": {
+              "nonce": {
+                "type": "string",
+                "pattern": "^0x[0-9a-f]{64}$"
+              }
+            },
+            "required": ["nonce"]
           }
         },
         "required": ["action_id", "execution_token", "expires_at", "snapshot_hash"]
@@ -16707,6 +16717,314 @@
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                         },
                         "evidence": {
+                          "type": "object",
+                          "properties": {
+                            "network": {
+                              "type": "string",
+                              "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$"
+                            },
+                            "transaction": {
+                              "type": "string",
+                              "pattern": "^[\\x21-\\x7E]{1,255}$"
+                            },
+                            "block": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "number": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "pattern": "^(0|[1-9][0-9]{0,19})$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "slot": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "pattern": "^(0|[1-9][0-9]{0,19})$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "hash": {
+                                      "type": "string",
+                                      "pattern": "^[\\x21-\\x7E]{1,255}$"
+                                    }
+                                  },
+                                  "required": ["number", "slot", "hash"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "position": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "log_index": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "outer": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "inner": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["log_index", "outer", "inner"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "payer": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^0x[0-9a-f]{40}$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "payee": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^0x[0-9a-f]{40}$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "asset": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^0x[0-9a-f]{40}$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "amount": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^(0|[1-9][0-9]{0,77})$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "nonce_matched": {
+                              "type": ["boolean", "null"]
+                            },
+                            "final": {
+                              "type": ["boolean", "null"]
+                            },
+                            "sources": {
+                              "maxItems": 2,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                                  },
+                                  "reading_sha256": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "pattern": "^[0-9a-f]{64}$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": ["label", "reading_sha256"]
+                              }
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "network_disabled",
+                                    "no_sources",
+                                    "source_unreachable",
+                                    "source_unusable",
+                                    "sources_disagree",
+                                    "not_found",
+                                    "unsupported_transaction_version",
+                                    "unsupported_transaction",
+                                    "pending_finality",
+                                    "clock_anomaly",
+                                    "unbound_transfer",
+                                    "unsupported_signer",
+                                    "unsupported_destination",
+                                    "binding_unconfirmed",
+                                    "refund_in_transaction",
+                                    "split_payment",
+                                    "multiple_matches",
+                                    "finality_timeout",
+                                    "recheck_limit"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "failed": {
+                              "maxItems": 3,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": ["payee", "amount", "failed_transaction"]
+                              }
+                            },
+                            "builder_codes": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "read": {
+                                      "type": "string",
+                                      "enum": ["ok", "unavailable"]
+                                    },
+                                    "present": {
+                                      "type": "boolean"
+                                    },
+                                    "levyrail_in_s": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": ["read", "present", "levyrail_in_s"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "read_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "required": [
+                            "network",
+                            "transaction",
+                            "block",
+                            "position",
+                            "payer",
+                            "payee",
+                            "asset",
+                            "amount",
+                            "nonce_matched",
+                            "final",
+                            "sources",
+                            "reason",
+                            "failed",
+                            "builder_codes",
+                            "read_at"
+                          ]
+                        }
+                      },
+                      "required": ["result_id", "check", "result", "checked_at", "evidence"]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "result_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "check": {
+                          "type": "string",
+                          "x-levyrail-open-set": true
+                        },
+                        "result": {
+                          "type": "string",
+                          "enum": ["pass", "fail", "unknown"]
+                        },
+                        "checked_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "evidence": {
                           "type": "null"
                         }
                       },
@@ -16724,7 +17042,13 @@
                         "check": {
                           "type": "string",
                           "not": {
-                            "enum": ["rest_readback", "public_url", "http_check", "connector_read"]
+                            "enum": [
+                              "rest_readback",
+                              "public_url",
+                              "http_check",
+                              "connector_read",
+                              "chain_payment"
+                            ]
                           },
                           "x-levyrail-open-set": true
                         },
@@ -18844,6 +19168,9 @@
           "note": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "testnet": {
+            "type": "boolean"
           }
         },
         "required": [

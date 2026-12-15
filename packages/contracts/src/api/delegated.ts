@@ -106,6 +106,14 @@ export const ExecutionTokenResponse = z
     execution_token: ExecutionToken,
     expires_at: OutRfc3339,
     snapshot_hash: Hash,
+    /**
+     * Of an `x402.payment` action only (spec §4.14a, `planned`): the payment nonce, drawn once per
+     * action and the same in every answer. It is not secret.
+     */
+    x402: z
+      .object({ nonce: z.string().regex(/^0x[0-9a-f]{64}$/) })
+      .strict()
+      .optional(),
   })
   .strict();
 export type ExecutionTokenResponse = z.infer<typeof ExecutionTokenResponse>;
