@@ -1,5 +1,5 @@
 {
-  "_about": "Shared vectors for the RFC 8785 canonicalizer and the signed receipt payload (ADR-018 \u00a72, \u00a76; ADR-020 \u00a73.6). Used by the TypeScript SDK and, later, the Python SDK. No keys here: the JWS vectors, with test keys made for them and marked so, are in their own file.",
+  "_about": "RFC 8785 vectors for the canonicalizer of ADR-018 \u00a76, shared by the TypeScript and Python SDKs. `canonicalize`: input JSON text and its canonical form. `refuse`: JSON text that has no canonical form; parsing or canonicalizing it fails. Written by generate.py.",
   "canonicalize": [
     {
       "name": "RFC 8785 \u00a73.2.2 example: numbers, string escapes, literals",
@@ -22,9 +22,49 @@
       "expected": "[0,1,100,1e+21,1e-7,123456789012345680000,0.1]"
     },
     {
+      "name": "numbers are IEEE 754 doubles in ECMAScript form, however they are spelled",
+      "input_json": "[1E20, 1.0, 9007199254740993, 0.000001, 5e-324, 1.7976931348623157e308, -1.5e-10]",
+      "expected": "[100000000000000000000,1,9007199254740992,0.000001,5e-324,1.7976931348623157e+308,-1.5e-10]"
+    },
+    {
       "name": "control characters escaped in short form where JSON has one, else \\u00XX lower case",
       "input_json": "[\"\\u0008\\u0009\\u000a\\u000c\\u000d\\u0001\\u001f\\u007f\"]",
       "expected": "[\"\\b\\t\\n\\f\\r\\u0001\\u001f\u007f\"]"
+    },
+    {
+      "name": "U+2028 and U+2029 stay as they are",
+      "input_json": "[\"\\u2028\\u2029\"]",
+      "expected": "[\"\u2028\u2029\"]"
+    }
+  ],
+  "refuse": [
+    {
+      "name": "a lone high surrogate",
+      "input_json": "\"\\ud800\""
+    },
+    {
+      "name": "a lone low surrogate",
+      "input_json": "\"a\\udc00\""
+    },
+    {
+      "name": "a lone surrogate in a member name",
+      "input_json": "{\"\\udbff\":1}"
+    },
+    {
+      "name": "NaN",
+      "input_json": "[NaN]"
+    },
+    {
+      "name": "Infinity",
+      "input_json": "[Infinity]"
+    },
+    {
+      "name": "-Infinity",
+      "input_json": "[-Infinity]"
+    },
+    {
+      "name": "a number too large for a double",
+      "input_json": "[1e400]"
     }
   ]
 }

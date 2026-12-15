@@ -7,6 +7,7 @@ import {
   canonicalize,
   CanonicalizeError,
   checkSignedReceiptPayload,
+  MAX_DEPTH,
 } from "../src/index.js";
 
 const fixture = (name: string): unknown =>
@@ -17,8 +18,9 @@ const fixture = (name: string): unknown =>
     ),
   );
 
-const { canonicalize: canonCases } = fixture("canonicalize.json") as {
+const { canonicalize: canonCases, refuse } = fixture("canonicalize.json") as {
   canonicalize: { name: string; input_json: string; expected: string }[];
+  refuse: { name: string; input_json: string }[];
 };
 const payloads = fixture("payloads.json") as {
   valid: { name: string; payload: unknown; canonical: string }[];
@@ -28,6 +30,24 @@ const payloads = fixture("payloads.json") as {
 describe("canonicalize (RFC 8785)", () => {
   it.each(canonCases)("$name", ({ input_json, expected }) => {
     expect(canonicalize(JSON.parse(input_json))).toBe(expected);
+  });
+
+  it.each(refuse)("has no form for: $name", ({ input_json }) => {
+    expect(() => canonicalize(JSON.parse(input_json))).toThrow();
+  });
+
+  it("refuses holes, symbol keys, non-enumerable properties and deep nesting", () => {
+    const sym: Record<string | symbol, unknown> = { a: 1 };
+    sym[Symbol("s")] = 2;
+    const hidden = Object.defineProperty({ a: 1 }, "b", { value: 2, enumerable: false });
+    let deep: unknown = [];
+    for (let i = 0; i < MAX_DEPTH; i++) deep = [deep];
+    // eslint-disable-next-line no-sparse-arrays
+    for (const bad of [[, 1], new Array(2), sym, hidden, deep])
+      expect(() => canonicalize(bad)).toThrow(CanonicalizeError);
+    let ok: unknown = [];
+    for (let i = 1; i < MAX_DEPTH; i++) ok = [ok];
+    expect(canonicalize(ok)).toBe("[".repeat(MAX_DEPTH) + "]".repeat(MAX_DEPTH));
   });
 
   it("gives the UTF-8 bytes of the canonical text", () => {
@@ -82,7 +102,15 @@ describe("checkSignedReceiptPayload (ADR-018 §2, ADR-020 §3.6)", () => {
     if (!r.ok) expect(r.path).toBe(path);
   });
 
-  it("refuses null and strings as a payload", () => {
+  it("refuses null and strings as a payload, and a hole in checks", () => {
     for (const bad of [null, "x", 1, []]) expect(checkSignedReceiptPayload(bad).ok).toBe(false);
+    const base = payloads.valid[0]?.payload as { verification: { checks: unknown[] } };
+    const holed = { ...base, verification: { ...base.verification, checks: [] as unknown[] } };
+    holed.verification.checks[1] = base.verification.checks[0];
+    expect(checkSignedReceiptPayload(holed)).toEqual({
+      ok: false,
+      path: "$.verification.checks[0]",
+      problem: "not an object",
+    });
   });
 });

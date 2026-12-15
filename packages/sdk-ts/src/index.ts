@@ -14,7 +14,12 @@ export type {
   ProposeBody,
   ProposeReply,
 } from "./client.js";
-export { canonicalBytes, canonicalize, CanonicalizeError } from "./receipt/canonicalize.js";
+export {
+  canonicalBytes,
+  canonicalize,
+  CanonicalizeError,
+  MAX_DEPTH,
+} from "./receipt/canonicalize.js";
 export type { JsonValue } from "./receipt/canonicalize.js";
 export {
   checkSignedReceiptPayload,

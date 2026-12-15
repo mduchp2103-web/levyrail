@@ -11,15 +11,29 @@ export class CanonicalizeError extends Error {
   override readonly name = "CanonicalizeError";
 }
 
-// A lone surrogate is not valid Unicode, so RFC 8785 §3.2.2.2 leaves it no form.
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+/** Nesting deeper than this is refused: a signed payload is four levels deep (ADR-018 §2). */
+export const MAX_DEPTH = 64;
+
+// A lone surrogate is not valid Unicode, so RFC 8785 §3.2.2.2 leaves it no form. A loop, not a
+// regular expression with a lookbehind, so that older engines can load the SDK.
+const hasLoneSurrogate = (s: string): boolean => {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      const n = s.charCodeAt(i + 1);
+      if (!(n >= 0xdc00 && n <= 0xdfff)) return true;
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) return true;
+  }
+  return false;
+};
 
 const str = (s: string, path: string): string => {
-  if (LONE_SURROGATE.test(s)) throw new CanonicalizeError(`${path}: a lone surrogate`);
+  if (hasLoneSurrogate(s)) throw new CanonicalizeError(`${path}: a lone surrogate`);
   return JSON.stringify(s);
 };
 
-const serialize = (v: unknown, path: string, seen: Set<object>): string => {
+const serialize = (v: unknown, path: string, seen: Set<object>, depth: number): string => {
   if (v === null) return "null";
   switch (typeof v) {
     case "boolean":
@@ -36,21 +50,36 @@ const serialize = (v: unknown, path: string, seen: Set<object>): string => {
       throw new CanonicalizeError(`${path}: ${typeof v} is not JSON`);
   }
   const o = v;
+  if (depth >= MAX_DEPTH)
+    throw new CanonicalizeError(`${path}: nested deeper than ${String(MAX_DEPTH)}`);
   if (seen.has(o)) throw new CanonicalizeError(`${path}: a cycle`);
+  // Refuse what would otherwise be dropped silently: a signer must not sign less than it was given.
+  if (Object.getOwnPropertySymbols(o).length > 0)
+    throw new CanonicalizeError(`${path}: a symbol-keyed property`);
   seen.add(o);
   let out: string;
   if (Array.isArray(o)) {
-    out = `[${o.map((x, i) => serialize(x, `${path}[${String(i)}]`, seen)).join(",")}]`;
+    const items: string[] = [];
+    // An index loop, so a hole of a sparse array reaches the `undefined` refusal.
+    for (let i = 0; i < o.length; i++) {
+      const p = `${path}[${String(i)}]`;
+      const x: unknown = o[i];
+      if (x === undefined) throw new CanonicalizeError(`${p}: undefined is not JSON`);
+      items.push(serialize(x, p, seen, depth + 1));
+    }
+    out = `[${items.join(",")}]`;
   } else {
     const proto = Object.getPrototypeOf(o) as unknown;
     if (proto !== Object.prototype && proto !== null)
       throw new CanonicalizeError(`${path}: not a plain object`);
+    if (Object.getOwnPropertyNames(o).length !== Object.keys(o).length)
+      throw new CanonicalizeError(`${path}: a non-enumerable property`);
     const names = Object.keys(o).sort();
     out = `{${names
       .map((k) => {
         const x = (o as Record<string, unknown>)[k];
         if (x === undefined) throw new CanonicalizeError(`${path}.${k}: undefined is not JSON`);
-        return `${str(k, path)}:${serialize(x, `${path}.${k}`, seen)}`;
+        return `${str(k, path)}:${serialize(x, `${path}.${k}`, seen, depth + 1)}`;
       })
       .join(",")}}`;
   }
@@ -59,7 +88,7 @@ const serialize = (v: unknown, path: string, seen: Set<object>): string => {
 };
 
 /** The RFC 8785 text of `value`. Throws `CanonicalizeError` for a value it has no form for. */
-export const canonicalize = (value: unknown): string => serialize(value, "$", new Set());
+export const canonicalize = (value: unknown): string => serialize(value, "$", new Set(), 0);
 
 /** The RFC 8785 bytes of `value` in UTF-8: what Levyrail signs (ADR-018 §2). */
 export const canonicalBytes = (value: unknown): Uint8Array =>
