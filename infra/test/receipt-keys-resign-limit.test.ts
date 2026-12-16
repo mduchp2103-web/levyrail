@@ -60,12 +60,13 @@ describe("receipt-keys.sh resign: the manual-review list is capped and says so",
     const r = go(101);
     expect(r.code, r.out).toBe(0);
     expect(listed(r.out)).toBe(100);
-    expect(r.out).toContain("resign: and more: the list shows the first 100 only");
+    expect(r.out).toContain("resign: and more: only the first 100 by action id are shown");
     expect(r.out).not.toContain(ids(101)[100] ?? "never");
   });
 
   it("none: no review section at all", () => {
     const r = go(0);
+    expect(r.code, r.out).toBe(0);
     expect(r.out).not.toContain("manual review");
   });
 });

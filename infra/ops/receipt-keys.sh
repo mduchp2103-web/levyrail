@@ -291,7 +291,7 @@ SQL
     mapfile -t ids <<<"$review"
     printf '  %s\n' "${ids[@]:0:100}"
     if (( ${#ids[@]} > 100 )); then
-      echo "resign: and more: the list shows the first 100 only; handle them and run resign again to see the rest."
+      echo "resign: and more: only the first 100 by action id are shown; more actions need manual review."
     fi
   fi
   exit 0
