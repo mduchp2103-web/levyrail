@@ -1581,7 +1581,7 @@ export const planReservations = pgTable(
   "plan_reservations",
   {
     id: pk(),
-    /** Lower-cased only (no other normalisation: `a+b@…` and dots stay as typed). */
+    /** Trimmed, NFC and lower case, nothing else: `a+b@…` and dots stay as typed. */
     email: text("email").notNull(),
     plan: text("plan").notNull(),
     clients: integer("clients").notNull(),

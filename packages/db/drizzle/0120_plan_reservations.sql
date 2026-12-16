@@ -35,7 +35,7 @@ REVOKE ALL ON "plan_reservations" FROM PUBLIC;
 --> statement-breakpoint
 ALTER TABLE "plan_reservations" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
--- The e-mail is lower-cased only (ADR-022 §4); the caller passes it trimmed and in NFC, as the
+-- The e-mail is lower-cased only, besides trim and NFC (ADR-022 §4); the caller passes it so, as the
 -- contract's normalizeEmail gives it, and anything else is refused, never rewritten. These checks
 -- must stay in lock-step with the table's: an input the function accepts and the table refuses would
 -- fail with a check violation whose `detail` ("Failing row contains …") carries the address.
@@ -52,6 +52,7 @@ BEGIN
      OR pg_catalog.octet_length(v_email) NOT BETWEEN 3 AND 254
      OR v_email !~ '^[^@[:space:]]+@[^@[:space:]]+$'
      OR v_email IS NOT NFC NORMALIZED
+     OR v_email <> pg_catalog.lower(v_email)
      OR v_email ~ '[[:cntrl:]\u0085\u00A0\u1680\u180E\u2000-\u200F\u2028-\u202F\u205F\u2060\u3000\uFEFF]' THEN
     RAISE EXCEPTION 'reserve_plan: invalid email' USING ERRCODE = 'invalid_parameter_value';
   END IF;

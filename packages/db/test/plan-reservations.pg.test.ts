@@ -5,7 +5,7 @@
 import { inspect } from "node:util";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { type PlanReservationInput, reservePlan } from "../src/index.js";
+import { type PlanReservationInput, ReservePlanError, reservePlan } from "../src/index.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 type Row = {
@@ -160,6 +160,7 @@ describePg("plan_reservations and reserve_plan (0120, real Postgres)", () => {
       [{ clients: -5 }, /clients must be 1 to 1000/],
       [{ consent: false }, /consent is required/],
       [{ consentTextVersion: "" }, /invalid consent_text_version/],
+      [{ consentTextVersion: "plan-reservation-v0\n" }, /invalid consent_text_version/],
       [{ consentTextVersion: "Plan-v1" }, /invalid consent_text_version/],
       [{ consentTextVersion: "-v1" }, /invalid consent_text_version/],
       [{ consentTextVersion: "v1 " }, /invalid consent_text_version/],
@@ -177,14 +178,18 @@ describePg("plan_reservations and reserve_plan (0120, real Postgres)", () => {
     for (const [over, msg] of bad) {
       const input = ok({ email, ...over });
       let whole = "";
+      let thrown: unknown;
       await expectDbError(
         reservePlan(pgx.app, input).catch((e: unknown) => {
           // Everything a logger could print: every field (detail, where, query, params, cause …).
           whole = inspect(e, { depth: 10, showHidden: true });
+          thrown = e;
           throw e;
         }),
         msg,
       );
+      expect(thrown).toBeInstanceOf(ReservePlanError);
+      expect((thrown as ReservePlanError).code).toBe("22023");
       expect(whole).toContain("reserve_plan: ");
       // Not the address as sent, nor its local part (the stack's package paths hold other "@"s).
       expect(whole).not.toContain(input.email);
@@ -206,6 +211,31 @@ describePg("plan_reservations and reserve_plan (0120, real Postgres)", () => {
       sql`select count(*)::int as c from plan_reservations where email like 'refused%' or email like '%refused%'`,
     );
     expect(all?.c).toBe(0);
+  });
+
+  it("any other database error comes back fixed, with its SQLSTATE and without the address (C4 S1)", async () => {
+    // Setup only, as the owner: a table check the function does not know, so an input the
+    // function accepts fails at the table with a check violation whose detail names the row.
+    await pgx.adminPool.query(
+      "alter table plan_reservations add constraint plan_reservations_test_trap check (email not like 'trap%') not valid",
+    );
+    try {
+      const email = addr("trap");
+      let thrown: unknown;
+      await reservePlan(pgx.app, ok({ email })).catch((e: unknown) => {
+        thrown = e;
+      });
+      expect(thrown).toBeInstanceOf(ReservePlanError);
+      expect(thrown).toMatchObject({ message: "reserve_plan failed", code: "23514" });
+      const whole = inspect(thrown, { depth: 10, showHidden: true });
+      expect(whole).not.toContain(email);
+      expect(whole).not.toContain(email.split("@")[0] ?? email);
+      expect(await rowsOf(email)).toEqual([]);
+    } finally {
+      await pgx.adminPool.query(
+        "alter table plan_reservations drop constraint plan_reservations_test_trap",
+      );
+    }
   });
 
   it("the table repeats every rule, so even the owner cannot store what the function refuses", async () => {
