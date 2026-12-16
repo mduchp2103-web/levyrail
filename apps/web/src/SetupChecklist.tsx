@@ -5,6 +5,7 @@ import type { OnboardingApi } from "./onboarding.js";
 import { type AccountApi, listAllApiKeys } from "./planned-account.js";
 import type { PolicyApi } from "./policy.js";
 import { Link } from "./router.js";
+import { LoadFailed } from "./PageState.js";
 
 export type SetupApi = Pick<AccountApi, "listApiKeys"> &
   Pick<ChatApi, "listChatIdentities"> &
@@ -76,6 +77,8 @@ export function SetupChecklist({
   keyMade: boolean;
 }) {
   const [reads, setReads] = useState<Reads>(CHECKING);
+  // "Try again" under the list: a read changes nothing, so reading again is always safe.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -131,7 +134,7 @@ export function SetupChecklist({
     return () => {
       current = false;
     };
-  }, [api]);
+  }, [api, attempt]);
 
   const seen: Check =
     actionSeen === null
@@ -167,6 +170,7 @@ export function SetupChecklist({
   const tracked = steps.filter((s) => s.check !== "manual");
   const done = tracked.filter((s) => s.check === "done").length;
   const settled = tracked.every((s) => s.check !== "checking");
+  const unknown = tracked.filter((s) => s.check === "unknown").length;
 
   return (
     <section className="setup-checklist" aria-labelledby="setup-checklist-title">
@@ -186,6 +190,19 @@ export function SetupChecklist({
           </li>
         ))}
       </ul>
+      {settled && unknown > 0 && (
+        // The count above is of steps known to be done: a step that could not be checked is not
+        // counted as done or as not done, and this line says how many there are.
+        <LoadFailed
+          onRetry={() => {
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {unknown === tracked.length
+            ? "Your setup could not be checked, so no step is known to be done or not done."
+            : `${unknown} of ${tracked.length} steps could not be checked.`}
+        </LoadFailed>
+      )}
     </section>
   );
 }
