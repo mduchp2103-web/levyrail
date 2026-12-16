@@ -203,11 +203,20 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
       "truncate receipt_anchor_attempts cascade",
     ])
       await expectDbError(q(stmt), /append-only/);
-    // Alone, attempts are refused first by the foreign key from events (attempt_id).
-    await expectDbError(
-      q("truncate receipt_anchor_attempts"),
-      /append-only|referenced in a foreign key/,
-    );
+    // Alone, attempts are refused first by the foreign key from events (attempt_id), before any
+    // trigger runs. So the attempts' own truncate guard is proven with that key dropped, in a
+    // transaction that is rolled back.
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query(
+        "alter table receipt_anchor_events drop constraint receipt_anchor_events_attempt_id_receipt_anchor_attempts_id_fk",
+      );
+      await expectDbError(c.query("truncate receipt_anchor_attempts"), /append-only/);
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
   });
 
   it("attempts: per-chain shape, tx_id unique, recorded unsent; sent_at and fee_paid set once each, nothing else", async () => {
@@ -299,29 +308,39 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
 
   it("events: built has no chain, the others one; evidence only and always with anchored; known reasons", async () => {
     const b = await batch();
+    const a1 = (await attempt(b)).rows[0]?.id ?? "";
     await expectDbError(event(b, { chain: BASE }), /receipt_anchor_events_built/);
     await expectDbError(event(b, { reason: "fee_cap" }), /receipt_anchor_events_built/);
     await expectDbError(event(b, { state: "pending" }), /receipt_anchor_events_built/);
-    await expectDbError(event(b, { state: "done", chain: BASE }), /state_known/);
+    await expectDbError(event(b, { state: "done", chain: BASE, attempt_id: a1 }), /state_known/);
     await expectDbError(event(b, { state: "pending", chain: "eip155:1" }), /chain_known/);
     await expectDbError(
       event(b, { state: "pending", chain: BASE, reason: "because" }),
       /reason_known/,
     );
-    await expectDbError(event(b, { state: "anchored", chain: BASE }), /events_evidence/);
+    await expectDbError(
+      event(b, { state: "anchored", chain: BASE, attempt_id: a1 }),
+      /events_evidence/,
+    );
     await expectDbError(
       event(b, { state: "pending", chain: BASE, evidence: { block: 1 } }),
       /events_evidence/,
     );
     await expectDbError(
-      event(b, { state: "anchored", chain: BASE, evidence: JSON.stringify([1]) }),
+      event(b, { state: "anchored", chain: BASE, attempt_id: a1, evidence: JSON.stringify([1]) }),
       /events_evidence/,
     );
     await expectDbError(event(b, { seq: 0 }), /receipt_anchor_events_seq/);
     await event(b, { recorded_at: "2000-01-01T00:00:00Z" });
     await event(b, { seq: 2, state: "pending", chain: BASE, reason: "insufficient_funds" });
-    await event(b, { seq: 3, state: "anchored", chain: BASE, evidence: { block: 1, sources: ["a", "b"] } }); // prettier-ignore
-    await event(b, { seq: 4, state: "unknown", chain: SOLANA, made_by: "an operator" });
+    await event(b, { seq: 3, state: "anchored", chain: BASE, attempt_id: a1, evidence: { block: 1, sources: ["a", "b"] } }); // prettier-ignore
+    await event(b, {
+      seq: 4,
+      state: "unknown",
+      chain: BASE,
+      attempt_id: a1,
+      made_by: "an operator",
+    });
     await expectDbError(event(b, { seq: 4, state: "pending", chain: SOLANA }), /seq_key/);
     const first = await q<{ fresh: boolean }>(
       "select recorded_at > now() - interval '1 minute' as fresh from receipt_anchor_events where batch_id = $1 and seq = 1",
@@ -436,11 +455,12 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
     };
     const from = `0x${hex(20)}`;
     const att = (await attempt(b, { from_address: from })).rows[0]?.id ?? "";
+    const solFrom = b58(44);
     const solAtt =
       (
         await attempt(b, {
           chain: SOLANA,
-          from_address: b58(44),
+          from_address: solFrom,
           tx_id: b58(88),
           nonce: null,
           recent_blockhash: b58(44),
@@ -452,9 +472,9 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
       ["insufficient_funds", "pending", {}],
       ["fee_cap", "pending", {}],
       ["sources_disagree", "pending", {}],
-      ["sources_disagree", "unknown", {}],
+      ["sources_disagree", "unknown", { attempt_id: att }],
       ["not_found", "pending", {}],
-      ["not_found", "unknown", {}],
+      ["not_found", "unknown", { attempt_id: att }],
       ["nonce_consumed", "failed", { from_address: from }],
       ["manual_rebroadcast", "sent", { attempt_id: att, made_by: "an operator" }],
       ["manual_replacement", "sent", { attempt_id: att, made_by: "an operator" }],
@@ -462,18 +482,18 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
     ] as const)
       await ev({ reason, state, ...extra });
     await ev({ state: "sent", attempt_id: att });
-    await ev({ state: "sent", chain: SOLANA, attempt_id: solAtt, from_address: b58(44) });
+    await ev({ state: "sent", chain: SOLANA, attempt_id: solAtt, from_address: solFrom });
     await ev({ state: "pending", attempt_id: att, from_address: from });
     // A reason with a state it does not explain is refused.
     for (const [reason, state, extra] of [
-      ["insufficient_funds", "unknown", {}],
-      ["fee_cap", "failed", {}],
+      ["insufficient_funds", "unknown", { attempt_id: att }],
+      ["fee_cap", "failed", { attempt_id: att }],
       ["manual_replacement", "pending", {}],
       ["manual_rebroadcast", "anchored", { attempt_id: att, evidence: { block: 1 } }],
-      ["nonce_consumed", "unknown", { from_address: from }],
+      ["nonce_consumed", "unknown", { attempt_id: att, from_address: from }],
       ["key_alert_cleared", "pending", { from_address: from }],
       ["not_found", "sent", { attempt_id: att }],
-      ["sources_disagree", "failed", {}],
+      ["sources_disagree", "failed", { attempt_id: att }],
     ] as const)
       await expectDbError(ev({ reason, state, ...extra }), /receipt_anchor_events_reason_state/);
     // from_address: required with nonce_consumed and key_alert_cleared, in the chain's format.
@@ -485,18 +505,42 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
     for (const [chain, address] of [
       [BASE, b58(44)],
       [BASE, `0x${hex(20).toUpperCase()}`],
-      [SOLANA, `0x${hex(20)}`],
     ] as const)
       await expectDbError(
         ev({ chain, reason: "nonce_consumed", state: "failed", from_address: address }),
         /events_from_address/,
       );
     await expectDbError(
-      event(await batch(), { from_address: from }),
+      ev({ chain: SOLANA, state: "pending", from_address: `0x${hex(20)}` }),
+      /events_from_address/,
+    );
+    // A built event has no chain, so no address of any format.
+    await expectDbError(
+      event(await batch(), { from_address: b58(44) }),
       /receipt_anchor_events_from_address/,
     );
-    // attempt_id: required with sent (and so with manual_rebroadcast), of the same batch and chain.
-    await expectDbError(ev({ state: "sent" }), /receipt_anchor_events_attempt/);
+    // A nonce is Base's: nonce_consumed and key_alert_cleared are refused on Solana.
+    for (const reason of ["nonce_consumed", "key_alert_cleared"] as const)
+      await expectDbError(
+        ev({ chain: SOLANA, reason, state: "failed", from_address: b58(44) }),
+        /receipt_anchor_events_reason_state/,
+      );
+    // attempt_id: required with every state about an attempt, of the same batch, chain and address.
+    for (const over of [
+      { state: "sent" },
+      { state: "anchored", evidence: { block: 1 } },
+      { state: "expired" },
+      { state: "unknown" },
+      { state: "unknown", reason: "not_found" },
+      { state: "failed" },
+    ])
+      await expectDbError(ev(over), /receipt_anchor_events_attempt/);
+    for (const over of [{ state: "expired" }, { state: "failed" }, { state: "unknown" }])
+      await ev({ ...over, attempt_id: att });
+    await expectDbError(
+      ev({ state: "sent", attempt_id: att, from_address: `0x${hex(20)}` }),
+      /not one of the event's batch, chain and address/,
+    );
     await expectDbError(
       ev({ state: "sent", reason: "manual_rebroadcast", made_by: "an operator" }),
       /receipt_anchor_events_attempt/,
@@ -510,11 +554,11 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
     ] as const)
       await expectDbError(
         ev({ chain, state: "sent", attempt_id: id }),
-        /not one of the event's batch and chain/,
+        /not one of the event's batch, chain and address/,
       );
     await expectDbError(
       event(b, { seq: 999, attempt_id: att }),
-      /not one of the event's batch and chain/,
+      /not one of the event's batch, chain and address/,
     );
   });
 });

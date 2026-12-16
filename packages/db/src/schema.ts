@@ -4744,7 +4744,7 @@ export const receiptAnchorEvents = pgTable(
     ),
     check(
       "receipt_anchor_events_reason_state",
-      sql`CASE WHEN ${t.reason} IN ('insufficient_funds', 'fee_cap') THEN ${t.state} = 'pending' WHEN ${t.reason} IN ('nonce_consumed', 'key_alert_cleared') THEN ${t.state} = 'failed' WHEN ${t.reason} IN ('not_found', 'sources_disagree') THEN ${t.state} IN ('pending', 'unknown') WHEN ${t.reason} IN ('manual_rebroadcast', 'manual_replacement') THEN ${t.state} = 'sent' ELSE true END`,
+      sql`CASE WHEN ${t.reason} IN ('insufficient_funds', 'fee_cap') THEN ${t.state} = 'pending' WHEN ${t.reason} IN ('nonce_consumed', 'key_alert_cleared') THEN ${t.state} = 'failed' AND ${t.chain} LIKE 'eip155:%' WHEN ${t.reason} IN ('not_found', 'sources_disagree') THEN ${t.state} IN ('pending', 'unknown') WHEN ${t.reason} IN ('manual_rebroadcast', 'manual_replacement') THEN ${t.state} = 'sent' ELSE true END`,
     ),
     check(
       "receipt_anchor_events_from_address",
@@ -4752,7 +4752,7 @@ export const receiptAnchorEvents = pgTable(
     ),
     check(
       "receipt_anchor_events_attempt",
-      sql`${t.attemptId} IS NOT NULL OR (${t.state} <> 'sent' AND ${t.reason} IS DISTINCT FROM 'manual_rebroadcast')`,
+      sql`${t.attemptId} IS NOT NULL OR ${t.state} IN ('built', 'pending') OR (${t.state} = 'failed' AND ${t.reason} IS NOT NULL AND ${t.reason} IN ('nonce_consumed', 'key_alert_cleared'))`,
     ),
     check("receipt_anchor_events_made_by", sql`kill_switch_note_ok(${t.madeBy}, 200)`),
     index("receipt_anchor_events_chain_idx").on(t.batchId, t.chain, t.seq),
