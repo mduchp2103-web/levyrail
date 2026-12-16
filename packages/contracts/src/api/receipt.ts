@@ -393,6 +393,9 @@ export const ChainPaymentResult = resultOf("chain_payment", ChainPaymentEvidence
     if (!evm && !e.network.startsWith("solana:")) fail("a network of a known family", "network");
     if (e.chain_specific !== null && e.chain_specific.family !== (evm ? "evm" : "solana"))
       fail("the chain-specific part of the network's family", "chain_specific");
+    // a Base block has its hash; a Solana block is its slot alone (ADR-019a §3a.6)
+    if (e.block !== null && (e.block.hash === null) === evm)
+      fail("a block hash on Base only", "block");
     for (const k of ["payer", "payee", "asset"] as const) {
       const a = e[k];
       if (a !== null && !chainAddressFits(e.network, a)) fail("an address of the network", k);

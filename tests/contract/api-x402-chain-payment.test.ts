@@ -512,3 +512,45 @@ describe("a succeeded report that names no transaction (review S4, ADR-019a §3a
     expect(parses(receipt("x402.payment", ["chain_payment"], [read], noReport))).toBe(false);
   });
 });
+
+describe("the Solana block and its recent blockhash (ADR-019a §3a.6, C4 7753774526)", () => {
+  const BLOCKHASH = "H".repeat(44);
+  const sol = {
+    ...solana,
+    block: { number: "300000000", hash: null },
+    chain_specific: { family: "solana", outer: 2, inner: null, recent_blockhash: BLOCKHASH },
+  };
+
+  it("has the slot as the block, no block hash, and the recent blockhash beside the transfer", () => {
+    expect(accepts(result("pass", sol))).toBe(true);
+    const inner = { ...sol.chain_specific, inner: 0 };
+    expect(accepts(result("pass", { ...sol, chain_specific: inner }))).toBe(true);
+    expect(accepts(result("unknown", { ...sol, reason: "binding_unconfirmed" }))).toBe(true);
+  });
+
+  it("refuses a block hash on Solana and a block without one on Base", () => {
+    expect(
+      accepts(result("pass", { ...sol, block: { number: "300000000", hash: BLOCKHASH } })),
+    ).toBe(false);
+    expect(accepts(result("pass", { block: { number: "24000000", hash: null } }))).toBe(false);
+    expect(accepts(result("pass", {}))).toBe(true);
+  });
+
+  it("requires the recent blockhash, in base58 form, and nothing else", () => {
+    const without = Object.fromEntries(
+      Object.entries(sol.chain_specific).filter(([k]) => k !== "recent_blockhash"),
+    );
+    for (const chain_specific of [
+      without,
+      { ...sol.chain_specific, recent_blockhash: null },
+      { ...sol.chain_specific, recent_blockhash: `0x${"cd".repeat(32)}` },
+      { ...sol.chain_specific, recent_blockhash: "0".repeat(44) },
+      { ...sol.chain_specific, recent_blockhash: "H".repeat(31) },
+      { ...sol.chain_specific, recent_blockhash: BLOCKHASH, blockhash: BLOCKHASH },
+    ])
+      expect(
+        accepts(result("pass", { ...sol, chain_specific })),
+        JSON.stringify(chain_specific),
+      ).toBe(false);
+  });
+});

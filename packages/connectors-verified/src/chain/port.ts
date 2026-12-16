@@ -269,7 +269,27 @@ export type ChainReadAnswer =
        * (an error object, oversize, not JSON).
        */
       readonly code: "refused" | "unreachable" | "unusable";
+      /**
+       * With `unusable` only, when the answer was a JSON-RPC error object: its `code`, a number and
+       * nothing else (never its message or data, which a source writes). Read it with `rpcCodeOf`.
+       */
+      readonly rpc_code?: number;
     };
+
+/** The largest magnitude of a JSON-RPC error code read: the spec's codes fit in 32 bits. */
+const MAX_RPC_CODE = 2 ** 31;
+
+/**
+ * The JSON-RPC error code of an `unusable` answer, or `null`: none, another kind of answer, or a
+ * value that is not an integer within ±2^31 (a port that sends one is out of form, never trusted).
+ * Solana's `getTransaction` answers -32015 for a version above `maxSupportedTransactionVersion`
+ * (ADR-019a §3a, C4 7753774526); the reader decides what a code means, the port only carries it.
+ */
+export const rpcCodeOf = (answer: ChainReadAnswer): number | null => {
+  if (answer.result !== "unavailable" || answer.code !== "unusable") return null;
+  const c: unknown = answer.rpc_code;
+  return typeof c === "number" && Number.isInteger(c) && Math.abs(c) <= MAX_RPC_CODE ? c : null;
+};
 
 /**
  * The worker's port: one call to one configured source. Before sending it refuses (`refused`) a

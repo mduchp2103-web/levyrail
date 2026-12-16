@@ -975,3 +975,19 @@ describe("the transaction in the reading (C4 OK 7749023420, item 3)", () => {
     expect(readingDigest(ok)).not.toBe(readingDigest(other));
   });
 });
+
+describe("the Solana block in the evidence (ADR-019a §3a.6, C4 7753774526)", () => {
+  it("shows the slot with no hash, and the recent blockhash beside the transfer", () => {
+    const sat = (outer: number, inner: number) => ({ family: "solana" as const, outer, inner });
+    const e = ev(solana(both(reading("solana", { transfers: [sol({ position: sat(2, 1) })] }))));
+    expect(e.block).toEqual({ number: "24000000", hash: null });
+    expect(e.chain_specific).toEqual({
+      family: "solana",
+      outer: 2,
+      inner: 1,
+      recent_blockhash: "H".repeat(44),
+    });
+    // Base keeps its block hash
+    expect(ev(base(both(reading("evm")))).block?.hash).not.toBeNull();
+  });
+});
