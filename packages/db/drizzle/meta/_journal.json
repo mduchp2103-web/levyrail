@@ -883,6 +883,13 @@
       "when": 1797447619538,
       "tag": "0125_receipt_anchor_batch_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1797449808133,
+      "tag": "0126_receipt_anchor_state_fns",
+      "breakpoints": true
     }
   ]
 }

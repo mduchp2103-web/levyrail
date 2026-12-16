@@ -4740,7 +4740,7 @@ export const receiptAnchorEvents = pgTable(
     ),
     check(
       "receipt_anchor_events_evidence",
-      sql`(${t.evidence} IS NOT NULL) = (${t.state} = 'anchored') AND (${t.evidence} IS NULL OR jsonb_typeof(${t.evidence}) = 'object')`,
+      sql`(${t.evidence} IS NOT NULL) = (${t.state} IN ('anchored', 'expired') OR (${t.state} = 'failed' AND ${t.reason} IS NULL)) AND (${t.evidence} IS NULL OR jsonb_typeof(${t.evidence}) = 'object')`,
     ),
     check(
       "receipt_anchor_events_reason_state",
