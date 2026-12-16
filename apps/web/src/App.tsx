@@ -56,6 +56,13 @@ import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
 import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
+import { VerifiedRate } from "./VerifiedRate.js";
+import {
+  createVerifiedRateApi,
+  type VerifiedRateApi,
+  VERIFIED_RATE_PAGE,
+  verifiedRateOn,
+} from "./verified-rate.js";
 
 const CHANNEL = "levyrail-session";
 
@@ -177,6 +184,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createClientsApi(api),
       ...createOnboardingApi(api),
       ...createMembersApi(api),
+      ...createVerifiedRateApi(api),
     }),
     [api, planned],
   );
@@ -459,6 +467,11 @@ export function App({ client, humanCheck }: AppProps) {
               <li>
                 <Link to={WALLETS_PATH}>Wallets</Link>
               </li>
+              {verifiedRateOn() && (
+                <li>
+                  <Link to={VERIFIED_RATE_PAGE}>Verified rate</Link>
+                </li>
+              )}
             </NavGroup>
             <NavGroup id="connections" label="Connections">
               <li>
@@ -537,7 +550,8 @@ function route(
     BrandingApi &
     WalletsApi &
     AnomalyApi &
-    MembersApi,
+    MembersApi &
+    VerifiedRateApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -561,6 +575,7 @@ function route(
   if (path === REPORT_PATH) return <Report api={api} branding={api} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
   if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
+  if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings
