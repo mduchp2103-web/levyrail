@@ -1,14 +1,15 @@
-# tests/critical — the four failures that must never exist
+# tests/critical — the failures that must never exist
 
 Owner: C4 (docs/WORKING_AGREEMENT.md §1). Real PostgreSQL, two tenants, two sites. Runs on every
 PR through `pnpm test` (workspace package `@levyrail/critical`).
 
-| File                       | Failure                      |
-| -------------------------- | ---------------------------- |
-| `double-execution.test.ts` | An action executed twice     |
-| `tenant-leak.test.ts`      | Data leaking between tenants |
-| `budget.test.ts`           | A budget exceeded            |
-| `approval-bypass.test.ts`  | The approval step bypassed   |
+| File                       | Failure                                   |
+| -------------------------- | ----------------------------------------- |
+| `double-execution.test.ts` | An action executed twice                  |
+| `tenant-leak.test.ts`      | Data leaking between tenants              |
+| `budget.test.ts`           | A budget exceeded                         |
+| `approval-bypass.test.ts`  | The approval step bypassed                |
+| `receipt-signing.test.ts`  | A false or cross-tenant receipt signature |
 
 Rules:
 

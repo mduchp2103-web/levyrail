@@ -603,7 +603,7 @@ class ActionReceiptV1VerificationResultsOption3(TypedDict):
 
 class ActionReceiptV1VerificationResultsOption4EvidenceBlockOption0(TypedDict):
     number: str
-    hash: str
+    hash: str | None
 
 class ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Option0BuilderCodesOption0(TypedDict):
     source: str
@@ -620,6 +620,7 @@ class ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Optio
     family: Literal["solana"]
     outer: int
     inner: int | None
+    recent_blockhash: str
 
 class ActionReceiptV1VerificationResultsOption4EvidenceSources(TypedDict):
     label: str
