@@ -29,6 +29,8 @@ export interface SigningDeps {
   readonly sign?: (key: SigningKey, input: Uint8Array) => Uint8Array;
   /** Tests only: runs after the recording transaction committed (an outcome lost on the way). */
   readonly afterRecord?: () => Promise<void>;
+  /** The SDK's verifier; tests replace it (a payload a later SDK refuses, C4 S1 on #1463). */
+  readonly verify?: typeof verifyReceipt;
   readonly log: (line: string) => void;
 }
 
@@ -64,6 +66,7 @@ export type SignOutcome =
   | "ended_content_changed"
   | "ended_drift"
   | "ended_too_large"
+  | "held_payload_malformed"
   | "self_verify_failed"
   | "reconciled_signed"
   | "unknown_left";
@@ -134,7 +137,7 @@ export async function runReceiptSign(
   // signature no published key verifies is never sent to the database (§2.2).
   const published = (await listReceiptSigningKeys(db, key.issuer)).find((r) => r.kid === key.kid);
   if (published === undefined) {
-    signing.gate.turnOff(now(), "key_unusable");
+    signing.gate.turnOff(now(), "key_not_found");
     return defer();
   }
   const jwks = {
@@ -150,11 +153,22 @@ export async function runReceiptSign(
       },
     ],
   };
-  const verdict = await verifyReceipt(`${signingInput}.${b64u(signature)}`, jwks, {
-    expectedIssuer: key.issuer,
-  });
+  const verdict = await (signing.verify ?? verifyReceipt)(
+    `${signingInput}.${b64u(signature)}`,
+    jwks,
+    { expectedIssuer: key.issuer },
+  );
+  if (verdict.result === "malformed") {
+    // The signature verified, but the SDK refuses this payload's content: one action's data (or a
+    // builder the SDK does not follow yet), not a signer fault. Only this job waits; the others
+    // still sign. Never sent to the database.
+    signing.log(`receipt_held_for_review action=${job.actionId} reason=payload_malformed`);
+    await defer();
+    return "held_payload_malformed";
+  }
   if (verdict.result !== "valid") {
-    // Never sent to the database. Signing stops; the job waits for a fixed signer.
+    // A signature or key verdict: the signer is at fault. Never sent to the database. Signing
+    // stops; the job waits for a fixed signer.
     signing.gate.turnOff(now(), "self_verify_failed");
     await defer();
     return "self_verify_failed";
@@ -211,6 +225,8 @@ export async function runReceiptSign(
           )
         )
           return "stored" as const;
+        // A driver error here would carry the claim token in its query parameters: the caller
+        // logs only the error's class (run.ts report), never its message or cause.
         const [j] = await tx
           .select({ status: jobs.status })
           .from(jobs)

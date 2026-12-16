@@ -70,21 +70,21 @@ export function readSigningConfig(
   const kid = ReceiptKid.safeParse(rawKid).success ? rawKid : null;
   if (rawKey === "") return { state: "off", kid, reason: "not_configured" };
   let privateKey: KeyObject;
+  let publicKey: Uint8Array;
   try {
     if (!BASE64.test(rawKey) || rawKey.length % 4 !== 0) throw new Error("not base64");
-    privateKey = createPrivateKey({
-      key: Buffer.from(rawKey, "base64"),
-      format: "der",
-      type: "pkcs8",
-    });
+    const der = Buffer.from(rawKey, "base64");
+    privateKey = createPrivateKey({ key: der, format: "der", type: "pkcs8" });
     if (privateKey.asymmetricKeyType !== "ed25519") throw new Error("not ed25519");
+    // The parser ignores bytes after the DER: a key with any is not the key that was meant.
+    if (privateKey.export({ format: "der", type: "pkcs8" }).length !== der.length)
+      throw new Error("trailing bytes");
+    publicKey = derivePublicKey(privateKey);
+    if (publicKey.length !== 32) throw new Error("not 32 bytes");
   } catch {
     // Nothing of the variable or of the parser's message is kept.
     return { state: "off", kid, reason: "key_malformed" };
   }
-  const x = createPublicKey(privateKey).export({ format: "jwk" }).x ?? "";
-  const publicKey = new Uint8Array(Buffer.from(x, "base64url"));
-  if (publicKey.length !== 32) return { state: "off", kid, reason: "key_malformed" };
   const h = createHash("sha256").update(publicKey).digest("hex").slice(0, 8);
   if (kid === null || kid.slice(10) !== h) return { state: "off", kid, reason: "kid_malformed" };
   const issuer = env.LEVYRAIL_RECEIPT_ISSUER ?? "";
@@ -95,6 +95,12 @@ export function readSigningConfig(
   )
     return { state: "off", kid, reason: "issuer_malformed" };
   return { state: "configured", key: { kid, issuer, privateKey, publicKey } };
+}
+
+/** The raw Ed25519 public key of a private key. */
+function derivePublicKey(privateKey: KeyObject): Uint8Array {
+  const x = createPublicKey(privateKey).export({ format: "jwk" }).x ?? "";
+  return new Uint8Array(Buffer.from(x, "base64url"));
 }
 
 export type KeyCheck =
@@ -111,7 +117,9 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) =>
 export async function checkSigningKey(db: Db, key: SigningKey, now: Date): Promise<KeyCheck> {
   const row = (await listReceiptSigningKeys(db, key.issuer)).find((r) => r.kid === key.kid);
   if (row === undefined) return { usable: false, reason: "key_not_found" };
-  if (!sameBytes(row.publicKey, key.publicKey)) return { usable: false, reason: "key_mismatch" };
+  // Derived again from the private key: the key that signs is the one compared with the row.
+  if (!sameBytes(row.publicKey, derivePublicKey(key.privateKey)))
+    return { usable: false, reason: "key_mismatch" };
   if (row.status === "revoked") return { usable: false, reason: "revoked" };
   if (row.status === "retired") return { usable: false, reason: "retired" };
   if (row.activatedAt > now) return { usable: false, reason: "not_active" };
