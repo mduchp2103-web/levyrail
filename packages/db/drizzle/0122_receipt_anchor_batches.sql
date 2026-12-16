@@ -112,8 +112,9 @@ BEGIN
          SELECT 1 FROM public.receipt_anchor_attempts a
           WHERE a.id = (n ->> 'attempt_id')::uuid
             AND a.batch_id = (n ->> 'batch_id')::uuid
-            AND a.chain = n ->> 'chain') THEN
-      RAISE EXCEPTION 'receipt_anchor_events: the attempt is not one of the event''s batch and chain'
+            AND a.chain = n ->> 'chain'
+            AND (n -> 'from_address' = 'null'::jsonb OR a.from_address = n ->> 'from_address')) THEN
+      RAISE EXCEPTION 'receipt_anchor_events: the attempt is not one of the event''s batch, chain and address'
         USING ERRCODE = 'check_violation';
     END IF;
     IF TG_NARGS = 0 THEN
