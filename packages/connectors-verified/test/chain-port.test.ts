@@ -7,11 +7,13 @@ import {
   CHAIN_METHODS,
   CHAIN_SOURCE_VARIABLES,
   type ChainCall,
+  type ChainReadAnswer,
   SecretUrl,
   callAllowed,
   checkedCall,
   isConfiguredSource,
   loadChainSources,
+  rpcCodeOf,
 } from "../src/chain/port.js";
 
 const HASH = `0x${"ab".repeat(32)}`;
@@ -332,5 +334,25 @@ describe("the review of the port (red before, green after)", () => {
       LEVYRAIL_CHAIN_RPC_BASE_2: " a|https://b.example.com/",
     });
     expect(notes.map((n) => n.problem)).toEqual(["malformed", "malformed"]);
+  });
+});
+
+describe("the JSON-RPC error code of an answer (C4 7753774526)", () => {
+  it("is carried with `unusable` only, as an integer within ±2^31", () => {
+    const unusable = (rpc_code: unknown) =>
+      ({ result: "unavailable", code: "unusable", rpc_code }) as ChainReadAnswer;
+    expect(rpcCodeOf(unusable(-32015))).toBe(-32015);
+    expect(rpcCodeOf(unusable(0))).toBe(0);
+    expect(rpcCodeOf(unusable(2 ** 31))).toBe(2 ** 31);
+    expect(rpcCodeOf(unusable(-(2 ** 31)))).toBe(-(2 ** 31));
+    expect(rpcCodeOf({ result: "unavailable", code: "unusable" })).toBeNull();
+    for (const bad of [-32015.5, "-32015", 2 ** 31 + 1, Number.NaN, Infinity, null, { code: 1 }])
+      expect(rpcCodeOf(unusable(bad)), inspect(bad)).toBeNull();
+    // another kind of answer carries none, whatever it holds
+    const other = (code: "refused" | "unreachable") =>
+      ({ result: "unavailable", code, rpc_code: -32015 }) as ChainReadAnswer;
+    expect(rpcCodeOf(other("refused"))).toBeNull();
+    expect(rpcCodeOf(other("unreachable"))).toBeNull();
+    expect(rpcCodeOf({ result: "ok", value: { code: -32015 } })).toBeNull();
   });
 });

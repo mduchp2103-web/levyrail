@@ -965,3 +965,45 @@ host are counted as today.
 
 **Rejected as the whole answer.** Raising the limits for everyone: one visitor could still exhaust
 the shared bucket for all, only later.
+
+## 14. Amendment of 16/12/2026: `LEVYRAIL_SIGNUPS_ENABLED=existing` (sign-in on, new accounts off)
+
+Amends §8 item 3. Until the debut, the landing links to the app so that people with an account can
+sign in, and no stranger may create one. The switch had two values: `true` (sign-in and sign-up on)
+and `false` (sign-in off for everyone: the magic-link request answers `503`, no provider, human
+check, origin or auth pool is read, and the Google and GitHub routes are not registered). `false`
+therefore also closes sign-in for an address that already has an account.
+
+1. **A third value, `existing`.** Sign-in is configured exactly as for `true` (an e-mail provider, a
+   human check, the origin, the auth pool, the Google and GitHub variables), with the same checks at
+   start-up and the same refusals in production. Any other value stops the start-up with
+   "LEVYRAIL_SIGNUPS_ENABLED must be true, false or existing".
+2. **What `existing` does.** Every sign-in ends in `POST /v1/auth/magic-link/verify` (magic link,
+   Google, GitHub; ADR-011 §2.2). With `existing` the route calls `sign_in_with_magic_link` with a
+   per-IP daily limit of `0`. That function already refuses an address with no account when the limit is `0`
+   (`LRS01`, the whole statement rolled back: no person, organization, user, budget, policy or
+   session is written, and the token is kept) and signs in a known address exactly as before, locked
+   accounts included (§2.4). No migration.
+3. **The answer.** For a refused new address the route answers `503 service_unavailable` with
+   `Retry-After: 3600`, no cookie, the same answer the magic-link request gives when sign-ups are `false`.
+   It is not `429`: the person cannot wait out a daily limit. No new error code, no contract change.
+   The magic-link request and the provider `start` routes still accept any address (the answer to
+   them must not tell whether an address has an account, §2.1), so a stranger can receive a link
+   that does not sign them in; the e-mail and Turnstile limits of §2.5 are unchanged.
+4. **`true` and `false` keep their meaning**, so a Blueprint that sets `false` still needs no
+   provider. `render.yaml` keeps `false` as its typed default; `existing` is a hand edit in the
+   dashboard, as `true` is (`docs/lev-005/deploy-spec.md` §9).
+5. **At launch** the value goes back to `true`: one edit and a deploy of the same commit.
+
+**Acceptance (C2, two tenants).** On real PostgreSQL: an address with an account signs in with
+`existing` by magic link and by GitHub and reaches its own organization, never another; a new address
+gets `503` and no row in `people`, `organizations`, `users` or `sessions` changes, the token stays
+valid, and the same token makes its own, different account once the value is `true`. Through `main()`:
+the setting reaches the route, the provider list is not empty, and `false` still registers no
+sign-in route.
+
+**Rejected.** (a) Changing `false` to mean "existing only": merged tests pin it as "off", and a stack
+with `false` and no provider would fail to start. (b) A new column or function parameter: the
+function already refuses at limit `0`, and a migration for the same effect has no benefit.
+(c) Refusing at the provider callback instead of at verify: it needs a lookup of the address before
+the token exists and a new sign-in error code in the closed list of ADR-011 §2.1.

@@ -35,3 +35,7 @@ export type {
 } from "./receipt/payload.js";
 export { LEVYRAIL_ISSUER, verifyReceipt } from "./receipt/verify.js";
 export type { SignatureResult, SignatureVerdict, VerifyOptions } from "./receipt/verify.js";
+export { compareReceipt, instantMs } from "./receipt/compare.js";
+export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
+export { verifyReceiptSignatures } from "./receipt/verdict.js";
+export type { ReceiptResult, ReceiptVerdict } from "./receipt/verdict.js";
