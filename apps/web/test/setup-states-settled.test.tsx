@@ -54,6 +54,7 @@ describe("the checklist while some reads are still on their way", () => {
       });
       await act(async () => {
         failChats?.(new TypeError("network"));
+        await Promise.resolve();
       });
       expect(screen.getByTestId("setup-progress").textContent).toBe("Checking your setup…");
       expect(screen.queryByRole("alert")).toBeNull();
