@@ -48,7 +48,7 @@ describe("signed-receipt variables in render.yaml", () => {
   it("no variable that mentions the private key is anywhere else, and no key material is in the file", () => {
     for (const s of blueprint.services)
       for (const v of s.envVars ?? [])
-        if (v.key?.includes("SIGNING") && v.key.includes("RECEIPT"))
+        if (v.key !== undefined && /RECEIPT.*(KEY|KID)/.test(v.key))
           expect(s.name, v.key).toBe("levyrail-worker");
     // a PKCS#8 DER of an Ed25519 key in base64 starts with this prefix; no literal value may
     expect(text).not.toContain("MC4CAQAwBQYDK2VwBCIEI");
