@@ -11,6 +11,7 @@ import * as schema from "@levyrail/db";
 import { type RuntimeEnv, RuntimeEnvError } from "@levyrail/contracts";
 import { RATES } from "@levyrail/vat-info";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
+import { SigningGate, readSigningConfig } from "./receipt-signing.js";
 import {
   type CmsFactory,
   CredentialError,
@@ -150,6 +151,16 @@ export async function main(
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
         // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
         vat: { vies: boundedViesClient({ env }), rates: RATES },
+        // Receipt signing (ADR-018a §2.2): off until the key's row checks out; only the kid and
+        // a reason code are ever logged.
+        signing: {
+          gate: new SigningGate(readSigningConfig(env, config.env), (l) => {
+            console.error(l);
+          }),
+          log: (l) => {
+            console.error(l);
+          },
+        },
       },
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
       // and so are the anomaly rules, once a minute (LEV-019 spec §6).
