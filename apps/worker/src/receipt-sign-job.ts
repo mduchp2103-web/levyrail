@@ -43,20 +43,14 @@ const edSigner = (key: SigningKey, input: Uint8Array) =>
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
-/** The SQLSTATE anywhere on an error's cause chain: the database answered, nothing committed. */
-function answered(err: unknown): boolean {
-  if (err instanceof ReceiptSignerDbError) return err.code !== undefined;
-  let e: unknown = err;
-  for (let i = 0; i < 8 && e !== null && typeof e === "object"; i++) {
-    if (
-      typeof (e as { code?: unknown }).code === "string" &&
-      /^[0-9A-Z]{5}$/.test((e as { code: string }).code)
-    )
-      return true;
-    e = (e as { cause?: unknown }).cause;
-  }
-  return false;
-}
+/**
+ * The database answered the record call and nothing was stored (receipt-signer.ts, outcomes): a
+ * SQLSTATE on the wrapper's own error. Two answers are not that: 55P03 (the claim is gone, which
+ * includes a lost earlier call of this job that did commit) and any error that is not the
+ * wrapper's (BEGIN, the org setting, COMMIT): both are read back.
+ */
+const refusedOutright = (err: unknown): boolean =>
+  err instanceof ReceiptSignerDbError && err.code !== undefined && err.code !== "55P03";
 
 export type SignOutcome =
   | "signed"
@@ -191,7 +185,7 @@ export async function runReceiptSign(
         }
       }
       // The database answered: nothing was stored; the claim lapses and the job runs again.
-      if (answered(err) || attempt > 0) throw err;
+      if (refusedOutright(err) || attempt > 0) throw err;
       // Unknown outcome: read what is stored before anything else.
       const state = await withOrg(db, job.orgId, async (tx) => {
         const rows = await listReceiptSignatures(tx, job.actionId);

@@ -2,7 +2,7 @@
 // each with its own site. The job reads receipt_sign_input, signs the JWS signing input with the
 // configured key, verifies its own JWS with the published key, and records it; refusals and an
 // unknown outcome are handled as §2.4 and rule 5 say.
-import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { createHash, sign as edSign, generateKeyPairSync, randomBytes } from "node:crypto";
 import {
   type ClaimedJob,
   type Db,
@@ -10,6 +10,7 @@ import {
   cmsDrafts,
   jobs,
   listReceiptSignatures,
+  recordReceiptSignature,
   withOrg,
 } from "@levyrail/db";
 import { verifyReceipt } from "@levyrail/sdk";
@@ -258,6 +259,56 @@ describePg("receipt signing job (real Postgres)", () => {
       "signed",
     );
     expect((await stored("B", b)).map((r) => r.receiptVersion)).toEqual([1]);
+    // The claim gone (55P03): the same signature was stored under this claim by a call whose
+    // answer never came back, so the record is refused with "claim gone". That is read back, and
+    // the stored row is found: done, not an error that would leave the job to be signed again.
+    const c = await succeeded("A");
+    const cj = await claimOf(c);
+    let signed: { payload: Uint8Array; sig: Uint8Array } | null = null;
+    const keepBytes = await signer({
+      sign: (k, input) => {
+        const sig = new Uint8Array(edSign(null, input, k.privateKey));
+        const part = Buffer.from(input).toString().split(".")[1] ?? "";
+        signed = { payload: new Uint8Array(Buffer.from(part, "base64url")), sig };
+        return sig;
+      },
+    });
+    let earlier = 0;
+    let txc = 0;
+    const storedFirst = new Proxy(pgx.worker, {
+      get(target, prop, receiver) {
+        if (prop === "transaction") {
+          return async (fn: (tx: Db) => Promise<unknown>) => {
+            // The second transaction is the record: the same bytes are stored under this claim
+            // first, as by a call whose answer was lost.
+            if (++txc === 2 && signed !== null) {
+              const { payload, sig } = signed;
+              await withOrg(pgx.worker, ten.A.org, (tx) =>
+                recordReceiptSignature(
+                  tx,
+                  { jobId: cj.jobId, claimToken: cj.claimToken },
+                  {
+                    payload,
+                    payloadSha256: new Uint8Array(createHash("sha256").update(payload).digest()),
+                    kid: key.kid,
+                    signature: sig,
+                    now: new Date(),
+                  },
+                ),
+              );
+              earlier++;
+            }
+            return target.transaction(fn);
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    expect(await runReceiptSign(storedFirst, keepBytes, cj, () => new Date())).toBe(
+      "reconciled_signed",
+    );
+    expect(earlier).toBe(1);
+    expect((await stored("A", c)).map((r) => r.receiptVersion)).toEqual([1]);
   });
 
   it("a key revoked while the worker runs: the record is refused, signing turns off, the job waits an hour", async () => {
