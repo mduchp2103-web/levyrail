@@ -313,7 +313,8 @@ const wellFormed = (reading: unknown): reading is ChainReading => {
     typeof block.number === "string" &&
     BLOCK_NUMBER.test(block.number) &&
     typeof block.hash === "string" &&
-    ASCII_ID.test(block.hash) &&
+    // Solana's is the recentBlockhash the evidence shows (§3a.6): base58 of 32 bytes
+    (family === "evm" ? ASCII_ID : SOLANA_ADDRESS).test(block.hash) &&
     Number.isSafeInteger(block.time) &&
     (block.time as number) > 0 &&
     (block.time as number) < MAX_BLOCK_SECONDS &&

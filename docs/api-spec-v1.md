@@ -1438,27 +1438,27 @@ When several apply, the order of ADR-019a §3a.5 decides. When a check is planne
 **The evidence** (private receipt only, under the result): `network`; `transaction` (as reported; a
 well-formed Base hash lower-cased; `null` only as above); `block` (`number`, the block number on
 Base or the slot on Solana, a decimal string, and `hash`, the block's hash on Base and `null` on
-Solana, whose block is its slot, ADR-019a §3a.6); `chain_specific`, by family: Base
-`{ "family": "evm", "log_index", "builder_codes" }`, Solana
-`{ "family": "solana", "outer", "inner", "recent_blockhash" }` (the transaction's
-`recentBlockhash`, never the block it landed in); `payer`, `payee`, `asset` (in the network's
-address form; `payer` and `payee` are owners on both families, on Solana the owners of the token
-accounts, never the accounts), `amount` (atomic string); `nonce` (the action's, as on the token) and
-`nonce_matched`; `final`; `sources` (each `{ "label", "reading_version", "reading_sha256" }`, two
-with distinct labels for a `pass` or a `fail`); `reason` (`null` on a `pass` and a `fail`); `failed`
-(empty unless `fail`); and `fetched_at`. A field the read did not reach is `null`. A `fail` holds
-one transfer: the bound one to another destination, or with two or more bound transfers none to the
-payee's account the first by position (Base: log index; Solana: outer, then inner, an outer
-instruction before its inner ones). Its `payee` is the owner of that destination; `amount` and
-`failed` describe that transfer (`amount` named exactly when it differs from the approval). A bound
-transfer to another token account of `pay_to` is never a `fail` but `unsupported_destination`
-(ADR-019a §3a.3). A source `label` is the operator's name, `^[a-z0-9][a-z0-9_-]{0,31}$`, never a URL
-or a host, and no source URL or key is ever part of the evidence. The full reading of each source is
-stored with the result, for the re-judge of ADR-019a §3a.4, and is not on the receipt: the receipt
-shows its version and digest. `builder_codes` (Base only, information, never part of the result,
-ADR-019a §4(c)) is `{ "source", "read": "ok" | "unavailable", "present", "levyrail_in_s" }`, with
-`present` and `levyrail_in_s` `null` exactly when the read is `unavailable`, or `null` when no read
-was made.
+Solana, whose block is its slot, ADR-019a §3a.6); `chain_specific`, by family: Base `{ "family":
+"evm", "log_index", "builder_codes" }`, Solana `{ "family": "solana", "outer", "inner",
+"recent_blockhash" }` (the transaction's `recentBlockhash`, never the block it landed in; with no
+transfer, as for a failed transaction, `chain_specific` is `null` and the recent blockhash is only
+in the reading's digest); `payer`, `payee`, `asset` (in the network's address form; `payer` and
+`payee` are owners on both families, on Solana the owners of the token accounts, never the
+accounts), `amount` (atomic string); `nonce` (the action's, as on the token) and `nonce_matched`;
+`final`; `sources` (each `{ "label", "reading_version", "reading_sha256" }`, two with distinct
+labels for a `pass` or a `fail`); `reason` (`null` on a `pass` and a `fail`); `failed` (empty unless
+`fail`); and `fetched_at`. A field the read did not reach is `null`. A `fail` holds one transfer:
+the bound one to another destination, or with two or more bound transfers none to the payee's
+account the first by position (Base: log index; Solana: outer, then inner, an outer instruction
+before its inner ones). Its `payee` is the owner of that destination; `amount` and `failed` describe
+that transfer (`amount` named exactly when it differs from the approval). A bound transfer to
+another token account of `pay_to` is never a `fail` but `unsupported_destination` (ADR-019a §3a.3).
+A source `label` is the operator's name, `^[a-z0-9][a-z0-9_-]{0,31}$`, never a URL or a host, and no
+source URL or key is ever part of the evidence. The full reading of each source is stored with the
+result, for the re-judge of ADR-019a §3a.4, and is not on the receipt: the receipt shows its version
+and digest. `builder_codes` (Base only, information, never part of the result, ADR-019a §4(c)) is `{
+"source", "read": "ok" | "unavailable", "present", "levyrail_in_s" }`, with `present` and
+`levyrail_in_s` `null` exactly when the read is `unavailable`, or `null` when no read was made.
 
 **What a person sees** (receipt texts, ADR-019 §2.9): `pass` "Payment confirmed on chain";
 `unbound_transfer` "Payment not linked to this action (it did not use Levyrail's nonce)";

@@ -338,7 +338,7 @@ describe("the review of the port (red before, green after)", () => {
 });
 
 describe("the JSON-RPC error code of an answer (C4 7753774526)", () => {
-  it("is carried with `unusable` only, as a safe integer within ±2^31", () => {
+  it("is carried with `unusable` only, as an integer within ±2^31", () => {
     const unusable = (rpc_code: unknown) =>
       ({ result: "unavailable", code: "unusable", rpc_code }) as ChainReadAnswer;
     expect(rpcCodeOf(unusable(-32015))).toBe(-32015);

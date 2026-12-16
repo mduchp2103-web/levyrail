@@ -79,7 +79,7 @@ refused by the port.
   addresses loaded from lookup tables.
 - **An RPC error for a newer transaction version** (the scheme allows v1 transactions; version 0 is
   the most this read accepts) is `unknown` `unsupported_transaction_version`, terminal, never
-  `not_found`.
+  `not_found`, when both sources answer it (§3a.6).
 - **A Token-program instruction returned unparsed** (`programId` and `data`, no `parsed`) is
   `unknown` `source_unusable` (re-checked): it could hide a transfer or a refund.
 - Token-2022 and every other program are ignored for transfers. That is safe here: the USDC mints are
@@ -367,9 +367,10 @@ Its parts:
   `getBlock`.
 - **A Solana answer of JSON-RPC error -32015** (a transaction version above
   `maxSupportedTransactionVersion`) is `unsupported_transaction_version` only when **both** sources
-  answer -32015. One -32015 beside a reading is `sources_disagree`; beside another error it is
-  `source_unusable`. The port carries the error's `code` only, a number (`rpc_code`), never its
-  message or data (C4 7753774526).
+  answer -32015. One -32015 beside a reading is `sources_disagree`. Beside another error the
+  precedence of §3a.5 holds: beside an unreachable source it is `source_unreachable`, beside any
+  other `source_unusable`. The port carries the error's `code` only, a number (`rpc_code`), never
+  its message or data (C4 7753774526).
 
 ### 3a.7 The mainnet switch and low limits (F3)
 
