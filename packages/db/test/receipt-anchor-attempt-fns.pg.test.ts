@@ -297,6 +297,21 @@ describePg("receipt anchor nonce and attempt functions (0124, real Postgres)", (
     expect((await row(await attempt(j3, BASE, { from, nonce: 1n, finalized: 1n })))?.nonce).toBe("1"); // prettier-ignore
   });
 
+  it("final: once a (batch, chain) is anchored, a person's replacement that did not land is final too", async () => {
+    const from = evm();
+    const b = await batch();
+    const a1 = await attempt(await claimed(b, BASE), BASE, { from, nonce: 0n, finalized: 0n });
+    await q(
+      `insert into receipt_anchor_attempts (id, batch_id, chain, attempt, from_address, raw_tx, tx_id, nonce, made_by)
+       values (gen_random_uuid(), $1, $2, 2, $3, $4, $5, 0, 'an operator')`,
+      [b, BASE, from, randomBytes(100), `0x${hex(32)}`],
+    );
+    await event(b, BASE, "anchored", { attempt_id: a1 });
+    // The address is free: the replacement does not hold it.
+    const next = await claimed(await batch(), BASE);
+    expect((await row(await attempt(next, BASE, { from, nonce: 1n, finalized: 1n })))?.nonce).toBe("1"); // prettier-ignore
+  });
+
   it("LRA03: an uncleared nonce_consumed of the address refuses its Base attempts until a person clears it", async () => {
     const from = evm();
     const b = await batch();
