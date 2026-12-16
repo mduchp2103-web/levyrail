@@ -586,12 +586,12 @@ counts and Levyrail's own transactions.
 **Grants per role** (no role gets `UPDATE` or `DELETE` on any of the four tables, except the one
 `UPDATE` named below; all writes go through the owner functions):
 
-| Table                     | `levyrail_api`               | `levyrail_worker`           | ops role |
-| ------------------------- | ---------------------------- | --------------------------- | -------- |
-| `receipt_anchor_batches`  | `SELECT`                     | `SELECT`                    | `SELECT` |
-| `receipt_anchor_leaves`   | `SELECT`, own org only (RLS) | none (owner functions only) | none     |
-| `receipt_anchor_attempts` | none                         | none (owner functions only) | `SELECT` |
-| `receipt_anchor_events`   | none (the receipt function)  | none (owner functions only) | `SELECT` |
+| Table                     | `levyrail_api`               | `levyrail_worker`           | ops role (§6.1) |
+| ------------------------- | ---------------------------- | --------------------------- | --------------- |
+| `receipt_anchor_batches`  | `SELECT`                     | `SELECT`                    | `SELECT`        |
+| `receipt_anchor_leaves`   | `SELECT`, own org only (RLS) | none (owner functions only) | none            |
+| `receipt_anchor_attempts` | none                         | none (owner functions only) | `SELECT`        |
+| `receipt_anchor_events`   | none (the receipt function)  | none (owner functions only) | `SELECT`        |
 
 - `INSERT` on every table is by the owner functions only.
 - The only `UPDATE` is `receipt_anchor_attempts.sent_at` and `fee_paid`, each from `null` once, by
@@ -691,8 +691,8 @@ checked as in ADR-018a §2.4.
   has recorded none (the first send from a new address). The worker signs with it.
 - **`record_anchor_attempt(job, claim, batch, chain, raw_tx, tx_id, nonce, finalized_nonce, …)`**
   enforces §5.3 item 7 in the database, in one insert, under an advisory lock on the anchor
-  address (Base and Solana alike; a partial unique index on live attempts per `(batch, chain)`
-  backs it):
+  address (Base and Solana alike; the function alone enforces "one live attempt", and the schema
+  backs only the worker's nonces, §6.1):
   - it refuses a second live attempt on the `(batch, chain)`;
   - on Base, it refuses while an earlier attempt from the address is not final;
   - on Base, it refuses unless `nonce` is still the next one, so a nonce read before a concurrent
@@ -718,6 +718,42 @@ invariant of every other job (rules 2 and 16).
   chain.
 - No API role can see, cancel or enqueue these jobs; only the worker's owner functions touch the
   table.
+
+### 6.1 Amendments from PR 3a (C1, 16/12)
+
+These settle points that §6 leaves open or that the schema cannot hold as written. They change no
+receipt field and nothing on chain.
+
+- **The "ops role" is the ops script, running as the tables' owner**, as for
+  `receipt_signing_keys` (ADR-018a §2.3). `levyrail_ops` keeps no table privilege (0046, and the
+  ops snapshot test). So `receipt_anchor_attempts`, `receipt_anchor_events` and the anchor queue
+  have row-level security on, **no policy and no grant**. The `USING (true)` read policy of the
+  first bullet of §6 applies to `receipt_anchor_batches` only, for the API role. A read grant to an
+  ops role, if one is ever wanted, is a later migration with its own line here.
+- **"One live attempt per `(batch, chain)`" is enforced by `record_anchor_attempt` alone**, under
+  the advisory lock on the anchor address. It cannot be a partial unique index, because whether an
+  attempt is live is read from the events, and a manual replacement (§5.3 item 4) is a second live
+  attempt on purpose. What the schema does back is narrower: **the worker never records two
+  attempts with the same nonce from one Base address** (a partial unique index on
+  `(chain, from_address, nonce)` where `made_by = 'worker'`). A person's replacement on the same
+  nonce stays possible.
+- **An event names what it is about.** `receipt_anchor_events` gains:
+  - `from_address`, required for `nonce_consumed` and `key_alert_cleared`. The key alert is per
+    anchor address, and the refusal `anchor_key_nonce_ahead` stores no attempt that could name it;
+  - `attempt_id`, required for `sent` and `manual_rebroadcast`, and checked to be an attempt of the
+    same batch and chain. After a manual replacement there are two attempts, and the event must say
+    which one was sent.
+- **Reasons go with fixed states:**
+
+  | Reason                                     | State                  |
+  | ------------------------------------------ | ---------------------- |
+  | `insufficient_funds`, `fee_cap`            | `pending`              |
+  | `nonce_consumed`, `key_alert_cleared`      | `failed`               |
+  | `not_found`, `sources_disagree`            | `pending` or `unknown` |
+  | `manual_rebroadcast`, `manual_replacement` | `sent`                 |
+
+- **`seq` counts per batch, across its chains**, so `record_anchor_state` locks the batch before it
+  writes (PR 3b): the Base and Solana jobs of one batch may record at the same time.
 
 ## 7. Rejected
 
