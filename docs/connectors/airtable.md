@@ -28,10 +28,14 @@ own read-only credential:
 - The ids are Airtable's own ids, never names: a table or field name can be renamed by a person, an
   id cannot (to check: the id formats and whether `fields[]` takes a field id with
   `returnFieldsByFieldId`).
-- `account` is optional: the org's only live account of that provider if absent (F1 §2). An org may
-  connect several tokens (one account each, for example one per client workspace); the payload's
-  `base_id` must be a base that account's token was granted (§4 check 2). With two or more
-  accounts, the payload names one (`account`).
+- `account` is optional: the org's only live account of that provider if absent (F1 §2); the beta
+  has one account per provider (F1 §5), so an agency with several client workspaces uses **one
+  token to which the person adds each base** (to check that a personal access token can hold
+  several bases). **The account stores the list of base ids the person entered at connect** (at most
+  50; a `need-migration` issue for C1, template §4 step 3). Prepare refuses a `base_id` that is not
+  on that list with `account_mismatch`, and nothing is sent (hard rule 2). Levyrail learns no base
+  list from Airtable: listing bases needs a schema scope (to check), which §5 does not take. Airtable
+  itself enforces the real grant at read time (§4 check 2).
 - Not in the payload: any other field value, linked records, attachments. A second type
   (`airtable.update_record`) is a later PR with its own rows.
 - The agent writes with **its own** Airtable token (delegated, F1 §1). Levyrail never writes.
@@ -53,14 +57,16 @@ the worker reads → receipt. No new route. No reported id: `unknown` / `reporte
 never a pass and never a fail. The API is the `v0` path (to check that it is still the current one
 at launch).
 
-1. **Found.** The read by the reported record id returns one record whose own `id` equals the
-   reported one; `404` (to check) is `unknown` / `item_not_found` (a deleted record, or a record in another
-   base or table: the path binds both); a body that is not one record is `unknown` / `malformed`.
-2. **Belongs to the account.** The `base_id` of the payload is a base the account's credential was
-   granted: the read goes to that base only, and a base the token cannot reach answers `403` or
-   `404`, which is `unknown` / `account_mismatch` when Airtable says so and `unknown` /
-   `item_not_found` otherwise (to check which). A payload naming another org's base is refused at
-   prepare against the org's own account (hard rule 2), and nothing is sent.
+1. **Found.** The read by the reported record id (`rec` + 14; any other form is `unknown` /
+   `malformed`) returns one record whose own `id` equals the reported one; `404` (to check) is
+   `unknown` / `item_not_found` (a deleted record, or a record in another base or table; that the
+   path binds both base and table is to check, because the answer carries no table id, and it is a
+   test against the real API before launch); a body that is not one record is `unknown` /
+   `malformed`.
+2. **Belongs to the account.** The `base_id` is on the account's stored list (§1, refused at
+   prepare otherwise). The read goes to that base only. A base the token was not granted answers
+   `403` or `404` (to check), which is `unknown` / `read_failed` or `item_not_found` by the rule at
+   the end of this section.
 3. **Made for this action.** `createdTime` is compared with the moment the execution token was
    issued, as the Slack read does (F1 §4a.1): at or after the token passes; in an **earlier second**
    it is `mismatch` / `object_older_than_token`; before the token but **inside the token's own
@@ -69,16 +75,21 @@ at launch).
    zero): if it is whole seconds, a record made in the same second as the token is
    `same_second_as_token` too, and the spec's limit is one second.
 4. **What was approved.** The primary field's value, read by its field id, equals `primary_value`
-   exactly, compared as Airtable returns it (to check: whether Airtable trims it; a primary field of
-   a type other than single-line text is refused at connect or prepare, to check how it is known);
-   a difference is `mismatch` / `title`.
+   exactly, compared as Airtable returns it (to check: whether Airtable trims it). A field absent
+   from `fields` (Airtable leaves empty cells out, to check) is `mismatch` / `title`, because the
+   approved value is never empty; a value that is not a string (a number, a list, an object: the
+   primary field is not single-line text) is `unknown` / `malformed`, as Levyrail does not guess how
+   other types are rendered (D-a3). A different string is `mismatch` / `title`.
 5. **Used once.** The evidence key is `(org_id, "airtable", "<base_id>/<table_id>/<record id>")`
-   (F1 §4a.3) with **no time** in it: the record id never changes, and a record is never given a
-   new id. A second action naming a record already verified is `mismatch` / `object_reused`.
+   (F1 §4a.3) with **no time** in it (a record id never changes, and `createdTime` cannot be
+   written by a client; both to check). A second action naming a record already verified is
+   `mismatch` / `object_reused`.
 
 A `401` or `403` is `unknown` / `no_credential` only when Airtable's error type says the token is
-invalid or revoked (to check the type names); any other refusal is `unknown` / `read_failed`. The
-port's own failures (time-out, 429, 5xx, cut or oversized answer) keep their codes (F1 §4).
+invalid or revoked (to check the type names); any other refusal, a base the token cannot reach
+included, is `unknown` / `read_failed`. A token time that cannot be read is `unknown` /
+`invalid_plan`. The port's own failures (time-out, 429, 5xx, cut or oversized answer) keep their
+codes (F1 §4).
 
 **Known limits, stated.** A person who adds a row by hand after the token, with the same primary
 value, in the same table, makes the check pass: Levyrail proves a record with that value was made
@@ -111,14 +122,14 @@ automation inside Airtable proves nothing about the agent.
 
 Provider `airtable`, check `connector_read`, **no new evidence field**: `object_id` is
 `<base_id>/<table_id>/<record id>` (three ids of 17 characters and two slashes: 53 characters,
-inside the 255 cap), `created_at` the record's `createdTime` with `Z`, `object_status` `active`, and the
+inside the 255 cap), `created_at` the record's `createdTime` with `Z`, `object_status` null (a record has no status), `matched_by` `reported`, and the
 failing check in `failed` (`title`, `object_older_than_token`, `object_reused`). The primary value
 and every other field value stay out of the evidence; the receipt says the rest of the record is
 not checked.
 
 Every code used in §4 and §5 (`item_not_found`, `malformed`, `account_mismatch`,
 `object_older_than_token`, `same_second_as_token`, `scope_missing`, `no_credential`, `read_failed`,
-`reported_missing`, `title`, `object_reused`) is already in the closed enums of
+`invalid_plan`, `reported_missing`, `title`, `object_reused`) is already in the closed enums of
 `packages/contracts/src/api/receipt.ts` (to re-check when the contract PR is written), so the
 contract change is the provider value `airtable` in `CONNECTOR_PROVIDERS` and the type entry in
 `CONNECTOR_TYPE_PROVIDER` (C3, template §4 step 4). A new field or code would need an amendment
@@ -140,16 +151,24 @@ A sandbox key proposing `airtable.create_record` gets `422 sandbox_type_unsuppor
   per integration and readable, to check), and the type is **not available at launch** unless the
   OAuth integration is ready. The alternative is the exemption described in §5, which needs its
   own decision. Airtable is first on the coordinator's drop list if time is short.
-- **D-a3: the type of the primary field.** Proposal: single-line text only, anything else refused
-  with `invalid_payload`; the connector does not guess how a number, a formula or a linked record
-  is rendered.
+- **D-a3: the type of the primary field.** Proposal: single-line text only. A primary field of
+  another type (a number, a formula, a linked record) gives `unknown` / `malformed` at read, and the
+  connector does not guess how such a value is rendered. No schema read is needed: the type is known
+  from what the record read returns.
+- **D-a4: the stored base list.** Proposal: the person enters the base ids on the connect page and
+  the account row stores them; the migration is C1's (`need-migration`). The alternative, a schema
+  scope to list bases, widens the credential for no gain.
 
 ## 9. Tests (written first)
 
 The cases of template §5 over a fake Airtable that records every request
 (`packages/connectors-verified/test/support/fake-airtable.ts`, pattern of `fake-shopify.ts`), then
-the provider's own: an id given as a name refused at prepare; a record in another base or table (the
-path binds both: not found); a record deleted after the write (`unknown` / `item_not_found`); a
+the provider's own: an id given as a name refused at prepare; a base id not on the account's list
+(`account_mismatch`, nothing sent); a record in another base or table (not found, against the real
+API before launch); a `403` for a base the token cannot reach (`unknown` / `read_failed`); an empty
+primary field and a different primary value (`mismatch` / `title`); a primary field that is a
+number (`unknown` / `malformed`); a reported id not of the form `rec` + 14 (`unknown` /
+`malformed`); a record deleted after the write (`unknown` / `item_not_found`); a
 record made in an earlier second (`mismatch`), inside the token's second (`unknown` /
 `same_second_as_token`) and after it (pass); a returned `id` that differs from the reported one
 (`malformed`); the same record reported by two actions (`object_reused`); a scope read that cannot
@@ -161,8 +180,8 @@ field of the answer is absent from the evidence; two orgs and two bases in every
 `docs/runbook/airtable-connect.md` (in Vietnamese with Airtable's English labels quoted, template
 §6): the account and plan needed, creating the token, which scope to tick and which to leave off,
 which base to add, where the token goes (the dashboard's connect page, never an environment
-variable), a test with a base on a free plan (to check that one exists), revoking it, and what the author did not check. Written in the
-PR that ships the connect button, not here.
+variable), a test with a base on a free plan (to check that one exists), revoking it, and what the author did
+not check. Written in the PR that ships the connect button, not here.
 
 ## 11. Audit row
 
