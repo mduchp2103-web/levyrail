@@ -1,0 +1,483 @@
+"""check_anchor_on_chain (ADR-023 §4.2, §5.1, §9 item 3) against a fake JSON-RPC, the same cases
+as packages/sdk-ts/test/anchor-onchain.test.ts: the 44-byte Base record and the Solana memo from a
+known batch, and each result, `wrong_sender` for the right address outside its window included."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from levyrail import check_anchor_on_chain, evm_anchor_data, solana_anchor_memo
+from levyrail._anchor import _parse_entry
+
+_FIXTURE = (
+    Path(__file__).resolve().parents[3] / "tests/contract/fixtures/receipt-anchors/anchors.json"
+)
+ANCHOR: dict[str, Any] = json.loads(_FIXTURE.read_text("utf-8"))["cases"][0]["anchor"]
+_ENTRY = _parse_entry(ANCHOR)
+assert _ENTRY is not None, "the first shared vector is not an anchor entry"
+ENTRY = _ENTRY
+ROOT = ENTRY.root
+
+BASE = "eip155:8453"
+SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+SOLANA_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+ADDR = "0x" + "ab" * 20
+SOL_ADDR = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T"
+TX = "0x" + "cd" * 32
+SIG = "5" * 87
+BLOCK_HASH = "0x" + "ef" * 32
+TIME = 1_797_000_000
+TIME_ISO = datetime.fromtimestamp(TIME, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+FROM = "2026-12-01T00:00:00.000Z"
+OTHER = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"
+
+Handler = Callable[[str, list[Any]], Any]
+
+
+class RpcFail(Exception):
+    """A JSON-RPC error member the fake answers with."""
+
+    def __init__(self, code: int) -> None:
+        super().__init__(str(code))
+        self.code = code
+
+
+def fake_post(handler: Handler, calls: list[str] | None = None) -> Any:
+    def post(_url: str, body: bytes, _timeout: float) -> tuple[int, bytes]:
+        req = json.loads(body)
+        if calls is not None:
+            calls.append(req["method"])
+        try:
+            answer: dict[str, Any] = {"result": handler(req["method"], req["params"])}
+        except RpcFail as e:
+            answer = {"error": {"code": e.code, "message": "x"}}
+        return 200, json.dumps({"jsonrpc": "2.0", "id": req["id"], **answer}).encode()
+
+    return post
+
+
+def test_the_record() -> None:
+    data = evm_anchor_data(ENTRY)
+    assert data == f"0x4c524131{20261216:08x}00000010{ROOT}"
+    assert (len(data) - 2) // 2 == 44
+    assert solana_anchor_memo(ENTRY) == f"LRA1:20261216:16:{ROOT}"
+
+
+_MISSING = object()
+
+
+def base(**over: Any) -> Handler:
+    tx = {
+        "hash": TX,
+        "from": ADDR,
+        "to": ADDR,
+        "value": "0x0",
+        "input": evm_anchor_data(ENTRY),
+        "blockNumber": "0x64",
+        "blockHash": BLOCK_HASH,
+        **over.get("tx", {}),
+    }
+
+    def handler(method: str, params: list[Any]) -> Any:
+        if method in over:
+            return over[method]
+        if method == "eth_chainId":
+            return "0x2105"
+        if method == "eth_getTransactionByHash":
+            return tx
+        if method == "eth_getTransactionReceipt":
+            return {"status": "0x1", "blockHash": BLOCK_HASH, "blockNumber": "0x64"}
+        if method == "eth_getBlockByNumber":
+            if params[0] == "finalized":
+                return {"number": "0x70", "hash": "0x" + "11" * 32, "timestamp": "0x1"}
+            return {"number": "0x64", "hash": BLOCK_HASH, "timestamp": hex(TIME)}
+        raise RpcFail(-32601)
+
+    return handler
+
+
+BASE_ENTRY = {"chain": BASE, "tx": TX, "status": "anchored", "block": "100", "block_time": TIME_ISO}
+
+
+def on_base(handler: Handler, **over: Any) -> str:
+    opts: dict[str, Any] = {
+        "rpc_url": "https://rpc.example",
+        "expected_anchor_address": ADDR,
+        "from_": FROM,
+        "post": fake_post(handler),
+        **over,
+    }
+    return check_anchor_on_chain(ANCHOR, BASE_ENTRY, **opts).result
+
+
+def test_base_anchored() -> None:
+    v = check_anchor_on_chain(
+        ANCHOR,
+        BASE_ENTRY,
+        rpc_url="https://rpc.example",
+        expected_anchor_address=ADDR,
+        from_=FROM,
+        post=fake_post(base()),
+    )
+    assert (v.result, v.block_time, v.block) == ("anchored", TIME_ISO, "100")
+    # the address in another case is the same address
+    assert on_base(base(), expected_anchor_address="0x" + "AB" * 20) == "anchored"
+
+
+@pytest.mark.parametrize(
+    ("over", "want"),
+    [
+        ({"eth_getTransactionByHash": None}, "not_found"),
+        ({"tx": {"blockNumber": None, "blockHash": None}}, "not_final"),
+        ({"eth_getTransactionReceipt": None}, "not_final"),
+        ({"tx": {"blockNumber": "0x71"}}, "not_final"),
+        ({"tx": {"from": "0x" + "aa" * 20, "to": "0x" + "aa" * 20}}, "wrong_sender"),
+        ({"tx": {"to": "0x" + "aa" * 20}}, "wrong_data"),
+        ({"tx": {"value": "0x1"}}, "wrong_data"),
+        ({"tx": {"input": evm_anchor_data(ENTRY)[:-2] + "00"}}, "wrong_data"),
+        ({"tx": {"input": "0x4c524132" + evm_anchor_data(ENTRY)[10:]}}, "wrong_data"),
+        ({"tx": {"input": evm_anchor_data(ENTRY) + "00"}}, "wrong_data"),
+        ({"eth_getTransactionReceipt": {"status": "0x0", "blockHash": BLOCK_HASH}}, "failed_tx"),
+        ({"eth_chainId": "0x1"}, "source_error"),
+        ({"tx": {"hash": "0x" + "00" * 32}}, "source_error"),
+        ({"eth_getBlockByNumber": None}, "source_error"),
+        # absent members are not null: no block number is not a quantity, no err is an error
+        ({"tx": {"blockNumber": _MISSING}}, "source_error"),
+    ],
+)
+def test_base_results(over: dict[str, Any], want: str) -> None:
+    if over.get("tx", {}).get("blockNumber") is _MISSING:
+        handler = base()
+
+        def without(m: str, p: list[Any]) -> Any:
+            r = handler(m, p)
+            if m == "eth_getTransactionByHash":
+                r = {k: v for k, v in r.items() if k != "blockNumber"}
+            return r
+
+        assert on_base(without) == want
+        return
+    assert on_base(base(**over)) == want
+
+
+def test_base_window() -> None:
+    for w in (
+        {"from_": "2026-12-12T00:00:00.000Z"},
+        {"until": "2026-12-10T00:00:00.000Z"},
+        {"until": TIME_ISO},
+    ):
+        assert on_base(base(), **w) == "wrong_sender"
+    assert on_base(base(), from_=TIME_ISO, until="2026-12-12T00:00:00.000Z") == "anchored"
+
+
+def test_window_forms() -> None:
+    t = datetime.fromtimestamp(TIME, timezone.utc)
+    local = f"{t:%Y-%m-%dT}{t.hour + 1:02d}:{t:%M:%S}.0009999+01:00"
+    assert on_base(base(), from_=local) == "anchored"
+    assert on_base(base(), from_="2026-12-11T23:59:59.999999-01:00") == "wrong_sender"
+    for bad in (
+        "2026-12-01",
+        "Dec 1 2026",
+        "2026-02-30T00:00:00Z",
+        "2026-12-01T24:00:00Z",
+        "2026-12-01T00:00:60Z",
+        "2026-12-01t00:00:00z",
+        "1969-12-31T23:59:59Z",
+        "2026-12-01T00:00:00+24:00",
+    ):
+        with pytest.raises(TypeError):
+            on_base(base(), from_=bad)
+
+
+def test_block_hash_string_and_year_9999() -> None:
+    as_list = base(eth_getTransactionReceipt={"status": "0x1", "blockHash": [BLOCK_HASH]})
+    assert on_base(as_list) == "not_final"
+
+    def late(ts: int) -> Handler:
+        def handler(m: str, p: list[Any]) -> Any:
+            if m == "eth_getBlockByNumber" and p[0] != "finalized":
+                return {"number": "0x64", "hash": BLOCK_HASH, "timestamp": hex(ts)}
+            return base()(m, p)
+
+        return handler
+
+    last = 253_402_300_799
+    assert on_base(late(last)) == "anchored"
+    assert on_base(late(last + 1)) == "source_error"
+
+
+def test_reorg() -> None:
+    def reorg(m: str, p: list[Any]) -> Any:
+        if m == "eth_getBlockByNumber" and p[0] != "finalized":
+            return {"number": "0x64", "hash": "0x" + "22" * 32, "timestamp": "0x1"}
+        return base()(m, p)
+
+    assert on_base(reorg) == "not_final"
+
+
+def _raise(_url: str, _body: bytes, _timeout: float) -> tuple[int, bytes]:
+    raise OSError("network")
+
+
+@pytest.mark.parametrize(
+    "post",
+    [
+        lambda *_: (500, b"x"),
+        lambda *_: (200, b"not json"),
+        lambda *_: (200, json.dumps({"jsonrpc": "2.0", "id": 99, "result": "0x2105"}).encode()),
+        lambda *_: (200, json.dumps({"jsonrpc": "2.0", "id": 1}).encode()),
+        lambda *_: (200, json.dumps({"jsonrpc": "2.0", "id": True, "result": "0x2105"}).encode()),
+        lambda *_: (200, b'{"jsonrpc":"2.0","id":NaN,"result":"0x2105"}'),
+        lambda *_: (200, b"[]"),
+        _raise,
+    ],
+)
+def test_source_error(post: Any) -> None:
+    assert on_base(base(), post=post) == "source_error"
+
+
+def test_source_error_quantity_and_answer_forms() -> None:
+    assert on_base(base(eth_chainId="0x02105")) == "source_error"
+    # an id of 1.0 is the number 1, as in JavaScript; a BOM is dropped, as `Response.text()` does
+    answer = b'\xef\xbb\xbf{"jsonrpc":"2.0","id":1.0,"result":"0x1"}'
+    assert on_base(base(), post=lambda *_: (200, answer)) == "source_error"  # another chain
+
+
+def test_no_read_for_pending_or_bad_entry() -> None:
+    calls: list[str] = []
+    post = fake_post(base(), calls)
+    opts: dict[str, Any] = {
+        "rpc_url": "https://rpc.example",
+        "expected_anchor_address": ADDR,
+        "from_": FROM,
+        "post": post,
+    }
+    pending = {"chain": BASE, "tx": None, "status": "pending", "block": None, "block_time": None}
+    assert check_anchor_on_chain(ANCHOR, pending, **opts).result == "not_found"
+    assert check_anchor_on_chain({**ANCHOR, "root": "x"}, BASE_ENTRY, **opts).result == "wrong_data"
+    assert check_anchor_on_chain(ANCHOR, {**BASE_ENTRY, "tx": "x"}, **opts).result == "wrong_data"
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"from_": "x"},
+        {"rpc_url": "file:///x"},
+        {"expected_anchor_address": SOL_ADDR},
+        {"timeout": 0},
+        {"timeout": -1},
+        {"timeout": float("nan")},
+        {"timeout": 86_401},
+        {"timeout": True},
+    ],
+)
+def test_options_out_of_form_raise(over: dict[str, Any]) -> None:
+    with pytest.raises(TypeError):
+        on_base(base(), **over)
+
+
+def solana(**over: Any) -> Handler:
+    message = {
+        "accountKeys": [
+            {"pubkey": SOL_ADDR, "signer": True, "writable": True, "source": "transaction"}
+        ],
+        "instructions": [
+            {
+                "programId": "ComputeBudget111111111111111111111111111111",
+                "accounts": [],
+                "data": "3",
+            },
+            {
+                "program": "spl-memo",
+                "programId": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+                "parsed": solana_anchor_memo(ENTRY),
+            },
+        ],
+        **over.get("message", {}),
+    }
+
+    def handler(method: str, _params: list[Any]) -> Any:
+        if method in over:
+            v = over[method]
+            if isinstance(v, RpcFail):
+                raise v
+            return v
+        if method == "getGenesisHash":
+            return SOLANA_GENESIS
+        if method == "getTransaction":
+            return {
+                "slot": 300,
+                "transaction": {"signatures": [SIG], "message": message},
+                "meta": {"err": None, **over.get("meta", {})},
+            }
+        if method == "getBlockTime":
+            return TIME
+        raise RpcFail(-32601)
+
+    return handler
+
+
+SOL_ENTRY = {
+    "chain": SOLANA,
+    "tx": SIG,
+    "status": "anchored",
+    "block": "300",
+    "block_time": TIME_ISO,
+}
+
+
+def on_solana(handler: Handler, **over: Any) -> str:
+    opts: dict[str, Any] = {
+        "rpc_url": "https://rpc.example",
+        "expected_anchor_address": SOL_ADDR,
+        "from_": FROM,
+        "post": fake_post(handler),
+        **over,
+    }
+    return check_anchor_on_chain(ANCHOR, SOL_ENTRY, **opts).result
+
+
+def test_solana_anchored() -> None:
+    v = check_anchor_on_chain(
+        ANCHOR,
+        SOL_ENTRY,
+        rpc_url="https://rpc.example",
+        expected_anchor_address=SOL_ADDR,
+        from_=FROM,
+        post=fake_post(solana()),
+    )
+    assert (v.result, v.block_time, v.block) == ("anchored", TIME_ISO, "300")
+
+
+_MEMO = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+
+
+@pytest.mark.parametrize(
+    ("over", "want"),
+    [
+        ({"getTransaction": None, "getSignatureStatuses": {"value": [None]}}, "not_found"),
+        (
+            {
+                "getTransaction": None,
+                "getSignatureStatuses": {"value": [{"confirmationStatus": "confirmed"}]},
+            },
+            "not_final",
+        ),
+        ({"getBlockTime": None}, "not_final"),
+        ({"message": {"accountKeys": [{"pubkey": OTHER, "signer": True}]}}, "wrong_sender"),
+        (
+            {
+                "message": {
+                    "accountKeys": [
+                        {"pubkey": SOL_ADDR, "signer": True},
+                        {"pubkey": OTHER, "signer": True},
+                    ]
+                }
+            },
+            "wrong_data",
+        ),
+        (
+            {
+                "message": {
+                    "instructions": [{"programId": _MEMO, "parsed": f"LRA1:20261216:32:{ROOT}"}]
+                }
+            },
+            "wrong_data",
+        ),
+        (
+            {
+                "message": {
+                    "instructions": [
+                        {
+                            "programId": "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+                            "parsed": solana_anchor_memo(ENTRY),
+                        }
+                    ]
+                }
+            },
+            "wrong_data",
+        ),
+        (
+            {
+                "message": {
+                    "instructions": [
+                        {"programId": _MEMO, "parsed": solana_anchor_memo(ENTRY)},
+                        {"programId": "11111111111111111111111111111111", "parsed": {}},
+                    ]
+                }
+            },
+            "wrong_data",
+        ),
+        ({"getTransaction": RpcFail(-32015)}, "wrong_data"),
+        ({"meta": {"err": {"InstructionError": [0, "Custom"]}}}, "failed_tx"),
+        ({"getGenesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"}, "source_error"),
+        (
+            {
+                "getTransaction": None,
+                "getSignatureStatuses": {"value": [{"confirmationStatus": "finalized"}]},
+            },
+            "source_error",
+        ),
+        ({"getTransaction": RpcFail(-32000)}, "source_error"),
+        ({"getBlockTime": 1.5}, "source_error"),
+        ({"getBlockTime": True}, "source_error"),
+        ({"getBlockTime": -1}, "source_error"),
+    ],
+)
+def test_solana_results(over: dict[str, Any], want: str) -> None:
+    assert on_solana(solana(**over)) == want
+
+
+def test_solana_window() -> None:
+    assert on_solana(solana(), from_="2026-12-12T00:00:00.000Z") == "wrong_sender"
+
+
+def test_the_default_transport_posts_once_and_follows_no_redirect() -> None:
+    import http.server
+    import threading
+
+    seen: list[str] = []
+
+    class Rpc(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(f"{self.path} {self.headers['Content-Type']} {req['method']}")
+            if self.path == "/moved":
+                self.send_response(307)
+                self.send_header("Location", "/rpc")
+                self.end_headers()
+                return
+            if self.path == "/down":
+                self.send_response(500)
+                self.end_headers()
+                return
+            answer = json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": "0x1"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Rpc)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        for path in ("/rpc", "/moved", "/down"):
+            # eth_chainId answers 0x1, another chain than Base: the call went and was read
+            assert on_base(base(), rpc_url=url + path, post=None, timeout=5) == "source_error"
+    finally:
+        server.shutdown()
+    assert seen == [
+        "/rpc application/json eth_chainId",
+        "/moved application/json eth_chainId",
+        "/down application/json eth_chainId",
+    ]

@@ -1,0 +1,371 @@
+"""Receipt anchoring, on-line part (ADR-023 §4.2 `check_anchor_on_chain`): reads one chain's
+record of an anchor entry from the reader's own JSON-RPC and checks it. The same steps, order and
+results as packages/sdk-ts/src/anchor/onchain.ts. The RPC URL and the anchor address with its
+window come from the caller, never from the receipt. It reads only; it never sends a transaction.
+A source that does not answer usably gives `source_error`, never an exception; only arguments out
+of form raise. Standard library only."""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from typing import Any, Literal
+
+from levyrail._anchor import _Entry, _int, _is_chain_entry, _parse_entry
+
+AnchorChainResult = Literal[
+    "anchored",
+    "not_found",
+    "not_final",
+    "wrong_sender",
+    "wrong_data",
+    "failed_tx",
+    "source_error",
+]
+
+#: Sends one JSON-RPC body to the URL and gives back the HTTP status and the answer's bytes. It is
+#: called with the URL, the body and the timeout in seconds; whatever it raises is `source_error`.
+Post = Callable[[str, bytes, float], "tuple[int, bytes]"]
+
+
+@dataclass(frozen=True)
+class AnchorChainVerdict:
+    """The result and, for `anchored`, the block's time (ADR-018 §2 format) and its number or
+    slot, as read."""
+
+    result: AnchorChainResult
+    block_time: str | None = None
+    block: str | None = None
+
+
+#: SPL Memo v2 (ADR-023 §5.1).
+MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
+_COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111"
+_EVM_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
+_SOLANA_ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
+_QUANTITY = re.compile(r"0x(0|[1-9a-f][0-9a-f]*)")
+_HASH = re.compile(r"0x[0-9a-f]{64}")
+_URL = re.compile(r"https?://")
+_RFC3339 = re.compile(
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?"
+    r"(?:Z|([+-])([0-9]{2}):([0-9]{2}))"
+)
+_MAX_BODY = 4 * 1024 * 1024
+_MAX_TIME_MS = 253_402_300_799_999
+_EPOCH = date(1970, 1, 1).toordinal()
+
+
+class _SourceError(Exception):
+    """A source that did not answer usably."""
+
+
+class _RpcError(_SourceError):
+    def __init__(self, code: int | None) -> None:
+        super().__init__("JSON-RPC error")
+        self.code = code
+
+
+def evm_anchor_data(a: _Entry) -> str:
+    """The 44 bytes of a Base record, as `0x` and lower-case hex: "LRA1" ‖ date ‖ size ‖ root."""
+    return f"0x4c524131{int(a.period.replace('-', '')):08x}{a.tree_size:08x}{a.root}"
+
+
+def solana_anchor_memo(a: _Entry) -> str:
+    """The memo of a Solana record: `LRA1:<YYYYMMDD>:<tree_size>:<root>`."""
+    return f"LRA1:{int(a.period.replace('-', ''))}:{a.tree_size}:{a.root}"
+
+
+def _time_ms(t: Any) -> int:
+    """An RFC 3339 time from 1970 on, as milliseconds (a fraction is cut to milliseconds)."""
+    m = _RFC3339.fullmatch(t) if isinstance(t, str) else None
+    error = TypeError("from_ and until are RFC 3339 times from 1970 on")
+    if m is None:
+        raise error
+    y, mo, d, h, mi, s = (int(m.group(i)) for i in range(1, 7))
+    oh, om = int(m.group(9) or 0), int(m.group(10) or 0)
+    try:
+        day = date(y, mo, d)
+    except ValueError:
+        raise error from None
+    if y < 1970 or h > 23 or mi > 59 or s > 59 or oh > 23 or om > 59:
+        raise error
+    sign = -1 if m.group(8) == "-" else 1
+    frac = int((m.group(7) or "")[:3].ljust(3, "0"))
+    days = day.toordinal() - _EPOCH
+    return (
+        days * 86_400_000 + ((h * 60 + mi) * 60 + s) * 1000 + frac - sign * (oh * 60 + om) * 60_000
+    )
+
+
+def _iso(seconds: int) -> str:
+    ms = seconds * 1000
+    # up to the end of year 9999, the form `toISOString` keeps without a sign
+    if not 0 <= ms <= _MAX_TIME_MS:
+        raise _SourceError("not a time")
+    day = date.fromordinal(_EPOCH + ms // 86_400_000)
+    rest = ms % 86_400_000
+    h, rest = divmod(rest, 3_600_000)
+    mi, rest = divmod(rest, 60_000)
+    s, frac = divmod(rest, 1000)
+    return f"{day.isoformat()}T{h:02d}:{mi:02d}:{s:02d}.{frac:03d}Z"
+
+
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
+def _number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        raise _SourceError("redirect")
+
+
+def _urllib_post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+    # the scheme is http or https, checked by check_anchor_on_chain before any call
+    request = urllib.request.Request(  # noqa: S310
+        url, data=body, method="POST", headers={"Content-Type": "application/json"}
+    )
+    opener = urllib.request.build_opener(_NoRedirect)
+    with opener.open(request, timeout=timeout) as res:
+        return int(res.status), res.read(_MAX_BODY + 1)
+
+
+class _Rpc:
+    def __init__(self, url: str, post: Post, timeout: float) -> None:
+        self._url, self._post, self._timeout, self._id = url, post, timeout, 0
+
+    def __call__(self, method: str, params: list[Any]) -> Any:
+        self._id += 1
+        call = {"jsonrpc": "2.0", "id": self._id, "method": method, "params": params}
+        try:
+            status, raw = self._post(self._url, json.dumps(call).encode(), self._timeout)
+        except Exception:  # any failure of the transport is the source's (hard rule 5: read only)
+            raise _SourceError("unreachable") from None
+        if status != 200:
+            raise _SourceError(f"HTTP {status}")
+        if len(raw) > _MAX_BODY:
+            raise _SourceError("too large")
+        try:
+            body = json.loads(raw.decode("utf-8-sig", "replace"), parse_constant=_no_constant)
+        except (ValueError, RecursionError):
+            raise _SourceError("not JSON") from None
+        if not isinstance(body, dict):
+            raise _SourceError("not an answer to this call")
+        answer_id = body.get("id")
+        if not _number(answer_id) or answer_id != self._id or body.get("jsonrpc") != "2.0":
+            raise _SourceError("not an answer to this call")
+        if "error" in body:
+            error = body["error"]
+            code = error.get("code") if isinstance(error, dict) else None
+            raise _RpcError(_int(code) if _number(code) else None)
+        if "result" not in body:
+            raise _SourceError("no result")
+        return body["result"]
+
+
+def _quantity(x: Any) -> int:
+    if not isinstance(x, str) or _QUANTITY.fullmatch(x) is None:
+        raise _SourceError("not a quantity")
+    return int(x, 16)
+
+
+def _lower(x: Any) -> str | None:
+    """A string in lower case; anything else is None."""
+    return x.lower() if isinstance(x, str) else None
+
+
+def _obj(x: Any) -> dict[str, Any] | None:
+    return x if isinstance(x, dict) else None
+
+
+@dataclass(frozen=True)
+class _Window:
+    start: int
+    end: int | None
+    address: str
+
+    def holds(self, ms: int) -> bool:
+        return ms >= self.start and (self.end is None or ms < self.end)
+
+
+def _check_evm(read: _Rpc, chain: str, tx: str, a: _Entry, w: _Window) -> AnchorChainVerdict:
+    """Base and Base Sepolia (ADR-023 §4.2, §5.1, §5.2)."""
+    if f"eip155:{_quantity(read('eth_chainId', []))}" != chain:
+        raise _SourceError("another chain")
+    t = read("eth_getTransactionByHash", [tx])
+    if t is None:
+        return AnchorChainVerdict("not_found")
+    o = _obj(t)
+    if o is None or _lower(o.get("hash")) != tx:
+        raise _SourceError("another transaction")
+    if o.get("blockNumber", ...) is None or o.get("blockHash", ...) is None:
+        return AnchorChainVerdict("not_final")
+    number = _quantity(o.get("blockNumber"))
+    block_hash = _lower(o.get("blockHash")) or ""
+    if _HASH.fullmatch(block_hash) is None:
+        raise _SourceError("not a block hash")
+    receipt = _obj(read("eth_getTransactionReceipt", [tx]))
+    if receipt is None or _lower(receipt.get("blockHash")) != block_hash:
+        return AnchorChainVerdict("not_final")
+    finalized = _obj(read("eth_getBlockByNumber", ["finalized", False]))
+    if finalized is None:
+        raise _SourceError("no finalized block")
+    if _quantity(finalized.get("number")) < number:
+        return AnchorChainVerdict("not_final")
+    block = _obj(read("eth_getBlockByNumber", [hex(number), False]))
+    if block is None:
+        raise _SourceError("no block")
+    # the block re-read by number must be the transaction's: otherwise it is not canonical here
+    if _lower(block.get("hash")) != block_hash:
+        return AnchorChainVerdict("not_final")
+    seconds = _quantity(block.get("timestamp"))
+    block_time = _iso(seconds)
+
+    sender = _lower(o.get("from")) or ""
+    if sender != w.address.lower() or not w.holds(seconds * 1000):
+        return AnchorChainVerdict("wrong_sender")
+    try:
+        value: int | None = _quantity(o.get("value"))
+    except _SourceError:
+        value = None
+    if _lower(o.get("to")) != sender or value != 0 or _lower(o.get("input")) != evm_anchor_data(a):
+        return AnchorChainVerdict("wrong_data")
+    if receipt.get("status") != "0x1":
+        return AnchorChainVerdict("failed_tx")
+    return AnchorChainVerdict("anchored", block_time, str(number))
+
+
+def _check_solana(
+    read: _Rpc, chain: str, signature: str, a: _Entry, w: _Window
+) -> AnchorChainVerdict:
+    """Solana and Solana devnet (ADR-023 §4.2, §5.1, §5.2)."""
+    genesis = read("getGenesisHash", [])
+    if not isinstance(genesis, str) or f"solana:{genesis[:32]}" != chain:
+        raise _SourceError("another chain")
+    options = {
+        "encoding": "jsonParsed",
+        "commitment": "finalized",
+        "maxSupportedTransactionVersion": 0,
+    }
+    try:
+        t = read("getTransaction", [signature, options])
+    except _RpcError as e:
+        # a transaction version above 0 is never an anchor record (ADR-023 §5.1)
+        if e.code == -32015:
+            return AnchorChainVerdict("wrong_data")
+        raise
+    if t is None:
+        statuses = _obj(
+            read("getSignatureStatuses", [[signature], {"searchTransactionHistory": True}])
+        )
+        value = statuses.get("value") if statuses is not None else None
+        if not isinstance(value, list) or len(value) != 1:
+            raise _SourceError("no status")
+        if value[0] is None:
+            return AnchorChainVerdict("not_found")
+        status = _obj(value[0])
+        if status is not None and status.get("confirmationStatus") == "finalized":
+            raise _SourceError("finalized but not returned")
+        return AnchorChainVerdict("not_final")
+    o = _obj(t)
+    transaction = _obj(o.get("transaction")) if o is not None else None
+    message = _obj(transaction.get("message")) if transaction is not None else None
+    meta = _obj(o.get("meta")) if o is not None else None
+    signatures = transaction.get("signatures") if transaction is not None else None
+    if o is None or message is None or meta is None or not isinstance(signatures, list):
+        raise _SourceError("not a transaction")
+    if not signatures or signatures[0] != signature:
+        raise _SourceError("another transaction")
+    slot = _int(o.get("slot"))
+    if slot is None or slot < 0:
+        raise _SourceError("no slot")
+    time = read("getBlockTime", [slot])
+    # until Solana gives the block a time, the record is not final for this check (ADR-023 §4.1)
+    if time is None:
+        return AnchorChainVerdict("not_final")
+    seconds = _int(time)
+    if seconds is None:
+        raise _SourceError("not a time")
+    block_time = _iso(seconds)
+
+    keys = message.get("accountKeys")
+    if not isinstance(keys, list) or not keys:
+        raise _SourceError("no account keys")
+    payer = _obj(keys[0])
+    if payer is None or payer.get("signer") is not True or payer.get("pubkey") != w.address:
+        return AnchorChainVerdict("wrong_sender")
+    if not w.holds(seconds * 1000):
+        return AnchorChainVerdict("wrong_sender")
+
+    # the anchor key is the only signer, and the memo the only instruction but compute budget ones
+    signers = [k for k in keys if (_obj(k) or {}).get("signer") is True]
+    instructions = message.get("instructions")
+    if len(signers) != 1 or not isinstance(instructions, list):
+        return AnchorChainVerdict("wrong_data")
+    rest = [i for i in instructions if (_obj(i) or {}).get("programId") != _COMPUTE_BUDGET]
+    memo = _obj(rest[0]) if rest else None
+    if (
+        len(rest) != 1
+        or memo is None
+        or memo.get("programId") != MEMO_PROGRAM
+        or memo.get("parsed") != solana_anchor_memo(a)
+    ):
+        return AnchorChainVerdict("wrong_data")
+    if meta.get("err", ...) is not None:
+        return AnchorChainVerdict("failed_tx")
+    return AnchorChainVerdict("anchored", block_time, str(slot))
+
+
+def check_anchor_on_chain(
+    anchor: Any,
+    chain_entry: Any,
+    *,
+    rpc_url: str,
+    expected_anchor_address: str,
+    from_: str,
+    until: str | None = None,
+    post: Post | None = None,
+    timeout: float = 10.0,
+) -> AnchorChainVerdict:
+    """Reads one chain's record of an anchor entry (ADR-023 §4.2) from the reader's own RPC
+    (`rpc_url`) and checks, in this order, that the transaction exists and is final; that it was
+    sent by `expected_anchor_address` in a block whose time is at or after `from_` and before
+    `until`; that its data is exactly the record of §5.1 for this entry's `period`, `tree_size` and
+    `root`; and that it succeeded. A chain entry without a transaction (`pending`, `unknown`) is
+    `not_found`; an entry out of form is `wrong_data`. It never uses a URL from the receipt, and
+    `chains[]` alone never gives `anchored`. `post` replaces the HTTP call (urllib, no redirect
+    followed); `timeout` is in seconds and applies to each network wait."""
+    window = _Window(
+        _time_ms(from_), None if until is None else _time_ms(until), expected_anchor_address
+    )
+    if not isinstance(rpc_url, str) or _URL.match(rpc_url) is None:
+        raise TypeError("rpc_url is an http or https URL")
+    if not _number(timeout) or not 0 < timeout <= 86_400:
+        raise TypeError("timeout is a number of seconds above 0, at most one day")
+    a = _parse_entry(anchor)
+    if a is None or not _is_chain_entry(chain_entry):
+        return AnchorChainVerdict("wrong_data")
+    chain, tx = chain_entry["chain"], chain_entry["tx"]
+    evm = chain.startswith("eip155:")
+    form = _EVM_ADDRESS if evm else _SOLANA_ADDRESS
+    if (
+        not isinstance(expected_anchor_address, str)
+        or form.fullmatch(expected_anchor_address) is None
+    ):
+        raise TypeError("expected_anchor_address is an address of the entry's chain")
+    if tx is None:
+        return AnchorChainVerdict("not_found")
+    read = _Rpc(rpc_url, post or _urllib_post, float(timeout))
+    try:
+        if evm:
+            return _check_evm(read, chain, tx, a, window)
+        return _check_solana(read, chain, tx, a, window)
+    except _SourceError:
+        return AnchorChainVerdict("source_error")

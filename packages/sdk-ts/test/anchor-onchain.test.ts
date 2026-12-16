@@ -175,6 +175,47 @@ describe("checkAnchorOnChain on Base", () => {
     );
   });
 
+  it("takes the window as RFC 3339 times with an offset, and refuses other forms", async () => {
+    // TIME is 2026-12-11T…; an offset of +02:00 moves the bound two hours back in UTC
+    const at = (from: string) => checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), { from }));
+    const t = new Date(TIME * 1000);
+    const local = (h: number) =>
+      `${t.toISOString().slice(0, 11)}${String(t.getUTCHours() + h).padStart(2, "0")}${t.toISOString().slice(13, 19)}.0009999+0${String(h)}:00`;
+    expect((await at(local(1))).result).toBe("anchored");
+    expect((await at("2026-12-11T23:59:59.999999-01:00")).result).toBe("wrong_sender");
+    for (const bad of [
+      "2026-12-01",
+      "Dec 1 2026",
+      "2026-02-30T00:00:00Z",
+      "2026-12-01T24:00:00Z",
+      "2026-12-01T00:00:60Z",
+      "2026-12-01t00:00:00z",
+      "1969-12-31T23:59:59Z",
+      "2026-12-01T00:00:00+24:00",
+    ])
+      await expect(at(bad)).rejects.toThrow(TypeError);
+  });
+
+  it("reads a block hash only from a string, and a block time only up to year 9999", async () => {
+    const asArray = base({ eth_getTransactionReceipt: { status: "0x1", blockHash: [BLOCK_HASH] } });
+    expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(asArray))).result).toBe(
+      "not_final",
+    );
+    const late =
+      (ts: number): Handler =>
+      (m, p) =>
+        m === "eth_getBlockByNumber" && p[0] !== "finalized"
+          ? { number: "0x64", hash: BLOCK_HASH, timestamp: `0x${ts.toString(16)}` }
+          : base()(m, p);
+    const lastSecond = 253_402_300_799;
+    expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(late(lastSecond)))).result).toBe(
+      "anchored",
+    );
+    expect(
+      (await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(late(lastSecond + 1)))).result,
+    ).toBe("source_error");
+  });
+
   it("is not_final when the block re-read by number is another (a reorg)", async () => {
     const reorg: Handler = (m, p) =>
       m === "eth_getBlockByNumber" && p[0] !== "finalized"
@@ -226,6 +267,10 @@ describe("checkAnchorOnChain on Base", () => {
     await expect(
       checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), { expectedAnchorAddress: SOL_ADDR })),
     ).rejects.toThrow(TypeError);
+    for (const timeoutMs of [0, -1, Number.NaN, 86_400_001])
+      await expect(
+        checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), { timeoutMs })),
+      ).rejects.toThrow(TypeError);
   });
 });
 

@@ -42,6 +42,7 @@ const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const QUANTITY = /^0x(0|[1-9a-f][0-9a-f]*)$/;
 const HASH = /^0x[0-9a-f]{64}$/;
 const MAX_BODY = 4 * 1024 * 1024;
+const MAX_TIME_MS = 253_402_300_799_999;
 
 type Loose = Record<string, unknown>;
 const obj = (x: unknown): Loose | null =>
@@ -70,18 +71,39 @@ export const solanaAnchorMemo = (a: AnchorEntry): string => {
   return `LRA1:${String(r.date)}:${String(r.size)}:${r.root}`;
 };
 
+const RFC3339 =
+  /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?(?:Z|([+-])([0-9]{2}):([0-9]{2}))$/;
+/** An RFC 3339 time from 1970 on, as milliseconds (a fraction is cut to milliseconds); the same
+ * rule as the Python SDK, so `Date.parse`'s other forms are refused on purpose. */
 const timeMs = (t: unknown): number => {
-  const ms = typeof t === "string" ? Date.parse(t) : Number.NaN;
-  if (Number.isNaN(ms)) throw new TypeError("from and until are RFC 3339 times");
-  return ms;
+  const m = typeof t === "string" ? RFC3339.exec(t) : null;
+  const n = (i: number) => Number(m?.[i] ?? "0");
+  const [y, mo, d, h, mi, s, oh, om] = [n(1), n(2), n(3), n(4), n(5), n(6), n(9), n(10)];
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  if (
+    m === null ||
+    y < 1970 ||
+    day.getUTCFullYear() !== y ||
+    day.getUTCMonth() !== mo - 1 ||
+    day.getUTCDate() !== d ||
+    h > 23 ||
+    mi > 59 ||
+    s > 59 ||
+    oh > 23 ||
+    om > 59
+  )
+    throw new TypeError("from and until are RFC 3339 times from 1970 on");
+  const sign = m[8] === "-" ? -1 : 1;
+  const frac = Number((m[7] ?? "").slice(0, 3).padEnd(3, "0"));
+  return day.getTime() + ((h * 60 + mi) * 60 + s) * 1000 + frac - sign * (oh * 60 + om) * 60_000;
 };
 
-const rpc = (o: AnchorChainOptions) => {
+const rpc = (o: AnchorChainOptions, timeoutMs: number) => {
   const doFetch = o.fetch ?? fetch;
   let id = 0;
   return async (method: string, params: unknown[]): Promise<unknown> => {
     id += 1;
-    const signal = AbortSignal.timeout(o.timeoutMs ?? 10_000);
+    const signal = AbortSignal.timeout(timeoutMs);
     let text: string;
     try {
       const res = await doFetch(o.rpcUrl, {
@@ -126,9 +148,13 @@ const quantity = (x: unknown): bigint => {
 };
 const isoOf = (seconds: bigint | number): string => {
   const ms = Number(seconds) * 1000;
-  if (!Number.isSafeInteger(ms) || ms < 0 || ms > 8.64e15) throw new SourceError("not a time");
+  // up to the end of year 9999, the form `toISOString` keeps without a sign
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > MAX_TIME_MS) throw new SourceError("not a time");
   return new Date(ms).toISOString();
 };
+
+/** A string in lower case; anything else is null, never its `String()`. */
+const lower = (x: unknown): string | null => (typeof x === "string" ? x.toLowerCase() : null);
 
 type Read = (method: string, params: unknown[]) => Promise<unknown>;
 type Window = { readonly from: number; readonly until: number | null; readonly address: string };
@@ -159,14 +185,14 @@ const checkEvm = async (
   if (!HASH.test(blockHash)) throw new SourceError("not a block hash");
   const receipt = obj(await read("eth_getTransactionReceipt", [tx]));
   if (receipt === null) return { result: "not_final" };
-  if (String(receipt["blockHash"]).toLowerCase() !== blockHash) return { result: "not_final" };
+  if (lower(receipt["blockHash"]) !== blockHash) return { result: "not_final" };
   const finalized = obj(await read("eth_getBlockByNumber", ["finalized", false]));
   if (finalized === null) throw new SourceError("no finalized block");
   if (quantity(finalized["number"]) < number) return { result: "not_final" };
   const block = obj(await read("eth_getBlockByNumber", [`0x${number.toString(16)}`, false]));
   if (block === null) throw new SourceError("no block");
   // the block re-read by number must be the transaction's: otherwise it is not canonical here
-  if (String(block["hash"]).toLowerCase() !== blockHash) return { result: "not_final" };
+  if (lower(block["hash"]) !== blockHash) return { result: "not_final" };
   const blockTime = isoOf(quantity(block["timestamp"]));
 
   const from = typeof o["from"] === "string" ? o["from"].toLowerCase() : "";
@@ -279,6 +305,9 @@ export const checkAnchorOnChain = async (
   };
   if (typeof options.rpcUrl !== "string" || !/^https?:\/\//.test(options.rpcUrl))
     throw new TypeError("rpcUrl is an http or https URL");
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  if (typeof timeoutMs !== "number" || !(timeoutMs > 0 && timeoutMs <= 86_400_000))
+    throw new TypeError("timeoutMs is a number above 0, at most one day");
   const a = parseAnchorEntry(anchor);
   if (a === null || !isChainEntry(chainEntry)) return { result: "wrong_data" };
   const c = chainEntry as { chain: string; tx: string | null };
@@ -287,7 +316,7 @@ export const checkAnchorOnChain = async (
   if (typeof address !== "string" || !(evm ? EVM_ADDRESS : SOLANA_ADDRESS).test(address))
     throw new TypeError("expectedAnchorAddress is an address of the entry's chain");
   if (c.tx === null) return { result: "not_found" };
-  const read = rpc(options);
+  const read = rpc(options, timeoutMs);
   try {
     return evm
       ? await checkEvm(read, c.chain, c.tx, a, window)

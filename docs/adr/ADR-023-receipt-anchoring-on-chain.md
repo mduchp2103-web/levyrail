@@ -289,8 +289,12 @@ receipt-level helper below does.
   - A chain entry without a transaction (`pending`, `unknown`) is `not_found`, with no call made;
     an entry or anchor out of the shape of §4.1 is `wrong_data`, with no call made.
   - Options out of form (no `http(s)` RPC URL, an address not of the entry's chain family, a
-    `from` or `until` that is not a time) are the caller's error and throw; the receipt's data
-    never does.
+    `from` or `until` that is not an RFC 3339 time from 1970 on, a timeout not above 0 or above
+    one day) are the caller's error and throw; the receipt's data never does. A time takes `Z` or
+    an offset and an upper-case `T`; a fraction is cut to milliseconds. Both SDKs read the same
+    form (Python: `check_anchor_on_chain`, `from_`, `until`, `timeout` in seconds).
+  - A block hash is read only from a string. A block time after the end of year 9999 is
+    `source_error`.
   - A source whose `eth_chainId`, or whose genesis hash (`solana:` and its first 32 characters), is
     not the entry's chain is `source_error`, as is an answer for another transaction.
   - Base: a transaction outside a block, without a receipt, above `finalized`, or whose block
