@@ -3396,3 +3396,45 @@ describe("a hold of the workflow beside a rejected action (#507)", () => {
     expect(ok(ActionReceiptV1, withLines(ownHeld, generationHold))).toBe(false);
   });
 });
+
+describe("the target.host of a cms_post (ADR-018a §2.5, planned)", () => {
+  const withHost = (host: unknown) => ({ ...managed, target: { ...managed.target, host } });
+
+  it("takes the site's public host, or none", () => {
+    expect(ok(ActionReceiptV1, managed)).toBe(true);
+    for (const host of ["shop-a.example.com", "xn--bcher-kva.com", "93.184.216.34"])
+      expect(ok(ActionReceiptV1, withHost(host)), host).toBe(true);
+  });
+
+  it("refuses a host that is not public or not in the host form", () => {
+    for (const host of [
+      "localhost",
+      "shop.local",
+      "10.0.0.1",
+      "127.0.0.1",
+      "Shop-A.example.com",
+      "shop-a.example.com:8443",
+      "https://shop-a.example.com",
+      "shop-a.example.com.",
+      "user@shop-a.example.com",
+      "bücher.com",
+      "[::1]",
+      "127.1",
+      "a.0x7f",
+      `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}.com`,
+      "",
+      null,
+    ])
+      expect(ok(ActionReceiptV1, withHost(host)), String(host)).toBe(false);
+  });
+
+  it("is not a field of a generic target", () => {
+    const generic = {
+      kind: "generic",
+      host: "shop-a.example.com",
+      url: "https://shop-a.example.com/",
+    };
+    expect(ok(ActionReceiptV1, { ...delegated, target: generic })).toBe(true);
+    expect(ok(ActionReceiptV1, { ...delegated, target: { ...generic, site_id: ID2 } })).toBe(false);
+  });
+});

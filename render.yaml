@@ -113,6 +113,12 @@ services:
       # the chain code is on main (docs/runbook/x402-chain-sources.md §4), production in its own window.
       - key: LEVYRAIL_X402_MAINNET
         value: "off"
+      # The plan reservation route (ADR-022 §4, §6 item 3): off (default) answers 503. It is turned on by hand in
+      # the dashboard (Save only, then deploy a specific commit) only after the erase script and its runbook step
+      # are merged (docs/runbook/erase-reservation.md) and the consent text is approved. It also needs
+      # LEVYRAIL_TURNSTILE_SECRET and LEVYRAIL_APP_ORIGIN, and the web form's Turnstile action `plan_reservation`.
+      - key: LEVYRAIL_PLAN_RESERVATIONS
+        value: "off"
       # The public origin of this API, https, no path or trailing slash (ADR-018a §2.1): the issuer of the
       # signed receipts. Not a secret, but it differs between staging and production, so it is typed by hand.
       # The SAME value on levyrail-worker. Unset: receipts carry no signing fields and the keys file answers 503.
