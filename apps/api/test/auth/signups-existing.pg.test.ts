@@ -233,6 +233,20 @@ describePg("sign-ups closed to new addresses (existing): magic link and GitHub",
     expect(await rowsOf()).toEqual(mid);
   });
 
+  it("GitHub: a new subject carrying an existing person's address links to that account; no new account", async () => {
+    const open = build();
+    const shut = build(false);
+    const fay = email("fay");
+    const fayOrg = await orgOf(await verify(open, await issue(fay)));
+    const ids = () => count(sql`select count(*)::int as n from user_identities`);
+    const before = await rowsOf();
+    const identitiesBefore = await ids();
+    const viaGithub = await githubToken(shut, "9100", fay);
+    expect(await orgOf(await verify(shut, viaGithub.token, viaGithub.binding))).toBe(fayOrg);
+    expect(await rowsOf()).toEqual({ ...before, sessions: before.sessions + 1 });
+    expect(await ids()).toBe(identitiesBefore + 1);
+  });
+
   it("the setting left out or true is the old behaviour: a new address gets an account", async () => {
     for (const a of [build(), build(true)]) {
       const before = await rowsOf();
