@@ -2,6 +2,7 @@ import { describe, it } from "vitest";
 
 // ADR-018 #1317 and ADR-018a #1316.
 // The SDK vector tests, JWKS route tests and receipt-signing-privileges suite run on main.
+// API receipt projection and tenant isolation run in apps/api/test/receipt-signatures.pg.test.ts.
 // The entries below cover the remaining worker, verifier parity and receipt UI behavior.
 describe("signed receipt bytes and verifier (#1317)", () => {
   it.todo("#1317 compares the shown receipt with the signed payload and detects swapped labels");
@@ -25,7 +26,6 @@ describe("signed receipt scope and signing authority (#1316, #1317)", () => {
   );
   it.todo("#1317 signs only closed execution states (SUCCEEDED, FAILED, UNKNOWN)");
   it.todo("#1317 never signs sandbox or erased-tenant actions");
-  it.todo("#1317 org B cannot see org A signatures on a private receipt");
   it.todo("#1317 a public receipt lists only its action signatures and unpublished ids give 404");
   it.todo(
     "#1317 a closed UNKNOWN can be signed while a later independent result creates a new version",
