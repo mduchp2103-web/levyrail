@@ -899,6 +899,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/.well-known/levyrail-anchor-addresses.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The addresses that anchor receipts on chain, each with its validity window (spec §6.6e; ADR-023 §5.4) */
+        get: operations["getAnchorAddresses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -2037,6 +2054,27 @@ export interface components {
             }[];
             signatures?: components["schemas"]["ReceiptSignature"][];
             unsigned_reason?: string | null;
+            anchors?: {
+                /** @constant */
+                schema: "levyrail.receipt_anchor.v1";
+                receipt_version: number;
+                kid: string;
+                period: string;
+                tree_size: number;
+                leaf_index: number;
+                salt: string;
+                path: string[];
+                root: string;
+                chains: {
+                    /** @enum {string} */
+                    chain: "eip155:8453" | "eip155:84532" | "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" | "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+                    tx: string | null;
+                    /** @enum {string} */
+                    status: "pending" | "anchored" | "unknown";
+                    block: string | null;
+                    block_time: string | null;
+                }[];
+            }[];
         };
         MagicLinkResponse: {
             /** @constant */
@@ -2267,6 +2305,27 @@ export interface components {
             }[];
             signatures?: components["schemas"]["ReceiptSignature"][];
             unsigned_reason?: string | null;
+            anchors?: {
+                /** @constant */
+                schema: "levyrail.receipt_anchor.v1";
+                receipt_version: number;
+                kid: string;
+                period: string;
+                tree_size: number;
+                leaf_index: number;
+                salt: string;
+                path: string[];
+                root: string;
+                chains: {
+                    /** @enum {string} */
+                    chain: "eip155:8453" | "eip155:84532" | "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" | "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+                    tx: string | null;
+                    /** @enum {string} */
+                    status: "pending" | "anchored" | "unknown";
+                    block: string | null;
+                    block_time: string | null;
+                }[];
+            }[];
         };
         ActionStatusV1: {
             /** Format: uuid */
@@ -2645,6 +2704,17 @@ export interface components {
                 retired_at: string | null;
                 revoked_at: string | null;
                 untrusted_from: string | null;
+            }[];
+        };
+        AnchorAddressesResponse: {
+            issuer: string;
+            addresses: {
+                /** @enum {string} */
+                chain: "eip155:8453" | "eip155:84532" | "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" | "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+                address: string;
+                /** Format: date-time */
+                from: string;
+                until: string | null;
             }[];
         };
         PolicyDocumentRead: {
@@ -8454,6 +8524,51 @@ export interface operations {
                 headers: {
                     /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
                     "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAnchorAddresses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every anchor address of this deployment's issuer, old ones with their `until` */
+            200: {
+                headers: {
+                    /** @description `public, max-age=300` (spec §6.6e). */
+                    "Cache-Control"?: "public, max-age=300";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnchorAddressesResponse"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
                     [name: string]: unknown;
                 };
                 content: {
