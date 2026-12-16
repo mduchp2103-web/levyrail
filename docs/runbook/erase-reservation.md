@@ -5,7 +5,7 @@ erasure"), migration 0120 (`plan_reservations`), `infra/ops/erase-reservation.sh
 public site is a separate item (ADR-022 §6 point 5).
 
 A reservation is an e-mail address, a plan, a client count and a consent record. It lives in `plan_reservations`, a global table that no
-runtime role can read or write; the owner role is the only one that can delete from it. No IP address or header is stored. Rows are kept
+runtime role can read or write; the table owner is the one that deletes from it (a superuser can too). No IP address or header is stored. Rows are kept
 **12 months from `created_at`**. The reservation route (ADR-022 PR 3b) does not go live before this script and this runbook are merged.
 
 Command: `infra/ops/erase-reservation.sh`. It needs `MIGRATION_DATABASE_URL` (the address of the database **owner**) in the environment of
@@ -58,4 +58,7 @@ overdue count, so the step is not forgotten. The two modes exclude each other: a
 | `the address is blank.`                                                  | Standard input was empty; exit 2.                                                                                            |
 | `failed: the database refused (lock timeout)`                            | Another transaction holds the table; nothing was deleted. Run it again later.                                                |
 | `failed: the database refused (permission denied)` or `(does not exist)` | The URL is not the owner's, or migration 0120 is not applied there. Nothing was deleted. Check the URL and the release step. |
+| `failed: the database refused (row-level security)`                      | The URL is not the table owner's (a policy would hide rows from that role). Nothing was deleted. Use the owner's URL.        |
+| `failed: the database refused (connection)`                              | The connection broke. If it broke after the delete was sent, the outcome is unknown: run the dry run again before deciding.  |
+| `failed: the database refused (other)`                                   | Something not listed above (for example an address that is not valid UTF-8). Nothing is known: run the dry run again.        |
 | `unexpected answer from the database.`                                   | Nothing is known about the result: run the dry run again and compare the count before running with `--execute` again.        |

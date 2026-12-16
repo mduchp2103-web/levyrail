@@ -1,7 +1,6 @@
 // REAL POSTGRES: infra/ops/erase-reservation.sh (ADR-022 §4 "Retention and erasure", §5 item 11).
 // `plan_reservations` is global data of people, not of an organisation (ADR-022 §2.7), so the
-// two-tenant rule is met with two addresses: erasing one must leave the other untouched, and
-// the erase of an address never touches the rows of an organisation's data. What is proved: a dry
+// two-tenant rule is met with two addresses: erasing one must leave the other untouched. What is proved: a dry
 // run by default that changes nothing; `--execute` deletes exactly the rows of that address (all its
 // plans) and leaves a second address untouched; the address is normalised as `reserve_plan` stores
 // it; the older-than mode deletes only expired rows; the two modes together are refused; bad input
@@ -93,9 +92,34 @@ describePg("erase-reservation.sh (real PostgreSQL)", () => {
     expect(await count(B)).toBe(1);
   });
 
-  it("no output holds the address, the owner password or a statement", async () => {
+  it("an address pasted with a tab, a carriage return, a no-break space or a BOM is found as it was stored", async () => {
+    for (const pasted of [
+      `${A}\r\n`,
+      `\t${A}\t\n`,
+      `\u00a0${A}\u00a0\n`,
+      `\ufeff${A}\n`,
+      `\u3000${A.toUpperCase()}\u2028\n`,
+    ]) {
+      await reset();
+      const r = run(["-", "--execute"], pasted);
+      expect(r.code, JSON.stringify(pasted)).toBe(0);
+      expect(r.out, JSON.stringify(pasted)).toContain("deleted 2 reservation row(s).");
+      expect(await count(B), JSON.stringify(pasted)).toBe(1);
+    }
+    // a different local part is not found by any of this
     await reset();
-    const outs = [run([A]), run([A, "--execute"]), run([A.toUpperCase()])]
+    expect(run(["-"], `x.${A}\n`).out).toContain("would delete 0 reservation row(s).");
+  });
+
+  it("no output holds the address, the owner password or a statement, on the argument path or on standard input", async () => {
+    await reset();
+    const outs = [
+      run([A]),
+      run([A, "--execute"]),
+      run([A.toUpperCase()]),
+      run(["-"], `${A}\n`),
+      run(["-", "--execute"], `${A}\n`),
+    ]
       .map((r) => r.out)
       .join("\n");
     expect(outs).not.toContain("@");
@@ -106,7 +130,11 @@ describePg("erase-reservation.sh (real PostgreSQL)", () => {
   it("the older-than mode counts and deletes only the expired rows", async () => {
     await reset();
     await rows(
-      "update plan_reservations set created_at = now() - interval '13 months' where email = $1 and plan = 'plan_1'",
+      "update plan_reservations set created_at = now() - interval '12 months 1 day' where email = $1 and plan = 'plan_1'",
+      [A],
+    );
+    await rows(
+      "update plan_reservations set created_at = now() - interval '11 months 29 days' where email = $1 and plan = 'plan_2'",
       [A],
     );
     await rows(
@@ -154,6 +182,33 @@ describePg("erase-reservation.sh (real PostgreSQL)", () => {
     expect(noUrl.code).toBe(2);
     expect(noUrl.out).toContain("MIGRATION_DATABASE_URL");
     expect(await count()).toBe(3);
+  });
+
+  it("a role that is not the owner but may delete, behind row-level security, fails loudly and deletes nothing", async () => {
+    await reset();
+    const role = `rr_nonowner_${Math.random().toString(36).slice(2, 8)}`;
+    const pass = "nonowner-canary-password-1234567890";
+    await rows(`create role ${role} login password '${pass}'`);
+    try {
+      await rows(`grant select, delete on plan_reservations to ${role}`);
+      const u = new URL(ownerUrl());
+      u.username = role;
+      u.password = pass;
+      for (const args of [
+        [A, "--execute"],
+        ["--older-than-months", "1", "--execute"],
+      ]) {
+        const r = run(args, undefined, { MIGRATION_DATABASE_URL: u.toString() });
+        expect(r.code, r.out).toBe(1);
+        expect(r.out).toContain("erase-reservation: failed");
+        expect(r.out).not.toContain("canary");
+        expect(r.out).not.toContain("deleted");
+      }
+      expect(await count()).toBe(3);
+    } finally {
+      await rows(`revoke all on plan_reservations from ${role}`);
+      await rows(`drop role ${role}`);
+    }
   });
 
   it("a database that refuses (bad password) fails with one fixed line and deletes nothing", async () => {

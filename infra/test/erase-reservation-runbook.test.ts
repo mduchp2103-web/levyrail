@@ -30,10 +30,11 @@ describe("the erase-reservation runbook", () => {
   });
 
   it("never puts an address on a command line: every example reads it from standard input", () => {
-    for (const m of runbook.matchAll(
-      /^\s+(?:printf[^\n]*\|\s*)?(infra\/ops\/erase-reservation\.sh[^\n]*)$/gm,
-    )) {
-      const line = m[0];
+    const examples = runbook
+      .split("\n")
+      .filter((l) => /^\s*(printf .*\| )?infra\/ops\/erase-reservation\.sh/.test(l));
+    expect(examples.length).toBeGreaterThan(3);
+    for (const line of examples) {
       if (line.includes("--older-than-months")) continue;
       expect(line, line).toContain("printf");
       expect(line, line).toMatch(/erase-reservation\.sh -( .*)?$/);

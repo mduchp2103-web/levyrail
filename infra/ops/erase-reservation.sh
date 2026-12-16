@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Operator command: erase plan reservations (ADR-022 §4, "Retention and erasure"; migration 0120).
 # A reservation is an e-mail address, a plan and a consent record in `plan_reservations`, a table no
-# runtime role can read or write. The founder (or an operator he names) runs this on his own machine
-# as the table owner. There is no public route and no button. It prints counts only, never an address.
+# runtime role can read or write. The maintainer (or an operator they name) runs this on their own
+# machine as the table owner. There is no public route and no button. It prints counts only, never an address.
 #
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/erase-reservation.sh ADDRESS|- [--execute]
 #   MIGRATION_DATABASE_URL=<owner url> infra/ops/erase-reservation.sh --older-than-months N [--execute]
@@ -12,9 +12,11 @@
 # * Without --execute it is a dry run: it prints how many rows the real run would delete and
 #   "dry run: nothing changed". With --execute it deletes and prints how many it deleted.
 # * Give "-" instead of the address to read it from standard input, so it stays out of the shell
-#   history and the process list. The address is trimmed, NFC-normalised and lower-cased as
-#   `reserve_plan` stored it. It travels in the environment of psql and is read inside psql
-#   (\getenv): it is on no command line, and not in any output.
+#   history and the process list: with `-` the address is on no command line (an address given as an
+#   argument is visible to `ps` and the shell history). The address is NFC-normalised, trimmed of
+#   every white-space and invisible character a browser or a JSON parser would trim (the set of
+#   JavaScript's `trim()`, as the API does), lower-cased and normalised again, as it was stored. It
+#   travels in the environment of psql and is read inside psql (\getenv); it is in no output.
 # * It does not touch `erase_account` data: a person's account is erased by erase-account.sh. An
 #   erasure request about a person runs both (docs/runbook/erase-reservation.md).
 # * Database backups keep a deleted row until their own expiry (ADR-022 §4); the privacy text says so.
@@ -109,7 +111,12 @@ audit() { printf 'erase-reservation: %s mode=%s run=%s result=%s\n' "$(date -u +
 # take (the same predicate); the real run deletes and counts what it deleted. The address is read by
 # psql from the environment, so it is quoted by psql and never spliced into the text.
 if [[ $mode == address ]]; then
-  where="email = normalize(lower(btrim(:'address')), NFC)"
+  # The same steps as `normalizeEmail` of the contract (NFC, trim, lower case, NFC). `trim()` of JavaScript
+  # strips these code points; `btrim` would strip spaces only, and an address pasted with a tab, a
+  # carriage return, a no-break space or a BOM would be "not stored" while its row stays.
+  # `normalize(x, NFC)` is SQL syntax: it cannot be schema-qualified (the other calls are).
+  ws='[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]'
+  where="email = normalize(pg_catalog.lower(pg_catalog.regexp_replace(normalize(:'address', NFC), '^${ws}+|${ws}+\$', '', 'g')), NFC)"
 else
   where="created_at < pg_catalog.now() - pg_catalog.make_interval(months => :'months'::integer)"
 fi
@@ -117,6 +124,8 @@ sql=$(cat <<SQL
 \\getenv address RESERVATION_ADDRESS
 BEGIN ISOLATION LEVEL READ COMMITTED;
 SET LOCAL lock_timeout = '20s';
+-- Refuse, rather than silently match no row, when a row-security policy would hide rows from this role.
+SET LOCAL row_security = off;
 WITH gone AS (
   DELETE FROM public.plan_reservations WHERE $where AND NOT :dry RETURNING 1
 ), would AS (
@@ -130,7 +139,8 @@ errfile=$(mktemp)
 trap 'rm -f "$errfile"' EXIT
 if ! count=$(RESERVATION_ADDRESS=$address "${PSQL[@]}" -v "months=${months:-0}" -v "dry=$dry" 2>"$errfile" <<<"$sql"); then
   audit failed >&2
-  echo "erase-reservation: failed: the database refused ($(head -n 1 "$errfile" | grep -Eo 'lock timeout|permission denied|does not exist|connection' | head -n 1 || true))." >&2
+  reason=$(head -n 1 "$errfile" | grep -Eo 'lock timeout|permission denied|row-level security|does not exist|connection' | head -n 1 || true)
+  echo "erase-reservation: failed: the database refused (${reason:-other}). The outcome of a lost connection is unknown: run the dry run again before deciding." >&2
   exit 1
 fi
 count=$(printf '%s' "$count" | tr -d '[:space:]')
