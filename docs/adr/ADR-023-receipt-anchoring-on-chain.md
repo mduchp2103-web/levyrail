@@ -588,15 +588,15 @@ counts and Levyrail's own transactions.
 
 | Table                     | `levyrail_api`               | `levyrail_worker`           | ops role (§6.1) |
 | ------------------------- | ---------------------------- | --------------------------- | --------------- |
-| `receipt_anchor_batches`  | `SELECT`                     | `SELECT`                    | `SELECT`        |
+| `receipt_anchor_batches`  | `SELECT`                     | `SELECT`                    | owner (§6.1)    |
 | `receipt_anchor_leaves`   | `SELECT`, own org only (RLS) | none (owner functions only) | none            |
-| `receipt_anchor_attempts` | none                         | none (owner functions only) | `SELECT`        |
-| `receipt_anchor_events`   | none (the receipt function)  | none (owner functions only) | `SELECT`        |
+| `receipt_anchor_attempts` | none                         | none (owner functions only) | owner (§6.1)    |
+| `receipt_anchor_events`   | none (the receipt function)  | none (owner functions only) | owner (§6.1)    |
 
 - `INSERT` on every table is by the owner functions only.
 - The only `UPDATE` is `receipt_anchor_attempts.sent_at` and `fee_paid`, each from `null` once, by
-  an owner function. A `BEFORE UPDATE` trigger refuses any other change, and any change to a value
-  already set.
+  an owner function. A `BEFORE UPDATE` trigger refuses any other change, any change to a value
+  already set, and any writer but the owner.
 - `DELETE` is refused on all four, except the erasure pass on `receipt_anchor_leaves`.
 
 **`receipt_anchor_batches`** is global: no `org_id`, since the batch mixes tenants and holds only
