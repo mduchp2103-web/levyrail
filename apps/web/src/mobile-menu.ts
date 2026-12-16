@@ -26,6 +26,8 @@ export function useMobileMenu(path: string) {
   );
   const button = useRef<HTMLButtonElement>(null);
   const nav = useRef<HTMLElement>(null);
+  /** Sign out: on a phone it sits at the foot of the open drawer, after the sections. */
+  const after = useRef<HTMLButtonElement>(null);
   const close = useCallback(
     (refocus: boolean) => {
       setOpen(false);
@@ -37,7 +39,14 @@ export function useMobileMenu(path: string) {
   useEffect(() => {
     if (!open) return;
     nav.current?.querySelector<HTMLElement>("a")?.focus();
-    const links = () => [...(nav.current?.querySelectorAll<HTMLElement>("a") ?? [])];
+    // The keyboard goes ☰ → the sections → Sign out → ☰; the rest of the header is under the
+    // backdrop while the drawer is open.
+    const ring = () =>
+      [
+        button.current,
+        ...(nav.current?.querySelectorAll<HTMLElement>("a") ?? []),
+        after.current,
+      ].filter((el): el is HTMLElement => el !== null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -45,19 +54,18 @@ export function useMobileMenu(path: string) {
         return;
       }
       if (e.key !== "Tab") return;
-      const first = button.current;
-      const last = links().at(-1);
-      if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first?.focus();
-      } else if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last?.focus();
-      }
+      const stops = ring();
+      const at = stops.indexOf(document.activeElement as HTMLElement);
+      if (at === -1) return;
+      e.preventDefault();
+      stops[(at + (e.shiftKey ? stops.length - 1 : 1)) % stops.length]?.focus();
     };
     const onPress = (e: PointerEvent) => {
       const at = e.target instanceof Node ? e.target : null;
-      if (nav.current?.contains(at) || button.current?.contains(at)) return;
+      if (nav.current?.contains(at) || button.current?.contains(at) || after.current?.contains(at))
+        return;
+      // The backdrop closes the drawer on its own click, so the tap does not reach the page.
+      if (at instanceof Element && at.closest(".menu-scrim") !== null) return;
       setOpen(false);
     };
     const wide = typeof window.matchMedia === "function" ? window.matchMedia(PHONE) : null;
@@ -78,6 +86,11 @@ export function useMobileMenu(path: string) {
     open,
     button,
     nav,
+    after,
+    /** The backdrop's click: closes the drawer; the focus goes back to ☰. */
+    dismiss: () => {
+      close(true);
+    },
     toggle: () => {
       setOpen((was) => !was);
     },

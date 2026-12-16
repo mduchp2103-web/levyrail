@@ -330,6 +330,12 @@ export function App({ client, humanCheck }: AppProps) {
   }
 
   const menu = useMobileMenu(path);
+  // The page itself does not depend on the ☰ menu: kept as the same element while the menu opens
+  // and closes, React leaves the page as it is instead of rendering it again.
+  const page = useMemo(
+    () => (state.kind === "signed-in" ? route(path, screens, state.session) : null),
+    [path, screens, state],
+  );
 
   // Every page outside the signed-in screens still has one landmark and one heading (axe).
   if (state.kind === "loading")
@@ -431,7 +437,7 @@ export function App({ client, humanCheck }: AppProps) {
             aria-controls="sections"
             onClick={menu.toggle}
           >
-            <span aria-hidden="true">☰</span>
+            <span aria-hidden="true">{menu.open ? "✕" : "☰"}</span>
           </button>
           <nav
             id="sections"
@@ -498,6 +504,9 @@ export function App({ client, humanCheck }: AppProps) {
               <Link to="/usage">Usage and kill switch</Link>
             </p>
           </nav>
+          {/* On a phone, the dim layer behind the open drawer: a tap on it closes the drawer and
+              goes no further (styles.css shows it only there). */}
+          {menu.open && <div className="menu-scrim" aria-hidden="true" onClick={menu.dismiss} />}
           <div className="account">
             <span>
               Signed in as {session.user.email} · {session.org.name}
@@ -516,7 +525,12 @@ export function App({ client, humanCheck }: AppProps) {
                 load(true);
               }}
             />
-            <button type="button" onClick={() => void signOut()}>
+            <button
+              type="button"
+              className="sign-out"
+              ref={menu.after}
+              onClick={() => void signOut()}
+            >
               Sign out
             </button>
           </div>
@@ -524,7 +538,7 @@ export function App({ client, humanCheck }: AppProps) {
         </header>
         {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
         <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
-          {route(path, screens, session)}
+          {page}
         </main>
       </div>
     </>
