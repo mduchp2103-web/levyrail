@@ -353,13 +353,28 @@ describePg("record_anchor_state (0126, real Postgres)", () => {
     );
     expect(await sqlstate(record(c.check, { state: "unknown", attempt: randomUUID() }))).toBe("23514"); // prettier-ignore
     // A person's replacement on the same nonce: two live attempts.
-    await q(
-      `insert into receipt_anchor_attempts (id, batch_id, chain, attempt, from_address, raw_tx, tx_id, nonce, made_by)
-       values (gen_random_uuid(), $1, $2, 2, $3, $4, $5, 0, 'an operator')`,
-      [c.b, BASE, c.from, randomBytes(100), `0x${hex(32)}`],
-    );
+    const replacement =
+      (
+        await q<{ id: string }>(
+          `insert into receipt_anchor_attempts (id, batch_id, chain, attempt, from_address, raw_tx, tx_id, nonce, made_by)
+           values (gen_random_uuid(), $1, $2, 2, $3, $4, $5, 0, 'an operator') returning id`,
+          [c.b, BASE, c.from, randomBytes(100), `0x${hex(32)}`],
+        )
+      ).rows[0]?.id ?? "";
     expect(await sqlstate(record(c.check, { state: "failed", attempt: c.id, evidence: REVERTED, fee: 1n }))).toBe("23514"); // prettier-ignore
     await record(c.check, { state: "anchored", attempt: c.id, evidence: ANCHORED, fee: 1n });
+    // The original landed: the replacement is final too, has no fee, and no later state names it.
+    const final = await q<{ ok: boolean }>("select anchor_attempt_final($1) as ok", [replacement]);
+    expect(final.rows[0]?.ok).toBe(true);
+    expect(await attemptRow(c.id)).toEqual({ sent: true, fee: "1" });
+    expect((await attemptRow(replacement))?.fee).toBeNull();
+    await q("update receipt_anchor_jobs set status = 'done', lease_until = null, claim_token = null where batch_id = $1 and status <> 'done'", [c.b]); // prettier-ignore
+    for (const s of [
+      { state: "unknown", attempt: replacement },
+      { state: "anchored", attempt: replacement, evidence: ANCHORED, fee: 2n },
+    ])
+      expect(await sqlstate(record(await claimed(c.b, BASE, "anchor_check"), s))).toBe("23514");
+    expect((await attemptRow(replacement))?.fee).toBeNull();
     // Final now: nothing more about it.
     const again = await claimed(elsewhere.b, BASE, "anchor_check");
     await q(
