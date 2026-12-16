@@ -18,13 +18,19 @@ from datetime import date
 from typing import Any, Literal
 
 from levyrail._canonical import canonical_bytes
+from levyrail._receipt_anchors import (
+    AnchoredSignatureResult,
+    ReceiptAnchorsVerdict,
+    anchored_before_of,
+)
 from levyrail._receipt_payload import SIGNED_RECEIPT_V2
-from levyrail._verify_receipt import LEVYRAIL_ISSUER, SignatureResult, verify_receipt
+from levyrail._verify_receipt import LEVYRAIL_ISSUER, verify_receipt
 
 ReceiptResult = Literal[
     "unsigned",
     "valid",
     "valid_key_retired",
+    "key_revoked_anchored_before",
     "key_revoked",
     "unknown_kid",
     "invalid_signature",
@@ -61,6 +67,10 @@ class Comparison:
     fields: tuple[ComparedField, ...] = ()
 
 
+#: A result whose payload is the signed one for the compare of step 4.
+SignedResult = Literal["valid", "valid_key_retired", "key_revoked_anchored_before"]
+
+
 @dataclass(frozen=True)
 class ReceiptVerdict:
     """The verdict for a whole receipt (ADR-018 §6).
@@ -74,17 +84,20 @@ class ReceiptVerdict:
       label, which no signature covers.
     - `unsigned_reason`: the receipt's `unsigned_reason` when it is a string, else None.
     - `signed_result`: for `older_version_signed` and `payload_mismatch`, the deciding version's
-      own result (`valid` or `valid_key_retired`).
-    - `payload`: for `valid`, `valid_key_retired` and `older_version_signed`, the signed payload.
+      own result (`valid`, `valid_key_retired` or `key_revoked_anchored_before`).
+    - `payload`: for `valid`, `valid_key_retired`, `key_revoked_anchored_before` and
+      `older_version_signed`, the signed payload. Under `key_revoked_anchored_before` the key is
+      revoked: show the result's own text (ADR-023 §4.3), never "valid".
     - `fields`: for `payload_mismatch`, the fields that differ.
     - `kid`: the `kid` of the entry whose result decided, when it has one.
-    - `earlier_revoked`: set (True or False) on `valid` and `valid_key_retired` only; True when a
-      version older than the deciding one has `key_revoked` as its best result (ADR-018 §7)."""
+    - `earlier_revoked`: set (True or False) on `valid`, `valid_key_retired` and
+      `key_revoked_anchored_before` only; True when a version older than the deciding one has
+      `key_revoked` or `key_revoked_anchored_before` as its best result (ADR-018 §7)."""
 
     result: ReceiptResult
     receipt_version: int | None
     unsigned_reason: str | None
-    signed_result: Literal["valid", "valid_key_retired"] | None = None
+    signed_result: SignedResult | None = None
     payload: dict[str, Any] | None = None
     fields: tuple[ComparedField, ...] | None = None
     kid: str | None = None
@@ -95,9 +108,10 @@ _PRIVATE = "levyrail.receipt.v1"
 _PUBLIC = "levyrail.public_receipt.v1"
 
 #: ADR-018 §6 step 3: the best result of a version wins, in this order.
-_ORDER: tuple[SignatureResult, ...] = (
+_ORDER: tuple[AnchoredSignatureResult, ...] = (
     "valid",
     "valid_key_retired",
+    "key_revoked_anchored_before",
     "key_revoked",
     "unknown_kid",
     "invalid_signature",
@@ -117,9 +131,9 @@ class _Absent:
 _ABSENT: Any = _Absent()
 
 
-def _rank(r: SignatureResult) -> int:
+def _rank(r: AnchoredSignatureResult) -> int:
     """`invalid_signature`, `malformed` and `wrong_issuer` are equal: the first listed stands."""
-    return min(_ORDER.index(r), 4)
+    return min(_ORDER.index(r), 5)
 
 
 def _at(x: Any, *path: str) -> Any:
@@ -335,7 +349,7 @@ def compare_receipt(
 @dataclass(frozen=True)
 class _Checked:
     version: int
-    result: SignatureResult
+    result: AnchoredSignatureResult
     kid: str | None
     payload: dict[str, Any] | None
 
@@ -350,7 +364,11 @@ def _best_of(xs: list[_Checked]) -> _Checked:
 
 
 def verify_receipt_signatures(
-    receipt: Any, jwks: Any, *, expected_issuer: str | None = LEVYRAIL_ISSUER
+    receipt: Any,
+    jwks: Any,
+    *,
+    expected_issuer: str | None = LEVYRAIL_ISSUER,
+    anchors: ReceiptAnchorsVerdict | None = None,
 ) -> ReceiptVerdict:
     """The verdict for a whole receipt (ADR-018 §6): `unsigned` when `signatures` is empty or
     absent; otherwise the newest signed version's best result, then compared with the receipt.
@@ -360,7 +378,22 @@ def verify_receipt_signatures(
     `receipt` is a decoded JSON value (`json.loads` output): a mapping that is not a `dict` reads
     as not an object, so its signatures are not found. Untrusted input never raises. Raises
     ImportError without `levyrail[verify]`, as
-    `verify_receipt` does."""
+    `verify_receipt` does.
+
+    `anchors`: what `verify_receipt_anchors` returned for this same receipt and JWKS object. With
+    it, a revoked key's signature whose payload was anchored before the key's `untrusted_from` is
+    `key_revoked_anchored_before` (ADR-023 §4.3); without it, that signature stays `key_revoked`.
+    Any other value raises TypeError."""
+    raised = () if anchors is None else anchored_before_of(anchors, receipt, jwks)
+    return _verdict_with(receipt, jwks, expected_issuer, raised)
+
+
+def _verdict_with(
+    receipt: Any, jwks: Any, expected_issuer: str | None, raised: tuple[bool, ...]
+) -> ReceiptVerdict:
+    """The verdict with `raised[i]` saying whether entry i of `signatures[]` was anchored before
+    its key's `untrusted_from`. Private: the shared vectors give `raised` as the on-chain result
+    (ADR-018 §9 item 4); a caller passes `verify_receipt_anchors`'s result instead."""
     own = receipt if isinstance(receipt, dict) else {}
     raw_reason = own.get("unsigned_reason", _ABSENT)
     reason = raw_reason if isinstance(raw_reason, str) else None
@@ -374,7 +407,7 @@ def verify_receipt_signatures(
         return malformed_all
 
     checked: list[_Checked] = []
-    for e in entries:
+    for i, e in enumerate(entries):
         if not isinstance(e, dict):
             return malformed_all
         version = _safe_integer(e.get("receipt_version"))
@@ -399,8 +432,13 @@ def verify_receipt_signatures(
                 )
             )
         )
-        result: SignatureResult = "malformed" if labels_differ else v.result
-        checked.append(_Checked(version, result, v.kid, None if labels_differ else v.payload))
+        # ADR-023 §4.3: a revoked key's signature anchored before the key was at risk
+        before = not labels_differ and v.result == "key_revoked" and i < len(raised) and raised[i]
+        result: AnchoredSignatureResult = (
+            "malformed" if labels_differ else "key_revoked_anchored_before" if before else v.result
+        )
+        payload = None if labels_differ else v.untrusted_payload if before else v.payload
+        checked.append(_Checked(version, result, v.kid, payload))
 
     # Step 3: the newest version decides; within it the best result wins.
     newest = max(c.version for c in checked)
@@ -418,8 +456,12 @@ def verify_receipt_signatures(
     first_bytes = canonical_bytes(first)
     if any(canonical_bytes(p) != first_bytes for p in signed[1:]):
         return verdict("malformed")
-    signed_result: Literal["valid", "valid_key_retired"] = (
-        "valid" if best.result == "valid" else "valid_key_retired"
+    signed_result: SignedResult = (
+        "valid"
+        if best.result == "valid"
+        else "valid_key_retired"
+        if best.result == "valid_key_retired"
+        else "key_revoked_anchored_before"
     )
 
     # Step 4: compare with the receipt shown.
@@ -430,6 +472,8 @@ def verify_receipt_signatures(
         return verdict("older_version_signed", signed_result=signed_result, payload=first)
     older = {c.version for c in checked if c.version < newest}
     earlier_revoked = any(
-        _best_of([c for c in checked if c.version == n]).result == "key_revoked" for n in older
+        _best_of([c for c in checked if c.version == n]).result
+        in ("key_revoked", "key_revoked_anchored_before")
+        for n in older
     )
     return verdict(signed_result, payload=first, earlier_revoked=earlier_revoked)
