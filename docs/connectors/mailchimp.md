@@ -4,7 +4,7 @@
   No code before they are answered (hard rule 8).
 - Owner: C2 (spec, adapter in `packages/connectors-verified`, runbook). C3: the receipt contract
   (template §4 step 4) and the connect routes. C1: the provider in the database and the stored
-  data center of the account (`need-migration`), and the worker's read (template §4 steps 3 and 7).
+  data center, account id and audience ids of the account (`need-migration`), and the worker's read (template §4 steps 3 and 7).
 - Follows `docs/connectors/TEMPLATE.md` (headings of its §3, in order), builds on F1
   (`docs/debut/f1-connectors-spec.md` §2a, §4, §4a, §5) and F1c, and takes the lessons of the
   HubSpot and Airtable specs (no new evidence field, a used-once key without time, the Slack time
@@ -85,7 +85,9 @@ never a pass and never a fail. The API is pinned to the `/3.0/` path.
 5. **Used once.** The evidence key is `(org_id, "mailchimp", "<data center>/campaign/<campaign id>")`
    (F1 §4a.3) with **no time** in it (a campaign id never changes, to check). Campaign ids are
    unique per data center, to check; if they are not, the key is qualified by the account's
-   `account_id` stored at connect, which also catches a reconnect with another account's key. A second action naming
+   `account_id` stored at connect, which also catches a reconnect with another account's key (the
+   qualified `object_id` is then `<data center>/<account id>/campaign/<campaign id>`, and its
+   length bound is stated before that form ships; it needs the contract's amendment first). A second action naming
    a campaign already verified is `mismatch` / `object_reused`.
 
 A `401` or `403` is `unknown` / `no_credential` only when Mailchimp's error body says the key is
@@ -117,11 +119,12 @@ claimed about consent of the recipients, deliverability, or whether the audience
      form) before it is used. **Connect time:** the calls made with the credential at connect are
      listed here too, each with its method, host and path (to check which exist: a ping or account
      read on the same host, and for OAuth the token exchange and the metadata call on Mailchimp's
-     login host), and each is in the allowlist and the test. If connect needs none, this paragraph
-     says so.
+     login host), and each is in the allowlist and the test. The account id comes from Mailchimp's account read at connect (a `GET` on the same host, to
+     check the path), which is in the allowlist for connect only.
   2. **A CI test** that goes red on any `POST`, `PUT`, `PATCH` or `DELETE`, on a path outside the
-     allowlist, on a query key or value outside the fixed one, and on a host other than exactly
-     `<data center>.api.mailchimp.com` (a base URL, a redirect, a data center of the wrong form).
+     allowlist, on a query key or value outside the fixed one, and on a host outside the allowlist of guard 1
+     (the read is pinned to exactly `<data center>.api.mailchimp.com`; a base URL, a redirect or a
+     data center of the wrong form leave it).
   3. **`core`:** the PR is `core` and C4 reviews it, whoever wrote it.
   4. **`docs/audit/scope.md`** lists the connector, why its credential can write, and the guard.
   5. **The sentence shown before connect:** "Mailchimp issues no read-only key. Levyrail only reads
@@ -141,7 +144,7 @@ campaign's `create_time` as an instant with `Z`, `object_status` the Mailchimp `
 every other value stay out of the evidence; the receipt says the content and the recipients are not
 checked.
 
-Every code used in §4 and §5 (`item_not_found`, `malformed`, `reported_missing`, `no_credential`,
+Every code used in §1, §4 and §5 (`account_mismatch`, `item_not_found`, `malformed`, `reported_missing`, `no_credential`,
 `read_failed`, `invalid_plan`, `same_second_as_token`, `wrong_parent`, `title`, `status`,
 `object_older_than_token`, `object_reused`) is already in the closed enums of
 `packages/contracts/src/api/receipt.ts` (to re-check when the contract PR is written), so the
@@ -161,20 +164,24 @@ spec §4.16). The default policy's answer for the type is the same as for the F1
   register), OAuth after launch.
 - **D-m2: the data center.** Proposal: stored on the account row at connect, parsed from the key's
   suffix (or from the OAuth metadata call), validated against the form of §5 guard 1, and shown to
-  the person. A `need-migration` for C1 (template §4 step 3).
+  the person. Stored with the account id and the audience ids of D-m4, one `need-migration` for C1 (template §4
+  step 3).
+- **D-m3: scope of the type.** Proposal: drafts only, as in §1. The send type waits for a decision
+  of its own: it is irreversible and mails real people.
 - **D-m4: the audience list.** Proposal: the person enters the audience ids at connect and the
   account row stores them (the cap is 20; the migration is C1's). The alternative, listing audiences
   from Mailchimp, adds a second allowlisted read and pagination to guard 1 for no gain; a payload
   without a check at prepare would deviate from template §2 item 4 and §5 item 6 and is not
   proposed.
-- **D-m3: scope of the type.** Proposal: drafts only, as in §1. The send type waits for a decision
-  of its own: it is irreversible and mails real people.
 
 ## 9. Tests (written first)
 
 The cases of template §5 over a fake Mailchimp that records every request
 (`packages/connectors-verified/test/support/fake-mailchimp.ts`, pattern of `fake-shopify.ts`), then
-the provider's own: a `list_id` not on the account's list (`422 invalid_payload` / `account_mismatch`, nothing sent); a
+the provider's own: a `list_id` not on the account's list (`422 invalid_payload` / `account_mismatch`, nothing sent);
+a list removed from the account between prepare and read (`unknown` / `account_mismatch`, nothing
+sent); a `401` or `403` whose body says the key is invalid or revoked (`no_credential`) against any
+other refusal (`read_failed`); an audience id entered at connect that is not of the form of §1; a
 campaign with no recipients and one with no subject (`mismatch` / `wrong_parent` and `title`); a
 reported id with `../` (`malformed`, nothing sent); the allowlist tests of §5 guard 2 (a write method, another path, a query key
 outside `fields`, a data center that does not match the form, a redirect and a base URL that leave
