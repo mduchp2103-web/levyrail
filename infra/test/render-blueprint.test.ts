@@ -619,6 +619,8 @@ describe("the services' own configuration loaders accept what render.yaml gives 
   const typed: Record<string, string> = {
     DATABASE_URL:
       "postgres://levyrail_runtime:Runtime-password-0123456789ab@levyrail-db:5432/levyrail",
+    // ADR-018a §2.1: the API checks the issuer's shape at start (an https origin), so the placeholder has one.
+    LEVYRAIL_RECEIPT_ISSUER: "https://api.example.com",
   };
   const envOf = (name: string): Record<string, string> => {
     const env: Record<string, string> = {};

@@ -79,7 +79,7 @@ refused by the port.
   addresses loaded from lookup tables.
 - **An RPC error for a newer transaction version** (the scheme allows v1 transactions; version 0 is
   the most this read accepts) is `unknown` `unsupported_transaction_version`, terminal, never
-  `not_found`.
+  `not_found`, when both sources answer it (§3a.6).
 - **A Token-program instruction returned unparsed** (`programId` and `data`, no `parsed`) is
   `unknown` `source_unusable` (re-checked): it could hide a transfer or a refund.
 - Token-2022 and every other program are ignored for transfers. That is safe here: the USDC mints are
@@ -160,7 +160,9 @@ differs from it, this section wins.**
 - **Solana:** `transferChecked` uses `tokenAmount.amount`, and `transfer` uses `amount`. Both are
   the raw integer **string**, parsed to `bigint`. `uiAmount` and `uiAmountString` are never read.
   A `transferChecked` must also name the approved mint, with the decimals of the closed list (6 for
-  USDC).
+  USDC). A new Solana asset brings its decimals with its closed-list entry; they are never assumed
+  to be 6. Until such an entry exists, a Solana approval for any asset other than the listed USDC
+  ends `unsupported_transaction` (C4 7753774526).
 - In a succeeded transaction, an amount that does not parse as an unsigned integer, or a
   `transferChecked` from ATA(w) with another mint or other decimals, is `unknown`
   `unsupported_transaction` (terminal). It is a fact of the transaction, not a fault of a source,
@@ -358,6 +360,18 @@ Its parts:
 - The evidence stores, for each source, its label, its **full normalised reading**, the schema
   version of that reading and the reading's SHA-256. It is private evidence: no URL, no key
   (ADR-019 §2.8).
+- **The Solana block is its slot** (C4 7753774526). `getTransaction` names no block hash, and a
+  transaction's `recentBlockhash` is not the block it landed in, so the evidence's `block.hash` is
+  `null` on Solana and `chain_specific` carries `recent_blockhash`. Within a reading, the
+  `recentBlockhash` stands in the block's `hash`, so the two sources still compare it. There is no
+  `getBlock`.
+- **A Solana answer of JSON-RPC error -32015** (a transaction version above
+  `maxSupportedTransactionVersion`) is `unsupported_transaction_version` only when **both** sources
+  answer -32015. One -32015 beside a reading or a `not_found` is `sources_disagree` (one source
+  finds the transaction, the other does not). Beside another error the
+  precedence of §3a.5 holds: beside an unreachable source it is `source_unreachable`, beside any
+  other `source_unusable`. The port carries the error's `code` only, a number (`rpc_code`), never
+  its message or data (C4 7753774526).
 
 ### 3a.7 The mainnet switch and low limits (F3)
 
