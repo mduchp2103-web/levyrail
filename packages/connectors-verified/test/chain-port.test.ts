@@ -26,7 +26,7 @@ const SOL_CONFIG = {
 const call = (method: string, ...params: unknown[]): ChainCall => ({ method, params });
 
 describe("the method lists", () => {
-  it("are fixed: four read methods on Base, two on Solana, nothing that writes", () => {
+  it("are fixed: four read methods on Base, four on Solana, nothing that writes", () => {
     expect(CHAIN_METHODS).toEqual({
       evm: [
         "eth_chainId",
