@@ -740,15 +740,16 @@ receipt field and nothing on chain.
 - **An event names what it is about.** `receipt_anchor_events` gains:
   - `from_address`, required for `nonce_consumed` and `key_alert_cleared`. The key alert is per
     anchor address, and the refusal `anchor_key_nonce_ahead` stores no attempt that could name it;
-  - `attempt_id`, required for `sent` and `manual_rebroadcast`, and checked to be an attempt of the
-    same batch and chain. After a manual replacement there are two attempts, and the event must say
-    which one was sent.
+  - `attempt_id`, required with every state about an attempt (`sent`, `anchored`, `expired`,
+    `unknown`, and `failed` except with `nonce_consumed` or `key_alert_cleared`), and checked to be
+    an attempt of the same batch and chain, and of the same address when the event names one. After
+    a manual replacement there are two attempts, and the event must say which one it is about.
 - **Reasons go with fixed states:**
 
   | Reason                                     | State                  |
   | ------------------------------------------ | ---------------------- |
   | `insufficient_funds`, `fee_cap`            | `pending`              |
-  | `nonce_consumed`, `key_alert_cleared`      | `failed`               |
+  | `nonce_consumed`, `key_alert_cleared`      | `failed`, Base only    |
   | `not_found`, `sources_disagree`            | `pending` or `unknown` |
   | `manual_rebroadcast`, `manual_replacement` | `sent`                 |
 

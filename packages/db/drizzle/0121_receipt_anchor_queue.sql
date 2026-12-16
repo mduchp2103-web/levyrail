@@ -43,9 +43,9 @@ CREATE TABLE "receipt_anchor_events" (
 	CONSTRAINT "receipt_anchor_events_reason_known" CHECK ("receipt_anchor_events"."reason" IS NULL OR "receipt_anchor_events"."reason" IN ('insufficient_funds', 'fee_cap', 'sources_disagree', 'not_found', 'nonce_consumed', 'manual_rebroadcast', 'manual_replacement', 'key_alert_cleared')),
 	CONSTRAINT "receipt_anchor_events_built" CHECK (("receipt_anchor_events"."state" = 'built') = ("receipt_anchor_events"."chain" IS NULL) AND ("receipt_anchor_events"."state" <> 'built' OR "receipt_anchor_events"."reason" IS NULL)),
 	CONSTRAINT "receipt_anchor_events_evidence" CHECK (("receipt_anchor_events"."evidence" IS NOT NULL) = ("receipt_anchor_events"."state" = 'anchored') AND ("receipt_anchor_events"."evidence" IS NULL OR jsonb_typeof("receipt_anchor_events"."evidence") = 'object')),
-	CONSTRAINT "receipt_anchor_events_reason_state" CHECK (CASE WHEN "receipt_anchor_events"."reason" IN ('insufficient_funds', 'fee_cap') THEN "receipt_anchor_events"."state" = 'pending' WHEN "receipt_anchor_events"."reason" IN ('nonce_consumed', 'key_alert_cleared') THEN "receipt_anchor_events"."state" = 'failed' WHEN "receipt_anchor_events"."reason" IN ('not_found', 'sources_disagree') THEN "receipt_anchor_events"."state" IN ('pending', 'unknown') WHEN "receipt_anchor_events"."reason" IN ('manual_rebroadcast', 'manual_replacement') THEN "receipt_anchor_events"."state" = 'sent' ELSE true END),
+	CONSTRAINT "receipt_anchor_events_reason_state" CHECK (CASE WHEN "receipt_anchor_events"."reason" IN ('insufficient_funds', 'fee_cap') THEN "receipt_anchor_events"."state" = 'pending' WHEN "receipt_anchor_events"."reason" IN ('nonce_consumed', 'key_alert_cleared') THEN "receipt_anchor_events"."state" = 'failed' AND "receipt_anchor_events"."chain" LIKE 'eip155:%' WHEN "receipt_anchor_events"."reason" IN ('not_found', 'sources_disagree') THEN "receipt_anchor_events"."state" IN ('pending', 'unknown') WHEN "receipt_anchor_events"."reason" IN ('manual_rebroadcast', 'manual_replacement') THEN "receipt_anchor_events"."state" = 'sent' ELSE true END),
 	CONSTRAINT "receipt_anchor_events_from_address" CHECK (CASE WHEN "receipt_anchor_events"."from_address" IS NULL THEN "receipt_anchor_events"."reason" IS NULL OR "receipt_anchor_events"."reason" NOT IN ('nonce_consumed', 'key_alert_cleared') WHEN "receipt_anchor_events"."chain" LIKE 'eip155:%' THEN "receipt_anchor_events"."from_address" ~ '^0x[0-9a-f]{40}$' ELSE "receipt_anchor_events"."chain" IS NOT NULL AND "receipt_anchor_events"."from_address" ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$' END),
-	CONSTRAINT "receipt_anchor_events_attempt" CHECK ("receipt_anchor_events"."attempt_id" IS NOT NULL OR ("receipt_anchor_events"."state" <> 'sent' AND "receipt_anchor_events"."reason" IS DISTINCT FROM 'manual_rebroadcast')),
+	CONSTRAINT "receipt_anchor_events_attempt" CHECK ("receipt_anchor_events"."attempt_id" IS NOT NULL OR "receipt_anchor_events"."state" IN ('built', 'pending') OR ("receipt_anchor_events"."state" = 'failed' AND "receipt_anchor_events"."reason" IS NOT NULL AND "receipt_anchor_events"."reason" IN ('nonce_consumed', 'key_alert_cleared'))),
 	CONSTRAINT "receipt_anchor_events_made_by" CHECK (kill_switch_note_ok("receipt_anchor_events"."made_by", 200))
 );
 --> statement-breakpoint
@@ -88,10 +88,13 @@ CREATE INDEX "receipt_anchor_jobs_due_idx" ON "receipt_anchor_jobs" USING btree 
 --   no batch and no chain; anchor_send and anchor_check have both. One queued job per (batch,
 --   chain) and one queued build, by two partial unique indexes (the pattern of 0115).
 -- * receipt_anchor_events.seq counts 1, 2, … per batch across its chains (unique (batch_id, seq)).
--- * An event names what it is about (rule 5): attempt_id, the attempt (required with `sent` and
---   manual_rebroadcast; the insert guard checks it is of the event's batch and chain), and
---   from_address, the anchor address (required with nonce_consumed and key_alert_cleared, in the
---   event's chain's format), so the per-address checks of PR 3b read them from the events.
+-- * An event names what it is about (rule 5): attempt_id, the attempt (required with every state
+--   about an attempt: sent, anchored, expired, unknown, and failed unless its reason is
+--   nonce_consumed or key_alert_cleared, which can come before any attempt; the insert guard
+--   checks it is of the event's batch, chain and, when given, from_address), and from_address,
+--   the anchor address (required with nonce_consumed and key_alert_cleared, in the event's
+--   chain's format), so the per-address checks of PR 3b read them from the events. Those two
+--   reasons are Base only (§5.3: a nonce).
 --
 -- C1 choices (the ADR is silent or the conservative reading was taken):
 -- * batch_id on all three tables has no foreign key here: receipt_anchor_batches does not exist
@@ -163,8 +166,9 @@ BEGIN
          SELECT 1 FROM public.receipt_anchor_attempts a
           WHERE a.id = (n ->> 'attempt_id')::uuid
             AND a.batch_id = (n ->> 'batch_id')::uuid
-            AND a.chain = n ->> 'chain') THEN
-      RAISE EXCEPTION 'receipt_anchor_events: the attempt is not one of the event''s batch and chain'
+            AND a.chain = n ->> 'chain'
+            AND (n -> 'from_address' = 'null'::jsonb OR a.from_address = n ->> 'from_address')) THEN
+      RAISE EXCEPTION 'receipt_anchor_events: the attempt is not one of the event''s batch, chain and address'
         USING ERRCODE = 'check_violation';
     END IF;
     IF TG_NARGS = 0 THEN

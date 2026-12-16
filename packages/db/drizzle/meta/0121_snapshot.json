@@ -10698,7 +10698,7 @@
         },
         "receipt_anchor_events_reason_state": {
           "name": "receipt_anchor_events_reason_state",
-          "value": "CASE WHEN \"receipt_anchor_events\".\"reason\" IN ('insufficient_funds', 'fee_cap') THEN \"receipt_anchor_events\".\"state\" = 'pending' WHEN \"receipt_anchor_events\".\"reason\" IN ('nonce_consumed', 'key_alert_cleared') THEN \"receipt_anchor_events\".\"state\" = 'failed' WHEN \"receipt_anchor_events\".\"reason\" IN ('not_found', 'sources_disagree') THEN \"receipt_anchor_events\".\"state\" IN ('pending', 'unknown') WHEN \"receipt_anchor_events\".\"reason\" IN ('manual_rebroadcast', 'manual_replacement') THEN \"receipt_anchor_events\".\"state\" = 'sent' ELSE true END"
+          "value": "CASE WHEN \"receipt_anchor_events\".\"reason\" IN ('insufficient_funds', 'fee_cap') THEN \"receipt_anchor_events\".\"state\" = 'pending' WHEN \"receipt_anchor_events\".\"reason\" IN ('nonce_consumed', 'key_alert_cleared') THEN \"receipt_anchor_events\".\"state\" = 'failed' AND \"receipt_anchor_events\".\"chain\" LIKE 'eip155:%' WHEN \"receipt_anchor_events\".\"reason\" IN ('not_found', 'sources_disagree') THEN \"receipt_anchor_events\".\"state\" IN ('pending', 'unknown') WHEN \"receipt_anchor_events\".\"reason\" IN ('manual_rebroadcast', 'manual_replacement') THEN \"receipt_anchor_events\".\"state\" = 'sent' ELSE true END"
         },
         "receipt_anchor_events_from_address": {
           "name": "receipt_anchor_events_from_address",
@@ -10706,7 +10706,7 @@
         },
         "receipt_anchor_events_attempt": {
           "name": "receipt_anchor_events_attempt",
-          "value": "\"receipt_anchor_events\".\"attempt_id\" IS NOT NULL OR (\"receipt_anchor_events\".\"state\" <> 'sent' AND \"receipt_anchor_events\".\"reason\" IS DISTINCT FROM 'manual_rebroadcast')"
+          "value": "\"receipt_anchor_events\".\"attempt_id\" IS NOT NULL OR \"receipt_anchor_events\".\"state\" IN ('built', 'pending') OR (\"receipt_anchor_events\".\"state\" = 'failed' AND \"receipt_anchor_events\".\"reason\" IS NOT NULL AND \"receipt_anchor_events\".\"reason\" IN ('nonce_consumed', 'key_alert_cleared'))"
         },
         "receipt_anchor_events_made_by": {
           "name": "receipt_anchor_events_made_by",
