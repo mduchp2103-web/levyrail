@@ -254,7 +254,7 @@ export function createPool(
 export function createAuthPool(
   config: ApiConfig,
   // Only the pool settings: the pool needs none of the sign-up limits (ADR-005a).
-  auth: Omit<SignInConfig, "signupsPerIpDay" | "freeBudgetMicros">,
+  auth: Omit<SignInConfig, "signupsPerIpDay" | "signupsOpen" | "freeBudgetMicros">,
   log: (line: string) => void = (line) => {
     console.error(line);
   },
@@ -522,6 +522,7 @@ async function startApi(
             magicLinkIpPerHour: auth.limits.magicLinkIpPerHour,
             verify: {
               signupsPerIpDay: signIn.signupsPerIpDay,
+              signupsOpen: signIn.signupsOpen,
               freeBudgetMicros: signIn.freeBudgetMicros,
               verifyIpPerHour: auth.limits.verifyIpPerHour,
             },
