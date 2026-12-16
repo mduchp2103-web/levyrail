@@ -110,7 +110,8 @@ export function PlanReservationPage({
     setMessage(null);
     let token: string;
     try {
-      token = await humanCheck();
+      // The API accepts a token only for the action of this route (ADR-022 §4); `magic_link` is refused.
+      token = await humanCheck("plan_reservation");
     } catch {
       inFlight.current = false;
       setSending(false);

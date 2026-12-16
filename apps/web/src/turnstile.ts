@@ -2,7 +2,7 @@
  * Cloudflare Turnstile in the browser (ADR-005 §2.6). The token proves nothing by itself: the API
  * checks it with Cloudflare. The site key is public (`VITE_TURNSTILE_SITE_KEY`).
  */
-export type HumanCheckAction = "magic_link" | "oauth_start";
+export type HumanCheckAction = "magic_link" | "oauth_start" | "plan_reservation";
 /** `action` is what the API expects of the route that gets the token (default `magic_link`). */
 export type HumanCheck = (action?: HumanCheckAction) => Promise<string>;
 
