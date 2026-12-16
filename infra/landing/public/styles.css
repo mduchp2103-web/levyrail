@@ -1213,7 +1213,6 @@ pre code {
 @media (max-width: 400px) {
   .top .wrap {
     gap: 8px;
-    padding: 0 12px;
   }
   .top-end {
     gap: 6px;
@@ -1222,12 +1221,10 @@ pre code {
     padding: 0 10px;
   }
 }
-@media (max-width: 340px) {
-  .top-end {
-    gap: 4px;
-  }
-  .top-end .btn {
-    padding: 0 8px;
-    font-size: 13px;
+/* The smallest phones keep the logo mark only; the link is still named "Levyrail home". */
+@media (max-width: 360px) {
+  .top .brand {
+    gap: 0;
+    font-size: 0;
   }
 }
