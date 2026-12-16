@@ -1,7 +1,7 @@
 // REAL POSTGRES: the worker's wrappers of the signing functions (ADR-018a §2.4, §2.5, PR 3):
 // receiptSignInput, recordReceiptSignature with its five refusal classes, deferSigningJob. Each
 // runs as levyrail_worker in the claimed job's org. Tenants A and B; C for the erasure.
-import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { createHash, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
 import { inspect } from "node:util";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -10,6 +10,8 @@ import {
   type ClaimRef,
   ReceiptSignRefused,
   ReceiptSignerDbError,
+  sqlStateOf,
+  type Db,
   cmsDrafts,
   deferSigningJob,
   jobs,
@@ -24,7 +26,7 @@ import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
 type K = "A" | "B" | "C";
-type Key = { kid: string; raw: Buffer; priv: KeyObject };
+type Key = { kid: string; raw: Buffer; priv: KeyObject; pub: KeyObject };
 type Json = null | string | number | Json[] | { [k: string]: Json };
 
 const ISS = "https://api.signer.example";
@@ -44,7 +46,7 @@ const newKey = (): Key => {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const raw = Buffer.from(publicKey.export({ format: "jwk" }).x ?? "", "base64url");
   const h = createHash("sha256").update(raw).digest("hex").slice(0, 8);
-  return { kid: `lr-202612-${h}`, raw, priv: privateKey };
+  return { kid: `lr-202612-${h}`, raw, priv: privateKey, pub: publicKey };
 };
 const sha = (b: Buffer) => createHash("sha256").update(b).digest();
 
@@ -172,7 +174,26 @@ describePg("receipt signer wrappers (worker side, real Postgres)", () => {
       );
       expect(p).toEqual(core[0]?.p);
       expect(p).not.toHaveProperty("iss");
-      expect(await record(k, c, signed(p, 1))).toBe(1);
+      const sent = signed(p, 1);
+      expect(await record(k, c, sent)).toBe(1);
+      // What is stored is exactly what was sent, and its signature verifies over its payload.
+      const [row] = await queryRows<{
+        payload: Buffer;
+        payload_sha256: Buffer;
+        kid: string;
+        signature: Buffer;
+      }>(
+        pgx.admin,
+        sql`select payload, payload_sha256, kid, signature from receipt_signatures
+             where action_id = ${a}::uuid`,
+      );
+      expect(row?.payload.equals(sent.payload)).toBe(true);
+      expect(row?.payload_sha256.equals(sent.payloadSha256)).toBe(true);
+      expect(row?.kid).toBe(key.kid);
+      expect(row?.signature.equals(sent.signature)).toBe(true);
+      expect(
+        verify(null, row?.payload ?? Buffer.alloc(0), key.pub, row?.signature ?? Buffer.alloc(0)),
+      ).toBe(true);
       expect((await job(c.jobId))?.status).toBe("done");
       await pgx.admin.insert(jobs).values({
         orgId: ten[k].org,
@@ -255,6 +276,16 @@ describePg("receipt signer wrappers (worker side, real Postgres)", () => {
       ),
     ).toBe("23514");
     expect(await job(c.jobId)).toEqual({ status: "claimed", run_after: runAfter });
+    expect(
+      await queryRows(
+        pgx.admin,
+        sql`select 1 from receipt_signatures where action_id = ${a}::uuid`,
+      ),
+    ).toEqual([]);
+    // B's own valid claim with A's payload: what was signed is not B's action's content.
+    const b = await succeeded("B");
+    const cb = await claimOf("B", b);
+    expect(await outcome(record("B", cb, signed(p, 1)))).toBe("receipt_content_changed");
   });
 
   it("defers a claimed job to run_after, or ends it as done when another job of its kind is queued", async () => {
@@ -274,6 +305,52 @@ describePg("receipt signer wrappers (worker side, real Postgres)", () => {
       "done",
     );
     expect((await job(c2.jobId))?.status).toBe("done");
+  });
+
+  it("pass-through codes: a socket error has no SQLSTATE; a doubled call is 55P03 with one row; REPEATABLE READ is 0A000", async () => {
+    // A node-pg socket error carries code ECONNRESET: no answer from the database.
+    expect(sqlStateOf(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }))).toBe(
+      undefined,
+    );
+    const socket = {
+      execute: () =>
+        Promise.reject(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" })),
+    } as unknown as Db;
+    const lost = await receiptSignInput(socket, {
+      jobId: "00000000-0000-0000-0000-000000000000",
+      claimToken: "00000000-0000-0000-0000-000000000000",
+    }).catch((e: unknown) => e);
+    expect(lost).toBeInstanceOf(ReceiptSignerDbError);
+    expect((lost as ReceiptSignerDbError).code).toBeUndefined();
+    // The same claim twice: the second call finds the claim gone (the job is done).
+    const a = await succeeded("A");
+    const c = await claimOf("A", a);
+    const s = signed(await input("A", c), 1);
+    expect(await record("A", c, s)).toBe(1);
+    const twice = await record("A", c, s).catch((e: unknown) => e);
+    expect(twice).toBeInstanceOf(ReceiptSignerDbError);
+    expect((twice as ReceiptSignerDbError).code).toBe("55P03");
+    expect(
+      await queryRows(
+        pgx.admin,
+        sql`select 1 from receipt_signatures where action_id = ${a}::uuid`,
+      ),
+    ).toHaveLength(1);
+    // Not READ COMMITTED: refused before anything is read.
+    const b = await succeeded("B");
+    const cb = await claimOf("B", b);
+    const sb = signed(await input("B", cb), 1);
+    const rr = await pgx.worker
+      .transaction(
+        async (tx) => {
+          await tx.execute(sql`select set_config('app.org_id', ${ten.B.org}, true)`);
+          return recordReceiptSignature(tx, cb, sb);
+        },
+        { isolationLevel: "repeatable read" },
+      )
+      .catch((e: unknown) => e);
+    expect(rr).toBeInstanceOf(ReceiptSignerDbError);
+    expect((rr as ReceiptSignerDbError).code).toBe("0A000");
   });
 
   it("an erased org's job is receipt_org_erased for both the input and the record", async () => {

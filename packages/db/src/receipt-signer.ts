@@ -3,10 +3,20 @@ import type { ClaimRef } from "./actions/transitions.js";
 import type { Db } from "./db.js";
 
 /**
- * The worker's side of receipt signing (ADR-018a §2.4, §2.5). Each call runs as `levyrail_worker`
- * inside `withOrg(db, job.orgId, …)` (READ COMMITTED, the org of the claimed job), never as the API:
- * the three database functions are executable by `levyrail_worker` only. The key never reaches the
- * database; only the payload's bytes, their hash, the `kid` and the 64-byte signature do.
+ * The worker's side of receipt signing (ADR-018a §2.4, §2.5). Each call must be made as
+ * `levyrail_worker` inside `withOrg(db, job.orgId, …)` (READ COMMITTED, the org of the claimed job),
+ * never by the API: the three database functions are executable by `levyrail_worker` only. The key
+ * never reaches the database; only the payload's bytes, their hash, the `kid` and the 64-byte
+ * signature do.
+ *
+ * Outcomes for the caller (rule 5):
+ * - `ReceiptSignRefused`: one of the five classes; nothing stored.
+ * - `ReceiptSignerDbError` with a `code` (a SQLSTATE): the database answered; nothing stored. 55P03
+ *   (`lock_not_available`, from the claim check) means the claim is gone (a doubled call, or the
+ *   job is already done): read back what is stored, never call again.
+ * - Anything else out of the enclosing transaction, with no SQLSTATE (a lost connection, above all
+ *   a failed COMMIT of `withOrg`, which never passes through these wrappers): the outcome is
+ *   unknown. Reconcile by a read of `receipt_signatures`, never by a resend.
  */
 
 /** The five refusal classes of ADR-018a §2.4, one fixed SQLSTATE each (0117). */
@@ -43,8 +53,9 @@ export class ReceiptSignRefused extends Error {
 /**
  * Any other failure of a signing call, with a fixed message: drizzle's own error embeds the query's
  * parameters (the claim token, the payload), which must not reach a log. `code` is the SQLSTATE
- * when the database answered (nothing committed); `undefined` when it did not (a lost connection:
- * the outcome is unknown, ADR-018a §2.5, reconcile by a read). `cause` is the driver's error.
+ * when the database answered (nothing committed by this statement); `undefined` when no SQLSTATE
+ * came back (a socket error such as ECONNRESET: see the outcomes above). `cause` is the driver's
+ * error.
  */
 export class ReceiptSignerDbError extends Error {
   override readonly name = "ReceiptSignerDbError";
@@ -57,12 +68,18 @@ export class ReceiptSignerDbError extends Error {
   }
 }
 
-/** The SQLSTATE of a database error, anywhere on its `cause` chain (drizzle wraps pg's error). */
-function sqlState(err: unknown): string | undefined {
+const SQLSTATE = /^[0-9A-Z]{5}$/;
+
+/**
+ * The SQLSTATE of a database error, anywhere on its `cause` chain (drizzle wraps pg's error). Only
+ * five digits or capital letters count: a socket error's `code` (ECONNRESET, EPIPE, ETIMEDOUT) is
+ * no answer from the database.
+ */
+export function sqlStateOf(err: unknown): string | undefined {
   let e: unknown = err;
   for (let i = 0; i < 8 && e !== null && typeof e === "object"; i++) {
     const c = (e as { code?: unknown }).code;
-    if (typeof c === "string") return c;
+    if (typeof c === "string" && SQLSTATE.test(c)) return c;
     e = (e as { cause?: unknown }).cause;
   }
   return undefined;
@@ -72,7 +89,7 @@ async function mapRefusal<T>(fn: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
-    const code = sqlState(err);
+    const code = sqlStateOf(err);
     if (code !== undefined && Object.hasOwn(REFUSALS, code)) {
       throw new ReceiptSignRefused(REFUSALS[code] as ReceiptSignRefusal);
     }
@@ -123,11 +140,12 @@ export async function recordReceiptSignature(
   claim: ClaimRef,
   s: ReceiptSignatureInput,
 ): Promise<number> {
+  const at = s.now.toISOString();
   const r = await mapRefusal("record_receipt_signature", () =>
     tx.execute(
       sql`select record_receipt_signature(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
             ${Buffer.from(s.payload)}, ${Buffer.from(s.payloadSha256)}, ${s.kid},
-            ${Buffer.from(s.signature)}, ${s.now.toISOString()}::timestamptz) as v`,
+            ${Buffer.from(s.signature)}, ${at}::timestamptz) as v`,
     ),
   );
   const v = (r as { rows: { v: unknown }[] }).rows[0]?.v;
@@ -148,10 +166,11 @@ export async function deferSigningJob(
   claim: ClaimRef,
   runAfter: Date,
 ): Promise<"deferred" | "done"> {
+  const at = runAfter.toISOString();
   const r = await mapRefusal("defer_job", () =>
     tx.execute(
       sql`select defer_job(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
-          ${runAfter.toISOString()}::timestamptz) as o`,
+          ${at}::timestamptz) as o`,
     ),
   );
   const o = (r as { rows: { o: unknown }[] }).rows[0]?.o;
