@@ -64,35 +64,65 @@ and never as prose. It has:
 Each condition is said as the evaluator reads it (§3 of the evaluator spec). In "Said as", the
 quoted text is what is rendered; anything after the closing quote explains it and is not shown:
 
-| Condition                  | Said as                                                                                                                                                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `action_type` exact        | "actions of type `wordpress.publish_post`"                                                                                                                                                                                      |
-| `action_type` `<domain>.*` | "any action whose type starts with `wordpress.`"                                                                                                                                                                                |
-| `hosts` exact              | "to `example.com` over http or https, on any port and any path"                                                                                                                                                                 |
-| `hosts` `*.suffix`         | "to any subdomain of `example.com` (not `example.com` itself) over http or https, on any port and any path"                                                                                                                     |
-| `url_prefixes`             | "to `https://api.example.com/v1` or anything below it (`/v1/…`), on port 443; upper and lower case in the path differ; `%31` and `1` are the same; the query is ignored". The entry is shown without a trailing `/` (§3.3: `P`) |
-| `estimated_cost`           | "with an estimated cost of at most 5.00 EUR (5.00 included)", "at least … (… included)", or "from … to … (both included)"                                                                                                       |
-| `time_utc`, `from < to`    | "on Mon, Tue from 09:00 UTC until 17:00 UTC (17:00 excluded)"                                                                                                                                                                   |
-| `time_utc`, `from > to`    | "starting Mon, Tue at 22:00 UTC, each until 06:00 UTC the next day (06:00 excluded)"                                                                                                                                            |
-| a list of several entries  | "one of: …"                                                                                                                                                                                                                     |
-| `hosts` and `url_prefixes` | "to one of these places: …" (the two lists are one list)                                                                                                                                                                        |
+| Condition                  | Said as                                                                                                                                                                                                                                                                          |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `action_type` exact        | "actions of type `wordpress.publish_post`"                                                                                                                                                                                                                                       |
+| `action_type` `<domain>.*` | "any action whose type starts with `wordpress.`"                                                                                                                                                                                                                                 |
+| `hosts` exact              | "to `example.com` over http or https, on any port and any path"                                                                                                                                                                                                                  |
+| `hosts` `*.suffix`         | "to any subdomain of `example.com` (not `example.com` itself) over http or https, on any port and any path"                                                                                                                                                                      |
+| `url_prefixes`             | "to `https://api.example.com/v1` or anything below it (`/v1/…`), on port 443; upper and lower case in the path differ, except in the hex of a `%XX` escape; `%31` is read as `1`; the query and the fragment are ignored". The entry is shown without a trailing `/` (§3.3: `P`) |
+| `estimated_cost`           | "with an estimated cost of at most 5.00 EUR (5.00 included)", "at least … (… included)", or "from … to … (both included)"                                                                                                                                                        |
+| `time_utc`, `from < to`    | "on Mon, Tue from 09:00 UTC until 17:00 UTC (17:00 excluded)"                                                                                                                                                                                                                    |
+| `time_utc`, `from > to`    | "starting Fri at 22:00 UTC until 06:00 UTC the next day (06:00 excluded)"; with several days, "starting Mon, Tue at 22:00 UTC, each until 06:00 UTC the next day (06:00 excluded)"                                                                                               |
+| a list of several entries  | "one of: …"                                                                                                                                                                                                                                                                      |
+| `hosts` and `url_prefixes` | "to one of these places: …" (the two lists are one list)                                                                                                                                                                                                                         |
 
 The port in a `url_prefixes` sentence is the entry's port, or the scheme's default (80, 443) when
 the entry names none.
+
+**Entries the evaluator reads differently.** The evaluator compares an entry as `new URL` reads it
+(§3.3), and the schema accepts labels that are all digits, so the sentence says what it compares:
+
+- a `url_prefixes` entry whose host, port or path `new URL` reads differently (beyond the trailing
+  `/` and a written default port) is followed by "(read as `https://127.0.0.1/x`)" for
+  `https://2130706433/x`, and the path and port are those of the reading. For an entry the schema
+  accepts, only the host can be read differently: the path characters it allows are kept as
+  written, and a written default port is dropped, which does not change the place;
+- a `hosts` entry that no parsed URL can have as its host ends with "; no target can match this
+  entry: a URL with this host is read as `127.0.0.1`" (for `2130706433`), "…: a URL with this host
+  cannot be parsed" (for `xn--a`), or, for a wildcard, "…: a URL with a host under it cannot be
+  parsed or is read as another host" (for `*.a.1`);
+- a wildcard whose apex ends in a number, where only an IPv4 address written as four numbers can
+  be under it (`*.0.1`, `*.1.2.3`, `*.255.255`), ends with "; only IPv4 addresses that end in
+  `.0.1` match";
+- a `url_prefixes` entry whose path has `;` or `%25` ends with "; no target can match this entry by
+  prefix: this path and every path below it have `;`, which cannot be compared": the evaluator
+  compares none of these target paths;
+- a `url_prefixes` entry that `new URL` cannot parse (`https://xn--a.example.com/x`) makes the
+  evaluator throw, which reads the whole policy as unreadable (`DENY`). The evaluator evaluates
+  every condition of every rule, so this happens whatever the rule's other conditions and the other
+  rules say. It is said as "this entry cannot be parsed: when a target that can be read and
+  compared reaches it, because no entry before it in this list matches, the whole policy cannot be
+  used and the action is denied, whatever the action's type, cost or time, and whatever the other
+  rules say"; the "because …" part is left out when the entry is the only place of the target.
 
 **Conditions that cannot be evaluated.** A rule with a cost or target condition also carries a
 line for each such condition, by its effect. On an `ALLOW` rule:
 
 - cost: "Not allowed this way when the cost estimate is missing or in another currency";
-- target: "Not allowed this way when the target is missing or cannot be read";
-- `url_prefixes`: "Not allowed this way by a URL entry when the target's path has `;`, `//`, a
-  backslash, an encoded `.`, `/`, `\` or `%`, or a `%` without two hex digits", followed, when
-  the rule also has `hosts`, by "the host entries still apply".
+- target: "Not allowed this way when the target is missing or cannot be read: no target, a URL that
+  does not parse, a user name or password in the URL, a scheme other than http or https, a target
+  host that is not the URL's host and port, or a host name that ends with a dot";
+- `url_prefixes`: "Not allowed this way by a URL entry when the target's URL before `?` or `#`, or
+  its path, has `;`, a backslash, an encoded `.`, `/`, `\` or `%`, or a `%` without two hex
+  digits, or its path has `//`", followed, when the rule also has `hosts`, by "; the host entries
+  still apply".
 
 On a `DENY` or `REQUIRE_APPROVAL` rule the same cases read "Also applies when …". For
-`url_prefixes`: "Also applies, on any host, when the target's path has …" (with its other
-conditions still required). These lines follow §3.2 and §3.3 of the evaluator spec, and the
-tests of §2.6 fix their exact wording.
+`url_prefixes`: "Also applies, on any host, when the target's URL before `?` or `#`, or its path,
+has …". When the rule has other conditions, each such line ends with ", if its other conditions
+match". These lines follow §3.2 and §3.3 of the evaluator spec, and the tests of §2.6 fix their
+exact wording.
 
 That is the evaluator's "against the caller" rule. Without that line, a person would read a `DENY`
 rule on cost as one that never fires for an action with no estimate.
@@ -149,8 +179,9 @@ not logic. Identifiers (`id`, action types, hosts, prefixes, currency codes) are
    printed without rounding.
 4. **Agreement with the evaluator:** a reference predicate in the test, written from the parts
    (not from the document), says for each case of the evaluator's own tests (§5 of
-   `docs/lev-012/spec-policy-evaluator.md`) whether the parts of a rule describe that input,
-   including the "cannot be evaluated" lines. The rules it selects must be exactly the evaluator's
+   `docs/lev-012/spec-policy-evaluator.md`), and for the entries the evaluator reads differently
+   (§2.2), whether the parts of a rule describe that input, including the "cannot be evaluated"
+   lines. The rules it selects must be exactly the evaluator's
    `matched_rules`. This test needs both packages, so it lives in `tests/contract/` (C3) and
    imports the evaluator from `@levyrail/actions-core`.
 5. **Hostile values:** the schema allows no `<`, `"` or non-ASCII in ids, hosts, action types or
