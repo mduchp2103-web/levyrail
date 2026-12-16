@@ -34,7 +34,7 @@ describe("the method lists", () => {
         "eth_getBlockByNumber",
         "eth_getTransactionByHash",
       ],
-      solana: ["getTransaction", "getGenesisHash"],
+      solana: ["getTransaction", "getGenesisHash", "getSignatureStatuses", "getBlockHeight"],
     });
   });
 
