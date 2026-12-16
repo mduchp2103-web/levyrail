@@ -192,6 +192,35 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
     }
   });
 
+  it("only the owner sets sent_at and fee_paid: a BYPASSRLS role given UPDATE is still refused by the guard", async () => {
+    const b = await batch();
+    const id = (await attempt(b)).rows[0]?.id ?? "";
+    for (const set of ["fee_paid = 21000000000000", "sent_at = now()"]) {
+      const c = await pgx.adminPool.connect();
+      try {
+        await c.query("begin");
+        // A role that RLS does not stop (no policy exists, so only BYPASSRLS reaches a row).
+        await c.query("create role anchor_guard_probe nologin bypassrls");
+        await c.query("grant select, update on receipt_anchor_attempts to anchor_guard_probe");
+        // The made_by CHECK calls this; without it the probe stops before the guard runs.
+        await c.query("grant execute on function kill_switch_note_ok to anchor_guard_probe");
+        await c.query("set local role anchor_guard_probe");
+        await expectDbError(
+          c.query(`update receipt_anchor_attempts set ${set} where id = $1`, [id]),
+          /owner functions only/,
+        );
+      } finally {
+        await c.query("rollback");
+        c.release();
+      }
+    }
+    const r = await q<{ sent_at: Date | null; fee_paid: string | null }>(
+      "select sent_at, fee_paid from receipt_anchor_attempts where id = $1",
+      [id],
+    );
+    expect(r.rows[0]).toEqual({ sent_at: null, fee_paid: null });
+  });
+
   it("append-only: events refuse update, delete and truncate, attempts truncate, even for the owner", async () => {
     const b = await batch();
     await event(b, {});
