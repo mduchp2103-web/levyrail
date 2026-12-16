@@ -1,0 +1,159 @@
+// The comparison of a signed payload with the receipt a reader is shown (ADR-018 §6 "Against a
+// shown receipt", amended by #1388). It reads only the fields listed there, from either receipt
+// shape, and names every field that differs. Off-line and pure: no network, no clock.
+import type { SignedCheck, SignedReceiptPayload } from "./payload.js";
+
+const PRIVATE = "levyrail.receipt.v1";
+const PUBLIC = "levyrail.public_receipt.v1";
+
+/** The fields `compareReceipt` reads, by the payload's names. */
+export type ComparedField =
+  | "schema"
+  | "action_id"
+  | "type"
+  | "snapshot.hash"
+  | "target.host"
+  | "execution.status"
+  | "execution.closed_at"
+  | "verification.status"
+  | "verification.evidence_level"
+  | "verification.checks"
+  | "receipt_version";
+
+export type Comparison =
+  | { readonly result: "match" }
+  | { readonly result: "payload_mismatch"; readonly fields: readonly ComparedField[] };
+
+export interface CompareOptions {
+  /**
+   * Compare only what no later version can change (ADR-018 §6 step 4, `unsigned_reason` set):
+   * `action_id`, `type`, `snapshot.hash`, `target.host`, and, under a final signed execution
+   * status (`SUCCEEDED`, `FAILED`), the execution status and `closed_at` where the receipt shows
+   * them.
+   */
+  readonly fixedOnly?: boolean;
+}
+
+type Loose = Record<string, unknown>;
+const obj = (x: unknown): Loose | null =>
+  typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Loose) : null;
+const at = (x: unknown, ...path: string[]): unknown =>
+  path.reduce<unknown>((v, k) => {
+    const o = obj(v);
+    return o !== null && Object.hasOwn(o, k) ? o[k] : undefined;
+  }, x);
+
+const RFC3339 = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/;
+/**
+ * An RFC 3339 time as an instant in whole milliseconds, the digits after them dropped (the signer
+ * truncates, never rounds: migration 0116), or `null` when it is not one.
+ */
+export const instantMs = (t: unknown): number | null => {
+  if (typeof t !== "string") return null;
+  const m = RFC3339.exec(t);
+  if (m === null) return null;
+  const [, base, fraction = "", zone] = m;
+  const ms = Date.parse(`${base ?? ""}.${fraction.padEnd(3, "0").slice(0, 3)}${zone ?? ""}`);
+  return Number.isNaN(ms) ? null : ms;
+};
+const sameInstant = (a: unknown, b: unknown): boolean => {
+  if (a === null || b === null) return a === b;
+  const x = instantMs(a);
+  return x !== null && x === instantMs(b);
+};
+
+/** Both absent is equal; present on one side only, or different, is not (ADR-018 §6). */
+const sameHost = (signed: string | undefined, shown: unknown): boolean =>
+  signed === undefined ? shown === undefined : shown === signed;
+
+/**
+ * The host a receipt shows for `target.host`: the public receipt's `target.host`, and the private
+ * receipt's `target.host` of a `cms_post` (ADR-018a §2.5). A generic target's `host` is the
+ * customer's own and is never a signed host, so it counts as absent.
+ */
+const shownHost = (receipt: unknown, isPublic: boolean): unknown => {
+  if (isPublic) return at(receipt, "target", "host");
+  return at(receipt, "target", "kind") === "cms_post" ? at(receipt, "target", "host") : undefined;
+};
+
+const checkKey = (check: unknown, result: unknown, checkedAt: unknown): string | null => {
+  const ms = instantMs(checkedAt);
+  if (typeof check !== "string" || typeof result !== "string" || ms === null) return null;
+  return JSON.stringify([check, result, ms]);
+};
+const signedKeys = (checks: readonly SignedCheck[]): string[] =>
+  checks.map((c) => checkKey(c.check, c.result, c.checked_at) ?? "");
+
+/** The private receipt's checks are its verification results, as an exact set. */
+const privateChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): boolean => {
+  const results = at(receipt, "verification", "results");
+  if (!Array.isArray(results)) return false;
+  const shown = results.map((r) => checkKey(at(r, "check"), at(r, "result"), at(r, "checked_at")));
+  if (shown.includes(null)) return false;
+  const want = signedKeys(checks);
+  return shown.length === want.length && new Set(shown).size === shown.length
+    ? want.every((k) => shown.includes(k))
+    : false;
+};
+
+/** Each passing check the public receipt shows must be in the payload; the payload may hold more. */
+const publicChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): boolean => {
+  const shown = at(receipt, "verification", "checks");
+  if (shown === undefined) return true;
+  if (!Array.isArray(shown)) return false;
+  const want = new Set(signedKeys(checks));
+  return shown.every((c) => {
+    const k = checkKey(at(c, "check"), at(c, "result"), at(c, "checked_at"));
+    return k !== null && want.has(k);
+  });
+};
+
+/**
+ * Compares a signed payload with a receipt as shown (ADR-018 §6), the private receipt
+ * (`levyrail.receipt.v1`) or the public one (`levyrail.public_receipt.v1`). Times are compared as
+ * instants at millisecond precision. A receipt of another shape is a mismatch on `schema`.
+ */
+export const compareReceipt = (
+  payload: SignedReceiptPayload,
+  receipt: unknown,
+  options?: CompareOptions | null,
+): Comparison => {
+  const schema = at(receipt, "schema");
+  if (schema !== PRIVATE && schema !== PUBLIC)
+    return { result: "payload_mismatch", fields: ["schema"] };
+  const isPublic = schema === PUBLIC;
+  const fields: ComparedField[] = [];
+  const differ = (field: ComparedField, same: boolean) => {
+    if (!same) fields.push(field);
+  };
+  differ("action_id", at(receipt, "action_id") === payload.action_id);
+  differ("type", at(receipt, "type") === payload.type);
+  differ("snapshot.hash", at(receipt, "snapshot", "hash") === payload.snapshot.hash);
+  differ("target.host", sameHost(payload.target?.host, shownHost(receipt, isPublic)));
+
+  const execution = at(receipt, "execution");
+  const final = payload.execution.status === "SUCCEEDED" || payload.execution.status === "FAILED";
+  if (options?.fixedOnly !== true || final) {
+    // "where the receipt shows them": a public receipt always shows both, a private one too
+    differ("execution.status", at(execution, "status") === payload.execution.status);
+    differ(
+      "execution.closed_at",
+      sameInstant(at(execution, "closed_at") ?? null, payload.execution.closed_at),
+    );
+  }
+  if (options?.fixedOnly !== true) {
+    const v = payload.verification;
+    const status = at(receipt, "verification", "status");
+    // the public receipt shows its status only when VERIFIED (spec §6.6)
+    differ("verification.status", isPublic && status === undefined ? true : status === v.status);
+    if (!isPublic)
+      differ("verification.evidence_level", at(receipt, "evidence_level") === v.evidence_level);
+    differ(
+      "verification.checks",
+      isPublic ? publicChecksMatch(receipt, v.checks) : privateChecksMatch(receipt, v.checks),
+    );
+    const version = at(receipt, "receipt_version");
+    if (version !== undefined) differ("receipt_version", version === payload.receipt_version);
+  }
+  return fields.length === 0 ? { result: "match" } : { result: "payload_mismatch", fields };
+};
