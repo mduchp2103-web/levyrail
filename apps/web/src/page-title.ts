@@ -9,6 +9,7 @@ import { MEMBERS_PATH, membersOn } from "./members.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
 import { REPORT_PATH } from "./Report.js";
+import { VERIFIED_RATE_PAGE, verifiedRateOn } from "./verified-rate.js";
 import { WALLETS_PATH } from "./WalletLimits.js";
 
 const PAGES: Readonly<Record<string, string>> = {
@@ -40,7 +41,9 @@ export function titleOf(path: string): string {
         ? PAGES[path]
         : path === MEMBERS_PATH && membersOn()
           ? "Members"
-          : undefined;
+          : path === VERIFIED_RATE_PAGE && verifiedRateOn()
+            ? "Verified rate"
+            : undefined;
   return `${page ?? "Page not found"} · Levyrail`;
 }
 

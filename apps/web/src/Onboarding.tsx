@@ -285,6 +285,9 @@ export function Onboarding({
             <p>
               Your actions are on the <Link to="/">approvals page</Link>.
             </p>
+          ) : phase.kind === "checking" && lookFailed ? (
+            // Nothing is known yet: the first look failed. The watch looks again on its own.
+            <p role="status">Could not check for actions yet. Looking again on its own…</p>
           ) : (
             <p role="status">Waiting for your first action…</p>
           )}
