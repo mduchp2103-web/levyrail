@@ -22,7 +22,7 @@ do.
 --title <text> --content-file <path> [--expires-in-hours <1..168>, default 24]`
 
 Run in the shell of the `levyrail-worker` service: same image, same `DATABASE_URL` (runtime
-login), same `LEVYRAIL_CRED_<REF>` variables. No new environment variable, no migration, no API,
+login), the same site credentials as dispatch (the sealed row first, `LEVYRAIL_CRED_<REF>` only without one). No new environment variable, no migration, no API,
 contract or receipt change.
 
 1. `checkRuntimeEnv`, then the worker's role guard (`awaitRuntimeLogin`): a privileged login is
@@ -31,10 +31,12 @@ contract or receipt change.
    title and content non-empty and within the limits of `ProposeActionRequest`, hours an integer.
 3. `withOrg(org)`: `openWorkflow({orgId, agentId}, {idempotencyKey: key + ":workflow", siteId})`.
    The org's row-level security and the function's own checks decide whether the agent and the
-   site belong to the org; a foreign or missing id is `not_found`, nothing is written.
+   site belong to the org; a foreign or missing id is `not_found`, nothing is written. The agent
+   is looked up in the org first, since here it is typed and not taken from a key.
 4. The route's three steps, unchanged (docs/lev-008/spec-propose-cms-read.md): `prepareProposal`
-   in `withOrg`; `readProposalDraft` with the worker's own reader (`siteCms` +
-   `envCredentialResolver` + `wordPressFactory`) and **no transaction open**; `commitProposal` in
+   in `withOrg`; `readProposalDraft` with the worker's own reader (`cmsForJob` +
+   `sealedFirstSource` + `wordPressFactory`, as dispatch reads a site since #1234) and **no
+   transaction open**; `commitProposal` in
    a second `withOrg`. Input as the route builds it: `refuseUnderKillSwitch: true`,
    `maxExpiresAt = now + 7 days`, the default daily quota of 100 actions per agent,
    `apiKeyId: null` (no key made this proposal), `idempotencyKey: key`.
@@ -42,9 +44,12 @@ contract or receipt change.
    The same command again (same key and content) prints the same ids with `created: false` and
    never reads the CMS.
 
-Failure: one line on stderr, `propose-managed failed: <code>`, exit 1, where the code is the
+Failure: one line on stderr, `propose-managed failed: <code>`, exit 1, where the code is
+`invalid_arguments`, `content_file_unreadable`, the
 `ActionError` code, `kill_switch_active`, `action_already_open`, `cms_unavailable` (the reader
-threw), a credential or configuration error class, or `error` for anything else. Never a
+threw), `database_unavailable` (the login check got no answer in 30 s), a credential error
+(`CredentialError:<code>`, its code naming no secret) or configuration error class, or `error`
+for anything else. Never a
 message, URL, credential, title or content. Nothing is retried: a second run is the operator's
 decision and is idempotent by key.
 
