@@ -53,9 +53,13 @@ describe("render.yaml names only Render addresses of services it declares", () =
     expect(found.filter((h) => !webHosts.has(h))).toEqual([]);
   });
 
-  it("the dashboard proxies exactly /v1/* and /public/*, over https, to one host, path for path", () => {
+  it("the dashboard proxies exactly /v1/*, /public/* and the receipt keys path, over https, to one host, path for path", () => {
     expect(web).toBeDefined();
-    expect(proxied.map((r) => r.source).sort()).toEqual(["/public/*", "/v1/*"]);
+    expect(proxied.map((r) => r.source).sort()).toEqual([
+      "/.well-known/levyrail-receipt-keys.json",
+      "/public/*",
+      "/v1/*",
+    ]);
     const hosts = new Set<string>();
     for (const r of proxied) {
       const url = new URL(r.destination.replace("*", "x"));
