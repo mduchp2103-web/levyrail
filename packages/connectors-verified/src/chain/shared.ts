@@ -81,7 +81,11 @@ export interface ChainReading {
   /** `false` when the transaction failed (`status` 0, `meta.err` set). */
   readonly succeeded: boolean;
   readonly final: boolean;
-  /** Block number or slot (decimal string), its hash, and its time in whole seconds (Unix). */
+  /**
+   * Block number or slot (decimal string), a hash, and the time in whole seconds (Unix). On Base the
+   * hash is the block's; on Solana it is the transaction's `recentBlockhash`, compared between the
+   * sources but shown in the evidence's `chain_specific`, never as the block's (ADR-019a §3a.6).
+   */
   readonly block: { readonly number: string; readonly hash: string; readonly time: number };
   /** Of a failed transaction only: whether its binding is visible and binds (§3a.5). */
   readonly failed_binds: boolean;
@@ -309,7 +313,8 @@ const wellFormed = (reading: unknown): reading is ChainReading => {
     typeof block.number === "string" &&
     BLOCK_NUMBER.test(block.number) &&
     typeof block.hash === "string" &&
-    ASCII_ID.test(block.hash) &&
+    // Solana's is the recentBlockhash the evidence shows (§3a.6): base58 of 32 bytes
+    (family === "evm" ? ASCII_ID : SOLANA_ADDRESS).test(block.hash) &&
     Number.isSafeInteger(block.time) &&
     (block.time as number) > 0 &&
     (block.time as number) < MAX_BLOCK_SECONDS &&
@@ -568,18 +573,27 @@ export const evidenceOf = (
       ? x.reading
       : null;
   const t = j.transfer;
+  const evm = familyOf(a.network) === "evm";
   const tx = transactionIdOf(a.network, input.transaction) ?? input.transaction;
   const fits = (s: string | null) => (s !== null && chainAddressFits(a.network, s) ? s : null);
   return {
     network: a.network,
     transaction: tx,
-    block: reading === null ? null : { number: reading.block.number, hash: reading.block.hash },
+    block:
+      reading === null
+        ? null
+        : { number: reading.block.number, hash: evm ? reading.block.hash : null },
     chain_specific:
-      t === null
+      t === null || reading === null
         ? null
         : t.position.family === "evm"
           ? { family: "evm", log_index: t.position.log_index, builder_codes: null }
-          : { family: "solana", outer: t.position.outer, inner: t.position.inner },
+          : {
+              family: "solana",
+              outer: t.position.outer,
+              inner: t.position.inner,
+              recent_blockhash: reading.block.hash,
+            },
     // (Solana's transfer names token accounts; the evidence names their owners)
     payer: t === null ? null : fits(t.from_owner),
     payee: t === null ? null : fits(t.to_owner),

@@ -269,7 +269,9 @@ const LogIndex = z
 /**
  * The part of the evidence that only one chain family has (ADR-019 §2.8 `chain_specific`, ADR-019a
  * §3.5, §4(c)). Base: the `Transfer` log index and the Builder Code read, which is information
- * only and never part of the result. Solana: the instruction's outer and inner index.
+ * only and never part of the result. Solana: the instruction's outer and inner index, and the
+ * transaction's `recentBlockhash` (ADR-019a §3a.6): the block identity is the slot, since
+ * `getTransaction` names no block hash, and the recent blockhash is not the block it landed in.
  */
 const ChainSpecific = z.discriminatedUnion("family", [
   z
@@ -289,7 +291,14 @@ const ChainSpecific = z.discriminatedUnion("family", [
         .nullable(),
     })
     .strict(),
-  z.object({ family: z.literal("solana"), outer: Index, inner: Index.nullable() }).strict(),
+  z
+    .object({
+      family: z.literal("solana"),
+      outer: Index,
+      inner: Index.nullable(),
+      recent_blockhash: SolanaAddress,
+    })
+    .strict(),
 ]);
 
 /**
@@ -306,8 +315,11 @@ export const ChainPaymentEvidence = z
      * `null` only when the succeeded report named none (ADR-019a §3a.9).
      */
     transaction: AsciiId.nullable(),
-    /** On Solana `number` is the slot and `hash` the blockhash. */
-    block: z.object({ number: BlockNumber, hash: AsciiId }).strict().nullable(),
+    /**
+     * Base: the block number and its hash. Solana: `number` is the slot, the block's identity, and
+     * `hash` is `null` (ADR-019a §3a.6; the recent blockhash is in `chain_specific`).
+     */
+    block: z.object({ number: BlockNumber, hash: AsciiId.nullable() }).strict().nullable(),
     chain_specific: ChainSpecific.nullable(),
     /**
      * On both families the owners, never a token account: on Base the addresses themselves, on
