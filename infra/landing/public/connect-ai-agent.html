@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Connect your AI agent to Levyrail · Levyrail</title>
+    <meta
+      name="description"
+      content="How to connect an AI agent to the Levyrail MCP server: remote over HTTP with your agent key in a header, or stdio once the package is published."
+    />
+    <link rel="canonical" href="https://levyrail.com/connect-ai-agent" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Connect your AI agent to Levyrail · Levyrail" />
+    <meta
+      property="og:description"
+      content="How to connect an AI agent to the Levyrail MCP server: remote over HTTP with your agent key in a header, or stdio once the package is published."
+    />
+    <meta property="og:url" content="https://levyrail.com/connect-ai-agent" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Levyrail" />
+    <meta name="application-name" content="Levyrail" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home">Levyrail</a>
+      </div>
+    </header>
+
+    <main id="main" class="page docs">
+      <div class="wrap">
+        <nav class="docs-nav" aria-label="Documentation">
+          <ul>
+            <li><a href="/docs">Overview</a></li>
+            <li><a href="/docs-quickstart">Quickstart, no code</a></li>
+            <li><a href="/docs-mcp">MCP server</a></li>
+            <li><a href="/docs-python">Python SDK</a></li>
+            <li><a href="/docs-api">REST API</a></li>
+            <li><a href="/docs-receipts">Receipts and verification</a></li>
+            <li><a href="/connect-ai-agent" aria-current="page">Connect an agent</a></li>
+          </ul>
+        </nav>
+        <article>
+          <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
+          <h1>Connect your AI agent to Levyrail</h1>
+          <p class="lead">
+            Each page tells you how to connect one agent to Levyrail's MCP server. There are two
+            ways in:
+          </p>
+          <ul>
+            <li>
+              <strong>Remote (recommended):</strong> the agent talks to
+              <code>https://mcp.levyrail.com/mcp</code> over HTTP and sends your agent key in the
+              header <code>Authorization: Bearer lr_…</code>. Nothing to install. The install prompt
+              on your dashboard's <strong>Install</strong> page shows the exact address.
+            </li>
+            <li>
+              <strong>stdio (fallback):</strong> the agent runs
+              <code>npx -y @levyrail/mcp-server</code> on your computer. Needs Node.js 20 or later.
+              Available once the package is published; it is not published yet.
+            </li>
+          </ul>
+          <p>
+            The key never goes in a link, a URL, a project file, a shell profile or the chat. Revoke
+            it on the <strong>API keys</strong> page when you are done trying.
+          </p>
+          <p>Windows is not covered yet: use WSL, or edit the agent's user file by hand.</p>
+          <div class="table-wrap" tabindex="0" role="group" aria-labelledby="agents-table">
+            <table>
+              <caption id="agents-table">
+                Agents and how each one connects
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Agent</th>
+                  <th scope="col">Way in</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><a href="/connect-claude-code">Claude Code</a></th>
+                  <td>Remote</td>
+                </tr>
+                <tr>
+                  <th scope="row"><a href="/connect-gemini-cli">Gemini CLI</a></th>
+                  <td>Remote</td>
+                </tr>
+                <tr>
+                  <th scope="row"><a href="/connect-codex-cli">OpenAI Codex CLI</a></th>
+                  <td>Remote, key from an environment variable</td>
+                </tr>
+                <tr>
+                  <th scope="row"><a href="/connect-vscode">VS Code (Copilot)</a></th>
+                  <td>Remote, key from an environment variable</td>
+                </tr>
+                <tr>
+                  <th scope="row"><a href="/connect-cursor">Cursor</a></th>
+                  <td>Remote</td>
+                </tr>
+                <tr>
+                  <th scope="row"><a href="/connect-windsurf">Windsurf</a></th>
+                  <td>Remote</td>
+                </tr>
+                <tr>
+                  <th scope="row"><a href="/connect-claude-desktop">Claude Desktop</a></th>
+                  <td>stdio, once the package is published</td>
+                </tr>
+                <tr>
+                  <th scope="row">
+                    <a href="/connect-claude-ai-and-chatgpt">claude.ai and ChatGPT</a>
+                  </th>
+                  <td>Not offered yet</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Every page ends with the same check: ask the agent to propose a
+            <code>custom.hello</code> action and note the action ID it gives you; approve it
+            yourself on the dashboard's <strong>Approvals</strong> page; then ask the agent to read
+            the receipt, which shows the action approved and, until the agent reports a result, not
+            yet executed.
+          </p>
+        </article>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/">Levyrail</a>
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

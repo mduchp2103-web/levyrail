@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Connect Claude Code to Levyrail · Levyrail</title>
+    <meta
+      name="description"
+      content="Add the Levyrail remote MCP server to Claude Code with one command, keep the agent key in your user configuration, and check the connection."
+    />
+    <link rel="canonical" href="https://levyrail.com/connect-claude-code" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Connect Claude Code to Levyrail · Levyrail" />
+    <meta
+      property="og:description"
+      content="Add the Levyrail remote MCP server to Claude Code with one command, keep the agent key in your user configuration, and check the connection."
+    />
+    <meta property="og:url" content="https://levyrail.com/connect-claude-code" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Levyrail" />
+    <meta name="application-name" content="Levyrail" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home">Levyrail</a>
+      </div>
+    </header>
+
+    <main id="main" class="page docs">
+      <div class="wrap">
+        <nav class="docs-nav" aria-label="Documentation">
+          <ul>
+            <li><a href="/docs">Overview</a></li>
+            <li><a href="/docs-quickstart">Quickstart, no code</a></li>
+            <li><a href="/docs-mcp">MCP server</a></li>
+            <li><a href="/docs-python">Python SDK</a></li>
+            <li><a href="/docs-api">REST API</a></li>
+            <li><a href="/docs-receipts">Receipts and verification</a></li>
+            <li><a href="/connect-ai-agent">Connect an agent</a></li>
+          </ul>
+        </nav>
+        <article>
+          <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
+          <h1>Connect Claude Code to Levyrail</h1>
+          <p class="lead">
+            Claude Code connects to Levyrail's remote MCP server over HTTP. Nothing to install.
+          </p>
+          <h2 id="before-you-start">Before you start</h2>
+          <ul>
+            <li>
+              In the Levyrail dashboard, open the <strong>API keys</strong> page and create an
+              <strong>Agent key</strong>. It starts with <code>lr_</code> and is shown only once.
+            </li>
+            <li>
+              The server address is <code>https://mcp.levyrail.com/mcp</code>. The install prompt on
+              your dashboard's <strong>Install</strong> page shows the exact address; use that one
+              if it differs.
+            </li>
+          </ul>
+          <h2 id="add-the-server">Add the server (remote, recommended)</h2>
+          <p>
+            Run these lines in a terminal on macOS or Linux (bash or zsh). Windows is not covered
+            yet: use WSL.
+          </p>
+          <ol class="doc-steps">
+            <li>
+              <p>
+                Read the key into this terminal without showing it or saving it in your shell
+                history. Paste the key and press Enter; nothing appears on screen:
+              </p>
+              <div class="code" tabindex="0" role="group" aria-labelledby="add-the-server">
+                <pre><code>read -rs LEVYRAIL_API_KEY</code></pre>
+              </div>
+            </li>
+            <li>
+              <p>
+                Add the server for your user, so it works in every project and stays out of project
+                files:
+              </p>
+              <div class="code" tabindex="0" role="group" aria-labelledby="add-the-server">
+                <pre><code>claude mcp add --transport http --scope user levyrail https://mcp.levyrail.com/mcp \
+  --header &quot;Authorization: Bearer $LEVYRAIL_API_KEY&quot;</code></pre>
+              </div>
+            </li>
+            <li>
+              <p>Clear the key from the terminal:</p>
+              <div class="code" tabindex="0" role="group" aria-labelledby="add-the-server">
+                <pre><code>unset LEVYRAIL_API_KEY</code></pre>
+              </div>
+            </li>
+            <li>
+              Check the connection with <code>claude mcp list</code> in the terminal, or
+              <code>/mcp</code> inside Claude Code. <code>levyrail</code> should show as connected.
+            </li>
+          </ol>
+          <p>
+            While the command in step 2 runs, other users of the same computer can see the key in
+            the process list. Do not run it on a shared computer. We have not found a documented way
+            to add the header that avoids this.
+          </p>
+          <p>
+            <code>--scope user</code> stores the server, key included, in plain text in your user
+            file <code>~/.claude.json</code>. Do not use <code>--scope project</code>: it writes
+            <code>.mcp.json</code> in the project, which is often committed to git.
+          </p>
+          <h2 id="fallback-run-the">Fallback: run the server on your computer (stdio)</h2>
+          <p>
+            Available once the package <code>@levyrail/mcp-server</code> is published. It is not
+            published yet; do not use this block until then. It needs Node.js 20 or later. For
+            <code>LEVYRAIL_API_URL</code>, use the API address shown in the code examples on your
+            dashboard's <strong>Get started</strong> page (for example
+            <code>https://api.levyrail.com</code> once live).
+          </p>
+          <div class="code" tabindex="0" role="group" aria-labelledby="fallback-run-the">
+            <pre><code>read -rs LEVYRAIL_API_KEY
+claude mcp add --env LEVYRAIL_API_URL=https://api.levyrail.com \
+  --env LEVYRAIL_API_KEY=&quot;$LEVYRAIL_API_KEY&quot; \
+  --transport stdio --scope user levyrail -- npx -y @levyrail/mcp-server
+unset LEVYRAIL_API_KEY</code></pre>
+          </div>
+          <p>
+            Keep an option such as <code>--transport stdio</code> between the last
+            <code>--env</code> and the server name; Claude Code's docs say a name placed right after
+            <code>--env</code> is rejected. As above, the key is visible in the process list while
+            the command runs: do not run it on a shared computer.
+          </p>
+          <h2 id="keep-the-key-safe">Keep the key safe</h2>
+          <ul>
+            <li>
+              Keep the key only in Claude Code's user configuration (<code>--scope user</code>).
+            </li>
+            <li>
+              Never put it in a project file that may be committed to git (<code>.mcp.json</code>,
+              <code>.env</code>), never in a shell profile, and never paste it into the chat.
+            </li>
+            <li>
+              Do not open <code>~/.claude.json</code> in the agent's own chat or attach it to a
+              chat.
+            </li>
+            <li>When you are done trying, revoke the key on the <strong>API keys</strong> page.</li>
+          </ul>
+          <h2 id="what-the-agent-can">What the agent can do</h2>
+          <p>
+            Six tools: <code>propose_action</code>, <code>check_budget</code>,
+            <code>get_action</code>, <code>list_actions</code>, <code>get_receipt</code> and
+            <code>report_result</code>. None of them approves an action. A person approves in the
+            dashboard.
+          </p>
+          <h2 id="check-that-it-works">Check that it works</h2>
+          <ol class="doc-steps">
+            <li>
+              Ask Claude Code: "Propose a custom.hello action with Levyrail." It should tell you
+              that the action needs approval and give you the action's ID.
+            </li>
+            <li>
+              Open the <strong>Approvals</strong> page of your dashboard and approve that action
+              yourself. Never let the agent click for you.
+            </li>
+            <li>
+              Ask Claude Code to read the receipt of that action. It should show the action as
+              approved and, until the agent reports a result, not yet executed.
+            </li>
+          </ol>
+        </article>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/">Levyrail</a>
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

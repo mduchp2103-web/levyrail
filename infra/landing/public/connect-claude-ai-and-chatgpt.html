@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>claude.ai and ChatGPT: not offered yet · Levyrail</title>
+    <meta
+      name="description"
+      content="Levyrail is not offered for claude.ai or ChatGPT yet: both need a sign-in for the MCP server, which is planned. Use an agent that runs on your computer."
+    />
+    <link rel="canonical" href="https://levyrail.com/connect-claude-ai-and-chatgpt" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="claude.ai and ChatGPT: not offered yet · Levyrail" />
+    <meta
+      property="og:description"
+      content="Levyrail is not offered for claude.ai or ChatGPT yet: both need a sign-in for the MCP server, which is planned. Use an agent that runs on your computer."
+    />
+    <meta property="og:url" content="https://levyrail.com/connect-claude-ai-and-chatgpt" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Levyrail" />
+    <meta name="application-name" content="Levyrail" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home">Levyrail</a>
+      </div>
+    </header>
+
+    <main id="main" class="page docs">
+      <div class="wrap">
+        <nav class="docs-nav" aria-label="Documentation">
+          <ul>
+            <li><a href="/docs">Overview</a></li>
+            <li><a href="/docs-quickstart">Quickstart, no code</a></li>
+            <li><a href="/docs-mcp">MCP server</a></li>
+            <li><a href="/docs-python">Python SDK</a></li>
+            <li><a href="/docs-api">REST API</a></li>
+            <li><a href="/docs-receipts">Receipts and verification</a></li>
+            <li><a href="/connect-ai-agent">Connect an agent</a></li>
+          </ul>
+        </nav>
+        <article>
+          <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
+          <h1>claude.ai and ChatGPT</h1>
+          <p class="lead">Levyrail is not offered for claude.ai or ChatGPT yet.</p>
+          <p>
+            Both add a remote MCP server inside the web app, and the connection starts from the
+            provider's servers, not from your computer. The safe way for them is a sign-in: you add
+            Levyrail's address, sign in to Levyrail, and never copy a key. That sign-in for the MCP
+            server is planned but not live.
+          </p>
+          <ul>
+            <li>
+              <strong>ChatGPT:</strong> as far as we found, its custom MCP connectors take a sign-in
+              (OAuth) or no sign-in, and no fixed key. So it waits for the sign-in.
+            </li>
+            <li>
+              <strong>claude.ai:</strong> its custom connectors can also send a fixed key in a
+              request header. We do not offer that yet: we have not tried it, the key is stored by
+              Anthropic, and on Team and Enterprise plans one key is shared by everyone in the
+              organization.
+            </li>
+          </ul>
+          <p>
+            Until then, use an agent that runs on your computer, such as Claude Code, Cursor or
+            Gemini CLI. See the <a href="/connect-ai-agent">list of agents</a>.
+          </p>
+        </article>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/">Levyrail</a>
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
