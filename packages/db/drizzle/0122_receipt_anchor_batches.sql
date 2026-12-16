@@ -52,6 +52,8 @@ ALTER TABLE "receipt_anchor_jobs" ADD CONSTRAINT "receipt_anchor_jobs_batch_id_r
 --   never changes, so the insert is the only time it can go wrong.
 -- * The same-tenant check of a leaf: check_refs_same_org (signature and action in the leaf's
 --   org), and receipt_anchor_leaves_proof (the signature exists, with the leaf's org and action).
+-- * receipt_anchor_leaves_proof also refuses a signature not signed before its batch's cut_at:
+--   the anchor's meaning is "existed before the cut" (§2.2), whatever the writer (PR 3b) checks.
 -- * The batch_id foreign keys of receipt_anchor_attempts, receipt_anchor_events and
 --   receipt_anchor_jobs (0121) are added above, now that the batches exist.
 --
@@ -197,6 +199,7 @@ CREATE FUNCTION receipt_anchor_leaves_proof() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   size integer;
+  cut timestamptz;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.receipt_signatures s
                   WHERE s.id = NEW.signature_id AND s.org_id = NEW.org_id
@@ -204,9 +207,15 @@ BEGIN
     RAISE EXCEPTION 'receipt_anchor_leaves: the leaf does not name its signature''s org and action'
       USING ERRCODE = 'foreign_key_violation';
   END IF;
-  SELECT b.tree_size INTO size FROM public.receipt_anchor_batches b WHERE b.id = NEW.batch_id;
+  SELECT b.tree_size, b.cut_at INTO size, cut FROM public.receipt_anchor_batches b
+   WHERE b.id = NEW.batch_id;
   IF NOT FOUND THEN
     RETURN NEW; -- the foreign key refuses it
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.receipt_signatures s
+                  WHERE s.id = NEW.signature_id AND s.signed_at < cut) THEN
+    RAISE EXCEPTION 'receipt_anchor_leaves: the signature was not signed before its batch''s cut'
+      USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.leaf_index >= size THEN
     RAISE EXCEPTION 'receipt_anchor_leaves: leaf_index is not below its batch''s tree_size'
