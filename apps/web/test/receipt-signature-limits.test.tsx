@@ -71,7 +71,7 @@ function line(
       client={client}
       receipt={r}
       check={{ verifier, expectedIssuer: ISS }}
-      timeoutMs={timeoutMs}
+      {...(timeoutMs === undefined ? {} : { timeoutMs })}
     />,
   );
 }
