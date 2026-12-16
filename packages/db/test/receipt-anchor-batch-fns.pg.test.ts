@@ -322,7 +322,7 @@ describePg("receipt anchor batch build (0125, real Postgres)", () => {
 
   it("eligible only: not sandbox, not of an erased org, not yet in a batch", async () => {
     const a = await sign("A", 2);
-    await sign("A", 2, true);
+    const sandbox = await sign("A", 2, true);
     const b = await sign("C", 2);
     const person = await q<{ id: string }>(
       "insert into people (id, email) values (gen_random_uuid(), $1) returning id",
@@ -341,9 +341,12 @@ describePg("receipt anchor batch build (0125, real Postgres)", () => {
     );
     const rows = await input(j);
     expect(rows.map((r) => r.signature_id)).toEqual([a]);
-    // Handing C's signature in anyway is refused, and nothing is stored.
-    const forged = buildTree([...rows, { cut_at: rows[0]?.cut_at ?? "", signature_id: b, jws: "x.y.z" }]); // prettier-ignore
-    expect(await sqlstate(record(j, forged))).toBe("LRA07");
+    // Handing C's or the sandbox signature in anyway, with its real JWS, is refused; nothing is stored.
+    for (const id of [b, sandbox]) {
+      const jws = (await q<{ jws: string }>("select anchor_jws(kid, payload, signature) as jws from receipt_signatures where id = $1", [id])).rows[0]?.jws ?? ""; // prettier-ignore
+      const forged = buildTree([...rows, { cut_at: rows[0]?.cut_at ?? "", signature_id: id, jws }]);
+      expect([id, await sqlstate(record(j, forged))]).toEqual([id, "LRA07"]);
+    }
     expect(await stored()).toBe(0);
   });
 
@@ -368,7 +371,10 @@ describePg("receipt anchor batch build (0125, real Postgres)", () => {
       "a path too short": {
         leaves: [{ ...first, path: first.path.slice(64) }, ...t.leaves.slice(1)],
       },
-      "an index out of the tree": { leaves: [{ ...first, leaf_index: 16 }, ...t.leaves.slice(1)] },
+      // The last leaf (highest hash) keeps the order; its path still reaches the root.
+      "an index out of the tree": { leaves: [...t.leaves.slice(0, -1), { ...(t.leaves.at(-1) as Leaf), leaf_index: (t.leaves.at(-1) as Leaf).leaf_index + 16 }] }, // prettier-ignore
+      // A subset of the day: every path checks; a signature is left out.
+      "a signature left out": { leaves: t.leaves.slice(1) },
       "an index repeated": { leaves: [first, { ...(t.leaves[1] as Leaf), leaf_index: first.leaf_index }, ...t.leaves.slice(2)] }, // prettier-ignore
       "a signature repeated": { leaves: [first, { ...(t.leaves[1] as Leaf), signature_id: first.signature_id }, ...t.leaves.slice(2)] }, // prettier-ignore
       "a leaf missing its salt": { leaves: [{ ...first, salt: undefined }, ...t.leaves.slice(1)] },
@@ -377,12 +383,9 @@ describePg("receipt anchor batch build (0125, real Postgres)", () => {
     };
     for (const [name, over] of Object.entries(cases))
       expect([name, await sqlstate(record(j, t, over))]).toEqual([name, "LRA07"]);
-    // Leaves whose paths check but whose order is not the order of their hashes (§2.2).
-    const swapped = buildTree(rows);
-    const [x, y] = swapped.leaves as [Leaf, Leaf];
-    const hashes = (l: Leaf) => leafHash(Buffer.concat([Buffer.from(l.salt, "hex"), Buffer.from(rows.find((r) => r.signature_id === l.signature_id)?.jws ?? "")])); // prettier-ignore
-    expect(Buffer.compare(hashes(x), hashes(y))).toBeLessThan(0);
-    expect(x.leaf_index).toBeLessThan(y.leaf_index);
+    // One signature twice with two salts, another left out: every path checks, the count matches.
+    const twice = buildTree([rows[0] as In, rows[0] as In, ...rows.slice(2)]);
+    expect(await sqlstate(record(j, twice))).toBe("LRA07");
     expect(await stored()).toBe(0);
     // Bad input that is not a tree at all.
     expect(await sqlstate(record(j, t, { chains: "{}" }))).toBe("23514");
@@ -435,12 +438,18 @@ describePg("receipt anchor batch build (0125, real Postgres)", () => {
   it("the cap: more eligible signatures than the cap before the cut is refused (LRA06), never folded", async () => {
     for (const k of ["A", "B", "A"] as const) await sign(k, 2);
     const j = await buildJob();
+    const rows = await input(j);
     const c = await pgx.adminPool.connect();
     try {
       await c.query("begin");
       await c.query("create or replace function anchor_cap() returns integer language sql immutable set search_path = pg_catalog, public, pg_temp as $$ select 2 $$"); // prettier-ignore
       await c.query("set local role levyrail_worker");
+      await c.query("savepoint before_input");
       expect(await sqlstate(c.query("select * from anchor_batch_input($1, $2)", [j.job, j.token]))).toBe("LRA06"); // prettier-ignore
+      await c.query("rollback to savepoint before_input");
+      // A worker that keeps only the cap's worth of the day is refused the same way.
+      const two = buildTree(rows.slice(0, 2));
+      expect(await sqlstate(c.query("select record_anchor_batch($1, $2, $3, $4, $5, $6, $7)", [j.job, j.token, two.cut, two.size, two.root, JSON.stringify(two.leaves), `{${BASE}}`]))).toBe("LRA06"); // prettier-ignore
     } finally {
       await c.query("rollback");
       c.release();
@@ -491,7 +500,6 @@ describePg("receipt anchor batch build (0125, real Postgres)", () => {
     const t = buildTree(await input(j));
     expect(await sqlstate(input({ ...j, token: randomUUID() }))).toBe("55P03");
     expect(await sqlstate(record({ ...j, token: randomUUID() }, t))).toBe("55P03");
-    await q("update receipt_anchor_jobs set kind = 'anchor_check', batch_id = (select id from receipt_anchor_batches limit 1), chain = $2 where id = $1 and false", [j.job, BASE]); // prettier-ignore
     const send = await q<{ id: string }>(
       `with b as (insert into receipt_anchor_jobs (id, kind, status, run_after) values (gen_random_uuid(), 'anchor_build', 'done', now()) returning id),
             bt as (insert into receipt_anchor_batches (id, period, cut_at, tree_size, root, build_job_id)
