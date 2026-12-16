@@ -57,6 +57,9 @@ function noteFor(rule: PolicyRuleText, says: string): boolean {
   return true;
 }
 
+const WHOLE =
+  "the whole policy cannot be used and the action is denied, whatever the action's type, cost " +
+  "or time, and whatever the other rules say";
 /** Thrown when a clause reaches an entry that "cannot be parsed": the whole policy is denied. */
 class PolicyCannotBeUsed extends Error {}
 
@@ -101,9 +104,16 @@ function placeMatches(place: PolicyTextPart[], url: URL): Place {
   if (all.includes("; no target can match this entry: ")) return false;
   if (first?.kind === "text" && first.value === "any subdomain of ") {
     const apex = second?.value ?? "";
+    // "; only IPv4 addresses that end in `.apex` match"
+    const ipv4 = all.includes("; only IPv4 addresses that end in ");
+    if (ipv4 && !/^\d{1,3}(\.\d{1,3}){3}$/.test(url.hostname)) return false;
     return url.hostname.endsWith(`.${apex}`) ? "host" : false; // "(not … itself)"
   }
-  if (all.includes("; this entry cannot be parsed: ")) return "cannot be parsed";
+  if (all.includes("; this entry cannot be parsed: ")) {
+    // The policy is denied whatever the other clauses and rules say: `describes` reads them all.
+    expect(all).toContain(WHOLE);
+    return "cannot be parsed";
+  }
   if (all.includes("; no target can match this entry by prefix: ")) return false;
   // "(read as …)": the entry the evaluator compares.
   const readAs = place[1]?.value === " (read as " ? 3 : 0;
@@ -272,9 +282,18 @@ const COPIED_WHENS: Record<string, unknown>[] = [
 ];
 /** Entries the evaluator reads as another host, or that can never match. */
 const OWN_WHENS: Record<string, unknown>[] = [
-  ...[["2130706433"], ["0x7f.1"], ["1.2"], ["127.0.0.1"], ["xn--a"], ["*.a.1"], ["*.0.1"]].map(
-    (hosts) => ({ target: { hosts } }),
-  ),
+  ...[
+    ["2130706433"],
+    ["0x7f.1"],
+    ["1.2"],
+    ["127.0.0.1"],
+    ["xn--a"],
+    ["*.a.1"],
+    ["*.0.1"],
+    ["*.1.2.3"],
+    ["*.255.255"],
+    ["*.example.com", "*.0.1"],
+  ].map((hosts) => ({ target: { hosts } })),
   ...[
     ["https://2130706433/x"],
     ["https://0x7f.1/x/"],
@@ -291,6 +310,11 @@ const UNPARSABLE_WHENS: Record<string, unknown>[] = [
   prefixes(`${A}/v1`, "https://xn--a.example.com/x"),
   { target: { hosts: ["api.example.com"], url_prefixes: ["https://a.1/x"] } },
   { action_type: ["cms.*"], ...prefixes("https://xn--a.example.com/x", `${A}/v1`) },
+  {
+    action_type: ["http.request"],
+    time_utc: { days: ["mon"], from: "01:00", to: "02:00" },
+    ...prefixes("https://a.1/x"),
+  },
 ];
 const COPIED_INPUTS: PolicyInput[] = [
   base,
@@ -420,8 +444,12 @@ const OWN_INPUTS: PolicyInput[] = [
     `${A}/p`,
     `${A}/v2`,
     "https://b.example.com/v1",
+    "https://10.20.0.1/",
+    "https://9.1.2.3/x",
+    "https://1.1.255.255/",
+    "https://other.test/",
   ].map((u) => ({ ...base, target: at(u) })),
-  ...["2130706433", "0x7f.1", "1.2", "xn--a", "x.a.1"].map((h) => ({
+  ...["2130706433", "0x7f.1", "1.2", "xn--a", "x.a.1", "x.0.1", "x.1.2.3"].map((h) => ({
     ...base,
     target: { host: h, url: `https://${h}/x` },
   })),
@@ -429,6 +457,13 @@ const OWN_INPUTS: PolicyInput[] = [
   { ...base, target: { host: "api.example.com", url: "https://api%2eexample.com/v1" } },
   { ...base, target: { host: "api.example.com", url: "https://api%2Eexample.com/v2" } },
   { ...base, action_type: "cms.publish", target: at(`${A}/v2`) },
+  // Another type, cost and time than any rule names: an unparsable entry still denies it.
+  {
+    action_type: "other.thing",
+    estimate: { state: "not_applicable", note: "free" },
+    target: at("https://other.test/"),
+    now: new Date("2027-03-13T22:30:00Z"),
+  },
 ];
 const INPUTS = [...COPIED_INPUTS, ...OWN_INPUTS];
 

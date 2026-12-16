@@ -52,6 +52,11 @@ const BAD_PATH =
   "the target's URL before `?` or `#`, or its path, has `;`, a backslash, an encoded `.`, `/`, " +
   "`\\` or `%`, or a `%` without two hex digits, or its path has `//`";
 const NEVER = "; no target can match this entry: ";
+const BY_PREFIX =
+  "; no target can match this entry by prefix: this path and every path below it have ";
+const WHOLE =
+  ", the whole policy cannot be used and the action is denied, whatever the action's type, cost " +
+  "or time, and whatever the other rules say";
 const COST = "the cost estimate is missing or in another currency";
 const HTTP = { action_type: ["http.request"] };
 
@@ -225,7 +230,8 @@ const TABLE: [string, Rule, string[]][] = [
         `read as \`127.0.0.1\`, or \`xn--a\`${ANY}${NEVER}a URL with this host cannot be ` +
         "parsed, or any subdomain of `a.1` (not `a.1` itself)" +
         `${ANY}${NEVER}a URL with a host under it cannot be parsed or is read as another host, ` +
-        `or any subdomain of \`0.1\` (not \`0.1\` itself)${ANY}, or \`10.0.0.1\`${ANY}.`,
+        `or any subdomain of \`0.1\` (not \`0.1\` itself)${ANY}; only IPv4 addresses that end in ` +
+        `\`.0.1\` match, or \`10.0.0.1\`${ANY}.`,
       `Also applies when ${TARGET}`,
     ],
   ],
@@ -259,16 +265,28 @@ const TABLE: [string, Rule, string[]][] = [
     },
     [
       "`p`: *Allow without asking* actions of type `http.request` and to one of these places: " +
-        `\`https://a.test/a;b\` or anything below it (\`/a;b/…\`), on port 443${PATH}; no ` +
-        "target can match this entry by prefix: a path below it has `;`, which cannot be " +
-        `compared, or \`https://a.test/c%25d;e\` or anything below it (\`/c%25d;e/…\`), on port ` +
-        `443${PATH}; no target can match this entry by prefix: a path below it has \`;\` and ` +
-        "`%25`, which cannot be compared, or `https://xn--a.test/x`; this entry cannot be " +
-        "parsed: when a target that can be read and compared reaches it, because no entry " +
-        "before it in this list matches, the whole policy cannot be used and the action is " +
-        "denied.",
+        `\`https://a.test/a;b\` or anything below it (\`/a;b/…\`), on port 443${PATH}${BY_PREFIX}` +
+        "`;`, which cannot be compared, or `https://a.test/c%25d;e` or anything below it " +
+        `(\`/c%25d;e/…\`), on port 443${PATH}${BY_PREFIX}\`;\` and \`%25\`, which cannot be ` +
+        "compared, or `https://xn--a.test/x`; this entry cannot be parsed: when a target that " +
+        "can be read and compared reaches it, because no entry before it in this list " +
+        `matches${WHOLE}.`,
       `Not allowed this way when ${TARGET}`,
       `Not allowed this way by a URL entry when ${BAD_PATH}`,
+    ],
+  ],
+  [
+    "a URL prefix that cannot be parsed, alone: the denial ignores the other conditions",
+    {
+      id: "x",
+      effect: "DENY",
+      when: { ...HTTP, target: { url_prefixes: ["https://a.1/x"] } },
+    },
+    [
+      "`x`: *Deny* actions of type `http.request` and to `https://a.1/x`; this entry cannot be " +
+        `parsed: when a target that can be read and compared reaches it${WHOLE}.`,
+      `Also applies when ${TARGET}, if its other conditions match`,
+      `Also applies, on any host, when ${BAD_PATH}, if its other conditions match`,
     ],
   ],
   [

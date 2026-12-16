@@ -85,18 +85,26 @@ the entry names none.
 
 - a `url_prefixes` entry whose host, port or path `new URL` reads differently (beyond the trailing
   `/` and a written default port) is followed by "(read as `https://127.0.0.1/x`)" for
-  `https://2130706433/x`, and the path and port are those of the reading;
+  `https://2130706433/x`, and the path and port are those of the reading. For an entry the schema
+  accepts, only the host can be read differently: the path characters it allows are kept as
+  written, and a written default port is dropped, which does not change the place;
 - a `hosts` entry that no parsed URL can have as its host ends with "; no target can match this
   entry: a URL with this host is read as `127.0.0.1`" (for `2130706433`), "…: a URL with this host
   cannot be parsed" (for `xn--a`), or, for a wildcard, "…: a URL with a host under it cannot be
   parsed or is read as another host" (for `*.a.1`);
+- a wildcard whose apex ends in a number, where only an IPv4 address written as four numbers can
+  be under it (`*.0.1`, `*.1.2.3`, `*.255.255`), ends with "; only IPv4 addresses that end in
+  `.0.1` match";
 - a `url_prefixes` entry whose path has `;` or `%25` ends with "; no target can match this entry by
-  prefix: a path below it has `;`, which cannot be compared": every target path below it is one
-  the evaluator does not compare;
+  prefix: this path and every path below it have `;`, which cannot be compared": the evaluator
+  compares none of these target paths;
 - a `url_prefixes` entry that `new URL` cannot parse (`https://xn--a.example.com/x`) makes the
-  evaluator throw, which reads the whole policy as unreadable (`DENY`). It is said as "this entry
-  cannot be parsed: when a target that can be read and compared reaches it, because no entry before
-  it in this list matches, the whole policy cannot be used and the action is denied".
+  evaluator throw, which reads the whole policy as unreadable (`DENY`). The evaluator evaluates
+  every condition of every rule, so this happens whatever the rule's other conditions and the other
+  rules say. It is said as "this entry cannot be parsed: when a target that can be read and
+  compared reaches it, because no entry before it in this list matches, the whole policy cannot be
+  used and the action is denied, whatever the action's type, cost or time, and whatever the other
+  rules say"; the "because …" part is left out when the entry is the only place of the target.
 
 **Conditions that cannot be evaluated.** A rule with a cost or target condition also carries a
 line for each such condition, by its effect. On an `ALLOW` rule:

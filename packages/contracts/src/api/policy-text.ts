@@ -137,14 +137,15 @@ function parsedHost(host: string): string | null {
 }
 
 /**
- * Whether a parsed host name can end with `.apex`. `x.apex` can, unless the apex ends in a number:
+ * Which parsed host names can end with `.apex`. `x.apex` can, unless the apex ends in a number:
  * then every host under it is read as an IPv4 address, and only one written as four numbers from
- * 0 to 255 keeps its name (`1.1.0.1` under `0.1`).
+ * 0 to 255 keeps its name (`1.1.0.1` under `0.1`), or none does.
  */
-function subdomainCanMatch(apex: string): boolean {
+function subdomains(apex: string): "any" | "ipv4" | "none" {
+  if (parsedHost(`x.${apex}`) === `x.${apex}`) return "any";
   const labels = apex.split(".").length;
-  const names = [`x.${apex}`, ...(labels < 4 ? [`${"1.".repeat(4 - labels)}${apex}`] : [])];
-  return names.some((n) => parsedHost(n) === n);
+  const ipv4 = `${"1.".repeat(Math.max(0, 4 - labels))}${apex}`;
+  return labels < 4 && parsedHost(ipv4) === ipv4 ? "ipv4" : "none";
 }
 
 /** Evaluator §3.3: a host entry is compared with the host name of the parsed target URL. */
@@ -166,11 +167,13 @@ function hostPlace(h: string): PolicyTextPart[] {
     text(" (not "),
     code(apex),
     text(` itself)${ANY_PORT}`),
-    ...(subdomainCanMatch(apex)
-      ? []
-      : [
-          text(`${NO_MATCH}a URL with a host under it cannot be parsed or is read as another host`),
-        ]),
+    ...{
+      any: [],
+      ipv4: [text("; only IPv4 addresses that end in "), code(`.${apex}`), text(" match")],
+      none: [
+        text(`${NO_MATCH}a URL with a host under it cannot be parsed or is read as another host`),
+      ],
+    }[subdomains(apex)],
   ];
 }
 
@@ -178,7 +181,7 @@ function hostPlace(h: string): PolicyTextPart[] {
  * Evaluator §3.3: a URL entry is compared as `new URL` reads it. An entry it cannot parse throws
  * inside the evaluator, which then reads the whole policy as unreadable (`DENY`).
  */
-function prefixPlace(prefix: string): PolicyTextPart[] {
+function prefixPlace(prefix: string, alone: boolean): PolicyTextPart[] {
   const m = PREFIX.exec(prefix);
   if (m === null) throw new TypeError(`not a URL prefix of the schema: ${prefix}`);
   const [, scheme, host, port, path = ""] = m;
@@ -191,9 +194,10 @@ function prefixPlace(prefix: string): PolicyTextPart[] {
     return [
       code(shown),
       text(
-        "; this entry cannot be parsed: when a target that can be read and compared reaches it, " +
-          "because no entry before it in this list matches, the whole policy cannot be used and " +
-          "the action is denied",
+        "; this entry cannot be parsed: when a target that can be read and compared reaches it" +
+          (alone ? "" : ", because no entry before it in this list matches") +
+          ", the whole policy cannot be used and the action is denied, whatever the action's " +
+          "type, cost or time, and whatever the other rules say",
       ),
     ];
   }
@@ -223,15 +227,17 @@ function prefixPlace(prefix: string): PolicyTextPart[] {
     ...(uncomparable.length === 0
       ? []
       : [
-          text("; no target can match this entry by prefix: a path below it has "),
+          text(
+            "; no target can match this entry by prefix: this path and every path below it have ",
+          ),
           ...uncomparable.flatMap((s, i) => [...(i > 0 ? [text(" and ")] : []), code(s)]),
           text(", which cannot be compared"),
         ]),
   ];
 }
 
-function place(entry: { host: string } | { prefix: string }): PolicyTextPart[] {
-  return "host" in entry ? hostPlace(entry.host) : prefixPlace(entry.prefix);
+function place(entry: { host: string } | { prefix: string }, alone: boolean): PolicyTextPart[] {
+  return "host" in entry ? hostPlace(entry.host) : prefixPlace(entry.prefix, alone);
 }
 
 function target(t: Target): PolicyTextPart[] {
@@ -240,9 +246,9 @@ function target(t: Target): PolicyTextPart[] {
     ...(t.url_prefixes ?? []).map((prefix) => ({ prefix })),
   ];
   const [only] = places;
-  if (places.length === 1 && only !== undefined) return [text("to "), ...place(only)];
+  if (places.length === 1 && only !== undefined) return [text("to "), ...place(only, true)];
   // Evaluator §3.3: the two lists are one list of places.
-  return oneOf("to one of these places: ", places, place);
+  return oneOf("to one of these places: ", places, (p) => place(p, false));
 }
 
 function time(w: TimeWindow): PolicyTextPart[] {
