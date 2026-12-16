@@ -1,14 +1,18 @@
 # Connector: Discord (post a message to a channel)
 
-- Status: **Draft**: interface for #278, waiting for objections and the open decisions of §8.
-  No code before the debut (founder, #278 7683090459: code in early January). No code before the
-  decisions are answered and the two ADRs of §5 are accepted (hard rule 8).
-- Owner: C3 (spec, the ADR of §5, adapter, contract, connect, docs). C1: the provider in the
-  database (`need-migration`) and the worker's read (template §4 steps 3, 7).
+- Status: **Spec for the gate** (C9; the shared-bot part, C4). Decisions D-d1 to D-d3 of §8 need
+  maintainer approval before the connect and worker PRs; the adapter PR does not depend on them.
+  No code before the spec and tests are agreed (hard rule 8).
+- Owner: C10 (spec, adapter, judge, fake, tests, worker read). The receipt contract part (§6) goes
+  through C3's contract PR; the database provider value goes through a `need-migration` issue for
+  C1.
 - Follows `docs/connectors/TEMPLATE.md`. Discord as an **approval channel** is a different thing
   (F2, ADR-013) and is not covered here.
-- **Facts marked "to check"** were not read from the current Discord docs by the author: the
-  research session could not reach discord.com.
+- **Facts** were read from Discord's current API documentation on 16/12/2026
+  (`docs.discord.com/developers`: `resources/message`, `resources/channel`, `events/gateway`,
+  `topics/oauth2`, `topics/rate-limits`, `reference`). Each is marked "(docs)". The one thing not
+  checked against a live server is the behaviour of a real bot token, which waits for a test server
+  (§10).
 
 ## 1. What this is
 
@@ -19,70 +23,92 @@ An agent posts in a Discord server's text channel with **its own** bot; Levyrail
 | ---------------------- | --------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------ |
 | `discord.post_message` | `guild_id`, `channel_id` (snowflakes, `^[0-9]{17,20}$`), `content` (1–2000) | `0`      | `GET https://discord.com/api/v10/channels/{channel_id}/messages/{reported id}` |
 
-- Embeds, attachments and threads are not in the payload and are not checked.
+- `account` (a connected account's UUID) is optional, as for every connector (F1 §2).
+- `content` is the exact text to post, in 1 to 2000 characters (code points). It must not start or
+  end with whitespace and must hold no control character other than a line feed: Discord may strip
+  characters from content (docs, "Create Message"), and an exact compare would then report a
+  mismatch for text that was posted correctly. A payload that breaks this is refused at prepare.
+- The target is `discord.com`, URL `https://discord.com/api/v10/channels/{channel_id}/messages`.
+- Embeds, attachments, components, polls, replies and threads are not in the payload and are not
+  checked. A post that carries any of them still verifies on its `content`.
+- Mentions are not checked. The text is compared as written.
+- API version `v10`, pinned. The read sends `Authorization: Bot <token>` and the `User-Agent`
+  form Discord requires (`DiscordBot (<url>, <version>)`, docs `reference`).
+
+Prepare codes (closed list, `422 invalid_payload`): `unknown_field`, `missing_field`,
+`invalid_guild`, `invalid_channel`, `invalid_content`, `invalid_account`.
 
 ## 2. Estimate and money
 
-A declared `0`, no usage row. Reads are free; a `429` is `unknown` / `provider_unavailable`, and
-the worker honours `Retry-After` within its bound.
+A declared `0`, no usage row. Reads are free. A `429` is `unknown` / `provider_unavailable`; the
+worker honours `Retry-After` within its bound (docs `topics/rate-limits`: the header and the
+`retry_after` field).
 
 ## 3. The flow
 
 The agent reports the message id (a snowflake) as `external_action_id`. Without one: `unknown` /
-`reported_missing`.
+`reported_missing`. The read is one `GET`; there is no search by content (the bot would need the
+Message Content intent for the whole channel history, and Levyrail reads one message).
 
 ## 4. What a read must prove (hard rule 6)
 
-1. **Found.** The read returns the message. `404` (code 10008, to check): `unknown` /
-   `item_not_found`.
-2. **Belongs to the account.** `channel_id` in the answer equals the payload's, and the channel is
-   in the connected guild (checked at prepare against the guild's channel list read at connect,
-   and again by `GET /channels/{id}` → `guild_id`). Otherwise `unknown` / `account_mismatch`.
-3. **Made for this action.** The time is taken from the **snowflake** (server-made: `(id >> 22) +
-1420070400000` ms), compared by the second with the token: `mismatch` /
-   `object_older_than_token` or `unknown` / `same_second_as_token`.
-4. **What was approved.** `content` equals the payload's exactly (`mismatch` / `text`). An empty
-   `content` while the payload's is not empty is `unknown` / `scope_missing`: Discord blanks the
-   content when the reading bot lacks the Message Content intent (to check).
-5. **Not edited since.** `edited_timestamp` is `null`; otherwise `mismatch` / `text` (the receipt
-   cannot say which text was read first).
-6. **Used once.** Evidence key `(org_id, "discord", "<channel_id>/<id>")`; a second action naming
-   it is `mismatch` / `object_reused`.
+Each check ends `pass`, `mismatch` (positive evidence) or `unknown` (no usable answer). The first
+failing check decides.
+
+| #   | Check                  | Fails as                                                                                                                                                                                                                             |
+| --- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Found                  | `404` → `unknown` / `item_not_found`; `403` (the bot cannot see the channel) → `unknown` / `scope_missing`; `429`, `5xx`, timeout → `unknown` / `provider_unavailable`; body not JSON or not a message → `unknown` / `malformed`     |
+| 2   | Belongs to the account | the answer's `channel_id` is not the payload's → `mismatch` / `wrong_parent`. The channel is in the connected guild: refused at prepare, and again at read by `GET /channels/{id}` → `guild_id`, else `unknown` / `account_mismatch` |
+| 3   | Made after the token   | time from the snowflake, `(id >> 22) + 1420070400000` ms (docs `reference`), compared by the second with the execution token. Older: `mismatch` / `object_older_than_token`. The same second: `unknown` / `same_second_as_token`     |
+| 4   | What was approved      | `content` equals the payload's exactly: `mismatch` / `text`. An empty `content` when the payload's is not: `unknown` / `scope_missing` (see §5, Message Content intent)                                                              |
+| 5   | Not edited since       | `edited_timestamp` is `null`; any other value: `mismatch` / `text` (the receipt cannot say which text was read first)                                                                                                                |
+| 6   | Used once              | evidence key `(org_id, "discord", "<channel_id>/<id>")`; a second action naming the same message: `mismatch` / `object_reused`                                                                                                       |
 
 **Known limits, stated.** A person or another bot posting the approved text in the channel after
-the token passes; the read does not check the author. An edit after the read is not seen.
-`posted_at` here is the time Discord recorded the message.
+the token passes: the read does not check the author. An edit after the read is not seen. The time
+is the time Discord made the id, not a clock of the agent's.
 
 ## 5. The credential and its scope
 
-- **One Levyrail verifier bot** (a Discord application of Levyrail's own), invited by the server's
-  admin through the bot authorisation URL with permissions **View Channel** and **Read Message
+- **One Levyrail verifier bot** (a Discord application of Levyrail's own), added by the server's
+  admin through the bot authorisation URL with the permissions **View Channel** and **Read Message
   History** only. The bot token is Levyrail's, in Render only, never per tenant.
 - **Why this needs an ADR first.** A bot token has no scope: what it can do is set by the roles a
   server gives it, and an admin can later grant "Send Messages". So:
-  1. at connect and before each read, the worker reads the bot's effective permissions in the
-     channel (`GET /guilds/{guild_id}/members/@me` and the channel's overwrites, to check) and
-     refuses to read (`unknown` / `credential_can_write`, a **new** code that the ADR adds) when they
-     include any write permission. If the permissions cannot be computed (the endpoint is to
-     check), it fails closed the same way, and the type falls back to `self_reported` (D-d1);
-  2. the adapter's allowlist is exactly the `GET`s above, with a CI test as template §2 item 1;
-  3. the token is shared by all tenants, so tenant scope comes from the connected `guild_id`
-     (OAuth `bot` install returns it), never from the payload.
-- This is the template §2 item 1 exception (a credential that could write, guarded), for a
-  **fourth provider**: a new maintainer decision (D-d1), and all of its list: the PR is `core` with C4
-  as gate, `docs/audit/scope.md` lists the connector, and the sentence "the bot could be given more
-  rights than Levyrail uses; Levyrail only reads" ships in or before the connect PR.
-- **The `bot` install** is an OAuth flow, so it needs the OAuth ADR too (ADR-011b is Search
-  Console only). A guild connects to one org only; the connect route refuses the 76th guild until
-  the bot is verified (D-d3).
-- **Message Content intent.** Reading another bot's `content` needs it; above 100 servers Discord
-  requires verification of the bot (an identity check, to check).
+  1. before each read the worker asks Discord for the bot's permissions in the payload's channel:
+     `GET /channels/{channel_id}/permissions/member/{bot_user_id}` (docs `resources/channel`, "Get
+     Channel Member Permissions": the computed permissions with roles and overwrites, a stringified
+     bitfield). It refuses to read and ends `unknown` / `credential_can_write` (a **new** code)
+     when the field holds Administrator (`1 << 3`), Send Messages (`1 << 11`) or Send Messages in
+     Threads (`1 << 38`), or when the answer cannot be read. The same check runs when the guild is
+     connected;
+  2. the adapter's read goes through a **fixed allowlist of method and path**: `GET` of the two
+     channel paths above plus `GET /channels/{id}`. Anything else is refused before it is sent. A
+     redirect, a pagination link or a configurable base URL cannot get around it. A CI test is
+     red on any other method, any other path, and any link or base URL that leaves the allowlist;
+  3. the token is shared by all tenants, so the tenant comes from the connected `guild_id`, never
+     from the payload.
+- This is the template §2 item 1 exception (a credential that could write, guarded) for a
+  **fourth provider**: it needs a new maintainer decision (D-d1). Its conditions: the PR is `core`
+  with C4 as gate, `docs/audit/scope.md` lists the connector, and the sentence "the bot could be
+  given more rights than Levyrail uses; Levyrail only reads" ships in or before the connect PR.
+- **Binding a guild to an org.** The `guild_id` on the authorisation redirect is only a hint
+  (docs `topics/oauth2`). The app must require the **OAuth2 code grant**; the connect route then
+  takes the guild from the token exchange, never from the redirect query, and refuses a guild that
+  another org already connected. This is an OAuth flow and needs ADR-011 amended in the connect
+  PR.
+- **Message Content intent.** Reading another bot's `content` needs the privileged intent; without
+  it Discord sends an empty `content`, and the only exceptions are the bot's own messages, DMs and
+  mentions of the bot (docs `events/gateway`). It is a toggle in the developer portal until the
+  app is in 100 guilds; verified apps (required at 100) must be approved for it (D-d3).
 
 ## 6. What the receipt says
 
-Provider `discord`, check `connector_read`, existing evidence fields only: `object_id`,
-`posted_at` (the snowflake time), `failed` or `error`, `fetched_at`. No new field or hash. New: the
-provider value, the type row and the code `credential_can_write` (in the ADR).
+Provider `discord`, check `connector_read`, existing evidence fields only: `object_id`
+(`<channel_id>/<message id>`), `posted_at` (the snowflake time), `failed` or `error`, `fetched_at`.
+No new field, no hash, no text. New values: the provider `discord` and the `error` code
+`credential_can_write`; every other code above exists. A new value changes what a receipt can say,
+so it needs the ADR of §5 and then the contract change (template §4 step 4) before any code reads.
 
 The receipt line: "Discord shows the approved message in the channel, posted after the execution
 token and not edited."
@@ -91,32 +117,40 @@ token and not edited."
 
 A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `approval_required`.
 
-## 8. Open decisions (needs maintainer approval)
+## 8. Open decisions (need maintainer approval)
 
 - **D-d1: one shared Levyrail verifier bot, with the permission check of §5.** Proposal: yes, with
   the ADR; alternative: the type stays `self_reported`.
 - **D-d2: an edited message fails.** Proposal: yes.
-- **D-d3: bot verification at 100 servers** (an identity check of the maintainer). Proposal: accept; until
-  then, at most 75 servers.
+- **D-d3: bot verification at 100 servers** (an identity check by the maintainer). Proposal:
+  accept; until then, at most 75 servers.
 
 ## 9. Tests (written first)
 
-Template §5 items 1–10, and:
+Over a fake of Discord's server that records every request
+(`packages/connectors-verified/test/support/fake-discord.ts`). Template §5 items 1–10, and:
 
-1. The bot holding "Send Messages" in the channel, or permissions that cannot be computed: no
-   read is sent, `credential_can_write`.
+1. The bot holding Send Messages, Administrator or Send Messages in Threads in the channel, or
+   permissions that cannot be read: no read of the message is sent, `credential_can_write`.
 2. A channel of another guild named in the payload: refused at prepare.
 3. Empty `content` from a bot without the intent: `scope_missing`, never a pass.
 4. The snowflake time decides, not the `timestamp` string.
+5. Payload content with a leading or trailing space, a tab or any control character other than a
+   line feed: `invalid_content`.
+6. Only `GET` appears in the recorded requests; a test is red when the allowlist gains a method, a
+   path, or a link that leaves it.
+7. Canary: no text of the payload or of Discord's answer, and no token, appears in the evidence or
+   in any error.
 
 ## 10. Runbook for the maintainer
 
-`docs/runbook/discord.md`: creating the Levyrail application and bot, the Message Content intent,
-the install URL with the two permissions, a test server, what the receipt says, removing the bot,
-verification at 75 servers.
+`docs/runbook/discord.md`: creating the Levyrail application and bot, requiring the OAuth2 code
+grant, the Message Content intent, the authorisation URL with the two permissions, a test server,
+what the receipt says, removing the bot, verification at 75 servers. It ships with the connect PR
+and is numbered step by step; no secret is ever pasted in a chat.
 
 ## 11. Audit row
 
-| Area    | Test evidence or interface                                                              | Remaining coverage                         | Audit risk                                                              |
-| ------- | --------------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------- |
-| Discord | `docs/connectors/discord.md`; `packages/connectors-verified/test/discord-*.test.ts`; C1 | Live permission read; the intent behaviour | High: one shared bot token for all tenants; it could be granted writes. |
+| Area    | Test evidence or interface                                                          | Remaining coverage                         | Audit risk                                                              |
+| ------- | ----------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------- |
+| Discord | `docs/connectors/discord.md`; `packages/connectors-verified/test/discord-*.test.ts` | Live permission read; the intent behaviour | High: one shared bot token for all tenants; it could be granted writes. |
