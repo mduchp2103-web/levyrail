@@ -8,6 +8,7 @@ import {
   finishJob,
   jobs,
   listReceiptSignatures,
+  listReceiptSigningKeys,
   receiptSignInput,
   recordReceiptSignature,
   withOrg,
@@ -51,6 +52,8 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) =>
  */
 const refusedOutright = (err: unknown): boolean =>
   err instanceof ReceiptSignerDbError && err.code !== undefined && err.code !== "55P03";
+const claimGone = (err: unknown): boolean =>
+  err instanceof ReceiptSignerDbError && err.code === "55P03";
 
 export type SignOutcome =
   | "signed"
@@ -127,6 +130,13 @@ export async function runReceiptSign(
   }
   const signingInput = `${b64u(new TextEncoder().encode(HEADER(key.kid)))}.${b64u(payload)}`;
   const signature = (signing.sign ?? edSigner)(key, new TextEncoder().encode(signingInput));
+  // Verified with the key as published (its row), not the one derived from the private key: a
+  // signature no published key verifies is never sent to the database (§2.2).
+  const published = (await listReceiptSigningKeys(db, key.issuer)).find((r) => r.kid === key.kid);
+  if (published === undefined) {
+    signing.gate.turnOff(now(), "key_unusable");
+    return defer();
+  }
   const jwks = {
     issuer: key.issuer,
     keys: [
@@ -135,7 +145,7 @@ export async function runReceiptSign(
         crv: "Ed25519",
         alg: "EdDSA",
         kid: key.kid,
-        x: b64u(key.publicKey),
+        x: b64u(published.publicKey),
         status: "active",
       },
     ],
@@ -162,6 +172,8 @@ export async function runReceiptSign(
     );
 
   // 3. Store it; act on the refusal class; an unknown outcome is reconciled by a read (rule 5).
+  // At most two calls: a second one only when the read showed nothing stored and the claim still
+  // ours. A 55P03 on the second (the first committed late) is read back once more, never called.
   for (let attempt = 0; ; attempt++) {
     try {
       await record();
@@ -185,7 +197,8 @@ export async function runReceiptSign(
         }
       }
       // The database answered: nothing was stored; the claim lapses and the job runs again.
-      if (refusedOutright(err) || attempt > 0) throw err;
+      if (refusedOutright(err)) throw err;
+      if (attempt > 0 && !claimGone(err)) throw err;
       // Unknown outcome: read what is stored before anything else.
       const state = await withOrg(db, job.orgId, async (tx) => {
         const rows = await listReceiptSignatures(tx, job.actionId);
@@ -208,6 +221,7 @@ export async function runReceiptSign(
       // Not stored and no longer ours: another claim holds it, or its lease ended. Leave it.
       if (state === "gone") return "unknown_left";
       // Not stored and still ours: the call did not commit, so calling once more cannot sign twice.
+      if (attempt > 0) throw err;
     }
   }
 }

@@ -9,6 +9,7 @@ import {
   claimJobs,
   cmsDrafts,
   jobs,
+  deferSigningJob,
   listReceiptSignatures,
   recordReceiptSignature,
   withOrg,
@@ -35,10 +36,10 @@ import {
   queryRows,
 } from "../../../packages/db/test/pg.js";
 import { type SigningDeps, runReceiptSign } from "../src/receipt-sign-job.js";
-import { SigningGate, readSigningConfig } from "../src/receipt-signing.js";
+import { SIGNING_RECHECK_MS, SigningGate, readSigningConfig } from "../src/receipt-signing.js";
 import { kindsFor } from "../src/run.js";
 
-type K = "A" | "B";
+type K = "A" | "B" | "C" | "D";
 const ISS = "https://api.signjob.example";
 
 const newKey = () => {
@@ -80,12 +81,15 @@ describePg("receipt signing job (real Postgres)", () => {
   });
 
   /** A fresh gate for this key, checked against its row. */
-  const signer = async (over: Partial<SigningDeps> = {}): Promise<SigningDeps> => {
+  const signer = async (
+    over: Partial<SigningDeps> = {},
+    k: { b64: string; kid: string } = key,
+  ): Promise<SigningDeps> => {
     const gate = new SigningGate(
       readSigningConfig(
         {
-          LEVYRAIL_RECEIPT_SIGNING_KEY: key.b64,
-          LEVYRAIL_RECEIPT_SIGNING_KID: key.kid,
+          LEVYRAIL_RECEIPT_SIGNING_KEY: k.b64,
+          LEVYRAIL_RECEIPT_SIGNING_KID: k.kid,
           LEVYRAIL_RECEIPT_ISSUER: ISS,
         },
         "production",
@@ -107,17 +111,22 @@ describePg("receipt signing job (real Postgres)", () => {
     await move(pgx.admin, t.org, a.id, "execution", "DISPATCHING", "SUCCEEDED");
     return a.id;
   };
-  const claimOf = async (actionId: string): Promise<ClaimedJob> => {
+  const claimOf = async (
+    actionId: string,
+    kind?: "receipt_sign" | "receipt_resign",
+  ): Promise<ClaimedJob> => {
     // run_after is the database clock at enqueue: claim a little ahead of this process's clock.
     const got = await claimJobs(pgx.worker, new Date(Date.now() + 2000), 600, 100, [
       "receipt_sign",
       "receipt_resign",
     ]);
-    const mine = got.find((j) => j.actionId === actionId);
+    const mine = got.find(
+      (j) => j.actionId === actionId && (kind === undefined || j.kind === kind),
+    );
     if (mine === undefined) throw new Error("no signing job was claimed for the action");
     return mine;
   };
-  const verify = async (k: K, actionId: string) => {
+  const verify = async (k: K, actionId: string, checks = 1) => {
     const t = ten[k];
     const [j] = await withOrg(pgx.app, t.org, (tx) =>
       tx.insert(jobs).values({ orgId: t.org, kind: "verify", actionId, runAfter: T0 }).returning(),
@@ -133,14 +142,12 @@ describePg("receipt signing job (real Postgres)", () => {
       recordVerification(
         tx,
         { jobId: v?.job_id ?? "", claimToken: v?.claim_token ?? "", orgId: t.org, actionId },
-        [
-          {
-            check: "rest_readback",
-            result: "pass",
-            evidence: { status: "publish" },
-            checkedAt: new Date(T0.getTime() + 1000),
-          },
-        ],
+        Array.from({ length: checks }, (_, i) => ({
+          check: "rest_readback",
+          result: "pass" as const,
+          evidence: { status: "publish" },
+          checkedAt: new Date(T0.getTime() + 1000 + i),
+        })),
         new Date(T0.getTime() + 2000),
       ),
     );
@@ -172,6 +179,30 @@ describePg("receipt signing job (real Postgres)", () => {
         sql`select status, run_after from jobs where id = ${id}::uuid`,
       )
     )[0];
+
+  /** A job inserted as the migration's triggers would queue it (the API never writes jobs). */
+  const queueJob = (k: K, actionId: string, kind: "receipt_sign" | "receipt_resign") =>
+    pgx.admin.insert(jobs).values({
+      orgId: ten[k].org,
+      kind,
+      actionId,
+      runAfter: new Date(Date.now() - 1000),
+    });
+  /** The worker's db, with `before` run ahead of its n-th transaction (the record is the 2nd). */
+  const beforeTx = (nth: number, before: () => Promise<void>) => {
+    let txs = 0;
+    return new Proxy(pgx.worker, {
+      get(target, prop, receiver) {
+        if (prop === "transaction") {
+          return async (fn: (tx: Db) => Promise<unknown>) => {
+            if (++txs === nth) await before();
+            return target.transaction(fn);
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+  };
 
   it("signs version 1 in each tenant, a verifiable JWS of that action; a change signs version 2; a repeat signs nothing", async () => {
     const s = await signer();
@@ -220,6 +251,10 @@ describePg("receipt signing job (real Postgres)", () => {
     expect(s.gate.on).toBe(false);
     expect((await jobRow(j.jobId))?.status).toBe("queued");
     expect(kindsFor({ signing: s } as never)).not.toContain("receipt_sign");
+    // The key's row is fine, so a re-read would turn it on again: it stays off until restart.
+    expect(await s.gate.refresh(pgx.worker, new Date(Date.now() + 2 * SIGNING_RECHECK_MS))).toBe(
+      false,
+    );
     expect(lines.at(-1)).toBe(
       `receipt_signing_unavailable kid=${key.kid} reason=self_verify_failed`,
     );
@@ -311,10 +346,228 @@ describePg("receipt signing job (real Postgres)", () => {
     expect((await stored("A", c)).map((r) => r.receiptVersion)).toEqual([1]);
   });
 
+  it("another key of the issuer signs the same version (sign and re-sign jobs); a re-sign of moved content ends in drift, logged; each tenant its own", async () => {
+    // A second key of the same issuer, active at once (set up as an operator would after the
+    // 24-hour wait; add_receipt_signing_key would hold it back a day).
+    const k2 = newKey();
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query(
+        `insert into receipt_signing_keys (kid, alg, crv, public_key, issuer, created_at, activated_at)
+         values ($1, 'EdDSA', 'Ed25519', $2, $3, now() - interval '2 days', now() - interval '1 day')`,
+        [k2.kid, k2.raw, ISS],
+      );
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    const s1 = await signer();
+    const s2 = await signer({}, k2);
+    expect(s2.gate.on).toBe(true);
+    for (const k of ["A", "B"] as const) {
+      // A sign job whose content is already signed by the other kid: the same version.
+      const a = await succeeded(k);
+      expect(await runReceiptSign(pgx.worker, s1, await claimOf(a), () => new Date())).toBe(
+        "signed",
+      );
+      await queueJob(k, a, "receipt_sign");
+      expect(await runReceiptSign(pgx.worker, s2, await claimOf(a), () => new Date())).toBe(
+        "signed",
+      );
+      expect(
+        (await stored(k, a)).map((r) => `${String(r.receiptVersion)} ${r.kid}`).sort(),
+      ).toEqual([`1 ${k2.kid}`, `1 ${key.kid}`].sort());
+      // A re-sign job, equal bytes: the same version again, by the key not yet there.
+      const b = await succeeded(k);
+      expect(await runReceiptSign(pgx.worker, s1, await claimOf(b), () => new Date())).toBe(
+        "signed",
+      );
+      await queueJob(k, b, "receipt_resign");
+      const rj = await claimOf(b, "receipt_resign");
+      expect(await runReceiptSign(pgx.worker, s2, rj, () => new Date())).toBe("signed");
+      expect((await stored(k, b)).map((r) => r.receiptVersion)).toEqual([1, 1]);
+      // A re-sign job after the content moved: never a new version; drift, logged, job done.
+      await verify(k, b);
+      await queueJob(k, b, "receipt_resign");
+      // One claim takes both jobs of the action: the re-sign and the moved content's own sign job.
+      const both = await claimJobs(pgx.worker, new Date(Date.now() + 2000), 600, 100, [
+        "receipt_sign",
+        "receipt_resign",
+      ]);
+      const dj = both.find((x) => x.actionId === b && x.kind === "receipt_resign");
+      const sj = both.find((x) => x.actionId === b && x.kind === "receipt_sign");
+      if (dj === undefined || sj === undefined) throw new Error("both jobs of the action expected");
+      expect(await runReceiptSign(pgx.worker, s2, dj, () => new Date())).toBe("ended_drift");
+      expect(lines.at(-1)).toBe(`receipt_drift action=${b} kid=${k2.kid}`);
+      expect((await jobRow(dj.jobId))?.status).toBe("done");
+      expect((await stored(k, b)).map((r) => r.receiptVersion)).toEqual([1, 1]);
+      // The moved content's own sign job signs version 2.
+      expect(await runReceiptSign(pgx.worker, s1, sj, () => new Date())).toBe("signed");
+      expect((await stored(k, b)).map((r) => r.receiptVersion)).toEqual([2, 1, 1]);
+    }
+  });
+
+  it("content that changed between the read and the record ends the job; the newest content's own job signs it, in each tenant", async () => {
+    const s = await signer();
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      const j = await claimOf(a);
+      const moved = beforeTx(2, () => verify(k, a));
+      expect(await runReceiptSign(moved, s, j, () => new Date())).toBe("ended_content_changed");
+      expect((await jobRow(j.jobId))?.status).toBe("done");
+      expect(await stored(k, a)).toEqual([]);
+      expect(await runReceiptSign(pgx.worker, s, await claimOf(a), () => new Date())).toBe(
+        "signed",
+      );
+      const [r] = await stored(k, a);
+      const v = await verifyReceipt(
+        jwsOf(r ?? { payload: new Uint8Array(), signature: new Uint8Array() }),
+        jwks,
+        { expectedIssuer: ISS },
+      );
+      expect(v.payload?.verification).toMatchObject({ checks: [{ check: "rest_readback" }] });
+    }
+  });
+
+  it("a payload over 16 KiB is never signed: logged held for review, the job ends", async () => {
+    const s = await signer();
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      await verify(k, a, 220);
+      const j = await claimOf(a);
+      expect(await runReceiptSign(pgx.worker, s, j, () => new Date())).toBe("ended_too_large");
+      expect(lines.at(-1)).toBe(`receipt_held_for_review action=${a} reason=payload_too_large`);
+      expect((await jobRow(j.jobId))?.status).toBe("done");
+      expect(await stored(k, a)).toEqual([]);
+    }
+  });
+
+  it("signing off when a claimed job runs: deferred an hour, nothing stored, in both tenants", async () => {
+    const s = await signer();
+    const js = [];
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      js.push({ k, a, j: await claimOf(a) });
+    }
+    s.gate.turnOff(new Date(), "key_unusable");
+    const before = Date.now();
+    for (const { k, a, j } of js) {
+      expect(await runReceiptSign(pgx.worker, s, j, () => new Date())).toBe("deferred");
+      expect(await stored(k, a)).toEqual([]);
+      const row = await jobRow(j.jobId);
+      expect(row?.status).toBe("queued");
+      expect(Date.parse(row?.run_after ?? "")).toBeGreaterThanOrEqual(before + 3_600_000 - 1000);
+    }
+  });
+
+  it("a signature checked only against the derived key is not enough: the published key decides", async () => {
+    // The gate's own comparison regressed: its key claims another public key, and the signer
+    // signs with that other key. Verified with the derived key it would pass.
+    const other = generateKeyPairSync("ed25519");
+    const s = await signer({
+      sign: (_k, input) => new Uint8Array(edSign(null, input, other.privateKey)),
+    });
+    const real = s.gate;
+    const otherRaw = new Uint8Array(
+      Buffer.from(other.publicKey.export({ format: "jwk" }).x ?? "", "base64url"),
+    );
+    const gate = new Proxy(real, {
+      get(t, p) {
+        if (p === "key") return { ...(t.key ?? {}), publicKey: otherRaw };
+        const v = Reflect.get(t, p, t) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+      },
+    });
+    const a = await succeeded("B");
+    expect(
+      await runReceiptSign(pgx.worker, { ...s, gate }, await claimOf(a), () => new Date()),
+    ).toBe("self_verify_failed");
+    expect(await stored("B", a)).toEqual([]);
+  });
+
+  it("an unknown outcome whose claim is gone meanwhile: left as it is, never called again", async () => {
+    const s = await signer();
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      const j = await claimOf(a);
+      let recordCalls = 0;
+      let txs = 0;
+      const lostClaim = new Proxy(pgx.worker, {
+        get(target, prop, receiver) {
+          if (prop === "transaction") {
+            return async (fn: (tx: Db) => Promise<unknown>) => {
+              if (++txs === 2) {
+                // Its lease ended and the job went back to the queue; then the answer is lost.
+                await withOrg(pgx.worker, ten[k].org, (tx) =>
+                  deferSigningJob(
+                    tx,
+                    { jobId: j.jobId, claimToken: j.claimToken },
+                    new Date(Date.now() + 60_000),
+                  ),
+                );
+                throw new Error("Connection terminated unexpectedly");
+              }
+              if (txs > 3) recordCalls++;
+              return target.transaction(fn);
+            };
+          }
+          return Reflect.get(target, prop, receiver) as unknown;
+        },
+      });
+      expect(await runReceiptSign(lostClaim, s, j, () => new Date())).toBe("unknown_left");
+      expect(recordCalls).toBe(0);
+      expect(await stored(k, a)).toEqual([]);
+      expect((await jobRow(j.jobId))?.status).toBe("queued");
+    }
+  });
+
+  it("an erased org's jobs are ended by the worker, on the read and on the record; another org still signs", async () => {
+    for (const k of ["C", "D"] as const) {
+      const t = await delegatedTenant(pgx, k, 100_000_000n);
+      await pgx.admin.insert(cmsDrafts).values(
+        Array.from({ length: 6 }, (_, i) => ({
+          orgId: t.org,
+          siteId: t.site,
+          postId: String(800 + i),
+        })),
+      );
+      ten[k] = t;
+    }
+    const s = await signer();
+    const erase = () =>
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(
+          sql`insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+              values (${ten.C.org}::uuid, now(), gen_random_uuid())`,
+        );
+      });
+    // Claimed one by one: claimOf claims every queued signing job.
+    const c1 = await succeeded("C");
+    const j1 = await claimOf(c1);
+    const c2 = await succeeded("C");
+    const j2 = await claimOf(c2);
+    // Erased after the read, before the record.
+    expect(await runReceiptSign(beforeTx(2, erase), s, j1, () => new Date())).toBe(
+      "ended_org_erased",
+    );
+    // Erased before the read.
+    expect(await runReceiptSign(pgx.worker, s, j2, () => new Date())).toBe("ended_org_erased");
+    for (const j of [j1, j2]) expect((await jobRow(j.jobId))?.status).toBe("done");
+    expect([...(await stored("C", c1)), ...(await stored("C", c2))]).toEqual([]);
+    const d = await succeeded("D");
+    expect(await runReceiptSign(pgx.worker, s, await claimOf(d), () => new Date())).toBe("signed");
+  });
+
+  // Last: it revokes the file's key.
   it("a key revoked while the worker runs: the record is refused, signing turns off, the job waits an hour", async () => {
     const s = await signer();
     const a = await succeeded("A");
     const j = await claimOf(a);
+    const b = await succeeded("B");
+    const jb = await claimOf(b);
     await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'other')", [key.kid]);
     const before = Date.now();
     expect(await runReceiptSign(pgx.worker, s, j, () => new Date())).toBe("deferred");
@@ -324,5 +577,9 @@ describePg("receipt signing job (real Postgres)", () => {
     expect(row?.status).toBe("queued");
     expect(Date.parse(row?.run_after ?? "")).toBeGreaterThanOrEqual(before + 3_600_000 - 1000);
     expect(lines.at(-1)).toBe(`receipt_signing_unavailable kid=${key.kid} reason=key_unusable`);
+    // B's job, claimed before, waits the same way: nothing of B's is signed or ended.
+    expect(await runReceiptSign(pgx.worker, s, jb, () => new Date())).toBe("deferred");
+    expect(await stored("B", b)).toEqual([]);
+    expect((await jobRow(jb.jobId))?.status).toBe("queued");
   });
 });
