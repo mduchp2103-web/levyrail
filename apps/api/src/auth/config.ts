@@ -79,9 +79,10 @@ export interface AuthConfig {
   readonly signIn: SignInConfig | null;
   /**
    * The human check and the web origin of `POST /public/plan-reservations` (ADR-022 §4). Independent of
-   * the sign-ups switch (sign-ups can be off while a reservation is open), and `null` when the
-   * check is not configured (no `LEVYRAIL_TURNSTILE_SECRET` for Turnstile, or no `LEVYRAIL_APP_ORIGIN`):
-   * the route then answers `503`. A secret that is set must still be valid.
+   * the sign-ups switch (sign-ups can be off while a reservation is open). `null` while
+   * `LEVYRAIL_PLAN_RESERVATIONS` is `off` (the default) and when the check is not configured (no
+   * `LEVYRAIL_TURNSTILE_SECRET` for Turnstile, or no usable `LEVYRAIL_APP_ORIGIN`): the route then
+   * answers `503`. With the switch `on`, a secret that is set must be valid (32 bytes), as for sign-in.
    */
   readonly reservations: {
     readonly humanCheck: SignInConfig["humanCheck"];
@@ -481,6 +482,12 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
  * that the environment does not allow is refused by `signIn()` before this runs.
  */
 function reservations(env: Env, mode: RuntimeEnv): AuthConfig["reservations"] {
+  // ADR-022 §4, §6 item 3: the route does not go live before the erase script and the approved
+  // consent text are in place. Off (the default) answers 503; it is turned on by hand in the dashboard.
+  const switchValue = env.LEVYRAIL_PLAN_RESERVATIONS ?? "off";
+  if (switchValue !== "off" && switchValue !== "on")
+    throw new AuthConfigError("LEVYRAIL_PLAN_RESERVATIONS must be off or on");
+  if (switchValue === "off") return null;
   // Additive: a missing or malformed origin leaves the route at 503 and never stops the start (it
   // did not matter before this route, with sign-ups off); sign-in still refuses a bad origin.
   let origin: string;

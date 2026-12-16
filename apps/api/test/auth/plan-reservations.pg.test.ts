@@ -84,14 +84,14 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
     const left = await one(
       sql`select least(3600 - (extract(epoch from clock_timestamp())::bigint % 3600), 86400 - (extract(epoch from clock_timestamp())::bigint % 86400))::int as n`,
     );
-    if (left <= 20) await new Promise((done) => setTimeout(done, (left + 1) * 1000));
+    if (left <= 60) await new Promise((done) => setTimeout(done, (left + 1) * 1000));
     main = build({
       verify: (t, i, action) => {
         checked.push({ token: t, ip: i, action });
         return fakeHumanCheck().verify(t, i);
       },
     });
-  }, 90_000);
+  }, 150_000);
   afterAll(async () => {
     await pgx.close();
   });
@@ -282,6 +282,50 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
     expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
     expect((await rows()).length).toBe(before);
     expect(await buckets()).toBe(counted);
+  });
+
+  it("a counter that cannot be written is a 503 with nothing stored, never an allowed request", async () => {
+    logged.length = 0;
+    const addr = "nocounter@example.com";
+    const fresh = build(fakeHumanCheck());
+    await pgx.admin.execute(
+      sql`revoke execute on function rate_limit_hit(text, integer, integer) from levyrail_app`,
+    );
+    try {
+      const res = await post(fresh, body({ email: addr }), {}, ipOf(80));
+      expect(res.status).toBe(503);
+      expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+    } finally {
+      await pgx.admin.execute(
+        sql`grant execute on function rate_limit_hit(text, integer, integer) to levyrail_app`,
+      );
+    }
+    expect(logged).toEqual(["plan reservation: rate-limit counter unavailable"]);
+    expect((await rows(addr)).length).toBe(0);
+  });
+
+  it("counts the per-client limit before the human check: a flood of failing checks stops at five calls to the provider", async () => {
+    const calls: string[] = [];
+    const fresh = build({
+      verify: (t) => {
+        calls.push(t);
+        return Promise.resolve(false);
+      },
+    });
+    const statuses: number[] = [];
+    for (let i = 0; i < RESERVATION_IP_PER_HOUR + 2; i++)
+      statuses.push(
+        (
+          await post(
+            fresh,
+            body({ email: `flood${String(i)}@example.com`, human_check: "bad" }),
+            {},
+            ipOf(90),
+          )
+        ).status,
+      );
+    expect(statuses).toEqual([400, 400, 400, 400, 400, 429, 429]);
+    expect(calls).toHaveLength(RESERVATION_IP_PER_HOUR);
   });
 
   it("a database that refuses reserve_plan is a 503 and the log line names no address, client or token", async () => {

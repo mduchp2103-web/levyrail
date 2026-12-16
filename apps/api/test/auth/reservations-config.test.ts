@@ -15,8 +15,48 @@ const deployed = {
   LEVYRAIL_SIGNUPS_ENABLED: "false",
 };
 const SECRET = "turnstile-canary-".padEnd(40, "t");
+const ON = { LEVYRAIL_PLAN_RESERVATIONS: "on" };
 const load = (extra: Record<string, string> = {}, mode: "production" | "staging" = "production") =>
-  loadAuthConfig({ ...deployed, ...extra }, mode, URL_).reservations;
+  loadAuthConfig({ ...deployed, ...ON, ...extra }, mode, URL_).reservations;
+
+describe("the reservation route's switch (ADR-022 §6 item 3)", () => {
+  const full = {
+    LEVYRAIL_APP_ORIGIN: "https://app.example.com",
+    LEVYRAIL_TURNSTILE_SECRET: SECRET,
+  };
+  it("is off by default, and off with everything else configured, so a deploy of main does not open the route", () => {
+    expect(loadAuthConfig({ ...deployed, ...full }, "production", URL_).reservations).toBeNull();
+    expect(
+      loadAuthConfig(
+        { ...deployed, ...full, LEVYRAIL_PLAN_RESERVATIONS: "off" },
+        "production",
+        URL_,
+      ).reservations,
+    ).toBeNull();
+  });
+
+  it("is not read at all while off: a short secret does not stop the start", () => {
+    expect(
+      loadAuthConfig(
+        { ...deployed, ...full, LEVYRAIL_TURNSTILE_SECRET: "short" },
+        "production",
+        URL_,
+      ).reservations,
+    ).toBeNull();
+  });
+
+  it.each(["", "ON", "true", "1", " on"])("refuses %j, naming the variable only", (v) => {
+    expect(() =>
+      loadAuthConfig({ ...deployed, ...full, LEVYRAIL_PLAN_RESERVATIONS: v }, "production", URL_),
+    ).toThrow(/LEVYRAIL_PLAN_RESERVATIONS must be off or on/);
+  });
+
+  it("is on only with the switch on", () => {
+    expect(
+      loadAuthConfig({ ...deployed, ...full, ...ON }, "production", URL_).reservations,
+    ).toMatchObject({ appOrigin: "https://app.example.com" });
+  });
+});
 
 describe("the reservation route's human check", () => {
   it("is null while sign-ups are off and nothing is configured, and the start is not refused", () => {
