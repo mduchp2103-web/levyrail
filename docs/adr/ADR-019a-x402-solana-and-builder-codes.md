@@ -367,7 +367,8 @@ Its parts:
   `getBlock`.
 - **A Solana answer of JSON-RPC error -32015** (a transaction version above
   `maxSupportedTransactionVersion`) is `unsupported_transaction_version` only when **both** sources
-  answer -32015. One -32015 beside a reading is `sources_disagree`. Beside another error the
+  answer -32015. One -32015 beside a reading or a `not_found` is `sources_disagree` (one source
+  finds the transaction, the other does not). Beside another error the
   precedence of §3a.5 holds: beside an unreachable source it is `source_unreachable`, beside any
   other `source_unusable`. The port carries the error's `code` only, a number (`rpc_code`), never
   its message or data (C4 7753774526).

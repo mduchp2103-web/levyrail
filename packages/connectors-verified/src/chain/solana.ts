@@ -19,21 +19,15 @@ import {
   type ChainFact,
   type ChainReading,
   type ChainTransfer,
-  SOLANA_USDC,
   type SourceAnswer,
   familyOf,
+  solanaListedDecimals,
   nonceEncodings,
   transactionIdOf,
 } from "./shared.js";
 
 /** SPL Memo v2, matched by program id only (§3a.4). */
 export const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
-/**
- * The decimals of the closed list's only Solana asset, USDC (§3.1, §3a.1). A new asset brings its
- * decimals with its closed-list entry (C4 7753774526); until then `SOLANA_USDC` is the whole list.
- */
-export const USDC_DECIMALS = 6;
-
 const U64_MAX = 2n ** 64n - 1n;
 /** A canonical unsigned integer string, as `shared.ts` reads it (rule 1). */
 const AMOUNT = /^(0|[1-9][0-9]{0,19})$/;
@@ -411,6 +405,8 @@ interface Context {
   readonly memo: string;
   readonly payer: string;
   readonly payee: string;
+  /** The listed asset's decimals, from the asset registry (§3a.1). */
+  readonly decimals: number;
 }
 
 /**
@@ -445,7 +441,7 @@ const listedOf = (
   return listed.map((t) => {
     // §3a.1 names a `transferChecked` from ATA(w); a listed one with another mint or decimals is
     // impossible in a succeeded transaction, so the same fact is used for any listed (conservative)
-    if (t.mint !== null && (t.mint !== a.asset || t.decimals !== USDC_DECIMALS))
+    if (t.mint !== null && (t.mint !== a.asset || t.decimals !== c.decimals))
       facts.add("unsupported_transaction");
     const amount = t.amount;
     // kept as the source wrote it (at most 100 characters), so two sources still compare it
@@ -552,11 +548,8 @@ export const readSolana = async (
   const accounts = solanaAccounts(approved);
   if (tx === null || familyOf(approved.network) !== "solana" || accounts === null) return none();
   // another asset than the listed USDC: `judge` ends it `unsupported_transaction` (§3a.1)
-  if (
-    !Object.hasOwn(SOLANA_USDC, approved.network) ||
-    SOLANA_USDC[approved.network] !== approved.asset
-  )
-    return none();
+  const decimals = solanaListedDecimals(approved.network, approved.asset);
+  if (decimals === null) return none();
   if (sources.length !== 2) return none();
   let memo: string;
   try {
@@ -564,6 +557,13 @@ export const readSolana = async (
   } catch {
     return none();
   }
-  const c: Context = { approved, tx, memo, payer: accounts.payer, payee: accounts.payee };
+  const c: Context = {
+    approved,
+    tx,
+    memo,
+    payer: accounts.payer,
+    payee: accounts.payee,
+    decimals,
+  };
   return Promise.all(sources.map((s) => readSource(port, s, c)));
 };
