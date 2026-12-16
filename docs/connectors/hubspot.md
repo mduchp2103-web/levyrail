@@ -54,10 +54,10 @@ still served at launch, is D-h3).
    reported one (HubSpot may answer a merged contact under another id, to check; a different id is
    `unknown` / `malformed`); `404` is `unknown` / `item_not_found`; a body that is not one contact
    is `unknown` / `malformed`. The read does not ask for archived records, so an archived contact
-   is `404`, that is `unknown` / `item_not_found`.
+   is `404` (to check), that is `unknown` / `item_not_found`.
 2. **Belongs to the account.** The portal id of the credential equals the account's portal id
    (stored at connect and re-read here; how a portal id is read with `GET` only is D-h4, to check).
-   A credential for another portal than the account's is refused before any read: `unknown` /
+   A credential for another portal than the account's is refused before the contact read: `unknown` /
    `account_mismatch`, nothing sent (hard rule 2). Whether record ids are unique across portals is
    to check; the evidence key of check 5 carries the portal either way.
 3. **Made for this action.** `createdate` (milliseconds, to check) is compared with the moment the
@@ -75,7 +75,7 @@ still served at launch, is D-h3).
    afterwards (to check), and a time in the key would let one contact verify many actions. A second
    action naming a contact already verified is `mismatch` / `object_reused`.
 
-Any other `401` or `403` is `unknown` / `no_credential` only when HubSpot's own error category says
+A `401` or `403` is `unknown` / `no_credential` only when HubSpot's own error category says
 the token is invalid or revoked (to check the category names); any other refusal is `unknown` /
 `read_failed`. The port's own failures (time-out, 429, 5xx, cut or oversized answer) keep their
 codes (F1 §4).
@@ -103,7 +103,7 @@ contact's other properties are not read back.
   (to check both; either clashes with the GET-only port and with the rule that a credential never
   appears in a log). Where the scopes cannot be read with `GET` and a header, Levyrail cannot prove
   the token is read-only, and template §2 item 1 says the store then refuses it. HubSpot is **not**
-  one of the three providers exempted in `docs/audit/scope.md` item 11. Adding it would need a new
+  one of the three providers exempted in `docs/audit/scope.md` §4 item 11. Adding it would need a new
   decision, a fourth entry in that item, and all five guards of template §2 item 1 (the fixed
   method-and-path allowlist, the CI test that goes red on a write or an unlisted path, the `core`
   gate, the scope.md entry and the sentence shown before connect). That is D-h2.
@@ -166,7 +166,7 @@ and two portals in every tenant case.
 `docs/runbook/hubspot-connect.md` (in Vietnamese with HubSpot's English labels quoted, template §6):
 the account and plan needed, creating the private app, which scope to tick and which to leave off,
 where the token goes (the dashboard's connect page, never an environment variable), a test with a
-free developer test account, revoking it, and what the author did not check. Written in the PR that
+developer test account (whether HubSpot offers a free one is to check), revoking it, and what the author did not check. Written in the PR that
 ships the connect button, not here.
 
 ## 11. Audit row
