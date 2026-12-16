@@ -762,6 +762,28 @@ receipt field and nothing on chain.
   least 16), so a path holds 4 to 20 hashes (128 to 640 bytes). The schema checks both bounds.
 - **`seq` counts per batch, across its chains**, so `record_anchor_state` locks the batch before it
   writes (PR 3b): the Base and Solana jobs of one batch may record at the same time.
+- **The next cut (PR 3b, replaces check 1 of `record_anchor_batch` in §6).** One SQL function,
+  `anchor_next_cut()`, used by `anchor_batch_input` and checked again by `record_anchor_batch`:
+  the later of the latest batch's `cut_at` + 24 hours and the UTC midnight after the oldest
+  eligible signature, if that is at or before today's UTC midnight; otherwise no cut, and nothing
+  to build. All of it is computed in UTC (`date_trunc('day', …, 'UTC')`), whatever the session's
+  `TimeZone`. So after an outage the missed days get one batch each, oldest first, each with only
+  its own day's signatures (§3); a day with no signature gets no batch and no label; and a
+  signature that commits after its day's batch was built joins the next batch built.
+- **The cap is never a fold.** When more than 2^20 eligible signatures were signed before the next
+  cut, `anchor_batch_input` refuses with `anchor_batch_too_large` (`LRA06`) and builds nothing; no
+  batch holds signatures of two days.
+- **`record_anchor_batch` takes the chains and the leaves as data**:
+  `record_anchor_batch(job, claim, cut_at, tree_size, root, leaves, chains)`. `leaves` is a JSON
+  array of `{signature_id, leaf_index, salt, path}`, `salt` and `path` in lowercase hex. `chains`
+  is the worker's `LEVYRAIL_ANCHOR_CHAINS`, one or both of `base` and `solana`, no repeats. It
+  serialises builds with one advisory lock (stronger than one per period), and refuses as
+  `anchor_batch_mismatch` also a leaf whose signature is not before the cut and leaves whose order
+  is not the order of their leaf hashes (§2.2). It writes the `built` event and, per chain, a
+  `pending` event and one queued `anchor_send`, so every chain has a state from the start (§4).
+  It does not finish the build job: the worker does, in the same transaction (rule 3).
+- **A build job with nothing to build** (no cut yet) is deferred to the next 00:15 UTC by the
+  worker (PR 4), never finished, so that `queue_anchor_build` does not make a new build due at once.
 
 ## 7. Rejected
 
