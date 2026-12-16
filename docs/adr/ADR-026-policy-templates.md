@@ -62,11 +62,25 @@ A template is also a risk. The test matrix (`docs/lev-001/test-matrix.md`, wave 
 Two kinds of parameter exist in v1; a third kind needs an amendment of this ADR.
 
 - `hosts`: 1 to 20 **exact** hosts. Each passes the policy's host rule (spec §4.5), is not a
-  `*.` pattern and appears once. A wildcard is refused so that an `ALLOW` or `REQUIRE_APPROVAL`
-  rule cannot reach hosts the person did not type.
+  `*.` pattern, appears once, and is **read the same way by every parser**: the template refuses,
+  with `invalid_host`, every entry that ADR-025 §2.2 marks as read differently or as dependent on
+  the parser:
+  - a host whose last label is all digits, or starts with `0x`: an IPv4 form that a URL parser
+    reads as an address (`2130706433`, `127.1`, `0x7f.0.0.1`);
+  - a host with a label that has `--` in its third and fourth places (`xn--a.example.com`), where
+    parsers differ;
+  - a host with a label outside lower-case letters, digits and hyphens.
+
+  The source is ADR-025 §2.2 (PR #1492 until it merges, then `main`); if its list grows, this list
+  grows with it in the same change, and where the two differ the template refuses the union. A
+  wildcard is refused so that an `ALLOW` or `REQUIRE_APPROVAL` rule cannot reach hosts the person
+  did not type.
+
 - `cost_cap`: `{ currency, lte_micros }`. `currency` is three upper-case letters (as in a policy),
   `lte_micros` is a canonical integer micro-unit string from `1` to `5000000` (rule 1). The bound
-  is 5 units of the chosen currency.
+  is 5 units of the chosen currency, with no conversion between currencies: 5 JPY and 5 KWD are
+  very different amounts, so the screen shows the amount with the currency typed and says that the
+  cap is in that currency (AC-S2).
 
 Each template states which parameters it takes. `render` refuses a value outside the bounds. A
 refusal is an error, never a clamp, so the document is always what the person typed. Parameters are
@@ -266,7 +280,10 @@ action is involved, two sites per org (rules 2 and 16).
 - **AC-C1.** For each template, `render` at each parameter bound and just past it: the document
   passes `PolicyDocument`; a value past a bound is an error; nothing is clamped.
   - `hosts`: 1 and 20 entries pass; 0 and 21 fail; a duplicate (`duplicate`), `*.example.com`,
-    `Example.com`, a URL, a host with a port and `""` fail (`invalid_host`).
+    `Example.com`, a URL, a host with a port and `""` fail (`invalid_host`), and so do the entries
+    of ADR-025 §2.2: `2130706433`, `127.1`, `0x7f.0.0.1`, `xn--a.example.com`, `a.b.123` (a last
+    label of digits) and `bücher.example`. A test reads the list from the same source as
+    `describePolicy`'s, so the two cannot drift.
   - `cost_cap`: `"1"` and `"5000000"` pass; `"0"`, `"5000001"`, `"05"`, `"1e6"`, `" 1"`, `1` (a
     number) and a currency `"usd"` or `"US"` fail.
   - A missing parameter is `missing`; an extra key is `unknown_key`, also for `ask-first.v1`.
@@ -346,7 +363,9 @@ Org A and org B each hold a policy (A at version 3, B at version 5) unless a cas
 - **AC-V7.** A publishes with `if_version: 5` (B's version): `409`, and the answer is the same as in
   AC-V3 (the problem holds no value of B). B's head and rows are unchanged. A publishes with `3` and
   succeeds, whatever B holds.
-- **AC-V8, parallel.** Two publishes of A with `if_version: 3` at the same time: exactly one `201`
+- **AC-V8, parallel.** Two connections, the first holding the `policy_heads` lock (its insert done,
+  its transaction open) before the second inserts, as ADR-009a's tests do, so the test is not a
+  race that passes by luck. Two publishes of A with `if_version: 3`: exactly one `201`
   (version `4`) and one `409`; A has exactly one new row and head `4`. Two first publishes of an
   org with no policy, both `null`: one `201`, one `409`.
 - **AC-V9, order.** An invalid document with a stale `if_version`: `422 invalid_policy`. A valid
@@ -372,7 +391,9 @@ Org A and org B each hold a policy (A at version 3, B at version 5) unless a cas
   the parameters it needs. No description claims safety, and `own-api-calls.v1` shows its three
   lines of §2.3 before the form asks for a host.
 - **AC-S2, form.** `render` errors appear per parameter, in words, with the bound (for example "at
-  most 20 hosts"). The review step cannot be reached while any error stands. No value is clamped.
+  most 20 hosts"). The cost cap is shown with its currency and the line "This cap is in <currency>;
+  no conversion is made". The review step cannot be reached while any error stands. No value is
+  clamped.
 - **AC-S3, review.** The step shows, before any save is possible: the `describePolicy` text of the
   new document; the text of the current version (or "No policy yet: every action waits for a
   person"); the list "these rules of version N go away" with their ids, or "No rules go away";
