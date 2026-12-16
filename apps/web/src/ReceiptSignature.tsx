@@ -9,6 +9,13 @@ import {
 } from "./receipt-verdict.js";
 import { SignatureNote } from "./SignatureNote.js";
 
+/**
+ * How long the verifier may take once the keys are here. A verifier that never settles would
+ * leave "Checking the signature…" forever; after this the line says it could not be checked,
+ * which claims nothing either way. (The keys request has the API client's own limit.)
+ */
+export const VERIFY_TIMEOUT_MS = 10_000;
+
 type State =
   | { readonly kind: "checking" }
   | { readonly kind: "failed" }
@@ -38,11 +45,13 @@ export function ReceiptSignature({
   client,
   receipt,
   check,
+  timeoutMs = VERIFY_TIMEOUT_MS,
 }: {
   client: ApiClient;
   /** The receipt exactly as the API answered: the verifier checks this object. */
   receipt: unknown;
   check: SignatureCheck;
+  timeoutMs?: number;
 }) {
   const [state, setState] = useState<State>({ kind: "checking" });
   const [attempt, setAttempt] = useState(0);
@@ -62,15 +71,24 @@ export function ReceiptSignature({
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setState({ kind: "checking" });
     client
       .request<unknown>("GET", RECEIPT_KEYS_PATH)
       .then((jwks) => {
         const { verifier, expectedIssuer } = latest.current;
-        return verifier(receipt, jwks, { expectedIssuer }).then((verdict) => ({
-          verdict,
-          expectedIssuer,
-        }));
+        // A synchronous throw lands here as a rejection too (inside `then`).
+        const verdict = verifier(receipt, jwks, { expectedIssuer });
+        const late = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error("verifier timeout"));
+          }, timeoutMs);
+        });
+        return Promise.race([verdict, late])
+          .finally(() => {
+            clearTimeout(timer);
+          })
+          .then((v) => ({ verdict: v, expectedIssuer }));
       })
       .then(
         ({ verdict, expectedIssuer }) => {
@@ -84,8 +102,9 @@ export function ReceiptSignature({
       );
     return () => {
       current = false;
+      clearTimeout(timer);
     };
-  }, [client, receipt, attempt]);
+  }, [client, receipt, attempt, timeoutMs]);
 
   return (
     // The region takes the focus from "Try again", whose button goes away while checking.
