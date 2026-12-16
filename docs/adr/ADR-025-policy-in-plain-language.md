@@ -2,14 +2,14 @@
 
 - Status: **Proposed** (wave 2, plain-language policy view)
 - Date: 2026-12-16
-- Ticket: wave 2 · hard rules 1, 2, 8 and 10
+- Ticket: wave 2 · hard rules 1, 8 and 10
 - Follows: ADR-008 (the versioned policy), the evaluator of `docs/lev-012/spec-policy-evaluator.md`
   and spec §4.5, which this view must never contradict.
 - Changes: no API route, schema, table or receipt meaning. It is an ADR because it adds a meaning
   shown to people: sentences that claim to say what the policy does (rule 8).
 - Owners of the code that follows:
-  - C3: `describePolicy` in `packages/contracts/src/api/policy-text.ts`, its tests and the shared
-    vectors.
+  - C3: `describePolicy` in `packages/contracts/src/api/policy-text.ts`, exported from
+    `@levyrail/contracts/api`, and its tests.
   - C5: the dashboard view that renders its output.
 
 ## 1. Context
@@ -21,7 +21,8 @@ a person does not see in the JSON:
 - the most restrictive matching rule wins, whatever the order;
 - a condition that cannot be evaluated is read against the caller;
 - `*.example.com` does not match `example.com`;
-- a URL prefix matches on a path-segment boundary, case-sensitively;
+- a URL prefix matches on a path-segment boundary, case-sensitively, and some paths cannot be
+  compared with it at all;
 - a time window is in UTC, `to` is exclusive, and a window that wraps midnight belongs to the day
   it starts on.
 
@@ -33,16 +34,18 @@ sentence is worse than none: it would make a person trust a rule that does somet
 
 ### 2.1 A pure, deterministic function
 
-`describePolicy(document: PolicyDocument): PolicyText` turns a parsed document into structured
-text.
+`describePolicy(document: PolicyDocument | null): PolicyText` turns a parsed document, or no
+policy, into structured text.
 
 - It is pure and deterministic: the same document always gives the same output. No model, no
   network, no clock, no tenant data. A language model was rejected (§4): its output cannot be
   tested to say exactly what the evaluator does.
-- It takes only a document that `PolicyDocument` parsed. Anything else is not described (§2.5).
-- It lives in `packages/contracts`, beside the schema it reads, so the dashboard, the SDK and the
-  MCP server use one implementation. No API route serves it in v1. A later field on
-  `GET /v1/policy` would be an additive change with its own spec section.
+- It takes only a document that `PolicyDocument` parsed, or `null` for an org with no policy.
+  Anything else is not described (§2.5).
+- It lives in `packages/contracts`, beside the schema it reads, so every client that shows it uses
+  this one implementation (a second implementation, for example in Python, is out of scope). No
+  API route serves it in v1. A later field on `GET /v1/policy` would be an additive change with
+  its own spec section.
 
 ### 2.2 What it says
 
@@ -54,30 +57,42 @@ and never as prose. It has:
 2. **One sentence per rule, in document order,** each with its `id`, because receipts cite rules by
    id (spec §4.9).
    - The effect comes first: "Deny", "Ask a person before", "Allow without asking".
-   - Then each condition the rule names, joined by "and". A rule with no `when` says "every action".
+   - Then each condition the rule names, joined by "and". A rule with no `when`, or with an empty
+     `when: {}`, says "every action".
 3. **The default line:** "Any action no rule matches: ask a person" (or "deny").
 
-Each condition is said as the evaluator reads it:
+Each condition is said as the evaluator reads it (§3 of the evaluator spec). In "Said as", the
+quoted text is what is rendered; anything after the closing quote explains it and is not shown:
 
-| Condition                  | Said as                                                                                                                                                                                                  |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `action_type` exact        | "actions of type `wordpress.publish_post`"                                                                                                                                                               |
-| `action_type` `<domain>.*` | "any `wordpress` action" (the part before the first `.` must be exactly `wordpress`)                                                                                                                     |
-| `hosts` exact              | "to `example.com`, on any port"                                                                                                                                                                          |
-| `hosts` `*.suffix`         | "to any subdomain of `example.com`, not `example.com` itself"                                                                                                                                            |
-| `url_prefixes`             | "to a URL under `https://api.example.com/v1`": the scheme, host and port must be equal, and the path must equal the prefix or continue it after a `/`. Paths are compared with upper and lower case kept |
-| `estimated_cost`           | "with an estimated cost of at most 5.00 EUR", "at least …", or "from … to …"; both bounds inclusive                                                                                                      |
-| `time_utc`                 | "on Mon, Tue from 22:00 to 06:00 UTC (until 06:00 the next day)"; `to` is exclusive                                                                                                                      |
-| a list of several entries  | "one of: …"                                                                                                                                                                                              |
-| `hosts` and `url_prefixes` | "to one of these places: …" (the two lists are one list)                                                                                                                                                 |
+| Condition                  | Said as                                                                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `action_type` exact        | "actions of type `wordpress.publish_post`"                                                                                                                                                                                      |
+| `action_type` `<domain>.*` | "any action whose type starts with `wordpress.`"                                                                                                                                                                                |
+| `hosts` exact              | "to `example.com` over http or https, on any port and any path"                                                                                                                                                                 |
+| `hosts` `*.suffix`         | "to any subdomain of `example.com` (not `example.com` itself) over http or https, on any port and any path"                                                                                                                     |
+| `url_prefixes`             | "to `https://api.example.com/v1` or anything below it (`/v1/…`), on port 443; upper and lower case in the path differ; `%31` and `1` are the same; the query is ignored". The entry is shown without a trailing `/` (§3.3: `P`) |
+| `estimated_cost`           | "with an estimated cost of at most 5.00 EUR (5.00 included)", "at least … (… included)", or "from … to … (both included)"                                                                                                       |
+| `time_utc`, `from < to`    | "on Mon, Tue from 09:00 UTC until 17:00 UTC (17:00 excluded)"                                                                                                                                                                   |
+| `time_utc`, `from > to`    | "starting Mon, Tue at 22:00 UTC, each until 06:00 UTC the next day (06:00 excluded)"                                                                                                                                            |
+| a list of several entries  | "one of: …"                                                                                                                                                                                                                     |
+| `hosts` and `url_prefixes` | "to one of these places: …" (the two lists are one list)                                                                                                                                                                        |
 
-**Conditions that cannot be evaluated.** A rule with a cost or target condition also carries one
-line, by its effect:
+The port in a `url_prefixes` sentence is the entry's port, or the scheme's default (80, 443) when
+the entry names none.
 
-- on an `ALLOW` rule: "Not allowed this way when the cost estimate is missing or in another
-  currency" (or "when the target is missing or cannot be read");
-- on a `DENY` or `REQUIRE_APPROVAL` rule: "Also applies when the cost estimate is missing or in
-  another currency" (or the target line).
+**Conditions that cannot be evaluated.** A rule with a cost or target condition also carries a
+line for each such condition, by its effect. On an `ALLOW` rule:
+
+- cost: "Not allowed this way when the cost estimate is missing or in another currency";
+- target: "Not allowed this way when the target is missing or cannot be read";
+- `url_prefixes`: "Not allowed this way by a URL entry when the target's path has `;`, `//`, a
+  backslash, an encoded `.`, `/`, `\` or `%`, or a `%` without two hex digits", followed, when
+  the rule also has `hosts`, by "the host entries still apply".
+
+On a `DENY` or `REQUIRE_APPROVAL` rule the same cases read "Also applies when …". For
+`url_prefixes`: "Also applies, on any host, when the target's path has …" (with its other
+conditions still required). These lines follow §3.2 and §3.3 of the evaluator spec, and the
+tests of §2.6 fix their exact wording.
 
 That is the evaluator's "against the caller" rule. Without that line, a person would read a `DENY`
 rule on cost as one that never fires for an action with no estimate.
@@ -102,9 +117,11 @@ not logic. Identifiers (`id`, action types, hosts, prefixes, currency codes) are
 ### 2.5 What it never does
 
 - It never describes a document that does not parse. Two cases:
-  - **The org has no policy:** "No policy yet: every action asks a person" (ADR-008 §2.1).
-  - **The active version cannot be read** (`policy_unreadable`): "The active policy cannot be
-    read: every action is denied until a new version is published" (ADR-008 §2.3).
+  - **The org has no policy** (`GET /v1/policy` answers `version: null`): `describePolicy(null)`
+    gives "No policy yet: every action asks a person" (ADR-008 §2.1).
+  - **The active version cannot be read:** `GET /v1/policy` answers `500 internal` (spec §4.5), so
+    a client cannot tell this case from another error and shows its usual error. This ADR adds no
+    reason to that answer; saying "every action is denied" there would need a spec change first.
 - It never merges, reorders or simplifies rules. Two rules that overlap are two sentences. A
   simplification is a second evaluator that could disagree with the first.
 - It never claims the policy is safe, complete or compliant (rule 10). The view says in one line
@@ -115,31 +132,40 @@ not logic. Identifiers (`id`, action types, hosts, prefixes, currency codes) are
 ### 2.6 Tests (C3; in `packages/contracts` except test 4)
 
 1. **A table of documents and their expected parts**, written by hand. It covers:
-   - every condition kind and each effect;
-   - the default line;
-   - no policy, and an unreadable version;
-   - each of the evaluator's edge rules in §1.
-2. **Coverage:** for every document the schema accepts, from a seeded generator of valid documents:
-   - one sentence per rule, in order;
-   - every entry of every list appears in that rule's sentence;
-   - every bound appears exactly;
-   - no sentence appears without a rule.
+   - every condition kind, each effect, and each "cannot be evaluated" line;
+   - the default line, and `describePolicy(null)`;
+   - each of the evaluator's edge rules in §1, including a `url_prefixes` entry with a trailing
+     `/` and a wrapped time window.
+2. **Coverage:**
+   - The function switches over every condition key with an exhaustive `never` default, so a new
+     key in `PolicyDocument` does not compile without a template.
+   - A test lists the keys of the `when`, `target` and `estimated_cost` shapes of the schema and
+     fails when one has no case in the table of test 1.
+   - For every document of a seeded generator of valid documents: one sentence per rule, in
+     order, with its effect part; every entry of every list appears in that rule's sentence;
+     every bound appears exactly; the "cannot be evaluated" lines appear exactly for the rules
+     with a cost or target condition; no sentence appears without a rule.
 3. **Exact money:** bounds at 0, 1 micro-unit, 999999, 10^6 and the largest canonical amount are
-   printed without rounding. No `number` is used on an amount.
-4. **Agreement with the evaluator:** for each case of the evaluator's own tests (§5 of
-   `docs/lev-012/spec-policy-evaluator.md`), the rules the evaluator matched are the ones whose
-   sentences name that place, type, cost or time. This test needs both packages, so it lives in
-   `tests/contract/` (C3) and imports the evaluator from `@levyrail/actions-core`.
-5. **Hostile values:** ids, hosts and prefixes with `<`, `"`, `&` and Unicode lookalikes allowed
-   by the schema come out as data parts, unchanged.
+   printed without rounding.
+4. **Agreement with the evaluator:** a reference predicate in the test, written from the parts
+   (not from the document), says for each case of the evaluator's own tests (§5 of
+   `docs/lev-012/spec-policy-evaluator.md`) whether the parts of a rule describe that input,
+   including the "cannot be evaluated" lines. The rules it selects must be exactly the evaluator's
+   `matched_rules`. This test needs both packages, so it lives in `tests/contract/` (C3) and
+   imports the evaluator from `@levyrail/actions-core`.
+5. **Hostile values:** the schema allows no `<`, `"` or non-ASCII in ids, hosts, action types or
+   prefixes. A prefix path with `&`, `'`, `;`, `=`, `@` and `%XX` escapes comes out as one data
+   part, unchanged and not decoded.
+
+Not using `number` on an amount is a review item (docs/review-checklist.md), not a test.
 
 ## 3. Consequences
 
 - A person can review a policy in words, rule by rule, with the evaluator's edge rules said out
   loud.
 - The JSON document stays the source of truth. The text adds no state and changes no decision.
-- Every new condition kind in `PolicyDocument` needs a template and its tests in the same PR. A
-  coverage test fails on a condition the function does not know.
+- Every new condition kind in `PolicyDocument` needs a template and its tests in the same PR: the
+  exhaustive switch does not compile without it, and the key test of §2.6 fails.
 
 ## 4. Rejected
 
@@ -154,9 +180,12 @@ not logic. Identifiers (`id`, action types, hosts, prefixes, currency codes) are
 ## 5. Plan
 
 - **C3, one PR (`core`: a contract package):** `policy-text.ts`, the tests of §2.6, and an export
-  from `@levyrail/contracts`. It can start once this ADR is merged. If `tests/contract` does not yet
-  depend on `@levyrail/actions-core`, that PR adds the workspace dependency.
+  from `@levyrail/contracts/api` (not the root index). `policy-text.ts` imports the schema types
+  with `import type`, so a client bundle does not pull in zod. It can start once this ADR is
+  merged. If `tests/contract` does not yet depend on `@levyrail/actions-core`, that PR adds the
+  workspace dependency.
 - **C5:** the dashboard view on the policy page and in the policy preview (§4.5a), with the
-  one-line note of §2.5.
+  one-line note of §2.5. `apps/web` then adds `@levyrail/contracts` to its dependencies (a
+  `package.json` change in that PR).
 - **Later, if asked:** the SDK and the MCP server expose `describePolicy`. That needs no ADR,
   since it changes no meaning.
