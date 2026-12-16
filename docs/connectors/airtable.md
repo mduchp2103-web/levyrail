@@ -54,7 +54,7 @@ never a pass and never a fail. The API is the `v0` path (to check that it is sti
 at launch).
 
 1. **Found.** The read by the reported record id returns one record whose own `id` equals the
-   reported one; `404` is `unknown` / `item_not_found` (a deleted record, or a record in another
+   reported one; `404` (to check) is `unknown` / `item_not_found` (a deleted record, or a record in another
    base or table: the path binds both); a body that is not one record is `unknown` / `malformed`.
 2. **Belongs to the account.** The `base_id` of the payload is a base the account's credential was
    granted: the read goes to that base only, and a base the token cannot reach answers `403` or
@@ -76,7 +76,7 @@ at launch).
    (F1 §4a.3) with **no time** in it: the record id never changes, and a record is never given a
    new id. A second action naming a record already verified is `mismatch` / `object_reused`.
 
-Any `401` or `403` is `unknown` / `no_credential` only when Airtable's error type says the token is
+A `401` or `403` is `unknown` / `no_credential` only when Airtable's error type says the token is
 invalid or revoked (to check the type names); any other refusal is `unknown` / `read_failed`. The
 port's own failures (time-out, 429, 5xx, cut or oversized answer) keep their codes (F1 §4).
 
@@ -99,7 +99,7 @@ automation inside Airtable proves nothing about the agent.
   ticked. Whether Airtable lets a client list a token's scopes with `GET` (a user-info read such as
   `/v0/meta/whoami`, to check) decides whether Levyrail can prove a token is read-only. Where it
   cannot, template §2 item 1 says the store refuses it. Airtable is **not** one of the three
-  providers exempted in `docs/audit/scope.md` item 11. Adding it would need a new decision, a
+  providers exempted in `docs/audit/scope.md` §4 item 11. Adding it would need a new decision, a
   fourth entry in that item, and all five guards of template §2 item 1 (the fixed method-and-path
   allowlist, the CI test that goes red on a write or an unlisted path, the `core` gate, the
   scope.md entry and the sentence shown before connect). That is D-a2.
@@ -161,7 +161,7 @@ field of the answer is absent from the evidence; two orgs and two bases in every
 `docs/runbook/airtable-connect.md` (in Vietnamese with Airtable's English labels quoted, template
 §6): the account and plan needed, creating the token, which scope to tick and which to leave off,
 which base to add, where the token goes (the dashboard's connect page, never an environment
-variable), a test with a free base, revoking it, and what the author did not check. Written in the
+variable), a test with a base on a free plan (to check that one exists), revoking it, and what the author did not check. Written in the
 PR that ships the connect button, not here.
 
 ## 11. Audit row
