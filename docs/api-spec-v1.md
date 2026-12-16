@@ -508,7 +508,9 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     yet: the check `title` (the created page, product or article does not have the approved title)
     is added to the `failed` list, and the errors `reported_missing` (the agent reported no id of
     the page it created) and `scope_missing` (the account's read-only key lacks the scope the type
-    needs, F1c §5) are added to the closed list): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    needs, F1c §5) are added to the closed list; ADR-029 adds the provider `discord` and the error
+    `credential_can_write`, a read that was not made because the verifier bot holds a write
+    permission in the channel, which `POST /v1/actions` does **not** accept yet either): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
