@@ -263,6 +263,23 @@ describe("AnchorAddressesResponse", () => {
     expect(ok(AnchorAddressesResponse, doc([sol, evm]))).toBe(false);
   });
 
+  it("refuses windows of one chain that overlap, and a second open entry for a chain", () => {
+    const old = { ...evm, until: "2026-12-18T00:00:00.000Z" };
+    const next = { ...evm, address: `0x${"c".repeat(40)}`, from: "2026-12-18T00:00:00.000Z" };
+    // a closed entry and an open one: the closed one stays listed forever (ADR-023 §5.4)
+    expect(ok(AnchorAddressesResponse, doc([old, next, sol]))).toBe(true);
+    // the old window still open when the next one starts
+    expect(
+      ok(AnchorAddressesResponse, doc([{ ...old, until: "2026-12-19T00:00:00.000Z" }, next])),
+    ).toBe(false);
+    // two open entries for one chain
+    expect(ok(AnchorAddressesResponse, doc([evm, next]))).toBe(false);
+    // a gap between windows is allowed; other chains are separate
+    const later = { ...next, from: "2026-12-20T00:00:00.000Z" };
+    expect(ok(AnchorAddressesResponse, doc([old, later, sol]))).toBe(true);
+    expect(ok(AnchorAddressesResponse, doc([old, later, { ...sol, until: null }]))).toBe(true);
+  });
+
   it("refuses an address of another family, an empty window and extra keys", () => {
     expect(ok(AnchorAddressesResponse, doc([{ ...evm, address: sol.address }]))).toBe(false);
     expect(ok(AnchorAddressesResponse, doc([{ ...sol, address: evm.address }]))).toBe(false);

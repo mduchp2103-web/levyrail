@@ -182,7 +182,8 @@ export type AnchorAddressEntry = z.infer<typeof AnchorAddressEntry>;
 
 /**
  * `GET /.well-known/levyrail-anchor-addresses.json` (ADR-023 §5.4): this deployment's issuer and
- * every anchor address it has used, old ones with their `until`, sorted by `chain` then `from`. A
+ * every anchor address it has used, old ones with their `until`, sorted by `chain` then `from`.
+ * One chain's windows never overlap, so at most one entry of a chain is open (ADR-023 §5.4). A
  * verifier library never fetches it on its own; the caller passes the address and window it trusts.
  */
 export const AnchorAddressesResponse = z
@@ -191,16 +192,23 @@ export const AnchorAddressesResponse = z
     addresses: z
       .array(AnchorAddressEntry)
       .max(100)
-      .refine(
-        (s) =>
-          s.every((x, i) => {
-            const prev = s[i - 1];
-            if (prev === undefined) return true;
-            if (prev.chain !== x.chain) return prev.chain < x.chain;
-            return Date.parse(prev.from) < Date.parse(x.from);
-          }),
-        { message: "sorted by chain, then by from" },
-      ),
+      .superRefine((s, ctx) => {
+        s.forEach((x, i) => {
+          const prev = s[i - 1];
+          if (prev === undefined) return;
+          const fail = (message: string) => {
+            ctx.addIssue({ code: "custom", message, path: [i] });
+          };
+          if (prev.chain !== x.chain) {
+            if (prev.chain > x.chain) fail("sorted by chain, then by from");
+          } else if (Date.parse(prev.from) >= Date.parse(x.from)) {
+            fail("sorted by chain, then by from");
+          } else if (prev.until === null || Date.parse(prev.until) > Date.parse(x.from)) {
+            // one chain's windows never overlap, so at most one entry of a chain is open: the last
+            fail("one chain's windows do not overlap: an entry ends before the next one starts");
+          }
+        });
+      }),
   })
   .strict();
 export type AnchorAddressesResponse = z.infer<typeof AnchorAddressesResponse>;

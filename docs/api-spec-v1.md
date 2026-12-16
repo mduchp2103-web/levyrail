@@ -2459,6 +2459,9 @@ lists every anchor address this deployment has used:
 
 - Sorted by `chain`, then by `from`. An address of the chain's family (EVM addresses lower-case).
   `until` is `null` for an address in use, and after `from` when set.
+- One chain's windows never overlap: each entry ends (`until`) at or before the next one of its
+  chain starts, so at most one entry of a chain is open, the last. An entry is never removed: a
+  retired address keeps its window, so a receipt anchored from it stays explainable.
 - A record from an address counts only in a block whose time is at or after its `from` and, when
   `until` is set, before it. After a key leak the old address gets an `until` and a new one is
   listed with its `from` (ADR-023 §5.4).
