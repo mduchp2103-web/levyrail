@@ -230,8 +230,10 @@ Its parts:
   instruction (tag 3 or 12, the u64 amount, the decimals byte, and the source, mint, destination
   and authority at their account positions); and a classic Token instruction that `jsonParsed`
   parses as any other type counts as unparsed (§3.2 and the failed-transaction rule below) unless
-  its type moves no tokens (account, mint and multisig set-up, approve and revoke, freeze and thaw,
-  the read-only queries; the reader names the list).
+  its type moves no tokens (account, mint and multisig set-up, revoke, freeze and thaw, the
+  read-only queries; the reader names the list) and its raw data carries that type's tag.
+  `approve` and `approveChecked` count as unparsed: they leave a standing delegate on the token
+  account, which a reading cannot show (fail closed).
 
 - In the raw answer:
   - an instruction's program is `accountKeys[programIdIndex]`, with the loaded addresses appended

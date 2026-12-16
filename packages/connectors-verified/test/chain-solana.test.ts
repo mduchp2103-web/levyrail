@@ -1499,6 +1499,14 @@ describe("Solana: both reads matched in full (ADR-019a §3a.3)", () => {
         }),
       ],
       [
+        // the classic program ignores a trailing byte; a reading refuses it (fail closed)
+        "one trailing byte",
+        edit(spec(), none, (x) => {
+          const ix = at(x, "transaction", "message", "instructions", 2);
+          ix.data = b58.decode(Uint8Array.from([...fromB58.encode(ix.data as string), 0]));
+        }),
+      ],
+      [
         "the raw data of a plain transfer",
         edit(spec(), none, (x) => {
           at(x, "transaction", "message", "instructions", 2).data = transfer({
@@ -1529,6 +1537,23 @@ describe("Solana: both reads matched in full (ADR-019a §3a.3)", () => {
       none,
     );
     expect(await run(world(multi), signer)).toEqual(["unknown", "source_unusable"]);
+  });
+
+  it("reads an inner instruction with up to 10 KiB of data", async () => {
+    // an Anchor-style event: a program calling itself with 2 kB of data, beside the payment
+    const event = (size: number): Ix => ({
+      program: OTHER_PROGRAM,
+      accounts: [],
+      data: b58.decode(new Uint8Array(size).fill(0xab)),
+    });
+    const cpi = (size: number): Ix => ({ ...event(1), inner: [event(size)] });
+    expect(await lift(world(spec([...payIxs(), cpi(2_048)])))).toEqual(held(["pass", ""]));
+    expect(await lift(world(spec([...payIxs(), cpi(10_240)])))).toEqual(held(["pass", ""]));
+    // past the bound: out of form
+    expect(await run(world(spec([...payIxs(), cpi(10_300)])))).toEqual([
+      "unknown",
+      "source_unusable",
+    ]);
   });
 
   it("compares the inner instructions of both reads", async () => {
@@ -1589,19 +1614,58 @@ describe("Solana: both reads matched in full (ADR-019a §3a.3)", () => {
 });
 
 describe("Solana: Token instructions that are not transfers (ADR-019a §3a.3)", () => {
-  const tokenIx = (type: string, accounts: string[], info: unknown): Ix => ({
+  /** The SPL Token tags (first data byte), written out here to pin the reader's list. */
+  const TAGS: Record<string, number> = {
+    initializeMint: 0,
+    initializeAccount: 1,
+    initializeMultisig: 2,
+    approve: 4,
+    revoke: 5,
+    setAuthority: 6,
+    mintTo: 7,
+    burn: 8,
+    closeAccount: 9,
+    freezeAccount: 10,
+    thawAccount: 11,
+    approveChecked: 13,
+    mintToChecked: 14,
+    burnChecked: 15,
+    initializeAccount2: 16,
+    syncNative: 17,
+    initializeAccount3: 18,
+    initializeMultisig2: 19,
+    initializeMint2: 20,
+    getAccountDataSize: 21,
+    initializeImmutableOwner: 22,
+    amountToUiAmount: 23,
+    uiAmountToAmount: 24,
+  };
+  /** The types read as moving nothing; every other one is unparsed. */
+  const NO_MOVE = [
+    "initializeMint",
+    "initializeMint2",
+    "initializeAccount",
+    "initializeAccount2",
+    "initializeAccount3",
+    "initializeMultisig",
+    "initializeMultisig2",
+    "initializeImmutableOwner",
+    "revoke",
+    "freezeAccount",
+    "thawAccount",
+    "getAccountDataSize",
+    "amountToUiAmount",
+    "uiAmountToAmount",
+  ];
+  const tagData = (tag: number) => b58.decode(Uint8Array.from([tag, 1, 0, 0, 0, 0, 0, 0, 0]));
+  const tokenIx = (type: string, accounts: string[], info: unknown, tag = TAGS[type]): Ix => ({
     program: TOKEN_PROGRAM,
     accounts,
-    data: DATA,
+    data: tag === undefined ? DATA : tagData(tag),
     parsed: { type, info },
     name: "spl-token",
   });
-  const approve = tokenIx("approve", [ATA_W, DELEGATE, WALLET], {
-    amount: "1",
-    delegate: DELEGATE,
-    owner: WALLET,
-    source: ATA_W,
-  });
+  const revoke = tokenIx("revoke", [ATA_W, WALLET], { owner: WALLET, source: ATA_W });
   const burn = tokenIx("burn", [ATA_W, USDC, WALLET], {
     account: ATA_W,
     amount: "1",
@@ -1609,9 +1673,23 @@ describe("Solana: Token instructions that are not transfers (ADR-019a §3a.3)", 
     mint: USDC,
   });
   const unknownType = tokenIx("moveEverything", [ATA_W], { account: ATA_W });
+  const moving = [
+    burn,
+    unknownType,
+    ...[
+      "approve",
+      "approveChecked",
+      "setAuthority",
+      "mintTo",
+      "mintToChecked",
+      "burnChecked",
+      "closeAccount",
+      "syncNative",
+    ].map((type) => tokenIx(type, [ATA_W], { account: ATA_W })),
+  ];
 
   it("reads a type known to move no tokens as no transfer, outer or inner", async () => {
-    expect(await lift(world(spec([...payIxs(), approve])))).toEqual(held(["pass", ""]));
+    expect(await lift(world(spec([...payIxs(), revoke])))).toEqual(held(["pass", ""]));
     // the inner instructions of creating ATA(p) in the transaction
     const create: Ix = {
       program: ATA_PROGRAM,
@@ -1629,8 +1707,36 @@ describe("Solana: Token instructions that are not transfers (ADR-019a §3a.3)", 
     expect(await lift(world(s))).toEqual(held(["pass", ""]));
   });
 
+  it("reads each type of the list as moving nothing, and no other", async () => {
+    for (const type of NO_MOVE) {
+      const ix = tokenIx(type, [ATA_W], { account: ATA_W });
+      expect(await run(world(spec([...payIxs(), ix]))), type).toEqual([
+        "unknown",
+        "binding_unconfirmed",
+      ]);
+    }
+    for (const type of Object.keys(TAGS).filter((t) => !NO_MOVE.includes(t))) {
+      const ix = tokenIx(type, [ATA_W], { account: ATA_W });
+      expect(await run(world(spec([...payIxs(), ix]))), type).toEqual([
+        "unknown",
+        "source_unusable",
+      ]);
+    }
+  });
+
+  it("refuses a type read as moving nothing over another type's raw tag", async () => {
+    // tag 12 is transferChecked: a parse that names another type hides a transfer
+    for (const type of ["revoke", "approveChecked"]) {
+      const ix = tokenIx(type, [ATA_W], { account: ATA_W }, 12);
+      expect(await run(world(spec([...payIxs(), ix]))), type).toEqual([
+        "unknown",
+        "source_unusable",
+      ]);
+    }
+  });
+
   it("is source_unusable for any other type in a succeeded transaction", async () => {
-    for (const ix of [burn, unknownType]) {
+    for (const ix of moving) {
       expect(await run(world(spec([...payIxs(), ix])))).toEqual(["unknown", "source_unusable"]);
       const cpi: Ix = { program: OTHER_PROGRAM, accounts: [], data: DATA, inner: [ix] };
       expect(await run(world(spec([...payIxs(), cpi])))).toEqual(["unknown", "source_unusable"]);
@@ -1639,7 +1745,7 @@ describe("Solana: Token instructions that are not transfers (ADR-019a §3a.3)", 
 
   it("reads it as unparsed in a failed transaction: the memo must follow it", async () => {
     const err = { InstructionError: [2, { Custom: 1 }] };
-    for (const ix of [burn, unknownType]) {
+    for (const ix of moving) {
       expect(await run(world(spec([...payIxs(), ix], { err })))).toEqual([
         "unknown",
         "unbound_transfer",
@@ -1712,8 +1818,8 @@ describe("Solana: recorded mainnet answers (shape)", () => {
     return rpc.result;
   };
   const recorded = (name: string) => ({
-    parsed: fixture(`${name}.jsonParsed.json`),
-    raw: fixture(`${name}.json.json`),
+    parsed: fixture(`${name}.parsed.json`),
+    raw: fixture(`${name}.raw.json`),
   });
   const str = expect.any(String) as unknown;
   const num = expect.any(Number) as unknown;
@@ -1821,7 +1927,7 @@ describe("Solana: recorded mainnet answers (shape)", () => {
     ]);
   });
 
-  it("reads a recorded legacy USDC transferChecked after an ATA creation", async () => {
+  it("reads a recorded legacy USDC transferChecked beside a no-op createIdempotent", async () => {
     const { parsed, raw } = recorded("mainnet-legacy-transfer");
     assertShape(parsed, raw, "legacy");
     const wallet = "taknH8Uw2TuHFsnx8HSoCUk4xZTjv8iEKpSsqwZPc6E";
@@ -1848,15 +1954,22 @@ describe("Solana: recorded mainnet answers (shape)", () => {
       "unusable",
       "unusable",
     ]);
-    // with those two renamed in jsonParsed, the rest reads in full: the loaded keys in order, the
-    // inner groups of both reads, each inner Token transfer tied to its raw data
+    // with those two made `revoke` in both reads (type and raw tag 5), the rest reads in full: the
+    // loaded keys in order, the inner groups of both reads, each inner Token instruction tied to
+    // its raw data
     const renamed = structuredClone(parsed);
-    for (const ix of (renamed.transaction as { message: { instructions: Obj[] } }).message
-      .instructions) {
-      const p = ix.parsed as Obj | undefined;
-      if (ix.program === "spl-token" && p !== undefined) p.type = "revoke";
-    }
-    const answers = await readRecorded(renamed, raw, a);
+    const retagged = structuredClone(raw);
+    const rawOuter = (retagged.transaction as { message: { instructions: Obj[] } }).message
+      .instructions;
+    (renamed.transaction as { message: { instructions: Obj[] } }).message.instructions.forEach(
+      (ix, i) => {
+        const p = ix.parsed as Obj | undefined;
+        if (ix.program !== "spl-token" || p === undefined) return;
+        p.type = "revoke";
+        (rawOuter[i] as Obj).data = b58.decode(Uint8Array.from([5]));
+      },
+    );
+    const answers = await readRecorded(renamed, retagged, a);
     expect(answers).toMatchObject([
       { kind: "reading", reading: { succeeded: true, transfers: [], facts: [] } },
       { kind: "reading" },

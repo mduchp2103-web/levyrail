@@ -38,6 +38,11 @@ const MAX_INDEX = 65_535;
 /** A message holds at most 256 accounts; a transaction at most 1232 bytes of data. */
 const MAX_KEYS = 256;
 const MAX_DATA = 2_048;
+/**
+ * An inner (CPI) instruction carries up to 10 KiB of data, about 13,990 base58 characters; it is
+ * only compared as text, never decoded, unless it is a Token or memo instruction.
+ */
+const MAX_INNER_DATA = 14_000;
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]*$/;
 
@@ -68,8 +73,8 @@ const index = (x: unknown, below: number): number =>
   Number.isSafeInteger(x) && (x as number) >= 0 && (x as number) < below
     ? (x as number)
     : unusable();
-const data = (x: unknown): string =>
-  typeof x === "string" && x.length <= MAX_DATA && BASE58.test(x) ? x : unusable();
+const data = (x: unknown, max = MAX_DATA): string =>
+  typeof x === "string" && x.length <= max && BASE58.test(x) ? x : unusable();
 const sameList = (p: readonly unknown[], q: readonly unknown[]): boolean =>
   p.length === q.length && p.every((x, i) => x === q[i]);
 
@@ -188,13 +193,15 @@ const rawMessageOf = (e: Envelope): RawMessage => {
   }
   const keys = [...statics, ...loadedKeys];
   if (keys.length > MAX_KEYS || new Set(keys).size !== keys.length) return unusable();
-  const rawIx = (ix: Loose): RawIx => ({
-    program: index(field(ix, "programIdIndex"), keys.length),
-    accounts: list(field(ix, "accounts"), MAX_KEYS).map((i) => index(i, keys.length)),
-    data: data(field(ix, "data")),
-  });
-  const outer = list(field(m, "instructions")).map((x) => rawIx(object(x)));
-  const inner = groupsOf(field(e.meta, "innerInstructions"), outer.length, rawIx);
+  const rawIx =
+    (max: number) =>
+    (ix: Loose): RawIx => ({
+      program: index(field(ix, "programIdIndex"), keys.length),
+      accounts: list(field(ix, "accounts"), MAX_KEYS).map((i) => index(i, keys.length)),
+      data: data(field(ix, "data"), max),
+    });
+  const outer = list(field(m, "instructions")).map((x) => rawIx(MAX_DATA)(object(x)));
+  const inner = groupsOf(field(e.meta, "innerInstructions"), outer.length, rawIx(MAX_INNER_DATA));
   return { keys, statics: statics.length, signers, outer, inner };
 };
 
@@ -224,16 +231,52 @@ const u64At = (bytes: Uint8Array, at: number): bigint => {
 };
 
 /**
+ * The classic Token instruction types, as `jsonParsed` names them, that move no tokens, each with
+ * its SPL Token tag (the first data byte, which must match, §3a.3): setting up an account, a mint
+ * or a multisig (the inner instructions of creating an ATA among them), revoking a delegate,
+ * freezing or thawing, and the read-only queries. Every other type is read as unparsed (ADR-019a
+ * §3a.3, a tightening): `approve` and `approveChecked` leave a standing delegate on the account,
+ * which a reading cannot show; `mintTo`, `burn` and their checked forms change a balance;
+ * `closeAccount` and `syncNative` move a native account's lamports, which are its tokens;
+ * `setAuthority` can hand an account to another owner; and a type not known here could move
+ * anything.
+ */
+const MOVES_NO_TOKENS: ReadonlyMap<string, number> = new Map([
+  ["initializeMint", 0],
+  ["initializeAccount", 1],
+  ["initializeMultisig", 2],
+  ["revoke", 5],
+  ["freezeAccount", 10],
+  ["thawAccount", 11],
+  ["initializeAccount2", 16],
+  ["initializeAccount3", 18],
+  ["initializeMultisig2", 19],
+  ["initializeMint2", 20],
+  ["getAccountDataSize", 21],
+  ["initializeImmutableOwner", 22],
+  ["amountToUiAmount", 23],
+  ["uiAmountToAmount", 24],
+]);
+
+/**
  * A Token `transfer` or `transferChecked` as `jsonParsed` gives it, tied to the raw instruction
  * (a tightening of §3a.3): the tag (3 or 12) and length of the data, its u64 amount and the
  * decimals byte, and the source, mint, destination and authority (or multisig and its signers)
- * at their account positions. Any other type is left to `tokenOf`.
+ * at their account positions. A type read as moving nothing must carry its own tag; any other
+ * type is left to `tokenOf`.
  */
 const sameToken = (p: Loose, r: RawIx, keys: readonly string[]): void => {
   const type = field(p, "type");
   const checked = type === "transferChecked";
-  if (!checked && type !== "transfer") return;
+  if (!checked && type !== "transfer") {
+    // a type read as moving nothing must have its own tag in the raw data
+    const tag = typeof type === "string" ? MOVES_NO_TOKENS.get(type) : undefined;
+    if (tag !== undefined && fromBase58(r.data)?.[0] !== tag) unusable();
+    return;
+  }
   const bytes = fromBase58(r.data) ?? unusable();
+  // exactly 9 or 10 bytes: the classic program ignores trailing bytes, but a reading refuses them
+  // (a deliberate fail-closed choice)
   if (bytes.length !== (checked ? 10 : 9) || bytes[0] !== (checked ? 12 : 3)) unusable();
   const info = object(field(p, "info"));
   const at = (n: number): string => keys[r.accounts[n] ?? unusable()] ?? unusable();
@@ -264,14 +307,14 @@ const sameToken = (p: Loose, r: RawIx, keys: readonly string[]): void => {
  * the same accounts and data; a Memo v2's text the UTF-8 of the raw data; a Token transfer tied
  * to the raw one.
  */
-const sameInstruction = (ix: Loose, r: RawIx, keys: readonly string[]): void => {
+const sameInstruction = (ix: Loose, r: RawIx, keys: readonly string[], max: number): void => {
   const program = keys[r.program];
   if (key(field(ix, "programId")) !== program) unusable();
   const text = field(ix, "parsed");
   if (text === undefined) {
     const accounts = list(field(ix, "accounts"), MAX_KEYS).map(key);
     const raws = r.accounts.map((a) => keys[a]);
-    if (!sameList(accounts, raws) || data(field(ix, "data")) !== r.data) unusable();
+    if (!sameList(accounts, raws) || data(field(ix, "data"), max) !== r.data) unusable();
   } else if (program === MEMO_PROGRAM) {
     const bytes = fromBase58(r.data);
     if (typeof text !== "string" || bytes === null || utf8(bytes) !== text) unusable();
@@ -288,7 +331,7 @@ const sameTransaction = (parsed: Envelope, raw: Envelope, rm: RawMessage): void 
   const outer = list(field(parsed.message, "instructions")).map(object);
   if (outer.length !== rm.outer.length) unusable();
   outer.forEach((ix, i) => {
-    sameInstruction(ix, rm.outer[i] ?? unusable(), rm.keys);
+    sameInstruction(ix, rm.outer[i] ?? unusable(), rm.keys, MAX_DATA);
   });
   const inner = groupsOf(field(parsed.meta, "innerInstructions"), outer.length, (ix) => ix);
   if (inner.size !== rm.inner.size) unusable();
@@ -296,7 +339,7 @@ const sameTransaction = (parsed: Envelope, raw: Envelope, rm: RawMessage): void 
     const raws = rm.inner.get(at) ?? unusable();
     if (group.length !== raws.length) unusable();
     group.forEach((ix, j) => {
-      sameInstruction(ix, raws[j] ?? unusable(), rm.keys);
+      sameInstruction(ix, raws[j] ?? unusable(), rm.keys, MAX_INNER_DATA);
     });
   }
 };
@@ -314,34 +357,6 @@ interface Token {
   readonly outer: number;
   readonly inner: number | null;
 }
-
-/**
- * The classic Token instruction types, as `jsonParsed` names them, that move no tokens: setting up
- * an account, a mint or a multisig (the inner instructions of creating an ATA among them),
- * granting or revoking a delegate (a later move by it is a transfer, read as one, §3.3), freezing
- * or thawing, and the read-only queries. Every other type is read as unparsed (ADR-019a §3a.3,
- * a tightening): `mintTo`, `burn` and their checked forms change a balance; `closeAccount` and
- * `syncNative` move a native account's lamports, which are its tokens; `setAuthority` can hand an
- * account to another owner; and a type not known here could move anything.
- */
-const MOVES_NO_TOKENS: ReadonlySet<string> = new Set([
-  "initializeMint",
-  "initializeMint2",
-  "initializeAccount",
-  "initializeAccount2",
-  "initializeAccount3",
-  "initializeMultisig",
-  "initializeMultisig2",
-  "initializeImmutableOwner",
-  "approve",
-  "approveChecked",
-  "revoke",
-  "freezeAccount",
-  "thawAccount",
-  "getAccountDataSize",
-  "amountToUiAmount",
-  "uiAmountToAmount",
-]);
 
 /**
  * The instruction as a Token transfer, `null` when it is none, `"unparsed"` when the Token program
