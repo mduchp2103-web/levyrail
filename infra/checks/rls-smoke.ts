@@ -261,7 +261,8 @@ export const RESTRICTIVE_REVIEWED: readonly {
  * (ADR-023 §6: the anchor batches hold only hashes and a count). Reviewed by table and policy name;
  * the policy must be `FOR SELECT TO levyrail_app USING (true)` with no check, and the table must have
  * no `org_id`. A `true` policy anywhere else, a `FOR ALL` one (its USING would cover writes too) or
- * one on a table that has an `org_id`, is a finding.
+ * one on a table that has an `org_id`, is a finding. "No tenant column" is judged by the column name
+ * `org_id` alone, as for every other table in this file.
  */
 export const GLOBAL_READ_REVIEWED: readonly { readonly tbl: string; readonly name: string }[] = [
   { tbl: "receipt_anchor_batches", name: "receipt_anchor_batches_read" },

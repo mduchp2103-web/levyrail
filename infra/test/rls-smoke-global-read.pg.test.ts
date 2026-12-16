@@ -203,6 +203,15 @@ describe.skipIf(adminUrl === undefined)("rls-smoke: the reviewed global read pol
     );
   });
 
+  it("the reviewed table with row-level security switched off is a finding, whatever its policy says", async () => {
+    const found = await with_(
+      `${globalTable(READ)} create policy ${READ_POLICY} on public.${READ} for select to levyrail_app using (true);
+       alter table public.${READ} disable row level security;`,
+      dropTable(READ),
+    );
+    expect(found.join("\n")).toMatch(new RegExp(`${READ} has no row-level security`));
+  });
+
   it("an extra permissive policy on the reviewed table is judged on its own and is a finding", async () => {
     const found = await with_(
       `${globalTable(READ)}
