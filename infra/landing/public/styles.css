@@ -140,6 +140,13 @@ code {
   gap: 14px;
   font-size: 15px;
 }
+/* Pages without a nav: the header's end sits on the right at every width. */
+.brand + .top-end {
+  margin-left: auto;
+}
+.top-end .btn {
+  white-space: nowrap;
+}
 .lang {
   text-decoration: none;
   color: var(--muted);
@@ -761,8 +768,15 @@ footer h2 {
   .steps {
     grid-template-columns: minmax(0, 1fr);
   }
+  .top .wrap {
+    gap: 12px;
+  }
+  .top-end {
+    gap: 8px;
+  }
   .top-end .btn {
-    padding: 0 14px;
+    padding: 0 12px;
+    font-size: 14px;
   }
   .card,
   .form {
@@ -1193,5 +1207,27 @@ pre code {
     top: -14px;
     width: 2px;
     height: 14px;
+  }
+}
+/* Phones: the home header holds the brand and two buttons on one line. */
+@media (max-width: 400px) {
+  .top .wrap {
+    gap: 8px;
+    padding: 0 12px;
+  }
+  .top-end {
+    gap: 6px;
+  }
+  .top-end .btn {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 340px) {
+  .top-end {
+    gap: 4px;
+  }
+  .top-end .btn {
+    padding: 0 8px;
+    font-size: 13px;
   }
 }
