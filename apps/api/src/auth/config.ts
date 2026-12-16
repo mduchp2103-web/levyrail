@@ -30,6 +30,12 @@ export interface SignInConfig {
   /** `LEVYRAIL_SIGNUPS_PER_IP_DAY` (ADR-005 §2.2, default 5): new accounts one IP may create per UTC day. */
   readonly signupsPerIpDay: number;
   /**
+   * `false` when `LEVYRAIL_SIGNUPS_ENABLED=existing` (ADR-005 §8 item 3): sign-in is fully on, by
+   * magic link and by Google/GitHub, for an address that already has an account; an address that
+   * has none gets no account (the verify route answers `503`, nothing is written).
+   */
+  readonly signupsOpen: boolean;
+  /**
    * `LEVYRAIL_FREE_BUDGET_MICROS` (ADR-005 §2.2, default 5 000 000 = 5 USD): the limit of the sample
    * budget, in micro-units. A bigint: money is never a JS number (hard rule 1).
    */
@@ -408,8 +414,8 @@ const FAKES_ALLOWED: readonly RuntimeEnv[] = ["development", "staging"];
 
 function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig | null {
   const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
-  if (enabled !== "true" && enabled !== "false")
-    throw new AuthConfigError("LEVYRAIL_SIGNUPS_ENABLED must be true or false");
+  if (enabled !== "true" && enabled !== "false" && enabled !== "existing")
+    throw new AuthConfigError("LEVYRAIL_SIGNUPS_ENABLED must be true, false or existing");
 
   const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
   if (check !== "fake" && check !== "turnstile")
@@ -467,6 +473,7 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     email,
     humanCheck,
     signupsPerIpDay: int(env, "LEVYRAIL_SIGNUPS_PER_IP_DAY", 5, 1, 10_000),
+    signupsOpen: enabled === "true",
     freeBudgetMicros: micros(
       env,
       "LEVYRAIL_FREE_BUDGET_MICROS",
