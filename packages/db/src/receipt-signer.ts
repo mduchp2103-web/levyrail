@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { DrizzleQueryError, sql } from "drizzle-orm";
 import type { ClaimRef } from "./actions/transitions.js";
 import type { Db } from "./db.js";
 
@@ -26,10 +26,12 @@ const REFUSALS: Readonly<Record<string, ReceiptSignRefusal>> = {
 };
 
 /**
- * A refusal of one of the five classes: the database answered and rolled the statement back, so
- * nothing was stored. The worker acts on `refusal` (ADR-018a §2.4): already signed and erased end
- * the job as done, content changed ends it without a signature, key unusable turns signing off and
- * defers the job, drift is held for manual review. Any other error is rethrown unchanged.
+ * A refusal of one of the five classes: the database answered and nothing was stored. The
+ * statement failed, so the caller's transaction is aborted (25P02): end or defer the job in a NEW
+ * `withOrg` transaction, never in the same one. The worker acts on `refusal` (ADR-018a §2.4):
+ * already signed and erased end the job as done; content changed and drift end it without a
+ * signature (drift is also logged as `receipt_drift`); key unusable turns signing off and defers
+ * the job.
  */
 export class ReceiptSignRefused extends Error {
   override readonly name = "ReceiptSignRefused";
@@ -38,22 +40,45 @@ export class ReceiptSignRefused extends Error {
   }
 }
 
-/** The SQLSTATE of a database error, on the error itself or on drizzle's wrapper's `cause`. */
+/**
+ * Any other failure of a signing call, with a fixed message: drizzle's own error embeds the query's
+ * parameters (the claim token, the payload), which must not reach a log. `code` is the SQLSTATE
+ * when the database answered (nothing committed); `undefined` when it did not (a lost connection:
+ * the outcome is unknown, ADR-018a §2.5, reconcile by a read). `cause` is the driver's error.
+ */
+export class ReceiptSignerDbError extends Error {
+  override readonly name = "ReceiptSignerDbError";
+  constructor(
+    fn: string,
+    readonly code: string | undefined,
+    cause: unknown,
+  ) {
+    super(`${fn} failed`, { cause });
+  }
+}
+
+/** The SQLSTATE of a database error, anywhere on its `cause` chain (drizzle wraps pg's error). */
 function sqlState(err: unknown): string | undefined {
-  for (const e of [err, (err as { cause?: unknown } | null)?.cause]) {
-    const c = (e as { code?: unknown } | null)?.code;
+  let e: unknown = err;
+  for (let i = 0; i < 8 && e !== null && typeof e === "object"; i++) {
+    const c = (e as { code?: unknown }).code;
     if (typeof c === "string") return c;
+    e = (e as { cause?: unknown }).cause;
   }
   return undefined;
 }
 
-async function mapRefusal<T>(run: () => Promise<T>): Promise<T> {
+async function mapRefusal<T>(fn: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
-    const refusal = REFUSALS[sqlState(err) ?? ""];
-    if (refusal !== undefined) throw new ReceiptSignRefused(refusal);
-    throw err;
+    const code = sqlState(err);
+    if (code !== undefined && Object.hasOwn(REFUSALS, code)) {
+      throw new ReceiptSignRefused(REFUSALS[code] as ReceiptSignRefusal);
+    }
+    // The driver's error under drizzle's wrapper carries no parameters.
+    const inner = err instanceof DrizzleQueryError ? err.cause : err;
+    throw new ReceiptSignerDbError(fn, code, inner);
   }
 }
 
@@ -63,7 +88,7 @@ async function mapRefusal<T>(run: () => Promise<T>): Promise<T> {
  * worker adds both). An erased org raises `ReceiptSignRefused("receipt_org_erased")`.
  */
 export async function receiptSignInput(tx: Db, claim: ClaimRef): Promise<Record<string, unknown>> {
-  const r = await mapRefusal(() =>
+  const r = await mapRefusal("receipt_sign_input", () =>
     tx.execute(
       sql`select receipt_sign_input(${claim.jobId}::uuid, ${claim.claimToken}::uuid) as p`,
     ),
@@ -98,7 +123,7 @@ export async function recordReceiptSignature(
   claim: ClaimRef,
   s: ReceiptSignatureInput,
 ): Promise<number> {
-  const r = await mapRefusal(() =>
+  const r = await mapRefusal("record_receipt_signature", () =>
     tx.execute(
       sql`select record_receipt_signature(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
             ${Buffer.from(s.payload)}, ${Buffer.from(s.payloadSha256)}, ${s.kid},
@@ -123,9 +148,11 @@ export async function deferSigningJob(
   claim: ClaimRef,
   runAfter: Date,
 ): Promise<"deferred" | "done"> {
-  const r = await tx.execute(
-    sql`select defer_job(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
+  const r = await mapRefusal("defer_job", () =>
+    tx.execute(
+      sql`select defer_job(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
           ${runAfter.toISOString()}::timestamptz) as o`,
+    ),
   );
   const o = (r as { rows: { o: unknown }[] }).rows[0]?.o;
   if (o !== "deferred" && o !== "done") throw new Error("defer_job: unexpected result");

@@ -2,12 +2,14 @@
 // receiptSignInput, recordReceiptSignature with its five refusal classes, deferSigningJob. Each
 // runs as levyrail_worker in the claimed job's org. Tenants A and B; C for the erasure.
 import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { inspect } from "node:util";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type CheckOutcome,
   type ClaimRef,
   ReceiptSignRefused,
+  ReceiptSignerDbError,
   cmsDrafts,
   deferSigningJob,
   jobs,
@@ -199,6 +201,16 @@ describePg("receipt signer wrappers (worker side, real Postgres)", () => {
     const s = signed(p, 1);
     const short = await outcome(record("A", c, { ...s, signature: s.signature.subarray(1) }));
     expect(short).toBe("23514");
+    // Its error carries a fixed message and the SQLSTATE, never the query's parameters.
+    const err = await record("A", c, { ...s, signature: s.signature.subarray(1) }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(ReceiptSignerDbError);
+    expect((err as ReceiptSignerDbError).message).toBe("record_receipt_signature failed");
+    expect((err as ReceiptSignerDbError).code).toBe("23514");
+    const shown = inspect(err, { depth: 8 });
+    expect(shown).not.toContain(c.claimToken);
+    expect(shown).not.toContain("params");
     // Drift: the stored basis is moved ahead (setup only, guards off), then the content changes.
     expect(await record("A", c, signed(p, 1))).toBe(1);
     await pgx.adminPool.query(`begin;
@@ -234,7 +246,15 @@ describePg("receipt signer wrappers (worker side, real Postgres)", () => {
         ),
       ),
     ).toBe("42501");
-    expect((await job(c.jobId))?.status).toBe("claimed");
+    const runAfter = (await job(c.jobId))?.run_after;
+    expect(
+      await outcome(
+        withOrg(pgx.worker, ten.B.org, (tx) =>
+          deferSigningJob(tx, c, new Date(Date.now() + 3_600_000)),
+        ),
+      ),
+    ).toBe("23514");
+    expect(await job(c.jobId)).toEqual({ status: "claimed", run_after: runAfter });
   });
 
   it("defers a claimed job to run_after, or ends it as done when another job of its kind is queued", async () => {
@@ -417,9 +437,13 @@ describePg("receipt signer wrappers (worker side, real Postgres)", () => {
         const stats = () =>
           queryRows<S>(
             tx,
-            sql`select relname::text as t, seq_scan::int as s,
-                       (coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0))::int as r
-                  from pg_stat_xact_user_tables`,
+            // Rows read: by sequential scans, heap rows fetched, and index entries read (an
+            // index-only scan over a whole index fetches no heap row).
+            sql`select t.relname::text as t, t.seq_scan::int as s,
+                       (coalesce(t.seq_tup_read, 0) + coalesce(t.idx_tup_fetch, 0)
+                        + coalesce((select sum(pg_stat_get_xact_tuples_returned(i.indexrelid))
+                                      from pg_index i where i.indrelid = t.relid), 0))::int as r
+                  from pg_stat_xact_user_tables t`,
           );
         await tx.execute(sql`set local enable_seqscan = off`);
         const before = new Map((await stats()).map((x) => [x.t, x]));
