@@ -3,7 +3,7 @@
 // input), then the whole path with real Merkle proofs and a fake JSON-RPC: an anchor older than
 // the key's untrusted_from raises the result, one between untrusted_from and revoked_at does not.
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   evmAnchorData,
   inclusionPath,
@@ -226,6 +226,62 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
     expect(
       (await verifyReceiptAnchors(receipt, MAIN, trust(f, none))).signatures[0]?.chains[0]?.result,
     ).toBe("wrong_sender");
+  });
+
+  it("reads only the caller's RPC: never the anchor-addresses document, nor a URL or address in the receipt", async () => {
+    const WELL_KNOWN = "https://api.levyrail.test/.well-known/levyrail-anchor-addresses.json";
+    const base = await anchored(revoked, [0]);
+    const [first] = base.anchors as Record<string, unknown>[];
+    // hints a hostile receipt could carry; none of them may be read or trusted
+    const receipt = { ...base, anchor_addresses_url: WELL_KNOWN, anchor_address: ADDR };
+    const seen: { url: string; method: string | undefined; rpc: string }[] = [];
+    const rpc = baseRpc(first, "2026-12-05T12:00:00Z");
+    const spy: typeof fetch = (url, init) => {
+      const body = JSON.parse(init?.body as string) as { jsonrpc: string };
+      seen.push({
+        url: url instanceof Request ? url.url : url.toString(),
+        method: init?.method,
+        rpc: body.jsonrpc,
+      });
+      return rpc(url, init);
+    };
+    const globalSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      // the trusted address comes only from the options: the receipt naming ADDR changes nothing
+      const other = [{ address: OTHER_ADDR, from: "2026-12-01T00:00:00Z" }];
+      const a = await verifyReceiptAnchors(receipt, MAIN, trust(spy, other));
+      expect(a.signatures[0]?.chains[0]?.result).toBe("wrong_sender");
+      const b = await verifyReceiptAnchors(receipt, MAIN, trust(spy));
+      expect(b.signatures[0]?.chains[0]?.result).toBe("anchored");
+      expect(seen.length).toBeGreaterThan(0);
+      for (const r of seen) {
+        expect(r).toEqual({ url: "https://rpc.example", method: "POST", rpc: "2.0" });
+      }
+      const before = seen.length;
+      // an entry naming its own RPC or addresses is out of form: nothing is read for it
+      const hostile = {
+        ...receipt,
+        anchors: [
+          {
+            ...first,
+            chains: (first?.["chains"] as Record<string, unknown>[]).map((c) => ({
+              ...c,
+              rpc_url: WELL_KNOWN,
+            })),
+          },
+          { ...first, anchor_addresses: WELL_KNOWN },
+        ],
+      };
+      const h = await verifyReceiptAnchors(hostile, MAIN, trust(spy));
+      expect(h.signatures.map((x) => [x.chains, x.existed_by])).toEqual([[[], null]]);
+      // without chains in the options nothing is read, even with a fetch given
+      await verifyReceiptAnchors(receipt, MAIN, { fetch: spy });
+      await verifyReceiptAnchors(receipt, MAIN);
+      expect(seen.length).toBe(before);
+      expect(globalSpy).not.toHaveBeenCalled();
+    } finally {
+      globalSpy.mockRestore();
+    }
   });
 
   it("shares existed_by between signatures with equal payload bytes whose signature checked out", async () => {
