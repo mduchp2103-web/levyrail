@@ -869,6 +869,13 @@
       "when": 1797439807573,
       "tag": "0123_receipt_anchor_queue_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1797445912044,
+      "tag": "0124_receipt_anchor_attempt_fns",
+      "breakpoints": true
     }
   ]
 }
