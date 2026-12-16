@@ -84,15 +84,23 @@ is the time Discord made the id, not a clock of the agent's.
      `GET /channels/{channel_id}/permissions/member/{bot_user_id}` (docs `resources/channel`, "Get
      Channel Member Permissions": the computed permissions with roles and overwrites, a stringified
      bitfield). It refuses to read and ends `unknown` / `credential_can_write` (a **new** code)
-     when the field holds Administrator (`1 << 3`), Send Messages (`1 << 11`) or Send Messages in
-     Threads (`1 << 38`), or when the answer cannot be read. The same check runs when the guild is
-     connected;
+     when the field holds any bit of the closed write list, or when the answer cannot be read. The
+     list is Administrator (`1 << 3`), Send Messages (`1 << 11`), Manage Messages (`1 << 13`),
+     Manage Webhooks (`1 << 29`) and Send Messages in Threads (`1 << 38`), values from docs
+     `topics/permissions`. Adding a bit is an amendment of ADR-029. The same check runs when the
+     guild is connected;
   2. the adapter's read goes through a **fixed allowlist of method and path**: `GET` of the two
      channel paths above plus `GET /channels/{id}`. Anything else is refused before it is sent. A
      redirect, a pagination link or a configurable base URL cannot get around it. A CI test is
      red on any other method, any other path, and any link or base URL that leaves the allowlist;
   3. the token is shared by all tenants, so the tenant comes from the connected `guild_id`, never
      from the payload.
+- **What an admin must do.** A server's `@everyone` role usually grants Send Messages, and a bot
+  inherits it. Roles only add, so the guard is met per channel, by a **member overwrite for the
+  verifier bot that denies** Send Messages and Send Messages in Threads (docs `topics/permissions`:
+  member overwrites apply last), and by never giving the bot Administrator, Manage Messages or
+  Manage Webhooks. A channel without that overwrite ends `credential_can_write`, and the connect
+  route lists the channels that pass.
 - This is the template §2 item 1 exception (a credential that could write, guarded) for a
   **fourth provider**: it needs a new maintainer decision (D-d1). Its conditions: the PR is `core`
   with C4 as gate, `docs/audit/scope.md` lists the connector, and the sentence "the bot could be
@@ -135,8 +143,8 @@ A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `ap
 Over a fake of Discord's server that records every request
 (`packages/connectors-verified/test/support/fake-discord.ts`). Template §5 items 1–10, and:
 
-1. The bot holding Send Messages, Administrator or Send Messages in Threads in the channel, or
-   permissions that cannot be read: no read of the message is sent, `credential_can_write`.
+1. The bot holding any bit of the closed write list (Administrator, Send Messages, Manage Messages,
+   Manage Webhooks, Send Messages in Threads) in the channel, or permissions that cannot be read: no read of the message is sent, `credential_can_write`.
 2. A channel of another guild named in the payload: refused at prepare.
 3. Empty `content` from a bot without the intent: `scope_missing`, never a pass, whatever the plan's hash.
 4. The snowflake time decides, not the `timestamp` string.
@@ -151,7 +159,8 @@ Over a fake of Discord's server that records every request
 ## 10. Runbook for the maintainer
 
 `docs/runbook/discord.md`: creating the Levyrail application and bot, requiring the OAuth2 code
-grant, the Message Content intent, the authorisation URL with the two permissions, a test server,
+grant, the Message Content intent, the authorisation URL with the two permissions, the member
+overwrite that denies the bot Send Messages in each channel, a test server,
 what the receipt says, removing the bot, verification at 75 servers. It ships with the connect PR
 and is numbered step by step; no secret is ever pasted in a chat.
 
