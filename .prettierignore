@@ -17,3 +17,7 @@ docs/WORKING_AGREEMENT.md
 # Written by `pnpm --filter @levyrail/web generate` from apps/api/openapi.json.
 apps/web/src/generated
 packages/sdk-ts/src/generated
+# Type declarations copied unchanged from a published package: their SHA-256 is checked.
+integrations/agentkit/vendor
+# Written by npm for the isolated AgentKit check (its own lockfile, outside the workspace).
+integrations/agentkit/compat/package-lock.json

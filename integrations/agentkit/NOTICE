@@ -1,0 +1,10 @@
+Levyrail
+Copyright 2026 Đỗ Minh Đức, trading as Levyrail
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It is part of the Levyrail repository; see LICENSING.md at the repository root
+for which parts of that repository are open source and which are not.
+
+The files under vendor/agentkit-0.10.4/ marked "Vendored" are type declarations from
+@coinbase/agentkit 0.10.4, licensed under the Apache License, Version 2.0, by their authors. They are
+used only to check this package's types and are not part of its build.

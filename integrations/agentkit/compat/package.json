@@ -1,0 +1,10 @@
+{
+  "name": "levyrail-agentkit-compat",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The isolated check of @levyrail/agentkit against the real AgentKit (ADR-024 §2.1). Not in the pnpm workspace: its own npm lockfile, installed with npm ci.",
+  "type": "module",
+  "dependencies": {
+    "@coinbase/agentkit": "0.10.4"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "@levyrail/agentkit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Levyrail action provider for AgentKit: propose, read and report actions over the public v1 API, through @levyrail/sdk.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mduchp2103-web/levyrail.git",
+    "directory": "integrations/agentkit"
+  },
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@levyrail/sdk": "workspace:*"
+  },
+  "peerDependencies": {
+    "@coinbase/agentkit": "^0.10.4",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@levyrail/mcp-server": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "3.25.76",
+    "zod-to-json-schema": "3.25.2"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=20"
+  }
+}

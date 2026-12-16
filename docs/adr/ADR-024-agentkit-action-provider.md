@@ -36,6 +36,13 @@ PR that creates it adds its row to `LICENSING.md` and its own `LICENSE` and `NOT
       transaction.
   - The EIP-3009 typed data and the x402 payment header are written in the package, with vectors.
   - Any other runtime dependency is named and justified in the PR that adds it.
+  - AgentKit is a peer dependency the package never imports. `src/agentkit.ts` states only the part
+    of its types the package uses; `tsc` checks it against the declarations of the pinned version,
+    vendored unchanged with that version and each file's SHA-256 in a header. The workspace installs
+    no peer by itself, so AgentKit is not in the repository's install. An isolated check, with its
+    own committed npm lockfile outside the workspace and `npm ci`, runs the package against the real
+    AgentKit; its output goes in each PR of the package until a CI job runs it. The peer range is
+    the tested minimum up to the next breaking version (`^`), never `*`.
 - **Entry:** `levyrailActionProvider({ apiKey, baseUrl? })` returns an `ActionProvider`. `apiKey` is
   required and is the agent's Levyrail API key. `baseUrl` defaults to the production origin and
   follows the SDK's rule: `https://`, or `http://` to a loopback host only.
