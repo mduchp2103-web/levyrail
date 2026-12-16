@@ -275,6 +275,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/onboarding`                            | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
+| `GET /v1/agents/verified-rate`                  | session | –                   | `planned`     | C3 contract, C1 db (§4.18, ADR-016)  |
 | `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -1690,6 +1691,70 @@ a client where the caller linked no chat. The answer says nothing about another 
 own reads; it never shows a step as done from a guess. An agent that will connect through remote MCP
 (ADR-011a, proposed) holds OAuth tokens rather than an API key: `agent_key` is revisited when that
 lands.
+
+### 4.18 `GET /v1/agents/verified-rate` — each agent's verified rate (ADR-016, `planned`)
+
+The private dashboard's per-agent numbers (ADR-016). Session only, any person of the org; no CSRF (a
+read). Without a session it is `401`. A key is refused as on the other session routes: an agent key
+gets `403 wrong_principal_kind`, a person's key `403 session_required` (§6.4). A cookie and a key
+together get `400 ambiguous_credentials`. **An agent can never read its own rate** (ADR-016 §5).
+
+Query, all optional:
+
+- `since`, `until`: RFC 3339 instants, the window `since <= created_at < until` (ADR-016 §2.4).
+  The defaults are `until` = the request's time and `since` = `until` − 30 days. A value that is
+  not RFC 3339, a window with `since >= until`, or one longer than 366 days is
+  `400 validation_failed`, with `errors[]` naming `since` or `until`: never an empty answer.
+- `agent_id`: one agent. A value that is not one of the org's agents, or not a UUID, gives an empty
+  `agents` list, never `404` or `403`, so it says nothing about another org (ADR-016 §2.5).
+
+The org is the session's (the client org when the session acts for a client, §6.3a). Every agent of
+that org is listed, also one with no action in the window: zero counts and `verified_rate_bp: null`.
+The agents of a client org never appear in the agency's answer, nor the reverse.
+
+```json
+{
+  "window": { "since": "2026-11-16T10:00:00Z", "until": "2026-12-16T10:00:00Z" },
+  "agents": [
+    {
+      "agent_id": "01900000-0000-7000-8000-0000000000a1",
+      "agent_name": "Content agent",
+      "proposed": 51,
+      "denied_by_policy": 2,
+      "rejected": 1,
+      "invalidated": 0,
+      "lapsed": 1,
+      "pending": 2,
+      "execution_failed": 1,
+      "unknown": 1,
+      "verification_failed": 1,
+      "verified": 42,
+      "not_checked": 0,
+      "sandbox": 7,
+      "finished": 45,
+      "verified_rate_bp": 9333
+    }
+  ]
+}
+```
+
+- **Classes.** Each counted action is in exactly one class, from its current state, in ADR-016
+  §2.1's order. `proposed` is the total of the ten classes; `sandbox` is counted apart and is in no
+  class (ADR-016 §2.2).
+- **The rate.** `finished = verified + verification_failed + execution_failed + unknown +
+not_checked`. `verified_rate_bp` is `floor(10000 × verified / finished)`, in basis points
+  (0–10000, an integer), and `null` when `finished < 5` ("not enough data"). Only `verified` counts
+  as good (rule 6). `not_checked` and `unknown` count against it (ADR-016 §2.3).
+- **Counts are integers**, a JSON number each. They are counts, not money (rule 1 does not apply).
+- **Order:** by `agent_name`, then `agent_id`. There is no paging: an org's agents fit in one
+  answer (§1.9 limits).
+- **Wording** (ADR-016 §2.6, rule 10): a client shows it as "verified rate", always with its
+  denominator and window ("42 of 45 finished actions verified · last 30 days"). It is never shown as
+  a trust score, a rating, a certification or a bare percentage. It is never on the public receipt,
+  its badge or the signed receipt payload. It is not a guarantee or a compliance claim.
+
+The answer is computed when asked; nothing is stored. A later class or field is an additive change
+(§1.9), and a client ignores a field it does not know. No new problem code: §1.7 and §6.7.
 
 ## 5. Still open
 
