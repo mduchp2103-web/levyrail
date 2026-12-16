@@ -1,7 +1,9 @@
 // The chain-neutral part of the on-chain check `chain_payment` (ADR-019, ADR-019a §2 and §3a; spec
 // §4.14a): the reading each chain file produces, the one judge that turns two sources' readings into
 // a result, the nonce and its two encodings, and the transaction-id form per network. A chain file
-// never decides `pass`; this file does, once, for both families. Pure: no network, no clock.
+// never decides `pass`; this file does, once, for both families. Pure: no network, no clock (the
+// asset registry of `@levyrail/assets` is a file shipped with the code).
+import { findByChainAndAddress } from "@levyrail/assets";
 import { jcs, jcsSha256 } from "@levyrail/contracts";
 import {
   CHAIN_PAYMENT_REASONS,
@@ -93,13 +95,29 @@ export interface ChainReading {
   readonly facts: readonly ChainFact[];
 }
 
-/** One source's answer: a reading, or why there is none. */
+/**
+ * One source's answer: a reading, or why there is none. `unsupported_version` is Solana's JSON-RPC
+ * error -32015 to `getTransaction` (a version above the one asked for): the source finds the
+ * transaction but will not show it. Only both sources answering it is a result (ADR-019a §3a.6).
+ */
 export type SourceAnswer =
   | { readonly label: string; readonly kind: "reading"; readonly reading: ChainReading }
   | {
       readonly label: string;
-      readonly kind: "not_found" | "unreachable" | "unusable";
+      readonly kind: "not_found" | "unreachable" | "unusable" | "unsupported_version";
     };
+
+/**
+ * The decimals of a Solana asset Levyrail lists, or `null` (ADR-019a §3a.1, C4 7753774526): USDC
+ * only, by the asset registry's symbol and kind, which holds its address and decimals with their
+ * source. A Solana approval of another asset ends `unsupported_transaction` until a listed entry
+ * brings its decimals.
+ */
+export const solanaListedDecimals = (network: string, asset: string): number | null => {
+  if (familyOf(network) !== "solana") return null;
+  const found = findByChainAndAddress(network, asset);
+  return found?.symbol === "USDC" && found.kind === "stablecoin" ? found.decimals : null;
+};
 
 /** What was approved (ADR-019 §2.1): the check compares with this, never with the report. */
 export interface Approved {
@@ -370,8 +388,12 @@ const ownersHold = (r: ChainReading, a: Approved, payer: string, payee: string):
  */
 const approvalOk = (input: JudgeInput): boolean => {
   const a = input.approved;
-  const form = familyOf(a.network) === "evm" ? EVM_ADDRESS : SOLANA_ADDRESS;
+  // The listed asset is part of the approval's form, so an unlisted one ends before the sources'
+  // state (steps 3–6): it is Levyrail's own approval that cannot be checked (§3a.1).
+  const evm = familyOf(a.network) === "evm";
+  const form = evm ? EVM_ADDRESS : SOLANA_ADDRESS;
   return (
+    (evm || solanaListedDecimals(a.network, a.asset) !== null) &&
     [a.wallet, a.pay_to, a.asset, input.accounts.payer, input.accounts.payee].every((x) =>
       form.test(x),
     ) &&
@@ -490,6 +512,12 @@ export const judge = (input: JudgeInput): Judgement => {
       return unknownOf("not_found", true);
     if (x.kind === "unreachable" || y.kind === "unreachable") return none("source_unreachable");
     if (x.kind === "unusable" || y.kind === "unusable") return none("source_unusable");
+    // -32015 is Solana's answer only: on another family it is a source out of form (step 4)
+    if (
+      family !== "solana" &&
+      (x.kind === "unsupported_version" || y.kind === "unsupported_version")
+    )
+      return none("source_unusable");
     // Step 4 before step 5: each reading is checked on its own before the two are compared.
     for (const s of [x, y])
       if (s.kind === "reading" && !(wellFormed(s.reading) && ofTheApproval(s.reading, input)))
@@ -499,7 +527,9 @@ export const judge = (input: JudgeInput): Judgement => {
       return judgeReading(x.reading, input.approved, input.solana_fallback);
     }
     // One finds it and the other does not: never `not_found`, never a pass on one source.
+    // One -32015 beside a reading or a `not_found` is the same disagreement (§3a.6).
     if (x.kind !== y.kind) return none("sources_disagree");
+    if (x.kind === "unsupported_version") return none("unsupported_transaction_version");
     return none("not_found");
   } catch {
     // Never a verdict, and never a throw, from input the judge could not handle.
