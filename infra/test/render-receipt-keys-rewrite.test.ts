@@ -45,7 +45,8 @@ describe("the dashboard serves the receipt keys from its own origin", () => {
   it("proxies no other /.well-known/ path, and no wildcard that would cover one", () => {
     const wellKnown = routes.filter((r) => r.source.startsWith("/.well-known/"));
     expect(wellKnown.map((r) => r.source)).toEqual([KEYS]);
+    // A `*` in any source starting at /.well-known (`/.well-known*`, `/.well-known/*`) covers more than one file.
     for (const r of routes)
-      if (/^https?:\/\//.test(r.destination)) expect(r.source).not.toBe("/.well-known/*");
+      if (r.source.startsWith("/.well-known")) expect(r.source).not.toContain("*");
   });
 });

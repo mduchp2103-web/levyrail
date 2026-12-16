@@ -421,8 +421,9 @@ services:
 
   # ------------------------------------------------------------------ the dashboard (static)
   # One origin for the dashboard and the API (ADR-002): the site rewrites /v1/*, /public/* and the one
-  # receipt keys path to the API, so cookies are first-party and no CORS is needed. The API address below is the one Render
-  # gives a service named levyrail-api; with a custom domain, change it (runbook).
+  # receipt keys path to the API, so cookies are first-party and no CORS is needed. The API address
+  # below is the one Render gives a service named levyrail-api; with a custom domain, change it
+  # (runbook).
   - type: web
     name: levyrail-web
     runtime: static
