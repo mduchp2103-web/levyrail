@@ -10,6 +10,7 @@ import {
   type SourceAnswer,
   evidenceOf,
   judge,
+  solanaListedDecimals,
   nonceEncodings,
   readingDigest,
   transactionIdOf,
@@ -394,7 +395,12 @@ describe("the evidence", () => {
     const e = ev(input);
     expect(e.payer).toBe(SOL_W);
     expect(e.payee).toBe(SOL_P);
-    expect(e.chain_specific).toEqual({ family: "solana", outer: 2, inner: null });
+    expect(e.chain_specific).toEqual({
+      family: "solana",
+      outer: 2,
+      inner: null,
+      recent_blockhash: "H".repeat(44),
+    });
     expect(e.sources).toEqual([
       { label: "operator-a", reading_version: 1, reading_sha256: readingDigest(reading("solana")) },
       { label: "operator-b", reading_version: 1, reading_sha256: readingDigest(reading("solana")) },
@@ -642,8 +648,13 @@ describe("the review of the judge (red before, green after)", () => {
     // a base58 block hash and an inner index reach the evidence
     const inner = solana(both(reading("solana", { transfers: [sol({ position: sat(2, 1) })] })));
     const ie = ev(inner);
-    expect(ie.chain_specific).toEqual({ family: "solana", outer: 2, inner: 1 });
-    expect(ie.block).toEqual({ number: "24000000", hash: "H".repeat(44) });
+    expect(ie.chain_specific).toEqual({
+      family: "solana",
+      outer: 2,
+      inner: 1,
+      recent_blockhash: "H".repeat(44),
+    });
+    expect(ie.block).toEqual({ number: "24000000", hash: null });
   });
 });
 
@@ -973,5 +984,107 @@ describe("the transaction in the reading (C4 OK 7749023420, item 3)", () => {
     // a reported id in upper case is normalised before the comparison
     expect(run(base(both(ok), { transaction: `0x${"AB".repeat(32)}` }))).toEqual(["pass", ""]);
     expect(readingDigest(ok)).not.toBe(readingDigest(other));
+  });
+});
+
+describe("the Solana block in the evidence (ADR-019a §3a.6, C4 7753774526)", () => {
+  it("shows the slot with no hash, and the recent blockhash beside the transfer", () => {
+    const sat = (outer: number, inner: number) => ({ family: "solana" as const, outer, inner });
+    const e = ev(solana(both(reading("solana", { transfers: [sol({ position: sat(2, 1) })] }))));
+    expect(e.block).toEqual({ number: "24000000", hash: null });
+    expect(e.chain_specific).toEqual({
+      family: "solana",
+      outer: 2,
+      inner: 1,
+      recent_blockhash: "H".repeat(44),
+    });
+    // Base keeps its block hash
+    expect(ev(base(both(reading("evm")))).block?.hash).not.toBeNull();
+  });
+
+  it("reads a Solana block hash out of base58 form as unusable, never a verdict", () => {
+    const at = (hash: string) =>
+      run(solana(both(reading("solana", { block: { ...reading("solana").block, hash } }))));
+    expect(at("H".repeat(44))).toEqual(["pass", ""]);
+    for (const hash of ["abc", "H".repeat(45), `0x${"cd".repeat(32)}`, "0".repeat(44)])
+      expect(at(hash), hash).toEqual(["unknown", "source_unusable"]);
+    // a failed transaction keeps the slot only: its recent blockhash is in the reading's digest
+    const failed = ev(solana(both(reading("solana", { succeeded: false, transfers: [] }))));
+    expect([failed.block, failed.chain_specific]).toEqual([
+      { number: "24000000", hash: null },
+      null,
+    ]);
+  });
+});
+
+describe("Solana's -32015 answer and its listed asset (ADR-019a §3a.1, §3a.6)", () => {
+  const newer = (label: string): SourceAnswer => ({ label, kind: "unsupported_version" });
+  const one = (label: string, kind: "unreachable" | "unusable"): SourceAnswer => ({ label, kind });
+  const read = (label: string): SourceAnswer => ({
+    label,
+    kind: "reading",
+    reading: reading("solana"),
+  });
+
+  it("is unsupported_transaction_version, terminal, from both sources only", () => {
+    const { j } = judged(solana([newer("operator-a"), newer("operator-b")]));
+    expect([j.result, j.reason, j.terminal]).toEqual([
+      "unknown",
+      "unsupported_transaction_version",
+      true,
+    ]);
+  });
+
+  it("is a source out of form on Base, beside any answer", () => {
+    const evmRead = (label: string): SourceAnswer => ({
+      label,
+      kind: "reading",
+      reading: reading("evm"),
+    });
+    for (const other of [newer("operator-b"), evmRead("operator-b"), notFound("operator-b")]) {
+      expect(run(base([newer("operator-a"), other]))).toEqual(["unknown", "source_unusable"]);
+      const swapped = { ...other, label: "operator-a" } as SourceAnswer;
+      expect(run(base([swapped, newer("operator-b")]))).toEqual(["unknown", "source_unusable"]);
+    }
+  });
+
+  it("ends one -32015 by the other source's answer", () => {
+    for (const [other, reason] of [
+      [read("operator-b"), "sources_disagree"],
+      [notFound("operator-b"), "sources_disagree"],
+      [one("operator-b", "unreachable"), "source_unreachable"],
+      [one("operator-b", "unusable"), "source_unusable"],
+    ] as const) {
+      expect(run(solana([newer("operator-a"), other]))).toEqual(["unknown", reason]);
+      const swapped = { ...other, label: "operator-a" } as SourceAnswer;
+      expect(run(solana([swapped, newer("operator-b")]))).toEqual(["unknown", reason]);
+    }
+  });
+
+  it("ends a Solana approval of an asset the registry does not list as USDC", () => {
+    const devnet = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+    const of = (network: string, asset: string) =>
+      solana(both(reading("solana")), {
+        approved: { ...solana([]).approved, network, asset },
+      });
+    // the mainnet mint on devnet, a listed asset that is not USDC (EURC), a mint the registry does
+    // not hold, a network it does not hold, and devnet USDC, which the registry does not list yet
+    for (const input of [
+      of(devnet, SOL_USDC),
+      of("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr"),
+      of("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", SOL_X),
+      of("solana:4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z", SOL_USDC),
+      of(devnet, "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"),
+    ])
+      expect(judge(input)).toMatchObject({ reason: "unsupported_transaction", terminal: true });
+    // before the sources' state: an unreachable source does not change it
+    const down = solana([newer("operator-a"), one("operator-b", "unreachable")], {
+      approved: { ...solana([]).approved, asset: SOL_X },
+    });
+    expect(run(down)).toEqual(["unknown", "unsupported_transaction"]);
+    // the listed USDC passes, with its decimals from the registry
+    expect(run(solana(both(reading("solana"))))).toEqual(["pass", ""]);
+    expect(solanaListedDecimals("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", SOL_USDC)).toBe(6);
+    expect(solanaListedDecimals("eip155:8453", USDC)).toBeNull();
   });
 });
