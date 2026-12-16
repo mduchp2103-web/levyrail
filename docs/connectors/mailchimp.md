@@ -33,8 +33,15 @@ Levyrail can approve that only as `http.request`, which ends `self_reported`. Th
   Levyrail never claims, that anything was sent or delivered.
 - `account` is optional: the org's only live account of that provider if absent (F1 §2); the beta
   has one account per provider (F1 §5). The account stores the **data center** (the part of the
-  API host before `.api.mailchimp.com`, for example `us19`) read from the credential at connect and
-  never taken from a payload or a response (§5).
+  API host before `.api.mailchimp.com`, for example `us19`) read from the credential at connect
+  (the key's suffix, or the `dc` field of the OAuth metadata call, never its `api_endpoint`), checked
+  against the form of §5, and **at read time taken only from the account row**, never from a payload
+  or a response. The account also stores Mailchimp's own `account_id` (read once at connect) and
+  **the audience ids the person entered** at connect (at most 20; a `need-migration` for C1, template
+  §4 step 3). Prepare refuses a `list_id` that is not on that list with `422 invalid_payload` /
+  `account_mismatch` (nothing is sent, hard rule 2), and the worker re-checks it before the read:
+  a list removed meanwhile is `unknown` / `account_mismatch`, nothing sent. Levyrail never lists
+  audiences from Mailchimp, so the credential's reach is not widened by the connector (D-m4).
 - The agent writes with **its own** Mailchimp credential (delegated, F1 §1). Levyrail never writes.
 
 ## 2. Estimate and money
@@ -53,31 +60,32 @@ reads → receipt. No new route. No reported id: `unknown` / `reported_missing`.
 `VERIFIED` only if all of these hold. A failing check is `mismatch`; no usable answer is `unknown`,
 never a pass and never a fail. The API is pinned to the `/3.0/` path.
 
-1. **Found.** The read by the reported campaign id (any form other than letters and digits of the
-   expected length is `unknown` / `malformed`, to check the form) returns one campaign whose own
-   `id` equals the reported one; `404` (to check) is `unknown` / `item_not_found` (a deleted
-   campaign, or one in another Mailchimp account: the read goes only to the account's own data
-   center and a campaign of another account is not found, to check); a body that is not one campaign
-   is `unknown` / `malformed`.
-2. **Belongs to the payload and the account.** `recipients.list_id` equals the payload's `list_id`
-   (`mismatch` / `wrong_parent`). A payload naming another org's audience is refused at prepare
-   only to the extent Levyrail can know it: Levyrail stores no audience list, so the check is the
-   read itself (an audience of another Mailchimp account cannot be the one of a campaign the
-   account's credential reads, to check). The data center comes from the account row, never from the
-   response (§5).
+1. **Found.** The reported campaign id must match `^[A-Za-z0-9]{1,20}$` before the URL is built (any
+   other form, `../` included, is `unknown` / `malformed` and nothing is sent; the real length is
+   to check). The read returns one campaign whose own `id` equals the reported one; `404` (to check)
+   is `unknown` / `item_not_found` (a deleted campaign, or one in another Mailchimp account: the read
+   goes only to the account's own data center, and a campaign of another account is not found, to
+   check); a body that is not one campaign is `unknown` / `malformed`.
+2. **Belongs to the payload and the account.** The payload's `list_id` is on the account's stored
+   list (§1: refused at prepare, and re-checked before the read), and `recipients.list_id` equals it
+   (`mismatch` / `wrong_parent`). A campaign with no recipients yet (a null or missing
+   `recipients.list_id`; Mailchimp allows it, to check) is `mismatch` / `wrong_parent`, not
+   `malformed`. The data center comes from the account row (§1).
 3. **Made for this action.** `create_time` (to check the resolution; ISO with an offset, parsed to
    an instant) is compared with the moment the execution token was issued, as the Slack read does
    (F1 §4a.1): at or after the token passes; in an **earlier second** it is `mismatch` /
    `object_older_than_token`; before the token but **inside the token's own second** is `unknown` /
    `same_second_as_token`. A campaign that was already there before the token proves nothing, even
    with the right subject.
-4. **What was approved.** `settings.subject_line` equals the payload's exactly, compared as
+4. **What was approved.** `settings.subject_line` equals the payload's exactly (a missing or null one is `mismatch` / `title`), compared as
    Mailchimp returns it (to check whether it trims or encodes it): a difference is `mismatch` /
    `title`. `status` is the draft status (`save`, to check the name): any other status (`sent`,
    `sending`, `schedule`, `paused`) is `mismatch` / `status`, so a campaign that has already left
    draft never passes as "created".
 5. **Used once.** The evidence key is `(org_id, "mailchimp", "<data center>/campaign/<campaign id>")`
-   (F1 §4a.3) with **no time** in it (a campaign id never changes, to check). A second action naming
+   (F1 §4a.3) with **no time** in it (a campaign id never changes, to check). Campaign ids are
+   unique per data center, to check; if they are not, the key is qualified by the account's
+   `account_id` stored at connect, which also catches a reconnect with another account's key. A second action naming
    a campaign already verified is `mismatch` / `object_reused`.
 
 A `401` or `403` is `unknown` / `no_credential` only when Mailchimp's error body says the key is
@@ -99,21 +107,28 @@ claimed about consent of the recipients, deliverability, or whether the audience
 - **Why it is the exception:** neither offers a read-only credential (the key and the OAuth token
   both act as the user; decision relayed in `docs/audit/scope.md` §4 item 11). The adapter holds
   read-only by itself. The five guards:
-  1. **Fixed allowlist of method and path.** The adapter's only request is `GET` of
-     `/3.0/campaigns/{id}` with the query of §1; any other method, any other path and any query key
-     outside `fields` is refused before it is sent. Pagination links, redirects and a configurable
-     base URL cannot get around it: there is no pagination in this read, the port follows no
-     redirect, and the host is built as `https://<data center>.api.mailchimp.com` from the account's
-     stored data center, which must match `^[a-z]{2,3}[0-9]{1,2}$` (to check the form) before it is
-     used, so a data center taken from a key or a response cannot point the read elsewhere.
+  1. **Fixed allowlist of method, host, path and query.** The adapter's only read is `GET` of
+     `/3.0/campaigns/{id}` with a **fixed** `fields` value (the key and the value are constants); any
+     other method, host, path, query key or query value is refused before it is sent, at the point
+     of the final send, so a retry wrapper checks it again. Pagination links, redirects and a
+     configurable base URL cannot get around it: there is no pagination in this read, the port
+     follows no redirect, and the host is built exactly as `https://<data center>.api.mailchimp.com`
+     from the account's stored data center, which must match `^[a-z]{2,3}[0-9]{1,2}$` (to check the
+     form) before it is used. **Connect time:** the calls made with the credential at connect are
+     listed here too, each with its method, host and path (to check which exist: a ping or account
+     read on the same host, and for OAuth the token exchange and the metadata call on Mailchimp's
+     login host), and each is in the allowlist and the test. If connect needs none, this paragraph
+     says so.
   2. **A CI test** that goes red on any `POST`, `PUT`, `PATCH` or `DELETE`, on a path outside the
-     allowlist, and on a base URL, host or redirect that leaves `*.api.mailchimp.com`.
+     allowlist, on a query key or value outside the fixed one, and on a host other than exactly
+     `<data center>.api.mailchimp.com` (a base URL, a redirect, a data center of the wrong form).
   3. **`core`:** the PR is `core` and C4 reviews it, whoever wrote it.
   4. **`docs/audit/scope.md`** lists the connector, why its credential can write, and the guard.
   5. **The sentence shown before connect:** "Mailchimp issues no read-only key. Levyrail only reads
-     one campaign you name, and the key can do more than that; revoke it in Mailchimp to remove
-     the access." It ships in or before the PR that lets Mailchimp connect.
-- **Missing or revoked:** `unknown` / `no_credential`, no read sent. A refresh token does not exist
+     one campaign at a time and never writes, but the key itself can do more than that, including
+     sending email to your audiences; revoke it in Mailchimp to remove the access." It ships in or before the PR that lets Mailchimp connect.
+- **Missing credential:** `unknown` / `no_credential`, no read sent. **Revoked key:** found only by
+  the read's `401` (§4). `scope_missing` does not apply: Mailchimp keys have no scopes. A refresh token does not exist
   for Mailchimp OAuth tokens (to check): none to refresh.
 
 ## 6. What the receipt says
@@ -147,6 +162,11 @@ spec §4.16). The default policy's answer for the type is the same as for the F1
 - **D-m2: the data center.** Proposal: stored on the account row at connect, parsed from the key's
   suffix (or from the OAuth metadata call), validated against the form of §5 guard 1, and shown to
   the person. A `need-migration` for C1 (template §4 step 3).
+- **D-m4: the audience list.** Proposal: the person enters the audience ids at connect and the
+  account row stores them (the cap is 20; the migration is C1's). The alternative, listing audiences
+  from Mailchimp, adds a second allowlisted read and pagination to guard 1 for no gain; a payload
+  without a check at prepare would deviate from template §2 item 4 and §5 item 6 and is not
+  proposed.
 - **D-m3: scope of the type.** Proposal: drafts only, as in §1. The send type waits for a decision
   of its own: it is irreversible and mails real people.
 
@@ -154,7 +174,9 @@ spec §4.16). The default policy's answer for the type is the same as for the F1
 
 The cases of template §5 over a fake Mailchimp that records every request
 (`packages/connectors-verified/test/support/fake-mailchimp.ts`, pattern of `fake-shopify.ts`), then
-the provider's own: the allowlist tests of §5 guard 2 (a write method, another path, a query key
+the provider's own: a `list_id` not on the account's list (`422 invalid_payload` / `account_mismatch`, nothing sent); a
+campaign with no recipients and one with no subject (`mismatch` / `wrong_parent` and `title`); a
+reported id with `../` (`malformed`, nothing sent); the allowlist tests of §5 guard 2 (a write method, another path, a query key
 outside `fields`, a data center that does not match the form, a redirect and a base URL that leave
 `*.api.mailchimp.com`); an audience that differs from the payload's (`mismatch` / `wrong_parent`); a
 campaign made in an earlier second (`mismatch`), inside the token's second (`unknown` /
