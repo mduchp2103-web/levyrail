@@ -220,6 +220,48 @@ def test_each_trusted_address_until_one_is_the_sender() -> None:
     assert got.signatures[0].chains[0].result == "wrong_sender"
 
 
+def test_it_reads_only_the_callers_rpc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never the anchor-addresses document, nor a URL or address the receipt names."""
+    well_known = "https://api.levyrail.test/.well-known/levyrail-anchor-addresses.json"
+    base = anchored(REVOKED, [0])
+    first = base["anchors"][0]
+    # hints a hostile receipt could carry; none of them may be read or trusted
+    receipt = {**base, "anchor_addresses_url": well_known, "anchor_address": ADDR}
+    seen: list[tuple[str, str]] = []
+    rpc = base_rpc(first, "2026-12-05T12:00:00Z")
+
+    def spy(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+        seen.append((url, json.loads(body)["jsonrpc"]))
+        return rpc(url, body, timeout)
+
+    def no_network(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("the default transport was used")
+
+    monkeypatch.setattr("levyrail._anchor_onchain._urllib_post", no_network)
+    # the trusted address comes only from the options: the receipt naming ADDR changes nothing
+    other = trust([TrustedAnchorAddress(OTHER_ADDR, "2026-12-01T00:00:00Z")])
+    a = verify_receipt_anchors(receipt, MAIN, chains=other, post=spy)
+    assert a.signatures[0].chains[0].result == "wrong_sender"
+    b = verify_receipt_anchors(receipt, MAIN, chains=trust(), post=spy)
+    assert b.signatures[0].chains[0].result == "anchored"
+    assert seen and set(seen) == {("https://rpc.example", "2.0")}
+    before = len(seen)
+    # an entry naming its own RPC or addresses is out of form: nothing is read for it
+    hostile = {
+        **receipt,
+        "anchors": [
+            {**first, "chains": [{**c, "rpc_url": well_known} for c in first["chains"]]},
+            {**first, "anchor_addresses": well_known},
+        ],
+    }
+    h = verify_receipt_anchors(hostile, MAIN, chains=trust(), post=spy)
+    assert [(x.chains, x.existed_by) for x in h.signatures] == [((), None)]
+    # without chains in the options nothing is read, even with a post given
+    verify_receipt_anchors(receipt, MAIN, post=spy)
+    verify_receipt_anchors(receipt, MAIN)
+    assert len(seen) == before
+
+
 def test_existed_by_is_shared_by_equal_payloads_that_checked_out() -> None:
     # entry 0 by the revoked key, entry 1 by the active key, same payload; only entry 1 anchored
     both = by_name("valid beside revoked anchored: valid")["receipt"]
