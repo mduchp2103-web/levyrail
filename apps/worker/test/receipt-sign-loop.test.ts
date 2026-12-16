@@ -51,8 +51,7 @@ it("signing off: other jobs of both tenants run, signing jobs are never claimed;
       return on;
     },
     key: null,
-    refresh: vi.fn((d: unknown, now: Date) => {
-      expect(d).toBe(db);
+    refresh: vi.fn((_d: unknown, now: Date) => {
       refreshed.push(now.getTime() - START);
       // The row checks out from the third claim on.
       if (refreshed.length >= 3) on = true;
@@ -92,6 +91,8 @@ it("signing off: other jobs of both tenants run, signing jobs are never claimed;
   );
   // The gate is asked before every claim.
   expect(gate.refresh).toHaveBeenCalledTimes(4);
+  // Asserted here, not inside the mock: the loop catches what refresh throws.
+  for (const c of gate.refresh.mock.calls) expect(c[0]).toBe(db);
   expect(refreshed.slice(0, 3)).toEqual([0, 0, 1_000]);
   // While off: no signing kind in the claim; the other jobs of both tenants ran.
   for (const k of kinds.slice(0, 2)) {
