@@ -94,7 +94,9 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
       const owned = await findOwnedAction(tx, principal, id);
       return owned === undefined
         ? null
-        : buildReceipt(tx, key.orgId, id, currency, deps.receiptIssuer ?? null);
+        : buildReceipt(tx, key.orgId, id, currency, deps.receiptIssuer ?? null, () => {
+            deps.logger?.error("receipt: the signing fields could not be read");
+          });
     });
     return receipt === null ? notFound() : c.json(receipt, 200);
   });

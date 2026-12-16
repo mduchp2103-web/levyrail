@@ -665,6 +665,8 @@ export async function buildReceipt(
   currency: string,
   /** The API's `LEVYRAIL_RECEIPT_ISSUER`; unset: the receipt has no signing fields (ADR-018 §4). */
   issuer: string | null = null,
+  /** Called (no detail) when the signing fields could not be read: the receipt is then served without them. */
+  onSigningError?: () => void,
 ): Promise<ActionReceiptV1> {
   const [a] = await tx
     .select()
@@ -960,7 +962,18 @@ export async function buildReceipt(
   };
   // An erased org's receipt carries neither field (ADR-018a §2.8: its signatures are deleted with the
   // marker, and the reader refuses it, so there is no erasure oracle).
-  const signing = erasedAt !== null ? null : await readSigningFields(tx, a.id, issuer);
+  // A failed read of them must not make the receipt unreadable: it is served as before signing existed
+  // (neither field, which the contract admits), and the failure is reported without detail. It is the
+  // last read of this function, so a database error that aborts the snapshot transaction costs nothing
+  // more (the caller's commit of an aborted read-only transaction is a rollback).
+  let signing: Awaited<ReturnType<typeof readSigningFields>> = null;
+  if (erasedAt === null) {
+    try {
+      signing = await readSigningFields(tx, a.id, issuer);
+    } catch {
+      onSigningError?.();
+    }
+  }
   return checked(
     ActionReceiptV1,
     signing === null ? receipt : { ...receipt, ...signing },

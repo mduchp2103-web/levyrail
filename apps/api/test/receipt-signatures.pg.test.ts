@@ -38,6 +38,7 @@ import {
   queryRows,
 } from "../../../packages/db/test/pg.js";
 import { createApp } from "../src/index.js";
+import { projectPublicReceipt } from "../src/public-receipt.js";
 import { PEPPER, call } from "./actions-harness.js";
 
 const CHECK_URL = "https://shop.example.com/orders/1234";
@@ -377,6 +378,137 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
     expect(await (await app.request(`/public/receipts/${publicIdOther}`)).json()).toEqual(
       pubOtherBefore,
     );
+  });
+
+  const reasonOf = async (m: Made, a = app) => {
+    const r = ActionReceiptV1.parse(await (await private_(m, a)).json());
+    return { reason: r.unsigned_reason, signatures: r.signatures };
+  };
+  /** Setup only, as the owner with the jobs guard off: no signing job of the action is pending. */
+  const noSigningJob = (actionId: string) =>
+    pgx.adminPool.query(`begin;
+      alter table jobs disable trigger user;
+      update jobs set status = 'cancelled', lease_until = null, claim_token = null
+       where action_id = '${actionId}' and kind in ('receipt_sign', 'receipt_resign')
+         and status in ('queued', 'claimed');
+      alter table jobs enable trigger user;
+      commit;`);
+
+  it("serves each unsigned reason on the private receipt, parsed with the contract: sandbox, held for review beside an older signature, before signing started", async () => {
+    // sandbox: a sandbox action is never signed
+    const ts = await delegatedTenant(pgx, `SgX${String(++n)}`, 1_000_000n);
+    const msb = await made(ts);
+    await pgx.adminPool.query(`begin;
+      alter table actions disable trigger user;
+      update actions set sandbox = true where id = '${msb.action}';
+      alter table actions enable trigger user;
+      commit;`);
+    expect(await reasonOf(msb)).toEqual({ reason: "sandbox", signatures: [] });
+    // held for review beside an older signature: the content moved and the stored basis is ahead of
+    // the action's (setup only, as the owner), which the writer would refuse as drift
+    const th = await delegatedTenant(pgx, `SgH${String(++n)}`, 1_000_000n);
+    const mh = await made(th);
+    await signIt(th, mh.action, 1);
+    await verify(th, mh.action, "public", new Date(T0.getTime() + 7000));
+    expect((await reasonOf(mh)).reason).toBe("not_signed_yet");
+    await pgx.adminPool.query(`begin;
+      alter table receipt_signatures disable trigger user;
+      update receipt_signatures set basis_event_seq = basis_event_seq + 100 where action_id = '${mh.action}';
+      alter table receipt_signatures enable trigger user;
+      commit;`);
+    const held = await reasonOf(mh);
+    expect(held.reason).toBe("held_for_review");
+    expect(held.signatures).toHaveLength(1);
+    const heldPublic = await publish(th, mh.action, true);
+    const hp = PublicReceiptV1.parse(
+      await (await app.request(`/public/receipts/${heldPublic}`)).json(),
+    );
+    expect(hp.unsigned_reason).toBe("held_for_review");
+    expect(hp.signatures).toHaveLength(1);
+    // before signing started: an issuer with no key yet, and no signing job pending
+    const tb = await delegatedTenant(pgx, `SgB${String(++n)}`, 1_000_000n);
+    const mb = await made(tb);
+    await noSigningJob(mb.action);
+    const noKey = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      receiptIssuer: "https://api.no-key-yet.example",
+    });
+    expect(await reasonOf(mb, noKey)).toEqual({
+      reason: "before_signing_started",
+      signatures: [],
+    });
+    // the same action under an issuer that has a key: not signed yet
+    expect((await reasonOf(mb)).reason).toBe("not_signed_yet");
+  });
+
+  it("the public projection fails closed on the signing fields: both or neither, never a non-public reason", async () => {
+    const t = await delegatedTenant(pgx, `SgP${String(++n)}`, 1_000_000n);
+    const m = await made(t);
+    await signIt(t, m.action, 1);
+    const priv = ActionReceiptV1.parse(await (await private_(m)).json());
+    const base = projectPublicReceipt(priv);
+    expect(base?.signatures).toEqual(priv.signatures);
+    expect(base?.unsigned_reason).toBeNull();
+    const forced = (over: Record<string, unknown>) => ({ ...priv, ...over }) as ActionReceiptV1;
+    // one field alone is left out, never copied half
+    const sigsOnly = projectPublicReceipt(forced({ unsigned_reason: undefined }));
+    expect(sigsOnly).not.toBeNull();
+    expect(Object.hasOwn(sigsOnly ?? {}, "signatures")).toBe(false);
+    expect(Object.hasOwn(sigsOnly ?? {}, "unsigned_reason")).toBe(false);
+    const reasonOnly = projectPublicReceipt(forced({ signatures: undefined }));
+    expect(reasonOnly).not.toBeNull();
+    expect(Object.hasOwn(reasonOnly ?? {}, "signatures")).toBe(false);
+    expect(Object.hasOwn(reasonOnly ?? {}, "unsigned_reason")).toBe(false);
+    // a reason a public receipt never has: the whole receipt is refused (the route's generic 404)
+    for (const reason of ["sandbox", "test_network"])
+      expect(
+        projectPublicReceipt(forced({ signatures: [], unsigned_reason: reason })),
+        reason,
+      ).toBeNull();
+  });
+
+  it("serves the receipt without both fields, and logs without detail, when they cannot be read", async () => {
+    const t = await delegatedTenant(pgx, `SgR${String(++n)}`, 1_000_000n);
+    const m = await made(t);
+    await signIt(t, m.action, 1);
+    const publicId = await publish(t, m.action, true);
+    const logged: unknown[][] = [];
+    const logApp = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      receiptIssuer: ISS,
+      logger: { error: (...a: unknown[]) => void logged.push(a) },
+    });
+    // Setup only, as the owner: the runtime role cannot run the reader (a database error that would
+    // abort the snapshot transaction without a savepoint).
+    await pgx.adminPool.query(
+      "revoke execute on function receipt_unsigned_reason(uuid, text) from levyrail_app",
+    );
+    try {
+      const priv = await private_(m, logApp);
+      expect(priv.status).toBe(200);
+      const body = (await priv.json()) as Record<string, unknown>;
+      expect(ActionReceiptV1.safeParse(body).success).toBe(true);
+      expect(Object.hasOwn(body, "signatures")).toBe(false);
+      expect(Object.hasOwn(body, "unsigned_reason")).toBe(false);
+      const pub = await logApp.request(`/public/receipts/${publicId}`);
+      expect(pub.status).toBe(200);
+      const pubBody = (await pub.json()) as Record<string, unknown>;
+      expect(PublicReceiptV1.safeParse(pubBody).success).toBe(true);
+      expect(Object.hasOwn(pubBody, "signatures")).toBe(false);
+      // two fixed lines, no error object, no id, no SQL
+      expect(logged).toEqual([
+        ["receipt: the signing fields could not be read"],
+        ["public receipt: the signing fields could not be read"],
+      ]);
+    } finally {
+      await pgx.adminPool.query(
+        "grant execute on function receipt_unsigned_reason(uuid, text) to levyrail_app",
+      );
+    }
+    // restored: the fields are served again
+    expect((await reasonOf(m)).reason).toBeNull();
   });
 
   it("an erased org's receipt carries neither field (no oracle), the other tenant's is unchanged", async () => {
