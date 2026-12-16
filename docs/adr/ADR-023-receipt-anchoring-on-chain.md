@@ -795,6 +795,35 @@ receipt field and nothing on chain.
 - **An erasure in flight** makes `record_anchor_batch` wait on the erasure gate and then fail with
   `LRE01` instead of `anchor_batch_mismatch`. Nothing is stored either way; the worker treats both
   the same (§3: one fresh read, then an alert and a 1-hour deferral).
+- **`record_anchor_state` (PR 3b-ii(b)): the worker's transitions.**
+  `record_anchor_state(job, claim, state, reason, attempt, from_address, sent, evidence, fee_paid)
+→ seq`. The claim is checked first, before any lock or write. Base takes the anchor address's
+  lock, then the batch's; Solana the batch's only. Each call writes one event (`made_by` `worker`,
+  `seq` the batch's last + 1), at most one attempt update and its jobs, in one transaction (rule 3).
+  Once the (batch, chain) has an `anchored` event, every state is refused. Anything not in this
+  table is `check_violation`:
+
+  | Job   | State, reason                                         | Needs                                                                                                                                 | Attempt           | Jobs                                      |
+  | ----- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------- |
+  | send  | `sent`                                                | the latest attempt, no event about it yet; `sent` true or false                                                                       | `sent_at` if true | send done; a check queued in 1 min        |
+  | send  | `pending`, `insufficient_funds`/`fee_cap`             | no attempt                                                                                                                            | –                 | send again in 6 h                         |
+  | send  | `failed`, `nonce_consumed` (Base)                     | its `from_address`, no attempt                                                                                                        | –                 | send again in 1 h (`LRA03` until cleared) |
+  | check | `anchored`                                            | a non-final attempt (any, after a replacement), `evidence`, `fee_paid`                                                                | `fee_paid`        | check done                                |
+  | check | `expired` (Solana)                                    | the latest non-final attempt; `evidence.finalized_block_height` above its `last_valid_block_height`, `evidence.signature_found` false | –                 | check done; a send queued now             |
+  | check | `failed`, no reason (Base, reverted)                  | the latest non-final attempt; `evidence.receipt_status` 0 from both sources, `fee_paid`                                               | `fee_paid`        | check done; a send queued now             |
+  | check | `failed`, `nonce_consumed` (Base)                     | the latest non-final attempt; the event takes its address                                                                             | –                 | check done; no send (waits for a person)  |
+  | check | `unknown` (Base), none/`not_found`/`sources_disagree` | the latest non-final attempt, recorded 24 h or more ago                                                                               | –                 | check again in 1 h                        |
+  - `sent` false is a send job reclaimed after a crash: its outcome is unknown, so it is never sent
+    again (rule 5) and `sent_at` stays null.
+  - A new send follows only an attempt that can never land: `expired` and a reverted `failed`, each
+    with its reads stored. So the events' evidence check widens: evidence comes with `anchored`,
+    `expired` and a `failed` with no reason, and only with those.
+  - `fee_paid` is an integer in the chain's smallest unit (wei, lamports), written once per attempt.
+    An attempt without it has an unknown fee, never 0 (rule 7).
+  - A check read that settles nothing writes no event; the worker defers the check job
+    (`defer_anchor_job`, backoff 1 min doubling to 1 h, §5.3 item 3).
+  - A job put back while one of its queue key is queued ends as done; a new job is not queued when
+    one of its key is.
 
 ## 7. Rejected
 
