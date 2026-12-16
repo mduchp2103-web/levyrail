@@ -161,8 +161,8 @@ def instant_ms(t: Any) -> int | None:
     """An RFC 3339 time as an instant in whole milliseconds since 1970, the digits after them
     dropped (the signer truncates, never rounds: migration 0116), or None when it is not one. A
     date or time that does not exist (30 February, hour 24, a second 60) is None, never moved to
-    another day. Years before 0100 are None, as in the TypeScript SDK (`Date.UTC` reads 0-99 as
-    1900-1999, so the date does not come back unchanged)."""
+    another day. Years 0001-0099 are read as written, as in the TypeScript SDK; year 0000 is None
+    (datetime has no year 0)."""
     if not isinstance(t, str):
         return None
     m = _RFC3339.fullmatch(t)
@@ -170,7 +170,7 @@ def instant_ms(t: Any) -> int | None:
         return None
     year, month, day, hour, minute, second = (int(m.group(k)) for k in range(1, 7))
     ms = int((m.group(7) or "").ljust(3, "0")[:3])
-    if year < 100 or hour > 23 or minute > 59 or second > 59:
+    if year < 1 or hour > 23 or minute > 59 or second > 59:
         return None
     try:
         days = date(year, month, day).toordinal() - _EPOCH
