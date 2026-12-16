@@ -1,6 +1,8 @@
 // The receipt-level verdict (ADR-018 §6 "The receipt-level verdict", amended by #1388): every entry
 // of `signatures[]` is verified, the newest signed version decides, and its payload is compared
-// with what the receipt shows. Off-line: the JWKS is an argument. Never throws.
+// with what the receipt shows. Off-line: the JWKS is an argument. A receipt or JWKS out of form
+// gives a result, never an exception; only a runtime without Web Crypto Ed25519 throws (as
+// `verifyReceipt`).
 import { canonicalBytes } from "./canonicalize.js";
 import { type ComparedField, compareReceipt } from "./compare.js";
 import type { SignedReceiptPayload } from "./payload.js";
@@ -67,8 +69,12 @@ export const verifyReceiptSignatures = async (
   options?: VerifyOptions | null,
 ): Promise<ReceiptVerdict> => {
   const r = obj(receipt);
-  const reason = r !== null && typeof r.unsigned_reason === "string" ? r.unsigned_reason : null;
-  const entries = r?.signatures;
+  const own = (k: string): unknown => (r !== null && Object.hasOwn(r, k) ? r[k] : undefined);
+  const rawReason = own("unsigned_reason");
+  const reason = typeof rawReason === "string" ? rawReason : null;
+  // any value but null or absent means the content shown is not the signed one (step 4)
+  const fixedOnly = rawReason !== null && rawReason !== undefined;
+  const entries = own("signatures");
   if (entries === undefined || (Array.isArray(entries) && entries.length === 0))
     return { result: "unsigned", receipt_version: null, unsigned_reason: reason };
   const malformedAll: ReceiptVerdict = {
@@ -81,15 +87,21 @@ export const verifyReceiptSignatures = async (
   const checked: Checked[] = [];
   for (const raw of entries) {
     const e = obj(raw);
-    const label = e?.receipt_version;
+    const field = (k: string): unknown => (e !== null && Object.hasOwn(e, k) ? e[k] : undefined);
+    const label = field("receipt_version");
     if (e === null || !Number.isSafeInteger(label) || (label as number) < 1) return malformedAll;
     const version = label as number;
-    const v = await verifyReceipt(typeof e.jws === "string" ? e.jws : "", jwks, options);
+    const v = await verifyReceipt(
+      typeof field("jws") === "string" ? (field("jws") as string) : "",
+      jwks,
+      options,
+    );
     const said = v.payload ?? v.untrusted_payload;
     // step 2: the labels must be the JWS's own, and the payload the receipt's action
     const labelsDiffer =
-      e.kid !== v.kid ||
-      (said !== undefined && (said.receipt_version !== version || said.action_id !== r?.action_id));
+      field("kid") !== v.kid ||
+      (said !== undefined &&
+        (said.receipt_version !== version || said.action_id !== own("action_id")));
     const result: SignatureResult = labelsDiffer ? "malformed" : v.result;
     const payload = labelsDiffer ? undefined : v.payload;
     checked.push(
@@ -99,7 +111,8 @@ export const verifyReceiptSignatures = async (
     );
   }
 
-  // step 3: the newest version decides; within it the best result wins
+  // step 3: the newest version decides; within it the best result wins. An entry is grouped by
+  // its label, which step 2 made equal to its payload's `receipt_version` wherever one is readable.
   const newest = Math.max(...checked.map((c) => c.version));
   const mine = checked.filter((c) => c.version === newest);
   const best = mine.reduce((a, b) => (rank(b.result) < rank(a.result) ? b : a));
@@ -114,7 +127,6 @@ export const verifyReceiptSignatures = async (
   const result = best.result as "valid" | "valid_key_retired";
 
   // step 4: compare with the receipt shown
-  const fixedOnly = reason !== null;
   const comparison = compareReceipt(first, receipt, { fixedOnly });
   if (comparison.result === "payload_mismatch")
     return {

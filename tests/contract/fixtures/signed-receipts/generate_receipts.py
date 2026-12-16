@@ -217,6 +217,54 @@ case("reason set, v1 UNKNOWN under a receipt showing SUCCEEDED",
          entry(ACTIVE, payload(1, execution__status="UNKNOWN", execution__closed_at=None))]),
      "older_version_signed", 1, "valid")
 
+# Review additions: duplicate checks, public receipts of other types, reasons out of form, and the
+# rest of ADR-018 §6's list
+DUP = payload(1, verification__checks=[CHECK, CHECK])
+case("two equal signed checks shown as such", shown(DUP, signatures=[entry(ACTIVE, DUP)]), "valid", 1)
+case("two equal signed checks, one shown replaced by another",
+     shown(DUP, signatures=[entry(ACTIVE, DUP)],
+           verification={"status": "VERIFIED", "results": [CHECK, LINK]}),
+     "payload_mismatch", 1, "valid", ["verification.checks"])
+NOTION = payload(1, type="notion.create_page", target=DROP)
+NOTION_PUBLIC = {
+    "schema": "levyrail.public_receipt.v1",
+    "action_id": ACTION,
+    "type": "notion.create_page",
+    "snapshot": {"hash": NOTION["snapshot"]["hash"]},
+    "verification": {"checks": [CHECK]},
+    "signatures": [entry(ACTIVE, NOTION)],
+    "unsigned_reason": None,
+}
+case("a public receipt of another type, without execution or status", NOTION_PUBLIC, "valid", 1)
+cms_public = public(V1, signatures=[GOOD])
+del cms_public["execution"]
+case("a public cms.publish_post receipt without its execution", cms_public, "payload_mismatch", 1,
+     "valid", ["execution.status", "execution.closed_at"])
+for value, label in [(0, "0"), (False, "false"), ({}, "an object")]:
+    case(f"unsigned_reason {label}: not the signed content", shown(V2, value, signatures=[GOOD]),
+         "older_version_signed", 1, "valid")
+case("reason set, the newest entry invalid_signature",
+     shown(V2, "not_signed_yet",
+           signatures=[{**entry(ACTIVE, V2), "jws": jws.flip_payload_byte(entry(ACTIVE, V2)["jws"])},
+                       GOOD]),
+     "invalid_signature", 2)
+NO_TARGET = payload(1, target=DROP)
+case("a payload without target, a cms_post receipt with a host",
+     shown(NO_TARGET, signatures=[entry(ACTIVE, NO_TARGET)],
+           target={"kind": "cms_post", "host": HOST}),
+     "payload_mismatch", 1, "valid", ["target.host"])
+no_target_public = public(V1, signatures=[entry(ACTIVE, NO_TARGET)])
+case("a payload without target, a public receipt with a host", no_target_public,
+     "payload_mismatch", 1, "valid", ["target.host"])
+case("reason set, a different closed_at under a final status",
+     shown(V2, "not_signed_yet", signatures=[GOOD],
+           execution={"status": "SUCCEEDED", "closed_at": "2026-12-16T14:00:01.000Z"}),
+     "payload_mismatch", 1, "valid", ["execution.closed_at"])
+case("reason set on the public receipt", public(V2, "not_signed_yet", signatures=[GOOD]),
+     "older_version_signed", 1, "valid")
+case("a retired and an active signature over one payload", shown(V1, signatures=[GOOD, entry(RETIRED, V1)]),
+     "valid", 1)
+
 doc = {
     "_about": "The receipt-level verdict (ADR-018 §6, amended by #1388): each case gives a receipt "
     "as shown (only the fields the verdict reads, with signatures[] and unsigned_reason), the JWKS to "

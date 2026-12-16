@@ -43,18 +43,35 @@ const at = (x: unknown, ...path: string[]): unknown =>
     return o !== null && Object.hasOwn(o, k) ? o[k] : undefined;
   }, x);
 
-const RFC3339 = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/;
+const RFC3339 =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/;
 /**
  * An RFC 3339 time as an instant in whole milliseconds, the digits after them dropped (the signer
- * truncates, never rounds: migration 0116), or `null` when it is not one.
+ * truncates, never rounds: migration 0116), or `null` when it is not one. A date or time that does
+ * not exist (30 February, hour 24, year 0, a second 60) is `null`, never moved to another day.
  */
 export const instantMs = (t: unknown): number | null => {
   if (typeof t !== "string") return null;
   const m = RFC3339.exec(t);
   if (m === null) return null;
-  const [, base, fraction = "", zone] = m;
-  const ms = Date.parse(`${base ?? ""}.${fraction.padEnd(3, "0").slice(0, 3)}${zone ?? ""}`);
-  return Number.isNaN(ms) ? null : ms;
+  const n = (k: number): number => Number(m[k] ?? "0");
+  const [year, month, day, hour, minute, second] = [n(1), n(2), n(3), n(4), n(5), n(6)];
+  const ms = Number((m[7] ?? "").padEnd(3, "0").slice(0, 3));
+  if (year < 1 || hour > 23 || minute > 59 || second > 59) return null;
+  const local = Date.UTC(year, month - 1, day, hour, minute, second, ms);
+  const back = new Date(local);
+  // the components must come back unchanged: no overflow into the next day or month
+  if (
+    back.getUTCFullYear() !== year ||
+    back.getUTCMonth() !== month - 1 ||
+    back.getUTCDate() !== day
+  )
+    return null;
+  if (m[8] === "Z") return local;
+  const [offH, offM] = [n(10), n(11)];
+  if (offH > 23 || offM > 59) return null;
+  const offset = (offH * 60 + offM) * 60_000;
+  return m[9] === "+" ? local - offset : local + offset;
 };
 const sameInstant = (a: unknown, b: unknown): boolean => {
   if (a === null || b === null) return a === b;
@@ -84,16 +101,19 @@ const checkKey = (check: unknown, result: unknown, checkedAt: unknown): string |
 const signedKeys = (checks: readonly SignedCheck[]): string[] =>
   checks.map((c) => checkKey(c.check, c.result, c.checked_at) ?? "");
 
-/** The private receipt's checks are its verification results, as an exact set. */
+/**
+ * The private receipt's checks are its verification results, as an exact set: the same entries,
+ * each as many times (a payload keeps two equal checks, so this is a multiset compare).
+ */
 const privateChecksMatch = (receipt: unknown, checks: readonly SignedCheck[]): boolean => {
   const results = at(receipt, "verification", "results");
   if (!Array.isArray(results)) return false;
   const shown = results.map((r) => checkKey(at(r, "check"), at(r, "result"), at(r, "checked_at")));
   if (shown.includes(null)) return false;
   const want = signedKeys(checks);
-  return shown.length === want.length && new Set(shown).size === shown.length
-    ? want.every((k) => shown.includes(k))
-    : false;
+  if (shown.length !== want.length) return false;
+  const [x, y] = [[...(shown as string[])].sort(), [...want].sort()];
+  return x.every((k, i) => k === y[i]);
 };
 
 /** Each passing check the public receipt shows must be in the payload; the payload may hold more. */
@@ -132,9 +152,13 @@ export const compareReceipt = (
   differ("target.host", sameHost(payload.target?.host, shownHost(receipt, isPublic)));
 
   const execution = at(receipt, "execution");
+  // A public receipt shows its execution and verification status exactly for a managed
+  // `cms.publish_post` (spec §6.6); on that type they must be there, so leaving them out cannot
+  // hide a signed `FAILED`. A private receipt always shows both.
+  const cms = at(receipt, "type") === "cms.publish_post";
+  const showsExecution = !isPublic || cms || execution !== undefined;
   const final = payload.execution.status === "SUCCEEDED" || payload.execution.status === "FAILED";
-  if (options?.fixedOnly !== true || final) {
-    // "where the receipt shows them": a public receipt always shows both, a private one too
+  if (showsExecution && (options?.fixedOnly !== true || final)) {
     differ("execution.status", at(execution, "status") === payload.execution.status);
     differ(
       "execution.closed_at",
@@ -144,8 +168,8 @@ export const compareReceipt = (
   if (options?.fixedOnly !== true) {
     const v = payload.verification;
     const status = at(receipt, "verification", "status");
-    // the public receipt shows its status only when VERIFIED (spec §6.6)
-    differ("verification.status", isPublic && status === undefined ? true : status === v.status);
+    const showsStatus = !isPublic || cms || status !== undefined;
+    if (showsStatus) differ("verification.status", status === v.status);
     if (!isPublic)
       differ("verification.evidence_level", at(receipt, "evidence_level") === v.evidence_level);
     differ(

@@ -40,7 +40,8 @@ describe("verifyReceiptSignatures (ADR-018 §6)", () => {
     // the payload comes back only for a verdict that rests on a signature that counts
     const signed = ["valid", "valid_key_retired", "older_version_signed"].includes(v.result);
     expect(v.payload !== undefined, c.name).toBe(signed);
-    expect(v.unsigned_reason).toBe(c.receipt.unsigned_reason ?? null);
+    const reason = c.receipt.unsigned_reason;
+    expect(v.unsigned_reason).toBe(typeof reason === "string" ? reason : null);
   });
 
   it("covers every result of ADR-018 §6 but the one ADR-023 adds", () => {
@@ -156,7 +157,15 @@ describe("instantMs", () => {
       7,
       null,
       "2026-13-40T00:00:00Z",
+      "2026-02-30T00:00:00Z",
+      "2026-04-31T00:00:00Z",
+      "2026-12-16T24:00:00Z",
+      "2026-12-16T14:60:00Z",
+      "2026-12-16T14:00:60Z",
+      "0000-01-01T00:00:00Z",
+      "2026-12-16T14:00:00+24:00",
     ])
       expect(instantMs(t), String(t)).toBeNull();
+    expect(instantMs("2028-02-29T00:00:00Z")).toBe(Date.parse("2028-02-29T00:00:00.000Z"));
   });
 });
