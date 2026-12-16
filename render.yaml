@@ -324,8 +324,8 @@ services:
       # carries the same password.
       - key: LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD
         sync: false
-      # The name of that role, for roles-report (the last step of release.sh): the migration defaults it to
-      # this name, roles-report has no default and would list the real login as a stranger in levyrail_auth.
+      # The name of that role, for roles-report (the last step of release.sh). The migration and roles-report
+      # default to this name when the password above is set; it is declared so that the name is explicit.
       - key: LEVYRAIL_AUTH_RUNTIME_ROLE
         value: levyrail_auth_runtime
       # The password of the worker's login role levyrail_worker_runtime (ADR-015 §2.4): another value than

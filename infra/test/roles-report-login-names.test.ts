@@ -30,6 +30,10 @@ describe("loginRoleNames", () => {
     expect(loginRoleNames({ LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: pw }).auth).toBeUndefined();
     expect(loginRoleNames({ LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD: pw }).worker).toBeUndefined();
   });
+  it("does not default a login whose password is empty (the migration step refuses an empty password and creates nothing)", () => {
+    expect(loginRoleNames({ LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD: "" }).auth).toBeUndefined();
+    expect(loginRoleNames({ LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD: "" }).worker).toBeUndefined();
+  });
   it("lets a given name win and an empty one switch the login off", () => {
     expect(
       loginRoleNames({
@@ -51,5 +55,12 @@ describe("loginRoleNames", () => {
     const names = loginRoleNames(env);
     expect(names.auth).toBe(cfg.authRuntimeRole);
     expect(names.worker).toBe(cfg.workerRuntimeRole);
+  });
+  it("agrees with the migration step when neither password is set", () => {
+    const cfg = loadMigrateConfig(base);
+    expect(loginRoleNames(base).auth).toBe(cfg.authRuntimeRole);
+    expect(loginRoleNames(base).worker).toBe(cfg.workerRuntimeRole);
+    expect(cfg.authRuntimeRole).toBeUndefined();
+    expect(cfg.workerRuntimeRole).toBeUndefined();
   });
 });

@@ -188,18 +188,23 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
 }
 
 /**
- * The names of the auth and worker logins the report expects. The same rule as the migration step
- * (`apps/migrate/src/config.ts`): a name given in the environment wins (an empty string means "not
- * configured"); unset, the login is the default name when its password is set (the job then creates
- * it), and not configured otherwise. Without this a service that has the password but not the name
- * is reported as having no login while the migration created one (staging, cb47acb8).
+ * The names of the auth and worker logins the report expects. The same default as the migration
+ * step (`apps/migrate/src/config.ts`): a name given in the environment wins; unset, the login is
+ * the default name when its password is a non-empty string (the job then creates it, and it refuses
+ * an empty password and creates nothing), and not configured otherwise. Without this a service
+ * that has the password but not the name is reported as having no login while the migration
+ * created one (staging, cb47acb8). One difference stays, on purpose: a name set to "" is refused
+ * by the job and read here as "not configured", which accepts only the owner (the stricter
+ * outcome).
  */
 export function loginRoleNames(env: Readonly<Record<string, string | undefined>>): {
   readonly auth: string | undefined;
   readonly worker: string | undefined;
 } {
   const pick = (name: string | undefined, password: string | undefined, fallback: string) =>
-    name === "" ? undefined : (name ?? (password === undefined ? undefined : fallback));
+    name === ""
+      ? undefined
+      : (name ?? (password === undefined || password === "" ? undefined : fallback));
   return {
     auth: pick(
       env.LEVYRAIL_AUTH_RUNTIME_ROLE,
