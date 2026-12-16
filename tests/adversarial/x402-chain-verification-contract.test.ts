@@ -29,8 +29,8 @@ describe("implemented x402 chain contracts (ADR-019, ADR-019a, ADR-004c)", () =>
   it.todo("#1342 records a late settlement against the ADR's correct accounting month");
 });
 
+// Source-count and label checks run in packages/connectors-verified/test/chain-shared.test.ts.
 describe("payment rollout and provider gates (ADR-019a, ADR-024)", () => {
-  it.todo("#1437 enforces the published source-count and label rules before accepting evidence");
   it.todo("#1427 keeps mainnet reads disabled by default");
   it.todo("#1427 refuses a payment above the configured mainnet limit");
   it.todo("#1419 routes an AgentKit payment through the normal policy and approval gates");
