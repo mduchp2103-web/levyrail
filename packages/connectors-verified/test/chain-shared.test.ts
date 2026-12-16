@@ -1015,3 +1015,61 @@ describe("the Solana block in the evidence (ADR-019a §3a.6, C4 7753774526)", ()
     ]);
   });
 });
+
+describe("Solana's -32015 answer and its listed asset (ADR-019a §3a.1, §3a.6)", () => {
+  const newer = (label: string): SourceAnswer => ({ label, kind: "unsupported_version" });
+  const one = (label: string, kind: "unreachable" | "unusable"): SourceAnswer => ({ label, kind });
+  const read = (label: string): SourceAnswer => ({
+    label,
+    kind: "reading",
+    reading: reading("solana"),
+  });
+
+  it("is unsupported_transaction_version, terminal, from both sources only", () => {
+    const { j } = judged(solana([newer("operator-a"), newer("operator-b")]));
+    expect([j.result, j.reason, j.terminal]).toEqual([
+      "unknown",
+      "unsupported_transaction_version",
+      true,
+    ]);
+  });
+
+  it("is a source out of form on Base", () => {
+    expect(run(base([newer("operator-a"), newer("operator-b")]))).toEqual([
+      "unknown",
+      "source_unusable",
+    ]);
+  });
+
+  it("ends one -32015 by the other source's answer", () => {
+    for (const [other, reason] of [
+      [read("operator-b"), "sources_disagree"],
+      [notFound("operator-b"), "sources_disagree"],
+      [one("operator-b", "unreachable"), "source_unreachable"],
+      [one("operator-b", "unusable"), "source_unusable"],
+    ] as const) {
+      expect(run(solana([newer("operator-a"), other]))).toEqual(["unknown", reason]);
+      const swapped = { ...other, label: "operator-a" } as SourceAnswer;
+      expect(run(solana([swapped, newer("operator-b")]))).toEqual(["unknown", reason]);
+    }
+  });
+
+  it("ends a Solana approval of an unlisted asset unsupported_transaction, whatever is read", () => {
+    const devnet = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+    const of = (network: string, asset: string) =>
+      solana(both(reading("solana")), {
+        approved: { ...solana([]).approved, network, asset },
+      });
+    // the mainnet mint on devnet, a mint that is not USDC, and a network with no listed mint
+    for (const input of [
+      of(devnet, SOL_USDC),
+      of("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", SOL_X),
+      of("solana:4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z", SOL_USDC),
+    ])
+      expect(judge(input)).toMatchObject({ reason: "unsupported_transaction", terminal: true });
+    // the listed USDC of each network is accepted
+    expect(judge(of(devnet, "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU")).reason).not.toBe(
+      "unsupported_transaction",
+    );
+  });
+});

@@ -93,13 +93,26 @@ export interface ChainReading {
   readonly facts: readonly ChainFact[];
 }
 
-/** One source's answer: a reading, or why there is none. */
+/**
+ * One source's answer: a reading, or why there is none. `unsupported_version` is Solana's JSON-RPC
+ * error -32015 to `getTransaction` (a version above the one asked for): the source finds the
+ * transaction but will not show it. Only both sources answering it is a result (ADR-019a §3a.6).
+ */
 export type SourceAnswer =
   | { readonly label: string; readonly kind: "reading"; readonly reading: ChainReading }
   | {
       readonly label: string;
-      readonly kind: "not_found" | "unreachable" | "unusable";
+      readonly kind: "not_found" | "unreachable" | "unusable" | "unsupported_version";
     };
+
+/**
+ * The listed USDC mint of each Solana network (ADR-019a §3a.1, C4 7753774526). A Solana approval
+ * of another asset ends `unsupported_transaction` until a closed-list entry brings its decimals.
+ */
+export const SOLANA_USDC: Readonly<Record<string, string>> = {
+  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+};
 
 /** What was approved (ADR-019 §2.1): the check compares with this, never with the report. */
 export interface Approved {
@@ -370,8 +383,10 @@ const ownersHold = (r: ChainReading, a: Approved, payer: string, payee: string):
  */
 const approvalOk = (input: JudgeInput): boolean => {
   const a = input.approved;
-  const form = familyOf(a.network) === "evm" ? EVM_ADDRESS : SOLANA_ADDRESS;
+  const evm = familyOf(a.network) === "evm";
+  const form = evm ? EVM_ADDRESS : SOLANA_ADDRESS;
   return (
+    (evm || (Object.hasOwn(SOLANA_USDC, a.network) && SOLANA_USDC[a.network] === a.asset)) &&
     [a.wallet, a.pay_to, a.asset, input.accounts.payer, input.accounts.payee].every((x) =>
       form.test(x),
     ) &&
@@ -499,7 +514,11 @@ export const judge = (input: JudgeInput): Judgement => {
       return judgeReading(x.reading, input.approved, input.solana_fallback);
     }
     // One finds it and the other does not: never `not_found`, never a pass on one source.
+    // One -32015 beside a reading or a `not_found` is the same disagreement (§3a.6).
     if (x.kind !== y.kind) return none("sources_disagree");
+    // Solana's answer only: on another family it is a source out of form
+    if (x.kind === "unsupported_version")
+      return none(family === "solana" ? "unsupported_transaction_version" : "source_unusable");
     return none("not_found");
   } catch {
     // Never a verdict, and never a throw, from input the judge could not handle.

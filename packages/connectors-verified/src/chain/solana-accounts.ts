@@ -13,6 +13,9 @@ export const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 export const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
 /** The longest base58 text read: 1232 bytes (a whole transaction) are at most 1683 characters. */
 const MAX_DATA = 2_048;
+/** The runtime's seed bounds: 16 seeds with the bump (`MAX_SEEDS`), 32 bytes each. */
+const MAX_SEEDS = 15;
+const MAX_SEED_BYTES = 32;
 
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]*$/;
@@ -64,9 +67,11 @@ const D = (((-121665n * pow(121666n, P - 2n)) % P) + P) % P;
  * As curve25519-dalek's `decompress`: a non-canonical `y` (≥ p) is reduced, not refused, and the
  * sign bit is ignored, so x = 0 with the sign bit set is on the curve (`@solana/kit` refuses that
  * one case; no hash of `findProgramAddress` meets it in practice). `d·y² + 1` is never 0, since
- * −1/d is not a square, so the zero ratio comes only from y = ±1.
+ * −1/d is not a square, so the zero ratio comes only from y = ±1. Only 32 bytes encode a point:
+ * any other length is none (a hash of `findProgramAddress` is always 32).
  */
 export const onCurve = (bytes: Uint8Array): boolean => {
+  if (bytes.length !== 32) return false;
   let y = 0n;
   for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(bytes[i] ?? 0);
   y = (y & ((1n << 255n) - 1n)) % P;
@@ -78,13 +83,15 @@ export const onCurve = (bytes: Uint8Array): boolean => {
 /**
  * `findProgramAddress`: the first bump from 255 down to 1 whose hash is off the curve, as the
  * runtime tries them (bump 0 never: `for _ in 0..u8::MAX` from 255). `isOnCurve` is
- * the curve test, a parameter only so that a test can make every hash land on the curve.
+ * the curve test, a parameter only so that a test can make every hash land on the curve. As the
+ * runtime: at most 16 seeds with the bump, so 15 here, each at most 32 bytes; else nothing.
  */
 export const programAddress = (
   seeds: readonly Uint8Array[],
   program: Uint8Array,
   isOnCurve: (bytes: Uint8Array) => boolean = onCurve,
 ): string | null => {
+  if (seeds.length > MAX_SEEDS || seeds.some((seed) => seed.length > MAX_SEED_BYTES)) return null;
   for (let bump = 255; bump >= 1; bump--) {
     const h = createHash("sha256");
     for (const seed of seeds) h.update(seed);
