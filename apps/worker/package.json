@@ -18,6 +18,7 @@
     "@levyrail/contracts": "workspace:*",
     "@levyrail/db": "workspace:*",
     "@levyrail/notify": "workspace:*",
+    "@levyrail/sdk": "workspace:*",
     "@levyrail/taxid": "workspace:*",
     "@levyrail/vat-info": "workspace:*",
     "drizzle-orm": "^0.45.4",

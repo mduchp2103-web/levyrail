@@ -15,6 +15,8 @@ import { createCounter, ipSubject, positiveInt, refusal, tooMany } from "./rate-
 export interface VerifySettings {
   /** `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5). */
   readonly signupsPerIpDay: number;
+  /** `false` under `LEVYRAIL_SIGNUPS_ENABLED=existing` (default `true`): no new account is created. */
+  readonly signupsOpen?: boolean;
   /** `LEVYRAIL_FREE_BUDGET_MICROS` (default 5 000 000), a bigint (hard rule 1). */
   readonly freeBudgetMicros: bigint;
   /** `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (default 30): verifications per client per hour. */

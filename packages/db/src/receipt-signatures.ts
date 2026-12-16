@@ -69,6 +69,11 @@ const REASONS: readonly string[] = [
  * refused (P0002); an erased org's action is refused (LRR02). Do not call it for an erased org's
  * private receipt (`erased_at` set): that receipt carries neither `signatures` nor
  * `unsigned_reason`, and an LRR02 inside its read would fail the whole read.
+ *
+ * Content that moved with a newer `basis` reads `not_signed_yet` even while only a
+ * `receipt_resign` job is pending, which the writer would refuse as drift (LRR05): the change
+ * that moved the content queued its own `receipt_sign` job (0115), and that job signs it as the
+ * next version (C4 nit on #1443).
  */
 export async function receiptUnsignedReason(
   db: Db,

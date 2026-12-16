@@ -31,7 +31,7 @@ key**. The database recomputes `<h>` and refuses a row where it does not match (
 origin exactly as ADR-018 §2 gives it (scheme and host, no path, no trailing slash, for example `https://api.levyrail.com`;
 staging and production differ). The API reads the same origin from `LEVYRAIL_RECEIPT_ISSUER` (API service, per environment, not a secret): without it the key
 list answers 503; with a value that is not an `https` origin (or `http://localhost` in development) the API refuses to start.
-The worker will read the same variable with the same value once the signer ships (C1, 7730570348); this table gets that row then.
+`render.yaml` lists `LEVYRAIL_RECEIPT_ISSUER` on the API and on the worker, and the two signing variables on the worker only, all typed by hand (`sync: false`; a test pins that). The worker reads the issuer with the same value once the signer ships; set it on the API first.
 
 If the worker cannot use the key it logs one line `receipt_signing_unavailable` with the `kid` and a reason code (never key
 material) and stops signing; other jobs run, and signing jobs wait (ADR-018a §2.2).
