@@ -834,6 +834,13 @@
       "when": 1797346904814,
       "tag": "0118_receipt_resign",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1797353736494,
+      "tag": "0119_receipt_reads",
+      "breakpoints": true
     }
   ]
 }

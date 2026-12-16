@@ -171,6 +171,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "public_receipt_action(text)",
   "purge_expired_idempotency(timestamp with time zone)",
   "rate_limit_hit(text, integer, integer)",
+  "receipt_unsigned_reason(uuid, text)",
   "redeem_chat_link_code(text, text, text, text, text)",
   "record_provider_rejection(uuid, integer, text)",
   "record_usage(uuid, text, integer, integer)",
