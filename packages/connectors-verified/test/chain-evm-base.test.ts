@@ -6,7 +6,13 @@ import { ChainPaymentResult } from "@levyrail/contracts/api";
 import { isDeepStrictEqual } from "node:util";
 
 import { describe, expect, it } from "vitest";
-import { AUTHORIZATION_USED_TOPIC, TRANSFER_TOPIC, readBase } from "../src/chain/evm-base.js";
+import {
+  AUTHORIZATION_USED_TOPIC,
+  TRANSFER_TOPIC,
+  readBase,
+  readBuilderCodes,
+  withBuilderCodes,
+} from "../src/chain/evm-base.js";
 import {
   type ChainCall,
   type ChainReadAnswer,
@@ -32,6 +38,7 @@ const BLOCK_HEX = `0x${BLOCK.toString(16)}`;
 const BLOCK_HASH = `0x${"b1".repeat(32)}`;
 const NONCE_AT = Date.parse("2026-12-18T10:00:00Z");
 const T = "2026-12-18T10:05:00Z";
+const LEVYRAIL_CODE = "levyrail";
 
 const approved: Approved = {
   network: NETWORK,
@@ -121,6 +128,7 @@ interface World {
   receipt: unknown;
   finalized: unknown;
   block: unknown;
+  tx?: unknown;
 }
 const SECONDS = NONCE_AT / 1000;
 const world = (logs: RawLog[] = pay(41), over: Partial<World> = {}): World => ({
@@ -171,6 +179,8 @@ const fakePort = (worlds: Record<string, World>) => {
           if (first === "finalized") return w.finalized;
           if (first === BLOCK_HEX) return w.block;
           return null;
+        case "eth_getTransactionByHash":
+          return w.tx === undefined ? unavailable("refused") : w.tx;
         default:
           return unavailable("refused");
       }
@@ -639,6 +649,14 @@ describe("Base: the cases of ADR-019a §5 and the sources' answers", () => {
       expect(await run(world(), w), name).toEqual(["unknown", "source_unusable"]);
   });
 
+  it("reads a log that leaves out whose it is as out of form (C4 on #1445)", async () => {
+    for (const k of ["transactionHash", "blockHash", "blockNumber", "removed"] as const) {
+      const partial = Object.fromEntries(Object.entries(transfer(42)).filter(([n]) => n !== k));
+      const w = world([auth(41), partial as unknown as RawLog]);
+      expect(await run(world(), w), k).toEqual(["unknown", "source_unusable"]);
+    }
+  });
+
   it("orders the outcomes as §3a.5 when one reading meets two", async () => {
     const notFinal = { finalized: block(BLOCK - 1n, `0x${"f1".repeat(32)}`, 1) };
     // 9 pending_finality before 10 clock_anomaly
@@ -666,5 +684,194 @@ describe("Base: the cases of ADR-019a §5 and the sources' answers", () => {
       "unknown",
       "multiple_matches",
     ]);
+  });
+});
+
+describe("Base Builder Codes (ADR-019a §4): information only", () => {
+  // ERC-8021 Schema 2 suffixes, built with `ox`'s `Attribution.toDataSuffix` (ox 0.14.67)
+  const WITH_LEVYRAIL =
+    "a361616673656c6c6572617763636470617382686c6576797261696c656f74686572" +
+    "00220280218021802180218021802180218021";
+  const WITHOUT_S = "a261616673656c6c657261776363647000100280218021802180218021802180218021";
+  const OTHER_S =
+    "a361616673656c6c6572617381656f74686572616da266736f7572636566776562617070616e05" +
+    "00270280218021802180218021802180218021";
+  /** Schema 0 (`codes: ["baseapp", "levyrail"]`): not the schema the extension builds. */
+  const SCHEMA_0 = "626173656170702c6c6576797261696c100080218021802180218021802180218021";
+  const CALL = "e3ee160e" + "00".repeat(32 * 9);
+  const tx = (input: string) => ({ hash: TX, from: FACILITATOR, to: USDC, input });
+  const codes = async (t: unknown) => {
+    const { port, calls } = fakePort({ "operator-a": world(pay(41), { tx: t }) });
+    const read = await readBuilderCodes(port, SOURCE_A, TX, LEVYRAIL_CODE);
+    expect(calls.map((c) => c.call)).toEqual([
+      { method: "eth_getTransactionByHash", params: [TX] },
+    ]);
+    return read;
+  };
+  const ok = (present: boolean, levyrail: boolean) => ({
+    source: "operator-a",
+    read: "ok",
+    present,
+    levyrail_in_s: levyrail,
+  });
+  const unread = { source: "operator-a", read: "unavailable", present: null, levyrail_in_s: null };
+
+  it("reads Levyrail's code among the service codes of a Schema 2 suffix", async () => {
+    expect(await codes(tx(`0x${CALL}${WITH_LEVYRAIL}`))).toEqual(ok(true, true));
+    expect(await codes(tx(`0x${CALL}${OTHER_S}`))).toEqual(ok(true, false));
+    expect(await codes(tx(`0x${CALL}${WITHOUT_S}`))).toEqual(ok(true, false));
+  });
+
+  it("reads every CBOR item a Schema 2 map may hold, and refuses an unsound one", async () => {
+    // `ox` with 25 service codes, registries and metadata of every simple type (ADR-019a §4)
+    const RICH =
+      "a461616673656c6c65726173981964737663306473766331647376633264737663336473766334647376633564" +
+      "737663366473766337647376633864737663396573766331306573766331316573766331326573766331336573" +
+      "766331346573766331356573766331366573766331376573766331386573766331396573766332306573766332" +
+      "31657376633232657376633233686c6576797261696c6172a16161a26163663078323130356161782a30786438" +
+      "6441364246323639363461463944376545643965303345353334313544333761413936303435616da7626f6bf5" +
+      "626e6ff4636e696cf66166fa3fc00000636269671a000493e0636e6567266464656570a1646c69737482016178" +
+      "010e02" +
+      "8021".repeat(8);
+    expect(await codes(tx(`0x${CALL}${RICH}`))).toEqual(ok(true, true));
+    // by hand: a byte string and a tag in the metadata
+    const BYTES_TAG = "a2617381686c6576797261696c616da261624201026174c105";
+    expect(await codes(tx(`0x${BYTES_TAG}001902${"8021".repeat(8)}`))).toEqual(ok(true, true));
+    const sized = (cbor: string) =>
+      tx(`0x${cbor}${(cbor.length / 2).toString(16).padStart(4, "0")}02${"8021".repeat(8)}`);
+    // an indefinite length, a key twice, a key that is not text, nesting past the bound
+    for (const cbor of ["a161739fff", "a2617380617380", "a10180"])
+      expect(await codes(sized(cbor)), cbor).toEqual(unread);
+    expect(await codes(sized(`a1616d${"81".repeat(20)}00`))).toEqual(unread);
+    expect(await codes(sized(`a1616d${"81".repeat(10)}00`))).toEqual(ok(true, false));
+  });
+
+  it("reads no suffix as not present, also when it is not at the end of the input", async () => {
+    expect(await codes(tx(`0x${CALL}`))).toEqual(ok(false, false));
+    expect(await codes(tx(`0x${WITH_LEVYRAIL}${CALL}`))).toEqual(ok(false, false));
+  });
+
+  it("records `unavailable` for a failure, a malformed suffix or another schema", async () => {
+    expect(await codes(unavailable("unreachable"))).toEqual(unread);
+    expect(await codes(unavailable("unusable"))).toEqual(unread);
+    expect(await codes(FAIL)).toEqual(unread);
+    expect(await codes(null)).toEqual(unread);
+    expect(await codes({ ...tx(`0x${CALL}`), hash: `0x${"7b".repeat(32)}` })).toEqual(unread);
+    expect(await codes(tx("0xabc"))).toEqual(unread);
+    expect(await codes(tx(`0x${SCHEMA_0}`))).toEqual(unread);
+    // Schema 1: a valid Schema 2 body with schema id 1 claims nothing (ADR-019a §4, C4 7752421948)
+    expect(await codes(tx(`0x${WITHOUT_S.replace(/0280218021/, "0180218021")}`))).toEqual(unread);
+    // a CBOR length that runs past the start of the input
+    expect(await codes(tx(`0xa0ffff02${"8021".repeat(8)}`))).toEqual(unread);
+    // a length that leaves bytes after the map, a text that is not UTF-8, `s` not a list
+    expect(await codes(tx(`0xa000000202${"8021".repeat(8)}`))).toEqual(unread);
+    expect(await codes(tx(`0xa1617362ffff000602${"8021".repeat(8)}`))).toEqual(unread);
+    expect(await codes(tx(`0xa161736162000502${"8021".repeat(8)}`))).toEqual(unread);
+  });
+
+  it("reads only plain UTF-8 text as a code: no byte-order mark, no tag", async () => {
+    const sized = (cbor: string) =>
+      tx(`0x${cbor}${(cbor.length / 2).toString(16).padStart(4, "0")}02${"8021".repeat(8)}`);
+    const LEV = "686c6576797261696c";
+    // a byte-order mark before Levyrail's code, or before the key `s`, is another string
+    expect(await codes(sized("a16173816befbbbf6c6576797261696c"))).toEqual(ok(true, false));
+    expect(await codes(sized(`a164efbbbf7381${LEV}`))).toEqual(ok(true, false));
+    // a tag is not text: around an `s` entry, a key or the top map
+    for (const cbor of [`a1617381c1${LEV}`, `a1c1617381${LEV}`, `c1a1617381${LEV}`])
+      expect(await codes(sized(cbor)), cbor).toEqual(unread);
+    // `a` or `w` not text, an `s` entry not text
+    for (const cbor of ["a1616101", "a1617701", "a161738101"])
+      expect(await codes(sized(cbor)), cbor).toEqual(unread);
+    // a length past 2^53 on a text, an array or a map; a truncated argument
+    for (const cbor of [
+      `a161737b${"ff".repeat(8)}`,
+      `a161739b${"ff".repeat(8)}`,
+      `bb${"ff".repeat(8)}`,
+    ])
+      expect(await codes(sized(cbor)), cbor).toEqual(unread);
+    expect(await codes(tx(`0xa161739a0001000702${"8021".repeat(8)}`))).toEqual(unread);
+  });
+
+  it("makes no call and reads nothing for a wrong source, id or code", async () => {
+    const t = tx(`0x${CALL}a161738160000502${"8021".repeat(8)}`);
+    const read = async (source: unknown, id: unknown, code: unknown) => {
+      const { port, calls, violations } = fakePort({ "operator-a": world(pay(41), { tx: t }) });
+      const r = await readBuilderCodes(port, source as ChainSource, id as string, code as string);
+      expect(violations).toEqual([]);
+      return { r, calls: calls.length };
+    };
+    // the positive control: the same call answers with a code ""
+    expect(await read(SOURCE_A, TX, "levyrail")).toEqual({ r: ok(true, false), calls: 1 });
+    const sol = loadChainSources({
+      LEVYRAIL_CHAIN_RPC_SOLANA_1: "operator-a|https://rpc-a.example/k",
+      LEVYRAIL_CHAIN_RPC_SOLANA_2: "operator-b|https://rpc-b.example/k",
+    }).sources["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"]?.[0];
+    const none = { source: "", read: "unavailable", present: null, levyrail_in_s: null };
+    for (const [name, source, id, code, want] of [
+      ["an empty Levyrail code", SOURCE_A, TX, "", unread],
+      ["a code that is not a string", SOURCE_A, TX, 7, unread],
+      ["a Solana source", sol, TX, "levyrail", unread],
+      ["an id that is not a hash", SOURCE_A, "0x12", "levyrail", unread],
+      ["an id that is not a string", SOURCE_A, 12, "levyrail", unread],
+      ["no source", null, TX, "levyrail", none],
+      ["a source loadChainSources did not make", { ...SOURCE_A }, TX, "levyrail", none],
+    ] as const)
+      expect(await read(source, id, code), name).toEqual({ r: want, calls: 0 });
+  });
+
+  it("never changes the result: the same with and without a suffix", async () => {
+    const plain = await check(world(pay(41), { tx: tx(`0x${CALL}`) }));
+    const coded = await check(world(pay(41), { tx: tx(`0x${CALL}${WITH_LEVYRAIL}`) }));
+    expect(plain.outcome).toEqual(["pass", ""]);
+    expect(coded.outcome).toEqual(plain.outcome);
+    expect(coded.evidence).toEqual(plain.evidence);
+    // the payment check itself never asks for the transaction body
+    expect(coded.calls.map((c) => c.call.method)).not.toContain("eth_getTransactionByHash");
+  });
+
+  it("goes into the evidence's Base part with its one source, valid for the contract", async () => {
+    const { evidence, j } = await check(world());
+    const read = await codes(tx(`0x${CALL}${WITH_LEVYRAIL}`));
+    const withCodes = withBuilderCodes(evidence, read);
+    expect(withCodes.chain_specific).toEqual({
+      family: "evm",
+      log_index: 42,
+      builder_codes: ok(true, true),
+    });
+    for (const e of [withCodes, withBuilderCodes(evidence, unread as typeof read)]) {
+      const parsed = ChainPaymentResult.safeParse({
+        result_id: "01900000-0000-7000-8000-0000000000b2",
+        check: "chain_payment",
+        result: j.result,
+        checked_at: T,
+        evidence: e,
+      });
+      expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    }
+    // evidence with no transfer has no Base part to hold it
+    const none = (await check(world([transfer(42)]))).evidence;
+    expect(withBuilderCodes(none, read)).toEqual(none);
+  });
+
+  it("holds a read only from one of the evidence's sources, else none", async () => {
+    const { evidence, j } = await check(world());
+    const read = await codes(tx(`0x${CALL}${WITH_LEVYRAIL}`));
+    // a source with no label (one loadChainSources did not make) and a label not among the sources
+    for (const label of ["", "operator-z"]) {
+      const e = withBuilderCodes(evidence, { ...read, source: label });
+      expect(e.chain_specific, label).toEqual({
+        family: "evm",
+        log_index: 42,
+        builder_codes: null,
+      });
+      const parsed = ChainPaymentResult.safeParse({
+        result_id: "01900000-0000-7000-8000-0000000000b3",
+        check: "chain_payment",
+        result: j.result,
+        checked_at: T,
+        evidence: e,
+      });
+      expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    }
   });
 });
