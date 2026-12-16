@@ -2396,6 +2396,13 @@ export const jobs = pgTable(
       .on(t.actionId, t.kind)
       .where(sql`${t.status} = 'queued' AND ${t.kind} IN ('receipt_sign', 'receipt_resign')`),
     index("jobs_due_idx").on(t.status, t.runAfter),
+    // 0119: the receipt reason asks whether one action has a signing job pending; without this the
+    // lookup walks every open job (no other index covers claimed signing jobs by action).
+    index("jobs_receipt_open_by_action")
+      .on(t.actionId)
+      .where(
+        sql`${t.status} IN ('queued', 'claimed') AND ${t.kind} IN ('receipt_sign', 'receipt_resign')`,
+      ),
   ],
 );
 

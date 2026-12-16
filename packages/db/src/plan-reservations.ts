@@ -11,7 +11,7 @@ export interface PlanReservationInput {
 }
 
 /**
- * Records a reservation through `reserve_plan` (migration 0119, ADR-022 §4), the table's only
+ * Records a reservation through `reserve_plan` (migration 0120, ADR-022 §4), the table's only
  * writer. It returns nothing on purpose: a new and a known (email, plan) look the same, and the
  * route answers `202` either way. A refused input throws the database's error (`code` `22023`, a
  * fixed message that never echoes the address; the driver's wrapper, which lists the parameters,

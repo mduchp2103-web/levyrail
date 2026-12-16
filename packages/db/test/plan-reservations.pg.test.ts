@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0119 (ADR-022 PR 2b; §4 "reserve a place", §2.7 hardening, §5 items 7a
+// REAL POSTGRES: migration 0120 (ADR-022 PR 2b; §4 "reserve a place", §2.7 hardening, §5 items 7a
 // and 8). `plan_reservations` is a global table (no tenant data, §2.7): row-level security on, no
 // policy, no grant to any runtime role; `reserve_plan` is its only writer and keeps the first row
 // of an (email, plan), rewriting it unchanged so a known address costs what a new one does. §2.7 puts §5 item 8 in the place of a two-tenant test for this table.
@@ -27,7 +27,7 @@ const ok = (over: Partial<PlanReservationInput> = {}): PlanReservationInput => (
   ...over,
 });
 
-describePg("plan_reservations and reserve_plan (0119, real Postgres)", () => {
+describePg("plan_reservations and reserve_plan (0120, real Postgres)", () => {
   let pgx: FreshPostgres;
   let n = 0;
   const addr = (tag: string) => `${tag}${String(++n)}@example.com`;
