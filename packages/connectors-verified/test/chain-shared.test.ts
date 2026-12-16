@@ -1034,6 +1034,13 @@ describe("Solana's -32015 answer and its listed asset (ADR-019a §3a.1, §3a.6)"
     ]);
   });
 
+  it("is a source out of form on Base", () => {
+    expect(run(base([newer("operator-a"), newer("operator-b")]))).toEqual([
+      "unknown",
+      "source_unusable",
+    ]);
+  });
+
   it("ends one -32015 by the other source's answer", () => {
     for (const [other, reason] of [
       [read("operator-b"), "sources_disagree"],

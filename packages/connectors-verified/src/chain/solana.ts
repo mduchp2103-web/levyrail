@@ -53,8 +53,8 @@ const BASE58 = /^[1-9A-HJ-NP-Za-km-z]*$/;
 class Unusable extends Error {}
 /** Thrown when the port gives no answer in time (or the transport failed). */
 class Unreachable extends Error {}
-/** The source answered -32015: the transaction's version is above the one asked for (§3a.6). */
-class NewerVersion extends Error {}
+/** A `getTransaction` answer of -32015: the transaction's version is above the one asked for. */
+const NEWER = Symbol("newer version");
 /** Solana's JSON-RPC error for a transaction version above `maxSupportedTransactionVersion`. */
 export const RPC_UNSUPPORTED_VERSION = -32015;
 const unusable = (): never => {
@@ -284,8 +284,12 @@ const tokenOf = (ix: Loose, outer: number, inner: number | null): Token | null |
   };
 };
 
-/** Every Token transfer of the `jsonParsed` read, outer then its inner ones, in order. */
-const transfersOf = (parsed: Envelope, succeeded: boolean): Token[] => {
+/**
+ * Every Token transfer of the `jsonParsed` read, outer then its inner ones, in order. In a failed
+ * transaction an unparsed Token instruction is skipped (§3a.3), and the outer index it sits under
+ * is added to `unparsed`: the binding must come after it too.
+ */
+const transfersOf = (parsed: Envelope, succeeded: boolean, unparsed: number[] = []): Token[] => {
   const outer = list(field(parsed.message, "instructions")).map(object);
   const groups = new Map<number, Loose[]>();
   for (const g of list(field(parsed.meta, "innerInstructions")).map(object)) {
@@ -299,6 +303,7 @@ const transfersOf = (parsed: Envelope, succeeded: boolean): Token[] => {
     // an unparsed Token instruction could hide a transfer; a failed one skips this (§3a.3)
     if (t === "unparsed") {
       if (succeeded) unusable();
+      unparsed.push(i);
     } else if (t !== null) out.push(t);
   };
   outer.forEach((ix, i) => {
@@ -327,10 +332,17 @@ const balancesOf = (x: unknown, keys: readonly string[]): Map<string, Balance> =
 
 /**
  * The binding memo (§3.3, §3a.4): exactly one outer Memo v2, a static program key, after every
- * transfer from ATA(w); its data the nonce as 64 hex; its only account the wallet, a static key
- * and a signer. Memo v1 and inner memos do not count.
+ * transfer from ATA(w) and after every Token instruction left unparsed (it could be one); its data
+ * the nonce as 64 hex; its only account the wallet, a static key and a signer. Memo v1 and inner
+ * memos do not count.
  */
-const binds = (rm: RawMessage, wallet: string, memo: string, fromPayer: Token[]): boolean => {
+const binds = (
+  rm: RawMessage,
+  wallet: string,
+  memo: string,
+  fromPayer: Token[],
+  unparsed: readonly number[],
+): boolean => {
   const memos = rm.outer.flatMap((ix, i) => (rm.keys[ix.program] === MEMO_PROGRAM ? [i] : []));
   const at = memos[0];
   const ix = at === undefined ? undefined : rm.outer[at];
@@ -346,7 +358,8 @@ const binds = (rm: RawMessage, wallet: string, memo: string, fromPayer: Token[])
     rm.keys[account] === wallet &&
     bytes !== null &&
     utf8(bytes) === memo &&
-    fromPayer.every((t) => t.outer < at)
+    fromPayer.every((t) => t.outer < at) &&
+    unparsed.every((i) => i < at)
   );
 };
 
@@ -369,9 +382,8 @@ const ask = async (
   }
   if (answer.result === "ok") return answer.value;
   if (answer.code === "unreachable") throw new Unreachable("unreachable");
-  // -32015 counts only where the caller allows it: the first `getTransaction` of a source
-  if (newerVersion && rpcCodeOf(answer) === RPC_UNSUPPORTED_VERSION)
-    throw new NewerVersion("newer version");
+  // -32015 counts only where the caller allows it: `getTransaction`
+  if (newerVersion && rpcCodeOf(answer) === RPC_UNSUPPORTED_VERSION) return NEWER;
   // `refused` (a call not on the list, never sent) and `unusable` alike
   return unusable();
 };
@@ -387,8 +399,7 @@ const readTransaction = (
     source,
     "getTransaction",
     [tx, { commitment: "finalized", encoding, maxSupportedTransactionVersion: 0 }],
-    // the first read only: a -32015 after a transaction was shown is a source out of form
-    encoding === "jsonParsed",
+    true,
   );
 
 /** The facts in the one order of `CHAIN_FACTS`, each once. */
@@ -436,12 +447,9 @@ const listedOf = (
     // impossible in a succeeded transaction, so the same fact is used for any listed (conservative)
     if (t.mint !== null && (t.mint !== a.asset || t.decimals !== USDC_DECIMALS))
       facts.add("unsupported_transaction");
-    let amount = t.amount;
-    if (!AMOUNT.test(amount) || BigInt(amount) > U64_MAX) {
-      facts.add("unsupported_transaction");
-      // the judge ends at the fact; a string of the reading's form stands in
-      amount = "0";
-    }
+    const amount = t.amount;
+    // kept as the source wrote it (at most 100 characters), so two sources still compare it
+    if (!AMOUNT.test(amount) || BigInt(amount) > U64_MAX) facts.add("unsupported_transaction");
     const fromPayer = t.source === c.payer;
     // the wallet itself must sign: a delegate or a multisig is `unsupported_signer` (§3.3)
     if (fromPayer && t.authority !== a.wallet) facts.add("unsupported_signer");
@@ -478,6 +486,9 @@ const readSource = async (
     const rawParsed = await readTransaction(port, source, c.tx, "jsonParsed");
     const rawJson = await readTransaction(port, source, c.tx, "json");
     if (rawParsed === null && rawJson === null) return { label, kind: "not_found" };
+    // -32015 from both reads only; beside an answer it is two reads that differ (§3a.3)
+    if (rawParsed === NEWER || rawJson === NEWER)
+      return rawParsed === rawJson ? { label, kind: "unsupported_version" } : unusable();
     const parsed = envelopeOf(rawParsed, c.tx);
     const raw = envelopeOf(rawJson, c.tx);
     const base = {
@@ -493,19 +504,19 @@ const readSource = async (
       block: { number: String(raw.slot), hash: raw.blockhash, time: raw.time },
     } as const;
     if (raw.version !== "legacy" && raw.version > 0) {
-      // a version this check does not read: its message is not parsed (§3.2), only compared
+      // a version above the one asked for: the same answer as -32015 once both reads agree on the
+      // envelope, so a source that sends the body and one that sends the error agree (§3a.6)
       sameEnvelope(parsed, raw);
-      const facts: ChainFact[] = ["unsupported_transaction_version"];
-      const reading: ChainReading = { ...base, failed_binds: false, transfers: [], facts };
-      return { label, kind: "reading", reading };
+      return { label, kind: "unsupported_version" };
     }
     const rm = rawMessageOf(raw);
     sameTransaction(parsed, raw, rm);
     const succeeded = !raw.failed;
-    const tokens = transfersOf(parsed, succeeded);
+    const unparsed: number[] = [];
+    const tokens = transfersOf(parsed, succeeded, unparsed);
     // a failed transaction's placement rests on the transfers `jsonParsed` could parse (§3a.3)
     const fromPayer = tokens.filter((t) => t.source === c.payer);
-    const bound = binds(rm, a.wallet, c.memo, fromPayer);
+    const bound = binds(rm, a.wallet, c.memo, fromPayer, unparsed);
     const facts = new Set<ChainFact>();
     // a failed transaction is judged on its binding only and moved nothing (§3a.5)
     const transfers = succeeded ? listedOf(tokens, parsed, rm.keys, c, bound, facts) : [];
@@ -518,7 +529,6 @@ const readSource = async (
     return { label, kind: "reading", reading };
   } catch (e) {
     if (e instanceof Unreachable) return { label, kind: "unreachable" };
-    if (e instanceof NewerVersion) return { label, kind: "unsupported_version" };
     return { label, kind: "unusable" };
   }
 };
@@ -542,7 +552,11 @@ export const readSolana = async (
   const accounts = solanaAccounts(approved);
   if (tx === null || familyOf(approved.network) !== "solana" || accounts === null) return none();
   // another asset than the listed USDC: `judge` ends it `unsupported_transaction` (§3a.1)
-  if (SOLANA_USDC[approved.network] !== approved.asset) return none();
+  if (
+    !Object.hasOwn(SOLANA_USDC, approved.network) ||
+    SOLANA_USDC[approved.network] !== approved.asset
+  )
+    return none();
   if (sources.length !== 2) return none();
   let memo: string;
   try {

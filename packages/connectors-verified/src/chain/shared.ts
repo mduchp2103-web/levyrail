@@ -516,7 +516,9 @@ export const judge = (input: JudgeInput): Judgement => {
     // One finds it and the other does not: never `not_found`, never a pass on one source.
     // One -32015 beside a reading or a `not_found` is the same disagreement (§3a.6).
     if (x.kind !== y.kind) return none("sources_disagree");
-    if (x.kind === "unsupported_version") return none("unsupported_transaction_version");
+    // Solana's answer only: on another family it is a source out of form
+    if (x.kind === "unsupported_version")
+      return none(family === "solana" ? "unsupported_transaction_version" : "source_unusable");
     return none("not_found");
   } catch {
     // Never a verdict, and never a throw, from input the judge could not handle.

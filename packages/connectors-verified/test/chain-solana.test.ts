@@ -684,8 +684,8 @@ describe("Solana: the derived cases of ADR-019a §3 and §5", () => {
       expect(outcome).toEqual(["unknown", "unsupported_transaction_version"]);
       expect(j.terminal).toBe(true);
       expect(answers.map((x) => x.kind)).toEqual(["unsupported_version", "unsupported_version"]);
-      // the `json` read is not made after a -32015
-      expect(calls.filter((c) => c.call.method === "getTransaction")).toHaveLength(2);
+      // both reads are made: one source's two reads must agree (§3a.3)
+      expect(calls.filter((c) => c.call.method === "getTransaction")).toHaveLength(4);
     });
 
     it("is sources_disagree beside a reading or a not_found, in either order", async () => {
@@ -696,6 +696,15 @@ describe("Solana: the derived cases of ADR-019a §3 and §5", () => {
         [missing(), newer()],
       ] as const)
         expect(await run(a, b)).toEqual(["unknown", "sources_disagree"]);
+    });
+
+    it("agrees with a source that sends a newer version's body instead", async () => {
+      const body = world(spec(payIxs(), { version: 1 }));
+      for (const [a, b] of [
+        [newer(), body],
+        [body, newer()],
+      ] as const)
+        expect(await run(a, b)).toEqual(["unknown", "unsupported_transaction_version"]);
     });
 
     it("follows the source precedence beside another error", async () => {
@@ -713,6 +722,9 @@ describe("Solana: the derived cases of ADR-019a §3 and §5", () => {
     it("is a source out of form anywhere else, or with another code", async () => {
       const cases: [string, World][] = [
         ["after a jsonParsed answer", world(spec(), { raw: rpc(-32015) })],
+        ["before a json answer", world(spec(), { parsed: rpc(-32015) })],
+        ["beside a null jsonParsed", world(spec(), { parsed: null, raw: rpc(-32015) })],
+        ["beside a null json", world(spec(), { parsed: rpc(-32015), raw: null })],
         ["to getGenesisHash", world(spec(), { genesis: rpc(-32015) })],
         ["another code", world(spec(), { parsed: rpc(-32009), raw: rpc(-32009) })],
         ["a code as a string", world(spec(), { parsed: rpc("-32015"), raw: rpc("-32015") })],
@@ -924,6 +936,33 @@ describe("Solana: the cases added by ADR-019a §3a", () => {
     // the unparsed-Token rule is skipped too (§3a.3)
     const unparsed = spec(payIxs(transfer({ unparsed: true })), { err });
     expect(await lift(world(unparsed))).toEqual(held(["fail", "failed_transaction"]));
+  });
+
+  it("keeps an amount out of form as written, so two different ones disagree", async () => {
+    const bad = (amount: string) => world(spec(payIxs(transfer({ amount }))));
+    expect(await run(bad("1e6"), bad("1e6"))).toEqual(["unknown", "unsupported_transaction"]);
+    expect(await run(bad("1e6"), bad("-1"))).toEqual(["unknown", "sources_disagree"]);
+  });
+
+  it("does not bind a failed transaction whose memo comes before an unparsed Token instruction", async () => {
+    const err = { InstructionError: [2, { Custom: 1 }] };
+    // the unparsed instruction could be a transfer from ATA(w): the memo must follow it (§3a.4)
+    for (const ixs of [
+      [budget(), budget(), memo(), transfer({ unparsed: true })],
+      [budget(), memo(), transfer(), transfer({ unparsed: true })],
+    ])
+      expect(await run(world(spec(ixs, { err })))).toEqual(["unknown", "unbound_transfer"]);
+    // under an outer instruction after the memo, as an inner one
+    const cpi: Ix = {
+      program: OTHER_PROGRAM,
+      accounts: [WALLET],
+      data: DATA,
+      inner: [transfer({ unparsed: true })],
+    };
+    expect(await run(world(spec([budget(), memo(), cpi], { err })))).toEqual([
+      "unknown",
+      "unbound_transfer",
+    ]);
   });
 });
 
