@@ -222,12 +222,12 @@ const TABLE: [string, Rule, string[]][] = [
     {
       id: "n",
       effect: "DENY",
-      when: { target: { hosts: ["1.2", "2130706433", "xn--a", "*.a.1", "*.0.1", "10.0.0.1"] } },
+      when: { target: { hosts: ["1.2", "2130706433", "a.256", "*.a.1", "*.0.1", "10.0.0.1"] } },
     },
     [
       `\`n\`: *Deny* any action to one of these places: \`1.2\`${ANY}${NEVER}a URL with this ` +
         `host is read as \`1.0.0.2\`, or \`2130706433\`${ANY}${NEVER}a URL with this host is ` +
-        `read as \`127.0.0.1\`, or \`xn--a\`${ANY}${NEVER}a URL with this host cannot be ` +
+        `read as \`127.0.0.1\`, or \`a.256\`${ANY}${NEVER}a URL with this host cannot be ` +
         "parsed, or any subdomain of `a.1` (not `a.1` itself)" +
         `${ANY}${NEVER}a URL with a host under it cannot be parsed or is read as another host, ` +
         `or any subdomain of \`0.1\` (not \`0.1\` itself)${ANY}; only IPv4 addresses that end in ` +
@@ -259,7 +259,7 @@ const TABLE: [string, Rule, string[]][] = [
       when: {
         ...HTTP,
         target: {
-          url_prefixes: ["https://a.test/a;b", "https://a.test/c%25d;e", "https://xn--a.test/x"],
+          url_prefixes: ["https://a.test/a;b", "https://a.test/c%25d;e", "https://a.256/x"],
         },
       },
     },
@@ -268,7 +268,7 @@ const TABLE: [string, Rule, string[]][] = [
         `\`https://a.test/a;b\` or anything below it (\`/a;b/…\`), on port 443${PATH}${BY_PREFIX}` +
         "`;`, which cannot be compared, or `https://a.test/c%25d;e` or anything below it " +
         `(\`/c%25d;e/…\`), on port 443${PATH}${BY_PREFIX}\`;\` and \`%25\`, which cannot be ` +
-        "compared, or `https://xn--a.test/x`; this entry cannot be parsed: when a target that " +
+        "compared, or `https://a.256/x`; this entry cannot be parsed: when a target that " +
         "can be read and compared reaches it, because no entry before it in this list " +
         `matches${WHOLE}.`,
       `Not allowed this way when ${TARGET}`,
@@ -555,4 +555,29 @@ describe("describePolicy over generated documents", () => {
       });
     }
   });
+});
+
+// The text follows the parser of the runtime it runs on, as the evaluator does (evaluator spec
+// §3.3): Node 22 refuses an `xn--` label that is not valid Punycode and Node 24 accepts it, so the
+// expectation here comes from `new URL` itself, never from a list written for one Node version.
+describe("cannot be parsed agrees with this runtime's new URL", () => {
+  const parses = (url: string): boolean => {
+    try {
+      new URL(url);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (const host of ["xn--a", "xn--ls8h", "a.256", "a.test", "4294967296"]) {
+    it(host, () => {
+      const hostRule = { id: "h", effect: "DENY", when: { target: { hosts: [host] } } };
+      const prefix = `https://${host}/x`;
+      const prefixRule = { id: "u", effect: "DENY", when: { target: { url_prefixes: [prefix] } } };
+      expect(lines(hostRule).join(" ").includes("cannot be parsed")).toBe(
+        !parses(`http://${host}/`),
+      );
+      expect(lines(prefixRule).join(" ").includes("cannot be parsed")).toBe(!parses(prefix));
+    });
+  }
 });

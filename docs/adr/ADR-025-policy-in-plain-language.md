@@ -90,7 +90,7 @@ the entry names none.
   written, and a written default port is dropped, which does not change the place;
 - a `hosts` entry that no parsed URL can have as its host ends with "; no target can match this
   entry: a URL with this host is read as `127.0.0.1`" (for `2130706433`), "…: a URL with this host
-  cannot be parsed" (for `xn--a`), or, for a wildcard, "…: a URL with a host under it cannot be
+  cannot be parsed" (for `a.256`), or, for a wildcard, "…: a URL with a host under it cannot be
   parsed or is read as another host" (for `*.a.1`);
 - a wildcard whose apex ends in a number, where only an IPv4 address written as four numbers can
   be under it (`*.0.1`, `*.1.2.3`, `*.255.255`), ends with "; only IPv4 addresses that end in
@@ -98,13 +98,20 @@ the entry names none.
 - a `url_prefixes` entry whose path has `;` or `%25` ends with "; no target can match this entry by
   prefix: this path and every path below it have `;`, which cannot be compared": the evaluator
   compares none of these target paths;
-- a `url_prefixes` entry that `new URL` cannot parse (`https://xn--a.example.com/x`) makes the
+- a `url_prefixes` entry that `new URL` cannot parse (`https://a.256/x`) makes the
   evaluator throw, which reads the whole policy as unreadable (`DENY`). The evaluator evaluates
   every condition of every rule, so this happens whatever the rule's other conditions and the other
   rules say. It is said as "this entry cannot be parsed: when a target that can be read and
   compared reaches it, because no entry before it in this list matches, the whole policy cannot be
   used and the action is denied, whatever the action's type, cost or time, and whatever the other
   rules say"; the "because …" part is left out when the entry is the only place of the target.
+
+Which entries are read differently or cannot be parsed is decided by `new URL` of the runtime the
+text is made on, the same parser the evaluator uses, never by a fixed list. On the runtime that
+runs the evaluator (Node 24) the text therefore says what the evaluator does, and the tests derive
+their expectation for such an entry from `new URL` itself. Node versions differ at the edges: Node
+22 refuses an `xn--` label that is not valid Punycode (`xn--a`) and Node 24 accepts it, so the
+examples above use hosts that both refuse (an IPv4-like host with a number above 255).
 
 **Conditions that cannot be evaluated.** A rule with a cost or target condition also carries a
 line for each such condition, by its effect. On an `ALLOW` rule:
