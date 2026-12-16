@@ -56,6 +56,13 @@ import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
 import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
+import { VerifiedRate } from "./VerifiedRate.js";
+import {
+  createVerifiedRateApi,
+  type VerifiedRateApi,
+  VERIFIED_RATE_PAGE,
+  verifiedRateOn,
+} from "./verified-rate.js";
 
 const CHANNEL = "levyrail-session";
 
@@ -177,6 +184,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createClientsApi(api),
       ...createOnboardingApi(api),
       ...createMembersApi(api),
+      ...createVerifiedRateApi(api),
     }),
     [api, planned],
   );
@@ -431,23 +439,64 @@ export function App({ client, humanCheck }: AppProps) {
             data-open={menu.open || undefined}
             onClick={menu.chosen}
           >
-            <Link to="/start">Get started</Link>{" "}
-            {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
-              <>
-                <Link to="/install">Install</Link>{" "}
-              </>
-            )}
-            <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>{" "}
-            <Link to="/usage">Usage and kill switch</Link> <Link to="/budget">Budget</Link>{" "}
-            <Link to="/policy">Policy</Link> <Link to={REPORT_PATH}>Report</Link>{" "}
-            <Link to={WALLETS_PATH}>Wallets</Link>{" "}
-            <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
-            {membersOn() && (
-              <>
-                {" "}
-                <Link to={MEMBERS_PATH}>Members</Link>
-              </>
-            )}
+            {/* The sections in groups (IA, #278 7744164532). A group with no live page is left
+                out (Clients has none yet); a page joins its group behind its flag. Paths and
+                names are the pages' own, so bookmarks keep working. */}
+            <NavGroup id="overview" label="Overview">
+              <li>
+                <Link to="/start">Get started</Link>
+              </li>
+              {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
+                <li>
+                  <Link to="/install">Install</Link>
+                </li>
+              )}
+            </NavGroup>
+            <NavGroup id="activity" label="Activity">
+              <li>
+                <Link to="/">Approvals</Link>
+              </li>
+            </NavGroup>
+            <NavGroup id="agents" label="Agents">
+              <li>
+                <Link to="/policy">Policy</Link>
+              </li>
+              <li>
+                <Link to="/budget">Budget</Link>
+              </li>
+              <li>
+                <Link to={WALLETS_PATH}>Wallets</Link>
+              </li>
+              {verifiedRateOn() && (
+                <li>
+                  <Link to={VERIFIED_RATE_PAGE}>Verified rate</Link>
+                </li>
+              )}
+            </NavGroup>
+            <NavGroup id="connections" label="Connections">
+              <li>
+                <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
+              </li>
+            </NavGroup>
+            <NavGroup id="reports" label="Reports">
+              <li>
+                <Link to={REPORT_PATH}>Report</Link>
+              </li>
+            </NavGroup>
+            <NavGroup id="settings" label="Settings">
+              <li>
+                <Link to="/keys">API keys</Link>
+              </li>
+              {membersOn() && (
+                <li>
+                  <Link to={MEMBERS_PATH}>Members</Link>
+                </li>
+              )}
+            </NavGroup>
+            {/* One click from every page: the switch itself keeps its own confirmation. */}
+            <p className="nav-pinned">
+              <Link to="/usage">Usage and kill switch</Link>
+            </p>
           </nav>
           <div className="account">
             <span>
@@ -501,7 +550,8 @@ function route(
     BrandingApi &
     WalletsApi &
     AnomalyApi &
-    MembersApi,
+    MembersApi &
+    VerifiedRateApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -525,6 +575,7 @@ function route(
   if (path === REPORT_PATH) return <Report api={api} branding={api} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
   if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
+  if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings
@@ -554,5 +605,17 @@ function route(
         </Link>
       </p>
     </>
+  );
+}
+
+/** One group of the sidebar: a list named by its label, shown above it where there is room. */
+function NavGroup({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="nav-group">
+      <p className="nav-group-label" id={`nav-${id}`}>
+        {label}
+      </p>
+      <ul aria-labelledby={`nav-${id}`}>{children}</ul>
+    </div>
   );
 }

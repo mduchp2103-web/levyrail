@@ -1745,6 +1745,7 @@ export interface components {
                 site_id: string;
                 post_id: string;
                 draft_version: string;
+                host?: string;
             } | {
                 /** @constant */
                 kind: "generic";
