@@ -285,6 +285,24 @@ receipt-level helper below does.
   | `failed_tx`    | The transaction did not succeed                                        |
   | `source_error` | The RPC did not answer usably                                          |
 
+- **Edges, decided in the library PR (ADR-023 PR 2b, 16/12/2026; amends this section).**
+  - A chain entry without a transaction (`pending`, `unknown`) is `not_found`, with no call made;
+    an entry or anchor out of the shape of §4.1 is `wrong_data`, with no call made.
+  - Options out of form (no `http(s)` RPC URL, an address not of the entry's chain family, a
+    `from` or `until` that is not a time) are the caller's error and throw; the receipt's data
+    never does.
+  - A source whose `eth_chainId`, or whose genesis hash (`solana:` and its first 32 characters), is
+    not the entry's chain is `source_error`, as is an answer for another transaction.
+  - Base: a transaction outside a block, without a receipt, above `finalized`, or whose block
+    re-read by number has another hash is `not_final`. The block's time is that block's
+    `timestamp`.
+  - Solana: `getTransaction` at `finalized` returning nothing is `not_found` or `not_final` by
+    `getSignatureStatuses` (with history); a transaction version above 0 (error -32015) is
+    `wrong_data`; no `getBlockTime` yet is `not_final`. The anchor key is the fee payer and the
+    only signer; another signer is `wrong_data`.
+  - The order of the checks is that of the list above: exists and final, sender and window, data,
+    success. The first that fails gives the result.
+
 - **No RPC needed.** A reader may also compare the transaction on any block explorer, by hand. The
   spec document (7685784813 point 2) shows how.
 

@@ -49,3 +49,16 @@ export {
 } from "./anchor/merkle.js";
 export { ANCHOR_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
 export type { AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";
+export { parseAnchorEntry } from "./anchor/proof.js";
+export type { AnchorEntry } from "./anchor/proof.js";
+export {
+  MEMO_PROGRAM,
+  checkAnchorOnChain,
+  evmAnchorData,
+  solanaAnchorMemo,
+} from "./anchor/onchain.js";
+export type {
+  AnchorChainOptions,
+  AnchorChainResult,
+  AnchorChainVerdict,
+} from "./anchor/onchain.js";
