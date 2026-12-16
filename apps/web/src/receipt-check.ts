@@ -2,7 +2,10 @@ import { type ReceiptVerdict, verifyReceiptSignatures } from "@levyrail/sdk";
 
 import type { ReceiptVerifier, SignatureCheck } from "./receipt-verdict.js";
 
-/** An https origin: no path, no query, no trailing slash, no user info (the API's own rule). */
+/**
+ * A bare https origin: no path, no query, no trailing slash, no user info. Local, and stricter
+ * than the API's `ReceiptIssuer`: a value it refuses only turns the check off.
+ */
 const ORIGIN = /^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/;
 
 const field = (o: unknown, name: string): unknown =>
@@ -57,8 +60,14 @@ export const webVerdict = (v: ReceiptVerdict, jwks: unknown): unknown => {
 };
 
 /** The verifier of ADR-018 §6 (`verifyReceiptSignatures`), its verdict in the page's words. */
-export const sdkVerifier: ReceiptVerifier = async (receipt, jwks, options) =>
-  webVerdict(await verifyReceiptSignatures(receipt, jwks, options), jwks);
+export const sdkVerifier: ReceiptVerifier = async (receipt, jwks, options) => {
+  // The SDK would fall back to its own default issuer: never here, whatever the types say.
+  const expectedIssuer: unknown = (options as { expectedIssuer?: unknown } | undefined)
+    ?.expectedIssuer;
+  if (typeof expectedIssuer !== "string" || !ORIGIN.test(expectedIssuer))
+    return { verdict: "malformed" };
+  return webVerdict(await verifyReceiptSignatures(receipt, jwks, { expectedIssuer }), jwks);
+};
 
 /**
  * The signature check of the public receipt page (ADR-018 §6), or none. The issuer is this

@@ -6,14 +6,19 @@
 // - Set: C3's shared vectors (tests/contract/fixtures/signed-receipts, TEST keys only) read
 //   "Signed by Levyrail"; a newer valid version over an earlier one signed by a revoked key adds
 //   the note "an earlier version's signature used a revoked key" (ADR-018 §7, `earlier_revoked`).
-// - Another issuer, content the payload does not hold, or a signature moved from one receipt to
-//   another all read "does not check out", never "signed".
-// Two tenants (rule 16): receipts of two orgs on two sites, each checked against its own content.
+// - Another issuer, a keys file naming another issuer or none, content the payload does not hold,
+//   or a signature moved from one receipt to another all read "does not check out", never
+//   "signed". A host the signed payload does not hold is shown, and said to be unsigned.
+// Two receipts (rule 16): C3's vectors sign one action (`…1a01`) on shop-a.example.com and of a
+// type without a host; a signature moved to another action (`…1a02`) does not check out, and one
+// moved between the two receipts of `…1a01` does not either. The vectors carry no org: the page is
+// public and reads no tenant scope.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../src/api.js";
+import { sdkVerifier } from "../src/receipt-check.js";
 import { Root } from "../src/Root.js";
 
 afterEach(() => {
@@ -45,7 +50,7 @@ const vector = (name: string): Record<string, unknown> => {
 /** The issuer the vectors were signed for (generate_jws.py): a test key, never Levyrail's. */
 const ISSUER = "https://api.levyrail.com";
 const KEYS = "/.well-known/levyrail-receipt-keys.json";
-/** Org A's receipt on shop-a.example.com, and org B's of another type with no host. */
+/** A receipt on shop-a.example.com, and one of another type with no host (one action). */
 const A = vector("valid on the public receipt");
 const B = vector("a public receipt of another type, without execution or status");
 
@@ -56,14 +61,14 @@ const json = (body: unknown) =>
   });
 
 /** A signed-out reader at /r/<id>: the receipts by public id, the test keys, every request kept. */
-function open(publicId: string, receipts: Record<string, unknown>) {
+function open(publicId: string, receipts: Record<string, unknown>, keys: unknown = jwks.main) {
   const calls: string[] = [];
   window.history.replaceState(null, "", `/r/${publicId}`);
   const client = createApiClient(
     (url) => {
       const key = url instanceof Request ? url.url : url.toString();
       calls.push(key);
-      if (key === KEYS) return Promise.resolve(json(jwks.main));
+      if (key === KEYS) return Promise.resolve(json(keys));
       const id = /^\/public\/receipts\/(.+)$/.exec(key)?.[1];
       const r = id === undefined ? undefined : receipts[id];
       return r === undefined ? Promise.reject(new TypeError("network")) : Promise.resolve(json(r));
@@ -81,6 +86,23 @@ const lineSaying = (words: string) =>
     return note;
   });
 const both = { pub_a: A, pub_b: B };
+
+/** One of C3's private-receipt vectors in the public receipt's shape (ADR-018a §2.5). */
+const publicOf = (name: string): Record<string, unknown> => {
+  const priv = { ...vector(name) };
+  delete priv.evidence_level;
+  const verification = priv.verification as { status: string; results: unknown[] };
+  const target = priv.target as { host?: string } | undefined;
+  return {
+    ...priv,
+    schema: "levyrail.public_receipt.v1",
+    ...(target?.host === undefined ? {} : { target: { host: target.host } }),
+    verification: { status: verification.status, checks: verification.results },
+  };
+};
+type Key = Record<string, unknown>;
+const mainKeys = jwks.main as { keys: readonly Key[] } & Key;
+const REVOKED = "lr-202612-611b1b3c";
 
 describe("public receipt: the verifier is wired at /r", () => {
   it.each([
@@ -130,7 +152,7 @@ describe("public receipt: the verifier is wired at /r", () => {
     expect(note.textContent).not.toContain("Signed by Levyrail");
   });
 
-  it("org A's signature shown on org B's receipt: does not check out", async () => {
+  it("one receipt's signature shown on the other's: does not check out", async () => {
     vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
     open("pub_b", { pub_b: { ...B, signatures: A.signatures } });
     const note = await lineSaying("This signature does not check out");
@@ -139,45 +161,43 @@ describe("public receipt: the verifier is wired at /r", () => {
 
   it("a revoked key: no longer trusted, with the key set's own date", async () => {
     vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
-    // C3's private-receipt vector, shown as a public receipt: a revoked key gives no payload, so
-    // the shape of the receipt shown is never compared.
-    const revoked = vector("a revoked key");
-    const verification = revoked.verification as { status: string; results: unknown[] };
-    open("pub_r", {
-      pub_r: {
-        ...revoked,
-        schema: "levyrail.public_receipt.v1",
-        target: { host: "shop-a.example.com" },
-        verification: { status: verification.status, checks: verification.results },
-      },
-    });
+    // A revoked key gives no payload, so the shape of the receipt shown is never compared. An
+    // earlier key in the set, revoked on another day, must not lend its date.
+    const decoy = {
+      ...mainKeys.keys.find((k) => k.kid === "lr-202612-c103ab72"),
+      kid: "lr-202612-0000dec0",
+      status: "revoked",
+      revoked_at: "2026-12-01T00:00:00.000Z",
+    };
+    open(
+      "pub_r",
+      { pub_r: publicOf("a revoked key") },
+      { ...mainKeys, keys: [decoy, ...mainKeys.keys] },
+    );
     const note = await lineSaying(
       "Signature no longer trusted: Levyrail revoked this key on 2026-12-20",
     );
     expect(note.textContent).not.toContain("Signed by Levyrail");
   });
 
-  it.each([
-    ["v1 by a revoked key, v2 valid", "Signed by Levyrail (version 2)"],
-    ["v1 by a revoked key, v2 by a retired key", "Signed by Levyrail (version 2)"],
-  ])("%s: signed, with the earlier revoked key noted", async (name, words) => {
+  it("a revoked key the set gives no date for: revoked, no date", async () => {
     vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
-    // C3's private-receipt vectors in the public receipt's shape (ADR-018 §2.5): the target's
-    // host, the verification results as checks, no evidence level.
-    const priv = { ...vector(name) };
-    delete priv.evidence_level;
-    const verification = priv.verification as { status: string; results: unknown[] };
-    const target = priv.target as { host: string };
-    open("pub_e", {
-      pub_e: {
-        ...priv,
-        schema: "levyrail.public_receipt.v1",
-        target: { host: target.host },
-        verification: { status: verification.status, checks: verification.results },
-      },
-    });
-    const note = await lineSaying(words);
+    const keys = mainKeys.keys.map((k) => (k.kid === REVOKED ? { ...k, revoked_at: null } : k));
+    open("pub_r", { pub_r: publicOf("a revoked key") }, { ...mainKeys, keys });
+    const note = await lineSaying("Signature no longer trusted: Levyrail revoked this key");
+    expect(note.textContent).not.toContain(" on 20");
+    expect(note.textContent).not.toContain("Signed by Levyrail");
+  });
+
+  it.each([
+    ["v1 by a revoked key, v2 valid", false],
+    ["v1 by a revoked key, v2 by a retired key", true],
+  ])("%s: signed, with the earlier revoked key noted", async (name, retired) => {
+    vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
+    open("pub_e", { pub_e: publicOf(name) });
+    const note = await lineSaying("Signed by Levyrail (version 2)");
     expect(note.textContent).toContain("Note: an earlier version's signature used a revoked key.");
+    expect(note.textContent.includes(", key since retired")).toBe(retired);
   });
 
   it("a valid signature with no earlier revoked key: no note", async () => {
@@ -185,6 +205,35 @@ describe("public receipt: the verifier is wired at /r", () => {
     open("pub_a", both);
     const note = await lineSaying("Signed by Levyrail (version 1)");
     expect(note.textContent).not.toContain("revoked");
+    expect(note.textContent).not.toContain("not part of the signature.");
+  });
+
+  it("a generic action's host the payload does not sign: shown, said to be unsigned", async () => {
+    vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
+    open("pub_g", {
+      pub_g: vector(
+        "a public receipt of a generic action showing a host the payload does not sign",
+      ),
+    });
+    const note = await lineSaying("Signed by Levyrail (version 1)");
+    expect(note.textContent).toContain("The target shown is not part of the signature.");
+  });
+
+  it("a signature moved to another action: does not check out", async () => {
+    vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
+    open("pub_y", { pub_y: publicOf("X's JWS on receipt Y") });
+    const note = await lineSaying("This signature does not check out");
+    expect(note.textContent).not.toContain("Signed by Levyrail");
+  });
+
+  it.each([
+    ["names another issuer", jwks as unknown as { other_issuer: unknown }, "other_issuer"],
+    ["names no issuer", jwks as unknown as { no_issuer: unknown }, "no_issuer"],
+  ] as const)("a keys file that %s: does not check out", async (_case, all, name) => {
+    vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
+    open("pub_a", both, (all as Record<string, unknown>)[name]);
+    const note = await lineSaying("This signature does not check out");
+    expect(note.textContent).not.toContain("Signed by Levyrail");
   });
 
   it("an older version signed, the content newer: not signed yet, version 1 named", async () => {
@@ -194,5 +243,14 @@ describe("public receipt: the verifier is wired at /r", () => {
       "Not signed yet: this content is newer than version 1, which was signed by Levyrail",
     );
     expect(note.textContent).toContain("What is shown here is not covered by that signature.");
+  });
+
+  it.each([
+    ["no options", undefined],
+    ["no issuer", {}],
+    ["an empty issuer", { expectedIssuer: "" }],
+  ])("sdkVerifier with %s: malformed, never the SDK's default issuer", async (_case, options) => {
+    // A valid receipt for the SDK's default issuer: a fallback to it would read as valid.
+    expect(await sdkVerifier(A, jwks.main, options as never)).toEqual({ verdict: "malformed" });
   });
 });
