@@ -31,6 +31,8 @@ CREATE TABLE "receipt_anchor_events" (
 	"seq" integer NOT NULL,
 	"state" text NOT NULL,
 	"reason" text,
+	"from_address" text,
+	"attempt_id" uuid,
 	"evidence" jsonb,
 	"made_by" text NOT NULL,
 	"recorded_at" timestamp with time zone DEFAULT statement_timestamp() NOT NULL,
@@ -41,6 +43,9 @@ CREATE TABLE "receipt_anchor_events" (
 	CONSTRAINT "receipt_anchor_events_reason_known" CHECK ("receipt_anchor_events"."reason" IS NULL OR "receipt_anchor_events"."reason" IN ('insufficient_funds', 'fee_cap', 'sources_disagree', 'not_found', 'nonce_consumed', 'manual_rebroadcast', 'manual_replacement', 'key_alert_cleared')),
 	CONSTRAINT "receipt_anchor_events_built" CHECK (("receipt_anchor_events"."state" = 'built') = ("receipt_anchor_events"."chain" IS NULL) AND ("receipt_anchor_events"."state" <> 'built' OR "receipt_anchor_events"."reason" IS NULL)),
 	CONSTRAINT "receipt_anchor_events_evidence" CHECK (("receipt_anchor_events"."evidence" IS NOT NULL) = ("receipt_anchor_events"."state" = 'anchored') AND ("receipt_anchor_events"."evidence" IS NULL OR jsonb_typeof("receipt_anchor_events"."evidence") = 'object')),
+	CONSTRAINT "receipt_anchor_events_reason_state" CHECK (CASE WHEN "receipt_anchor_events"."reason" IN ('insufficient_funds', 'fee_cap') THEN "receipt_anchor_events"."state" = 'pending' WHEN "receipt_anchor_events"."reason" IN ('nonce_consumed', 'key_alert_cleared') THEN "receipt_anchor_events"."state" = 'failed' WHEN "receipt_anchor_events"."reason" IN ('not_found', 'sources_disagree') THEN "receipt_anchor_events"."state" IN ('pending', 'unknown') WHEN "receipt_anchor_events"."reason" IN ('manual_rebroadcast', 'manual_replacement') THEN "receipt_anchor_events"."state" = 'sent' ELSE true END),
+	CONSTRAINT "receipt_anchor_events_from_address" CHECK (CASE WHEN "receipt_anchor_events"."from_address" IS NULL THEN "receipt_anchor_events"."reason" IS NULL OR "receipt_anchor_events"."reason" NOT IN ('nonce_consumed', 'key_alert_cleared') WHEN "receipt_anchor_events"."chain" LIKE 'eip155:%' THEN "receipt_anchor_events"."from_address" ~ '^0x[0-9a-f]{40}$' ELSE "receipt_anchor_events"."chain" IS NOT NULL AND "receipt_anchor_events"."from_address" ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$' END),
+	CONSTRAINT "receipt_anchor_events_attempt" CHECK ("receipt_anchor_events"."attempt_id" IS NOT NULL OR ("receipt_anchor_events"."state" <> 'sent' AND "receipt_anchor_events"."reason" IS DISTINCT FROM 'manual_rebroadcast')),
 	CONSTRAINT "receipt_anchor_events_made_by" CHECK (kill_switch_note_ok("receipt_anchor_events"."made_by", 200))
 );
 --> statement-breakpoint
@@ -63,7 +68,11 @@ CREATE TABLE "receipt_anchor_jobs" (
 	CONSTRAINT "receipt_anchor_jobs_claims" CHECK ("receipt_anchor_jobs"."claims" >= 0)
 );
 --> statement-breakpoint
-CREATE INDEX "receipt_anchor_attempts_from_idx" ON "receipt_anchor_attempts" USING btree ("from_address","chain");--> statement-breakpoint
+ALTER TABLE "receipt_anchor_events" ADD CONSTRAINT "receipt_anchor_events_attempt_id_receipt_anchor_attempts_id_fk" FOREIGN KEY ("attempt_id") REFERENCES "public"."receipt_anchor_attempts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "receipt_anchor_attempts_from_idx" ON "receipt_anchor_attempts" USING btree ("chain","from_address","nonce");--> statement-breakpoint
+CREATE UNIQUE INDEX "receipt_anchor_attempts_worker_nonce" ON "receipt_anchor_attempts" USING btree ("chain","from_address","nonce") WHERE "receipt_anchor_attempts"."made_by" = 'worker' AND "receipt_anchor_attempts"."nonce" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "receipt_anchor_events_chain_idx" ON "receipt_anchor_events" USING btree ("batch_id","chain","seq");--> statement-breakpoint
+CREATE INDEX "receipt_anchor_events_nonce_consumed_idx" ON "receipt_anchor_events" USING btree ("from_address") WHERE "receipt_anchor_events"."reason" = 'nonce_consumed';--> statement-breakpoint
 CREATE UNIQUE INDEX "receipt_anchor_jobs_one_queued" ON "receipt_anchor_jobs" USING btree ("batch_id","chain") WHERE "receipt_anchor_jobs"."status" = 'queued' AND "receipt_anchor_jobs"."kind" <> 'anchor_build';--> statement-breakpoint
 CREATE UNIQUE INDEX "receipt_anchor_jobs_one_queued_build" ON "receipt_anchor_jobs" USING btree ("kind") WHERE "receipt_anchor_jobs"."status" = 'queued' AND "receipt_anchor_jobs"."kind" = 'anchor_build';--> statement-breakpoint
 CREATE INDEX "receipt_anchor_jobs_due_idx" ON "receipt_anchor_jobs" USING btree ("status","run_after");--> statement-breakpoint
@@ -79,6 +88,10 @@ CREATE INDEX "receipt_anchor_jobs_due_idx" ON "receipt_anchor_jobs" USING btree 
 --   no batch and no chain; anchor_send and anchor_check have both. One queued job per (batch,
 --   chain) and one queued build, by two partial unique indexes (the pattern of 0115).
 -- * receipt_anchor_events.seq counts 1, 2, … per batch across its chains (unique (batch_id, seq)).
+-- * An event names what it is about (rule 5): attempt_id, the attempt (required with `sent` and
+--   manual_rebroadcast; the insert guard checks it is of the event's batch and chain), and
+--   from_address, the anchor address (required with nonce_consumed and key_alert_cleared, in the
+--   event's chain's format), so the per-address checks of PR 3b read them from the events.
 --
 -- C1 choices (the ADR is silent or the conservative reading was taken):
 -- * batch_id on all three tables has no foreign key here: receipt_anchor_batches does not exist
@@ -95,11 +108,23 @@ CREATE INDEX "receipt_anchor_jobs_due_idx" ON "receipt_anchor_jobs" USING btree 
 -- * receipt_anchor_events.made_by: `worker` or the person, as on attempts (§5.3 item 4: a manual
 --   step is recorded with the person's name). Both are checked with kill_switch_note_ok (0037).
 -- * The reasons are exactly those §6 lists; evidence is stored with `anchored` and only there.
+-- * Each reason goes with the states it can explain (receipt_anchor_events_reason_state):
+--   insufficient_funds and fee_cap with `pending` (a deferred send, §5.3 items 5, 6); nonce_consumed
+--   and key_alert_cleared with `failed` (§5.3 items 4, 7); not_found and sources_disagree with
+--   `pending` or `unknown` (a read that settles nothing); manual_rebroadcast and
+--   manual_replacement with `sent` (§5.3 item 4). Another pair is a new migration.
+-- * A worker attempt never reuses a nonce on its address (receipt_anchor_attempts_worker_nonce,
+--   partial unique on (chain, from_address, nonce)); only a person's replacement does (§5.3 item 4).
 -- * Times are the database's: recorded_at is statement_timestamp() of the insert, and sent_at the
 --   statement_timestamp() of the update that sets it, whatever the writer passes. An attempt is
 --   inserted with sent_at and fee_paid both null.
--- * "One live attempt per (batch, chain)" depends on the state, which lives in the events, so its
---   index or check comes with record_anchor_attempt in PR 3b; here (batch, chain, attempt) is unique.
+-- * "One live attempt per (batch, chain)" (§5.3 item 7) cannot be a partial unique index, though
+--   §6 suggests one: whether an attempt is live depends on the events, not on the attempt row, and
+--   a person's replacement (§5.3 item 4) is a second live attempt on purpose. record_anchor_attempt
+--   enforces it under its advisory lock in PR 3b; here (batch, chain, attempt) is unique.
+-- * For PR 3b: seq is per batch across its chains, so record_anchor_state (and every other writer
+--   of events) locks the batch (an advisory lock on it, or its row FOR UPDATE) before it reads the
+--   last seq; two chains of one batch must not take the same seq and fail on the unique key.
 -- * The queue has no append-only guard (its jobs change status); no runtime role may touch it.
 REVOKE ALL ON receipt_anchor_attempts, receipt_anchor_events, receipt_anchor_jobs FROM PUBLIC;
 --> statement-breakpoint
@@ -110,6 +135,7 @@ ALTER TABLE "receipt_anchor_events" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "receipt_anchor_jobs" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 -- Only the tables' owner inserts (the pattern of 0114): the writers are owner functions (PR 3b).
+-- An event's attempt is of the event's batch and chain (attempts never change either).
 -- Append-only: no update, delete or truncate, except that an attempt's sent_at and fee_paid are
 -- each set once from null (§6), sent_at to the time of that update. TG_ARGV[0], when given, names
 -- the column that takes the time of the insert.
@@ -130,6 +156,15 @@ BEGIN
     IF TG_TABLE_NAME = 'receipt_anchor_attempts'
        AND (n -> 'sent_at' <> 'null'::jsonb OR n -> 'fee_paid' <> 'null'::jsonb) THEN
       RAISE EXCEPTION 'receipt_anchor_attempts: an attempt is recorded before it is sent (sent_at and fee_paid null)'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF TG_TABLE_NAME = 'receipt_anchor_events' AND n -> 'attempt_id' <> 'null'::jsonb
+       AND NOT EXISTS (
+         SELECT 1 FROM public.receipt_anchor_attempts a
+          WHERE a.id = (n ->> 'attempt_id')::uuid
+            AND a.batch_id = (n ->> 'batch_id')::uuid
+            AND a.chain = n ->> 'chain') THEN
+      RAISE EXCEPTION 'receipt_anchor_events: the attempt is not one of the event''s batch and chain'
         USING ERRCODE = 'check_violation';
     END IF;
     IF TG_NARGS = 0 THEN

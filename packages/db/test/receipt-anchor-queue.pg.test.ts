@@ -199,9 +199,15 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
       `update receipt_anchor_events set seq = seq where batch_id = '${b}'`,
       `delete from receipt_anchor_events where batch_id = '${b}'`,
       "truncate receipt_anchor_events",
-      "truncate receipt_anchor_attempts",
+      "truncate receipt_anchor_attempts, receipt_anchor_events",
+      "truncate receipt_anchor_attempts cascade",
     ])
       await expectDbError(q(stmt), /append-only/);
+    // Alone, attempts are refused first by the foreign key from events (attempt_id).
+    await expectDbError(
+      q("truncate receipt_anchor_attempts"),
+      /append-only|referenced in a foreign key/,
+    );
   });
 
   it("attempts: per-chain shape, tx_id unique, recorded unsent; sent_at and fee_paid set once each, nothing else", async () => {
@@ -242,10 +248,13 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
       ).rows[0];
     // Setting nothing is allowed; sent_at takes the time of the update, not the value given.
     await q("update receipt_anchor_attempts set sent_at = sent_at where id = $1", [id]);
-    await q("update receipt_anchor_attempts set sent_at = '2100-01-01' where id = $1", [id]);
-    const sent = await row();
-    expect(sent?.ok).toBe(true);
-    expect(Date.now() - (sent?.sent_at?.getTime() ?? 0)).toBeLessThan(60_000);
+    const sentNow = await q<{ now: boolean }>(
+      `update receipt_anchor_attempts set sent_at = '2100-01-01' where id = $1
+       returning sent_at between statement_timestamp() - interval '1 minute' and clock_timestamp() as now`,
+      [id],
+    );
+    expect(sentNow.rows[0]?.now).toBe(true);
+    expect((await row())?.ok).toBe(true);
     await expectDbError(
       q("update receipt_anchor_attempts set sent_at = now() + interval '1 hour' where id = $1", [
         id,
@@ -266,6 +275,9 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
       "nonce = 1",
       "made_by = 'someone'",
       "recorded_at = recorded_at - interval '1 day'",
+      `tx_id = '0x${hex(32)}'`,
+      "chain = 'eip155:84532'",
+      "batch_id = gen_random_uuid()",
     ])
       await expectDbError(
         q(`update receipt_anchor_attempts set ${set} where id = $1`, [id]),
@@ -347,5 +359,162 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
     await add("anchor_send", b, SOLANA);
     await add("anchor_send", b, BASE, "claimed");
     await add("anchor_check", b, BASE, "done");
+  });
+
+  it("attempts: the bounds of each per-chain field, of raw_tx and of the queue's claims and lease", async () => {
+    const b = await batch();
+    const sol = (over: Record<string, unknown> = {}) =>
+      attempt(b, {
+        chain: SOLANA,
+        from_address: b58(44),
+        tx_id: b58(88),
+        nonce: null,
+        recent_blockhash: b58(44),
+        last_valid_block_height: 1,
+        ...over,
+      });
+    await expectDbError(attempt(b, { nonce: -1 }), /by_chain/);
+    await expectDbError(sol({ nonce: 0 }), /by_chain/);
+    await expectDbError(sol({ tx_id: b58(63) }), /by_chain/);
+    await expectDbError(sol({ tx_id: b58(89) }), /by_chain/);
+    await expectDbError(sol({ last_valid_block_height: -1 }), /by_chain/);
+    await expectDbError(attempt(b, { raw_tx: Buffer.alloc(0) }), /raw_tx_size/);
+    await expectDbError(attempt(b, { raw_tx: randomBytes(4097) }), /raw_tx_size/);
+    await attempt(b, { raw_tx: randomBytes(4096) });
+    await sol({ tx_id: b58(64), last_valid_block_height: 0 });
+    await attempt(b, { chain: "eip155:84532" });
+
+    const job = (status: string, lease: boolean, token: boolean, claims = 0) =>
+      q(
+        `insert into receipt_anchor_jobs (id, kind, status, run_after, lease_until, claim_token, claims)
+         values (gen_random_uuid(), 'anchor_build', $1, now(),
+                 case when $2 then now() + interval '1 minute' end,
+                 case when $3 then gen_random_uuid() end, $4)`,
+        [status, lease, token, claims],
+      );
+    await expectDbError(job("claimed", true, false), /receipt_anchor_jobs_lease/);
+    await expectDbError(job("done", false, true), /receipt_anchor_jobs_lease/);
+    await expectDbError(job("done", false, false, -1), /receipt_anchor_jobs_claims/);
+    await job("claimed", true, true, 1);
+  });
+
+  it("attempts: a worker never reuses a nonce on its address; a person's replacement may", async () => {
+    const b = await batch();
+    const from = `0x${hex(20)}`;
+    await attempt(b, { from_address: from, nonce: 7 });
+    await expectDbError(
+      attempt(b, { from_address: from, nonce: 7, attempt: 2 }),
+      /receipt_anchor_attempts_worker_nonce/,
+    );
+    await expectDbError(
+      attempt(await batch(), { from_address: from, nonce: 7 }),
+      /receipt_anchor_attempts_worker_nonce/,
+    );
+    await attempt(b, { from_address: from, nonce: 7, attempt: 2, made_by: "an operator" });
+    await attempt(b, { from_address: from, nonce: 8, attempt: 3 });
+    await attempt(b, { from_address: from, nonce: 7, chain: "eip155:84532" });
+    await attempt(b, { nonce: 7, attempt: 4 });
+    const solFrom = b58(44);
+    for (const n of [1, 2])
+      await attempt(b, {
+        chain: SOLANA,
+        attempt: n,
+        from_address: solFrom,
+        tx_id: b58(88),
+        nonce: null,
+        recent_blockhash: b58(44),
+        last_valid_block_height: 1,
+      });
+  });
+
+  it("events: each reason with its states; an event names its address and its attempt", async () => {
+    const b = await batch();
+    let seq = 0;
+    const ev = (over: Record<string, unknown>) => {
+      seq += 1;
+      return event(b, { seq, chain: BASE, ...over });
+    };
+    const from = `0x${hex(20)}`;
+    const att = (await attempt(b, { from_address: from })).rows[0]?.id ?? "";
+    const solAtt =
+      (
+        await attempt(b, {
+          chain: SOLANA,
+          from_address: b58(44),
+          tx_id: b58(88),
+          nonce: null,
+          recent_blockhash: b58(44),
+          last_valid_block_height: 1,
+        })
+      ).rows[0]?.id ?? "";
+    // Every reason, with each state it allows.
+    for (const [reason, state, extra] of [
+      ["insufficient_funds", "pending", {}],
+      ["fee_cap", "pending", {}],
+      ["sources_disagree", "pending", {}],
+      ["sources_disagree", "unknown", {}],
+      ["not_found", "pending", {}],
+      ["not_found", "unknown", {}],
+      ["nonce_consumed", "failed", { from_address: from }],
+      ["manual_rebroadcast", "sent", { attempt_id: att, made_by: "an operator" }],
+      ["manual_replacement", "sent", { attempt_id: att, made_by: "an operator" }],
+      ["key_alert_cleared", "failed", { from_address: from, made_by: "an operator" }],
+    ] as const)
+      await ev({ reason, state, ...extra });
+    await ev({ state: "sent", attempt_id: att });
+    await ev({ state: "sent", chain: SOLANA, attempt_id: solAtt, from_address: b58(44) });
+    await ev({ state: "pending", attempt_id: att, from_address: from });
+    // A reason with a state it does not explain is refused.
+    for (const [reason, state, extra] of [
+      ["insufficient_funds", "unknown", {}],
+      ["fee_cap", "failed", {}],
+      ["manual_replacement", "pending", {}],
+      ["manual_rebroadcast", "anchored", { attempt_id: att, evidence: { block: 1 } }],
+      ["nonce_consumed", "unknown", { from_address: from }],
+      ["key_alert_cleared", "pending", { from_address: from }],
+      ["not_found", "sent", { attempt_id: att }],
+      ["sources_disagree", "failed", {}],
+    ] as const)
+      await expectDbError(ev({ reason, state, ...extra }), /receipt_anchor_events_reason_state/);
+    // from_address: required with nonce_consumed and key_alert_cleared, in the chain's format.
+    await expectDbError(ev({ reason: "nonce_consumed", state: "failed" }), /events_from_address/);
+    await expectDbError(
+      ev({ reason: "key_alert_cleared", state: "failed" }),
+      /events_from_address/,
+    );
+    for (const [chain, address] of [
+      [BASE, b58(44)],
+      [BASE, `0x${hex(20).toUpperCase()}`],
+      [SOLANA, `0x${hex(20)}`],
+    ] as const)
+      await expectDbError(
+        ev({ chain, reason: "nonce_consumed", state: "failed", from_address: address }),
+        /events_from_address/,
+      );
+    await expectDbError(
+      event(await batch(), { from_address: from }),
+      /receipt_anchor_events_from_address/,
+    );
+    // attempt_id: required with sent (and so with manual_rebroadcast), of the same batch and chain.
+    await expectDbError(ev({ state: "sent" }), /receipt_anchor_events_attempt/);
+    await expectDbError(
+      ev({ state: "sent", reason: "manual_rebroadcast", made_by: "an operator" }),
+      /receipt_anchor_events_attempt/,
+    );
+    const other = (await attempt(await batch())).rows[0]?.id ?? "";
+    for (const [chain, id] of [
+      [BASE, other],
+      [SOLANA, att],
+      [BASE, solAtt],
+      [BASE, randomUUID()],
+    ] as const)
+      await expectDbError(
+        ev({ chain, state: "sent", attempt_id: id }),
+        /not one of the event's batch and chain/,
+      );
+    await expectDbError(
+      event(b, { seq: 999, attempt_id: att }),
+      /not one of the event's batch and chain/,
+    );
   });
 });
