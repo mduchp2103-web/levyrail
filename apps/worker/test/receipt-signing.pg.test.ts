@@ -297,12 +297,13 @@ describePg("checkSigningKey and SigningGate (real Postgres)", () => {
     const gate = new SigningGate(readSigningConfig(envOf(first), "production"), (l) =>
       lines.push(l),
     );
-    const secretish = "password=hunter2 at db.internal";
+    // A fake driver error, marked as test-only; none of its text may reach the log.
+    const simulated = "TEST-ONLY simulated driver error (not a real credential)";
     const failing = new Proxy(pgx.worker, {
       get(target, prop, receiver) {
         if (prop === "select")
           return () => {
-            throw new Error(secretish);
+            throw new Error(simulated);
           };
         return Reflect.get(target, prop, receiver) as unknown;
       },
@@ -312,6 +313,7 @@ describePg("checkSigningKey and SigningGate (real Postgres)", () => {
     expect(await gate.refresh(failing, new Date(t0 + SIGNING_RECHECK_MS))).toBe(false);
     expect(gate.on).toBe(false);
     expect(lines).toEqual([`receipt_signing_unavailable kid=${first.kid} reason=key_check_failed`]);
+    expect(lines.join("\n")).not.toContain("TEST-ONLY");
     // The database back: the next read turns signing on.
     expect(await gate.refresh(pgx.worker, new Date(t0 + 2 * SIGNING_RECHECK_MS))).toBe(true);
   });

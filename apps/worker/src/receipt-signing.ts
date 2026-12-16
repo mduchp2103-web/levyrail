@@ -33,7 +33,12 @@ export type SigningOffReason =
   /** `record_receipt_signature` refused the key (`receipt_key_unusable`) while signing. */
   | "key_unusable"
   /** Reading the key row failed (database unreachable, timeout); read again at the next check. */
-  | "key_check_failed";
+  | "key_check_failed"
+  /**
+   * The worker's own signature did not verify with the published key; nothing was stored. Signing
+   * stays off until the worker restarts (the key's row is fine, so a re-read would not help).
+   */
+  | "self_verify_failed";
 
 /** A key read from the environment and checked for its own consistency (not yet the database). */
 export interface SigningKey {
@@ -128,6 +133,8 @@ export class SigningGate {
   #on = false;
   /** Bumped by `turnOff`: a read that started before a refusal does not turn signing back on. */
   #epoch = 0;
+  /** A signer whose own signature did not verify stays off until restart: the row is fine. */
+  #stuck = false;
   #checkedAt: number | null = null;
   #lastReason: SigningOffReason | null = null;
 
@@ -147,6 +154,7 @@ export class SigningGate {
 
   async refresh(db: Db, now: Date): Promise<boolean> {
     if (this.#on) return true;
+    if (this.#stuck) return false;
     if (this.#checkedAt !== null && now.getTime() - this.#checkedAt < SIGNING_RECHECK_MS)
       return false;
     this.#checkedAt = now.getTime();
@@ -174,6 +182,7 @@ export class SigningGate {
 
   turnOff(now: Date, reason: SigningOffReason): void {
     this.#epoch++;
+    if (reason === "self_verify_failed") this.#stuck = true;
     this.#on = false;
     this.#checkedAt = now.getTime();
     this.#off(this.key?.kid ?? null, reason);
