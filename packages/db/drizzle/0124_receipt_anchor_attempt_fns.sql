@@ -17,8 +17,10 @@
 --   LRA05 anchor_nonce_stale      Base: the nonce is no longer the next one (a concurrent insert);
 --                                 the worker reads it again.
 --   Bad input is check_violation; a claim that is not live is 55P03 (anchor_job_claim, 0123).
--- * An attempt is final once an event about it is anchored, expired or failed. A replaced attempt
---   (§5.3 item 4) stays live until one of the attempts on its nonce lands or the nonce is consumed.
+-- * An attempt is final once an event about it is anchored, expired or failed, or once its (batch,
+--   chain) is anchored by any attempt. A replaced attempt (§5.3 item 4) stays live until one of the
+--   attempts on its nonce lands or the nonce is consumed; the one that did not land is then final
+--   and holds no address (LRA02).
 -- * The next Base nonce is one above the highest nonce Levyrail recorded for the (chain, address),
 --   a person's replacement included (it reuses a nonce, so it never raises the highest); with none
 --   recorded, the nonce the worker read at finalized.
@@ -52,6 +54,10 @@ CREATE FUNCTION anchor_attempt_final(p_attempt uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM public.receipt_anchor_events e
                   WHERE e.attempt_id = p_attempt AND e.state IN ('anchored', 'expired', 'failed'))
+      OR EXISTS (SELECT 1 FROM public.receipt_anchor_attempts a
+                   JOIN public.receipt_anchor_events e
+                     ON e.batch_id = a.batch_id AND e.chain = a.chain AND e.state = 'anchored'
+                  WHERE a.id = p_attempt)
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION anchor_attempt_final(uuid) FROM PUBLIC;
