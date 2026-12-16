@@ -394,7 +394,12 @@ describe("the evidence", () => {
     const e = ev(input);
     expect(e.payer).toBe(SOL_W);
     expect(e.payee).toBe(SOL_P);
-    expect(e.chain_specific).toEqual({ family: "solana", outer: 2, inner: null });
+    expect(e.chain_specific).toEqual({
+      family: "solana",
+      outer: 2,
+      inner: null,
+      recent_blockhash: "H".repeat(44),
+    });
     expect(e.sources).toEqual([
       { label: "operator-a", reading_version: 1, reading_sha256: readingDigest(reading("solana")) },
       { label: "operator-b", reading_version: 1, reading_sha256: readingDigest(reading("solana")) },
@@ -642,8 +647,13 @@ describe("the review of the judge (red before, green after)", () => {
     // a base58 block hash and an inner index reach the evidence
     const inner = solana(both(reading("solana", { transfers: [sol({ position: sat(2, 1) })] })));
     const ie = ev(inner);
-    expect(ie.chain_specific).toEqual({ family: "solana", outer: 2, inner: 1 });
-    expect(ie.block).toEqual({ number: "24000000", hash: "H".repeat(44) });
+    expect(ie.chain_specific).toEqual({
+      family: "solana",
+      outer: 2,
+      inner: 1,
+      recent_blockhash: "H".repeat(44),
+    });
+    expect(ie.block).toEqual({ number: "24000000", hash: null });
   });
 });
 
@@ -973,5 +983,35 @@ describe("the transaction in the reading (C4 OK 7749023420, item 3)", () => {
     // a reported id in upper case is normalised before the comparison
     expect(run(base(both(ok), { transaction: `0x${"AB".repeat(32)}` }))).toEqual(["pass", ""]);
     expect(readingDigest(ok)).not.toBe(readingDigest(other));
+  });
+});
+
+describe("the Solana block in the evidence (ADR-019a §3a.6, C4 7753774526)", () => {
+  it("shows the slot with no hash, and the recent blockhash beside the transfer", () => {
+    const sat = (outer: number, inner: number) => ({ family: "solana" as const, outer, inner });
+    const e = ev(solana(both(reading("solana", { transfers: [sol({ position: sat(2, 1) })] }))));
+    expect(e.block).toEqual({ number: "24000000", hash: null });
+    expect(e.chain_specific).toEqual({
+      family: "solana",
+      outer: 2,
+      inner: 1,
+      recent_blockhash: "H".repeat(44),
+    });
+    // Base keeps its block hash
+    expect(ev(base(both(reading("evm")))).block?.hash).not.toBeNull();
+  });
+
+  it("reads a Solana block hash out of base58 form as unusable, never a verdict", () => {
+    const at = (hash: string) =>
+      run(solana(both(reading("solana", { block: { ...reading("solana").block, hash } }))));
+    expect(at("H".repeat(44))).toEqual(["pass", ""]);
+    for (const hash of ["abc", "H".repeat(45), `0x${"cd".repeat(32)}`, "0".repeat(44)])
+      expect(at(hash), hash).toEqual(["unknown", "source_unusable"]);
+    // a failed transaction keeps the slot only: its recent blockhash is in the reading's digest
+    const failed = ev(solana(both(reading("solana", { succeeded: false, transfers: [] }))));
+    expect([failed.block, failed.chain_specific]).toEqual([
+      { number: "24000000", hash: null },
+      null,
+    ]);
   });
 });
