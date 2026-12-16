@@ -2243,7 +2243,8 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
   `human_check`: the Turnstile token, with the rules of `turnstile_token` in §6.2; any string, and
   a failed check is `400 turnstile_failed`.
 - There is no free-text field. The server sets `consented_at` from its own clock and stores no IP
-  address, user agent or other header.
+  address, user agent or other header. The route takes no credential: a request with an
+  `Authorization` header is `400 validation_failed`.
 - `202 {}`, the same for a new and for an address already there. Limits: `429 rate_limited` at
   five per IP per hour and three per address per day. `503 service_unavailable` (with
   `Retry-After`) when the human check is not configured or the daily ceiling of 500 attempts is
