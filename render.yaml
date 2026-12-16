@@ -113,6 +113,12 @@ services:
       # the chain code is on main (docs/runbook/x402-chain-sources.md §4), production in its own window.
       - key: LEVYRAIL_X402_MAINNET
         value: "off"
+      # The public origin of this API, https, no path or trailing slash (ADR-018a §2.1): the issuer of the
+      # signed receipts. Not a secret, but it differs between staging and production, so it is typed by hand.
+      # The SAME value on levyrail-worker. Unset: the API serves no signing fields and no keys file.
+      # See docs/runbook/receipt-signing-keys.md.
+      - key: LEVYRAIL_RECEIPT_ISSUER
+        sync: false
       - key: LEVYRAIL_DB_POOL_MAX
         value: "10"
       - key: LEVYRAIL_REQUEST_TIMEOUT_MS
@@ -216,6 +222,16 @@ services:
       # The same switch as on levyrail-api (ADR-019a §3a.7).
       - key: LEVYRAIL_X402_MAINNET
         value: "off"
+      # Signed receipts (ADR-018a §2.1, §2.2): the issuer (the same value as on levyrail-api) and the signing key.
+      # The private key (PKCS#8 DER, base64, one line) and its kid are SECRETS, typed by hand, on this service
+      # ONLY (never the API, MCP, migrate, web, probe or backup). Unset: signing is off, other jobs run as before.
+      # docs/runbook/receipt-signing-keys.md §3.
+      - key: LEVYRAIL_RECEIPT_ISSUER
+        sync: false
+      - key: LEVYRAIL_RECEIPT_SIGNING_KEY
+        sync: false
+      - key: LEVYRAIL_RECEIPT_SIGNING_KID
+        sync: false
       # Chain read sources for the on-chain x402 check (ADR-019 §2.6, ADR-019a §3.5, docs/runbook/x402-chain-sources.md):
       # `<operator label>|<https URL>`, two different operators per network. The URL is a SECRET (some providers put
       # the key in the path): typed by hand, on this service only. Unset: the check ends
