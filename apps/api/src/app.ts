@@ -45,6 +45,7 @@ import { registerOnboardingRoutes } from "./routes/onboarding.js";
 import { registerReportBrandingRoutes } from "./routes/report-branding.js";
 import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
+import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
@@ -158,6 +159,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
             ? {}
             : { verifyIpPerHour: verify.verifyIpPerHour }),
           signupsPerIpDay: verify.signupsPerIpDay,
+          ...(verify.signupsOpen === undefined ? {} : { signupsOpen: verify.signupsOpen }),
           freeBudgetMicros: verify.freeBudgetMicros,
           ...(deps.auth.hitTimeoutMs === undefined ? {} : { hitTimeoutMs: deps.auth.hitTimeoutMs }),
           ...(deps.auth.logger === undefined ? {} : { logger: deps.auth.logger }),
@@ -178,6 +180,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     registerOAuthLoginStart(app as unknown as Hono, signIn.auth, deps.oauthLogin, signIn.secret);
     registerOAuthLoginCallback(app as unknown as Hono, signIn.auth, deps.oauthLogin, signIn.secret);
   }
+  // ADR-022 §4: one route, own gate (the human check); it answers 503 until that check is configured.
+  if (deps.planReservations !== undefined)
+    registerPlanReservationRoute(app as unknown as Hono, deps.planReservations);
   if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
   // The same secret and the same gate as the outbox; it also needs the per-IP settings it reports on.
   if (deps.e2eOutbox !== undefined && deps.rateLimit !== undefined)

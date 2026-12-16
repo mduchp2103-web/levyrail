@@ -69,3 +69,7 @@ tài khoản trước khi bị từ chối: nếu quyết định không xoá n�
 ## Chưa làm
 
 Nhật ký ứng dụng và bản sao lưu hết hạn theo LEV-009; thời hạn thật phải ghi vào trang Privacy **sau khi** đã xác nhận (spec §7).
+
+## Đặt chỗ gói (ADR-022)
+
+Nếu khách cũng đã đặt chỗ một gói (e-mail nằm trong bảng `plan_reservations`, bảng riêng, không thuộc tài khoản), một yêu cầu xoá về một người phải chạy **cả hai** lệnh: `erase-account.sh` và `erase-reservation.sh` (`docs/runbook/erase-reservation.md`). `erase_account()` không chạm bảng đó.

@@ -123,11 +123,16 @@ export function signatureLine(
       if (reason !== null && reason !== undefined) return NOT_OK;
       // The label of exactly this signature: the API built both from one row, so none is wrong.
       const labels = field(receipt, "signatures");
-      const label: unknown = Array.isArray(labels)
-        ? (labels as readonly unknown[]).find(
-            (l) => field(l, "receipt_version") === version && field(l, "kid") === kid,
-          )
-        : undefined;
+      // A valid signature speaks for the content shown only when it signs the latest version the
+      // receipt lists; for an older one the verifier says `older_version_signed`. A `valid` for
+      // an older version is a disagreement, never shown as signed.
+      if (!Array.isArray(labels)) return NOT_OK;
+      const versions = (labels as readonly unknown[]).map((l) => field(l, "receipt_version"));
+      // `some`, not `Math.max(...)`: a list of any length is read without spreading it.
+      if (!versions.every(isVersion) || versions.some((v) => v > version)) return NOT_OK;
+      const label: unknown = (labels as readonly unknown[]).find(
+        (l) => field(l, "receipt_version") === version && field(l, "kid") === kid,
+      );
       const signedAt = field(label, "signed_at");
       if (!isInstant(signedAt)) return NOT_OK;
       return standard({

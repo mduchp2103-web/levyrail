@@ -393,11 +393,17 @@ class ListActionsResponse(TypedDict):
     data: list[ActionStatusV1]
     next_cursor: str | None
 
-class ActionReceiptV1TargetOption0(TypedDict):
+class _ActionReceiptV1TargetOption0Required(TypedDict):
     kind: Literal["cms_post"]
     site_id: str
     post_id: str
     draft_version: str
+
+class _ActionReceiptV1TargetOption0Optional(TypedDict, total=False):
+    host: str
+
+class ActionReceiptV1TargetOption0(_ActionReceiptV1TargetOption0Required, _ActionReceiptV1TargetOption0Optional):
+    pass
 
 class _ActionReceiptV1TargetOption1Required(TypedDict):
     kind: Literal["generic"]
@@ -603,7 +609,7 @@ class ActionReceiptV1VerificationResultsOption3(TypedDict):
 
 class ActionReceiptV1VerificationResultsOption4EvidenceBlockOption0(TypedDict):
     number: str
-    hash: str
+    hash: str | None
 
 class ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Option0BuilderCodesOption0(TypedDict):
     source: str
@@ -620,6 +626,7 @@ class ActionReceiptV1VerificationResultsOption4EvidenceChainSpecificOption0Optio
     family: Literal["solana"]
     outer: int
     inner: int | None
+    recent_blockhash: str
 
 class ActionReceiptV1VerificationResultsOption4EvidenceSources(TypedDict):
     label: str

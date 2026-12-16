@@ -1745,6 +1745,7 @@ export interface components {
                 site_id: string;
                 post_id: string;
                 draft_version: string;
+                host?: string;
             } | {
                 /** @constant */
                 kind: "generic";
@@ -1953,7 +1954,7 @@ export interface components {
                         transaction: string | null;
                         block: {
                             number: string;
-                            hash: string;
+                            hash: string | null;
                         } | null;
                         chain_specific: ({
                             /** @constant */
@@ -1971,6 +1972,7 @@ export interface components {
                             family: "solana";
                             outer: number;
                             inner: number | null;
+                            recent_blockhash: string;
                         }) | null;
                         payer: (string) | null;
                         payee: (string) | null;

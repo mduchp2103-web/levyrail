@@ -175,8 +175,7 @@ Tests: `landing-x402-facts.test.ts` pins "is coming".
 
 - [ ] `about.html:136` (HTML comment, #278 7554222732): add "In its first [W] weeks the project merged
       more than [N] pull requests." with the real GitHub numbers, rounded down.
-- [ ] The same [N] and [W] in `docs/marketing/how-i-built-levyrail.md` and the launch post drafts
-      (`docs/marketing/launch/`, #1142).
+- [ ] The same [N] and [W] in the launch post drafts (`docs/marketing/launch/`, #1142).
 
 ## K. "At launch" wording after launch
 

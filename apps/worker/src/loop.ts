@@ -122,7 +122,7 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
 function report(
-  what: "claim" | "job" | "housekeeping" | "anomaly scan" | "chat send",
+  what: "claim" | "job" | "housekeeping" | "anomaly scan" | "chat send" | "signing",
   e: unknown,
   kind?: string,
 ): void {
@@ -288,6 +288,15 @@ export async function runLoop(
         await Promise.race([write, pause(bound, AbortSignal.any([signal, settled.signal]))]);
         // The signal may have arrived during the write: no claim after it.
         if (stopped()) break;
+      }
+    }
+    // ADR-018a §2.2: the signing key's row is read at start and at most every 10 minutes while
+    // signing is off; kindsFor claims signing jobs only while it is on.
+    if (deps.signing !== undefined) {
+      try {
+        await deps.signing.gate.refresh(deps.db, deps.now());
+      } catch (e) {
+        report("signing", e);
       }
     }
     // Taken after the heartbeat, so the lease of this claim starts now.

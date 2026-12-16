@@ -1,10 +1,10 @@
 /**
  * What a receipt's signature says, in the words of ADR-018 §7 (#278 7667927629 item 2). The
- * verdict comes from the verifier of ADR-018 §6; nothing passes one in yet, so this is the place
- * and its words only. "Signed by Levyrail" means Levyrail recorded this receipt as shown: it is
- * not a check of the result, so it never says "verified" and is never green (rule 6, brief-60
- * A5). Public pages say "signed" only once signing runs on production (ADR-018 §7); this note is
- * not used on one.
+ * verdict comes from the verifier of ADR-018 §6. "Signed by Levyrail" means Levyrail recorded this
+ * receipt as shown: it is not a check of the result, so it never says "verified" and is never green
+ * (rule 6, brief-60 A5). Since #1430 the public receipt (`/r`) uses it too, for the not-signed
+ * cases (`unsignedVerdict`); the signed cases there wait for the verifier (C3's PR 2c), and public
+ * pages say "signed" only once signing runs on production (ADR-018 §7).
  */
 export type SignatureVerdict =
   | {
@@ -56,10 +56,11 @@ const REASONS: Readonly<Record<string, "sandbox" | "held" | "before_signing" | "
  * PR, with the receipt-keys route).
  */
 export function unsignedVerdict(
-  signatures: readonly unknown[] | undefined,
+  signatures: readonly unknown[] | null | undefined,
   reason: string | null | undefined,
 ): SignatureVerdict | null {
-  if (signatures === undefined || signatures.length > 0) return null;
+  // Anything but an array (absent, or a malformed `null`) shows no line: it fails closed (C7 #1416).
+  if (!Array.isArray(signatures) || signatures.length > 0) return null;
   const known =
     typeof reason === "string" && Object.hasOwn(REASONS, reason) ? REASONS[reason] : undefined;
   return { kind: "unsigned", reason: known ?? "other" };
