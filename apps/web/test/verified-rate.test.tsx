@@ -7,7 +7,7 @@
 // - Loading, failed (with "Try again"), empty, a period change, a stale answer, a session change.
 // Two tenants (rule 16): org A and org B, each with its own agents.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProblem, type ApiClient } from "../src/api.js";
 import { rateLine, VerifiedRate } from "../src/VerifiedRate.js";
 import {
@@ -20,7 +20,10 @@ import {
 } from "../src/verified-rate.js";
 import { focused, press } from "./keyboard-helpers.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
 
 const A1 = "01900000-0000-7000-8000-0000000000a1";
 const A2 = "01900000-0000-7000-8000-0000000000a2";
@@ -74,6 +77,9 @@ const CONTENT_A = agent(A1, "Content agent A", {
 });
 const NEW_A = agent(A2, "New agent A", { verified: 2, pending: 1 });
 const SHOP_B = agent(B1, "Shop agent B", { verified: 9, not_checked: 1 });
+const SIX = agent(A2, "Six", { verified: 4, unknown: 2 });
+const FIVE = agent(A2, "Five", { verified: 5 });
+const FOUR = agent(A2, "Four", { verified: 4 });
 const orgA = (): VerifiedRates => ({ window: WINDOW, agents: [CONTENT_A, NEW_A] });
 const orgB = (): VerifiedRates => ({ window: WINDOW, agents: [SHOP_B] });
 
@@ -190,6 +196,73 @@ describe("the verified rate screen", () => {
     expect(screen.getByText("42 of 45 finished actions verified · last 90 days")).toBeTruthy();
   });
 
+  it("drops a slower failure for an earlier period", async () => {
+    const first = deferred<VerifiedRates>();
+    const answers = [first.promise, Promise.resolve(orgA())];
+    const api = fake(() => answers.shift() ?? Promise.reject(new Error("no more")));
+    render(<VerifiedRate api={api} now={() => NOW} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Period" }), {
+      target: { value: "90" },
+    });
+    await settle();
+    first.reject(new ApiProblem({ status: 503, code: "service_unavailable" }));
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("42 of 45 finished actions verified · last 90 days")).toBeTruthy();
+  });
+
+  it("keeps the table, marked busy, while another period loads, with its own window", async () => {
+    const next = deferred<VerifiedRates>();
+    const answers = [Promise.resolve(orgA()), next.promise];
+    const api = fake(() => answers.shift() ?? Promise.reject(new Error("no more")));
+    render(<VerifiedRate api={api} now={() => NOW} />);
+    await settle();
+    fireEvent.change(screen.getByRole("combobox", { name: "Period" }), {
+      target: { value: "7" },
+    });
+    // The 30-day numbers stay, still called 30 days, until the 7-day answer comes.
+    expect(screen.getByRole("table").getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByText("42 of 45 finished actions verified · last 30 days")).toBeTruthy();
+    next.resolve(orgA());
+    await settle();
+    expect(screen.getByRole("table").getAttribute("aria-busy")).toBe("false");
+    expect(screen.getByText("42 of 45 finished actions verified · last 7 days")).toBeTruthy();
+  });
+
+  it("shows the not-checked count beside the rate, without opening anything", async () => {
+    const unchecked = agent(A1, "Unchecked agent A", { not_checked: 40 });
+    render(
+      <VerifiedRate
+        api={fake(() => Promise.resolve({ window: WINDOW, agents: [unchecked, NEW_A] }))}
+        now={() => NOW}
+      />,
+    );
+    await settle();
+    expect(
+      within(rowOf("Unchecked agent A")).getByText(
+        "0 of 40 finished actions verified · last 30 days · 40 not checked",
+      ),
+    ).toBeTruthy();
+    // None for an agent with no unchecked action.
+    expect(within(rowOf("New agent A")).queryByText(/not checked/, { selector: "td" })).toBeNull();
+  });
+
+  it("names an agent without a name as such", async () => {
+    render(
+      <VerifiedRate
+        api={fake(() =>
+          Promise.resolve({ window: WINDOW, agents: [{ ...CONTENT_A, agent_name: "" }] }),
+        )}
+        now={() => NOW}
+      />,
+    );
+    await settle();
+    expect(rowOf("(no name)")).toBeTruthy();
+    expect(screen.getByText("51 actions proposed").getAttribute("aria-label")).toBe(
+      "51 actions proposed by (no name)",
+    );
+  });
+
   it("shows an empty state when the org has no agents", async () => {
     render(
       <VerifiedRate
@@ -298,8 +371,8 @@ describe("reading the answer (§4.18)", () => {
     ["a negative count", { window: WINDOW, agents: [{ ...CONTENT_A, sandbox: -1 }] }],
     ["a count as a string", { window: WINDOW, agents: [{ ...CONTENT_A, pending: "2" }] }],
     [
-      "proposed not the total of the classes",
-      { window: WINDOW, agents: [{ ...CONTENT_A, proposed: 53 }] },
+      "proposed below the total of the classes",
+      { window: WINDOW, agents: [{ ...CONTENT_A, proposed: 50 }] },
     ],
     [
       "finished not the total of its classes",
@@ -318,12 +391,56 @@ describe("reading the answer (§4.18)", () => {
       { window: WINDOW, agents: [{ ...CONTENT_A, verified_rate_bp: null }] },
     ],
     ["an agent without a name", { window: WINDOW, agents: [{ ...CONTENT_A, agent_name: null }] }],
+    ["an empty agent id", { window: WINDOW, agents: [{ ...CONTENT_A, agent_id: "" }] }],
+    [
+      "a window other than the one asked",
+      { window: { since: "2026-11-15T10:00:00Z", until: WINDOW.until }, agents: [] },
+    ],
+    [
+      "a window in another date format",
+      { window: { since: "Mon, 16 Nov 2026 10:00:00 GMT", until: WINDOW.until }, agents: [] },
+    ],
+    [
+      "a window that is a date only",
+      { window: { since: "2026-11-16", until: WINDOW.until }, agents: [] },
+    ],
+    [
+      "a rate rounded up (4 of 6 is 6666)",
+      { window: WINDOW, agents: [{ ...SIX, verified_rate_bp: 6667 }] },
+    ],
+    [
+      "no rate at exactly 5 finished actions",
+      { window: WINDOW, agents: [{ ...FIVE, verified_rate_bp: null }] },
+    ],
     ["an agent twice", { window: WINDOW, agents: [CONTENT_A, CONTENT_A] }],
   ])("refuses %s", async (_why, body) => {
     expect(await refusal(body)).toBe("invalid_response");
   });
 
-  it("is off unless the build flag is 1", () => {
+  it.each([
+    [
+      "the same window written with an offset",
+      { since: "2026-11-16T12:00:00+02:00", until: "2026-12-16T10:00:00.000Z" },
+      [CONTENT_A],
+    ],
+    ["a rate rounded down (4 of 6 is 6666)", WINDOW, [SIX]],
+    ["a rate at exactly 5 finished actions", WINDOW, [FIVE]],
+    ["no rate at 4 finished actions", WINDOW, [FOUR]],
+    [
+      "a later class, counted in proposed only",
+      WINDOW,
+      [{ ...CONTENT_A, proposed: 53, later_class: 2 }],
+    ],
+    ["an agent with an empty name", WINDOW, [{ ...CONTENT_A, agent_name: "" }]],
+  ])("reads %s", async (_why, window, agents) => {
+    expect(await refusal({ window, agents })).toBe("read");
+  });
+
+  it("is on only when the build flag is exactly 1", () => {
     expect(verifiedRateOn()).toBe(false);
+    vi.stubEnv("VITE_VERIFIED_RATE", "true");
+    expect(verifiedRateOn()).toBe(false);
+    vi.stubEnv("VITE_VERIFIED_RATE", "1");
+    expect(verifiedRateOn()).toBe(true);
   });
 });

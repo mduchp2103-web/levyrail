@@ -49,19 +49,25 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  */
 export function rateLine(a: AgentRate, days: number): string {
   const period = `last ${days} days`;
+  // Not checked counts against the rate; its count stands beside it, so the reason is seen
+  // without opening anything (ADR-016 §2.3).
+  const unchecked = a.not_checked > 0 ? ` · ${a.not_checked} not checked` : "";
   if (a.verified_rate_bp === null)
-    return `Not enough data · ${plural(a.finished, "finished action", "finished actions")} in the ${period}; the rate needs at least ${MIN_FINISHED}`;
-  return `${a.verified} of ${plural(a.finished, "finished action", "finished actions")} verified · ${period}`;
+    return `Not enough data · ${plural(a.finished, "finished action", "finished actions")} in the ${period}; the rate needs at least ${MIN_FINISHED}${unchecked}`;
+  return `${a.verified} of ${plural(a.finished, "finished action", "finished actions")} verified · ${period}${unchecked}`;
 }
+
+const nameOf = (a: AgentRate) => (a.agent_name === "" ? "(no name)" : a.agent_name);
 
 /** Everything shown, tied to the API (the session) it came from: a new session starts afresh. */
 interface View {
   readonly api: VerifiedRateApi;
   readonly days: Period;
   readonly load: "loading" | "ready" | "failed";
-  readonly rates: VerifiedRates | null;
+  /** The last answer and the period it was asked for; kept while another period loads. */
+  readonly shown: { readonly rates: VerifiedRates; readonly days: Period } | null;
 }
-const fresh = (api: VerifiedRateApi): View => ({ api, days: 30, load: "loading", rates: null });
+const fresh = (api: VerifiedRateApi): View => ({ api, days: 30, load: "loading", shown: null });
 
 /**
  * Each agent's verified rate on the private dashboard (ADR-016). Only `verified` counts as good
@@ -86,14 +92,15 @@ export function VerifiedRate({
     const id = ++asked.current;
     const until = now();
     const since = new Date(until.getTime() - days * DAY_MS);
-    setView((s) => (s.api === api ? { ...s, days, load: "loading", rates: null } : s));
+    setView((s) => (s.api === api ? { ...s, days, load: "loading" } : s));
     api.verifiedRates({ since, until }).then(
       (rates) => {
         if (id === asked.current)
-          setView((s) => (s.api === api ? { ...s, load: "ready", rates } : s));
+          setView((s) => (s.api === api ? { ...s, load: "ready", shown: { rates, days } } : s));
       },
       () => {
-        if (id === asked.current) setView((s) => (s.api === api ? { ...s, load: "failed" } : s));
+        if (id === asked.current)
+          setView((s) => (s.api === api ? { ...s, load: "failed", shown: null } : s));
       },
     );
   };
@@ -104,7 +111,8 @@ export function VerifiedRate({
     };
   }, [api]);
 
-  const agents = v.rates?.agents ?? [];
+  const agents = v.shown?.rates.agents ?? [];
+  const shownDays = v.shown?.days ?? v.days;
   return (
     <section>
       <h1 id="verified-rate-title">Verified rate</h1>
@@ -131,7 +139,8 @@ export function VerifiedRate({
           ))}
         </select>
       </label>
-      {v.load === "loading" && <Loading />}
+      {/* A first read shows "Loading…"; a later one keeps the table, marked busy, in place. */}
+      {v.load === "loading" && v.shown === null && <Loading />}
       {v.load === "failed" && (
         <LoadFailed
           onRetry={() => {
@@ -141,15 +150,21 @@ export function VerifiedRate({
           Could not load the verified rates.
         </LoadFailed>
       )}
-      {v.load === "ready" && agents.length === 0 && (
+      {v.shown !== null && agents.length === 0 && (
         <EmptyState>
           <p>This organization has no agents yet.</p>
           <p>An agent appears here once it has a key.</p>
         </EmptyState>
       )}
-      {v.load === "ready" && agents.length > 0 && (
+      {v.shown !== null && agents.length > 0 && (
         // `cards`: on a phone each row is a card, each value under its column's name.
-        <table role="table" className="cards" tabIndex={0} aria-labelledby="verified-rate-title">
+        <table
+          role="table"
+          className="cards"
+          tabIndex={0}
+          aria-labelledby="verified-rate-title"
+          aria-busy={v.load === "loading"}
+        >
           <thead role="rowgroup">
             <tr role="row">
               <th role="columnheader" scope="col">
@@ -167,15 +182,15 @@ export function VerifiedRate({
             {agents.map((a) => (
               <tr role="row" key={a.agent_id}>
                 <td role="cell" data-label="Agent">
-                  {a.agent_name}
+                  {nameOf(a)}
                 </td>
                 <td role="cell" data-label="Verified rate">
-                  {rateLine(a, v.days)}
+                  {rateLine(a, shownDays)}
                 </td>
                 <td role="cell" data-label="All outcomes">
                   <details>
                     <summary
-                      aria-label={`${plural(a.proposed, "action", "actions")} proposed by ${a.agent_name}`}
+                      aria-label={`${plural(a.proposed, "action", "actions")} proposed by ${nameOf(a)}`}
                     >
                       {plural(a.proposed, "action", "actions")} proposed
                     </summary>

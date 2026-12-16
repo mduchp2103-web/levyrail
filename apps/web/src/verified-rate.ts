@@ -81,17 +81,22 @@ function isAgentRate(x: unknown): x is AgentRate {
   if (typeof agent_name !== "string") return false;
   if (![proposed, sandbox, finished, ...CLASSES.map((c) => x[c])].every(isCount)) return false;
   const n = (c: RateClass) => x[c] as number;
-  if (CLASSES.reduce((sum, c) => sum + n(c), 0) !== proposed) return false;
+  // `proposed` is the total of the classes; a later class (§1.9) is counted there and nowhere
+  // here, so the ten known ones may add up to less, never to more.
+  if (CLASSES.reduce((sum, c) => sum + n(c), 0) > (proposed as number)) return false;
   const done = FINISHED.reduce((sum, c) => sum + n(c), 0);
   if (done !== finished) return false;
   if (finished < MIN_FINISHED) return verified_rate_bp === null;
   return verified_rate_bp === Math.floor((10000 * n("verified")) / finished);
 }
 
-function read(x: unknown): VerifiedRates {
+/** The answer must be for the window asked: the page names that window beside every rate. */
+function read(x: unknown, asked: RateWindow): VerifiedRates {
   if (!isObject(x) || !isObject(x["window"]) || !Array.isArray(x["agents"])) throw unreadable();
   const { since, until } = x["window"];
   if (!isInstant(since) || !isInstant(until) || Date.parse(since) >= Date.parse(until))
+    throw unreadable();
+  if (Date.parse(since) !== asked.since.getTime() || Date.parse(until) !== asked.until.getTime())
     throw unreadable();
   const agents: unknown[] = x["agents"];
   if (!agents.every(isAgentRate)) throw unreadable();
@@ -104,7 +109,8 @@ export async function verifiedRates(client: ApiClient, w: RateWindow): Promise<V
     since: w.since.toISOString(),
     until: w.until.toISOString(),
   });
-  return read(await client.request<unknown>("GET", `${VERIFIED_RATE_PATH}?${query.toString()}`));
+  const answer = await client.request<unknown>("GET", `${VERIFIED_RATE_PATH}?${query.toString()}`);
+  return read(answer, w);
 }
 
 export function createVerifiedRateApi(client: ApiClient): VerifiedRateApi {
