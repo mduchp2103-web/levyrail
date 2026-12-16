@@ -72,6 +72,11 @@ the names an agent actually sees.
     inputs, bounds included, and that their JSON Schemas are equal after a stable key sort. Money is
     never a number in either builder: an amount is a decimal string of micro-units, and a JSON
     number in its place is refused by both (rule 1).
+  - What each tool does with its parsed input is stated once as well, as `createToolCalls` in
+    `@levyrail/sdk`, with the tools' descriptions (`TOOL_DESCRIPTIONS`). It holds the calls through
+    the SDK, the notes for the agent, the error as the spec lists it, and the redaction of the key
+    and the execution token. The MCP server and this package only wrap its answers in their own
+    result shapes, so the two give the same answers by construction.
 - `report_result` refuses an `x402.payment` action and names `pay_x402`. Such an action is reported
   only by `pay_x402`, which holds its token and sends the full `x402` block (ADR-009 §2.6).
 

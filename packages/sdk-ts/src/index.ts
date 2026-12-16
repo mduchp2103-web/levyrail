@@ -49,3 +49,5 @@ export type {
   ToolName,
   ToolObjectValue,
 } from "./tool-inputs.js";
+export { createToolCalls, failure, redact, TOOL_DESCRIPTIONS } from "./tool-calls.js";
+export type { ToolAnswer, ToolCallOptions, ToolCalls } from "./tool-calls.js";
