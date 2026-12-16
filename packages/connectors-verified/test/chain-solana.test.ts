@@ -23,14 +23,13 @@ import {
   loadChainSources,
 } from "../src/chain/port.js";
 import { type Approved, type JudgeInput, evidenceOf, judge } from "../src/chain/shared.js";
+import { MEMO_PROGRAM, readSolana } from "../src/chain/solana.js";
 import {
   ATA_PROGRAM,
-  MEMO_PROGRAM,
   TOKEN_PROGRAM,
   associatedTokenAccount,
-  readSolana,
   solanaAccounts,
-} from "../src/chain/solana.js";
+} from "../src/chain/solana-accounts.js";
 
 const NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
