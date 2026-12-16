@@ -275,7 +275,6 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/onboarding`                            | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
-| `GET /v1/agents/verified-rate`                  | session | –                   | `planned`     | C3 contract, C1 db (§4.18, ADR-016)  |
 | `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -1764,6 +1763,9 @@ The agents of a client org never appear in the agency's answer, nor the reverse.
 
 The answer is computed when asked; nothing is stored. A later class or field is an additive change
 (§1.9), and a client ignores a field it does not know. No new problem code: §1.7 and §6.7.
+
+This section is the agreed shape. The route joins the §2 endpoint index together with its contract
+schema and OpenAPI operation (`planned`), so the index and the OpenAPI document stay one list.
 
 ## 5. Still open
 
