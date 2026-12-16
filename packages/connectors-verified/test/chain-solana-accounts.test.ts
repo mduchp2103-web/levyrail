@@ -19,6 +19,7 @@ import {
   fromBase58,
   isAddress,
   onCurve,
+  programAddress,
   solanaAccounts,
   toBase58,
 } from "../src/chain/solana-accounts.js";
@@ -69,6 +70,7 @@ describe("Solana base58 (ADR-019a §3.1)", () => {
   it("refuses a text out of the alphabet or too long", () => {
     for (const bad of ["0", "O", "I", "l", "abc+", "x".repeat(2_049)])
       expect(fromBase58(bad)).toBeNull();
+    expect(fromBase58("x".repeat(2_048))).not.toBeNull();
   });
 
   it("takes an address only as base58 of exactly 32 bytes", () => {
@@ -78,6 +80,8 @@ describe("Solana base58 (ADR-019a §3.1)", () => {
     expect(isAddress(filled(1, 33))).toBe(false);
     expect(isAddress(`0x${"11".repeat(20)}`)).toBe(false);
     expect(isAddress(42)).toBe(false);
+    // the System program: 32 zero bytes, the shortest address text
+    expect(isAddress("1".repeat(32))).toBe(true);
   });
 });
 
@@ -99,6 +103,10 @@ describe("the ed25519 on-curve test of program-derived addresses", () => {
     const signed = le(1n);
     signed[31] = 0x80;
     expect(onCurve(signed)).toBe(true);
+    // y = 2 is off the curve; a non-canonical y is reduced (p reads as 0, p + 1 as 1)
+    expect(onCurve(le(2n))).toBe(false);
+    expect(onCurve(le(P))).toBe(onCurve(le(0n)));
+    expect(onCurve(le(P + 1n))).toBe(true);
   });
 
   it("puts a program-derived address of @solana/kit off the curve", async () => {
@@ -132,6 +140,23 @@ describe("Solana associated token accounts (ADR-019a §3.3)", () => {
       seeds: ["wallet"],
     });
     expect(associatedTokenAccount(smart, USDC)).toBe(await kitAta(smart));
+  });
+
+  it("tries bumps 255 down to 1 only, as the runtime does, and then derives nothing", () => {
+    const tried: number[] = [];
+    const seeds = [new Uint8Array(32)];
+    const program = fromBase58(ATA_PROGRAM) ?? new Uint8Array();
+    const allOn = (bytes: Uint8Array) => {
+      // each candidate is sha256(seeds, bump, program, marker): recover the bump it used
+      for (let bump = 0; bump < 256; bump++) {
+        const h = createHash("sha256").update(seeds[0] ?? new Uint8Array());
+        h.update(Uint8Array.of(bump)).update(program).update("ProgramDerivedAddress");
+        if (Buffer.from(h.digest()).equals(Buffer.from(bytes))) tried.push(bump);
+      }
+      return true;
+    };
+    expect(programAddress(seeds, program, allOn)).toBeNull();
+    expect(tried).toEqual(Array.from({ length: 255 }, (_, i) => 255 - i));
   });
 
   it("derives nothing for an address out of form", () => {

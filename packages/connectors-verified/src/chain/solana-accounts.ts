@@ -11,7 +11,7 @@ import type { Approved } from "./shared.js";
 export const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 /** The Associated Token Account program, whose addresses ATA(w) and ATA(p) are (§3.3). */
 export const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
-/** The longest base58 text read: a transaction holds at most 1232 bytes of data. */
+/** The longest base58 text read: 1232 bytes (a whole transaction) are at most 1683 characters. */
 const MAX_DATA = 2_048;
 
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -61,6 +61,10 @@ const D = (((-121665n * pow(121666n, P - 2n)) % P) + P) % P;
 /**
  * The 32 bytes decode to a point of ed25519 as the runtime's `is_on_curve` reads them: `y` from the
  * low 255 bits, reduced, and on the curve when `(y² − 1) / (d·y² + 1)` is a square (or zero).
+ * As curve25519-dalek's `decompress`: a non-canonical `y` (≥ p) is reduced, not refused, and the
+ * sign bit is ignored, so x = 0 with the sign bit set is on the curve (`@solana/kit` refuses that
+ * one case; no hash of `findProgramAddress` meets it in practice). `d·y² + 1` is never 0, since
+ * −1/d is not a square, so the zero ratio comes only from y = ±1.
  */
 export const onCurve = (bytes: Uint8Array): boolean => {
   let y = 0n;
@@ -71,23 +75,38 @@ export const onCurve = (bytes: Uint8Array): boolean => {
   return ratio === 0n || pow(ratio, (P - 1n) / 2n) === 1n;
 };
 
-/** `findProgramAddress`: the first bump from 255 down whose hash is off the curve. */
-const programAddress = (seeds: readonly Uint8Array[], program: Uint8Array): string | null => {
-  for (let bump = 255; bump >= 0; bump--) {
+/**
+ * `findProgramAddress`: the first bump from 255 down to 1 whose hash is off the curve, as the
+ * runtime tries them (bump 0 never: `for _ in 0..u8::MAX` from 255). `isOnCurve` is
+ * the curve test, a parameter only so that a test can make every hash land on the curve.
+ */
+export const programAddress = (
+  seeds: readonly Uint8Array[],
+  program: Uint8Array,
+  isOnCurve: (bytes: Uint8Array) => boolean = onCurve,
+): string | null => {
+  for (let bump = 255; bump >= 1; bump--) {
     const h = createHash("sha256");
     for (const seed of seeds) h.update(seed);
     h.update(Uint8Array.of(bump)).update(program).update("ProgramDerivedAddress");
     const out = new Uint8Array(h.digest());
-    if (!onCurve(out)) return toBase58(out);
+    if (!isOnCurve(out)) return toBase58(out);
   }
   return null;
 };
 
+const TOKEN_PROGRAM_BYTES = fromBase58(TOKEN_PROGRAM);
+const ATA_PROGRAM_BYTES = fromBase58(ATA_PROGRAM);
+
 /** ATA(owner) of the mint under the classic Token program; off-curve owners allowed (§3.3). */
 export const associatedTokenAccount = (owner: string, mint: string): string | null => {
   if (!isAddress(owner) || !isAddress(mint)) return null;
-  const bytes = (a: string) => fromBase58(a) ?? new Uint8Array();
-  return programAddress([bytes(owner), bytes(TOKEN_PROGRAM), bytes(mint)], bytes(ATA_PROGRAM));
+  const o = fromBase58(owner);
+  const m = fromBase58(mint);
+  // every decode is checked: a bad one derives nothing, never an address from an empty seed
+  if (o === null || m === null || TOKEN_PROGRAM_BYTES === null || ATA_PROGRAM_BYTES === null)
+    return null;
+  return programAddress([o, TOKEN_PROGRAM_BYTES, m], ATA_PROGRAM_BYTES);
 };
 
 /**
