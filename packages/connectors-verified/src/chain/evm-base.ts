@@ -398,8 +398,10 @@ const serviceCodesOf = (input: string): string[] | null => {
   const size = ((bytes[end - 3] as number) << 8) | (bytes[end - 2] as number);
   const start = end - 3 - size;
   if (start < 0) throw new Error("cbor");
-  const [top, stop] = cborItem(bytes, start, 0);
-  if (stop !== end - 3 || top.kind !== "map") throw new Error("cbor");
+  // the CBOR is read from its own bytes only: no item can reach into the length or the marker
+  const payload = bytes.subarray(start, end - 3);
+  const [top, stop] = cborItem(payload, 0, 0);
+  if (stop !== payload.length || top.kind !== "map") throw new Error("cbor");
   const keys = new Set<string>();
   let codes: string[] = [];
   for (const [k, v] of top.entries) {
