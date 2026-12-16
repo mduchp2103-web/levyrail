@@ -256,6 +256,17 @@ export const RESTRICTIVE_REVIEWED: readonly {
   },
 ];
 
+/**
+ * Read policies `USING (true)` on global tables that have row-level security on and no `org_id`
+ * (ADR-023 §6: the anchor batches hold only hashes and a count). Reviewed by table and policy name;
+ * the policy must be `FOR SELECT TO levyrail_app USING (true)` with no check, and the table must have
+ * no `org_id`. A `true` policy anywhere else, a `FOR ALL` one (its USING would cover writes too) or
+ * one on a table that has an `org_id`, is a finding.
+ */
+export const GLOBAL_READ_REVIEWED: readonly { readonly tbl: string; readonly name: string }[] = [
+  { tbl: "receipt_anchor_batches", name: "receipt_anchor_batches_read" },
+];
+
 const ident = (s: string) => `"${s.replaceAll('"', '""')}"`;
 
 /** Runs `f` in a read-only transaction scoped to `orgId` (none: no context), always rolled back. */
@@ -626,10 +637,13 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   const policies = await c.query<{
     tbl: string;
     name: string;
+    cmd: string;
+    roles: string;
     qual: string | null;
     check: string | null;
   }>(
-    `select tablename::text as tbl, policyname::text as name, qual, with_check as check
+    `select tablename::text as tbl, policyname::text as name, cmd::text as cmd, roles::text as roles,
+            qual, with_check as check
        from pg_policies where schemaname = 'public' and permissive = 'PERMISSIVE' order by 1, 2`,
   );
   const norm = (t: string | null) => (t === null ? null : t.replaceAll(/\s+/g, " ").trim());
@@ -648,11 +662,18 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   let policyCount = 0;
   for (const p of policies.rows) {
     policyCount += 1;
-    if (!reviewed(p.tbl, norm(p.qual), norm(p.check)))
+    const globalRead =
+      GLOBAL_READ_REVIEWED.some((g) => g.tbl === p.tbl && g.name === p.name) &&
+      p.cmd === "SELECT" &&
+      p.roles === "{levyrail_app}" &&
+      norm(p.qual) === "true" &&
+      p.check === null &&
+      tables.rows.some((t) => t.name === p.tbl && t.rls && !t.has_org);
+    if (!globalRead && !reviewed(p.tbl, norm(p.qual), norm(p.check)))
       add(
         false,
         `policy ${p.tbl}`,
-        `policy ${p.name} on ${p.tbl} has a shape that was not reviewed (reviewed: app_org_visible(org_id), an insert check of org_id = app_current_org_id(), a parent EXISTS of a table with row-level security, organizations)`,
+        `policy ${p.name} on ${p.tbl} has a shape that was not reviewed (reviewed: app_org_visible(org_id), an insert check of org_id = app_current_org_id(), a parent EXISTS of a table with row-level security, organizations, a reviewed global read of \`true\`)`,
       );
   }
   add(
