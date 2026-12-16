@@ -64,7 +64,6 @@ const HANDLED = [
   "connector_accounts",
   "connector_secrets",
   "idempotency_keys",
-  "receipt_anchor_leaves",
   "receipt_signatures",
   "slack_installation_secrets",
   "slack_installations",
