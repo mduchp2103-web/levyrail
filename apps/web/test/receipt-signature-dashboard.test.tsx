@@ -4,7 +4,7 @@
 // check (production today: the verifier of PR 2c is not on main) nothing changes.
 // Two tenants (rule 16): org A and org B, each reading its own receipt on its own site.
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../src/api.js";
 import { createFakeApi } from "../src/fake-api.js";
 import type { ActionReceipt } from "../src/levyrail-api.js";
@@ -12,7 +12,10 @@ import { ReceiptPage } from "../src/Receipt.js";
 import type { ReceiptVerifier } from "../src/receipt-verdict.js";
 import { ACTION_A1, ACTION_B1, ORG_A, ORG_B, twoOrgs } from "./fixtures.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const KEYS = "/.well-known/levyrail-receipt-keys.json";
 /** This deployment's issuer, as configured; never taken from the keys file or the receipt. */
@@ -86,12 +89,10 @@ describe.each([
 ])("dashboard receipt signature, %s", (_name, org, id) => {
   it("(a) without a signature check, present signatures show no line and no keys are asked", async () => {
     const answer = await signedAnswer(org, id);
-    const { calls } = keysClient();
     render(<ReceiptPage api={{ getActionReceipt: () => Promise.resolve(answer) }} id={id} />);
     await loaded();
     await settle();
     expect(note()).toBeNull();
-    expect(calls).toEqual([]);
     expect(screen.queryByText(/signed/i)).toBeNull();
   });
 
@@ -105,7 +106,8 @@ describe.each([
       <ReceiptPage
         api={{ getActionReceipt: () => Promise.resolve(answer) }}
         id={id}
-        signature={{ client, check: { verifier: v, expectedIssuer: ISS } }}
+        signatureCheck={{ verifier: v, expectedIssuer: ISS }}
+        keysClient={client}
       />,
     );
     await loaded();
@@ -144,7 +146,8 @@ describe.each([
       <ReceiptPage
         api={{ getActionReceipt: () => Promise.resolve(answer) }}
         id={id}
-        signature={{ client, check: { verifier: v, expectedIssuer: ISS } }}
+        signatureCheck={{ verifier: v, expectedIssuer: ISS }}
+        keysClient={client}
       />,
     );
     await loaded();
@@ -169,7 +172,8 @@ describe.each([
       <ReceiptPage
         api={{ getActionReceipt: () => Promise.resolve(answer) }}
         id={id}
-        signature={{ client, check: { verifier: v, expectedIssuer: ISS } }}
+        signatureCheck={{ verifier: v, expectedIssuer: ISS }}
+        keysClient={client}
       />,
     );
     await loaded();
@@ -191,18 +195,141 @@ describe("dashboard receipt signature, two orgs", () => {
     );
     const check = { verifier: v, expectedIssuer: ISS };
     const api = (r: ActionReceipt) => ({ getActionReceipt: () => Promise.resolve(r) });
-    const view = render(<ReceiptPage api={api(a)} id={ACTION_A1} signature={{ client, check }} />);
+    const view = render(
+      <ReceiptPage api={api(a)} id={ACTION_A1} signatureCheck={check} keysClient={client} />,
+    );
     await loaded();
     await settle();
     expect(note()?.textContent).toContain("Signed by Levyrail (version 1)");
     expect(note()?.textContent).toContain("k-a");
 
-    view.rerender(<ReceiptPage api={api(b)} id={ACTION_B1} signature={{ client, check }} />);
+    view.rerender(
+      <ReceiptPage api={api(b)} id={ACTION_B1} signatureCheck={check} keysClient={client} />,
+    );
     await screen.findByText(new RegExp(`action ${ACTION_B1}`));
     await settle();
     expect(document.body.textContent).not.toContain("k-a");
     expect(document.body.textContent).not.toMatch(/Signed by Levyrail/);
     expect(note()?.textContent).toBe("Checking the signature…");
     expect(seen).toEqual([a, b]);
+  });
+});
+
+describe.each([
+  ["org A", ORG_A, ACTION_A1],
+  ["org B", ORG_B, ACTION_B1],
+])("dashboard receipt signature, review cases, %s", (_name, org, id) => {
+  const s = SIGNED[org] ?? { kid: "none", at: "2026-12-01T00:00:00Z" };
+  const page = (answer: ActionReceipt, v: ReceiptVerifier, client = keysClient().client) => (
+    <ReceiptPage
+      api={{ getActionReceipt: () => Promise.resolve(answer) }}
+      id={id}
+      signatureCheck={{ verifier: v, expectedIssuer: ISS }}
+      keysClient={client}
+    />
+  );
+
+  it("without a keys client, the keys are read with no cookie, and the signed line shows", async () => {
+    const asked: { url: string; credentials: RequestCredentials | undefined }[] = [];
+    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+      asked.push({
+        url: url instanceof Request ? url.url : url.toString(),
+        credentials: init?.credentials,
+      });
+      return Promise.resolve(json(JWKS));
+    });
+    const answer = await signedAnswer(org, id);
+    render(
+      <ReceiptPage
+        api={{ getActionReceipt: () => Promise.resolve(answer) }}
+        id={id}
+        signatureCheck={{ verifier: () => Promise.resolve(valid(s.kid)), expectedIssuer: ISS }}
+      />,
+    );
+    await loaded();
+    await screen.findByText(/Signed by Levyrail \(version 1\)/);
+    expect(asked).toEqual([{ url: KEYS, credentials: "omit" }]);
+  });
+
+  it("a signed-in client (it holds a session tag) cannot read the keys: nothing is claimed signed", async () => {
+    // Why the page has its own keys client: the session client refuses an answer without its tag.
+    const client = createApiClient(
+      (url) =>
+        Promise.resolve(
+          (url instanceof Request ? url.url : url.toString()) === "/v1/session"
+            ? new Response(JSON.stringify({}), {
+                status: 200,
+                headers: { "Content-Type": "application/json", "Levyrail-Session": "t-1" },
+              })
+            : json(JWKS),
+        ),
+      () => "",
+    );
+    await client.request("GET", "/v1/session");
+    const answer = await signedAnswer(org, id);
+    render(page(answer, () => Promise.resolve(valid(s.kid)), client));
+    await loaded();
+    await settle();
+    expect(note()?.textContent).toMatch(/could not be checked/);
+    expect(document.body.textContent).not.toMatch(/Signed by Levyrail/);
+  });
+
+  it.each([
+    ["a valid verdict (the two disagree)", () => valid(s.kid)],
+    ["key_revoked", () => ({ verdict: "key_revoked", revoked_at: "2026-12-05T00:00:00Z" })],
+  ])(
+    "signatures present and unsigned_reason set, %s: one line, nothing claimed signed",
+    async (_case, verdict) => {
+      const answer = await answerOf(org, id, {
+        signatures: [label(s.kid, s.at)],
+        unsigned_reason: "not_signed_yet",
+      });
+      render(page(answer, () => Promise.resolve(verdict())));
+      await loaded();
+      await settle();
+      expect(screen.getAllByRole("group", { name: "Signature" })).toHaveLength(1);
+      expect(note()?.textContent).not.toMatch(/^Signed by Levyrail/);
+    },
+  );
+
+  it("a sandbox receipt with signatures does not check out, whatever the verifier says", async () => {
+    const answer = await answerOf(org, id, {
+      signatures: [label(s.kid, s.at)],
+      unsigned_reason: null,
+      sandbox: true,
+    });
+    const { v, seen } = says(() => Promise.resolve(valid(s.kid)));
+    render(page(answer, v));
+    await loaded();
+    await settle();
+    expect(note()?.textContent).toMatch(/does not check out/);
+    expect(document.body.textContent).not.toMatch(/Signed by Levyrail/);
+    expect(seen).toHaveLength(0);
+  });
+});
+
+describe("dashboard receipt signature, same path, another org", () => {
+  it("org A's signed line is gone when the same id is read for org B (new api)", async () => {
+    const a = await signedAnswer(ORG_A, ACTION_A1);
+    const b = { ...(await signedAnswer(ORG_B, ACTION_B1)), action_id: ACTION_A1 };
+    const { client } = keysClient();
+    const { v } = says((r) =>
+      r === a ? Promise.resolve(valid("k-a")) : new Promise<unknown>(() => undefined),
+    );
+    const check = { verifier: v, expectedIssuer: ISS };
+    const api = (r: ActionReceipt) => ({ getActionReceipt: () => Promise.resolve(r) });
+    const view = render(
+      <ReceiptPage api={api(a)} id={ACTION_A1} signatureCheck={check} keysClient={client} />,
+    );
+    await loaded();
+    await settle();
+    expect(note()?.textContent).toContain("k-a");
+    view.rerender(
+      <ReceiptPage api={api(b)} id={ACTION_A1} signatureCheck={check} keysClient={client} />,
+    );
+    await settle();
+    await settle();
+    expect(document.body.textContent).not.toContain("k-a");
+    expect(document.body.textContent).not.toMatch(/Signed by Levyrail/);
   });
 });
