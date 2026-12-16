@@ -3,7 +3,7 @@
 // credential, no tenant: the row is not tenant data (ADR-022 §2.7). The answer is the same `202 {}`
 // for a new and for a known address, and no limit reveals whether an address is already there.
 // Order: gate (human check configured) → shape of the body → per-IP limit (before the call to
-// Cloudflare, as for the magic link) → human check → per-address limit → daily ceiling →
+// Cloudflare, as for the magic link) → human check → daily ceiling → per-address limit →
 // `reserve_plan`. The address, the IP and the token never reach a log line, an error or a bucket key
 // (the keys are keyed hashes; the IP is not stored anywhere).
 import { PROBLEM_BASE, PROBLEM_CONTENT_TYPE, problem } from "@levyrail/contracts";
