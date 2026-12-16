@@ -257,16 +257,20 @@ case("reason set, the newest entry invalid_signature",
            signatures=[{**entry(ACTIVE, V2), "jws": jws.flip_payload_byte(entry(ACTIVE, V2)["jws"])},
                        GOOD]),
      "invalid_signature", 2)
-# A payload without target (an action without a site, ADR-018a §2.5) signs no host: a host the
-# receipt shows is unsigned and not compared. A payload with one still needs it shown.
+# A cms.publish_post payload without target (a host that is not public, ADR-018a §2.5): an
+# honest receipt shows no host, so a shown one is a mismatch on either shape
 NO_TARGET = payload(1, target=DROP)
-case("a payload without target, a cms_post receipt with a host: not compared",
+case("a payload without target, a cms_post receipt with a host",
      shown(NO_TARGET, signatures=[entry(ACTIVE, NO_TARGET)],
            target={"kind": "cms_post", "host": HOST}),
-     "valid", 1)
+     "payload_mismatch", 1, "valid", ["target.host"])
 no_target_public = public(V1, signatures=[entry(ACTIVE, NO_TARGET)])
-case("a payload without target, a public receipt with a host: not compared", no_target_public,
-     "valid", 1)
+case("a payload without target, a public receipt with a host", no_target_public,
+     "payload_mismatch", 1, "valid", ["target.host"])
+case("a cms payload without target, a cms_post receipt naming another site",
+     shown(NO_TARGET, signatures=[entry(ACTIVE, NO_TARGET)],
+           target={"kind": "cms_post", "host": "evil.example.org"}),
+     "payload_mismatch", 1, "valid", ["target.host"])
 case("reason set, a different closed_at under a final status",
      shown(V2, "not_signed_yet", signatures=[GOOD],
            execution={"status": "SUCCEEDED", "closed_at": "2026-12-16T14:00:01.000Z"}),
@@ -314,6 +318,9 @@ case("reason set, a v1 payload under a receipt showing undoes",
 generic_public = dict(NOTION_PUBLIC, target={"host": HOST})
 case("a public receipt of a generic action showing a host the payload does not sign",
      generic_public, "valid", 1)
+generic_private = shown(NOTION, signatures=[entry(ACTIVE, NOTION)],
+                       target={"kind": "generic", "host": HOST, "url": f"https://{HOST}/"})
+case("a private receipt of a generic action with the customer's host", generic_private, "valid", 1)
 case("a public receipt without the target the payload signs",
      without(public(V1, signatures=[GOOD]), "target"), "payload_mismatch", 1, "valid",
      ["target.host"])

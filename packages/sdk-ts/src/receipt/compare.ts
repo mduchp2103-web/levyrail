@@ -12,6 +12,10 @@ export type ComparedField =
   | "action_id"
   | "type"
   | "snapshot.hash"
+  /**
+   * When the signed payload has no `target`, a shown host is unsigned (a generic action's host is
+   * not compared): a UI renders a host as signed only from `verdict.payload.target`.
+   */
   | "target.host"
   | "undoes"
   | "execution.status"
@@ -81,13 +85,18 @@ const sameInstant = (a: unknown, b: unknown): boolean => {
 };
 
 /**
- * ADR-018a §2.5: a payload without `target` (an action without a site, or a host that is not
- * public) signs no host, so a host the receipt shows then is unsigned and not compared (spec §6.6
- * shows a generic action's own host on the public receipt). A payload with a host needs the same
- * host shown: absent or different is a mismatch.
+ * Both absent is equal; present on one side only, or different, is not (ADR-018 §6), with one
+ * exception decided from the verified payload alone: a payload with no `target` whose type is not
+ * `cms.publish_post` is a generic action, which signs no host (ADR-018a §2.5) while its receipts
+ * may show the customer's own host (spec §6.6), so that shown host is unsigned and not compared.
+ * A `cms.publish_post` payload without `target` needs no host shown: an honest receipt shows the
+ * signer's value, so a shown host there is a mismatch.
  */
-const sameHost = (signed: string | undefined, shown: unknown): boolean =>
-  signed === undefined || shown === signed;
+const sameHost = (payload: SignedReceiptPayload, shown: unknown): boolean => {
+  const signed = payload.target?.host;
+  if (signed !== undefined) return shown === signed;
+  return shown === undefined || payload.type !== "cms.publish_post";
+};
 
 /**
  * `undoes` (ADR-020 §3.6) is in a `levyrail.signed_receipt.v2` payload only. Both absent is equal;
@@ -163,7 +172,7 @@ export const compareReceipt = (
   differ("action_id", at(receipt, "action_id") === payload.action_id);
   differ("type", at(receipt, "type") === payload.type);
   differ("snapshot.hash", at(receipt, "snapshot", "hash") === payload.snapshot.hash);
-  differ("target.host", sameHost(payload.target?.host, shownHost(receipt, isPublic)));
+  differ("target.host", sameHost(payload, shownHost(receipt, isPublic)));
   // ADR-018 §6 step 4 predates `undoes` and does not list it; it is set when the action is
   // created and never changed (ADR-020 §2.1), so it is compared in both modes, like `type`.
   const undoes = payload.schema === SIGNED_RECEIPT_V2 ? payload.undoes : undefined;

@@ -15,7 +15,8 @@ export interface ReceiptVerdict {
   /**
    * The verdict. `valid` and `valid_key_retired` cover only the fields `compareReceipt` reads
    * (`ComparedField`): a UI must not present anything else the receipt shows (cost, approval, the
-   * evidence link, extra fields of a check) as signed.
+   * evidence link, extra fields of a check) as signed. When the signed payload has no `target`, a
+   * host the receipt shows is unsigned: render a host as signed only from `payload.target`.
    */
   readonly result: ReceiptResult;
   /**
@@ -50,7 +51,8 @@ export interface ReceiptVerdict {
    * Always set on `valid` and `valid_key_retired`, never on another result: `true` when a version
    * older than the deciding one has `key_revoked` as its best result (step 3 order). ADR-018 §7,
    * "an older version, only `key_revoked`, newer one valid": "the newer version's verdict, and
-   * 'an earlier version's signature used a revoked key'".
+   * 'an earlier version's signature used a revoked key'". `earlier_revoked` is reported on
+   * `valid` and `valid_key_retired` only.
    */
   readonly earlier_revoked?: boolean;
 }
