@@ -7,7 +7,7 @@ CREATE TABLE "receipt_anchor_batches" (
 	"built_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"build_job_id" uuid NOT NULL,
 	CONSTRAINT "receipt_anchor_batches_period_key" UNIQUE("period"),
-	CONSTRAINT "receipt_anchor_batches_tree_size" CHECK ("receipt_anchor_batches"."tree_size" BETWEEN 16 AND 2097152 AND ("receipt_anchor_batches"."tree_size" & ("receipt_anchor_batches"."tree_size" - 1)) = 0),
+	CONSTRAINT "receipt_anchor_batches_tree_size" CHECK ("receipt_anchor_batches"."tree_size" BETWEEN 16 AND 1048576 AND ("receipt_anchor_batches"."tree_size" & ("receipt_anchor_batches"."tree_size" - 1)) = 0),
 	CONSTRAINT "receipt_anchor_batches_root_length" CHECK (octet_length("receipt_anchor_batches"."root") = 32),
 	CONSTRAINT "receipt_anchor_batches_cut" CHECK (("receipt_anchor_batches"."cut_at" AT TIME ZONE 'UTC') = date_trunc('day', "receipt_anchor_batches"."cut_at" AT TIME ZONE 'UTC') AND "receipt_anchor_batches"."period" = ("receipt_anchor_batches"."cut_at" AT TIME ZONE 'UTC')::date - 1)
 );
@@ -27,7 +27,7 @@ CREATE TABLE "receipt_anchor_leaves" (
 	CONSTRAINT "receipt_anchor_leaves_leaf_index" CHECK ("receipt_anchor_leaves"."leaf_index" >= 0),
 	CONSTRAINT "receipt_anchor_leaves_leaf_hash_length" CHECK (octet_length("receipt_anchor_leaves"."leaf_hash") = 32),
 	CONSTRAINT "receipt_anchor_leaves_salt_length" CHECK (octet_length("receipt_anchor_leaves"."salt") = 32),
-	CONSTRAINT "receipt_anchor_leaves_path_length" CHECK (octet_length("receipt_anchor_leaves"."path") BETWEEN 128 AND 672 AND octet_length("receipt_anchor_leaves"."path") % 32 = 0)
+	CONSTRAINT "receipt_anchor_leaves_path_length" CHECK (octet_length("receipt_anchor_leaves"."path") BETWEEN 128 AND 640 AND octet_length("receipt_anchor_leaves"."path") % 32 = 0)
 );
 --> statement-breakpoint
 ALTER TABLE "receipt_anchor_batches" ADD CONSTRAINT "receipt_anchor_batches_build_job_id_receipt_anchor_jobs_id_fk" FOREIGN KEY ("build_job_id") REFERENCES "public"."receipt_anchor_jobs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -62,7 +62,10 @@ ALTER TABLE "receipt_anchor_jobs" ADD CONSTRAINT "receipt_anchor_jobs_batch_id_r
 --   updated, and is deleted only by erasure, which deletes its leaf first.
 -- * levyrail_worker is a member of levyrail_app (0107) and inherits its SELECT on the batches and
 --   on its org's leaves (under the same policy). A grant cannot be taken from one member only; the
---   worker reads leaves through its owner functions in PR 3b all the same.
+--   worker reads leaves through its owner functions in PR 3b all the same. ADR-023 §6.1 records
+--   this inherited read, as 0114 does for receipt_signatures.
+-- * tree_size is 16 to 2^20 (§2.2, §2.3: at most 2^20 leaves, padded to a power of two of at
+--   least 16), so a path is 4 to 20 hashes (128 to 640 bytes).
 -- * "ops role" of §6 is the ops script, the tables' owner (as in 0121): levyrail_ops gets nothing.
 -- * built_at is statement_timestamp() of the insert, whatever the writer passes.
 -- * The batches' read policy is USING (true) for levyrail_app, as §6 says. rls-smoke (infra, C2)
@@ -94,9 +97,9 @@ DECLARE
   o jsonb;
   n jsonb;
 BEGIN
-  -- Inserts and the set-once update are the owner's alone, whatever grants or BYPASSRLS another
-  -- role is given later.
-  IF TG_OP IN ('INSERT', 'UPDATE') AND current_user IS DISTINCT FROM (
+  -- Inserts, the set-once update and the erasure delete are the owner's alone, whatever grants or
+  -- BYPASSRLS another role is given later.
+  IF TG_OP IN ('INSERT', 'UPDATE', 'DELETE') AND current_user IS DISTINCT FROM (
        SELECT pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class c
         WHERE c.oid = TG_RELID) THEN
     RAISE EXCEPTION '%: written by the anchoring owner functions only', TG_TABLE_NAME

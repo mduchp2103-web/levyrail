@@ -4589,7 +4589,7 @@ export const receiptAnchorBatches = pgTable(
   (t) => [
     check(
       "receipt_anchor_batches_tree_size",
-      sql`${t.treeSize} BETWEEN 16 AND 2097152 AND (${t.treeSize} & (${t.treeSize} - 1)) = 0`,
+      sql`${t.treeSize} BETWEEN 16 AND 1048576 AND (${t.treeSize} & (${t.treeSize} - 1)) = 0`,
     ),
     check("receipt_anchor_batches_root_length", sql`octet_length(${t.root}) = 32`),
     check(
@@ -4634,7 +4634,7 @@ export const receiptAnchorLeaves = pgTable(
     check("receipt_anchor_leaves_salt_length", sql`octet_length(${t.salt}) = 32`),
     check(
       "receipt_anchor_leaves_path_length",
-      sql`octet_length(${t.path}) BETWEEN 128 AND 672 AND octet_length(${t.path}) % 32 = 0`,
+      sql`octet_length(${t.path}) BETWEEN 128 AND 640 AND octet_length(${t.path}) % 32 = 0`,
     ),
     index("receipt_anchor_leaves_org_idx").on(t.orgId),
     index("receipt_anchor_leaves_action_idx").on(t.actionId),

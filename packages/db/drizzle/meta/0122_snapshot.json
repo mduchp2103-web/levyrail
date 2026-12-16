@@ -10619,7 +10619,7 @@
       "checkConstraints": {
         "receipt_anchor_batches_tree_size": {
           "name": "receipt_anchor_batches_tree_size",
-          "value": "\"receipt_anchor_batches\".\"tree_size\" BETWEEN 16 AND 2097152 AND (\"receipt_anchor_batches\".\"tree_size\" & (\"receipt_anchor_batches\".\"tree_size\" - 1)) = 0"
+          "value": "\"receipt_anchor_batches\".\"tree_size\" BETWEEN 16 AND 1048576 AND (\"receipt_anchor_batches\".\"tree_size\" & (\"receipt_anchor_batches\".\"tree_size\" - 1)) = 0"
         },
         "receipt_anchor_batches_root_length": {
           "name": "receipt_anchor_batches_root_length",
@@ -11174,7 +11174,7 @@
         },
         "receipt_anchor_leaves_path_length": {
           "name": "receipt_anchor_leaves_path_length",
-          "value": "octet_length(\"receipt_anchor_leaves\".\"path\") BETWEEN 128 AND 672 AND octet_length(\"receipt_anchor_leaves\".\"path\") % 32 = 0"
+          "value": "octet_length(\"receipt_anchor_leaves\".\"path\") BETWEEN 128 AND 640 AND octet_length(\"receipt_anchor_leaves\".\"path\") % 32 = 0"
         }
       },
       "isRLSEnabled": false
