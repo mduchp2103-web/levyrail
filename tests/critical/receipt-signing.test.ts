@@ -29,7 +29,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   T0,
   action,
@@ -283,6 +283,18 @@ describePg("signed receipts — end to end, two tenants (ADR-018, ADR-018a)", ()
     const text = Buffer.from(rowsA[0]?.payload ?? []).toString("utf8");
     for (const k of ["A", "B"] as const) expect(text).not.toContain(ten[k].org);
     expect(await reason("A", a)).toBeNull();
+    // Negative controls: the same check refuses a flipped signature byte and a flipped payload byte.
+    const rowA = rowsA[0] as ReceiptSignatureRow;
+    // The payload byte is one inside the action id's text, so the JSON still parses.
+    const flipped = (bytes: Uint8Array, at: number) => {
+      const c = Uint8Array.from(bytes);
+      c[at] = (c[at] ?? 0) ^ 1;
+      return c;
+    };
+    const inId = Buffer.from(rowA.payload).indexOf(a);
+    expect(inId).toBeGreaterThan(0);
+    expect(await verifies("A", a, { ...rowA, signature: flipped(rowA.signature, 0) })).toBe(false);
+    expect(await verifies("A", a, { ...rowA, payload: flipped(rowA.payload, inId) })).toBe(false);
 
     // B's session, for A's action id: no rows, and the reason is refused as "no such action".
     expect(await list("B", a)).toEqual([]);
@@ -390,7 +402,7 @@ describePg("signed receipts — end to end, two tenants (ADR-018, ADR-018a)", ()
       [
         { action_id: id.A, org_id: ten.A.org },
         { action_id: id.B, org_id: ten.B.org },
-      ].sort((x, y) => x.action_id.localeCompare(y.action_id)),
+      ].sort((x, y) => (x.action_id < y.action_id ? -1 : 1)),
     );
     // Run again: converges, nothing more.
     expect((await pg.adminPool.query("select queue_receipt_resign() as n")).rows).toEqual([
@@ -424,11 +436,14 @@ describePg("signed receipts — end to end, two tenants (ADR-018, ADR-018a)", ()
       // The re-sign job recomputes the payload from the database and stores the same version.
       expect(await record(k, c, signedBytes(await input(k, c), 1, fresh))).toBe(1);
       const rows = await list(k, id[k]);
-      expect(rows.map((r) => [r.receiptVersion, r.kid]).sort()).toEqual(
-        [
-          [1, old.kid],
-          [1, fresh.kid],
-        ].sort(),
+      const byKid = (x: [number, string], y: [number, string]) => (x[1] < y[1] ? -1 : 1);
+      expect(rows.map((r): [number, string] => [r.receiptVersion, r.kid]).sort(byKid)).toEqual(
+        (
+          [
+            [1, old.kid],
+            [1, fresh.kid],
+          ] as [number, string][]
+        ).sort(byKid),
       );
       const [x, y] = rows as [ReceiptSignatureRow, ReceiptSignatureRow];
       expect(Buffer.from(x.payload).equals(Buffer.from(y.payload))).toBe(true);
@@ -460,6 +475,9 @@ describePg("signed receipts — end to end, two tenants (ADR-018, ADR-018a)", ()
     const pending = await input("C", cc);
 
     // The real erasure path: no dispatch job left open, the account locked, then erase_account.
+    // claim_jobs claims every org's due dispatch jobs; finish_job ends only C's (app_org_visible).
+    // The other orgs' claims stay held: deliberate and harmless, since this is the file's last case
+    // and no later case claims dispatch jobs.
     await withOrg(pg.worker, ten.C.org, (tx) =>
       tx.execute(
         sql`select finish_job(d.job_id, 'done', d.claim_token)
@@ -507,21 +525,4 @@ describePg("signed receipts — end to end, two tenants (ADR-018, ADR-018a)", ()
     expect(await verifies("D", d2, d2Row as ReceiptSignatureRow)).toBe(true);
     expect(await reason("D", d2)).toBeNull();
   });
-});
-
-// Needs the worker's signing job (ADR-018a PR 3b-ii, not merged yet). C4 turns each into a real
-// test when that PR merges (tests/critical/README.md).
-describe("signed receipts — worker signing job (ADR-018a PR 3b-ii)", () => {
-  it.todo(
-    "ADR-018a §2.5: the worker job signs a newly closed action end to end (input, JCS, self-verify, record)",
-  );
-  it.todo(
-    "ADR-018a §2.2, §2.4: a receipt_key_unusable refusal turns signing off and defers the job (defer_job), never cancels it",
-  );
-  it.todo(
-    "ADR-018 §2, ADR-018a §2.4 Reads: the public receipt projection carries signatures, and both signatures and unsigned_reason or neither",
-  );
-  it.todo(
-    "ADR-018a §2.4 step 6, §2.7: drift ends the job without a signature and logs receipt_drift",
-  );
 });
