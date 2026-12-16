@@ -413,6 +413,7 @@ describePg("receipt reads (0119, real Postgres)", () => {
                 from pg_stat_xact_user_tables`,
         );
       await tx.execute(sql`set local enable_seqscan = off`);
+      await tx.execute(sql`set local enable_indexonlyscan = off`);
       const before = new Map((await stats()).map((x) => [x.t, x]));
       const got = await receiptUnsignedReason(tx, actionId, issuer);
       const used: Record<string, { seq: number; rows: number }> = {};

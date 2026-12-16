@@ -159,6 +159,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
             ? {}
             : { verifyIpPerHour: verify.verifyIpPerHour }),
           signupsPerIpDay: verify.signupsPerIpDay,
+          ...(verify.signupsOpen === undefined ? {} : { signupsOpen: verify.signupsOpen }),
           freeBudgetMicros: verify.freeBudgetMicros,
           ...(deps.auth.hitTimeoutMs === undefined ? {} : { hitTimeoutMs: deps.auth.hitTimeoutMs }),
           ...(deps.auth.logger === undefined ? {} : { logger: deps.auth.logger }),
