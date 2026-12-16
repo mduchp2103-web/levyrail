@@ -1,0 +1,250 @@
+"""Off-line verification of one Levyrail receipt signature (ADR-018 §6): a compact JWS checked with
+Ed25519 against a JWKS the caller holds. The same steps, in the same order and with the same
+results, as the TypeScript SDK (packages/sdk-ts/src/receipt/verify.ts), which the shared vectors of
+tests/contract/fixtures/signed-receipts/jws.json hold together. No network. The Ed25519 check needs
+the optional `cryptography` package (`pip install levyrail[verify]`), imported only when called."""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from levyrail._canonical import canonical_bytes
+from levyrail._receipt_payload import check_signed_receipt_payload
+
+#: The production API origin: the issuer a verifier expects unless told otherwise (ADR-018 §6).
+LEVYRAIL_ISSUER = "https://api.levyrail.com"
+
+#: The result for one JWS (ADR-018 §6 "Results").
+SignatureResult = Literal[
+    "valid",
+    "valid_key_retired",
+    "key_revoked",
+    "unknown_kid",
+    "invalid_signature",
+    "malformed",
+    "wrong_issuer",
+]
+
+
+@dataclass(frozen=True)
+class SignatureVerdict:
+    """The result for one JWS, the header's `kid` once the header is readable, the signed `payload`
+    (only for `valid` and `valid_key_retired`) and, for `key_revoked` and `wrong_issuer`, the
+    `untrusted_payload`: what the JWS says, which no UI may show as signed."""
+
+    result: SignatureResult
+    kid: str | None
+    payload: dict[str, Any] | None = None
+    untrusted_payload: dict[str, Any] | None = None
+
+
+_TYP = "levyrail-receipt+jws"
+_KID = re.compile(r"lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}")
+#: The contract's cap (`CompactJws`): a 16 KiB payload and its header and signature in base64url.
+_MAX_JWS = 22029
+_B64URL = re.compile(r"[A-Za-z0-9_-]*")
+
+_P = 2**255 - 19
+_L = 2**252 + 27742317777372353535851937790883648493
+#: The eight points of small order, in their canonical encodings (the others are refused by
+#: `_canonical_point`). A key among them verifies forged signatures on some engines and not on
+#: others, so it is absent.
+_SMALL_ORDER = frozenset(
+    bytes.fromhex(h)
+    for h in (
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000080",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+    )
+)
+
+#: Checks an Ed25519 signature (signature, data) with a key that is already loaded.
+_Verifier = Callable[[bytes, bytes], bool]
+#: Loads a raw 32-byte public key, or gives None when the engine refuses it.
+_Loader = Callable[[bytes], "_Verifier | None"]
+
+
+def _load_ed25519() -> _Loader:
+    """The Ed25519 part of `cryptography`, imported on the first call so the base package keeps no
+    dependency."""
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    except ImportError as e:
+        raise ImportError(
+            "levyrail.verify_receipt needs the cryptography package: pip install levyrail[verify]"
+        ) from e
+
+    def load(raw: bytes) -> _Verifier | None:
+        try:
+            key = Ed25519PublicKey.from_public_bytes(raw)
+        except ValueError:
+            # An engine that checks the point refuses an off-curve `x`: the key is not usable.
+            return None
+
+        def verify(signature: bytes, data: bytes) -> bool:
+            try:
+                key.verify(signature, data)
+            except InvalidSignature:
+                return False
+            return True
+
+        return verify
+
+    return load
+
+
+def _from_base64url(s: str) -> bytes | None:
+    """Canonical base64url without padding (RFC 7515 §2), or None: no other character, no padding,
+    and no non-zero trailing bits, so every byte string has exactly one accepted spelling."""
+    if not _B64URL.fullmatch(s) or len(s) % 4 == 1:
+        return None
+    # The pattern and the length above leave nothing for the decoder to refuse.
+    out = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+    return out if base64.urlsafe_b64encode(out).rstrip(b"=").decode("ascii") == s else None
+
+
+def _canonical_point(b: bytes) -> bool:
+    """A canonical point encoding (RFC 8032 §5.1.3): y below p, and no sign bit where x is 0, which
+    is the case for y = 1 and y = p - 1 only."""
+    n = int.from_bytes(b, "little")
+    y = n & ((1 << 255) - 1)
+    sign = n >> 255
+    return y < _P and not (sign == 1 and y in (1, _P - 1))
+
+
+def _status_of(k: dict[str, Any]) -> Literal["active", "retired", "revoked"]:
+    """The key's status, from the timestamps as well (ADR-018 §5): a time set wins over the label,
+    and a status this library does not know counts as revoked (ADR-018 §6 "Keys")."""
+    status = k.get("status")
+    if k.get("revoked_at") is not None or status not in ("active", "retired"):
+        return "revoked"
+    return "retired" if k.get("retired_at") is not None or status == "retired" else "active"
+
+
+def _find_key(
+    jwks: Any, kid: str, load: _Loader
+) -> tuple[_Verifier, Literal["active", "retired", "revoked"]] | None:
+    """The listed key with this `kid`, if it has exactly the Ed25519 shape of ADR-018 §5; any other
+    shape is treated as absent, never tried."""
+    keys = jwks.get("keys") if isinstance(jwks, dict) else None
+    if not isinstance(keys, list):
+        return None
+    matches = [k for k in keys if isinstance(k, dict) and k.get("kid") == kid]
+    if len(matches) != 1:
+        return None
+    k = matches[0]
+    if k.get("kty") != "OKP" or k.get("crv") != "Ed25519" or k.get("alg") != "EdDSA":
+        return None
+    x_text = k.get("x")
+    # 43 characters before decoding, so an oversized `x` costs nothing.
+    if not isinstance(x_text, str) or len(x_text) != 43:
+        return None
+    x = _from_base64url(x_text)
+    if x is None or len(x) != 32 or not _canonical_point(x) or x in _SMALL_ORDER:
+        return None
+    verify = load(x)
+    return None if verify is None else (verify, _status_of(k))
+
+
+def _ed25519(verify: _Verifier, signature: bytes, data: bytes) -> bool:
+    """Ed25519 over the received bytes, RFC 8032 strict: `S` < `L` and a canonical `R`."""
+    if len(signature) != 64 or not _canonical_point(signature[:32]):
+        return False
+    if int.from_bytes(signature[32:], "little") >= _L:
+        return False
+    return verify(signature, data)
+
+
+def _refuse_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
+def _json(b: bytes, parse_int: Callable[[str], Any] | None = None) -> Any:
+    """UTF-8 JSON as JSON.parse reads it, or raises ValueError: a byte order mark stays in the text
+    and is refused, and NaN and Infinity are not JSON."""
+    return json.loads(b.decode("utf-8"), parse_int=parse_int, parse_constant=_refuse_constant)
+
+
+def verify_receipt(
+    jws: str, jwks: Any, *, expected_issuer: str | None = LEVYRAIL_ISSUER
+) -> SignatureVerdict:
+    """Verifies one compact JWS of a Levyrail receipt (ADR-018 §6) with a saved JWKS, off-line. The
+    steps: parse the compact form and the exact header, find the `kid`, check the Ed25519 signature,
+    parse the payload and require it to be in RFC 8785 form, check the issuer (both the JWKS's
+    `issuer` and the payload's `iss` must equal `expected_issuer`; None means `LEVYRAIL_ISSUER`, as
+    null does in the TypeScript SDK), apply the key's status.
+
+    Untrusted input never raises: each failure is one result. Raises ImportError when the optional
+    `cryptography` package is missing (`pip install levyrail[verify]`), and lets through
+    `cryptography.exceptions.UnsupportedAlgorithm` when its OpenSSL has no Ed25519, as the
+    TypeScript SDK rethrows `NotSupportedError`: neither is a property of the input.
+
+    On Python before 3.12, `kid` may be None for a header nested beyond about 1000 levels (the
+    parser's recursion limit); the result is `malformed` either way."""
+    issuer = LEVYRAIL_ISSUER if expected_issuer is None else expected_issuer
+    load = _load_ed25519()
+    if not isinstance(jws, str) or len(jws) > _MAX_JWS:
+        return SignatureVerdict("malformed", None)
+    parts = jws.split(".")
+    if len(parts) != 3:
+        return SignatureVerdict("malformed", None)
+    h, p, s = parts
+    header_bytes = _from_base64url(h)
+    payload_bytes = _from_base64url(p)
+    signature = _from_base64url(s)
+    if header_bytes is None or payload_bytes is None or signature is None:
+        return SignatureVerdict("malformed", None)
+
+    # The header is exactly the RFC 8785 form of {alg, kid, typ}: no `crit`, `b64`, `jku` or other.
+    try:
+        # Numbers as floats, as JSON.parse reads them: only `kid` is used and the exact bytes are
+        # checked next, so a long integer member must not hit Python's int digit limit.
+        header = _json(header_bytes, parse_int=float)
+    except (ValueError, RecursionError):
+        return SignatureVerdict("malformed", None)
+    kid = header.get("kid") if isinstance(header, dict) else None
+    if not isinstance(kid, str) or not _KID.fullmatch(kid):
+        return SignatureVerdict("malformed", None)
+    if header_bytes != canonical_bytes({"alg": "EdDSA", "kid": kid, "typ": _TYP}):
+        return SignatureVerdict("malformed", kid)
+
+    key = _find_key(jwks, kid, load)
+    if key is None:
+        return SignatureVerdict("unknown_kid", kid)
+    verify, status = key
+
+    if not _ed25519(verify, signature, f"{h}.{p}".encode("ascii")):
+        return SignatureVerdict("invalid_signature", kid)
+
+    # Equal content in another form is `malformed`: Levyrail never signs bytes that are not RFC 8785
+    # (ADR-018 §6, C4 (b)). This also refuses a duplicate key, which json.loads would merge.
+    try:
+        value = _json(payload_bytes)
+    except (ValueError, RecursionError):
+        return SignatureVerdict("malformed", kid)
+    checked = check_signed_receipt_payload(value)
+    # A payload that passed the check holds only ASCII strings and bounded numbers, so it always
+    # has an RFC 8785 form.
+    if checked.payload is None or payload_bytes != canonical_bytes(value):
+        return SignatureVerdict("malformed", kid)
+    payload = checked.payload
+
+    if payload["iss"] != issuer or jwks.get("issuer") != issuer:
+        return SignatureVerdict("wrong_issuer", kid, untrusted_payload=payload)
+
+    if status == "active":
+        return SignatureVerdict("valid", kid, payload=payload)
+    if status == "retired":
+        return SignatureVerdict("valid_key_retired", kid, payload=payload)
+    return SignatureVerdict("key_revoked", kid, untrusted_payload=payload)
