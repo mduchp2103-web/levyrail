@@ -235,6 +235,7 @@ const RESPONSES = {
   PlanReservationAccepted: api.PlanReservationAccepted,
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
+  AnchorAddressesResponse: api.AnchorAddressesResponse,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -1670,6 +1671,29 @@ const DEFS: readonly Def[] = [
       "503":
         "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment cannot serve its keys now: no receipt issuer is configured, or a key cannot be listed as this document requires)",
     },
+  },
+  {
+    method: "get",
+    path: "/.well-known/levyrail-anchor-addresses.json",
+    id: "getAnchorAddresses",
+    status: "planned",
+    summary:
+      "The addresses that anchor receipts on chain, each with its validity window (spec §6.6e; ADR-023 §5.4)",
+    credential: "none",
+    ok: [
+      [
+        "200",
+        "Every anchor address of this deployment's issuer, old ones with their `until`",
+        "AnchorAddressesResponse",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300` (spec §6.6e).",
+            schema: { type: "string", const: "public, max-age=300" },
+          },
+        },
+      ],
+    ],
+    errors: {},
   },
 ];
 

@@ -1,0 +1,206 @@
+import { z } from "zod";
+import { OutRfc3339 } from "./common.js";
+import { ReceiptIssuer, ReceiptKid } from "./signed-receipt.js";
+
+/**
+ * Receipt anchoring (ADR-023; docs/api-spec-v1.md §6.6e): the `anchors[]` that both receipts carry
+ * beside `signatures[]`, and the published anchor addresses of
+ * `GET /.well-known/levyrail-anchor-addresses.json`. All `planned` until production anchors on
+ * mainnet. Nothing here is signed: `path` and `root` are checked by recomputing them from the salt
+ * and the JWS, and `chains[]` by reading the chain (ADR-023 §4.2).
+ */
+
+/** The networks an anchor may name (ADR-023 §5.1), by CAIP-2 id. */
+export const ANCHOR_CHAINS = [
+  "eip155:8453",
+  "eip155:84532",
+  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+] as const;
+export const AnchorChain = z.enum(ANCHOR_CHAINS);
+/** The test networks among them (Base Sepolia, Solana devnet): a UI names them "(test network)". */
+export const ANCHOR_TEST_CHAINS: readonly string[] = [
+  "eip155:84532",
+  "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+];
+const isEvm = (chain: string): boolean => chain.startsWith("eip155:");
+
+/** 32 bytes in lower-case hex. */
+const Hex32 = z.string().regex(/^[0-9a-f]{64}$/);
+/** A Base transaction hash. */
+const EvmTx = /^0x[0-9a-f]{64}$/;
+/** A Solana transaction signature: 64 bytes in base58. */
+const SolanaTx = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
+/** A decimal string of a Base block number or a Solana slot. */
+const BlockNumber = z.string().regex(/^(0|[1-9][0-9]{0,19})$/);
+
+/** The largest batch: 2^20 leaves (ADR-023 §2.3), so `tree_size` is at most 2^20. */
+export const MAX_ANCHOR_TREE_SIZE = 2 ** 20;
+/** The smallest tree: real leaves are padded with dummy leaves to at least 16 (ADR-023 §2.2). */
+export const MIN_ANCHOR_TREE_SIZE = 16;
+
+/**
+ * One chain's record of a batch (ADR-023 §4.1). `tx`, `block` and `block_time` are set exactly when
+ * `status` is `anchored`, which means final and confirmed by two independent sources (§5.2), so a
+ * reader is never shown a transaction that may never land.
+ */
+export const AnchorChainEntry = z
+  .object({
+    chain: AnchorChain,
+    tx: z.string().nullable(),
+    status: z.enum(["pending", "anchored", "unknown"]),
+    block: BlockNumber.nullable(),
+    /** The block's time (Base: its `timestamp`; Solana: `getBlockTime` at `finalized`). */
+    block_time: OutRfc3339.nullable(),
+  })
+  .strict()
+  .superRefine((c, ctx) => {
+    const fail = (path: string, message: string) => {
+      ctx.addIssue({ code: "custom", message, path: [path] });
+    };
+    const anchored = c.status === "anchored";
+    for (const f of ["tx", "block", "block_time"] as const)
+      if ((c[f] !== null) !== anchored) fail(f, `${f} is set exactly when the chain is anchored`);
+    if (c.tx !== null && !(isEvm(c.chain) ? EvmTx : SolanaTx).test(c.tx))
+      fail("tx", isEvm(c.chain) ? "a Base transaction hash" : "a Solana transaction signature");
+  });
+export type AnchorChainEntry = z.infer<typeof AnchorChainEntry>;
+
+/** The length of an RFC 9162 inclusion path in a tree whose size is a power of two. */
+const pathLength = (treeSize: number): number => Math.log2(treeSize);
+
+/**
+ * One signature's place in a batch (ADR-023 §4.1), `levyrail.receipt_anchor.v1`. `receipt_version`
+ * and `kid` are labels that point at the matching entry of `signatures[]`; a verifier refuses an
+ * entry whose labels differ from its JWS. `period` is a label, never a time claim: only a block's
+ * time is one.
+ */
+export const ReceiptAnchor = z
+  .object({
+    schema: z.literal("levyrail.receipt_anchor.v1"),
+    receipt_version: z.number().int().min(1),
+    kid: ReceiptKid,
+    period: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/),
+    tree_size: z.number().int().min(MIN_ANCHOR_TREE_SIZE).max(MAX_ANCHOR_TREE_SIZE),
+    leaf_index: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_ANCHOR_TREE_SIZE - 1),
+    /** The leaf's secret 32-byte salt (§2.1), served only in this receipt's own entry. */
+    salt: Hex32,
+    path: z.array(Hex32).max(20),
+    root: Hex32,
+    /** Sorted by `chain`, byte by byte; one entry per chain. */
+    chains: z.array(AnchorChainEntry).min(1).max(ANCHOR_CHAINS.length),
+  })
+  .strict()
+  .superRefine((a, ctx) => {
+    const fail = (path: string, message: string) => {
+      ctx.addIssue({ code: "custom", message, path: [path] });
+    };
+    if ((a.tree_size & (a.tree_size - 1)) !== 0)
+      fail("tree_size", "tree_size is a power of two (ADR-023 §2.2)");
+    else if (a.path.length !== pathLength(a.tree_size))
+      fail("path", "the path has the RFC 9162 length for this tree size");
+    if (a.leaf_index >= a.tree_size) fail("leaf_index", "leaf_index is below tree_size");
+    if (!a.chains.every((c, i) => i === 0 || (a.chains[i - 1]?.chain ?? "") < c.chain))
+      fail("chains", "chains are sorted by chain, one entry each");
+    // `YYYY-MM-DD` of a date that exists
+    const d = new Date(`${a.period}T00:00:00.000Z`);
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== a.period)
+      fail("period", "a date that exists");
+  });
+export type ReceiptAnchor = z.infer<typeof ReceiptAnchor>;
+
+/**
+ * Only the action's own anchor entries, in the order of `signatures[]` (ADR-023 §4.1). `[]` means
+ * not anchored yet, never an error.
+ */
+export const ReceiptAnchors = z
+  .array(ReceiptAnchor)
+  .max(1000)
+  .refine((s) => new Set(s.map((x) => `${String(x.receipt_version)} ${x.kid}`)).size === s.length, {
+    message: "a signature is anchored once",
+  });
+
+/**
+ * `anchors[]` comes only with `signatures[]`, and each entry points at one of them, in their order
+ * (ADR-023 §4.1). Absent while anchoring is `planned`.
+ */
+export const checkAnchorFields = (
+  r: {
+    signatures?: readonly { receipt_version: number; kid: string }[] | undefined;
+    anchors?: readonly { receipt_version: number; kid: string }[] | undefined;
+  },
+  fail: (path: (string | number)[], message: string) => void,
+): void => {
+  if (r.anchors === undefined) return;
+  if (r.signatures === undefined) {
+    fail(["anchors"], "anchors come only with signatures");
+    return;
+  }
+  const at = new Map(r.signatures.map((s, i) => [`${String(s.receipt_version)} ${s.kid}`, i]));
+  let last = -1;
+  r.anchors.forEach((a, i) => {
+    const j = at.get(`${String(a.receipt_version)} ${a.kid}`);
+    if (j === undefined) fail(["anchors", i], "an anchor points at a signature of this receipt");
+    else if (j <= last) fail(["anchors", i], "anchors follow the order of signatures");
+    else last = j;
+  });
+};
+
+/** An EVM address (lower-case) or a Solana address (base58, case kept). */
+const AnchorAddress = z.union([
+  z.string().regex(/^0x[0-9a-f]{40}$/),
+  z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/),
+]);
+
+/**
+ * One published anchor address and its validity window (ADR-023 §5.4). A record from this address
+ * counts only in a block whose time is at or after `from` and, when `until` is set, before it.
+ */
+export const AnchorAddressEntry = z
+  .object({
+    chain: AnchorChain,
+    address: AnchorAddress,
+    from: OutRfc3339,
+    until: OutRfc3339.nullable(),
+  })
+  .strict()
+  .superRefine((e, ctx) => {
+    if (isEvm(e.chain) !== e.address.startsWith("0x"))
+      ctx.addIssue({
+        code: "custom",
+        message: "an address of the chain's family",
+        path: ["address"],
+      });
+    if (e.until !== null && Date.parse(e.until) <= Date.parse(e.from))
+      ctx.addIssue({ code: "custom", message: "until is after from", path: ["until"] });
+  });
+export type AnchorAddressEntry = z.infer<typeof AnchorAddressEntry>;
+
+/**
+ * `GET /.well-known/levyrail-anchor-addresses.json` (ADR-023 §5.4): this deployment's issuer and
+ * every anchor address it has used, old ones with their `until`, sorted by `chain` then `from`. A
+ * verifier library never fetches it on its own; the caller passes the address and window it trusts.
+ */
+export const AnchorAddressesResponse = z
+  .object({
+    issuer: ReceiptIssuer,
+    addresses: z
+      .array(AnchorAddressEntry)
+      .max(100)
+      .refine(
+        (s) =>
+          s.every((x, i) => {
+            const prev = s[i - 1];
+            if (prev === undefined) return true;
+            if (prev.chain !== x.chain) return prev.chain < x.chain;
+            return Date.parse(prev.from) < Date.parse(x.from);
+          }),
+        { message: "sorted by chain, then by from" },
+      ),
+  })
+  .strict();
+export type AnchorAddressesResponse = z.infer<typeof AnchorAddressesResponse>;
