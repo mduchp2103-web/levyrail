@@ -103,11 +103,15 @@ describe("landing meta tags", () => {
   it("titles and descriptions claim nothing the pages may not say", () => {
     for (const page of pages) {
       const html = read(page);
-      const said = [
+      const all = [
         titleOf(html),
         ...[...head(html).matchAll(/<meta[^>]*content="([^"]*)"/g)].map((m) => decode(m[1] ?? "")),
         ...[...head(html).matchAll(/"description": "([^"]*)"/g)].map((m) => m[1] ?? ""),
       ].join(" ");
+      // connect-*.html may name the agent each page explains, as plain text (ops #1 7750312832)
+      const said = /^connect-[a-z0-9-]+\.html$/.test(page)
+        ? all.replace(/\b(Claude|Codex|ChatGPT|Copilot)\b/gi, "")
+        : all;
       expect(said, page).not.toMatch(
         /read-only|Slack|Telegram|white-label|\$\s?\d|USD|€\s?\d|\d\s?%|per month|\/month|customers? (love|trust)|\d+\+? (teams|companies|customers)/i,
       );

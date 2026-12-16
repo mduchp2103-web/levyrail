@@ -49,6 +49,12 @@ export interface VerifyDeps {
   readonly verifyIpPerHour?: number;
   /** `LEVYRAIL_SIGNUPS_PER_IP_DAY`. */
   readonly signupsPerIpDay: number;
+  /**
+   * `false` under `LEVYRAIL_SIGNUPS_ENABLED=existing`: the database is told the limit is 0, which
+   * refuses a new address (`LRS01`, nothing written, token kept) and signs a known one in as usual.
+   * Default `true`.
+   */
+  readonly signupsOpen?: boolean;
   /** `LEVYRAIL_FREE_BUDGET_MICROS`, a bigint. */
   readonly freeBudgetMicros: bigint;
   /** Budget for one counter write, ms (default 2 000). */
@@ -127,6 +133,7 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
     throw new RangeError("LEVYRAIL_IP_HASH_KEY must be at least 32 bytes");
   const hops = positiveInt("trustedProxyHops", deps.trustedProxyHops ?? 0, 0);
   positiveInt("signupsPerIpDay", deps.signupsPerIpDay);
+  const signupsOpen = deps.signupsOpen ?? true;
   if (deps.freeBudgetMicros < 1n) throw new RangeError("freeBudgetMicros must be positive");
   const socketAddress = deps.socketAddress ?? nodeSocketAddress;
   // One counter for the route: it remembers refusals, so a flooding client costs no database
@@ -187,7 +194,7 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
             sessionSecretHash: secretHash,
             ipHmac: keyedHash(deps.ipHashKey, "ip", ip),
             sessionTtlSeconds: SESSION_TTL_SECONDS,
-            signupsPerIpDay: deps.signupsPerIpDay,
+            signupsPerIpDay: signupsOpen ? deps.signupsPerIpDay : 0,
             budgetLimitMicros: deps.freeBudgetMicros,
             budgetCurrency: "USD",
             ...(binding === undefined ? {} : { bindingHash: sha256Hex(binding) }),
@@ -198,6 +205,11 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
       const state = sqlState(e);
       // Nothing was written and the token is still valid: the person may retry tomorrow. The
       // answer names this bucket's limit, so the outer per-IP limiter adds none of its own.
+      // Sign-ups closed (`existing`): the limit was 0, so this is "no new accounts", not a limit
+      // the person can wait out until midnight. The answer of the magic-link request when sign-ups
+      // are off; the token is kept, and an existing account is unaffected.
+      if (state === SIGNUP_THROTTLED && !signupsOpen)
+        return refusal("service_unavailable", { "Retry-After": "3600" });
       if (state === SIGNUP_THROTTLED) {
         const reset = String(untilUtcMidnight(new Date()));
         return refusal("rate_limited", {

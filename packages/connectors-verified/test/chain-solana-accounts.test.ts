@@ -9,6 +9,7 @@ import {
   getBase58Decoder,
   getBase58Encoder,
   getProgramDerivedAddress,
+  isOffCurveAddress,
 } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 import type { Approved } from "../src/chain/shared.js";
@@ -109,6 +110,25 @@ describe("the ed25519 on-curve test of program-derived addresses", () => {
     expect(onCurve(le(P + 1n))).toBe(true);
   });
 
+  it("agrees with @solana/kit's own curve test on 128 points (C4 on #1446)", () => {
+    let on = 0;
+    for (let i = 0; i < 128; i++) {
+      const bytes = bytesOf(i);
+      const mine = onCurve(bytes);
+      expect(mine, String(i)).toBe(!isOffCurveAddress(b58.decode(bytes) as Address));
+      if (mine) on++;
+    }
+    // both answers occur, so the comparison checks something
+    expect(on).toBeGreaterThan(20);
+    expect(on).toBeLessThan(108);
+  });
+
+  it("reads only 32 bytes as a point: other lengths are no point (C4 on #1446)", () => {
+    expect(onCurve(le(1n))).toBe(true);
+    for (const n of [0, 31, 33, 64])
+      expect(onCurve(new Uint8Array(n).fill(1)), String(n)).toBe(false);
+  });
+
   it("puts a program-derived address of @solana/kit off the curve", async () => {
     const [pda] = await getProgramDerivedAddress({
       programAddress: address(ATA_PROGRAM),
@@ -157,6 +177,34 @@ describe("Solana associated token accounts (ADR-019a §3.3)", () => {
     };
     expect(programAddress(seeds, program, allOn)).toBeNull();
     expect(tried).toEqual(Array.from({ length: 255 }, (_, i) => 255 - i));
+  });
+
+  it("derives a published ATA: USDC of a known mainnet wallet (C4 on #1446)", () => {
+    expect(associatedTokenAccount("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM", USDC)).toBe(
+      "FGETo8T8wMcN2wCjav8VK6eh3dLk63evNDPxzLSJra8B",
+    );
+  });
+
+  it("takes at most 15 seeds of at most 32 bytes, as the runtime and @solana/kit", async () => {
+    const program = fromBase58(ATA_PROGRAM) ?? new Uint8Array();
+    const seed = new TextEncoder().encode("a");
+    const kit = (seeds: Uint8Array[]) =>
+      getProgramDerivedAddress({ programAddress: address(ATA_PROGRAM), seeds }).then(
+        ([pda]) => pda as string,
+        () => null,
+      );
+    for (const seeds of [
+      Array.from({ length: 15 }, () => seed),
+      Array.from({ length: 16 }, () => seed),
+      [new Uint8Array(32)],
+      [new Uint8Array(33)],
+    ]) {
+      const want = await kit(seeds);
+      expect(programAddress(seeds, program), `${seeds.length}×${seeds[0]?.length}`).toBe(want);
+    }
+    // the guard is real: 16 seeds and a 33-byte seed are refused
+    expect(await kit(Array.from({ length: 16 }, () => seed))).toBeNull();
+    expect(await kit([new Uint8Array(33)])).toBeNull();
   });
 
   it("derives nothing for an address out of form", () => {
