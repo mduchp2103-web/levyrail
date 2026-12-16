@@ -45,6 +45,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { type CmsFor, cmsOfJob } from "./credentials.js";
 import { runObserve } from "./observe.js";
+import { type SigningDeps, runReceiptSign } from "./receipt-sign-job.js";
 import { type VatDeps, runVatInfo } from "./vat.js";
 import { type VerifyDeps, runVerify } from "./verify/run.js";
 
@@ -88,6 +89,11 @@ export interface WorkerDeps {
    * claim that job, which then waits for one that has them; the entry point always sets them.
    */
   readonly vat?: VatDeps;
+  /**
+   * Receipt signing (ADR-018a §2.2, §2.5). Without it, or while its gate is off, signing jobs are
+   * not claimed and wait; the entry point always sets it (off when no key is configured).
+   */
+  readonly signing?: SigningDeps;
 }
 
 /** Default time budget of one job: two adapter deadlines (10 s each) plus 5 s for the database. */
@@ -388,17 +394,26 @@ export const WORKER_KINDS = [
   "token_expiry",
   "expire",
   "vat.info",
+  "receipt_sign",
+  "receipt_resign",
 ] as const;
 
 export const kindsFor = (deps: WorkerDeps) =>
   WORKER_KINDS.filter(
     (k) =>
       (k !== "verify" || deps.publicCheck !== undefined) &&
-      (k !== "vat.info" || deps.vat !== undefined),
+      (k !== "vat.info" || deps.vat !== undefined) &&
+      // ADR-018a §2.2: while signing is off, signing jobs are not claimed (no growing claims).
+      ((k !== "receipt_sign" && k !== "receipt_resign") || deps.signing?.gate.on === true),
   );
 
 /** Runs one claimed job of any kind; the verify job is read-only towards the CMS. */
 export async function runJob(deps: WorkerDeps, job: ClaimedJob): Promise<string> {
+  if (job.kind === "receipt_sign" || job.kind === "receipt_resign")
+    // Never claimed without a signer whose key checked out (kindsFor); off meanwhile → deferred.
+    return deps.signing === undefined
+      ? "skipped"
+      : runReceiptSign(deps.db, deps.signing, job, deps.now);
   if (job.kind === "dispatch") return runDispatch(deps, job);
   if (job.kind === "reconcile") return runReconcile(deps, job);
   if (job.kind === "token_expiry")
