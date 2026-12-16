@@ -346,7 +346,7 @@ Not a payment. Nothing is charged and nothing is promised.
 10. Route tests (C2): the exact key set of the metrics body (a new key fails the test); `null`
     fields; `405` on POST; `503` on a database error and with no snapshot, never a stale number
     labelled as new; the reservation route answers the same `202` for a new and a repeated
-    address; a missing human check, a bad plan and a missing consent are `400`/`403` problems with
+    address; a missing human check, a bad plan and a missing consent are `400` problems with
     no stack and no echo of the address; the three limits fire (the global ceiling can be reached by
     repeats of one known address), and no bucket key holds an `@`.
 11. Scripts (CI Postgres job): `erase-reservation.sh` is a dry run by default, `--execute` deletes
