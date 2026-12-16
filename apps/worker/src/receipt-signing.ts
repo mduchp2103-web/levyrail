@@ -31,7 +31,9 @@ export type SigningOffReason =
   | "retired"
   | "revoked"
   /** `record_receipt_signature` refused the key (`receipt_key_unusable`) while signing. */
-  | "key_unusable";
+  | "key_unusable"
+  /** Reading the key row failed (database unreachable, timeout); read again at the next check. */
+  | "key_check_failed";
 
 /** A key read from the environment and checked for its own consistency (not yet the database). */
 export interface SigningKey {
@@ -50,14 +52,15 @@ export type SigningConfig =
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /**
- * Reads the three variables. An empty variable counts as unset. The base64 text is not kept: only
- * the `KeyObject` made from it.
+ * Reads the three variables. An empty variable counts as unset. ASCII whitespace in the key is
+ * dropped first (a key pasted with a trailing newline, or wrapped), any other character outside
+ * base64 makes it malformed. The base64 text is not kept: only the `KeyObject` made from it.
  */
 export function readSigningConfig(
   env: Record<string, string | undefined>,
   runtime: "development" | "staging" | "production",
 ): SigningConfig {
-  const rawKey = env.LEVYRAIL_RECEIPT_SIGNING_KEY ?? "";
+  const rawKey = (env.LEVYRAIL_RECEIPT_SIGNING_KEY ?? "").replace(/[ \t\r\n]/g, "");
   const rawKid = env.LEVYRAIL_RECEIPT_SIGNING_KID ?? "";
   const kid = ReceiptKid.safeParse(rawKid).success ? rawKid : null;
   if (rawKey === "") return { state: "off", kid, reason: "not_configured" };
@@ -118,9 +121,13 @@ export const SIGNING_RECHECK_MS = 600_000;
  * `SIGNING_RECHECK_MS` while off (and once at start). `turnOff` is for a refusal
  * `receipt_key_unusable` while signing (§2.4): signing stops at once, and the row is read again
  * after the same interval. One log line per change to off, with the `kid` and the reason only.
+ * A failed read of the row is off (`key_check_failed`), never an exception: the worker goes on.
+ * A refusal that lands while a read is under way wins over that read's result.
  */
 export class SigningGate {
   #on = false;
+  /** Bumped by `turnOff`: a read that started before a refusal does not turn signing back on. */
+  #epoch = 0;
   #checkedAt: number | null = null;
   #lastReason: SigningOffReason | null = null;
 
@@ -147,7 +154,15 @@ export class SigningGate {
       this.#off(this.config.kid, this.config.reason);
       return false;
     }
-    const check = await checkSigningKey(db, this.config.key, now);
+    const epoch = this.#epoch;
+    let check: KeyCheck;
+    try {
+      check = await checkSigningKey(db, this.config.key, now);
+    } catch {
+      // The error is not logged: a driver message can carry connection details.
+      check = { usable: false, reason: "key_check_failed" };
+    }
+    if (epoch !== this.#epoch) return false;
     if (check.usable) {
       this.#on = true;
       this.#lastReason = null;
@@ -158,6 +173,7 @@ export class SigningGate {
   }
 
   turnOff(now: Date, reason: SigningOffReason): void {
+    this.#epoch++;
     this.#on = false;
     this.#checkedAt = now.getTime();
     this.#off(this.key?.kid ?? null, reason);
