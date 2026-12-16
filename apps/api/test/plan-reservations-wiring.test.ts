@@ -97,8 +97,12 @@ describe("main() wires the reservation route (ADR-022 §4)", () => {
     };
   };
 
-  it("off by default: the route is wired, with no human check and no origin, so it answers 503", async () => {
-    const deps = await started({});
+  it("off by default, even with the origin and the Turnstile secret set: no human check and no origin (the route then answers 503)", async () => {
+    const deps = await started({
+      LEVYRAIL_APP_ORIGIN: "https://app.example.com",
+      LEVYRAIL_TURNSTILE_SECRET: "turnstile-canary-".padEnd(40, "t"),
+      LEVYRAIL_HUMAN_CHECK: "turnstile",
+    });
     expect(deps.planReservations?.humanCheck).toBeNull();
     expect(deps.planReservations?.appOrigin).toBeNull();
   });
@@ -119,10 +123,11 @@ describe("main() wires the reservation route (ADR-022 §4)", () => {
         ),
       );
     });
+    const secret = "turnstile-canary-".padEnd(40, "t");
     const deps = await started({
       LEVYRAIL_PLAN_RESERVATIONS: "on",
       LEVYRAIL_APP_ORIGIN: "https://app.example.com",
-      LEVYRAIL_TURNSTILE_SECRET: "turnstile-canary-".padEnd(40, "t"),
+      LEVYRAIL_TURNSTILE_SECRET: secret,
       LEVYRAIL_HUMAN_CHECK: "turnstile",
     });
     const check = deps.planReservations?.humanCheck;
@@ -130,6 +135,10 @@ describe("main() wires the reservation route (ADR-022 §4)", () => {
     expect(deps.planReservations?.appOrigin).toBe("https://app.example.com");
     expect(await check?.verify("tok", "203.0.113.9")).toBe(true); // the default action of the route
     expect(await check?.verify("tok", "203.0.113.9", "magic_link")).toBe(false);
-    expect(sent.length).toBeGreaterThan(0);
+    // the configured secret reaches the check (compared, never printed), with the token and the address
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.response).toBe("tok");
+    expect(sent[0]?.remoteip).toBe("203.0.113.9");
+    expect(sent[0]?.secret === secret).toBe(true);
   });
 });
