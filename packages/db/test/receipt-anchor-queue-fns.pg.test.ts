@@ -222,12 +222,13 @@ describePg("receipt anchor queue functions (0123, real Postgres)", () => {
 
   it("claim: only due jobs of the kinds asked, oldest first, a token and a lease each; a live claim is not handed out again", async () => {
     const b = await batch();
-    const send = await insertJob("anchor_send", { batch: b, chain: BASE, runAfter: "-2 minutes" });
+    // Inserted later-due first, so only the ORDER BY puts the send before the check.
     const check = await insertJob("anchor_check", {
       batch: b,
       chain: SOLANA,
       runAfter: "-1 minute",
     });
+    const send = await insertJob("anchor_send", { batch: b, chain: BASE, runAfter: "-2 minutes" });
     // Not due (another batch: one queued job per (batch, chain), whatever its kind).
     await insertJob("anchor_send", { batch: await batch(), chain: SOLANA, runAfter: "1 hour" });
     await insertJob("anchor_build"); // another kind
@@ -387,5 +388,27 @@ describePg("receipt anchor queue functions (0123, real Postgres)", () => {
     ).toEqual([{ r: "done" }]);
     expect((await jobRow(id))?.status).toBe("done");
     expect((await jobRow(other))?.status).toBe("queued");
+  });
+
+  it("defer: a queued job of the other kind on the same (batch, chain) also ends the deferred one as done, both ways", async () => {
+    for (const [mine, theirs] of [
+      ["anchor_send", "anchor_check"],
+      ["anchor_check", "anchor_send"],
+    ] as const) {
+      const b = await batch();
+      const id = await insertJob(mine, { batch: b, chain: BASE });
+      const [c] = await claim([mine]);
+      const other = await insertJob(theirs, { batch: b, chain: BASE, runAfter: "5 minutes" });
+      expect(
+        await asWorker<{ r: string }>(
+          sql`select defer_anchor_job(${id}, ${c?.claim_token ?? ""}::uuid, now() + interval '1 hour') as r`,
+        ),
+      ).toEqual([{ r: "done" }]);
+      expect([mine, (await jobRow(id))?.status, (await jobRow(other))?.status]).toEqual([
+        mine,
+        "done",
+        "queued",
+      ]);
+    }
   });
 });

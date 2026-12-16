@@ -19,8 +19,12 @@
 --   claimed, the token, a live lease. A failed check is 55P03 (lock_not_available), as
 --   assert_job_claim (0013): the worker reads it as "claim gone".
 -- * defer_anchor_job puts the job back with a later run_after (at most 7 days ahead), or ends it as
---   done when an equal job (same kind, batch and chain) is already queued, as defer_job (0115) does
---   for signing jobs.
+--   done when a job of the same key is already queued (the key of 0121's indexes: the batch and
+--   chain for send and check alike, the kind for a build), as defer_job (0115) does for signing
+--   jobs. An equal job queued between its check and its update gives the same result, not 23505.
+-- * A build due on a day with nothing to build (no eligible signature, §2.2) is deferred to the
+--   next 00:15 UTC by the job code (PR 4), never finished: queue_anchor_build would otherwise make
+--   a new, already due build at once.
 CREATE FUNCTION queue_anchor_build() RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -133,17 +137,27 @@ BEGIN
     RAISE EXCEPTION 'defer_anchor_job: run_after must be in the next 7 days'
       USING ERRCODE = 'check_violation';
   END IF;
+  -- The queue's key (0121's partial unique indexes): (batch, chain) for send and check alike, the
+  -- kind alone for a build.
   IF EXISTS (SELECT 1 FROM public.receipt_anchor_jobs q
-              WHERE q.status = 'queued' AND q.kind = j.kind
-                AND q.batch_id IS NOT DISTINCT FROM j.batch_id
-                AND q.chain IS NOT DISTINCT FROM j.chain) THEN
+              WHERE q.status = 'queued'
+                AND CASE WHEN j.kind = 'anchor_build' THEN q.kind = 'anchor_build'
+                         ELSE q.kind <> 'anchor_build' AND q.batch_id = j.batch_id
+                              AND q.chain = j.chain END) THEN
     UPDATE public.receipt_anchor_jobs SET status = 'done', lease_until = NULL, claim_token = NULL
      WHERE id = p_job;
     RETURN 'done';
   END IF;
-  UPDATE public.receipt_anchor_jobs
-     SET status = 'queued', lease_until = NULL, claim_token = NULL, run_after = p_run_after
-   WHERE id = p_job;
+  BEGIN
+    UPDATE public.receipt_anchor_jobs
+       SET status = 'queued', lease_until = NULL, claim_token = NULL, run_after = p_run_after
+     WHERE id = p_job;
+  EXCEPTION WHEN unique_violation THEN
+    -- An equal job was queued between the check and the update: the same outcome as above.
+    UPDATE public.receipt_anchor_jobs SET status = 'done', lease_until = NULL, claim_token = NULL
+     WHERE id = p_job;
+    RETURN 'done';
+  END;
   RETURN 'deferred';
 END
 $$;
