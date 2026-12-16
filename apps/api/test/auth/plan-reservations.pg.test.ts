@@ -15,6 +15,7 @@ import {
   queryRows,
 } from "../../../../packages/db/test/pg.js";
 import { type HumanCheck, fakeHumanCheck } from "../../src/auth/human-check.js";
+import { keyedHash } from "../../src/auth/identity.js";
 import {
   RESERVATION_EMAIL_PER_DAY,
   RESERVATION_GLOBAL_PER_DAY,
@@ -37,7 +38,7 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
     },
   };
   const checked: { token: string; ip: string; action: string | undefined }[] = [];
-  const build = (humanCheck: HumanCheck | null): Hono => {
+  const build = (humanCheck: HumanCheck | null, hitTimeoutMs?: number): Hono => {
     const a = new Hono();
     registerPlanReservationRoute(a, {
       db: pgx.app,
@@ -47,6 +48,7 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
       // one proxy hop: the client address is the last entry of X-Forwarded-For
       trustedProxyHops: 1,
       logger,
+      ...(hitTimeoutMs === undefined ? {} : { hitTimeoutMs }),
     });
     return a;
   };
@@ -353,5 +355,86 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
     expect(logged[0]).toMatch(/^plan reservation: the database refused \(\w+\)$/);
     expect(logged.join("\n")).not.toMatch(/@|203\.0\.|fake-human/);
     expect((await rows(addr)).length).toBe(0);
+  });
+
+  // --- the branches after the first counter (C9 review of 3e0243f9): each is red with that branch
+  // removed (a counter answer "error" or "late", or an unknown client address, treated as allowed).
+  const clearGlobal = () =>
+    pgx.admin.execute(sql`delete from rate_limit_buckets where bucket like 'plan_global:%'`);
+
+  /** Makes every insert into a bucket whose name starts with `prefix` fail, or wait `sleep` seconds. */
+  async function breakBuckets<T>(prefix: string, sleep: number | null, run: () => Promise<T>) {
+    const action =
+      sleep === null ? "raise exception 'broken counter';" : `perform pg_sleep(${String(sleep)});`;
+    await pgx.admin.execute(
+      sql.raw(
+        `create function plan_test_break() returns trigger language plpgsql as $f$ begin if new.bucket like '${prefix}:%' then ${action} end if; return new; end $f$`,
+      ),
+    );
+    await pgx.admin.execute(
+      sql`create trigger plan_test_break before insert on rate_limit_buckets for each row execute function plan_test_break()`,
+    );
+    try {
+      return await run();
+    } finally {
+      if (sleep !== null) await new Promise((r) => setTimeout(r, sleep * 1000 + 200));
+      await pgx.admin.execute(sql`drop trigger plan_test_break on rate_limit_buckets`);
+      await pgx.admin.execute(sql`drop function plan_test_break()`);
+    }
+  }
+
+  it.each([
+    ["per-address counter fails", "plan_email", null, 110],
+    ["daily-ceiling counter fails", "plan_global", null, 111],
+    ["per-address counter is slower than its budget", "plan_email", 0.6, 112],
+    ["daily-ceiling counter is slower than its budget", "plan_global", 0.6, 113],
+    ["per-client counter is slower than its budget", "plan_ip", 0.6, 114],
+  ] as const)("is a 503 with nothing stored when the %s", async (_name, prefix, sleep, n) => {
+    logged.length = 0;
+    await clearGlobal();
+    const addr = `broken${String(n)}@example.com`;
+    const fresh = build(fakeHumanCheck(), 150);
+    const res = await breakBuckets(prefix, sleep, async () =>
+      post(fresh, body({ email: addr }), {}, ipOf(n)),
+    );
+    expect(res.status).toBe(503);
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(logged).toEqual(["plan reservation: rate-limit counter unavailable"]);
+    expect((await rows(addr)).length).toBe(0);
+  });
+
+  it("is a 503 with nothing stored when the client address cannot be established", async () => {
+    logged.length = 0;
+    const addr = "noaddress@example.com";
+    const fresh = build(fakeHumanCheck());
+    const res = await fresh.request(URL_, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" }, // no X-Forwarded-For behind one trusted hop
+      body: JSON.stringify(body({ email: addr })),
+    });
+    expect(res.status).toBe(503);
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(logged).toEqual(["plan reservation: client address unavailable"]);
+    expect((await rows(addr)).length).toBe(0);
+  });
+
+  it("counts a repeat of one known address toward the daily ceiling, so the ceiling answers before the per-address limit (ADR-022 §5 item 10)", async () => {
+    await clearGlobal();
+    const day = new Date().toISOString().slice(0, 10);
+    const bucket = `plan_global:${keyedHash(KEY, "global", `plan-reservations:${day}`)}`;
+    // 499 of the 500 attempts are used; one known address then repeats
+    await pgx.admin.execute(
+      sql`select rate_limit_hit(${bucket}, 86400, ${RESERVATION_GLOBAL_PER_DAY}) from generate_series(1, ${RESERVATION_GLOBAL_PER_DAY - 1})`,
+    );
+    const fresh = build(fakeHumanCheck());
+    const statuses: number[] = [];
+    for (let i = 0; i < RESERVATION_EMAIL_PER_DAY + 1; i++)
+      statuses.push(
+        (await post(fresh, body({ email: "repeat@example.com" }), {}, ipOf(120 + i))).status,
+      );
+    // the first attempt is the 500th and is stored; the repeats are over the ceiling, not over the
+    // per-address limit (which would answer 429 on the fourth)
+    expect(statuses).toEqual([202, 503, 503, 503]);
+    expect((await rows("repeat@example.com")).length).toBe(1);
   });
 });

@@ -161,14 +161,10 @@ export function registerPlanReservationRoute(app: Hono, deps: PlanReservationDep
         }),
       );
 
-    // 3. Per address, then the daily ceiling of attempts. Every attempt that passed the human check
-    // counts, a repeat of a known address included, so a limit never shows whether a row exists.
-    const byEmail = await countEmail(`plan_email:${keyedHash(deps.ipHashKey, "email", email)}`);
-    if (byEmail === "error" || byEmail === "late") {
-      deps.logger?.error("plan reservation: rate-limit counter unavailable");
-      return answer(refusal("service_unavailable", { "Retry-After": "30" }));
-    }
-    if (!byEmail.allowed) return answer(tooMany(byEmail, clock(), DAY));
+    // 3. The daily ceiling, then the per-address limit. Every attempt that passed the human check
+    // counts toward the ceiling, a repeat of a known address included (ADR-022 §4), so a limit never
+    // answers differently for a new and a known address. The ceiling comes first: an attempt that the
+    // per-address limit refuses is still counted, so repeats of one address can reach it.
     const now = clock();
     const day = now.toISOString().slice(0, 10);
     const all = await countAll(
@@ -182,6 +178,12 @@ export function registerPlanReservationRoute(app: Hono, deps: PlanReservationDep
       return answer(
         refusal("service_unavailable", { "Retry-After": String(secondsToMidnight(now)) }),
       );
+    const byEmail = await countEmail(`plan_email:${keyedHash(deps.ipHashKey, "email", email)}`);
+    if (byEmail === "error" || byEmail === "late") {
+      deps.logger?.error("plan reservation: rate-limit counter unavailable");
+      return answer(refusal("service_unavailable", { "Retry-After": "30" }));
+    }
+    if (!byEmail.allowed) return answer(tooMany(byEmail, clock(), DAY));
 
     // 4. The write: only reserve_plan writes the table (migration 0120). No branch on whether a row was new.
     try {
