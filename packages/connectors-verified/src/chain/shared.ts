@@ -70,6 +70,11 @@ export interface ChainReading {
    */
   readonly network: string;
   readonly asset: string;
+  /**
+   * The transaction this reading is of, in the form of `transactionIdOf`: it must equal the
+   * reported id, and it ties the stored digest to the transaction for the re-judge (§3a.4).
+   */
+  readonly transaction: string;
   /** The payer's and the payee's account in the chain's terms (Solana: ATA(w), ATA(p)). */
   readonly payer_account: string;
   readonly payee_account: string;
@@ -241,6 +246,7 @@ const READING_KEYS = [
   "family",
   "network",
   "asset",
+  "transaction",
   "payer_account",
   "payee_account",
   "succeeded",
@@ -296,6 +302,7 @@ const wellFormed = (reading: unknown): reading is ChainReading => {
   const { transfers, facts } = r;
   return (
     typeof r.network === "string" &&
+    typeof r.transaction === "string" &&
     [r.asset, r.payer_account, r.payee_account].every(address) &&
     [r.succeeded, r.final, r.failed_binds].every((b) => typeof b === "boolean") &&
     block !== null &&
@@ -331,6 +338,8 @@ const ofTheApproval = (r: ChainReading, input: JudgeInput): boolean => {
     r.family === familyOf(a.network) &&
     r.network === a.network &&
     r.asset === a.asset &&
+    input.transaction !== null &&
+    r.transaction === transactionIdOf(a.network, input.transaction) &&
     r.payer_account === payer &&
     r.payee_account === payee &&
     (r.family !== "evm" || (payer === a.wallet && payee === a.pay_to))
@@ -452,15 +461,19 @@ export const judge = (input: JudgeInput): Judgement => {
     const family = familyOf(input.approved.network);
     if (!input.network_enabled) return none("network_disabled");
     const [x, y] = input.answers;
+    // exactly the two configured sources (ADR-019 §2.6): anything else is a wiring error
     if (
       family === null ||
+      input.answers.length !== 2 ||
       x === undefined ||
       y === undefined ||
-      x.label === y.label ||
       !labelOk(x.label) ||
       !labelOk(y.label)
     )
       return none("no_sources");
+    // Two sources with one label are not independent: the second is unusable (ADR-019 §2.6),
+    // re-checked, so the configuration shows as a stuck check; never a verdict.
+    if (x.label === y.label) return none("source_unusable");
     // Levyrail's own malformed approval: never a verdict, and no source to blame.
     if (!approvalOk(input)) return none("unsupported_transaction");
     // No transaction (§3a.9), or a malformed id (§3.1): nothing to read, terminal at once, so it
