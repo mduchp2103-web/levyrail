@@ -94,13 +94,15 @@ DECLARE
   o jsonb;
   n jsonb;
 BEGIN
+  -- Inserts and the set-once update are the owner's alone, whatever grants or BYPASSRLS another
+  -- role is given later.
+  IF TG_OP IN ('INSERT', 'UPDATE') AND current_user IS DISTINCT FROM (
+       SELECT pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class c
+        WHERE c.oid = TG_RELID) THEN
+    RAISE EXCEPTION '%: written by the anchoring owner functions only', TG_TABLE_NAME
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
   IF TG_OP = 'INSERT' THEN
-    IF current_user IS DISTINCT FROM (
-         SELECT pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class c
-          WHERE c.oid = TG_RELID) THEN
-      RAISE EXCEPTION '%: written by the anchoring owner functions only', TG_TABLE_NAME
-        USING ERRCODE = 'insufficient_privilege';
-    END IF;
     n := pg_catalog.to_jsonb(NEW);
     IF TG_TABLE_NAME = 'receipt_anchor_attempts'
        AND (n -> 'sent_at' <> 'null'::jsonb OR n -> 'fee_paid' <> 'null'::jsonb) THEN
