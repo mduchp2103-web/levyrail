@@ -90,7 +90,11 @@ async function before0112(stop: keyof typeof BEFORE = "0112") {
     adminPool,
     ten,
     kit,
-    upgrade: () => migrate(admin as never, { migrationsFolder: MIGRATIONS_FOLDER }),
+    // Through 0112 only: a later migration on organizations cannot lock it while a case holds rows.
+    upgrade: () =>
+      migrate(admin as never, {
+        migrationsFolder: migrationsBefore("0113_reserve_reads_spent_months"),
+      }),
     close: async () => {
       await appPool.end();
       await adminPool.end();
