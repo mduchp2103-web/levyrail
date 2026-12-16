@@ -114,24 +114,28 @@ never subscribed, §2.6), is `400 validation_failed`.
   never receives earlier events.
 - **A global kill switch** reaches several orgs from one writer. A named `SECURITY DEFINER`
   function (C1) writes one event per covered org, each in that org's own rows, and only for orgs
-  with a listening endpoint. The same event id is stored once per org, which the unique key
-  `(org_id, event id)` allows.
+  with a listening endpoint. The event id carries the org id (§2.2's table), so a receiver that serves
+  two orgs, an agency's endpoints for example, gets two distinct `webhook-id`s for one global
+  switch and a repeat-dropping receiver keeps both. The org id goes only to that org's own
+  endpoints, so it discloses nothing.
 - **The event id** is deterministic, one prefix per type, then a colon and the id of the row that
   caused it. The prefix has no `.` and the id no space (the Standard Webhooks id rule, which
   `signWebhook` enforces):
 
-  | Type                           | Event id                                 |
-  | ------------------------------ | ---------------------------------------- |
-  | `action.approval_requested`    | `approval:<action id>`                   |
-  | `action.authorization`         | `authorization:<id of the action event>` |
-  | `action.execution`             | `execution:<id of the action event>`     |
-  | `action.verification`          | `verification:<id of the action event>`  |
-  | `action.verification_mismatch` | `mismatch:<action id>` (unchanged)       |
-  | `kill_switch.changed`          | `kill_switch:<id of the switch row>`     |
-  | `webhook.ping`                 | `ping:<a fresh UUID>`                    |
+  | Type                           | Event id                                      |
+  | ------------------------------ | --------------------------------------------- |
+  | `action.approval_requested`    | `approval:<action id>`                        |
+  | `action.authorization`         | `authorization:<id of the action event>`      |
+  | `action.execution`             | `execution:<id of the action event>`          |
+  | `action.verification`          | `verification:<id of the action event>`       |
+  | `action.verification_mismatch` | `mismatch:<action id>` (unchanged)            |
+  | `kill_switch.changed`          | `kill_switch:<id of the switch row>:<org id>` |
+  | `webhook.ping`                 | `ping:<a fresh UUID>`                         |
 
   The unique key `(org_id, event id)` of `outbox_events` therefore stores one event once, however
-  many times the code runs.
+  many times the code runs. For any type, **two events of different orgs never share a `webhook-id`
+  that one receiver could see**: the ids of the other types hold an id that belongs to one org's
+  rows, and the global switch holds the org id.
 
 ### 2.3 The body: thin, and an allowlist
 
@@ -215,6 +219,10 @@ The delivery log is `outbox_deliveries`: one append-only row per state, the row 
   does) and **never claims a `claimed` row again**: a `claimed` row whose lease has ended is closed
   as `unknown` with `lease_lost`. The lease no longer means "try again"; it means "the worker did not
   say what happened". This replaces the at-least-once rule of 19/11.
+  - **The lease is fixed in the claim function at 120 seconds**, never passed by the caller (today's
+    `claimDueDeliveries` takes it as an argument, and that argument goes). It must stay well above
+    the sender's 10-second deadline plus the event and vault reads, because a lease that is shorter
+    than one delivery turns normal deliveries into `unknown`, which nothing resends.
   - **The first commit wins.** The closing row and the worker's own result are both written at the
     next `seq`. If the worker returns after the lease, its insert hits the unique key
     `(event, endpoint, seq)`; the worker reads that as "already closed" and drops its outcome, with
@@ -237,7 +245,8 @@ The delivery log is `outbox_deliveries`: one append-only row per state, the row 
     is `request_sent: false`), or the receiver answered `408` or `429`, or `503` with a
     `Retry-After`. The row is `retry`, with the retry rules that exist today (first retry after
     30 s, then doubling, none that would fall more than 24 hours after the event). A `Retry-After`
-    is honoured up to the next step's delay. After the last one: `failed`.
+    longer than the next step's delay is **not** honoured beyond it: the next step's delay is used,
+    so a receiver cannot push a retry past the 24-hour bound. After the last one: `failed`.
   - **Any other `4xx`, or a `3xx`:** `failed` at once. The receiver refused it.
   - **Anything else after the request left** (a timeout after sending, a reset, no status line, any
     other `5xx`, `500`, `502` and `504` included, since the receiver may have acted before it
@@ -371,6 +380,9 @@ A test names the case it covers. Every database, worker or route test uses two o
   test that lists them).
 - **AC-E3.** The same ledger row never gives two outbox events; running the writer twice stores one.
   The ids follow the table of §2.2, and none has a `.` or a space.
+- **AC-E4, one receiver, two orgs.** A global kill switch reaching org A and org B, whose
+  endpoints have the same URL, gives two deliveries with two distinct `webhook-id`s
+  (`kill_switch:<id>:<org A>` and `…:<org B>`); no body or header of one holds the other's org id.
 
 ### 3.3 Signature and secret (C3 both SDKs; C1 and C2 two tenants)
 
@@ -401,7 +413,8 @@ A test names the case it covers. Every database, worker or route test uses two o
   and is refused (`409`) unless the state is `unknown` or `failed`; a pair with no delivery row is
   `404`; two concurrent resends give one row and one `409`; a user of another org cannot be written
   as the author.
-- **AC-D5.** The last retry gives `failed`; a retry is never due more than 24 hours after its event.
+- **AC-D5.** The last retry gives `failed`; a retry is never due more than 24 hours after its event,
+  and a `Retry-After` of a week still gives the next step's delay.
 - **AC-D6.** Fifty deliveries in a row ending `failed` or `unknown` switch the endpoint off with an
   `auto_deactivated` event; a ping and a delivery closed `endpoint_inactive` do not count; after a
   person switches the endpoint on, one failure does not switch it off.
@@ -415,6 +428,9 @@ A test names the case it covers. Every database, worker or route test uses two o
 - **AC-D10, erasure.** Erasure of an org with deliveries in each error code succeeds; the tombstoned
   rows pass the CHECK; a delivery pending at erasure closes `endpoint_inactive` and never sends a
   tombstone as a body.
+- **AC-D11, the lease.** A delivery that takes the full 10-second deadline and then succeeds ends
+  `delivered`, not `unknown`; the lease is a constant of the function and no caller argument
+  changes it.
 
 ### 3.5 Routes and roles (C2)
 
@@ -511,7 +527,7 @@ Written in this order, as layers (working agreement §4a), each a PR that stands
    both SDKs with AC-B1, B2 and S1.
 3. **C1, migration and functions (`core`):** §2.5's changes to `outbox_deliveries`, the claim, the
    functions that create and switch endpoints, `webhook_endpoint_events`, `resent_by_user_id`, the
-   per-org cap, the global-switch fan-out, with AC-D3, D4, D7 to D10, AC-R3 (the database half) and
+   per-org cap, the global-switch fan-out, with AC-D3, D4, D7 to D11, AC-R3 (the database half) and
    AC-S3. C4 gates it.
 4. **C1, the bounded sender (`core`):** §2.5a, with AC-N1 to N5.
 5. **C1, the worker and the outbox steps (`core`):** the delivery loop, the endpoint stop, the
