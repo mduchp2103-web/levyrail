@@ -22,6 +22,7 @@ import {
 } from "./auth/config.js";
 import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
+import { RESERVATION_HUMAN_CHECK_ACTION } from "./routes/plan-reservations.js";
 import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
@@ -483,6 +484,24 @@ async function startApi(
     clientsPerHour: auth.limits.clientsPerHour,
     dailyActionLimit: auth.limits.freeDailyActions,
     sandboxBudgetLimitMicros: auth.limits.sandboxBudgetMicros,
+    // ADR-022 §4: the reservation route; without a configured human check it answers 503.
+    planReservations: {
+      db,
+      humanCheck:
+        auth.reservations === null
+          ? null
+          : auth.reservations.humanCheck.kind === "fake"
+            ? fakeHumanCheck()
+            : turnstileHumanCheck({
+                secret: auth.reservations.humanCheck.secret,
+                hostname: auth.reservations.humanCheck.hostname,
+                action: RESERVATION_HUMAN_CHECK_ACTION,
+              }),
+      appOrigin: auth.reservations?.appOrigin ?? null,
+      ipHashKey: auth.ipHashKey,
+      trustedProxyHops: auth.trustedProxyHops,
+      logger,
+    },
     auth:
       signIn === null || authDb === null || mailSender === null
         ? { disabled: true }
