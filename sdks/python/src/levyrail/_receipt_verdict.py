@@ -313,9 +313,11 @@ def compare_receipt(
         if not is_public or cms or status is not _ABSENT:
             differ("verification.status", same_text(status, v["status"]))
         if not is_public:
+            # The one nullable signed field compared as text (ADR-018 §2): null equals null only.
+            level, shown_level = v["evidence_level"], _at(receipt, "evidence_level")
             differ(
                 "verification.evidence_level",
-                same_text(_at(receipt, "evidence_level"), v["evidence_level"]),
+                shown_level is None if level is None else same_text(shown_level, level),
             )
         checks = v["checks"]
         differ(
@@ -355,7 +357,9 @@ def verify_receipt_signatures(
     With `unsigned_reason` null or absent, the full `compare_receipt`; with any other value, only
     the fields no later version can change, and `older_version_signed` when they match.
 
-    Untrusted input never raises. Raises ImportError without `levyrail[verify]`, as
+    `receipt` is a decoded JSON value (`json.loads` output): a mapping that is not a `dict` reads
+    as not an object, so its signatures are not found. Untrusted input never raises. Raises
+    ImportError without `levyrail[verify]`, as
     `verify_receipt` does."""
     own = receipt if isinstance(receipt, dict) else {}
     raw_reason = own.get("unsigned_reason", _ABSENT)
