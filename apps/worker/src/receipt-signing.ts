@@ -1,0 +1,171 @@
+import { type KeyObject, createHash, createPrivateKey, createPublicKey } from "node:crypto";
+import { ReceiptIssuer, ReceiptKid } from "@levyrail/contracts/api";
+import { type Db, listReceiptSigningKeys } from "@levyrail/db";
+
+/**
+ * The worker's receipt signing key (ADR-018a §2.2). The private key lives only in the worker's
+ * environment (`LEVYRAIL_RECEIPT_SIGNING_KEY`, PKCS#8 DER in base64; `LEVYRAIL_RECEIPT_SIGNING_KID`),
+ * the issuer in `LEVYRAIL_RECEIPT_ISSUER` (the API's value). Nothing here is ever logged or put in
+ * an error but the `kid` and a fixed reason code: never key material, never the raw variable.
+ *
+ * A key that cannot be used never stops the worker: signing is off, other jobs run as before, and
+ * signing jobs wait (§2.2, §2.5).
+ */
+
+/** Why signing is off; the one log line `receipt_signing_unavailable` carries this code. */
+export type SigningOffReason =
+  /** No key set (local development, tests that do not sign). */
+  | "not_configured"
+  /** The key is set but is not an Ed25519 private key in PKCS#8 DER, base64. */
+  | "key_malformed"
+  /** The `kid` is missing or not `lr-<yyyymm>-<8 hex>` of the derived public key. */
+  | "kid_malformed"
+  /** `LEVYRAIL_RECEIPT_ISSUER` is missing or not an issuer the key table admits. */
+  | "issuer_malformed"
+  /** No row of this issuer has this `kid`. */
+  | "key_not_found"
+  /** The row's public key is not the one derived from the private key. */
+  | "key_mismatch"
+  /** The row's `activated_at` is still ahead. */
+  | "not_active"
+  | "retired"
+  | "revoked"
+  /** `record_receipt_signature` refused the key (`receipt_key_unusable`) while signing. */
+  | "key_unusable";
+
+/** A key read from the environment and checked for its own consistency (not yet the database). */
+export interface SigningKey {
+  readonly kid: string;
+  readonly issuer: string;
+  /** Opaque: printing it shows no key material. */
+  readonly privateKey: KeyObject;
+  /** The raw 32-byte Ed25519 public key derived from `privateKey`. */
+  readonly publicKey: Uint8Array;
+}
+
+export type SigningConfig =
+  | { readonly state: "configured"; readonly key: SigningKey }
+  | { readonly state: "off"; readonly kid: string | null; readonly reason: SigningOffReason };
+
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * Reads the three variables. An empty variable counts as unset. The base64 text is not kept: only
+ * the `KeyObject` made from it.
+ */
+export function readSigningConfig(
+  env: Record<string, string | undefined>,
+  runtime: "development" | "staging" | "production",
+): SigningConfig {
+  const rawKey = env.LEVYRAIL_RECEIPT_SIGNING_KEY ?? "";
+  const rawKid = env.LEVYRAIL_RECEIPT_SIGNING_KID ?? "";
+  const kid = ReceiptKid.safeParse(rawKid).success ? rawKid : null;
+  if (rawKey === "") return { state: "off", kid, reason: "not_configured" };
+  let privateKey: KeyObject;
+  try {
+    if (!BASE64.test(rawKey) || rawKey.length % 4 !== 0) throw new Error("not base64");
+    privateKey = createPrivateKey({
+      key: Buffer.from(rawKey, "base64"),
+      format: "der",
+      type: "pkcs8",
+    });
+    if (privateKey.asymmetricKeyType !== "ed25519") throw new Error("not ed25519");
+  } catch {
+    // Nothing of the variable or of the parser's message is kept.
+    return { state: "off", kid, reason: "key_malformed" };
+  }
+  const x = createPublicKey(privateKey).export({ format: "jwk" }).x ?? "";
+  const publicKey = new Uint8Array(Buffer.from(x, "base64url"));
+  if (publicKey.length !== 32) return { state: "off", kid, reason: "key_malformed" };
+  const h = createHash("sha256").update(publicKey).digest("hex").slice(0, 8);
+  if (kid === null || kid.slice(10) !== h) return { state: "off", kid, reason: "kid_malformed" };
+  const issuer = env.LEVYRAIL_RECEIPT_ISSUER ?? "";
+  // As the API: http://localhost is admitted in development only.
+  if (
+    !ReceiptIssuer.safeParse(issuer).success ||
+    (!issuer.startsWith("https://") && runtime !== "development")
+  )
+    return { state: "off", kid, reason: "issuer_malformed" };
+  return { state: "configured", key: { kid, issuer, privateKey, publicKey } };
+}
+
+export type KeyCheck =
+  { readonly usable: true } | { readonly usable: false; readonly reason: SigningOffReason };
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+
+/**
+ * Compares the configured key with its row (§2.2): the row of this issuer and `kid` exists, its
+ * public key equals the derived one, it is active at `now`, neither retired nor revoked. The key
+ * table is a global reference table readable by the worker's role (no org needed).
+ */
+export async function checkSigningKey(db: Db, key: SigningKey, now: Date): Promise<KeyCheck> {
+  const row = (await listReceiptSigningKeys(db, key.issuer)).find((r) => r.kid === key.kid);
+  if (row === undefined) return { usable: false, reason: "key_not_found" };
+  if (!sameBytes(row.publicKey, key.publicKey)) return { usable: false, reason: "key_mismatch" };
+  if (row.status === "revoked") return { usable: false, reason: "revoked" };
+  if (row.status === "retired") return { usable: false, reason: "retired" };
+  if (row.activatedAt > now) return { usable: false, reason: "not_active" };
+  return { usable: true };
+}
+
+/** How often a worker with signing off reads the key row again (§2.2: at most every 10 minutes). */
+export const SIGNING_RECHECK_MS = 600_000;
+
+/**
+ * Whether this worker signs now. Starts off; `refresh` reads the key row at most every
+ * `SIGNING_RECHECK_MS` while off (and once at start). `turnOff` is for a refusal
+ * `receipt_key_unusable` while signing (§2.4): signing stops at once, and the row is read again
+ * after the same interval. One log line per change to off, with the `kid` and the reason only.
+ */
+export class SigningGate {
+  #on = false;
+  #checkedAt: number | null = null;
+  #lastReason: SigningOffReason | null = null;
+
+  constructor(
+    private readonly config: SigningConfig,
+    private readonly log: (line: string) => void,
+  ) {}
+
+  get on(): boolean {
+    return this.#on;
+  }
+
+  /** The configured key, or `null` when none is configured. */
+  get key(): SigningKey | null {
+    return this.config.state === "configured" ? this.config.key : null;
+  }
+
+  async refresh(db: Db, now: Date): Promise<boolean> {
+    if (this.#on) return true;
+    if (this.#checkedAt !== null && now.getTime() - this.#checkedAt < SIGNING_RECHECK_MS)
+      return false;
+    this.#checkedAt = now.getTime();
+    if (this.config.state === "off") {
+      this.#off(this.config.kid, this.config.reason);
+      return false;
+    }
+    const check = await checkSigningKey(db, this.config.key, now);
+    if (check.usable) {
+      this.#on = true;
+      this.#lastReason = null;
+      return true;
+    }
+    this.#off(this.config.key.kid, check.reason);
+    return false;
+  }
+
+  turnOff(now: Date, reason: SigningOffReason): void {
+    this.#on = false;
+    this.#checkedAt = now.getTime();
+    this.#off(this.key?.kid ?? null, reason);
+  }
+
+  #off(kid: string | null, reason: SigningOffReason): void {
+    if (this.#lastReason === reason) return;
+    this.#lastReason = reason;
+    this.log(`receipt_signing_unavailable kid=${kid ?? "-"} reason=${reason}`);
+  }
+}

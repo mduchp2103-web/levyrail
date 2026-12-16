@@ -1,0 +1,237 @@
+// REAL POSTGRES: the worker's receipt signing key, read from the environment and checked against
+// its row (ADR-018a §2.2; §4 test 5, the key part). receipt_signing_keys is a global reference
+// table with no tenant data, so the two-tenant rule does not apply to this file; the signing job
+// itself, which touches tenant data, is tested with two tenants in its own file.
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { inspect } from "node:util";
+import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  SIGNING_RECHECK_MS,
+  SigningGate,
+  type SigningKey,
+  checkSigningKey,
+  readSigningConfig,
+} from "../src/receipt-signing.js";
+
+const ISS = "https://api.keys.example";
+
+/** A fresh Ed25519 key: its PKCS#8 base64 (the variable), raw public key and kid. */
+const newKey = (month = "202612") => {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const b64 = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  const raw = Buffer.from(publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+  const d = privateKey.export({ format: "jwk" }).d ?? "";
+  const kid = `lr-${month}-${createHash("sha256").update(raw).digest("hex").slice(0, 8)}`;
+  return { b64, raw, d, kid };
+};
+const envOf = (k: ReturnType<typeof newKey>, issuer = ISS) => ({
+  LEVYRAIL_RECEIPT_SIGNING_KEY: k.b64,
+  LEVYRAIL_RECEIPT_SIGNING_KID: k.kid,
+  LEVYRAIL_RECEIPT_ISSUER: issuer,
+});
+const configured = (k: ReturnType<typeof newKey>, issuer = ISS): SigningKey => {
+  const c = readSigningConfig(envOf(k, issuer), "production");
+  if (c.state !== "configured") throw new Error(`not configured: ${c.reason}`);
+  return c.key;
+};
+
+describe("readSigningConfig (no database)", () => {
+  it("no key is not_configured; a key that is not Ed25519 PKCS#8 base64 is key_malformed", () => {
+    const k = newKey();
+    expect(readSigningConfig({}, "production")).toEqual({
+      state: "off",
+      kid: null,
+      reason: "not_configured",
+    });
+    expect(
+      readSigningConfig({ ...envOf(k), LEVYRAIL_RECEIPT_SIGNING_KEY: "" }, "production"),
+    ).toMatchObject({
+      state: "off",
+      reason: "not_configured",
+    });
+    const rsa = generateKeyPairSync("rsa", { modulusLength: 1024 })
+      .privateKey.export({ format: "der", type: "pkcs8" })
+      .toString("base64");
+    for (const bad of [
+      "not base64!",
+      `${k.b64}x`,
+      k.b64.slice(4),
+      rsa,
+      Buffer.from("x").toString("base64"),
+    ]) {
+      expect(
+        readSigningConfig({ ...envOf(k), LEVYRAIL_RECEIPT_SIGNING_KEY: bad }, "production"),
+      ).toEqual({
+        state: "off",
+        kid: k.kid,
+        reason: "key_malformed",
+      });
+    }
+  });
+
+  it("a kid missing, malformed or of another key is kid_malformed; a bad issuer is issuer_malformed", () => {
+    const k = newKey();
+    const other = newKey();
+    for (const kid of ["", "lr-202613-00000000", other.kid, k.kid.toUpperCase()]) {
+      expect(
+        readSigningConfig({ ...envOf(k), LEVYRAIL_RECEIPT_SIGNING_KID: kid }, "production"),
+      ).toMatchObject({ state: "off", reason: "kid_malformed" });
+    }
+    for (const issuer of [
+      "",
+      "https://api.keys.example/",
+      "https://API.keys.example",
+      "http://localhost:3000",
+    ]) {
+      expect(readSigningConfig(envOf(k, issuer), "production")).toEqual({
+        state: "off",
+        kid: k.kid,
+        reason: "issuer_malformed",
+      });
+    }
+    // As the API: http://localhost only in development.
+    expect(readSigningConfig(envOf(k, "http://localhost:3000"), "development").state).toBe(
+      "configured",
+    );
+  });
+
+  it("a configured key derives its public key, and printing the config shows no key material", () => {
+    const k = newKey();
+    const c = readSigningConfig(envOf(k), "production");
+    expect(c.state).toBe("configured");
+    if (c.state !== "configured") return;
+    expect(Buffer.from(c.key.publicKey).equals(k.raw)).toBe(true);
+    expect(c.key).toMatchObject({ kid: k.kid, issuer: ISS });
+    const shown = [inspect(c, { depth: 8 }), JSON.stringify(c), inspect(c.key.privateKey)].join(
+      "\n",
+    );
+    expect(shown).not.toContain(k.b64);
+    expect(shown).not.toContain(k.b64.slice(-44));
+    expect(shown).not.toContain(k.d);
+  });
+});
+
+describePg("checkSigningKey and SigningGate (real Postgres)", () => {
+  let pgx: FreshPostgres;
+  const first = newKey();
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    // The first key of an issuer may be active at once.
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [
+      first.kid,
+      first.raw,
+      ISS,
+    ]);
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+  const add = (
+    k: ReturnType<typeof newKey>,
+    issuer: string,
+    activation = "now() + interval '25 hours'",
+  ) =>
+    pgx.adminPool.query(`select add_receipt_signing_key($1, $2, $3, ${activation})`, [
+      k.kid,
+      k.raw,
+      issuer,
+    ]);
+
+  it("usable only for an active row of this issuer and kid, neither retired nor revoked", async () => {
+    const now = new Date();
+    expect(await checkSigningKey(pgx.worker, configured(first), now)).toEqual({ usable: true });
+    // No row at all, and a row of another issuer only.
+    const none = newKey();
+    expect(await checkSigningKey(pgx.worker, configured(none), now)).toEqual({
+      usable: false,
+      reason: "key_not_found",
+    });
+    const elsewhere = newKey();
+    await pgx.adminPool.query("select add_receipt_signing_key($1, $2, $3)", [
+      elsewhere.kid,
+      elsewhere.raw,
+      "https://api.other.example",
+    ]);
+    expect(await checkSigningKey(pgx.worker, configured(elsewhere), now)).toEqual({
+      usable: false,
+      reason: "key_not_found",
+    });
+    // A second key of the issuer activates 25 hours later.
+    const second = newKey();
+    await add(second, ISS);
+    expect(await checkSigningKey(pgx.worker, configured(second), now)).toEqual({
+      usable: false,
+      reason: "not_active",
+    });
+    expect(
+      await checkSigningKey(
+        pgx.worker,
+        configured(second),
+        new Date(now.getTime() + 26 * 3_600_000),
+      ),
+    ).toEqual({ usable: true });
+    await pgx.adminPool.query("select retire_receipt_signing_key($1)", [second.kid]);
+    expect(
+      await checkSigningKey(
+        pgx.worker,
+        configured(second),
+        new Date(now.getTime() + 26 * 3_600_000),
+      ),
+    ).toEqual({ usable: false, reason: "retired" });
+    await pgx.adminPool.query("select revoke_receipt_signing_key($1, 'other')", [second.kid]);
+    expect(
+      await checkSigningKey(
+        pgx.worker,
+        configured(second),
+        new Date(now.getTime() + 26 * 3_600_000),
+      ),
+    ).toEqual({ usable: false, reason: "revoked" });
+  });
+
+  it("the gate reads the row at most every 10 minutes while off, logs one line per change, and turns off on a refusal", async () => {
+    const lines: string[] = [];
+    const later = newKey();
+    await add(later, ISS);
+    const gate = new SigningGate(readSigningConfig(envOf(later), "production"), (l) =>
+      lines.push(l),
+    );
+    const t0 = Date.now();
+    let reads = 0;
+    const counting = new Proxy(pgx.worker, {
+      get(target, prop, receiver) {
+        if (prop === "select") reads++;
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    expect(await gate.refresh(counting, new Date(t0))).toBe(false);
+    expect(await gate.refresh(counting, new Date(t0 + SIGNING_RECHECK_MS - 1))).toBe(false);
+    expect(reads).toBe(1);
+    expect(lines).toEqual([`receipt_signing_unavailable kid=${later.kid} reason=not_active`]);
+    // 26 hours on, the key is active: signing turns on, with no further line.
+    const on = new Date(t0 + 26 * 3_600_000);
+    expect(await gate.refresh(counting, on)).toBe(true);
+    expect(gate.on).toBe(true);
+    expect(reads).toBe(2);
+    expect(await gate.refresh(counting, new Date(on.getTime() + 1))).toBe(true);
+    expect(reads).toBe(2);
+    // A refusal receipt_key_unusable turns it off at once; the row is read again 10 minutes on.
+    gate.turnOff(on, "key_unusable");
+    expect(gate.on).toBe(false);
+    expect(lines.at(-1)).toBe(`receipt_signing_unavailable kid=${later.kid} reason=key_unusable`);
+    expect(await gate.refresh(counting, new Date(on.getTime() + SIGNING_RECHECK_MS - 1))).toBe(
+      false,
+    );
+    expect(reads).toBe(2);
+    expect(await gate.refresh(counting, new Date(on.getTime() + SIGNING_RECHECK_MS))).toBe(true);
+    expect(reads).toBe(3);
+    // Not configured: one line, no read, ever.
+    const quiet: string[] = [];
+    const none = new SigningGate(readSigningConfig({}, "production"), (l) => quiet.push(l));
+    for (let i = 0; i < 3; i++)
+      expect(await none.refresh(counting, new Date(t0 + i * SIGNING_RECHECK_MS))).toBe(false);
+    expect(quiet).toEqual(["receipt_signing_unavailable kid=- reason=not_configured"]);
+    expect(reads).toBe(3);
+    expect(lines.concat(quiet).join("\n")).not.toContain(later.b64.slice(0, 20));
+  });
+});
