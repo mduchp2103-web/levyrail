@@ -6,6 +6,8 @@ import { createHash, sign as edSign, generateKeyPairSync, randomBytes } from "no
 import {
   type ClaimedJob,
   type Db,
+  ReceiptSignRefused,
+  ReceiptSignerDbError,
   claimJobs,
   cmsDrafts,
   jobs,
@@ -14,9 +16,9 @@ import {
   recordReceiptSignature,
   withOrg,
 } from "@levyrail/db";
-import { verifyReceipt } from "@levyrail/sdk";
+import { canonicalBytes, verifyReceipt } from "@levyrail/sdk";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   T0,
   action,
@@ -38,6 +40,39 @@ import {
 import { type SigningDeps, runReceiptSign } from "../src/receipt-sign-job.js";
 import { SIGNING_RECHECK_MS, SigningGate, readSigningConfig } from "../src/receipt-signing.js";
 import { kindsFor } from "../src/run.js";
+
+/**
+ * Counts the record function's calls and the stored-signature reads (rule 5: how many times the
+ * job called, and whether it read back), and can make the next record calls fail as given.
+ */
+const spy = vi.hoisted(() => ({ record: 0, list: 0, fail: [] as Error[] }));
+vi.mock("@levyrail/db", async (importOriginal) => {
+  const m = await importOriginal<typeof import("@levyrail/db")>();
+  return {
+    ...m,
+    recordReceiptSignature: (...a: Parameters<typeof m.recordReceiptSignature>) => {
+      spy.record++;
+      const f = spy.fail.shift();
+      return f === undefined ? m.recordReceiptSignature(...a) : Promise.reject(f);
+    },
+    listReceiptSignatures: (...a: Parameters<typeof m.listReceiptSignatures>) => {
+      spy.list++;
+      return m.listReceiptSignatures(...a);
+    },
+  };
+});
+/** Calls made by `run`: record calls and stored-signature reads. */
+const counted = async <T>(run: () => Promise<T>) => {
+  const [r0, l0] = [spy.record, spy.list];
+  let result: T | Error;
+  try {
+    result = await run();
+  } catch (e) {
+    result = e as Error;
+  }
+  return { result, record: spy.record - r0, list: spy.list - l0 };
+};
+const noSqlstate = () => new Error("TEST-ONLY simulated lost connection");
 
 type K = "A" | "B" | "C" | "D";
 const ISS = "https://api.signjob.example";
@@ -126,7 +161,8 @@ describePg("receipt signing job (real Postgres)", () => {
     if (mine === undefined) throw new Error("no signing job was claimed for the action");
     return mine;
   };
-  const verify = async (k: K, actionId: string, checks = 1) => {
+  /** Records `checks` read-back checks, the first `unknowns` of them with result unknown. */
+  const verify = async (k: K, actionId: string, checks = 1, unknowns = 0) => {
     const t = ten[k];
     const [j] = await withOrg(pgx.app, t.org, (tx) =>
       tx.insert(jobs).values({ orgId: t.org, kind: "verify", actionId, runAfter: T0 }).returning(),
@@ -144,7 +180,7 @@ describePg("receipt signing job (real Postgres)", () => {
         { jobId: v?.job_id ?? "", claimToken: v?.claim_token ?? "", orgId: t.org, actionId },
         Array.from({ length: checks }, (_, i) => ({
           check: "rest_readback",
-          result: "pass" as const,
+          result: i < unknowns ? ("unknown" as const) : ("pass" as const),
           evidence: { status: "publish" },
           checkedAt: new Date(T0.getTime() + 1000 + i),
         })),
@@ -431,6 +467,111 @@ describePg("receipt signing job (real Postgres)", () => {
     }
   });
 
+  it("a payload the SDK refuses holds only its job: logged, deferred, signing stays on; another tenant still signs", async () => {
+    // A builder ahead of the SDK: the payload carries a key the SDK does not know. The JWS is
+    // re-signed with the configured key, so the real verifier sees a valid signature and refuses
+    // the content (malformed).
+    const ahead = async (...a: Parameters<typeof verifyReceipt>) => {
+      const [h, p] = a[0].split(".") as [string, string];
+      const payload = JSON.parse(Buffer.from(p, "base64url").toString("utf8")) as object;
+      const bytes = canonicalBytes({ ...payload, a_later_field: 1 });
+      const input = `${h}.${Buffer.from(bytes).toString("base64url")}`;
+      const priv = readSigningConfig(
+        {
+          LEVYRAIL_RECEIPT_SIGNING_KEY: key.b64,
+          LEVYRAIL_RECEIPT_SIGNING_KID: key.kid,
+          LEVYRAIL_RECEIPT_ISSUER: ISS,
+        },
+        "production",
+      );
+      if (priv.state !== "configured") throw new Error("no key");
+      const sig = edSign(null, Buffer.from(input), priv.key.privateKey).toString("base64url");
+      return verifyReceipt(`${input}.${sig}`, a[1], a[2]);
+    };
+    let held = true;
+    const s = await signer({
+      verify: async (...a) => {
+        const v = held ? await ahead(...a) : await verifyReceipt(...a);
+        held = false;
+        return v;
+      },
+    });
+    const a = await succeeded("A");
+    const ja = await claimOf(a);
+    const b = await succeeded("B");
+    const jb = await claimOf(b);
+    const before = Date.now();
+    expect(await runReceiptSign(pgx.worker, s, ja, () => new Date())).toBe(
+      "held_payload_malformed",
+    );
+    expect(lines.at(-1)).toBe(`receipt_held_for_review action=${a} reason=payload_malformed`);
+    expect(s.gate.on).toBe(true);
+    expect(await stored("A", a)).toEqual([]);
+    const row = await jobRow(ja.jobId);
+    expect(row?.status).toBe("queued");
+    expect(Date.parse(row?.run_after ?? "")).toBeGreaterThanOrEqual(before + 3_600_000 - 1000);
+    expect(await runReceiptSign(pgx.worker, s, jb, () => new Date())).toBe("signed");
+    expect((await stored("B", b)).map((r) => r.receiptVersion)).toEqual([1]);
+  });
+
+  it("rule 5, by the record function's calls: an answer is rethrown with no read; a second failure is never followed by a third call", async () => {
+    const s = await signer();
+    for (const k of ["A", "B"] as const) {
+      // The database answered (a SQLSTATE that is not 55P03): rethrown, not read back.
+      const a = await succeeded(k);
+      spy.fail.push(new ReceiptSignerDbError("record_receipt_signature", "40001", noSqlstate()));
+      const ja = await claimOf(a);
+      const c1 = await counted(() => runReceiptSign(pgx.worker, s, ja, () => new Date()));
+      expect(c1.result).toBeInstanceOf(ReceiptSignerDbError);
+      expect({ record: c1.record, list: c1.list }).toEqual({ record: 1, list: 1 });
+      expect(await stored(k, a)).toEqual([]);
+      // No answer twice, the claim still ours: read back once, called once more, then rethrown.
+      const b = await succeeded(k);
+      spy.fail.push(noSqlstate(), noSqlstate());
+      const jb = await claimOf(b);
+      const c2 = await counted(() => runReceiptSign(pgx.worker, s, jb, () => new Date()));
+      expect(c2.result).toBeInstanceOf(Error);
+      expect({ record: c2.record, list: c2.list }).toEqual({ record: 2, list: 2 });
+      // No answer, then "claim gone" while it is still ours: read back after each, never a third.
+      const d = await succeeded(k);
+      spy.fail.push(
+        noSqlstate(),
+        new ReceiptSignerDbError("record_receipt_signature", "55P03", noSqlstate()),
+      );
+      const jd = await claimOf(d);
+      const c3 = await counted(() => runReceiptSign(pgx.worker, s, jd, () => new Date()));
+      expect(c3.result).toBeInstanceOf(ReceiptSignerDbError);
+      expect({ record: c3.record, list: c3.list }).toEqual({ record: 2, list: 3 });
+      expect(await stored(k, d)).toEqual([]);
+      expect(spy.fail).toEqual([]);
+    }
+  });
+
+  it("already signed (LRR01) ends the job; a key with no published row turns signing off as key_not_found", async () => {
+    const s = await signer();
+    const a = await succeeded("B");
+    spy.fail.push(new ReceiptSignRefused("receipt_already_signed"));
+    const ja = await claimOf(a);
+    expect(await runReceiptSign(pgx.worker, s, ja, () => new Date())).toBe("ended_already_signed");
+    expect((await jobRow(ja.jobId))?.status).toBe("done");
+    // The gate's key names a kid with no row (its row was checked, then is gone from the list).
+    const real = s.gate;
+    const gate = new Proxy(real, {
+      get(t, p) {
+        if (p === "key") return { ...(t.key ?? {}), kid: "lr-202612-00000000" };
+        const v = Reflect.get(t, p, t) as unknown;
+        return typeof v === "function" ? (v as (...x: unknown[]) => unknown).bind(t) : v;
+      },
+    });
+    const b = await succeeded("A");
+    const jb = await claimOf(b);
+    const c = await counted(() => runReceiptSign(pgx.worker, { ...s, gate }, jb, () => new Date()));
+    expect(c).toEqual({ result: "deferred", record: 0, list: 1 });
+    expect(real.on).toBe(false);
+    expect(lines.at(-1)).toBe(`receipt_signing_unavailable kid=${key.kid} reason=key_not_found`);
+    expect((await jobRow(jb.jobId))?.status).toBe("queued");
+  });
+
   it("a payload over 16 KiB is never signed: logged held for review, the job ends", async () => {
     const s = await signer();
     for (const k of ["A", "B"] as const) {
@@ -442,6 +583,23 @@ describePg("receipt signing job (real Postgres)", () => {
       expect((await jobRow(j.jobId))?.status).toBe("done");
       expect(await stored(k, a)).toEqual([]);
     }
+  });
+
+  it("the 16 KiB limit holds to the byte: 16384 bytes are signed, 16385 are held for review", async () => {
+    // Every field but the checks has a fixed size: a check is 81 bytes and a comma, and an
+    // unknown result 3 bytes more than a pass, so (190, 134) is 16384 bytes and (191, 107) one more.
+    const s = await signer();
+    const a = await succeeded("A");
+    await verify("A", a, 190, 134);
+    expect(await runReceiptSign(pgx.worker, s, await claimOf(a), () => new Date())).toBe("signed");
+    const [at] = await stored("A", a);
+    expect(at?.payload.length).toBe(16_384);
+    const b = await succeeded("B");
+    await verify("B", b, 191, 107);
+    const jb = await claimOf(b);
+    expect(await runReceiptSign(pgx.worker, s, jb, () => new Date())).toBe("ended_too_large");
+    expect(lines.at(-1)).toBe(`receipt_held_for_review action=${b} reason=payload_too_large`);
+    expect(await stored("B", b)).toEqual([]);
   });
 
   it("signing off when a claimed job runs: deferred an hour, nothing stored, in both tenants", async () => {
@@ -492,7 +650,6 @@ describePg("receipt signing job (real Postgres)", () => {
     for (const k of ["A", "B"] as const) {
       const a = await succeeded(k);
       const j = await claimOf(a);
-      let recordCalls = 0;
       let txs = 0;
       const lostClaim = new Proxy(pgx.worker, {
         get(target, prop, receiver) {
@@ -509,15 +666,16 @@ describePg("receipt signing job (real Postgres)", () => {
                 );
                 throw new Error("Connection terminated unexpectedly");
               }
-              if (txs > 3) recordCalls++;
               return target.transaction(fn);
             };
           }
           return Reflect.get(target, prop, receiver) as unknown;
         },
       });
-      expect(await runReceiptSign(lostClaim, s, j, () => new Date())).toBe("unknown_left");
-      expect(recordCalls).toBe(0);
+      // The lost call never reached the function (its transaction failed first), and after the
+      // read showed the claim gone the job does not call it: no record call at all.
+      const c = await counted(() => runReceiptSign(lostClaim, s, j, () => new Date()));
+      expect(c).toEqual({ result: "unknown_left", record: 0, list: 2 });
       expect(await stored(k, a)).toEqual([]);
       expect((await jobRow(j.jobId))?.status).toBe("queued");
     }

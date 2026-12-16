@@ -5,7 +5,6 @@ import type {
   CmsWriteResult,
   CmsWriter,
 } from "@levyrail/contracts";
-import { type SigningDeps, runReceiptSign } from "./receipt-sign-job.js";
 import {
   type Adapter,
   type AdapterContext,
@@ -46,6 +45,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { type CmsFor, cmsOfJob } from "./credentials.js";
 import { runObserve } from "./observe.js";
+import { type SigningDeps, runReceiptSign } from "./receipt-sign-job.js";
 import { type VatDeps, runVatInfo } from "./vat.js";
 import { type VerifyDeps, runVerify } from "./verify/run.js";
 
