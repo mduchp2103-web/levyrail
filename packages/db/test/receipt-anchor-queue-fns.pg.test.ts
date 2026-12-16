@@ -49,7 +49,9 @@ describePg("receipt anchor queue functions (0123, real Postgres)", () => {
     pgx.adminPool.query<T>(text, values);
   const asWorker = <T>(query: ReturnType<typeof sql>) => queryRows<T>(pgx.worker, query);
   const claim = (kinds: string[], limit = 10, lease = 60) =>
-    asWorker<Claimed>(sql`select * from claim_anchor_jobs(${limit}, ${lease}, ${`{${kinds.join(",")}}`}::text[])`);
+    asWorker<Claimed>(
+      sql`select * from claim_anchor_jobs(${limit}, ${lease}, ${`{${kinds.join(",")}}`}::text[])`,
+    );
   const jobRow = async (id: string) =>
     (await q<Job>(`select * from receipt_anchor_jobs where id = $1`, [id])).rows[0];
   const insertJob = async (
