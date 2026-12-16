@@ -18,11 +18,19 @@ export const ANCHOR_CHAINS = [
   "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
 ] as const;
 export const AnchorChain = z.enum(ANCHOR_CHAINS);
+export type AnchorChain = z.infer<typeof AnchorChain>;
 /** The test networks among them (Base Sepolia, Solana devnet): a UI names them "(test network)". */
-export const ANCHOR_TEST_CHAINS: readonly string[] = [
+export const ANCHOR_TEST_CHAINS: readonly AnchorChain[] = [
   "eip155:84532",
   "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
 ];
+/**
+ * True when the chains are all test networks or all mainnets. A deployment anchors on one kind
+ * only (mainnets in production, test networks elsewhere), so a list of both is always wrong.
+ */
+const oneKind = (chains: readonly AnchorChain[]): boolean =>
+  chains.every((c) => ANCHOR_TEST_CHAINS.includes(c)) ||
+  !chains.some((c) => ANCHOR_TEST_CHAINS.includes(c));
 const isEvm = (chain: string): boolean => chain.startsWith("eip155:");
 
 /** 32 bytes in lower-case hex. */
@@ -106,6 +114,8 @@ export const ReceiptAnchor = z
     if (a.leaf_index >= a.tree_size) fail("leaf_index", "leaf_index is below tree_size");
     if (!a.chains.every((c, i) => i === 0 || (a.chains[i - 1]?.chain ?? "") < c.chain))
       fail("chains", "chains are sorted by chain, one entry each");
+    if (!oneKind(a.chains.map((c) => c.chain)))
+      fail("chains", "test networks only or mainnets only, never both");
     // `YYYY-MM-DD` of a date that exists
     const d = new Date(`${a.period}T00:00:00.000Z`);
     if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== a.period)
@@ -193,6 +203,11 @@ export const AnchorAddressesResponse = z
       .array(AnchorAddressEntry)
       .max(100)
       .superRefine((s, ctx) => {
+        if (!oneKind(s.map((x) => x.chain)))
+          ctx.addIssue({
+            code: "custom",
+            message: "test networks only or mainnets only, never both",
+          });
         s.forEach((x, i) => {
           const prev = s[i - 1];
           if (prev === undefined) return;

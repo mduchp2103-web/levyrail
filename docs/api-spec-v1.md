@@ -2414,7 +2414,8 @@ as "not anchored"). Each entry is a `levyrail.receipt_anchor.v1` object (`Receip
   signed by the receipt key; a verifier trusts the recomputed root and what it reads on chain.
 - **Labels and order.** `receipt_version` and `kid` point at the matching entry of
   `signatures[]`; `anchors[]` follows the order of `signatures[]` and names each signature at most
-  once. `chains[]` is sorted by `chain`, byte by byte, one entry per chain.
+  once. `chains[]` is sorted by `chain`, byte by byte, one entry per chain, and names test networks
+  only or mainnets only, never both: a deployment anchors on one kind.
 - **Numbers.** `tree_size` is a power of two from 16 to 2^20; `leaf_index` is below it; `path` has
   exactly `log2(tree_size)` hashes. They are the only numbers, all below 2^31.
 - **`period`** is the batch's UTC date label (`YYYY-MM-DD`). It is not a time claim: only a
@@ -2458,6 +2459,7 @@ lists every anchor address this deployment has used:
 ```
 
 - Sorted by `chain`, then by `from`. An address of the chain's family (EVM addresses lower-case).
+  Test networks only or mainnets only, never both.
   `until` is `null` for an address in use, and after `from` when set.
 - One chain's windows never overlap: each entry ends (`until`) at or before the next one of its
   chain starts, so at most one entry of a chain is open, the last. An entry is never removed: a

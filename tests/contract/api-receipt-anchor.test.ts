@@ -211,6 +211,16 @@ describe("ReceiptAnchor (levyrail.receipt_anchor.v1)", () => {
     expect(ok(ReceiptAnchor, anchor(2, KID_A, { chains: [sepolia, devnet] }))).toBe(true);
   });
 
+  it("names test networks only or mainnets only, never both (S1 of the review at 9d298259)", () => {
+    const sepolia = { ...anchoredBase, chain: "eip155:84532" };
+    const devnet = { ...pendingSolana, chain: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" };
+    expect(ok(ReceiptAnchor, anchor(2, KID_A, { chains: [anchoredBase, devnet] }))).toBe(false);
+    expect(ok(ReceiptAnchor, anchor(2, KID_A, { chains: [sepolia, pendingSolana] }))).toBe(false);
+    expect(ok(ReceiptAnchor, anchor(2, KID_A, { chains: [anchoredBase, pendingSolana] }))).toBe(
+      true,
+    );
+  });
+
   it("shows a transaction, block and time exactly when the chain is anchored", () => {
     const solanaTx = "5".repeat(87);
     for (const [entry, good] of [
@@ -278,6 +288,14 @@ describe("AnchorAddressesResponse", () => {
     const later = { ...next, from: "2026-12-20T00:00:00.000Z" };
     expect(ok(AnchorAddressesResponse, doc([old, later, sol]))).toBe(true);
     expect(ok(AnchorAddressesResponse, doc([old, later, { ...sol, until: null }]))).toBe(true);
+  });
+
+  it("lists test networks only or mainnets only, never both (S1 of the review at 9d298259)", () => {
+    const sepolia = { ...evm, chain: "eip155:84532" };
+    const devnet = { ...sol, chain: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" };
+    expect(ok(AnchorAddressesResponse, doc([evm, devnet]))).toBe(false);
+    expect(ok(AnchorAddressesResponse, doc([sepolia, sol]))).toBe(false);
+    expect(ok(AnchorAddressesResponse, doc([sepolia, devnet]))).toBe(true);
   });
 
   it("refuses an address of another family, an empty window and extra keys", () => {
