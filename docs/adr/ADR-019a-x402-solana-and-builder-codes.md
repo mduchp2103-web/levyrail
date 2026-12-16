@@ -257,7 +257,10 @@ Its parts:
 
 - **Base:** a transfer is bound when its `AuthorizationUsed` has **both** the approved wallet as
   `authorizer` **and** this action's nonce.
-  - This action's nonce used by another authorizer is `unbound_transfer`, never `fail`.
+  - This action's nonce used by another authorizer is `unbound_transfer`, never `fail`. When that
+    transfer pays `pay_to`, the payee is paid from elsewhere with no bound transfer (§3a.2), which
+    comes first in the precedence (§3a.5, step 8): `unsupported_transaction`, terminal, never
+    `pass` (C4 7752421948).
   - So "payer differs → `fail`" (ADR-019 §2.2) no longer occurs.
 - **Solana (F1):** the binding memo of §3.3 must also have **exactly one account, the approved
   wallet, and that account must be a signer** (read as in §3a.3). The Memo v2 program requires
@@ -279,7 +282,7 @@ Its parts:
   failed transaction ends `fail` even if a later manual payment with the same memo succeeded.
 - **The client version pin:** the rule depends on how x402 clients build their memo. It was checked
   against the stock SVM client `@x402/svm` 2.34.0, by reading its published source; the repository
-  does not depend on it today. The PR that adds `port.ts` (§7 step 1, right after `shared.ts`) adds
+  does not depend on it today. Its own PR before `solana.ts` (§7 step 1) adds
   it as a dev dependency of `packages/connectors-verified`, pinned exactly. A test builds a stock-client Solana payment in
   memory (no network) and asserts that its memo lists no account. It also asserts the installed
   version, so a version change **fails loudly**, and the rule is re-checked before the pin moves.
@@ -410,6 +413,18 @@ Its parts:
 - **Port:** the port keeps one method list per network family. An EVM origin is sent only the EVM
   methods; a Solana origin only `getTransaction`, in the two encodings of §3a.3, and
   `getGenesisHash`. Anything else is refused.
+- **A source refused at load** (C4 on #1437, S2): "the second is `source_unusable`" in ADR-019
+  §2.6 describes the source, not the result.
+  - The loader drops a source that is malformed, not `https`, or a second one with the same label
+    or host. It leaves a note naming the variable, the label and the problem, never the URL.
+  - A network left with fewer than two sources ends `unknown` `no_sources` at once. That is
+    terminal: a configuration problem that no re-check can fix.
+  - The judge's own rule, that two answers sharing a label are `source_unusable` (re-checked), is
+    a second guard for answers that reach it. It is not the path of a refused configuration.
+  - Tests: the loader drops and notes the second source (`chain-port.test.ts`); one answer ends
+    `no_sources`, terminal (`chain-shared.test.ts`).
+- **The transport** (C4 on #1437, S1): `port.ts` states the rules, and the worker implements
+  `ChainReadPort` in its own PR (§7 step 1).
 
 ### 3a.9 A succeeded report that names no transaction (note to the spec PR)
 
@@ -420,6 +435,17 @@ terminal `unknown`), with nothing read: the evidence's `transaction`, block, tra
 (refusing such a report would change the API); the receipt reads "Could not confirm on chain: held
 for review". A `fail` resting on two or more bound transfers none to the payee shows the first by
 position (§3a.2), so its evidence names one transfer.
+
+### 3a.10 A receipt from a block that is not canonical (amends ADR-019 §2.4 and §5 item 1)
+
+ADR-019 §2.4 calls this `sources_disagree`, but one source alone cannot produce that result.
+
+- A source whose `eth_getBlockByNumber(receipt.blockNumber, false).hash` is not the receipt's
+  `blockHash` gives an `unusable` answer. The result is `source_unusable`, re-checked for up to the
+  24 h of ADR-019 §2.5, since a reorg settles well within that window.
+- Reading it as `not_found` was rejected: on both sources that would end terminal after 1 h.
+- Vectors: one canonical source and one not → `source_unusable`; both not → `source_unusable`;
+  never `pass` (C4 7752421948).
 
 ## 4. Base Builder Codes (coordinator 7662879375)
 
@@ -444,15 +470,20 @@ Answers to the coordinator's questions:
 - **(c) Evidence, for information only.** `evm-base.ts` adds `eth_getTransactionByHash` (amends
   ADR-019 §2.7's list) in a **separate** call on one source, after the payment check. It parses an
   ERC-8021 suffix at the end of the outer transaction's input, if any, and records in
-  `chain_specific` (amends ADR-019 §2.8) `builder_codes: { read, present, levyrail_in_s }`. Its
-  failure (timeout, an `input` over the bounded-http limit, a malformed suffix) records
-  `read: "unavailable"` and never touches the payment result or makes a source unusable. For an
+  `chain_specific` (amends ADR-019 §2.8) `builder_codes: { source, read, present, levyrail_in_s }`,
+  `source` being the label of the one source read. Its failure (timeout, an `input` over the
+  bounded-http limit, a malformed suffix, a tagged or byte-order-marked text) records
+  `read: "unavailable"` and never touches the payment result or makes a source unusable. A read
+  whose `source` is not one of `evidence.sources[].label` is held as `builder_codes: null`, so it
+  can never make the evidence fail the contract (C4 on #1449). For an
   ERC-4337 or ERC-6492 payment the suffix may not be at the end of the outer input; that reads as
   `present: false`. Never on the public receipt or in the signed payload.
 - **(d) Solana:** no Builder Codes; Base only.
 - **The code itself** is public. The founder registers it on base.dev; the SDK reads it from a
   constant in the package, never from the agent or the tenant. C3 writes the click steps in the x402
-  runbook once this ADR merges.
+  runbook once this ADR merges. The worker's read takes `levyrailCode` the same way: from a package
+  constant or the server's configuration, never from a request or a tenant. The wiring PR tests
+  this (C4 on #1449).
 - **Founders Fuel (7662949635) items 1–3** are confirmed on #278 only when each runs on staging, with
   the SHA.
 
@@ -485,7 +516,8 @@ Answers to the coordinator's questions:
   - a signer-listed memo (`binding_unconfirmed` until the recorded vector
     `solana-devnet/pass-signer-memo.json`, then `pass`);
   - a changed `@x402/svm` version (the pin test fails);
-  - this nonce used by another authorizer on Base (`unbound_transfer`);
+  - this nonce used by another authorizer on Base (`unbound_transfer`; when it pays `pay_to`,
+    `unsupported_transaction`, §3a.4);
   - a reverted Base transaction (`unbound_transfer`);
   - a `transferChecked` with another mint or other decimals (`unsupported_transaction`);
   - an owner that disagrees in the token balances, and pre and post balances that disagree
@@ -525,11 +557,29 @@ Answers to the coordinator's questions:
 ## 7. Plan
 
 1. `shared.ts` with the evidence type and derived vectors (C3), right after ADR-019's spec PR;
-   then, in the next PR and before any chain file, `port.ts` with both method lists and the exact
-   `@x402/svm` pin with its stock-memo test (split at the gate review of `shared.ts`, to keep each
-   PR reviewable); C1's networks list, address forms and limits in parallel.
+   then `port.ts` with both method lists in the next PR, before any chain file; then the exact
+   `@x402/svm` pin with its stock-memo test in its own PR, before `solana.ts` (split at the gate
+   reviews, to keep each PR reviewable); C1's networks list, address forms and limits in parallel.
+   The worker's HTTP transport of `chain_read`, the implementation of `ChainReadPort`, comes in
+   its own PR with the worker registry (ADR-019 §6 step 3), before any job reads a chain. It sits
+   in `apps/worker` (C1's area: C1 writes it, or OKs C3's PR). It has one test per rule:
+   - POST only, to a source for which `isConfiguredSource` holds (any other is `refused`);
+   - only the call that `checkedCall` returns is sent;
+   - a redirect is never followed (`unreachable`);
+   - the `bounded-http` time and size limits apply (`unreachable`, or `unusable` when oversize);
+   - one JSON-RPC body per request, and the answer's `id` must match;
+   - an error object, a non-JSON answer or no `result` is `unusable`;
+   - quantities are parsed only as `bigint` from hex;
+   - the URL is never in a log, error, `/ready`, job payload or evidence.
 2. In parallel: `evm-base.ts` (with the Builder Code read) and `solana.ts`, each with its own
-   vectors, by two subagents on separate files (C3).
+   vectors, by two subagents on separate files (C3). `evm-base.ts` comes in two PRs (C4
+   7752421948): the payment reader first, then the Builder Code read. Its interface is
+   `readBase(port, sources, approved, transaction) → SourceAnswer[]`, one answer per source for
+   `judge`, in place of the `readPayment(port, network, txRef, nonce)` of §2: binding needs the
+   wallet and `pay_to` as well as the nonce.
+   The reader trusts `approved.asset`: only logs it emitted bind. The wiring PR therefore takes the
+   snapshot's asset only from the closed list (the network's USDC), never from a request, and tests
+   it (C4 on #1445, S2).
 3. SDK and MCP server: nonce (Base), memo (Solana), Levyrail's service code (Base) (C3).
 4. Recorded vectors from the staging wallet (C3 with C2), before the debut.
 
