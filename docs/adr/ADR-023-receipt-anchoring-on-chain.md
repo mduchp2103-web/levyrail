@@ -762,7 +762,8 @@ receipt field and nothing on chain.
   least 16), so a path holds 4 to 20 hashes (128 to 640 bytes). The schema checks both bounds.
 - **`seq` counts per batch, across its chains**, so `record_anchor_state` locks the batch before it
   writes (PR 3b): the Base and Solana jobs of one batch may record at the same time.
-- **The next cut (PR 3b, replaces check 1 of `record_anchor_batch` in §6).** One SQL function,
+- **The next cut (PR 3b; replaces check 1 of `record_anchor_batch` in §6, and the "midnight of
+  `now()`" of §2.3).** One SQL function,
   `anchor_next_cut()`, used by `anchor_batch_input` and checked again by `record_anchor_batch`:
   the later of the latest batch's `cut_at` + 24 hours and the UTC midnight after the oldest
   eligible signature, if that is at or before today's UTC midnight; otherwise no cut, and nothing
@@ -770,20 +771,30 @@ receipt field and nothing on chain.
   `TimeZone`. So after an outage the missed days get one batch each, oldest first, each with only
   its own day's signatures (§3); a day with no signature gets no batch and no label; and a
   signature that commits after its day's batch was built joins the next batch built.
-- **The cap is never a fold.** When more than 2^20 eligible signatures were signed before the next
-  cut, `anchor_batch_input` refuses with `anchor_batch_too_large` (`LRA06`) and builds nothing; no
-  batch holds signatures of two days.
+- **The cap is never a fold (replaces "the rest waits" of §2.3).** A batch holds every eligible
+  signature signed before its cut, no fewer. When there are more than 2^20, `anchor_batch_input`
+  and `record_anchor_batch` both refuse with `anchor_batch_too_large` (`LRA06`) and nothing is
+  built; a subset is `anchor_batch_mismatch`. So a day's signatures are never moved into a later
+  day's batch (a late signature, above, is the only exception: it committed after its day's batch).
+- **`anchor_batch_input` returns the JWS** as the API serves it (rebuilt from `kid`, payload and
+  signature in SQL), with `cut_at` and the signature id, not the three parts.
 - **`record_anchor_batch` takes the chains and the leaves as data**:
   `record_anchor_batch(job, claim, cut_at, tree_size, root, leaves, chains)`. `leaves` is a JSON
   array of `{signature_id, leaf_index, salt, path}`, `salt` and `path` in lowercase hex. `chains`
-  is the worker's `LEVYRAIL_ANCHOR_CHAINS`, one or both of `base` and `solana`, no repeats. It
+  is the worker's `LEVYRAIL_ANCHOR_CHAINS` as CAIP-2 ids (§5.1's networks, the queue's check), at
+  least one, no repeats. It
   serialises builds with one advisory lock (stronger than one per period), and refuses as
   `anchor_batch_mismatch` also a leaf whose signature is not before the cut and leaves whose order
   is not the order of their leaf hashes (§2.2). It writes the `built` event and, per chain, a
   `pending` event and one queued `anchor_send`, so every chain has a state from the start (§4).
-  It does not finish the build job: the worker does, in the same transaction (rule 3).
-- **A build job with nothing to build** (no cut yet) is deferred to the next 00:15 UTC by the
-  worker (PR 4), never finished, so that `queue_anchor_build` does not make a new build due at once.
+  It does not finish the build job.
+- **When the build job ends (PR 4).** The worker keeps the claim across missed days, one
+  `record_anchor_batch` per day. When `anchor_batch_input` returns nothing, it finishes the job if a
+  batch cut at today's UTC midnight exists, and otherwise defers it to the next 00:15 UTC (a day
+  with nothing to build), so that `queue_anchor_build` never makes a new build due at once.
+- **An erasure in flight** makes `record_anchor_batch` wait on the erasure gate and then fail with
+  `LRE01` instead of `anchor_batch_mismatch`. Nothing is stored either way; the worker treats both
+  the same (§3: one fresh read, then an alert and a 1-hour deferral).
 
 ## 7. Rejected
 

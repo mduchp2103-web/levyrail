@@ -31,8 +31,11 @@
 --   anchor_batch_mismatch, which stores nothing (§3).
 -- * In one transaction (rule 3): the batch, its leaves, the event `built` (seq 1), then per chain
 --   asked, in the order given, an event `pending` and a queued anchor_send job. The build job stays
---   claimed: the worker builds the next missed day under the same claim and finishes the job when
---   anchor_batch_input returns nothing.
+--   claimed: the worker builds the next missed day under the same claim. When anchor_batch_input
+--   returns nothing, the worker finishes the job if a batch cut at today's UTC midnight exists, and
+--   otherwise defers it to the next 00:15 UTC (a day with nothing to build; 0123's header).
+-- * A batch holds every eligible signature signed before its cut, no fewer: a subset is LRA07, and
+--   more than the cap is LRA06 here too, so a worker that drops rows cannot fold a day.
 -- * The chains are the worker's configured ones (LEVYRAIL_ANCHOR_CHAINS, §3): at least one, no
 --   repeat, each one of §5.1's networks (the queue's own CHECK).
 -- * One advisory lock (receipt_anchor_cut) serialises builds; a period is unique besides.
@@ -167,6 +170,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
   j public.receipt_anchor_jobs%ROWTYPE;
   n integer;
+  due integer;
   size_ integer := 16;
   depth integer := 4;
   all_ok boolean;
@@ -196,6 +200,12 @@ BEGIN
                  WHERE b.period = (p_cut_at AT TIME ZONE 'UTC')::date - 1) THEN
     RAISE EXCEPTION 'anchor_batch_mismatch' USING ERRCODE = 'LRA07';
   END IF;
+  -- The batch takes every eligible signature before its cut: no subset, so no fold (§6.1).
+  SELECT count(*) INTO due FROM public.anchor_eligible_signatures() s WHERE s.signed_at < p_cut_at;
+  IF due > public.anchor_cap() THEN
+    RAISE EXCEPTION 'anchor_batch_too_large' USING ERRCODE = 'LRA06';
+  END IF;
+  DROP TABLE IF EXISTS pg_temp.anchor_leaf_in;
   CREATE TEMP TABLE anchor_leaf_in ON COMMIT DROP AS
     SELECT x.signature_id, x.leaf_index, x.salt AS salt_hex, x.path AS path_hex,
            NULL::bytea AS salt, NULL::bytea AS path, NULL::bytea AS leaf_hash,
@@ -215,7 +225,7 @@ BEGIN
   UPDATE pg_temp.anchor_leaf_in l SET ok = true
    WHERE l.leaf_hash IS NOT NULL AND l.leaf_index >= 0 AND l.leaf_index < size_
      AND public.anchor_path_root(l.leaf_hash, l.leaf_index, l.path) = p_root;
-  SELECT bool_and(l.ok)
+  SELECT bool_and(l.ok) AND n = due
          AND count(DISTINCT l.signature_id) = n AND count(DISTINCT l.leaf_index) = n
     INTO all_ok FROM pg_temp.anchor_leaf_in l;
   IF all_ok IS NOT TRUE OR EXISTS (
