@@ -129,13 +129,36 @@ const envelopeOf = (value: unknown, tx: string): Envelope => {
   };
 };
 
+/** One raw (`json`) instruction: indices into the full key list, and its base58 data. */
+interface RawIx {
+  readonly program: number;
+  readonly accounts: readonly number[];
+  readonly data: string;
+}
+
 /** The raw (`json`) message: the full key list, how many are static, how many signed. */
 interface RawMessage {
   readonly keys: readonly string[];
   readonly statics: number;
   readonly signers: number;
-  readonly outer: readonly { program: number; accounts: readonly number[]; data: string }[];
+  readonly outer: readonly RawIx[];
+  /** `meta.innerInstructions` by outer index. */
+  readonly inner: ReadonlyMap<number, readonly RawIx[]>;
 }
+
+/** `meta.innerInstructions` by outer index: each index below `outer` and at most once. */
+const groupsOf = <T>(x: unknown, outer: number, each: (ix: Loose) => T): Map<number, T[]> => {
+  const groups = new Map<number, T[]>();
+  for (const g of list(x).map(object)) {
+    const at = index(field(g, "index"), outer);
+    if (groups.has(at)) unusable();
+    groups.set(
+      at,
+      list(field(g, "instructions")).map((ix) => each(object(ix))),
+    );
+  }
+  return groups;
+};
 
 const rawMessageOf = (e: Envelope): RawMessage => {
   const m = e.message;
@@ -165,15 +188,14 @@ const rawMessageOf = (e: Envelope): RawMessage => {
   }
   const keys = [...statics, ...loadedKeys];
   if (keys.length > MAX_KEYS || new Set(keys).size !== keys.length) return unusable();
-  const outer = list(field(m, "instructions")).map((x) => {
-    const ix = object(x);
-    return {
-      program: index(field(ix, "programIdIndex"), keys.length),
-      accounts: list(field(ix, "accounts"), MAX_KEYS).map((i) => index(i, keys.length)),
-      data: data(field(ix, "data")),
-    };
+  const rawIx = (ix: Loose): RawIx => ({
+    program: index(field(ix, "programIdIndex"), keys.length),
+    accounts: list(field(ix, "accounts"), MAX_KEYS).map((i) => index(i, keys.length)),
+    data: data(field(ix, "data")),
   });
-  return { keys, statics: statics.length, signers, outer };
+  const outer = list(field(m, "instructions")).map((x) => rawIx(object(x)));
+  const inner = groupsOf(field(e.meta, "innerInstructions"), outer.length, rawIx);
+  return { keys, statics: statics.length, signers, outer, inner };
 };
 
 /** The `jsonParsed` message's key list, which already holds the loaded addresses (§3.2). */
@@ -194,10 +216,71 @@ const sameEnvelope = (parsed: Envelope, raw: Envelope): void => {
     unusable();
 };
 
+/** The u64 at `at`, little-endian (rule 1: never a `number`). */
+const u64At = (bytes: Uint8Array, at: number): bigint => {
+  let n = 0n;
+  for (let i = 7; i >= 0; i -= 1) n = (n << 8n) | BigInt(bytes[at + i] ?? 0);
+  return n;
+};
+
+/**
+ * A Token `transfer` or `transferChecked` as `jsonParsed` gives it, tied to the raw instruction
+ * (a tightening of §3a.3): the tag (3 or 12) and length of the data, its u64 amount and the
+ * decimals byte, and the source, mint, destination and authority (or multisig and its signers)
+ * at their account positions. Any other type is left to `tokenOf`.
+ */
+const sameToken = (p: Loose, r: RawIx, keys: readonly string[]): void => {
+  const type = field(p, "type");
+  const checked = type === "transferChecked";
+  if (!checked && type !== "transfer") return;
+  const bytes = fromBase58(r.data) ?? unusable();
+  if (bytes.length !== (checked ? 10 : 9) || bytes[0] !== (checked ? 12 : 3)) unusable();
+  const info = object(field(p, "info"));
+  const at = (n: number): string => keys[r.accounts[n] ?? unusable()] ?? unusable();
+  const names = checked ? ["source", "mint", "destination"] : ["source", "destination"];
+  names.forEach((name, n) => {
+    if (field(info, name) !== at(n)) unusable();
+  });
+  const multisig = field(info, "multisigAuthority");
+  const signers = multisig === undefined ? [] : list(field(info, "signers"), 11);
+  const authority = multisig ?? field(info, "authority");
+  if (authority !== at(names.length)) unusable();
+  const rest = r.accounts.slice(names.length + 1).map((a) => keys[a]);
+  if (!sameList(signers, rest)) unusable();
+  const amount = checked
+    ? field(object(field(info, "tokenAmount")), "amount")
+    : field(info, "amount");
+  // an amount out of form or over a u64 is never a pass (§3a.1) and is kept as written; any other
+  // must be the raw one
+  if (typeof amount === "string" && AMOUNT.test(amount)) {
+    const n = BigInt(amount);
+    if (n <= U64_MAX && n !== u64At(bytes, 1)) unusable();
+  }
+  if (checked && field(object(field(info, "tokenAmount")), "decimals") !== bytes[9]) unusable();
+};
+
+/**
+ * One instruction of both reads (§3a.3): the same program id; where `jsonParsed` left it unparsed,
+ * the same accounts and data; a Memo v2's text the UTF-8 of the raw data; a Token transfer tied
+ * to the raw one.
+ */
+const sameInstruction = (ix: Loose, r: RawIx, keys: readonly string[]): void => {
+  const program = keys[r.program];
+  if (key(field(ix, "programId")) !== program) unusable();
+  const text = field(ix, "parsed");
+  if (text === undefined) {
+    const accounts = list(field(ix, "accounts"), MAX_KEYS).map(key);
+    const raws = r.accounts.map((a) => keys[a]);
+    if (!sameList(accounts, raws) || data(field(ix, "data")) !== r.data) unusable();
+  } else if (program === MEMO_PROGRAM) {
+    const bytes = fromBase58(r.data);
+    if (typeof text !== "string" || bytes === null || utf8(bytes) !== text) unusable();
+  } else if (program === TOKEN_PROGRAM) sameToken(object(text), r, keys);
+};
+
 /**
  * Both answers of one source describe the same transaction (§3a.3): the envelope, the ordered key
- * list, the outer program ids, the accounts and data of each instruction `jsonParsed` left
- * unparsed, and the text of each Memo v2 at its index.
+ * list, and each outer instruction and each inner one, at its position, as `sameInstruction`.
  */
 const sameTransaction = (parsed: Envelope, raw: Envelope, rm: RawMessage): void => {
   sameEnvelope(parsed, raw);
@@ -205,19 +288,17 @@ const sameTransaction = (parsed: Envelope, raw: Envelope, rm: RawMessage): void 
   const outer = list(field(parsed.message, "instructions")).map(object);
   if (outer.length !== rm.outer.length) unusable();
   outer.forEach((ix, i) => {
-    const r = rm.outer[i] ?? unusable();
-    const program = rm.keys[r.program];
-    if (key(field(ix, "programId")) !== program) unusable();
-    const text = field(ix, "parsed");
-    if (text === undefined) {
-      const accounts = list(field(ix, "accounts"), MAX_KEYS).map(key);
-      const raws = r.accounts.map((a) => rm.keys[a]);
-      if (!sameList(accounts, raws) || data(field(ix, "data")) !== r.data) unusable();
-    } else if (program === MEMO_PROGRAM) {
-      const bytes = fromBase58(r.data);
-      if (typeof text !== "string" || bytes === null || utf8(bytes) !== text) unusable();
-    }
+    sameInstruction(ix, rm.outer[i] ?? unusable(), rm.keys);
   });
+  const inner = groupsOf(field(parsed.meta, "innerInstructions"), outer.length, (ix) => ix);
+  if (inner.size !== rm.inner.size) unusable();
+  for (const [at, group] of inner) {
+    const raws = rm.inner.get(at) ?? unusable();
+    if (group.length !== raws.length) unusable();
+    group.forEach((ix, j) => {
+      sameInstruction(ix, raws[j] ?? unusable(), rm.keys);
+    });
+  }
 };
 
 /** One SPL Token `transfer` or `transferChecked` as `jsonParsed` gives it. */
@@ -235,8 +316,37 @@ interface Token {
 }
 
 /**
+ * The classic Token instruction types, as `jsonParsed` names them, that move no tokens: setting up
+ * an account, a mint or a multisig (the inner instructions of creating an ATA among them),
+ * granting or revoking a delegate (a later move by it is a transfer, read as one, §3.3), freezing
+ * or thawing, and the read-only queries. Every other type is read as unparsed (ADR-019a §3a.3,
+ * a tightening): `mintTo`, `burn` and their checked forms change a balance; `closeAccount` and
+ * `syncNative` move a native account's lamports, which are its tokens; `setAuthority` can hand an
+ * account to another owner; and a type not known here could move anything.
+ */
+const MOVES_NO_TOKENS: ReadonlySet<string> = new Set([
+  "initializeMint",
+  "initializeMint2",
+  "initializeAccount",
+  "initializeAccount2",
+  "initializeAccount3",
+  "initializeMultisig",
+  "initializeMultisig2",
+  "initializeImmutableOwner",
+  "approve",
+  "approveChecked",
+  "revoke",
+  "freezeAccount",
+  "thawAccount",
+  "getAccountDataSize",
+  "amountToUiAmount",
+  "uiAmountToAmount",
+]);
+
+/**
  * The instruction as a Token transfer, `null` when it is none, `"unparsed"` when the Token program
- * is named without `parsed` (§3.2). Token-2022 and every other program are not read.
+ * is named without `parsed` (§3.2) or with a type not known to move no tokens (§3a.3): either
+ * could hide a transfer. Token-2022 and every other program are not read.
  */
 const tokenOf = (ix: Loose, outer: number, inner: number | null): Token | null | "unparsed" => {
   if (key(field(ix, "programId")) !== TOKEN_PROGRAM) return null;
@@ -245,7 +355,8 @@ const tokenOf = (ix: Loose, outer: number, inner: number | null): Token | null |
   const p = object(parsed);
   const type = field(p, "type");
   if (typeof type !== "string") return unusable();
-  if (type !== "transfer" && type !== "transferChecked") return null;
+  if (type !== "transfer" && type !== "transferChecked")
+    return MOVES_NO_TOKENS.has(type) ? null : "unparsed";
   const info = object(field(p, "info"));
   const authority = field(info, "authority");
   const multisig = field(info, "multisigAuthority");
@@ -288,17 +399,13 @@ const transfersOf = (
   succeeded: boolean,
 ): { tokens: Token[]; unparsed: number[] } => {
   const outer = list(field(parsed.message, "instructions")).map(object);
-  const groups = new Map<number, Loose[]>();
-  for (const g of list(field(parsed.meta, "innerInstructions")).map(object)) {
-    const at = index(field(g, "index"), outer.length);
-    if (groups.has(at)) unusable();
-    groups.set(at, list(field(g, "instructions")).map(object));
-  }
+  const groups = groupsOf(field(parsed.meta, "innerInstructions"), outer.length, (ix) => ix);
   const out: Token[] = [];
   const unparsed: number[] = [];
   const take = (ix: Loose, i: number, j: number | null) => {
     const t = tokenOf(ix, i, j);
-    // an unparsed Token instruction could hide a transfer; a failed one skips this (§3a.3)
+    // an unparsed Token instruction (or one of an unknown type) could hide a transfer; a failed
+    // transaction skips this (§3a.3)
     if (t === "unparsed") {
       if (succeeded) unusable();
       unparsed.push(i);
@@ -476,7 +583,7 @@ const readSource = async (
   source: ChainSource,
   c: Context,
 ): Promise<SourceAnswer> => {
-  const label = source.label;
+  const label = labelOf(source);
   const a = c.approved;
   try {
     if (source.family !== "solana" || source.network !== a.network) return unusable();
@@ -532,6 +639,12 @@ const readSource = async (
   }
 };
 
+/** A source's label, or `""` for a source out of form (which is then `unusable`). */
+const labelOf = (s: unknown): string => {
+  const label = typeof s === "object" && s !== null ? field(s as Loose, "label") : undefined;
+  return typeof label === "string" ? label : "";
+};
+
 /**
  * The answers of Solana's sources for `judge` (`JudgeInput.answers`), one per source, in the order
  * given, the sources read in parallel. `approved` is the approved snapshot; `transaction` is the
@@ -546,27 +659,23 @@ export const readSolana = async (
   approved: Approved,
   transaction: string,
 ): Promise<SourceAnswer[]> => {
-  const none = () => sources.map((s): SourceAnswer => ({ label: s.label, kind: "unusable" }));
-  const tx = transactionIdOf(approved.network, transaction);
-  const accounts = solanaAccounts(approved);
-  if (tx === null || familyOf(approved.network) !== "solana" || accounts === null) return none();
-  // another asset than the listed USDC: `judge` ends it `unsupported_transaction` (§3a.1)
-  const decimals = solanaListedDecimals(approved.network, approved.asset);
-  if (decimals === null) return none();
-  if (sources.length !== 2) return none();
-  let memo: string;
+  const none = (): SourceAnswer[] =>
+    Array.isArray(sources)
+      ? sources.map((s): SourceAnswer => ({ label: labelOf(s), kind: "unusable" }))
+      : [];
+  let c: Context;
+  // an approval or a source list out of form is read as nothing, never a throw
   try {
-    memo = nonceEncodings(approved.nonce).memo;
+    const tx = transactionIdOf(approved.network, transaction);
+    const accounts = solanaAccounts(approved);
+    if (tx === null || familyOf(approved.network) !== "solana" || accounts === null) return none();
+    // another asset than the listed USDC: `judge` ends it `unsupported_transaction` (§3a.1)
+    const decimals = solanaListedDecimals(approved.network, approved.asset);
+    if (decimals === null || sources.length !== 2) return none();
+    const { memo } = nonceEncodings(approved.nonce);
+    c = { approved, tx, memo, payer: accounts.payer, payee: accounts.payee, decimals };
   } catch {
     return none();
   }
-  const c: Context = {
-    approved,
-    tx,
-    memo,
-    payer: accounts.payer,
-    payee: accounts.payee,
-    decimals,
-  };
   return Promise.all(sources.map((s) => readSource(port, s, c)));
 };

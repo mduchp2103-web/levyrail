@@ -3,6 +3,7 @@
 // `jsonParsed`) in the shape a Solana node returns them (derived vectors, ADR-019a §5: no network),
 // and every judgement's evidence is checked against the contract's `ChainPaymentResult`.
 import { ChainPaymentResult } from "@levyrail/contracts/api";
+import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -10,6 +11,7 @@ import {
   address,
   getAddressEncoder,
   getBase58Decoder,
+  getBase58Encoder,
   getProgramDerivedAddress,
   getUtf8Encoder,
 } from "@solana/kit";
@@ -41,6 +43,7 @@ const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
 const MEMO_V1 = "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo";
 
 const b58 = getBase58Decoder();
+const fromB58 = getBase58Encoder();
 const filled = (n: number, size = 32) => b58.decode(new Uint8Array(size).fill(n));
 const WALLET = filled(11);
 const PAY_TO = filled(12);
@@ -138,6 +141,16 @@ const transfer = (o: TransferSpec = {}): Ix => {
   const signers = o.multisig === undefined ? [o.authority ?? WALLET] : [MULTISIG, ...o.multisig];
   const checked = o.checked ?? true;
   const decimals = o.decimals ?? 6;
+  // the raw data: tag 12 (transferChecked) or 3 (transfer), the u64 amount little-endian, and the
+  // decimals byte; an amount a u64 cannot hold is written as 0
+  const units =
+    typeof amount === "string" && /^[0-9]{1,20}$/.test(amount) && BigInt(amount) < 2n ** 64n
+      ? BigInt(amount)
+      : 0n;
+  const raw = new Uint8Array(checked ? 10 : 9);
+  raw[0] = checked ? 12 : 3;
+  new DataView(raw.buffer).setBigUint64(1, units, true);
+  if (checked) raw[9] = decimals;
   const parsed = checked
     ? {
         type: "transferChecked",
@@ -158,7 +171,7 @@ const transfer = (o: TransferSpec = {}): Ix => {
   return {
     program: o.program ?? TOKEN_PROGRAM,
     accounts: checked ? [source, mint, destination, ...signers] : [source, destination, ...signers],
-    data: DATA,
+    data: b58.decode(raw),
     ...(o.unparsed === true ? {} : { parsed, name: "spl-token" }),
   };
 };
@@ -219,13 +232,13 @@ const keysOf = (s: Spec) => {
 const answer = (s: Spec, encoding: "json" | "jsonParsed") => {
   const { signers, statics, lo, all } = keysOf(s);
   const at = (k: string) => all.indexOf(k);
-  const rawIx = (ix: Ix, stackHeight: number | null) => ({
+  const rawIx = (ix: Ix, stackHeight: number) => ({
     accounts: ix.accounts.map(at),
     data: ix.data,
     programIdIndex: at(ix.program),
     stackHeight,
   });
-  const parsedIx = (ix: Ix, stackHeight: number | null) =>
+  const parsedIx = (ix: Ix, stackHeight: number) =>
     ix.parsed === undefined
       ? { accounts: ix.accounts, data: ix.data, programId: ix.program, stackHeight }
       : { parsed: ix.parsed, program: ix.name, programId: ix.program, stackHeight };
@@ -277,7 +290,8 @@ const answer = (s: Spec, encoding: "json" | "jsonParsed") => {
                 source: i < statics.length ? "transaction" : "lookupTable",
                 writable: i < 2,
               })),
-        addressTableLookups: lookups,
+        // a legacy message has no lookup member, as a node answers it
+        ...(s.version === "legacy" ? {} : { addressTableLookups: lookups }),
         ...(encoding === "json"
           ? {
               header: {
@@ -287,7 +301,7 @@ const answer = (s: Spec, encoding: "json" | "jsonParsed") => {
               },
             }
           : {}),
-        instructions: s.ixs.map((ix) => ixOf(ix, null)),
+        instructions: s.ixs.map((ix) => ixOf(ix, 1)),
         recentBlockhash: s.blockhash ?? BLOCKHASH,
       },
       signatures: signers.map((_, i) => (i === 0 ? TX : sig(30 + i))),
@@ -628,7 +642,7 @@ describe("Solana: the derived cases of ADR-019a §3 and §5", () => {
       accounts: [],
       data: "3DTZbgwsozUF",
       programIdIndex: memoAt,
-      stackHeight: null,
+      stackHeight: 1,
     };
     const { outcome } = await check(world(), world(spec(), { raw: r }));
     expect(outcome).toEqual(["unknown", "source_unusable"]);
@@ -1357,6 +1371,495 @@ describe("Solana: the sources' answers", () => {
     expect(await run(world(spec(twoWrong)), undefined, { fallback: false })).toEqual([
       "unknown",
       "multiple_matches",
+    ]);
+  });
+});
+
+describe("Solana: both reads matched in full (ADR-019a §3a.3)", () => {
+  type Obj = Record<string, unknown>;
+  const at = (x: unknown, ...path: (string | number)[]): Obj => {
+    let o: unknown = x;
+    for (const k of path) o = (o as Obj)[k];
+    if (typeof o !== "object" || o === null) throw new Error(`nothing at ${path.join(".")}`);
+    return o as Obj;
+  };
+  const rows = (x: unknown, ...path: (string | number)[]): unknown[] => {
+    const o: unknown = at(x, ...path);
+    if (!Array.isArray(o)) throw new Error(`no list at ${path.join(".")}`);
+    return o;
+  };
+  /** Both reads of `s`, each edited, as one source's world. */
+  const edit = (s: Spec, parsed: (x: Obj) => void, raw: (x: Obj) => void): World => {
+    const p = structuredClone(answer(s, "jsonParsed")) as unknown as Obj;
+    const r = structuredClone(answer(s, "json")) as unknown as Obj;
+    parsed(p);
+    raw(r);
+    return world(s, { parsed: p, raw: r });
+  };
+  const none = () => undefined;
+  const unusableBeside = async (w: World) => {
+    expect(await run(world(), w)).toEqual(["unknown", "source_unusable"]);
+  };
+
+  it("is source_unusable for a parsed key list in another order, program ids alike", async () => {
+    const swapped = edit(
+      spec(),
+      (x) => {
+        const keys = rows(x, "transaction", "message", "accountKeys") as Obj[];
+        const i = keys.findIndex((k) => k.pubkey === ATA_W);
+        const j = keys.findIndex((k) => k.pubkey === ATA_P);
+        [keys[i], keys[j]] = [keys[j] as Obj, keys[i] as Obj];
+      },
+      none,
+    );
+    await unusableBeside(swapped);
+  });
+
+  it("is source_unusable for fewer loaded addresses than the lookups name", async () => {
+    const s = spec(payIxs(), { loaded: { writable: [ATA_P], readonly: [] } });
+    const more = (x: Obj) => {
+      at(x, "transaction", "message", "addressTableLookups", 0).writableIndexes = [0, 1];
+    };
+    // the same in both reads: the key lists still agree
+    await unusableBeside(edit(s, more, more));
+  });
+
+  it("is source_unusable for a key listed twice, in both reads alike", async () => {
+    const twiceStatic = edit(
+      spec(),
+      (x) => {
+        rows(x, "transaction", "message", "accountKeys").push({
+          pubkey: FEE_PAYER,
+          signer: false,
+          source: "transaction",
+          writable: false,
+        });
+      },
+      (x) => {
+        rows(x, "transaction", "message", "accountKeys").push(FEE_PAYER);
+      },
+    );
+    await unusableBeside(twiceStatic);
+    // a loaded address that repeats a static key
+    const s = spec(payIxs(), { loaded: { writable: [], readonly: [OTHER] } });
+    const twiceLoaded = edit(
+      s,
+      (x) => {
+        const keys = rows(x, "transaction", "message", "accountKeys") as Obj[];
+        (keys[keys.length - 1] as Obj).pubkey = FEE_PAYER;
+      },
+      (x) => {
+        at(x, "meta").loadedAddresses = { writable: [], readonly: [FEE_PAYER] };
+      },
+    );
+    await unusableBeside(twiceLoaded);
+  });
+
+  it("ties a parsed Token transfer to the raw accounts and data", async () => {
+    const info = (x: Obj) => at(x, "transaction", "message", "instructions", 2, "parsed", "info");
+    const parsedOnly = (f: (x: Obj) => void) => edit(spec(), f, none);
+    const cases: [string, World][] = [
+      [
+        "another amount",
+        parsedOnly((x) => {
+          at(info(x), "tokenAmount").amount = "999999";
+        }),
+      ],
+      [
+        "other decimals",
+        parsedOnly((x) => {
+          at(info(x), "tokenAmount").decimals = 9;
+        }),
+      ],
+      [
+        "another destination",
+        parsedOnly((x) => {
+          info(x).destination = ATA_X;
+        }),
+      ],
+      [
+        "another mint",
+        parsedOnly((x) => {
+          info(x).mint = DEVNET_USDC;
+        }),
+      ],
+      [
+        "another authority",
+        parsedOnly((x) => {
+          info(x).authority = DELEGATE;
+        }),
+      ],
+      [
+        // tag 13 (approveChecked) with the same amount and decimals: only the tag differs
+        "another tag",
+        edit(spec(), none, (x) => {
+          const ix = at(x, "transaction", "message", "instructions", 2);
+          const bytes = fromB58.encode(ix.data as string);
+          ix.data = b58.decode(Uint8Array.from([13, ...bytes.slice(1)]));
+        }),
+      ],
+      [
+        "the raw data of a plain transfer",
+        edit(spec(), none, (x) => {
+          at(x, "transaction", "message", "instructions", 2).data = transfer({
+            checked: false,
+          }).data;
+        }),
+      ],
+    ];
+    for (const [name, w] of cases)
+      expect(await run(world(), w), name).toEqual(["unknown", "source_unusable"]);
+    // a plain transfer and a multisig are tied too
+    const plain = spec(payIxs(transfer({ checked: false })));
+    const plainAmount = edit(
+      plain,
+      (x) => {
+        info(x).amount = "999999";
+      },
+      none,
+    );
+    expect(await run(world(plain), plainAmount)).toEqual(["unknown", "source_unusable"]);
+    const multi = spec(payIxs(transfer({ multisig: [WALLET, OTHER] })));
+    expect(await run(world(multi))).toEqual(["unknown", "unsupported_signer"]);
+    const signer = edit(
+      multi,
+      (x) => {
+        info(x).signers = [WALLET, DELEGATE];
+      },
+      none,
+    );
+    expect(await run(world(multi), signer)).toEqual(["unknown", "source_unusable"]);
+  });
+
+  it("compares the inner instructions of both reads", async () => {
+    const cpi: Ix = { program: OTHER_PROGRAM, accounts: [], data: DATA, inner: [transfer()] };
+    const s = spec([budget(), cpi, memo()]);
+    expect(await lift(world(s))).toEqual(held(["pass", ""]));
+    const cases: [string, World][] = [
+      [
+        "no inner group in the json read",
+        edit(s, none, (x) => {
+          at(x, "meta").innerInstructions = [];
+        }),
+      ],
+      [
+        "no inner group in the jsonParsed read",
+        edit(
+          s,
+          (x) => {
+            at(x, "meta").innerInstructions = [];
+          },
+          none,
+        ),
+      ],
+      [
+        "another inner program",
+        edit(s, none, (x) => {
+          const keys = rows(x, "transaction", "message", "accountKeys");
+          at(x, "meta", "innerInstructions", 0, "instructions", 0).programIdIndex =
+            keys.indexOf(COMPUTE_BUDGET);
+        }),
+      ],
+      [
+        "one more inner instruction",
+        edit(s, none, (x) => {
+          rows(x, "meta", "innerInstructions", 0, "instructions").push({
+            accounts: [],
+            data: DATA,
+            programIdIndex: 0,
+            stackHeight: 2,
+          });
+        }),
+      ],
+      [
+        "an inner amount that is not the raw one",
+        edit(
+          s,
+          (x) => {
+            const ix = at(x, "meta", "innerInstructions", 0, "instructions", 0);
+            at(ix, "parsed", "info", "tokenAmount").amount = "1";
+          },
+          none,
+        ),
+      ],
+    ];
+    for (const [name, w] of cases)
+      expect(await run(world(s), w), name).toEqual(["unknown", "source_unusable"]);
+  });
+});
+
+describe("Solana: Token instructions that are not transfers (ADR-019a §3a.3)", () => {
+  const tokenIx = (type: string, accounts: string[], info: unknown): Ix => ({
+    program: TOKEN_PROGRAM,
+    accounts,
+    data: DATA,
+    parsed: { type, info },
+    name: "spl-token",
+  });
+  const approve = tokenIx("approve", [ATA_W, DELEGATE, WALLET], {
+    amount: "1",
+    delegate: DELEGATE,
+    owner: WALLET,
+    source: ATA_W,
+  });
+  const burn = tokenIx("burn", [ATA_W, USDC, WALLET], {
+    account: ATA_W,
+    amount: "1",
+    authority: WALLET,
+    mint: USDC,
+  });
+  const unknownType = tokenIx("moveEverything", [ATA_W], { account: ATA_W });
+
+  it("reads a type known to move no tokens as no transfer, outer or inner", async () => {
+    expect(await lift(world(spec([...payIxs(), approve])))).toEqual(held(["pass", ""]));
+    // the inner instructions of creating ATA(p) in the transaction
+    const create: Ix = {
+      program: ATA_PROGRAM,
+      accounts: [FEE_PAYER, ATA_P, PAY_TO, USDC],
+      data: "2",
+      inner: [
+        tokenIx("getAccountDataSize", [USDC], { extensionTypes: [], mint: USDC }),
+        tokenIx("initializeImmutableOwner", [ATA_P], { account: ATA_P }),
+        tokenIx("initializeAccount3", [ATA_P, USDC], { account: ATA_P, mint: USDC, owner: PAY_TO }),
+      ],
+    };
+    const s = spec([budget(), create, transfer(), memo()], {
+      pre: [{ account: ATA_W, owner: WALLET }],
+    });
+    expect(await lift(world(s))).toEqual(held(["pass", ""]));
+  });
+
+  it("is source_unusable for any other type in a succeeded transaction", async () => {
+    for (const ix of [burn, unknownType]) {
+      expect(await run(world(spec([...payIxs(), ix])))).toEqual(["unknown", "source_unusable"]);
+      const cpi: Ix = { program: OTHER_PROGRAM, accounts: [], data: DATA, inner: [ix] };
+      expect(await run(world(spec([...payIxs(), cpi])))).toEqual(["unknown", "source_unusable"]);
+    }
+  });
+
+  it("reads it as unparsed in a failed transaction: the memo must follow it", async () => {
+    const err = { InstructionError: [2, { Custom: 1 }] };
+    for (const ix of [burn, unknownType]) {
+      expect(await run(world(spec([...payIxs(), ix], { err })))).toEqual([
+        "unknown",
+        "unbound_transfer",
+      ]);
+      expect(await lift(world(spec([budget(), ix, transfer(), memo()], { err })))).toEqual(
+        held(["fail", "failed_transaction"]),
+      );
+    }
+  });
+});
+
+describe("Solana: inputs out of form never throw", () => {
+  it("answers every source unusable for an approval or a source out of form", async () => {
+    const { port, calls } = fakePort({ "operator-a": world(), "operator-b": world() });
+    const network = { ...approved, network: null } as unknown as Approved;
+    expect((await readSolana(port, SOURCES, network, TX)).map((a) => a.kind)).toEqual([
+      "unusable",
+      "unusable",
+    ]);
+    const nothing = null as unknown as Approved;
+    expect((await readSolana(port, SOURCES, nothing, TX)).map((a) => a.kind)).toEqual([
+      "unusable",
+      "unusable",
+    ]);
+    expect(await readSolana(port, null as unknown as ChainSource[], approved, TX)).toEqual([]);
+    expect(calls).toEqual([]);
+    // a null source is unusable with an empty label; the other one is still read
+    const withNull = [null, SOURCE_A] as unknown as ChainSource[];
+    expect(await readSolana(port, withNull, approved, TX)).toMatchObject([
+      { label: "", kind: "unusable" },
+      { label: "operator-a", kind: "reading" },
+    ]);
+  });
+
+  it("reads only a field the answer holds itself, never an inherited one", async () => {
+    // `meta.err` only on the prototype: a source out of form, not a success
+    const p = structuredClone(answer(spec(), "jsonParsed")) as unknown as Record<string, unknown>;
+    const r = structuredClone(answer(spec(), "json")) as unknown as Record<string, unknown>;
+    for (const x of [p, r]) {
+      const meta = x.meta as Record<string, unknown>;
+      delete meta.err;
+      Object.setPrototypeOf(meta, { err: null });
+    }
+    expect(await run(world(), world(spec(), { parsed: p, raw: r }))).toEqual([
+      "unknown",
+      "source_unusable",
+    ]);
+    // own `__proto__` and `constructor` members, as JSON.parse makes them, change nothing
+    const odd = (x: unknown): unknown => {
+      const text = JSON.stringify(x).replace(
+        '"meta":{',
+        '"meta":{"__proto__":{"err":{"x":1}},"constructor":{"err":1},',
+      );
+      return JSON.parse(text) as unknown;
+    };
+    const w = world(spec(), {
+      parsed: odd(answer(spec(), "jsonParsed")),
+      raw: odd(answer(spec(), "json")),
+    });
+    expect(Object.hasOwn((w.raw as { meta: object }).meta, "__proto__")).toBe(true);
+    expect(await lift(w)).toEqual(held(["pass", ""]));
+  });
+});
+
+describe("Solana: recorded mainnet answers (shape)", () => {
+  type Obj = Record<string, unknown>;
+  const fixture = (name: string): Obj => {
+    const url = new URL(`./fixtures/solana/${name}`, import.meta.url);
+    const rpc = JSON.parse(readFileSync(url, "utf8")) as { result: Obj };
+    return rpc.result;
+  };
+  const recorded = (name: string) => ({
+    parsed: fixture(`${name}.jsonParsed.json`),
+    raw: fixture(`${name}.json.json`),
+  });
+  const str = expect.any(String) as unknown;
+  const num = expect.any(Number) as unknown;
+  const arr = expect.any(Array) as unknown;
+
+  /** The members the reader and the generator rely on, in each encoding. */
+  const assertShape = (parsed: Obj, raw: Obj, version: "legacy" | 0) => {
+    for (const x of [parsed, raw])
+      expect(x).toMatchObject({
+        slot: num,
+        blockTime: num,
+        version,
+        meta: {
+          err: null,
+          innerInstructions: arr,
+          preTokenBalances: arr,
+          postTokenBalances: arr,
+        },
+        transaction: {
+          signatures: arr,
+          message: { recentBlockhash: str, instructions: arr },
+        },
+      });
+    const pm = (parsed.transaction as { message: Obj }).message;
+    const rm = (raw.transaction as { message: Obj }).message;
+    const pmeta = parsed.meta as Obj;
+    const rmeta = raw.meta as Obj;
+    // jsonParsed: keys as objects, the loaded ones included; no loadedAddresses in meta
+    expect(Object.hasOwn(pmeta, "loadedAddresses")).toBe(false);
+    for (const k of pm.accountKeys as unknown[])
+      expect(k).toMatchObject({ pubkey: str, signer: expect.any(Boolean) as unknown });
+    // json: the static keys, a header, and the loaded addresses in meta
+    expect(rm.header).toMatchObject({ numRequiredSignatures: num });
+    const loaded = rmeta.loadedAddresses as { writable: string[]; readonly: string[] };
+    expect(loaded).toMatchObject({ writable: arr, readonly: arr });
+    expect((pm.accountKeys as Obj[]).map((k) => k.pubkey)).toEqual([
+      ...(rm.accountKeys as string[]),
+      ...loaded.writable,
+      ...loaded.readonly,
+    ]);
+    // a legacy message has no lookups; a v0 one lists them
+    expect(Object.hasOwn(rm, "addressTableLookups")).toBe(version === 0);
+    for (const ix of rm.instructions as unknown[])
+      expect(ix).toMatchObject({ programIdIndex: num, accounts: arr, data: str });
+    for (const ix of pm.instructions as unknown[]) expect(ix).toMatchObject({ programId: str });
+    for (const g of rmeta.innerInstructions as unknown[])
+      expect(g).toMatchObject({ index: num, instructions: arr });
+    for (const b of [
+      ...(pmeta.preTokenBalances as unknown[]),
+      ...(pmeta.postTokenBalances as unknown[]),
+    ])
+      expect(b).toMatchObject({ accountIndex: num, mint: str, owner: str });
+  };
+
+  /** One source's answer for the recorded transaction, through a fake port. */
+  const readRecorded = async (parsed: Obj, raw: Obj, a: Approved) => {
+    const tx = (parsed.transaction as { signatures: string[] }).signatures[0] ?? "";
+    const violations: unknown[] = [];
+    const port: ChainReadPort = (_source, call) => {
+      if (!isDeepStrictEqual(checkedCall("solana", call), call)) violations.push(call);
+      const config = call.params[1] as { encoding?: string } | undefined;
+      const value =
+        call.method === "getGenesisHash"
+          ? GENESIS
+          : call.params[0] !== tx
+            ? null
+            : config?.encoding === "json"
+              ? raw
+              : parsed;
+      return Promise.resolve({ result: "ok", value });
+    };
+    const answers = await readSolana(port, SOURCES, a, tx);
+    expect(violations).toEqual([]);
+    return answers;
+  };
+  const approvedFor = (wallet: string, payTo: string, amount: string): Approved => ({
+    ...approved,
+    wallet,
+    pay_to: payTo,
+    amount,
+  });
+
+  it("reads a recorded v0 USDC transferChecked (x402 shape) at the recorded amount", async () => {
+    const { parsed, raw } = recorded("mainnet-v0-transfer");
+    assertShape(parsed, raw, 0);
+    const wallet = "22CdX2YyLMNb3XJ4cV2VtxbJ7ivQbf59HSpXEyfCSeBb";
+    const payTo = "AQqnMFBwGZEoti85aTVRy8XYpKrho7GaMDx9ZB3CEeKA";
+    const a = approvedFor(wallet, payTo, "1000");
+    expect(solanaAccounts(a)).toEqual({
+      payer: "3876j2JGAFTerbRPx1SX8ifp7GBU6pfaKSjtBEXRkZAm",
+      payee: "2V47kNnc5hpvPDuZjVKvktfZnPdk5Dac96BZkLJDYNsR",
+    });
+    const answers = await readRecorded(parsed, raw, a);
+    expect(answers).toMatchObject([
+      {
+        kind: "reading",
+        reading: {
+          succeeded: true,
+          block: { number: "482231435", time: 1_797_429_857 },
+          transfers: [{ from_owner: wallet, to_owner: payTo, amount: "1000", bound: false }],
+          facts: [],
+        },
+      },
+      { kind: "reading" },
+    ]);
+  });
+
+  it("reads a recorded legacy USDC transferChecked after an ATA creation", async () => {
+    const { parsed, raw } = recorded("mainnet-legacy-transfer");
+    assertShape(parsed, raw, "legacy");
+    const wallet = "taknH8Uw2TuHFsnx8HSoCUk4xZTjv8iEKpSsqwZPc6E";
+    const payTo = "makdFUsYRR7wPQsHgyMH9t47SfWywN9jTyiwfJi7zW4";
+    const answers = await readRecorded(parsed, raw, approvedFor(wallet, payTo, "546236588"));
+    expect(answers).toMatchObject([
+      {
+        kind: "reading",
+        reading: {
+          transfers: [{ from_owner: wallet, to_owner: payTo, amount: "546236588" }],
+          facts: [],
+        },
+      },
+      { kind: "reading" },
+    ]);
+  });
+
+  it("reads a recorded v0 swap with a lookup table and inner instructions", async () => {
+    const { parsed, raw } = recorded("mainnet-v0-lookup-swap");
+    assertShape(parsed, raw, 0);
+    const a = approvedFor("26kiTnCrudeLKjpdvYm23muqtdRETxsHadthkPMUP1oH", PAY_TO, "1");
+    // its outer `syncNative` and `closeAccount` are not known to move no tokens
+    expect((await readRecorded(parsed, raw, a)).map((x) => x.kind)).toEqual([
+      "unusable",
+      "unusable",
+    ]);
+    // with those two renamed in jsonParsed, the rest reads in full: the loaded keys in order, the
+    // inner groups of both reads, each inner Token transfer tied to its raw data
+    const renamed = structuredClone(parsed);
+    for (const ix of (renamed.transaction as { message: { instructions: Obj[] } }).message
+      .instructions) {
+      const p = ix.parsed as Obj | undefined;
+      if (ix.program === "spl-token" && p !== undefined) p.type = "revoke";
+    }
+    const answers = await readRecorded(renamed, raw, a);
+    expect(answers).toMatchObject([
+      { kind: "reading", reading: { succeeded: true, transfers: [], facts: [] } },
+      { kind: "reading" },
     ]);
   });
 });
