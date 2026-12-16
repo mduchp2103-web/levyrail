@@ -420,9 +420,10 @@ services:
         sync: false
 
   # ------------------------------------------------------------------ the dashboard (static)
-  # One origin for the dashboard and the API (ADR-002): the site rewrites /v1/* and /public/* to the
-  # API, so cookies are first-party and no CORS is needed. The API address below is the one Render
-  # gives a service named levyrail-api; with a custom domain, change it (runbook).
+  # One origin for the dashboard and the API (ADR-002): the site rewrites /v1/*, /public/* and the one
+  # receipt keys path to the API, so cookies are first-party and no CORS is needed. The API address
+  # below is the one Render gives a service named levyrail-api; with a custom domain, change it
+  # (runbook).
   - type: web
     name: levyrail-web
     runtime: static
@@ -438,6 +439,11 @@ services:
       - type: rewrite
         source: /public/*
         destination: https://levyrail-api.onrender.com/public/*
+      # The receipt page reads the signing keys from its own origin (ADR-018 §6). Only this one path,
+      # never /.well-known/*: nothing else under it is meant to reach the API from the dashboard.
+      - type: rewrite
+        source: /.well-known/levyrail-receipt-keys.json
+        destination: https://levyrail-api.onrender.com/.well-known/levyrail-receipt-keys.json
       - type: rewrite
         source: /*
         destination: /index.html
