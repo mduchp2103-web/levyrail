@@ -1,0 +1,144 @@
+// The Solana accounts of `chain_payment` (ADR-019a §3.3, §3a.3): base58 and the associated token
+// accounts, checked against `@solana/kit` (an independent implementation, a dev dependency only).
+import { createHash } from "node:crypto";
+
+import {
+  type Address,
+  address,
+  getAddressEncoder,
+  getBase58Decoder,
+  getBase58Encoder,
+  getProgramDerivedAddress,
+} from "@solana/kit";
+import { describe, expect, it } from "vitest";
+import type { Approved } from "../src/chain/shared.js";
+import {
+  ATA_PROGRAM,
+  TOKEN_PROGRAM,
+  associatedTokenAccount,
+  fromBase58,
+  isAddress,
+  onCurve,
+  solanaAccounts,
+  toBase58,
+} from "../src/chain/solana-accounts.js";
+
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const DEVNET_USDC = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
+const b58 = getBase58Decoder();
+const filled = (n: number, size = 32) => b58.decode(new Uint8Array(size).fill(n));
+/** 32 bytes that vary with `i`: a spread of owners, about half of them off the curve. */
+const bytesOf = (i: number) => new Uint8Array(createHash("sha256").update(`owner-${i}`).digest());
+
+/** ATA(owner) as @solana/kit derives it. */
+const kitAta = async (owner: string, mint = USDC): Promise<string> => {
+  const e = getAddressEncoder();
+  const [pda] = await getProgramDerivedAddress({
+    programAddress: address(ATA_PROGRAM),
+    seeds: [e.encode(address(owner)), e.encode(address(TOKEN_PROGRAM)), e.encode(address(mint))],
+  });
+  return pda;
+};
+
+const WALLET = filled(11);
+const PAY_TO = filled(12);
+const approved: Approved = {
+  network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  wallet: WALLET,
+  pay_to: PAY_TO,
+  asset: USDC,
+  amount: "1000000",
+  nonce: `0x${"0f1e2d3c".repeat(8)}`,
+  nonce_at_ms: Date.parse("2026-12-18T10:00:00Z"),
+};
+
+describe("Solana base58 (ADR-019a §3.1)", () => {
+  it("encodes and decodes as @solana/kit does, leading zero bytes included", () => {
+    const enc = getBase58Encoder();
+    for (let i = 0; i < 64; i++) {
+      const bytes = bytesOf(i);
+      bytes.fill(0, 0, i % 4);
+      const text = b58.decode(bytes);
+      expect(toBase58(bytes)).toBe(text);
+      expect(fromBase58(text)).toEqual(new Uint8Array(enc.encode(text)));
+    }
+    expect(toBase58(new Uint8Array(0))).toBe("");
+    expect(fromBase58("")).toEqual(new Uint8Array(0));
+  });
+
+  it("refuses a text out of the alphabet or too long", () => {
+    for (const bad of ["0", "O", "I", "l", "abc+", "x".repeat(2_049)])
+      expect(fromBase58(bad)).toBeNull();
+  });
+
+  it("takes an address only as base58 of exactly 32 bytes", () => {
+    expect(isAddress(WALLET)).toBe(true);
+    expect(isAddress(USDC)).toBe(true);
+    expect(isAddress(filled(1, 31))).toBe(false);
+    expect(isAddress(filled(1, 33))).toBe(false);
+    expect(isAddress(`0x${"11".repeat(20)}`)).toBe(false);
+    expect(isAddress(42)).toBe(false);
+  });
+});
+
+describe("the ed25519 on-curve test of program-derived addresses", () => {
+  const le = (y: bigint) => {
+    const out = new Uint8Array(32);
+    for (let i = 0, v = y; i < 32; i++, v >>= 8n) out[i] = Number(v & 0xffn);
+    return out;
+  };
+  const P = 2n ** 255n - 19n;
+
+  it("puts the identity (y = 1), y = p − 1 and the base point on the curve", () => {
+    expect(onCurve(le(1n))).toBe(true);
+    expect(onCurve(le(P - 1n))).toBe(true);
+    // the RFC 8032 base point, y = 4/5
+    const base = Uint8Array.from(Buffer.from("58" + "66".repeat(31), "hex"));
+    expect(onCurve(base)).toBe(true);
+    // the sign bit (bit 255) does not change the answer
+    const signed = le(1n);
+    signed[31] = 0x80;
+    expect(onCurve(signed)).toBe(true);
+  });
+
+  it("puts a program-derived address of @solana/kit off the curve", async () => {
+    const [pda] = await getProgramDerivedAddress({
+      programAddress: address(ATA_PROGRAM),
+      seeds: ["x"],
+    });
+    expect(onCurve(fromBase58(pda) ?? new Uint8Array())).toBe(false);
+  });
+});
+
+describe("Solana associated token accounts (ADR-019a §3.3)", () => {
+  it("derives ATA(w) and ATA(p) of an approval as @solana/kit does", async () => {
+    expect(solanaAccounts(approved)).toEqual({
+      payer: await kitAta(WALLET),
+      payee: await kitAta(PAY_TO),
+    });
+  });
+
+  it("agrees with @solana/kit on 64 owners and two mints, on- and off-curve alike", async () => {
+    for (let i = 0; i < 64; i++) {
+      const owner = b58.decode(bytesOf(i));
+      const mint = i % 2 === 0 ? USDC : DEVNET_USDC;
+      expect(associatedTokenAccount(owner, mint), owner).toBe(await kitAta(owner, mint));
+    }
+  });
+
+  it("derives the ATA of a program-derived (off-curve) owner, as a smart wallet has", async () => {
+    const [smart] = await getProgramDerivedAddress({
+      programAddress: filled(18) as Address,
+      seeds: ["wallet"],
+    });
+    expect(associatedTokenAccount(smart, USDC)).toBe(await kitAta(smart));
+  });
+
+  it("derives nothing for an address out of form", () => {
+    expect(associatedTokenAccount("0x1234", USDC)).toBeNull();
+    expect(associatedTokenAccount(filled(1, 31), USDC)).toBeNull();
+    expect(associatedTokenAccount(WALLET, filled(1, 33))).toBeNull();
+    expect(solanaAccounts({ ...approved, pay_to: "not-an-address" })).toBeNull();
+    expect(solanaAccounts({ ...approved, asset: `0x${"aa".repeat(20)}` })).toBeNull();
+  });
+});
