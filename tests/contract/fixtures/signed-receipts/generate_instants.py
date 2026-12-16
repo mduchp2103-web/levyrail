@@ -6,8 +6,8 @@ one. Run from the repository root (no dependency):
     node_modules/.bin/prettier --write tests/contract/fixtures/signed-receipts/instants.json
 
 Each valid case's value is computed here with `datetime`, independently of both SDKs. The edges
-are the ones the SDKs must agree on: years before 0100 (`Date.UTC` reads 0-99 as 1900-1999, so
-both refuse them), hour 24, a second 60 (no leap second), a date that does not exist, an offset
+are the ones the SDKs must agree on: years 0001-0099, which are read as written (`Date.UTC`
+would read them as 1901-1999), year 0000, which both refuse (Python's datetime has no year 0), hour 24, a second 60 (no leap second), a date that does not exist, an offset
 out of range, digits past the millisecond, and values that are not strings.
 """
 
@@ -47,6 +47,10 @@ VALID = [
     ("1969-12-31T23:59:59.999Z", -1),
     ("1970-01-01T00:00:00Z", 0),
     ("0100-01-01T00:00:00Z", ms(100, 1, 1)),
+    ("0099-12-31T23:59:59Z", ms(99, 12, 31, 23, 59, 59)),
+    ("0050-01-01T00:00:00Z", ms(50, 1, 1)),
+    ("0001-01-01T00:00:00Z", ms(1, 1, 1)),
+    ("0004-02-29T00:00:00Z", ms(4, 2, 29)),
     ("9999-12-31T23:59:59.999Z", ms(9999, 12, 31, 23, 59, 59, 999)),
 ]
 INVALID = [
@@ -69,8 +73,7 @@ INVALID = [
     "2026-12-16T14:00:60Z",
     "2016-12-31T23:59:60Z",
     "0000-01-01T00:00:00Z",
-    "0050-01-01T00:00:00Z",
-    "0099-12-31T23:59:59Z",
+    "0100-02-29T00:00:00Z",
     "2026-12-16T14:00:00+24:00",
     "2026-12-16T14:00:00+01:60",
     "2026-12-16T14:00:00+0100",
