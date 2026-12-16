@@ -8,14 +8,15 @@
   (`describePolicy`) and the evaluator of `docs/lev-012/spec-policy-evaluator.md`, which a template
   never changes.
 - Changes:
-  - one optional field on `POST /v1/policy/versions`, `if_version` (§2.5);
-  - one existing problem code used in a new place, `409 version_conflict` (§2.5);
-  - one migration (§2.5, owned by C1): the check has to run inside the trigger that assigns the
-    version, because that is where the lock is taken.
-  - No new table and no receipt meaning. A template is not a new kind of policy: what it publishes
-    is an ordinary `levyrail.policy.v1` version.
+  - one new operation, `PUT /v1/policy`: publish a version only if the org is still at the version
+    the person saw (§2.5);
+  - one new problem code, `409 policy_version_conflict`.
+  - `POST /v1/policy/versions` is **not changed**: it is in the v1 freeze, which forbids a new
+    status code on an existing operation (spec §1.9).
+  - No table, no migration and no receipt meaning. A template is not a new kind of policy: what it
+    publishes is an ordinary `levyrail.policy.v1` version.
 - Owners of the code that follows (§6): C3 (the catalog and its tests, the spec section), C1 (the
-  migration, the database function and the route field), C8 (the screen).
+  database function and the route), C8 (the screen).
 
 ## 1. Context
 
@@ -40,8 +41,10 @@ A template is also a risk. The test matrix (`docs/lev-001/test-matrix.md`, wave 
   can add one in v1 (§4).
 - Each template has:
   - an `id` with a version, `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$` (for example
-    `wordpress-ask-first.v1`). A published template never changes; a change is a new version and
-    the old one stays in the catalog;
+    `wordpress-ask-first.v1`). A published template never changes; a change is a new version;
+  - `current`, a boolean. A superseded version stays in the catalog and still renders (a person
+    may need to read or compare what an earlier version produced), but the chooser lists only
+    current ones;
   - a `title`, at most 60 characters, which names a use and **never says what the template allows
     or denies** ("For WordPress posts", not "Safe WordPress publishing");
   - a closed list of typed **parameters** (§2.2);
@@ -78,11 +81,13 @@ Tested for every template, with each parameter at and just past its bounds (§3.
   typed.
 - No template has an `ALLOW` rule for `cms.*`, `x402.*` or any payment, refund or other
   money-moving type. Those types appear only in `REQUIRE_APPROVAL` rules or fall to the default.
-- Rule ids are `tpl-` plus a short name, so a receipt's `matched_rules` (spec §4.9) shows which
-  rule came from a template.
+- Rule ids are `tpl-` plus a short name. This is a **hint for a reader of a receipt, not proof**:
+  the rule-id pattern (spec §4.5) lets anyone write `tpl-…` in a hand-made document. No screen and
+  no receipt says that a rule or a version "comes from a template" because of the prefix (AC-S10).
+  Reserving the prefix would be a contract change and needs its own ADR.
 - A template says only what the evaluator can enforce. A behaviour the policy cannot express, such
   as "reads only" or "everything except these hosts", is never in a template, a title or a
-  parameter name (§3.1 test 3).
+  parameter name (§3.2).
 
 The catalog of v1 is three templates. `H` is the `hosts` list as typed, in the order typed.
 
@@ -92,8 +97,11 @@ The catalog of v1 is three templates. `H` is the `hosts` list as typed, in the o
 { "schema": "levyrail.policy.v1", "default": "REQUIRE_APPROVAL", "rules": [] }
 ```
 
-It is the behaviour of an org with no policy, made visible and versioned. It is also how a person
-returns to it (ADR-008 §2.1: "publish a version with no rules").
+It decides what an org with no policy decides (`REQUIRE_APPROVAL`), and a person uses it to return
+to that. It is not the same state: the reason is `default`, not `no_policy`; every receipt then
+carries a `policy_version`; and the org has a policy, so a later `if_version: null` is a conflict
+(§2.5). The screen says "This version has no rules; every action waits for a person" and does not
+say that it removes the policy.
 
 **`wordpress-ask-first.v1`**, title "For WordPress posts". Parameter: `hosts`.
 
@@ -114,7 +122,7 @@ returns to it (ADR-008 §2.1: "publish a version with no rules").
 A `cms.*` action on one of the hosts waits for a person. **Every other action is denied**, a
 `cms.*` action on another host included. The policy has no way to say "deny `cms.*` except on
 these hosts", so the default does it, and the screen says in one line that the template **denies
-every other kind of action** (§2.6, S3). A `cms.*` action with no readable target also waits for a
+every other kind of action** (AC-S3). A `cms.*` action with no readable target also waits for a
 person (a condition that cannot be evaluated is read against the caller, ADR-008 §2.3).
 
 **`own-api-calls.v1`**, title "For calls to your own APIs". Parameters: `hosts`, `cost_cap` (`C`).
@@ -137,21 +145,23 @@ person (a condition that cannot be evaluated is read against the caller, ADR-008
 }
 ```
 
-Two facts the screen and the spec section state in these words, because the policy cannot say
+Three facts the screen and the spec section state in these words, because the policy cannot say
 otherwise:
 
 - It allows **any HTTP method** to those hosts, a `POST` or a `DELETE` included. The policy has no
   condition on the method.
+- It allows **any port and both `http` and `https`**: a host entry names the host on every port
+  and ignores the scheme (spec §4.5).
 - The cost condition reads the **estimate the customer declared** (`basis: customer_estimate`,
   ADR-006 §2.8). It is not a spending limit and not a check of what the call costs. Spending is
   limited by the budget (ADR-004), never by a policy.
 
 ### 2.4 Applying a template is publishing a version, with three safeguards
 
-Applying a template is the same `POST /v1/policy/versions`, by the same people (a user of that org
-with `policies:write` and a human key or session, ADR-008 §2.1). There is no "apply" route and no
-route that renders a template. Tenant scope comes from the credential, as for every publish
-(rule 2). The dashboard adds three steps:
+Applying a template publishes an ordinary version, by the same people as any publish (a user of
+that org with `policies:write` and a human key or session, ADR-008 §2.1), through the new
+`PUT /v1/policy` (§2.5). There is no "apply" route and no route that renders a template. Tenant
+scope comes from the credential, as for every publish (rule 2). The dashboard adds three steps:
 
 1. **The whole document is shown before it is saved,** as `describePolicy` text (ADR-025) of the
    rendered document. The template's title is never presented as a description.
@@ -160,59 +170,73 @@ route that renders a template. Tenant scope comes from the credential, as for ev
    version N go away". It also offers the preview of spec §4.5a ("what would this have decided over
    the last 30 days") on the rendered document. A template is never merged into the current
    document, because a merge can widen a rule without any line showing it (§4).
-3. **The save is bound to what was shown.** The save sends `if_version` (§2.5): the version the
-   screen read when it built the comparison of step 2. A policy published since then makes the
-   save fail with nothing written.
+3. **The save is bound to what was shown.** The save sends `if_version`: the version the screen
+   read when it built the comparison of step 2. A policy published since then makes the save fail
+   with nothing written.
 
-No field records which template a version came from. The document is the record, and its rule ids
-show the template (§2.3). A later `template_id` column would need its own ADR.
+No field records which template a version came from. The document is the record. A later
+`template_id` column would need its own ADR.
 
-### 2.5 `if_version`: a publish names the version it was made from
+### 2.5 `PUT /v1/policy`: a publish that names the version it was made from
 
 The shape is the one of ADR-009a, for the same reason: two people can open the same screen, and
-the second save must not silently replace what the first one did.
+the second save must not silently replace what the first one did. It is a new operation because
+`POST /v1/policy/versions` is frozen (spec §1.9: no new status code on an existing operation) and
+must keep working for every client that uses it today.
 
-- `POST /v1/policy/versions` gains an **optional** field `if_version`: an integer ≥ 1 ("publish
-  only if the org's active version is still this one"), or `null` ("publish only if the org has no
-  policy"). Absent, the route behaves as today, so no existing client changes (additive, spec
-  §1.9). The dashboard always sends it, for a template and for any other publish.
-- **A mismatch** answers `409 version_conflict` (not retryable) and changes nothing: no row and no
+- **Request.** `PUT /v1/policy`, a person only (a session or a human key with `policies:write`),
+  body `{ "if_version": integer ≥ 1 | null, "document": PolicyDocument }`, both required, the object
+  closed. `if_version` is the active version the save was made from; `null` means "the org has no
+  policy". A session needs the CSRF header as for every dashboard write (spec §6.1). There is no
+  `Idempotency-Key` (spec §1.6), as for the `POST`.
+- **Answer.** `201`, the body of `POST /v1/policy/versions` (`version`, `document_hash`,
+  `created_at`). The version it creates is stored exactly as that route stores one: the same table,
+  hash and tenant checks. `POST /v1/policy/versions` stays as it is, without a precondition.
+- **A mismatch** is `409 policy_version_conflict` (not retryable) and changes nothing: no row and no
   version number used. The cases:
   - an integer that is not the active version;
   - an integer for an org that has no policy;
   - `null` for an org that has a policy.
 
   The problem names no value of the stored policy. The client reads `GET /v1/policy` and the
-  person decides again. The server never merges two saves.
+  person decides again. The server never merges two saves. It is a new code, because
+  `version_conflict` carries a wallet title (ADR-009a); `policy_changed` is the retryable `409` of
+  propose and is not reused: a publish that fails this way fails again when sent again.
 
-- **The check is in the database, inside the trigger that assigns the version.** Today
-  `stamp_policy` (migration 0031) increments the org's row in `policy_heads` and holds its lock
-  until the commit. A check made by the route before the insert would read the version before that
-  lock and two publishes made from one version could both pass. The migration (C1) makes the
-  trigger read the caller's `if_version` from a transaction-local setting, compare it with the
-  head it has just locked and stamped (`NEW.version − 1`, `0` meaning no policy) and raise
-  `version_conflict`, which rolls back the increment. The exact mechanism is C1's; the behaviour is
-  not. Absent setting means no check. The route sets it only from its own validated field, never
-  from a header or from a client string.
-- **Order of refusals.** Credential and scope first (an agent key is `403 wrong_principal_kind`,
-  as today), then the body shape (`if_version` that is not an integer ≥ 1 or `null`:
+- **The check is made after the insert, in the same transaction.** `insertPolicyVersion` returns
+  the version the trigger stamped while it holds the org's `policy_heads` row lock until the
+  commit (migration 0031), and `withOrg` runs READ COMMITTED. The db function therefore compares
+  `stamped − 1` with `if_version` (`null` meaning `0`) and throws a typed error on a difference,
+  which rolls back the row and the increment. A concurrent publish waits for the lock and stamps
+  the next number, so its check fails. A check made before the insert would read the version
+  before that lock and two saves made from one version could both pass; it is not used. No
+  migration is needed, and the app role gets no new grant.
+- **A serialization failure is not a conflict.** If the transaction ends with `40001` or `40P01`,
+  the answer is the generic error of today, never `409`: the person has not learned that the policy
+  changed.
+- **Order of refusals.** Credential, then scope (an agent key holding `actions:read` is
+  `403 wrong_principal_kind`, one without it `403 forbidden_scope`, as for the `POST`), then CSRF
+  for a session, then the body shape (`if_version` missing, or not an integer ≥ 1 or `null`:
   `400 validation_failed`), then the document (`422 invalid_policy`), then the version
-  (`409 version_conflict`). A bad document is therefore a `422` whatever the version.
+  (`409 policy_version_conflict`). A bad document is therefore a `422` whatever the version.
 - **A lost answer.** The publish is never resent by itself (hard rule 5, spec §1.8; the screen
   already works so). The dashboard reads the policy again. The save applied if the active version
-  is the one sent plus `1` **and** its `document_hash` is the hash of the document it sent (the
-  same JCS and SHA-256 as the server, over the rendered document, which is deterministic). Anything
-  else means it did not, or another version came after; the person sees the current policy either
-  way. A resend that is made by hand carries the same `if_version`, so it cannot publish twice.
-- `policy_changed` is **not** reused. It is the retryable `409` of propose (the problem table of the spec: "the org's
-  policy changed while the action was being proposed; send the request again"); a publish that fails this way
-  fails again when sent again.
+  is the one sent plus `1` (`null` counts as `0`, so the expected version is `1`) **and** its
+  `document_hash` is the hash of the document sent (the same JCS and SHA-256 as the server, over
+  the rendered document, which is deterministic). Anything else means it did not, or another
+  version came after. Known limit: if another person publishes the identical document as the very
+  next version, the screen reads it as its own save, because `GET /v1/policy` does not say who
+  published. The person sees the current policy either way. A resend made by hand carries the same
+  `if_version`, so it cannot publish twice.
+- The dashboard saves every policy through `PUT /v1/policy`, a template or not. Clients that do not
+  send a precondition keep `POST /v1/policy/versions` and its race.
 
-### 2.6 What the screen must do (C8), as acceptance cases
+### 2.6 What the screen must do (C8), in short
 
-The cases are in §3.4. In short, the screen:
+The cases are in §3.4. The screen:
 
-- shows only the three titles and what each needs, no claim about safety;
+- lists only the current templates, each with its title and what it needs, and no claim about
+  safety;
 - shows `render` errors per parameter, and cannot save while there is one;
 - shows the new document as `describePolicy` text, the current text beside it, the rules that go
   away, and the 30-day preview, before the save is possible;
@@ -251,16 +275,19 @@ action is involved, two sites per org (rules 2 and 16).
   or `best practice` (case-insensitive), and no title is longer than 60 characters.
 - **AC-C5, the id.** An unknown id and an id that does not match the pattern are errors, not a
   default template.
+- **AC-C6, versions.** A template marked `current: false` still renders to the same document as
+  when it was current. The chooser's list (`current: true` only) contains each template name once.
 
 ### 3.2 Behaviour through the real evaluator (C3, `packages/actions-core` in `tests/contract`)
 
-Each row is one action evaluated against the rendered document. `matched` lists rule ids.
+Each row is one action evaluated against the rendered document. `matched` lists rule ids; the
+reason is `rule` when a rule matched and `default` otherwise.
 
 `ask-first.v1`:
 
-| Action                                                | Decision           | matched |
-| ----------------------------------------------------- | ------------------ | ------- |
-| any type, any target, any estimate (at least 5 cases) | `REQUIRE_APPROVAL` | none    |
+| Action                                                | Decision                     | matched |
+| ----------------------------------------------------- | ---------------------------- | ------- |
+| any type, any target, any estimate (at least 5 cases) | `REQUIRE_APPROVAL` (default) | none    |
 
 `wordpress-ask-first.v1` with `H = ["blog.example.com"]`:
 
@@ -276,64 +303,68 @@ Each row is one action evaluated against the rendered document. `matched` lists 
 
 `own-api-calls.v1` with `H = ["api.example.com"]` and `C = { USD, "500000" }`:
 
-| Action                                                           | Decision                               | matched         |
-| ---------------------------------------------------------------- | -------------------------------------- | --------------- |
-| `http.request`, host `api.example.com`, estimate `250000` USD    | `ALLOW`                                | `tpl-api-allow` |
-| the same, estimate `500000` USD (the cap is inclusive)           | `ALLOW`                                | `tpl-api-allow` |
-| the same, estimate `500001` USD                                  | `REQUIRE_APPROVAL` (default)           | none            |
-| the same, estimate `250000` EUR                                  | `REQUIRE_APPROVAL` (default)           | none            |
-| the same, estimate `not_applicable`                              | `REQUIRE_APPROVAL` (default)           | none            |
-| `http.request`, host `other.example.com`, estimate `1` USD       | `REQUIRE_APPROVAL` (default)           | none            |
-| `http.request`, host `sub.api.example.com`, estimate `1` USD     | `REQUIRE_APPROVAL` (default)           | none            |
-| `http.request`, host `api.example.com.evil.net`, `1` USD         | `REQUIRE_APPROVAL` (default)           | none            |
-| `http.request`, no target, estimate `1` USD                      | `REQUIRE_APPROVAL` (default)           | none            |
-| `cms.publish_post`, host `api.example.com`, estimate `1` USD     | `REQUIRE_APPROVAL` (default)           | none            |
-| `x402.payment`, host `api.example.com`, estimate `1` USD         | `REQUIRE_APPROVAL` (default)           | none            |
-| `http.request`, host `api.example.com`, method `DELETE`, `1` USD | `ALLOW`, and the spec section says why | `tpl-api-allow` |
+| Action                                                        | Decision                     | matched         |
+| ------------------------------------------------------------- | ---------------------------- | --------------- |
+| `http.request`, host `api.example.com`, estimate `250000` USD | `ALLOW`                      | `tpl-api-allow` |
+| the same, estimate `500000` USD (the cap is inclusive)        | `ALLOW`                      | `tpl-api-allow` |
+| the same, estimate `500001` USD                               | `REQUIRE_APPROVAL` (default) | none            |
+| the same, estimate `250000` EUR                               | `REQUIRE_APPROVAL` (default) | none            |
+| the same, estimate `not_applicable`                           | `REQUIRE_APPROVAL` (default) | none            |
+| `http.request`, host `other.example.com`, estimate `1` USD    | `REQUIRE_APPROVAL` (default) | none            |
+| `http.request`, host `sub.api.example.com`, estimate `1` USD  | `REQUIRE_APPROVAL` (default) | none            |
+| `http.request`, host `api.example.com.evil.net`, `1` USD      | `REQUIRE_APPROVAL` (default) | none            |
+| `http.request`, no target, estimate `1` USD                   | `REQUIRE_APPROVAL` (default) | none            |
+| `cms.publish_post`, host `api.example.com`, estimate `1` USD  | `REQUIRE_APPROVAL` (default) | none            |
+| `x402.payment`, host `api.example.com`, estimate `1` USD      | `REQUIRE_APPROVAL` (default) | none            |
+| `http.request`, `DELETE https://api.example.com/x`, `1` USD   | `ALLOW`                      | `tpl-api-allow` |
+| `http.request`, `http://api.example.com:8080/x`, `1` USD      | `ALLOW`                      | `tpl-api-allow` |
 
-For every template, no table row yields `ALLOW` for a `cms.*` or money-moving type (AC-C2, checked
-here by behaviour as well as by shape). The last row pins the sentence of §2.3 about the method: it
-fails if a later evaluator change makes the template narrower or wider without a new version.
+For every template, no row yields `ALLOW` for a `cms.*` or money-moving type (AC-C2, checked here by
+behaviour as well as by shape). The last two rows pin the facts of §2.3 about the method, the port
+and the scheme: they fail if a later evaluator change makes the template narrower or wider without
+a new template version.
 
-### 3.3 Publishing with `if_version` (C1, database and route)
+### 3.3 Publishing with `PUT /v1/policy` (C1, database function and route)
 
 Org A and org B each hold a policy (A at version 3, B at version 5) unless a case says otherwise.
 
 - **AC-V1.** Org with no policy, `if_version: null`: `201`, version `1`.
 - **AC-V2.** A at 3, `if_version: 3`: `201`, version `4`; the head of A is `4`.
-- **AC-V3.** A at 3, `if_version: 2`: `409 version_conflict`. No row exists for version `4`, and
-  the next publish gets `4` (no version number is used by the refusal).
+- **AC-V3.** A at 3, `if_version: 2`: `409 policy_version_conflict`. No row exists for version `4`,
+  and the next publish gets `4` (the refusal used no version number).
 - **AC-V4.** Org with no policy, `if_version: 1`: `409`. A at 3, `if_version: null`: `409`.
-- **AC-V5.** `if_version` absent: as today, for an org with a policy and one without. The existing
-  publish tests pass unedited.
-- **AC-V6.** `if_version` that is `0`, `-1`, `1.5`, `"3"`, `true`, `[]` or `{}`: `400
-validation_failed`, nothing written.
-- **AC-V7.** A publishes with `if_version: 5` (B's version): `409`, and the answer is the same as
-  in AC-V3 (the problem holds no value of B). B's head and rows are unchanged. A publishes with `3` and succeeds,
-  whatever B holds.
+- **AC-V5, the frozen route.** `POST /v1/policy/versions` is unchanged: its tests pass unedited,
+  the freeze check (`tests/contract/freeze.ts`) passes with `PUT /v1/policy` as the only new
+  operation, and the `POST` still answers no `409`.
+- **AC-V6.** `if_version` missing, `0`, `-1`, `1.5`, `"3"`, `true`, `[]` or `{}`, a missing
+  `document` or an extra key: `400 validation_failed`, nothing written.
+- **AC-V7.** A publishes with `if_version: 5` (B's version): `409`, and the answer is the same as in
+  AC-V3 (the problem holds no value of B). B's head and rows are unchanged. A publishes with `3` and
+  succeeds, whatever B holds.
 - **AC-V8, parallel.** Two publishes of A with `if_version: 3` at the same time: exactly one `201`
   (version `4`) and one `409`; A has exactly one new row and head `4`. Two first publishes of an
   org with no policy, both `null`: one `201`, one `409`.
 - **AC-V9, order.** An invalid document with a stale `if_version`: `422 invalid_policy`. A valid
   document with a stale version: `409`. A valid document with a malformed `if_version`: `400`.
-- **AC-V10, no value.** The `409` body holds the problem members of any other `version_conflict`
-  and no policy version, hash or document, of this org or any other.
-- **AC-V11, authority.** An agent key, with and without `if_version`: `403 wrong_principal_kind`.
-  A user of org B for org A's policy, and an agency user on a client org: refused exactly as a
-  publish is today (the existing tests are listed by name in the C1 PR, so no new path skips them).
-- **AC-V12, the setting.** The transaction-local setting does not leak: a publish that sets it,
-  followed on the same pooled connection by one that does not, performs no check on the second.
-  Setting it to anything but the route's two forms (an integer ≥ 1, or the marker for `null`) is a
-  refusal, never "no check".
+- **AC-V10, no value.** The `409` body holds the members of any problem and no policy version,
+  hash or document, of this org or any other.
+- **AC-V11, authority.** An agent key holding `actions:read`: `403 wrong_principal_kind`; an agent
+  key without it: `403 forbidden_scope`. A session without the CSRF header: `403 csrf_failed`. A user
+  of org B for org A's policy, and an agency user on a client org: refused exactly as a `POST` is
+  today (the existing tests are listed by name in the C1 PR, so no new path skips them).
+- **AC-V12, isolation level.** The publish runs READ COMMITTED. A `40001` or `40P01` raised by the
+  database is never answered `409`.
 - **AC-V13, lost answer.** After a `201` whose answer is dropped, a hand resend with the same
-  `if_version` is `409`, and `GET /v1/policy` shows version sent + 1 with the hash of the document
-  sent.
+  `if_version` is `409`, and `GET /v1/policy` shows version sent + 1 (`1` after a `null`) with the
+  hash of the document sent.
+- **AC-V14, same rows.** A version published by `PUT` and one published by `POST` with the same
+  document have the same `document_hash` and are read by `GET /v1/policy` and by propose alike.
 
 ### 3.4 The screen (C8)
 
-- **AC-S1, chooser.** Three entries, each with its title and the parameters it needs. No
-  description claims safety, and `own-api-calls.v1` shows its two lines of §2.3 before the form
-  asks for a host.
+- **AC-S1, chooser.** It lists the current templates only (three today), each with its title and
+  the parameters it needs. No description claims safety, and `own-api-calls.v1` shows its three
+  lines of §2.3 before the form asks for a host.
 - **AC-S2, form.** `render` errors appear per parameter, in words, with the bound (for example "at
   most 20 hosts"). The review step cannot be reached while any error stands. No value is clamped.
 - **AC-S3, review.** The step shows, before any save is possible: the `describePolicy` text of the
@@ -343,25 +374,36 @@ validation_failed`, nothing written.
   `wordpress-ask-first.v1`, the line "Every other kind of action is denied". The preview's own
   refusals (`403 session_required`, `422 invalid_policy`, a failed read) are shown as such and
   never as "nothing would change".
-- **AC-S4, save.** The request carries `if_version` equal to the version the review's comparison
-  was read from (`null` for no policy). One request per click.
-- **AC-S5, conflict.** `409 version_conflict`: "The policy changed since you opened this. Nothing
-  was saved." The screen reads the policy again and returns to the review with the new comparison.
-  It never retries.
+- **AC-S4, save.** The request is `PUT /v1/policy` with `if_version` equal to the version the
+  review's comparison was read from (`null` for no policy). One request per click.
+- **AC-S5, conflict.** A `409` whose problem `code` is `policy_version_conflict`: "The policy
+  changed since you opened this. Nothing was saved." The screen reads the policy again and returns
+  to the review with the new comparison. It never retries. A `409 session_changed` is shown as a
+  change of session and never as a policy conflict.
 - **AC-S6, unknown outcome.** A network error, timeout or `5xx`: no resend. The screen reads the
-  policy and says "saved as version N" only by the rule of §2.5 (version sent + 1 and the hash of
-  the document sent); otherwise "not saved, or another change came after", with the current policy.
+  policy and says "saved as version N" only by the rule of §2.5 (version sent + 1, `1` after
+  `null`, and the hash of the document sent); otherwise "not saved, or another change came after",
+  with the current policy.
 - **AC-S7, success.** "Saved as version N. It applies to new actions only; actions already decided
   keep their version."
-- **AC-S8, no right to save.** A role without `policies:write` can read the chooser and the review
-  but sees no save control; if the server refuses anyway, its refusal is shown as given.
+- **AC-S8, refusal.** If the server refuses the save for any other reason (`403`, `422`, `429`),
+  the refusal is shown as given and nothing is said to have been saved.
 - **AC-S9, accessibility.** Each step moves keyboard focus to what it shows (as `PublishPolicy`
   does today) and every state above is reachable by keyboard.
+- **AC-S10, no origin claim.** No screen text says that a rule or version comes from a template
+  because its id starts with `tpl-`.
 
 ## 4. Rejected
 
+- **A `409` on `POST /v1/policy/versions`.** The route is in the v1 freeze (spec §1.9,
+  `apps/api/openapi.v1.frozen.json`): a new status code on it fails the freeze check, and a client
+  built from the frozen document could not read it.
+- **A check in the trigger, with a transaction-local setting.** The database already returns the
+  stamped version while holding the lock, so the db function can compare it. A setting that any
+  SQL on the connection can set, and a core migration, would add risk for no gain.
+- **Reusing `version_conflict`.** Its title names wallets (ADR-009a).
 - **Templates in a table, writable by orgs.** Needs a migration, RLS, a two-tenant test and an
-  authority model for sharing. It is not needed to start safely. Later, with its own ADR.
+  authority model for sharing. It is not needed for v1. Later, with its own ADR.
 - **Merging a template into the current policy.** "Most restrictive wins" means an added `ALLOW`
   rule can let through actions that no current rule names, and the merged document reads like the
   old one plus a few lines. Replacing the document, with both versions shown, is clearer.
@@ -375,28 +417,27 @@ validation_failed`, nothing written.
 - **A wildcard host, a time window or free action types as parameters.** Each makes an `ALLOW`
   or `REQUIRE_APPROVAL` rule wider than a person can see at a glance. A later template that needs
   one amends this ADR.
-- **Making `if_version` required.** The route is in the v1 freeze (`apps/api/openapi.v1.frozen.json`); a required field would
-  break every client that publishes today. A person's client opts in.
-- **Checking the version in the route.** It reads before the lock the trigger takes (§2.5).
+- **Reserving the `tpl-` prefix.** It would change the meaning of rule ids in the contract (§2.3).
 
 ## 5. Consequences
 
 - A first policy is a choice among a few readable starts, and what is saved is always shown.
 - The catalog changes only by a reviewed PR. An org cannot keep its own templates in v1.
-- A migration is needed for a feature that adds no table, because the lock that makes the check
-  true is in an existing trigger. Every publish, with or without `if_version`, runs the changed
-  trigger, so its tests are the existing publish tests plus §3.3.
-- Clients that never send `if_version` keep today's behaviour, including the race.
+- One new operation and one new problem code in the API, and no change to a frozen operation.
+- No migration. The db function changes, so its tests are the existing publish tests plus §3.3.
+- Clients that keep using `POST /v1/policy/versions` keep today's behaviour, including the race.
 
 ## 6. Plan
 
-- **C3, spec PR (docs):** spec §4.5b with the catalog's exact documents (§2.3), the `if_version`
-  field and `409 version_conflict` on this route (status `planned`), and the OpenAPI entry. This
-  ADR's acceptance comes first.
-- **C3, code PR (`core`: contract package):** `policy-templates.ts` and tests AC-C1 to AC-C5 and §3.2.
-  The behaviour table needs `@levyrail/actions-core` in `tests/contract`, as ADR-025's plan notes.
-- **C1 (`core`, migration, so C4 is the gate):** the migration of §2.5, the database function,
-  the route field and tests AC-V1 to AC-V13. Written in two PRs, layers split as the working
-  agreement asks: migration and database function, then the route.
-- **C8:** the screen of §2.6 and AC-S1 to AC-S9. It starts when the contract PR and the route PR
-  are on `main`; until then it can build against §2.3 and §3.4.
+- **C3, spec PR (docs):** spec §4.5b with the catalog's exact documents (§2.3), `PUT /v1/policy`,
+  `409 policy_version_conflict` and the OpenAPI entry (status `planned`). This ADR's acceptance
+  comes first.
+- **C3, code PR (`core`: contract package):** `policy-templates.ts`, the request and problem
+  contracts, and tests AC-C1 to AC-C6 and §3.2. The behaviour table needs `@levyrail/actions-core`
+  in `tests/contract`, as ADR-025's plan notes.
+- **C1 (`core`):** the db function (`insertPolicyVersion` with the precondition and a typed
+  conflict, as `WalletVersionConflict` does) and the route, with AC-V1 to AC-V14. Two PRs if the
+  size asks for it: the function, then the route.
+- **C8:** the screen of §2.6 and AC-S1 to AC-S10. It needs three things on `main` first: the
+  catalog PR, the route PR and the `describePolicy` PR of ADR-025 (not in the code yet). Until then
+  it can build against §2.3 and §3.4.
