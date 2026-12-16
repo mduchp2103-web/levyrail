@@ -17,10 +17,11 @@ const fold = (s: string): string =>
   s
     .replace(/&amp;/g, "&")
     .replace(/&#x27;/g, "'")
+    .replace(/&nbsp;|\u00a0/g, " ")
     .replace(/\s+/g, " ");
 const views = (html: string): string[] => [fold(html), fold(html.replace(/<[^>]+>/g, " "))];
 
-const STALE = [/\bholds? no keys\b/i, /\bsigns? nothing\b/i];
+const STALE = [/\bholds? no keys?\b/i, /\bsigns? nothing\b/i];
 
 describe("no landing page says Levyrail holds no keys or signs nothing", () => {
   it("finds the pages", () => {
