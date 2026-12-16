@@ -281,9 +281,12 @@ const tokenOf = (ix: Loose, outer: number, inner: number | null): Token | null |
 /**
  * Every Token transfer of the `jsonParsed` read, outer then its inner ones, in order. In a failed
  * transaction an unparsed Token instruction is skipped (§3a.3), and the outer index it sits under
- * is added to `unparsed`: the binding must come after it too.
+ * is listed in `unparsed`: the binding must come after it too (§3a.4).
  */
-const transfersOf = (parsed: Envelope, succeeded: boolean, unparsed: number[] = []): Token[] => {
+const transfersOf = (
+  parsed: Envelope,
+  succeeded: boolean,
+): { tokens: Token[]; unparsed: number[] } => {
   const outer = list(field(parsed.message, "instructions")).map(object);
   const groups = new Map<number, Loose[]>();
   for (const g of list(field(parsed.meta, "innerInstructions")).map(object)) {
@@ -292,6 +295,7 @@ const transfersOf = (parsed: Envelope, succeeded: boolean, unparsed: number[] = 
     groups.set(at, list(field(g, "instructions")).map(object));
   }
   const out: Token[] = [];
+  const unparsed: number[] = [];
   const take = (ix: Loose, i: number, j: number | null) => {
     const t = tokenOf(ix, i, j);
     // an unparsed Token instruction could hide a transfer; a failed one skips this (§3a.3)
@@ -306,7 +310,7 @@ const transfersOf = (parsed: Envelope, succeeded: boolean, unparsed: number[] = 
       take(inner, i, j);
     });
   });
-  return out;
+  return { tokens: out, unparsed };
 };
 
 interface Balance {
@@ -485,20 +489,10 @@ const readSource = async (
     // -32015 from both reads only; beside an answer it is two reads that differ (§3a.3)
     if (rawParsed === NEWER || rawJson === NEWER)
       return rawParsed === rawJson ? { label, kind: "unsupported_version" } : unusable();
+    // The whole envelope is required, of a newer version too: an answer out of form is never a
+    // result, even one that would only say "a newer version".
     const parsed = envelopeOf(rawParsed, c.tx);
     const raw = envelopeOf(rawJson, c.tx);
-    const base = {
-      version: CHAIN_READING_VERSION,
-      family: "solana",
-      network,
-      asset: a.asset,
-      transaction: c.tx,
-      payer_account: c.payer,
-      payee_account: c.payee,
-      succeeded: !raw.failed,
-      final: true,
-      block: { number: String(raw.slot), hash: raw.blockhash, time: raw.time },
-    } as const;
     if (raw.version !== "legacy" && raw.version > 0) {
       // a version above the one asked for: the same answer as -32015 once both reads agree on the
       // envelope, so a source that sends the body and one that sends the error agree (§3a.6)
@@ -508,16 +502,25 @@ const readSource = async (
     const rm = rawMessageOf(raw);
     sameTransaction(parsed, raw, rm);
     const succeeded = !raw.failed;
-    const unparsed: number[] = [];
-    const tokens = transfersOf(parsed, succeeded, unparsed);
-    // a failed transaction's placement rests on the transfers `jsonParsed` could parse (§3a.3)
+    const { tokens, unparsed } = transfersOf(parsed, succeeded);
+    // a failed transaction's placement rests on the transfers `jsonParsed` could parse, and on the
+    // Token instructions it could not (§3a.3, §3a.4)
     const fromPayer = tokens.filter((t) => t.source === c.payer);
     const bound = binds(rm, a.wallet, c.memo, fromPayer, unparsed);
     const facts = new Set<ChainFact>();
     // a failed transaction is judged on its binding only and moved nothing (§3a.5)
     const transfers = succeeded ? listedOf(tokens, parsed, rm.keys, c, bound, facts) : [];
     const reading: ChainReading = {
-      ...base,
+      version: CHAIN_READING_VERSION,
+      family: "solana",
+      network,
+      asset: a.asset,
+      transaction: c.tx,
+      payer_account: c.payer,
+      payee_account: c.payee,
+      succeeded,
+      final: true,
+      block: { number: String(raw.slot), hash: raw.blockhash, time: raw.time },
       failed_binds: !succeeded && bound,
       transfers,
       facts: ordered(facts),

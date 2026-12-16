@@ -253,7 +253,9 @@ Its parts:
   the owner cross-check, the amount, mint and decimals checks of §3a.1 and the unparsed-Token rule
   of §3.2, since it may hold exactly the inconsistency that made it fail. The two-reads match
   above, the two-source rule (§3a.6), `blockTime` and the genesis check still apply: its binding
-  rests on the `json` read.
+  rests on the `json` read. An unparsed Token instruction could be a transfer from ATA(w), so the
+  binding memo must also come after every one of them, outer or inside an outer instruction
+  (counted at that outer index); otherwise the transaction is `unbound_transfer`, never `fail`.
 
 ### 3a.4 Binding (F1 and the Base nit)
 
@@ -372,6 +374,10 @@ Its parts:
   precedence of §3a.5 holds: beside an unreachable source it is `source_unreachable`, beside any
   other `source_unusable`. The port carries the error's `code` only, a number (`rpc_code`), never
   its message or data (C4 7753774526).
+- **A body of a newer version** (a source that returns a version above 0 although the call asked
+  for at most 0) is the same answer as -32015 once both of that source's reads agree on its whole
+  envelope (§3a.3): a source that sends the body and one that sends the error agree. A body out of
+  form is `source_unusable`, as any other.
 
 ### 3a.7 The mainnet switch and low limits (F3)
 

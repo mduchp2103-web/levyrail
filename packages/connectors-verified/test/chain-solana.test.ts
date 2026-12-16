@@ -698,6 +698,12 @@ describe("Solana: the derived cases of ADR-019a §3 and §5", () => {
         expect(await run(a, b)).toEqual(["unknown", "sources_disagree"]);
     });
 
+    it("needs the whole envelope of a newer version's body", async () => {
+      // a body out of form is never a result, not even "a newer version"
+      const noTime = world(spec(payIxs(), { version: 1, time: 0 }));
+      expect(await run(newer(), noTime)).toEqual(["unknown", "source_unusable"]);
+    });
+
     it("agrees with a source that sends a newer version's body instead", async () => {
       const body = world(spec(payIxs(), { version: 1 }));
       for (const [a, b] of [
@@ -725,6 +731,10 @@ describe("Solana: the derived cases of ADR-019a §3 and §5", () => {
         ["before a json answer", world(spec(), { parsed: rpc(-32015) })],
         ["beside a null jsonParsed", world(spec(), { parsed: null, raw: rpc(-32015) })],
         ["beside a null json", world(spec(), { parsed: rpc(-32015), raw: null })],
+        [
+          "beside a newer version's body",
+          world(spec(payIxs(), { version: 1 }), { parsed: rpc(-32015) }),
+        ],
         ["to getGenesisHash", world(spec(), { genesis: rpc(-32015) })],
         ["another code", world(spec(), { parsed: rpc(-32009), raw: rpc(-32009) })],
         ["a code as a string", world(spec(), { parsed: rpc("-32015"), raw: rpc("-32015") })],
@@ -949,7 +959,7 @@ describe("Solana: the cases added by ADR-019a §3a", () => {
     // the unparsed instruction could be a transfer from ATA(w): the memo must follow it (§3a.4)
     for (const ixs of [
       [budget(), budget(), memo(), transfer({ unparsed: true })],
-      [budget(), memo(), transfer(), transfer({ unparsed: true })],
+      [budget(), transfer(), memo(), transfer({ unparsed: true })],
     ])
       expect(await run(world(spec(ixs, { err })))).toEqual(["unknown", "unbound_transfer"]);
     // under an outer instruction after the memo, as an inner one
@@ -963,6 +973,17 @@ describe("Solana: the cases added by ADR-019a §3a", () => {
       "unknown",
       "unbound_transfer",
     ]);
+    // before the memo, outer or inner, it does not stop the binding
+    for (const ixs of [
+      [budget(), transfer({ unparsed: true }), memo()],
+      [budget(), cpi, memo()],
+    ])
+      expect(await lift(world(spec(ixs, { err })))).toEqual(held(["fail", "failed_transaction"]));
+  });
+
+  it("is source_unusable for an amount over 100 characters", async () => {
+    const long = world(spec(payIxs(transfer({ amount: "1".repeat(101) }))));
+    expect(await run(long)).toEqual(["unknown", "source_unusable"]);
   });
 });
 
