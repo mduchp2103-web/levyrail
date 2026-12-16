@@ -151,6 +151,6 @@ out is `not_checked`. For each signature it gives its own result, the proof, eac
 and `existed_by`: the earliest block time of an anchor checked on chain for the same payload signed
 by a signature that checks out. A `key_revoked` signature is raised to
 `key_revoked_anchored_before` only when `existed_by` is before the key's `untrusted_from` in the
-JWKS; an anchor never makes an invalid signature valid. Pass the result as
+JWKS (never for a key without one); an anchor never makes an invalid signature valid. Pass the result as
 `verifyReceiptSignatures(receipt, jwks, { anchors })` to use it in the receipt verdict; anchors
 made for another receipt or JWKS throw a `TypeError`. Without `anchors` the verdict is unchanged.
