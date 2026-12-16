@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { isDefiniteRefusal } from "./api.js";
+import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { ConnectorRead } from "./ConnectorRead.js";
 import { CostTable } from "./CostTable.js";
 import {
@@ -16,6 +16,8 @@ import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
 import { PublicLink } from "./PublicLink.js";
 import type { PublicationApi } from "./publication.js";
+import { ReceiptSignature } from "./ReceiptSignature.js";
+import type { SignatureCheck } from "./receipt-verdict.js";
 import { isSandboxFlag, SANDBOX, SandboxNote } from "./SandboxNote.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { Loading, LoadFailed } from "./PageState.js";
@@ -79,9 +81,16 @@ function DelegatedParts({ execution }: { execution: object }) {
 export function ReceiptPage({
   api,
   id,
+  signature: check,
 }: {
   api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi>;
   id: string;
+  /**
+   * The client for the receipt keys and the verifier of ADR-018 §6 with the issuer it must
+   * accept, as on the public receipt. Without it, present signatures show no line: this page
+   * never says "signed" on its own.
+   */
+  signature?: { client: ApiClient; check: SignatureCheck } | undefined;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const latest = useRef(0);
@@ -175,6 +184,12 @@ export function ReceiptPage({
       </dl>
 
       {signature !== null && <SignatureNote verdict={signature} />}
+      {/* The receipt as the API answered it (kept unchanged in state): the verifier checks it. */}
+      {check !== undefined &&
+        Array.isArray(receipt.signatures) &&
+        receipt.signatures.length > 0 && (
+          <ReceiptSignature client={check.client} receipt={receipt} check={check.check} />
+        )}
 
       <section aria-label="Authorization">
         <h2>Authorization</h2>
