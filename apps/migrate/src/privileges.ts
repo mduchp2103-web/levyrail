@@ -25,7 +25,7 @@ export interface PrivilegeRoles {
  * ADR-022 §2.7: the functions of the public routes. The API's login calls them without a user
  * session, so `levyrail_app` (the group the login sets its role to) must be able to EXECUTE them, and PUBLIC must
  * not. The PR of a new such function adds its signature here (ADR-022 PR 2c adds
- * `public.public_metrics()`); a missing function is a finding, so the list cannot go stale.
+ * `public.public_metrics()`); a listed function that disappears or loses SECURITY DEFINER is a finding, but a new function that is not listed is not seen, so the PR that adds one must add it here.
  */
 const RUNTIME_EXECUTE_FUNCTIONS: readonly string[] = [
   "public.reserve_plan(text,text,integer,boolean,text)",
@@ -228,8 +228,13 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
   // 6. the functions of the public routes (ADR-022 §2.7): callable by the API's roles, not by PUBLIC.
   //    A NULL ACL means PUBLIC may execute (the default of a function), so it is a finding too.
   for (const sig of RUNTIME_EXECUTE_FUNCTIONS) {
-    const f = await c.query<{ oid: string | null; public_ok: boolean | null }>(
+    const f = await c.query<{
+      oid: string | null;
+      public_ok: boolean | null;
+      definer: boolean | null;
+    }>(
       `select to_regprocedure($1)::oid::text as oid,
+              (select p.prosecdef from pg_proc p where p.oid = to_regprocedure($1)) as definer,
               (select p.proacl is null or exists (select 1 from aclexplode(p.proacl) a
                                                    where a.grantee = 0 and a.privilege_type = 'EXECUTE')
                  from pg_proc p where p.oid = to_regprocedure($1)) as public_ok`,
@@ -242,6 +247,10 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
       );
       continue;
     }
+    if (row.definer !== true)
+      findings.push(
+        `public-route function ${sig} is not SECURITY DEFINER (ADR-022 §2.7: the API's role has no table grants)`,
+      );
     if (row.public_ok === true)
       findings.push(`PUBLIC can execute public-route function ${sig} (ADR-022 §2.7: revoke it)`);
     // The login roles are NOINHERIT and reach the group by SET ROLE, so the group is the one to ask.

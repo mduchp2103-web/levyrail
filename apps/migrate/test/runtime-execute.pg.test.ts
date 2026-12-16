@@ -91,6 +91,16 @@ describe.skipIf(admin === undefined)(
       });
     });
 
+    const getDef = () =>
+      inDb(
+        async (c) =>
+          (
+            await c.query<{ d: string }>("select pg_get_functiondef($1::regprocedure) as d", [
+              RESERVE,
+            ])
+          ).rows[0]?.d ?? "",
+      );
+
     /** Breaks one thing, expects the job to refuse with `message`, undoes it, expects it to pass again. */
     async function breaks(apply: string, undo: string, message: RegExp): Promise<void> {
       await inDb((c) => c.query(apply));
@@ -129,14 +139,7 @@ describe.skipIf(admin === undefined)(
     });
 
     it("a function recreated without its REVOKE/GRANT (ACL NULL = PUBLIC EXECUTE) is refused", async () => {
-      const def = await inDb(
-        async (c) =>
-          (
-            await c.query<{ d: string }>("select pg_get_functiondef($1::regprocedure) as d", [
-              RESERVE,
-            ])
-          ).rows[0]?.d ?? "",
-      );
+      const def = await getDef();
       expect(def).toMatch(/SECURITY DEFINER/);
       await breaks(
         `set role ${owner}; drop function ${RESERVE}; ${def}; reset role;`,
@@ -146,15 +149,23 @@ describe.skipIf(admin === undefined)(
       );
     });
 
-    it("a function that no longer exists is refused", async () => {
-      const def = await inDb(
-        async (c) =>
-          (
-            await c.query<{ d: string }>("select pg_get_functiondef($1::regprocedure) as d", [
-              RESERVE,
-            ])
-          ).rows[0]?.d ?? "",
+    it("a function recreated as SECURITY INVOKER is refused", async () => {
+      const def = await getDef();
+      const invoker = def.replace(/SECURITY DEFINER/, "SECURITY INVOKER");
+      expect(invoker).not.toBe(def);
+      await breaks(
+        `set role ${owner}; drop function ${RESERVE}; ${invoker};
+       revoke all on function ${RESERVE} from public;
+       grant execute on function ${RESERVE} to levyrail_app; reset role;`,
+        `set role ${owner}; drop function ${RESERVE}; ${def};
+       revoke all on function ${RESERVE} from public;
+       grant execute on function ${RESERVE} to levyrail_app; reset role;`,
+        /public-route function public\.reserve_plan\([^)]*\) is not SECURITY DEFINER/,
       );
+    });
+
+    it("a function that no longer exists is refused", async () => {
+      const def = await getDef();
       await breaks(
         `set role ${owner}; drop function ${RESERVE}; reset role;`,
         `set role ${owner}; ${def}; revoke all on function ${RESERVE} from public;
