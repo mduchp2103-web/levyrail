@@ -3,8 +3,8 @@
 - Status: **Draft**: interface for the ops tracker, waiting for objections and the decisions of §8.
   No code before they are answered (hard rule 8).
 - Owner: C2 (spec, adapter in `packages/connectors-verified`, runbook). C3: the receipt contract
-  (template §4 step 4) and the connect routes. C1: the provider in the database (`need-migration`)
-  and the worker's read (template §4 steps 3 and 7).
+  (template §4 step 4) and the connect routes. C1: the provider in the database and the stored
+  base list with its prepare-time check and connect input (`need-migration`), and the worker's read (template §4 steps 3 and 7).
 - Follows `docs/connectors/TEMPLATE.md` (headings of its §3, in order), builds on F1
   (`docs/debut/f1-connectors-spec.md` §2a, §4, §4a, §5) and F1c, and takes the lessons of
   `docs/connectors/woocommerce.md` (no time in the used-once key; no new evidence field).
@@ -33,7 +33,10 @@ own read-only credential:
   token to which the person adds each base** (to check that a personal access token can hold
   several bases). **The account stores the list of base ids the person entered at connect** (at most
   50; a `need-migration` issue for C1, template §4 step 3). Prepare refuses a `base_id` that is not
-  on that list with `account_mismatch`, and nothing is sent (hard rule 2). Levyrail learns no base
+  on that list with `422 invalid_payload` / `account_mismatch` (the guarded function of C1, as for
+  the other connectors), and nothing is sent (hard rule 2). The worker re-checks the list before
+  the read (F1 §5): a base that was removed from it meanwhile is `unknown` / `account_mismatch`
+  and nothing is sent. Levyrail learns no base
   list from Airtable: listing bases needs a schema scope (to check), which §5 does not take. Airtable
   itself enforces the real grant at read time (§4 check 2).
 - Not in the payload: any other field value, linked records, attachments. A second type
@@ -63,8 +66,8 @@ at launch).
    path binds both base and table is to check, because the answer carries no table id, and it is a
    test against the real API before launch); a body that is not one record is `unknown` /
    `malformed`.
-2. **Belongs to the account.** The `base_id` is on the account's stored list (§1, refused at
-   prepare otherwise). The read goes to that base only. A base the token was not granted answers
+2. **Belongs to the account.** The `base_id` is on the account's stored list (§1: refused at
+   prepare, and re-checked before the read). The read goes to that base only. A base the token was not granted answers
    `403` or `404` (to check), which is `unknown` / `read_failed` or `item_not_found` by the rule at
    the end of this section.
 3. **Made for this action.** `createdTime` is compared with the moment the execution token was
@@ -77,11 +80,11 @@ at launch).
 4. **What was approved.** The primary field's value, read by its field id, equals `primary_value`
    exactly, compared as Airtable returns it (to check: whether Airtable trims it). A field absent
    from `fields` (Airtable leaves empty cells out, to check) is `mismatch` / `title`, because the
-   approved value is never empty; a value that is not a string (a number, a list, an object: the
-   primary field is not single-line text) is `unknown` / `malformed`, as Levyrail does not guess how
-   other types are rendered (D-a3). A different string is `mismatch` / `title`.
-5. **Used once.** The evidence key is `(org_id, "airtable", "<base_id>/<table_id>/<record id>")`
-   (F1 §4a.3) with **no time** in it (a record id never changes, and `createdTime` cannot be
+   approved value is never empty; a value that is not a string (a number, a list, an object) is
+   `unknown` / `malformed`, as Levyrail does not guess how other types are rendered (D-a3). A different string is `mismatch` / `title`.
+5. **Used once.** The evidence key is `(org_id, "airtable", "<base_id>/<record id>")`
+   (F1 §4a.3), without the table until it is checked that the request path binds the table (a
+   record id is unique in its base, to check), and with **no time** in it (a record id never changes, and `createdTime` cannot be
    written by a client; both to check). A second action naming a record already verified is
    `mismatch` / `object_reused`.
 
@@ -91,7 +94,11 @@ included, is `unknown` / `read_failed`. A token time that cannot be read is `unk
 `invalid_plan`. The port's own failures (time-out, 429, 5xx, cut or oversized answer) keep their
 codes (F1 §4).
 
-**Known limits, stated.** A person who adds a row by hand after the token, with the same primary
+**Known limits, stated.** Without a schema scope Levyrail cannot confirm that `primary_field_id` is
+the table's primary field or that it is single-line text: any field whose value comes back as a
+string (long text, single select, email, URL, a text formula) is compared as a string, and the
+agent can name any field. The approval shows the field id and value, and the receipt says only that
+that field held that value. A person who adds a row by hand after the token, with the same primary
 value, in the same table, makes the check pass: Levyrail proves a record with that value was made
 there after the approval, not that the agent made it. Only the primary field is read: the other
 fields the agent wrote are not checked, and the receipt says so. A table whose rows are made by an
@@ -102,7 +109,7 @@ automation inside Airtable proves nothing about the agent.
 - **How the person gets it:** a personal access token, pasted (spec §6.6a, ADR-011), or OAuth
   (§6.6b, to check whether Airtable needs a reviewed integration for it). Which of the two ships
   first is D-a1.
-- **Scope:** `data.records:read` only (it covers list and get record, per Airtable's scopes page),
+- **Scope:** `data.records:read` only (it covers list and get record, per Airtable's scopes page, to check),
   on the one base or the few bases the person adds to the token. The adapter reads with `GET` only
   through `packages/bounded-http` (host allowlist `api.airtable.com`, to check; address pinning,
   one deadline, a size cap, no redirect).
@@ -121,8 +128,7 @@ automation inside Airtable proves nothing about the agent.
 ## 6. What the receipt says
 
 Provider `airtable`, check `connector_read`, **no new evidence field**: `object_id` is
-`<base_id>/<table_id>/<record id>` (three ids of 17 characters and two slashes: 53 characters,
-inside the 255 cap), `created_at` the record's `createdTime` with `Z`, `object_status` null (a record has no status), `matched_by` `reported`, and the
+`<base_id>/<record id>` (two ids of 17 characters and a slash: 35 characters, inside the 255 cap), `created_at` the record's `createdTime` with `Z`, `object_status` null (a record has no status), `matched_by` `reported`, and the
 failing check in `failed` (`title`, `object_older_than_token`, `object_reused`). The primary value
 and every other field value stay out of the evidence; the receipt says the rest of the record is
 not checked.
@@ -151,10 +157,10 @@ A sandbox key proposing `airtable.create_record` gets `422 sandbox_type_unsuppor
   per integration and readable, to check), and the type is **not available at launch** unless the
   OAuth integration is ready. The alternative is the exemption described in §5, which needs its
   own decision. Airtable is first on the coordinator's drop list if time is short.
-- **D-a3: the type of the primary field.** Proposal: single-line text only. A primary field of
-  another type (a number, a formula, a linked record) gives `unknown` / `malformed` at read, and the
-  connector does not guess how such a value is rendered. No schema read is needed: the type is known
-  from what the record read returns.
+- **D-a3: the type of the primary field.** Proposal: a value that comes back as a string is compared as a string, and one that does not (a number, a
+  list, an object) gives `unknown` / `malformed`; the connector does not guess how such a value is
+  rendered. Without a schema read it cannot know the field is the primary one or single-line text:
+  that is a stated limit (§4), not a refusal.
 - **D-a4: the stored base list.** Proposal: the person enters the base ids on the connect page and
   the account row stores them; the migration is C1's (`need-migration`). The alternative, a schema
   scope to list bases, widens the credential for no gain.
