@@ -572,6 +572,9 @@ Answers to the coordinator's questions:
    `readBase(port, sources, approved, transaction) → SourceAnswer[]`, one answer per source for
    `judge`, in place of the `readPayment(port, network, txRef, nonce)` of §2: binding needs the
    wallet and `pay_to` as well as the nonce.
+   The reader trusts `approved.asset`: only logs it emitted bind. The wiring PR therefore takes the
+   snapshot's asset only from the closed list (the network's USDC), never from a request, and tests
+   it (C4 on #1445, S2).
 3. SDK and MCP server: nonce (Base), memo (Solana), Levyrail's service code (Base) (C3).
 4. Recorded vectors from the staging wallet (C3 with C2), before the debut.
 

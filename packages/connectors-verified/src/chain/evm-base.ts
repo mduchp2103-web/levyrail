@@ -3,7 +3,16 @@
 // `ChainReading` that `judge` in `shared.ts` compares and judges. This file never decides a result.
 // Every JSON-RPC answer is untrusted: a quantity is parsed only as `bigint` from canonical hex,
 // anything out of its form makes that source `unusable` (re-checked), never a verdict.
-import { type ChainReadAnswer, type ChainReadPort, type ChainSource, checkedCall } from "./port.js";
+// The binding trusts the approved asset: only logs it emitted are read. So `approved.asset` must
+// be the closed list's USDC for that network, taken from the list and never from a request; the
+// wiring PR guarantees it, with a test (ADR-019a §7 step 2, C4 on #1445).
+import {
+  type ChainReadAnswer,
+  type ChainReadPort,
+  type ChainSource,
+  checkedCall,
+  isConfiguredSource,
+} from "./port.js";
 import {
   type Approved,
   CHAIN_READING_VERSION,
@@ -275,8 +284,12 @@ export const readBase = async (
   approved: Approved,
   transaction: string,
 ): Promise<SourceAnswer[]> => {
-  const tx = transactionIdOf(approved.network, transaction);
-  if (tx === null || !approved.network.startsWith("eip155:") || sources.length !== 2)
-    return sources.map((s) => ({ label: s.label, kind: "unusable" }));
+  // a list with a source `loadChainSources` did not make, or an id that is not a string, is read
+  // as nothing: every answer `unusable`, no call, never a throw
+  const configured = sources.every((s) => isConfiguredSource(s));
+  const tx =
+    typeof transaction === "string" ? transactionIdOf(approved.network, transaction) : null;
+  if (tx === null || !configured || !approved.network.startsWith("eip155:") || sources.length !== 2)
+    return sources.map((s) => ({ label: configured ? s.label : "", kind: "unusable" }));
   return Promise.all(sources.map((s) => readSource(port, s, approved, tx)));
 };

@@ -444,6 +444,44 @@ describe("Base: the cases of ADR-019a §5 and the sources' answers", () => {
     ]);
   });
 
+  it("ends each malformed port answer as unusable, a synchronous throw as unreachable", async () => {
+    // C4 on #1445, S1: the port promises a `ChainReadAnswer`; anything else is the source's fault
+    const via = async (port: ChainReadPort) =>
+      (await readBase(port, SOURCES, approved, TX)).map((x) => x.kind);
+    const bad: unknown[] = [
+      undefined,
+      null,
+      "ok",
+      42,
+      { result: "maybe" },
+      { result: "unavailable", code: "later" },
+      { result: "unavailable" },
+      { result: "ok" },
+    ];
+    for (const b of bad)
+      expect(
+        await via(() => Promise.resolve(b as ChainReadAnswer)),
+        String(bad.indexOf(b)),
+      ).toEqual(["unusable", "unusable"]);
+    const throwing: ChainReadPort = () => {
+      throw new Error("synchronous");
+    };
+    expect(await via(throwing)).toEqual(["unreachable", "unreachable"]);
+  });
+
+  it("never throws out of readBase: a non-string id or a source not configured", async () => {
+    const { port, calls } = fakePort({ "operator-a": world(), "operator-b": world() });
+    const both = ["unusable", "unusable"];
+    const kinds = (xs: { kind: string }[]) => xs.map((x) => x.kind);
+    const id = { toString: () => TX } as unknown as string;
+    expect(kinds(await readBase(port, SOURCES, approved, id))).toEqual(both);
+    const withNull = [SOURCE_A, null] as unknown as ChainSource[];
+    expect(kinds(await readBase(port, withNull, approved, TX))).toEqual(both);
+    const forged = [SOURCE_A, { ...SOURCE_A, label: "operator-b" }];
+    expect(kinds(await readBase(port, forged, approved, TX))).toEqual(both);
+    expect(calls).toEqual([]);
+  });
+
   it("is source_unreachable when a source does not answer or the transport fails", async () => {
     expect(await run(world(), world(pay(41), { receipt: unavailable("unreachable") }))).toEqual([
       "unknown",
