@@ -651,8 +651,8 @@ describe("Base: the cases of ADR-019a §5 and the sources' answers", () => {
 
   it("reads a log that leaves out whose it is as out of form (C4 on #1445)", async () => {
     for (const k of ["transactionHash", "blockHash", "blockNumber", "removed"] as const) {
-      const { [k]: _left, ...partial } = transfer(42);
-      const w = world([auth(41), partial as RawLog]);
+      const partial = Object.fromEntries(Object.entries(transfer(42)).filter(([n]) => n !== k));
+      const w = world([auth(41), partial as unknown as RawLog]);
       expect(await run(world(), w), k).toEqual(["unknown", "source_unusable"]);
     }
   });
@@ -767,6 +767,56 @@ describe("Base Builder Codes (ADR-019a §4): information only", () => {
     expect(await codes(tx(`0xa000000202${"8021".repeat(8)}`))).toEqual(unread);
     expect(await codes(tx(`0xa1617362ffff000602${"8021".repeat(8)}`))).toEqual(unread);
     expect(await codes(tx(`0xa161736162000502${"8021".repeat(8)}`))).toEqual(unread);
+  });
+
+  it("reads only plain UTF-8 text as a code: no byte-order mark, no tag", async () => {
+    const sized = (cbor: string) =>
+      tx(`0x${cbor}${(cbor.length / 2).toString(16).padStart(4, "0")}02${"8021".repeat(8)}`);
+    const LEV = "686c6576797261696c";
+    // a byte-order mark before Levyrail's code, or before the key `s`, is another string
+    expect(await codes(sized("a16173816befbbbf6c6576797261696c"))).toEqual(ok(true, false));
+    expect(await codes(sized(`a164efbbbf7381${LEV}`))).toEqual(ok(true, false));
+    // a tag is not text: around an `s` entry, a key or the top map
+    for (const cbor of [`a1617381c1${LEV}`, `a1c1617381${LEV}`, `c1a1617381${LEV}`])
+      expect(await codes(sized(cbor)), cbor).toEqual(unread);
+    // `a` or `w` not text, an `s` entry not text
+    for (const cbor of ["a1616101", "a1617701", "a161738101"])
+      expect(await codes(sized(cbor)), cbor).toEqual(unread);
+    // a length past 2^53 on a text, an array or a map; a truncated argument
+    for (const cbor of [
+      `a161737b${"ff".repeat(8)}`,
+      `a161739b${"ff".repeat(8)}`,
+      `bb${"ff".repeat(8)}`,
+    ])
+      expect(await codes(sized(cbor)), cbor).toEqual(unread);
+    expect(await codes(tx(`0xa161739a0001000702${"8021".repeat(8)}`))).toEqual(unread);
+  });
+
+  it("makes no call and reads nothing for a wrong source, id or code", async () => {
+    const t = tx(`0x${CALL}a161738160000502${"8021".repeat(8)}`);
+    const read = async (source: unknown, id: unknown, code: unknown) => {
+      const { port, calls, violations } = fakePort({ "operator-a": world(pay(41), { tx: t }) });
+      const r = await readBuilderCodes(port, source as ChainSource, id as string, code as string);
+      expect(violations).toEqual([]);
+      return { r, calls: calls.length };
+    };
+    // the positive control: the same call answers with a code ""
+    expect(await read(SOURCE_A, TX, "levyrail")).toEqual({ r: ok(true, false), calls: 1 });
+    const sol = loadChainSources({
+      LEVYRAIL_CHAIN_RPC_SOLANA_1: "operator-a|https://rpc-a.example/k",
+      LEVYRAIL_CHAIN_RPC_SOLANA_2: "operator-b|https://rpc-b.example/k",
+    }).sources["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"]?.[0];
+    const none = { source: "", read: "unavailable", present: null, levyrail_in_s: null };
+    for (const [name, source, id, code, want] of [
+      ["an empty Levyrail code", SOURCE_A, TX, "", unread],
+      ["a code that is not a string", SOURCE_A, TX, 7, unread],
+      ["a Solana source", sol, TX, "levyrail", unread],
+      ["an id that is not a hash", SOURCE_A, "0x12", "levyrail", unread],
+      ["an id that is not a string", SOURCE_A, 12, "levyrail", unread],
+      ["no source", null, TX, "levyrail", none],
+      ["a source loadChainSources did not make", { ...SOURCE_A }, TX, "levyrail", none],
+    ] as const)
+      expect(await read(source, id, code), name).toEqual({ r: want, calls: 0 });
   });
 
   it("never changes the result: the same with and without a suffix", async () => {

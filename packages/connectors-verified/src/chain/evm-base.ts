@@ -312,7 +312,8 @@ type CborItem =
   | { readonly kind: "map"; readonly entries: readonly (readonly [CborItem, CborItem])[] }
   | { readonly kind: "other" };
 
-const UTF8 = new TextDecoder("utf-8", { fatal: true });
+// `ignoreBOM`: a byte-order mark stays in the text, so "\uFEFFlevyrail" is not Levyrail's code
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /**
  * One definite-length CBOR item (RFC 8949) at `pos`, and where it ends. An indefinite length, a
@@ -370,8 +371,11 @@ const cborItem = (b: Uint8Array, pos: number, depth: number): [CborItem, number]
       }
       return [{ kind: "map", entries }, p];
     }
-    case 6:
-      return cborItem(b, p, depth + 1);
+    case 6: {
+      // a tagged item is read past, never as what it wraps: a tagged text is not a code or a key
+      const [, end] = cborItem(b, p, depth + 1);
+      return [{ kind: "other" }, end];
+    }
     default:
       // simple values and floats: their bytes were taken with the argument
       return [{ kind: "other" }, p];
@@ -418,7 +422,11 @@ const serviceCodesOf = (input: string): string[] | null => {
  * source, made after the payment check, never part of the result and never making a source
  * unusable. `present` says whether the outer input ends with an ERC-8021 suffix (an ERC-4337 or
  * ERC-6492 payment may hide it: `false`); `levyrail_in_s` whether `levyrailCode` is one of its
- * service codes `s`. Any failure, a missing transaction or a malformed suffix is `unavailable`.
+ * service codes `s`. Any failure, a missing transaction or a malformed suffix is `unavailable`;
+ * so is a source `loadChainSources` did not make (its label then empty, as in `readBase`) or an
+ * empty code, both with no call. Lenient where it claims nothing: `s` may hold more than the five
+ * codes of ADR-019a §4, and neither the chain id nor inclusion is read, since the hash commits to
+ * the input and the payment check has already bound the transaction to this network.
  */
 export const readBuilderCodes = async (
   port: ChainReadPort,
@@ -426,15 +434,18 @@ export const readBuilderCodes = async (
   transaction: string,
   levyrailCode: string,
 ): Promise<BuilderCodes> => {
+  const configured = isConfiguredSource(source);
   const unavailable: BuilderCodes = {
-    source: source.label,
+    source: configured ? source.label : "",
     read: "unavailable",
     present: null,
     levyrail_in_s: null,
   };
+  if (!configured || typeof levyrailCode !== "string" || levyrailCode === "") return unavailable;
   try {
+    if (typeof transaction !== "string" || source.family !== "evm") return unavailable;
     const tx = transactionIdOf(source.network, transaction);
-    if (tx === null || source.family !== "evm") return unavailable;
+    if (tx === null) return unavailable;
     const t = object(await ask(port, source, "eth_getTransactionByHash", [tx]));
     if (hash(field(t, "hash")) !== tx) return unavailable;
     const codes = serviceCodesOf(data(field(t, "input")));

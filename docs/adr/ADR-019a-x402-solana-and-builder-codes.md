@@ -470,9 +470,11 @@ Answers to the coordinator's questions:
 - **(c) Evidence, for information only.** `evm-base.ts` adds `eth_getTransactionByHash` (amends
   ADR-019 §2.7's list) in a **separate** call on one source, after the payment check. It parses an
   ERC-8021 suffix at the end of the outer transaction's input, if any, and records in
-  `chain_specific` (amends ADR-019 §2.8) `builder_codes: { read, present, levyrail_in_s }`. Its
-  failure (timeout, an `input` over the bounded-http limit, a malformed suffix) records
-  `read: "unavailable"` and never touches the payment result or makes a source unusable. For an
+  `chain_specific` (amends ADR-019 §2.8) `builder_codes: { source, read, present, levyrail_in_s }`,
+  `source` being the label of the one source read. Its failure (timeout, an `input` over the
+  bounded-http limit, a malformed suffix, a tagged or byte-order-marked text) records
+  `read: "unavailable"` and never touches the payment result or makes a source unusable. The
+  wiring PR checks that `source` is one of `evidence.sources[].label`. For an
   ERC-4337 or ERC-6492 payment the suffix may not be at the end of the outer input; that reads as
   `present: false`. Never on the public receipt or in the signed payload.
 - **(d) Solana:** no Builder Codes; Base only.
