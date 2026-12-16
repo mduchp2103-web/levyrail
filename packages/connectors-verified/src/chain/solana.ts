@@ -4,7 +4,13 @@
 // is untrusted: anything out of its form makes that source `unusable` (re-checked), never a
 // verdict; a fact of the transaction itself (an owner, mint, amount or signer) is listed for the
 // judge.
-import { type ChainReadAnswer, type ChainReadPort, type ChainSource, checkedCall } from "./port.js";
+import {
+  type ChainReadAnswer,
+  type ChainReadPort,
+  type ChainSource,
+  checkedCall,
+  rpcCodeOf,
+} from "./port.js";
 import { TOKEN_PROGRAM, fromBase58, isAddress, solanaAccounts } from "./solana-accounts.js";
 import {
   type Approved,
@@ -13,6 +19,7 @@ import {
   type ChainFact,
   type ChainReading,
   type ChainTransfer,
+  SOLANA_USDC,
   type SourceAnswer,
   familyOf,
   nonceEncodings,
@@ -22,8 +29,8 @@ import {
 /** SPL Memo v2, matched by program id only (§3a.4). */
 export const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 /**
- * The decimals of the closed list's only Solana asset, USDC (§3.1, §3a.1). The approval does not
- * carry decimals; a second asset on the list needs them passed in (a question for the owner).
+ * The decimals of the closed list's only Solana asset, USDC (§3.1, §3a.1). A new asset brings its
+ * decimals with its closed-list entry (C4 7753774526); until then `SOLANA_USDC` is the whole list.
  */
 export const USDC_DECIMALS = 6;
 
@@ -46,6 +53,10 @@ const BASE58 = /^[1-9A-HJ-NP-Za-km-z]*$/;
 class Unusable extends Error {}
 /** Thrown when the port gives no answer in time (or the transport failed). */
 class Unreachable extends Error {}
+/** The source answered -32015: the transaction's version is above the one asked for (§3a.6). */
+class NewerVersion extends Error {}
+/** Solana's JSON-RPC error for a transaction version above `maxSupportedTransactionVersion`. */
+export const RPC_UNSUPPORTED_VERSION = -32015;
 const unusable = (): never => {
   throw new Unusable("unusable");
 };
@@ -345,6 +356,7 @@ const ask = async (
   source: ChainSource,
   method: string,
   params: unknown[],
+  newerVersion = false,
 ): Promise<unknown> => {
   const checked = checkedCall("solana", { method, params });
   if (checked === null) return unusable();
@@ -357,8 +369,10 @@ const ask = async (
   }
   if (answer.result === "ok") return answer.value;
   if (answer.code === "unreachable") throw new Unreachable("unreachable");
-  // `refused` (a call not on the list, never sent) and `unusable` alike. An RPC error for a newer
-  // transaction version (§3.2) also arrives here: the port does not pass its code on.
+  // -32015 counts only where the caller allows it: the first `getTransaction` of a source
+  if (newerVersion && rpcCodeOf(answer) === RPC_UNSUPPORTED_VERSION)
+    throw new NewerVersion("newer version");
+  // `refused` (a call not on the list, never sent) and `unusable` alike
   return unusable();
 };
 
@@ -368,10 +382,14 @@ const readTransaction = (
   tx: string,
   encoding: "json" | "jsonParsed",
 ) =>
-  ask(port, source, "getTransaction", [
-    tx,
-    { commitment: "finalized", encoding, maxSupportedTransactionVersion: 0 },
-  ]);
+  ask(
+    port,
+    source,
+    "getTransaction",
+    [tx, { commitment: "finalized", encoding, maxSupportedTransactionVersion: 0 }],
+    // the first read only: a -32015 after a transaction was shown is a source out of form
+    encoding === "jsonParsed",
+  );
 
 /** The facts in the one order of `CHAIN_FACTS`, each once. */
 const ordered = (facts: Set<ChainFact>): ChainFact[] => CHAIN_FACTS.filter((f) => facts.has(f));
@@ -500,6 +518,7 @@ const readSource = async (
     return { label, kind: "reading", reading };
   } catch (e) {
     if (e instanceof Unreachable) return { label, kind: "unreachable" };
+    if (e instanceof NewerVersion) return { label, kind: "unsupported_version" };
     return { label, kind: "unusable" };
   }
 };
@@ -522,6 +541,8 @@ export const readSolana = async (
   const tx = transactionIdOf(approved.network, transaction);
   const accounts = solanaAccounts(approved);
   if (tx === null || familyOf(approved.network) !== "solana" || accounts === null) return none();
+  // another asset than the listed USDC: `judge` ends it `unsupported_transaction` (§3a.1)
+  if (SOLANA_USDC[approved.network] !== approved.asset) return none();
   if (sources.length !== 2) return none();
   let memo: string;
   try {

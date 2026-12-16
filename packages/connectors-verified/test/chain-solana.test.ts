@@ -427,8 +427,8 @@ describe("Solana: the recorded kinds of ADR-019a §5, as derived vectors", () =>
     expect(evidence).toMatchObject({
       network: NETWORK,
       transaction: TX,
-      block: { number: String(SLOT), hash: BLOCKHASH },
-      chain_specific: { family: "solana", outer: 2, inner: null },
+      block: { number: String(SLOT), hash: null },
+      chain_specific: { family: "solana", outer: 2, inner: null, recent_blockhash: BLOCKHASH },
       payer: WALLET,
       payee: PAY_TO,
       asset: USDC,
@@ -642,7 +642,12 @@ describe("Solana: the derived cases of ADR-019a §3 and §5", () => {
       { fallback: false },
     );
     expect(outcome).toEqual(["pass", ""]);
-    expect(evidence.chain_specific).toEqual({ family: "solana", outer: 1, inner: 0 });
+    expect(evidence.chain_specific).toEqual({
+      family: "solana",
+      outer: 1,
+      inner: 0,
+      recent_blockhash: BLOCKHASH,
+    });
   });
 
   it("is source_unusable for an unparsed Token instruction, outer or inner", async () => {
@@ -664,10 +669,69 @@ describe("Solana: the derived cases of ADR-019a §3 and §5", () => {
     const { outcome, j } = await check(v1);
     expect(outcome).toEqual(["unknown", "unsupported_transaction_version"]);
     expect(j.terminal).toBe(true);
-    // the node's answer to a newer version is an RPC error, which the port reports as `unusable`
-    // (port.ts passes no error code): re-checked, not the terminal reason (see the report)
+    // an RPC error with no code is a source out of form: re-checked, never the terminal reason
     const error = world(spec(), { parsed: unavailable("unusable"), raw: unavailable("unusable") });
     expect(await run(error)).toEqual(["unknown", "source_unusable"]);
+  });
+
+  describe("JSON-RPC error -32015 (§3a.6, C4 7753774526)", () => {
+    const rpc = (rpc_code: unknown): ChainReadAnswer =>
+      ({ result: "unavailable", code: "unusable", rpc_code }) as ChainReadAnswer;
+    const newer = (): World => world(spec(), { parsed: rpc(-32015), raw: rpc(-32015) });
+
+    it("is unsupported_transaction_version, terminal, only when both sources answer it", async () => {
+      const { outcome, j, answers, calls } = await check(newer(), newer());
+      expect(outcome).toEqual(["unknown", "unsupported_transaction_version"]);
+      expect(j.terminal).toBe(true);
+      expect(answers.map((x) => x.kind)).toEqual(["unsupported_version", "unsupported_version"]);
+      // the `json` read is not made after a -32015
+      expect(calls.filter((c) => c.call.method === "getTransaction")).toHaveLength(2);
+    });
+
+    it("is sources_disagree beside a reading or a not_found, in either order", async () => {
+      for (const [a, b] of [
+        [newer(), world()],
+        [world(), newer()],
+        [newer(), missing()],
+        [missing(), newer()],
+      ] as const)
+        expect(await run(a, b)).toEqual(["unknown", "sources_disagree"]);
+    });
+
+    it("follows the source precedence beside another error", async () => {
+      const down = world(spec(), { parsed: unavailable("unreachable") });
+      const bad = world(spec(), { parsed: unavailable("unusable") });
+      for (const [a, b, reason] of [
+        [newer(), down, "source_unreachable"],
+        [down, newer(), "source_unreachable"],
+        [newer(), bad, "source_unusable"],
+        [bad, newer(), "source_unusable"],
+      ] as const)
+        expect(await run(a, b)).toEqual(["unknown", reason]);
+    });
+
+    it("is a source out of form anywhere else, or with another code", async () => {
+      const cases: [string, World][] = [
+        ["after a jsonParsed answer", world(spec(), { raw: rpc(-32015) })],
+        ["to getGenesisHash", world(spec(), { genesis: rpc(-32015) })],
+        ["another code", world(spec(), { parsed: rpc(-32009), raw: rpc(-32009) })],
+        ["a code as a string", world(spec(), { parsed: rpc("-32015"), raw: rpc("-32015") })],
+        ["a code on refused", world(spec(), { parsed: { ...rpc(-32015), code: "refused" } })],
+      ];
+      for (const [name, w] of cases)
+        expect([name, await run(w, w)]).toEqual([name, ["unknown", "source_unusable"]]);
+    });
+  });
+
+  it("ends a Solana approval of another asset than the listed USDC, reading nothing", async () => {
+    for (const ap of [
+      { ...approved, asset: DEVNET_USDC },
+      { ...approved, asset: OTHER_PROGRAM },
+    ]) {
+      const { outcome, calls } = await check(world(), world(), { approved: ap });
+      expect(outcome).toEqual(["unknown", "unsupported_transaction"]);
+      expect(calls).toEqual([]);
+    }
   });
 
   it("does not bind a smart wallet's payment: it cannot sign the memo", async () => {
