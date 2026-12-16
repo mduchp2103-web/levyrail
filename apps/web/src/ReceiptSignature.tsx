@@ -16,6 +16,16 @@ import { SignatureNote } from "./SignatureNote.js";
  */
 export const VERIFY_TIMEOUT_MS = 10_000;
 
+/** A delay `setTimeout` keeps as given: a positive number of milliseconds up to 2^31 − 1. */
+const usableDelay = (ms: number) => Number.isFinite(ms) && ms > 0 && ms <= 2 ** 31 - 1;
+
+/** The keys file's shape at its outermost: an object with a `keys` list (RFC 7517 §5). */
+const isKeySet = (x: unknown) =>
+  typeof x === "object" &&
+  x !== null &&
+  !Array.isArray(x) &&
+  Array.isArray((x as { keys?: unknown }).keys);
+
 type State =
   | { readonly kind: "checking" }
   | { readonly kind: "failed" }
@@ -69,6 +79,7 @@ export function ReceiptSignature({
     latest.current = check;
   });
   const region = useRef<HTMLDivElement>(null);
+  const limit = usableDelay(timeoutMs) ? timeoutMs : VERIFY_TIMEOUT_MS;
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -76,26 +87,30 @@ export function ReceiptSignature({
     client
       .request<unknown>("GET", RECEIPT_KEYS_PATH)
       .then((jwks) => {
+        // Unmounted, or another receipt or attempt: nothing of this check is needed any more.
+        if (!current) throw new Error("check abandoned");
+        // A 200 that is not a key set (an empty body, `{}`) is keys not served, not a bad signature.
+        if (!isKeySet(jwks)) throw new Error("not a key set");
         const { verifier, expectedIssuer } = latest.current;
         // A synchronous throw lands here as a rejection too (inside `then`).
         const verdict = verifier(receipt, jwks, { expectedIssuer });
         const late = new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             reject(new Error("verifier timeout"));
-          }, timeoutMs);
+          }, limit);
         });
         return Promise.race([verdict, late])
           .finally(() => {
             clearTimeout(timer);
           })
-          .then((v) => ({ verdict: v, expectedIssuer }));
+          .then((v) => signatureLine(v, receipt, expectedIssuer));
       })
       .then(
-        ({ verdict, expectedIssuer }) => {
-          if (current)
-            setState({ kind: "done", line: signatureLine(verdict, receipt, expectedIssuer) });
+        (line) => {
+          if (current) setState({ kind: "done", line });
         },
-        // No keys, or a verifier that threw: no verdict, so nothing is claimed either way.
+        // No keys, a verifier that threw or ran out of time, or a verdict that could not be read
+        // into a line: nothing is claimed either way.
         () => {
           if (current) setState({ kind: "failed" });
         },
@@ -104,7 +119,7 @@ export function ReceiptSignature({
       current = false;
       clearTimeout(timer);
     };
-  }, [client, receipt, attempt, timeoutMs]);
+  }, [client, receipt, attempt, limit]);
 
   return (
     // The region takes the focus from "Try again", whose button goes away while checking.

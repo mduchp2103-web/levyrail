@@ -128,7 +128,8 @@ export function signatureLine(
       // an older version is a disagreement, never shown as signed.
       if (!Array.isArray(labels)) return NOT_OK;
       const versions = (labels as readonly unknown[]).map((l) => field(l, "receipt_version"));
-      if (!versions.every(isVersion) || Math.max(...versions) !== version) return NOT_OK;
+      // `some`, not `Math.max(...)`: a list of any length is read without spreading it.
+      if (!versions.every(isVersion) || versions.some((v) => v > version)) return NOT_OK;
       const label: unknown = (labels as readonly unknown[]).find(
         (l) => field(l, "receipt_version") === version && field(l, "kid") === kid,
       );

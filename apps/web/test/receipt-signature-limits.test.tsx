@@ -102,14 +102,27 @@ describe("a valid signature speaks for the latest version only", () => {
     expect(note()?.textContent).toMatch(/^Signed by Levyrail \(version 1\), key kb\./);
   });
 
-  it("a label whose version is not a version: does not check out", async () => {
-    const odd = receipt("a02", "blog-a.example", [
+  it.each([["3"], ["1"], [null], [0]])(
+    "a label whose version is %j, not a version: does not check out",
+    async (v) => {
+      const odd = receipt("a02", "blog-a.example", [
+        label(2, "k2", "2026-12-02T10:00:00Z"),
+        { ...label(1, "k1", "2026-12-01T10:00:00Z"), receipt_version: v },
+      ]);
+      line(odd, () => Promise.resolve(valid(2, "k2")), jwks);
+      await settle();
+      expect(note()?.textContent).toBe(NOT_OK);
+    },
+  );
+
+  it("a very long list of labels is read without a stack overflow", async () => {
+    const many = [
       label(2, "k2", "2026-12-02T10:00:00Z"),
-      { ...label(1, "k1", "2026-12-01T10:00:00Z"), receipt_version: "3" },
-    ]);
-    line(odd, () => Promise.resolve(valid(2, "k2")), jwks);
+      ...Array.from({ length: 200_000 }, () => label(1, "k1", "2026-12-01T10:00:00Z")),
+    ];
+    line(receipt("a03", "blog-a.example", many), () => Promise.resolve(valid(2, "k2")), jwks);
     await settle();
-    expect(note()?.textContent).toBe(NOT_OK);
+    expect(note()?.textContent).toMatch(/^Signed by Levyrail \(version 2\)/);
   });
 });
 
@@ -124,6 +137,24 @@ describe("when the check cannot finish, nothing is claimed", () => {
           headers: { "Content-Type": "text/html" },
         }),
       ),
+    );
+    await settle();
+    expect(note()?.textContent).toMatch(COULD_NOT);
+  });
+
+  it.each([
+    ["an empty body", ""],
+    ["an object with no keys", "{}"],
+    ["keys that are not a list", '{"keys":{}}'],
+    ["a list, not an object", "[]"],
+  ])("the keys answered 200 with %s: not keys, so could not be checked", async (_why, body) => {
+    line(
+      SIGNED_A,
+      () => Promise.resolve({ verdict: "unknown_kid" }),
+      () =>
+        Promise.resolve(
+          new Response(body, { status: 200, headers: { "Content-Type": "application/json" } }),
+        ),
     );
     await settle();
     expect(note()?.textContent).toMatch(COULD_NOT);
@@ -161,7 +192,36 @@ describe("when the check cannot finish, nothing is claimed", () => {
     expect(note()?.textContent).toMatch(COULD_NOT);
   });
 
-  it("a verdict within the limit is shown, and the limit does not fire afterwards", async () => {
+  it("a limit that is not a usable delay falls back to the default, not to an instant failure", async () => {
+    line(SIGNED_A, () => new Promise(() => undefined), jwks, { timeoutMs: Infinity });
+    await wait(30);
+    expect(note()?.textContent).toBe("Checking the signature…");
+  });
+
+  it("unmounted while the keys are on their way: the verifier is never called", async () => {
+    let keys: (r: Response) => void = () => undefined;
+    let calls = 0;
+    const view = line(
+      SIGNED_A,
+      () => {
+        calls += 1;
+        return Promise.resolve(valid(2, "k2"));
+      },
+      () => new Promise<Response>((r) => (keys = r)),
+    );
+    await settle();
+    view.unmount();
+    keys(
+      new Response(JSON.stringify(JWKS), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    await settle();
+    expect(calls).toBe(0);
+  });
+
+  it("a verdict that comes before the limit is shown", async () => {
     line(
       SIGNED_A,
       () =>
