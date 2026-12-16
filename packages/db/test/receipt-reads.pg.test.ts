@@ -288,6 +288,26 @@ describePg("receipt reads (0119, real Postgres)", () => {
     }
   });
 
+  it("content the builder cannot form (a time with no payload form) reads held_for_review, and the writer refuses it too (C4 S1)", async () => {
+    for (const k of ["A", "B"] as const) {
+      const a = await succeeded(k);
+      const other = await succeeded(k);
+      // Setup only, as the owner with the guards off: a closed time no verifier would accept.
+      await pgx.adminPool.query(`begin;
+        alter table actions disable trigger user;
+        update actions set closed_at = 'infinity' where id = '${a}';
+        alter table actions enable trigger user;
+        commit;`);
+      expect(await reason(k, a)).toBe("held_for_review");
+      expect(await reason(k, a, ISS_NONE)).toBe("held_for_review");
+      // Only that action: another action of the org is answered as usual.
+      expect(await reason(k, other)).toBe("not_signed_yet");
+      // The writer's input refuses the same content: nothing can be signed for it.
+      expect(await code(signNow(k, await claimOf(k, a), 1, key1))).toBe("23514");
+      expect(await list(k, a)).toEqual([]);
+    }
+  });
+
   it("the size limit counts this issuer and the next receipt_version: 16384 bytes is not held, 16385 is", async () => {
     for (const k of ["A", "B"] as const) {
       const a = await succeeded(k);

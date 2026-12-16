@@ -11,12 +11,15 @@
 --   sandbox                 a sandbox action (never signed in v1);
 --   held_for_review         drift (content differs from the newest signature's while the basis is
 --                           not newer: 0117 refuses it as LRR05), or the payload of the next version
---                           with this issuer would be over 16 KiB;
+--                           with this issuer would be over 16 KiB, or the payload cannot be built
+--                           (a time with no payload form, which the writer refuses too);
 --   before_signing_started  no signature, no receipt_sign/receipt_resign job queued or claimed
 --                           (a pending job is signed once a key is usable, ADR-018a §2.5), and the
 --                           action's last recorded change is before the first activated_at of this
 --                           issuer's keys (or the issuer has no key);
 --   not_signed_yet          everything else (a job is pending, or signing is off).
+-- Not returned here: test_network (ADR-018 §7, contract `planned`). It comes with the x402
+-- test-network PR, which knows a test-network payment; until then this function never says it.
 -- An erased org's action is refused (LRR02 receipt_org_erased, as the writer refuses it), never
 -- answered with one of the reasons: none of them applies. The public lookup already excludes it
 -- (0097); the private receipt of an erased org (served with erased_at and no content) carries
@@ -65,7 +68,15 @@ BEGIN
    ORDER BY s.receipt_version DESC, s.signed_at DESC LIMIT 1;
   -- Only a closed execution has a payload form (receipt_time refuses an open one, 0116).
   IF a.execution_status IN ('SUCCEEDED', 'FAILED', 'UNKNOWN') THEN
-    content := public.receipt_payload_core(a.id);
+    -- The builder refuses a time with no payload form (receipt_time, 0116: check_violation, e.g. a
+    -- NULL or infinite closed_at or checked_at). Such content cannot be signed, and the writer's
+    -- receipt_sign_input refuses it the same way, so the reason is held_for_review rather than an
+    -- error that would fail the whole receipt read (C4 S1 on #1443). Only that refusal is caught.
+    BEGIN
+      content := public.receipt_payload_core(a.id);
+    EXCEPTION WHEN check_violation THEN
+      RETURN 'held_for_review';
+    END;
     IF latest_payload IS NOT NULL
        AND content = pg_catalog.convert_from(latest_payload, 'UTF8')::jsonb - 'iss' - 'receipt_version' THEN
       RETURN NULL;

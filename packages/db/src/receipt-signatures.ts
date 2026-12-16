@@ -47,7 +47,10 @@ export async function listReceiptSignatures(
     );
 }
 
-/** ADR-018 §2 and §7 (amended #1388): why the current content is not signed. */
+/**
+ * ADR-018 §2 and §7 (amended #1388): why the current content is not signed. `test_network` (a
+ * contract value, `planned`) is not returned yet: it comes with the x402 test-network PR.
+ */
 export type ReceiptUnsignedReason =
   "sandbox" | "held_for_review" | "before_signing_started" | "not_signed_yet";
 

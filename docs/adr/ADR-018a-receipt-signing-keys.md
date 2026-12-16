@@ -204,7 +204,9 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   scoped with `app_org_visible`) gives ADR-018 §2's `unsigned_reason` from stored rows with the
   writer's own rules: `null` when the builder's content equals the newest stored payload's;
   `sandbox`; `held_for_review` for drift (content differs, basis not newer: what step 6 refuses as
-  `receipt_drift`) or a next-version payload over 16 KiB with that issuer; `before_signing_started`
+  `receipt_drift`), a next-version payload over 16 KiB with that issuer, or a payload that cannot
+  be built (a time with no payload form: `receipt_time` refuses it for the writer too, so the read
+  says `held_for_review` instead of failing; C4 S1 on #1443); `before_signing_started`
   when there is no signature, no `receipt_sign` or `receipt_resign` job is queued or claimed (a
   pending job is signed once a key is usable, §2.5), and the action's last recorded change
   precedes that issuer's first `activated_at` (or it has no key); otherwise `not_signed_yet`. The
