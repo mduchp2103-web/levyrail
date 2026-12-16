@@ -39,3 +39,13 @@ export { compareReceipt, instantMs } from "./receipt/compare.js";
 export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
 export { verifyReceiptSignatures } from "./receipt/verdict.js";
 export type { ReceiptResult, ReceiptVerdict } from "./receipt/verdict.js";
+export {
+  inclusionPath,
+  inclusionPathLength,
+  leafHash,
+  nodeHash,
+  rootFromInclusionPath,
+  treeHash,
+} from "./anchor/merkle.js";
+export { ANCHOR_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
+export type { AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";
