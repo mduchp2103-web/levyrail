@@ -5,9 +5,7 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
-import { titleOf } from "../src/page-title.js";
 import { navigate } from "../src/router.js";
-import { PINNED, sectionGroups } from "../src/sections.js";
 
 /**
  * The sidebar in groups (IA, #278 7744164532): one navigation, each group a list named by its
@@ -108,7 +106,7 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     await screen.findByRole("heading", { level: 1, name: "Budget" });
     expect(current()).toEqual(["Budget"]);
     act(() => {
-      within(nav).getByRole("link", { name: PINNED.label }).click();
+      within(nav).getByRole("link", { name: "Usage and kill switch" }).click();
     });
     await screen.findByRole("heading", { level: 1, name: "Usage and kill switch" });
     expect(current()).toEqual(["Usage and kill switch"]);
@@ -127,27 +125,28 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
   });
 });
 
-describe("the route map", () => {
-  it("every link leads to a page the app shows, and no group is empty", () => {
-    for (const on of [
-      { install: false, members: false },
-      { install: true, members: true },
-    ]) {
-      // The members page exists only behind its flag, as in the app.
-      if (on.members) vi.stubEnv("VITE_MEMBERS", "1");
-      const groups = sectionGroups(on);
-      expect(groups.every((g) => g.links.length > 0)).toBe(true);
-      for (const link of [...groups.flatMap((g) => g.links), PINNED])
-        expect(titleOf(link.to)).not.toBe("Page not found · Levyrail");
-    }
-    expect(sectionGroups({ install: true, members: false })[0]?.links.map((l) => l.to)).toEqual([
-      "/start",
-      "/install",
-    ]);
-    expect(sectionGroups({ install: false, members: false }).map((g) => g.id)).not.toContain(
-      "clients",
-    );
-  });
+describe("every link of the sidebar", () => {
+  it.each(["a", "b"] as const)(
+    "workspace %s: leads to a page the app shows, flags on",
+    async (account) => {
+      vi.stubEnv("VITE_MEMBERS", "1");
+      vi.stubEnv("VITE_MCP_URL", "https://mcp.example");
+      show(account);
+      await screen.findByRole("heading", { level: 1, name: "Approvals" });
+      const nav = within(screen.getByRole("banner")).getByRole("navigation");
+      const links = within(nav).getAllByRole("link");
+      expect(links.map((a) => a.textContent)).toContain("Install");
+      expect(links.map((a) => a.textContent)).toContain("Members");
+      for (const link of links) {
+        act(() => {
+          link.click();
+        });
+        const h1 = await screen.findByRole("heading", { level: 1 });
+        expect(h1.textContent).not.toBe("Page not found");
+        expect(window.location.pathname).toBe(link.getAttribute("href"));
+      }
+    },
+  );
 });
 
 const css = readFileSync(

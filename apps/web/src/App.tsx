@@ -38,7 +38,6 @@ import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
 import { createOnboardingApi } from "./onboarding.js";
-import { PINNED, sectionGroups } from "./sections.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
@@ -432,26 +431,58 @@ export function App({ client, humanCheck }: AppProps) {
             data-open={menu.open || undefined}
             onClick={menu.chosen}
           >
-            {sectionGroups({
-              install: mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null,
-              members: membersOn(),
-            }).map((group) => (
-              <div className="nav-group" key={group.id}>
-                <p className="nav-group-label" id={`nav-${group.id}`}>
-                  {group.label}
-                </p>
-                <ul aria-labelledby={`nav-${group.id}`}>
-                  {group.links.map((link) => (
-                    <li key={link.to}>
-                      <Link to={link.to}>{link.label}</Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-            {/* One click from every page (#278 7744164532): the switch keeps its own confirmation. */}
+            {/* The sections in groups (IA, #278 7744164532). A group with no live page is left
+                out (Clients has none yet); a page joins its group behind its flag. Paths and
+                names are the pages' own, so bookmarks keep working. */}
+            <NavGroup id="overview" label="Overview">
+              <li>
+                <Link to="/start">Get started</Link>
+              </li>
+              {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
+                <li>
+                  <Link to="/install">Install</Link>
+                </li>
+              )}
+            </NavGroup>
+            <NavGroup id="activity" label="Activity">
+              <li>
+                <Link to="/">Approvals</Link>
+              </li>
+            </NavGroup>
+            <NavGroup id="agents" label="Agents">
+              <li>
+                <Link to="/policy">Policy</Link>
+              </li>
+              <li>
+                <Link to="/budget">Budget</Link>
+              </li>
+              <li>
+                <Link to={WALLETS_PATH}>Wallets</Link>
+              </li>
+            </NavGroup>
+            <NavGroup id="connections" label="Connections">
+              <li>
+                <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
+              </li>
+            </NavGroup>
+            <NavGroup id="reports" label="Reports">
+              <li>
+                <Link to={REPORT_PATH}>Report</Link>
+              </li>
+            </NavGroup>
+            <NavGroup id="settings" label="Settings">
+              <li>
+                <Link to="/keys">API keys</Link>
+              </li>
+              {membersOn() && (
+                <li>
+                  <Link to={MEMBERS_PATH}>Members</Link>
+                </li>
+              )}
+            </NavGroup>
+            {/* One click from every page: the switch itself keeps its own confirmation. */}
             <p className="nav-pinned">
-              <Link to={PINNED.to}>{PINNED.label}</Link>
+              <Link to="/usage">Usage and kill switch</Link>
             </p>
           </nav>
           <div className="account">
@@ -559,5 +590,17 @@ function route(
         </Link>
       </p>
     </>
+  );
+}
+
+/** One group of the sidebar: a list named by its label, shown above it where there is room. */
+function NavGroup({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="nav-group">
+      <p className="nav-group-label" id={`nav-${id}`}>
+        {label}
+      </p>
+      <ul aria-labelledby={`nav-${id}`}>{children}</ul>
+    </div>
   );
 }
