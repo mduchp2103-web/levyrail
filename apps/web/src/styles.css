@@ -172,6 +172,29 @@ header nav a[aria-current="page"] {
   color: var(--bg);
   font-weight: 600;
 }
+/* The sections in groups (IA, #278 7744164532). In a row (641–959px) the groups sit side by side
+   and their names are for screen readers only; in the column (960px and up) and in the ☰ drawer
+   each name stands above its links. Usage and the kill switch stay apart, at the end. */
+header nav .nav-group,
+header nav ul {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+header nav .nav-pinned {
+  display: flex;
+  margin: 0;
+}
+.nav-group-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* The ☰ button of a phone (mobile-menu.ts); a wider screen shows the sections themselves. */
 .menu-toggle {
   display: none;
@@ -241,6 +264,31 @@ header > [role="alert"] {
   }
   header nav[data-open] a {
     border-radius: 8px;
+  }
+  header nav[data-open] .nav-group,
+  header nav[data-open] ul {
+    flex-direction: column;
+  }
+  header nav[data-open] .nav-group + .nav-group,
+  header nav[data-open] .nav-pinned {
+    margin-top: 8px;
+  }
+  header nav[data-open] .nav-pinned {
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+  header nav[data-open] .nav-group-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    margin: 0;
+    padding: 4px 12px 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
   /* The sign-out stays beside the logo; who is signed in, and where, goes under the sections. */
   header .account {
@@ -396,6 +444,31 @@ header > [role="alert"] {
   }
   header nav a {
     border-radius: 10px;
+  }
+  header nav .nav-group,
+  header nav ul {
+    flex-direction: column;
+  }
+  header nav .nav-group + .nav-group {
+    margin-top: 12px;
+  }
+  header nav .nav-group-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    margin: 0;
+    padding: 0 12px 2px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  header nav .nav-pinned {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
   }
   header .account {
     margin: auto 0 0;

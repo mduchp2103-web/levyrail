@@ -38,6 +38,7 @@ import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
 import { createOnboardingApi } from "./onboarding.js";
+import { PINNED, sectionGroups } from "./sections.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
@@ -431,23 +432,27 @@ export function App({ client, humanCheck }: AppProps) {
             data-open={menu.open || undefined}
             onClick={menu.chosen}
           >
-            <Link to="/start">Get started</Link>{" "}
-            {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
-              <>
-                <Link to="/install">Install</Link>{" "}
-              </>
-            )}
-            <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>{" "}
-            <Link to="/usage">Usage and kill switch</Link> <Link to="/budget">Budget</Link>{" "}
-            <Link to="/policy">Policy</Link> <Link to={REPORT_PATH}>Report</Link>{" "}
-            <Link to={WALLETS_PATH}>Wallets</Link>{" "}
-            <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
-            {membersOn() && (
-              <>
-                {" "}
-                <Link to={MEMBERS_PATH}>Members</Link>
-              </>
-            )}
+            {sectionGroups({
+              install: mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null,
+              members: membersOn(),
+            }).map((group) => (
+              <div className="nav-group" key={group.id}>
+                <p className="nav-group-label" id={`nav-${group.id}`}>
+                  {group.label}
+                </p>
+                <ul aria-labelledby={`nav-${group.id}`}>
+                  {group.links.map((link) => (
+                    <li key={link.to}>
+                      <Link to={link.to}>{link.label}</Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            {/* One click from every page (#278 7744164532): the switch keeps its own confirmation. */}
+            <p className="nav-pinned">
+              <Link to={PINNED.to}>{PINNED.label}</Link>
+            </p>
           </nav>
           <div className="account">
             <span>

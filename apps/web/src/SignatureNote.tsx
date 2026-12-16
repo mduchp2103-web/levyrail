@@ -56,10 +56,11 @@ const REASONS: Readonly<Record<string, "sandbox" | "held" | "before_signing" | "
  * PR, with the receipt-keys route).
  */
 export function unsignedVerdict(
-  signatures: readonly unknown[] | undefined,
+  signatures: readonly unknown[] | null | undefined,
   reason: string | null | undefined,
 ): SignatureVerdict | null {
-  if (signatures === undefined || signatures.length > 0) return null;
+  // Anything but an array (absent, or a malformed `null`) shows no line: it fails closed (C7 #1416).
+  if (!Array.isArray(signatures) || signatures.length > 0) return null;
   const known =
     typeof reason === "string" && Object.hasOwn(REASONS, reason) ? REASONS[reason] : undefined;
   return { kind: "unsigned", reason: known ?? "other" };
