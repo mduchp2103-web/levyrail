@@ -419,7 +419,7 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
       `update receipt_anchor_events set seq = seq where batch_id = '${b}'`,
       `delete from receipt_anchor_events where batch_id = '${b}'`,
       "truncate receipt_anchor_events",
-      "truncate receipt_anchor_attempts",
+      "truncate receipt_anchor_attempts cascade",
     ])
       await expectDbError(q(stmt), /append-only/);
     // The erasure switch alone does not open the delete of a leaf: its org must be erased.

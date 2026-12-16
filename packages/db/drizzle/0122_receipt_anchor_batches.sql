@@ -85,7 +85,7 @@ GRANT SELECT ON receipt_anchor_leaves TO levyrail_app;
 CREATE POLICY receipt_anchor_leaves_read ON "receipt_anchor_leaves" FOR SELECT TO levyrail_app
   USING (app_org_visible(org_id));
 --> statement-breakpoint
--- receipt_anchor_guard (0121) with one branch added: a leaf is deleted by erasure (levyrail.erasure
+-- receipt_anchor_guard (0121, with its check of an event's attempt) with one branch added: a leaf is deleted by erasure (levyrail.erasure
 -- on, its org erased), as erasure_apply does below. Batches and leaves are owner-inserted and
 -- append-only like the events.
 CREATE OR REPLACE FUNCTION receipt_anchor_guard() RETURNS trigger
@@ -105,6 +105,15 @@ BEGIN
     IF TG_TABLE_NAME = 'receipt_anchor_attempts'
        AND (n -> 'sent_at' <> 'null'::jsonb OR n -> 'fee_paid' <> 'null'::jsonb) THEN
       RAISE EXCEPTION 'receipt_anchor_attempts: an attempt is recorded before it is sent (sent_at and fee_paid null)'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF TG_TABLE_NAME = 'receipt_anchor_events' AND n -> 'attempt_id' <> 'null'::jsonb
+       AND NOT EXISTS (
+         SELECT 1 FROM public.receipt_anchor_attempts a
+          WHERE a.id = (n ->> 'attempt_id')::uuid
+            AND a.batch_id = (n ->> 'batch_id')::uuid
+            AND a.chain = n ->> 'chain') THEN
+      RAISE EXCEPTION 'receipt_anchor_events: the attempt is not one of the event''s batch and chain'
         USING ERRCODE = 'check_violation';
     END IF;
     IF TG_NARGS = 0 THEN
