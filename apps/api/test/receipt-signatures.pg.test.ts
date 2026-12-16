@@ -148,7 +148,12 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
   };
 
   /** One verifier run with one passing page read of this address class, and its event. */
-  const verify = (t: DelegatedTenant, actionId: string, addressClass: "public" | "dev_allowed") =>
+  const verify = (
+    t: DelegatedTenant,
+    actionId: string,
+    addressClass: "public" | "dev_allowed",
+    at: Date = T0,
+  ) =>
     withOrg(pgx.admin, t.org, async (tx) => {
       const [job] = await tx
         .insert(jobs)
@@ -164,7 +169,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
           result: "pass",
           addressClass,
           evidence: {
-            fetched_at: T0.toISOString(),
+            fetched_at: at.toISOString(),
             url: CHECK_URL,
             final_url: CHECK_URL,
             redirects: [],
@@ -175,7 +180,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
             checks: { status: true, body_contains: null, body_sha256: null },
             error: null,
           },
-          checkedAt: T0,
+          checkedAt: at,
         })
         .returning();
       const [a] = await tx.select().from(actions).where(eq(actions.id, actionId));
@@ -188,7 +193,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
         actorKind: "system",
         source: "verifier",
         data: { results: [row?.id ?? ""] },
-        occurredAt: T0,
+        occurredAt: at,
       });
       await tx.execute(sql`select finish_job(${job?.id ?? ""}::uuid, 'cancelled', null)`);
     });
@@ -213,8 +218,10 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
       );
       for (const x of claims) claimed.set(x.action_id, x);
     }
+    // One open signing job per action: a claim is used once, a later version needs a later job.
     const c = claimed.get(actionId);
     if (c === undefined) throw new Error("no receipt_sign job was claimed");
+    claimed.delete(actionId);
     const [p] = await withOrg(pgx.worker, t.org, (tx) =>
       queryRows<{ p: Record<string, Json> }>(
         tx,
@@ -302,6 +309,8 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
     const pb = await signIt(b, mb.action, 1);
     const seenA = ActionReceiptV1.parse(await (await private_(ma)).json());
     const seenB2 = ActionReceiptV1.parse(await (await private_(mb)).json());
+    expect(seenA.signatures).toHaveLength(1);
+    expect(seenB2.signatures).toHaveLength(1);
     checkJws(seenA.signatures?.[0]?.jws ?? "", pa);
     checkJws(seenB2.signatures?.[0]?.jws ?? "", pb);
     expect(seenA.signatures?.[0]?.jws).not.toBe(seenB2.signatures?.[0]?.jws);
@@ -329,6 +338,47 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
     expect(Object.hasOwn(pub, "unsigned_reason")).toBe(false);
   });
 
+  it("a receipt whose content moved after signing keeps its older signature and says not_signed_yet; a second version is listed first", async () => {
+    const t = await delegatedTenant(pgx, `SgM${String(++n)}`, 1_000_000n);
+    const other = await delegatedTenant(pgx, `SgO${String(++n)}`, 1_000_000n);
+    const m = await made(t);
+    const mo = await made(other);
+    const p1 = await signIt(t, m.action, 1);
+    await signIt(other, mo.action, 1);
+    const publicId = await publish(t, m.action, true);
+    const publicIdOther = await publish(other, mo.action, true);
+    const pubOtherBefore: unknown = await (
+      await app.request(`/public/receipts/${publicIdOther}`)
+    ).json();
+    // A second verification changes the content: version 1 stays, the current content is not signed.
+    await verify(t, m.action, "public", new Date(T0.getTime() + 5000));
+    const priv = ActionReceiptV1.parse(await (await private_(m)).json());
+    expect(priv.signatures).toHaveLength(1);
+    expect(priv.unsigned_reason).toBe("not_signed_yet");
+    checkJws(priv.signatures?.[0]?.jws ?? "", p1);
+    const pub = PublicReceiptV1.parse(
+      await (await app.request(`/public/receipts/${publicId}`)).json(),
+    );
+    expect(pub.signatures).toEqual(priv.signatures);
+    expect(pub.unsigned_reason).toBe("not_signed_yet");
+    // Version 2 is signed: both versions are listed, newest first, and the content is signed.
+    const p2 = await signIt(t, m.action, 2);
+    const both = ActionReceiptV1.parse(await (await private_(m)).json());
+    expect(both.unsigned_reason).toBeNull();
+    expect(both.signatures?.map((x) => x.receipt_version)).toEqual([2, 1]);
+    checkJws(both.signatures?.[0]?.jws ?? "", p2);
+    checkJws(both.signatures?.[1]?.jws ?? "", p1);
+    const pub2 = PublicReceiptV1.parse(
+      await (await app.request(`/public/receipts/${publicId}`)).json(),
+    );
+    expect(pub2.signatures).toEqual(both.signatures);
+    expect(pub2.unsigned_reason).toBeNull();
+    // The other tenant's public receipt did not move.
+    expect(await (await app.request(`/public/receipts/${publicIdOther}`)).json()).toEqual(
+      pubOtherBefore,
+    );
+  });
+
   it("an erased org's receipt carries neither field (no oracle), the other tenant's is unchanged", async () => {
     const a = await delegatedTenant(pgx, `SgE${String(++n)}`, 1_000_000n);
     const b = await delegatedTenant(pgx, `SgF${String(++n)}`, 1_000_000n);
@@ -337,6 +387,13 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
     await signIt(a, ma.action, 1);
     await signIt(b, mb.action, 1);
     const beforeB: unknown = await (await private_(mb)).json();
+    const publicIdA = await publish(a, ma.action, true);
+    const publicIdB = await publish(b, mb.action, true);
+    const pubBBefore: unknown = await (await app.request(`/public/receipts/${publicIdB}`)).json();
+    expect(
+      PublicReceiptV1.parse(await (await app.request(`/public/receipts/${publicIdA}`)).json())
+        .signatures,
+    ).toHaveLength(1);
     expect(ActionReceiptV1.parse(await (await private_(ma)).json()).signatures).toHaveLength(1);
     // As `erase_account()` does it: lock, marker, redaction.
     await pgx.admin.transaction(async (tx) => {
@@ -357,5 +414,10 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
     expect(Object.hasOwn(body, "signatures")).toBe(false);
     expect(Object.hasOwn(body, "unsigned_reason")).toBe(false);
     expect(await (await private_(mb)).json()).toEqual(beforeB);
+    // The public link of the erased org's action is the generic 404 with no signature in it.
+    const pubA = await app.request(`/public/receipts/${publicIdA}`);
+    expect(pubA.status).toBe(404);
+    expect(await pubA.text()).not.toContain("jws");
+    expect(await (await app.request(`/public/receipts/${publicIdB}`)).json()).toEqual(pubBBefore);
   });
 });
