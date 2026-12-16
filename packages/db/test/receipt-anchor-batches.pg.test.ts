@@ -61,11 +61,11 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
         [kind, batch, chain],
       )
     ).rows[0]?.id ?? "";
-  /** A batch for a new past day: cut at midnight UTC, period the day before. */
-  const batch = async (treeSize = 16) => {
+  /** A batch for a new day, cut at midnight UTC (period the day before), after every signature. */
+  const batch = async (treeSize = 16, year = 2100) => {
     day += 1;
-    const cut = new Date(Date.UTC(2026, 0, 1 + day));
-    const period = new Date(Date.UTC(2026, 0, day)).toISOString().slice(0, 10);
+    const cut = new Date(Date.UTC(year, 0, 1 + day));
+    const period = new Date(Date.UTC(year, 0, day)).toISOString().slice(0, 10);
     const r = await q<{ id: string }>(
       `insert into receipt_anchor_batches (id, period, cut_at, tree_size, root, build_job_id)
        values (gen_random_uuid(), $1, $2, $3, $4, $5) returning id`,
@@ -429,6 +429,32 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
     // The largest batch (2^20 leaves) has the longest path: 20 hashes, 640 bytes.
     await at(await batch(1_048_576), 1_048_575, 640);
     await expectDbError(at(big, 63, 192), /batch_index_key/);
+  });
+
+  it("a leaf's signature was made before its batch's cut (the anchor says it existed then)", async () => {
+    const past = await batch(16, 2025);
+    const leafIn = async (b: string, k: "A" | "B" = "A") =>
+      leaf({ org: ten[k].org, signature: await sign(k), action: ten[k].action, batch: b });
+    await expectDbError(leafIn(past), /signed before its batch's cut/);
+    await expectDbError(leafIn(past, "B"), /signed before its batch's cut/);
+    // The batch of the signature's own day (cut at the next UTC midnight) takes it.
+    const sig = await sign("A");
+    const now = await q<{ cut: string; period: string }>(
+      `select to_char(date_trunc('day', s.signed_at, 'UTC') + interval '1 day', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as cut,
+              to_char(date_trunc('day', s.signed_at, 'UTC'), 'YYYY-MM-DD') as period
+         from receipt_signatures s where s.id = $1`,
+      [sig],
+    );
+    const tomorrow =
+      (
+        await q<{ id: string }>(
+          `insert into receipt_anchor_batches (id, period, cut_at, tree_size, root, build_job_id)
+         values (gen_random_uuid(), $1, $2, 16, $3, $4) returning id`,
+          [now.rows[0]?.period, now.rows[0]?.cut, randomBytes(32), await job()],
+        )
+      ).rows[0]?.id ?? "";
+    await leaf({ org: ten.A.org, signature: sig, action: ten.A.action, batch: tomorrow });
+    await leafIn(await batch());
   });
 
   it("append-only: batches, leaves and events refuse update, delete and truncate, even for the owner", async () => {
