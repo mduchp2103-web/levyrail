@@ -28,7 +28,10 @@ interface Vector {
 const read = (file: string): unknown =>
   JSON.parse(
     // vitest runs in apps/web (vite.config.ts); the vectors are C3's, at the repository root
-    readFileSync(join(process.cwd(), "../../tests/contract/fixtures/signed-receipts", file), "utf8"),
+    readFileSync(
+      join(process.cwd(), "../../tests/contract/fixtures/signed-receipts", file),
+      "utf8",
+    ),
   );
 const { cases } = read("receipts.json") as { cases: readonly Vector[] };
 const { jwks } = read("jws.json") as { jwks: { main: unknown } };
@@ -46,7 +49,10 @@ const A = vector("valid on the public receipt");
 const B = vector("a public receipt of another type, without execution or status");
 
 const json = (body: unknown) =>
-  new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
 
 /** A signed-out reader at /r/<id>: the receipts by public id, the test keys, every request kept. */
 function open(publicId: string, receipts: Record<string, unknown>) {
@@ -128,5 +134,34 @@ describe("public receipt: the verifier is wired at /r", () => {
     open("pub_b", { pub_b: { ...B, signatures: A.signatures } });
     const note = await lineSaying("This signature does not check out");
     expect(note.textContent).not.toContain("Signed by Levyrail");
+  });
+
+  it("a revoked key: no longer trusted, with the key set's own date", async () => {
+    vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
+    // C3's private-receipt vector, shown as a public receipt: a revoked key gives no payload, so
+    // the shape of the receipt shown is never compared.
+    const revoked = vector("a revoked key");
+    const verification = revoked.verification as { status: string; results: unknown[] };
+    open("pub_r", {
+      pub_r: {
+        ...revoked,
+        schema: "levyrail.public_receipt.v1",
+        target: { host: "shop-a.example.com" },
+        verification: { status: verification.status, checks: verification.results },
+      },
+    });
+    const note = await lineSaying(
+      "Signature no longer trusted: Levyrail revoked this key on 2026-12-20",
+    );
+    expect(note.textContent).not.toContain("Signed by Levyrail");
+  });
+
+  it("an older version signed, the content newer: not signed yet, version 1 named", async () => {
+    vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
+    open("pub_o", { pub_o: vector("reason set on the public receipt") });
+    const note = await lineSaying(
+      "Not signed yet: this content is newer than version 1, which was signed by Levyrail",
+    );
+    expect(note.textContent).toContain("What is shown here is not covered by that signature.");
   });
 });
