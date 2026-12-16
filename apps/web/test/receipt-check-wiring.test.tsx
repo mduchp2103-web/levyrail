@@ -4,7 +4,8 @@
 // - Unset, or not a bare https origin: no check. Signed receipts show no line, and the keys are
 //   never asked.
 // - Set: C3's shared vectors (tests/contract/fixtures/signed-receipts, TEST keys only) read
-//   "Signed by Levyrail".
+//   "Signed by Levyrail"; a newer valid version over an earlier one signed by a revoked key adds
+//   the note "an earlier version's signature used a revoked key" (ADR-018 §7, `earlier_revoked`).
 // - Another issuer, content the payload does not hold, or a signature moved from one receipt to
 //   another all read "does not check out", never "signed".
 // Two tenants (rule 16): receipts of two orgs on two sites, each checked against its own content.
@@ -154,6 +155,36 @@ describe("public receipt: the verifier is wired at /r", () => {
       "Signature no longer trusted: Levyrail revoked this key on 2026-12-20",
     );
     expect(note.textContent).not.toContain("Signed by Levyrail");
+  });
+
+  it.each([
+    ["v1 by a revoked key, v2 valid", "Signed by Levyrail (version 2)"],
+    ["v1 by a revoked key, v2 by a retired key", "Signed by Levyrail (version 2)"],
+  ])("%s: signed, with the earlier revoked key noted", async (name, words) => {
+    vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
+    // C3's private-receipt vectors in the public receipt's shape (ADR-018 §2.5): the target's
+    // host, the verification results as checks, no evidence level.
+    const priv = { ...vector(name) };
+    delete priv.evidence_level;
+    const verification = priv.verification as { status: string; results: unknown[] };
+    const target = priv.target as { host: string };
+    open("pub_e", {
+      pub_e: {
+        ...priv,
+        schema: "levyrail.public_receipt.v1",
+        target: { host: target.host },
+        verification: { status: verification.status, checks: verification.results },
+      },
+    });
+    const note = await lineSaying(words);
+    expect(note.textContent).toContain("Note: an earlier version's signature used a revoked key.");
+  });
+
+  it("a valid signature with no earlier revoked key: no note", async () => {
+    vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
+    open("pub_a", both);
+    const note = await lineSaying("Signed by Levyrail (version 1)");
+    expect(note.textContent).not.toContain("revoked");
   });
 
   it("an older version signed, the content newer: not signed yet, version 1 named", async () => {
