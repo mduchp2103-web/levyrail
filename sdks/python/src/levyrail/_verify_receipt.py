@@ -170,22 +170,29 @@ def _refuse_constant(name: str) -> Any:
     raise ValueError(f"{name} is not JSON")
 
 
-def _json(b: bytes) -> Any:
+def _json(b: bytes, parse_int: Callable[[str], Any] | None = None) -> Any:
     """UTF-8 JSON as JSON.parse reads it, or raises ValueError: a byte order mark stays in the text
     and is refused, and NaN and Infinity are not JSON."""
-    return json.loads(b.decode("utf-8"), parse_constant=_refuse_constant)
+    return json.loads(b.decode("utf-8"), parse_int=parse_int, parse_constant=_refuse_constant)
 
 
 def verify_receipt(
-    jws: str, jwks: Any, *, expected_issuer: str = LEVYRAIL_ISSUER
+    jws: str, jwks: Any, *, expected_issuer: str | None = LEVYRAIL_ISSUER
 ) -> SignatureVerdict:
     """Verifies one compact JWS of a Levyrail receipt (ADR-018 §6) with a saved JWKS, off-line. The
     steps: parse the compact form and the exact header, find the `kid`, check the Ed25519 signature,
     parse the payload and require it to be in RFC 8785 form, check the issuer (both the JWKS's
-    `issuer` and the payload's `iss` must equal `expected_issuer`), apply the key's status.
+    `issuer` and the payload's `iss` must equal `expected_issuer`; None means `LEVYRAIL_ISSUER`, as
+    null does in the TypeScript SDK), apply the key's status.
 
-    Untrusted input never raises: each failure is one result. Raises ImportError only when the
-    optional `cryptography` package is missing (`pip install levyrail[verify]`)."""
+    Untrusted input never raises: each failure is one result. Raises ImportError when the optional
+    `cryptography` package is missing (`pip install levyrail[verify]`), and lets through
+    `cryptography.exceptions.UnsupportedAlgorithm` when its OpenSSL has no Ed25519, as the
+    TypeScript SDK rethrows `NotSupportedError`: neither is a property of the input.
+
+    On Python before 3.12, `kid` may be None for a header nested beyond about 1000 levels (the
+    parser's recursion limit); the result is `malformed` either way."""
+    issuer = LEVYRAIL_ISSUER if expected_issuer is None else expected_issuer
     load = _load_ed25519()
     if not isinstance(jws, str) or len(jws) > _MAX_JWS:
         return SignatureVerdict("malformed", None)
@@ -201,7 +208,9 @@ def verify_receipt(
 
     # The header is exactly the RFC 8785 form of {alg, kid, typ}: no `crit`, `b64`, `jku` or other.
     try:
-        header = _json(header_bytes)
+        # Numbers as floats, as JSON.parse reads them: only `kid` is used and the exact bytes are
+        # checked next, so a long integer member must not hit Python's int digit limit.
+        header = _json(header_bytes, parse_int=float)
     except (ValueError, RecursionError):
         return SignatureVerdict("malformed", None)
     kid = header.get("kid") if isinstance(header, dict) else None
@@ -231,7 +240,7 @@ def verify_receipt(
         return SignatureVerdict("malformed", kid)
     payload = checked.payload
 
-    if payload["iss"] != expected_issuer or jwks.get("issuer") != expected_issuer:
+    if payload["iss"] != issuer or jwks.get("issuer") != issuer:
         return SignatureVerdict("wrong_issuer", kid, untrusted_payload=payload)
 
     if status == "active":

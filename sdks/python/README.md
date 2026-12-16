@@ -145,13 +145,16 @@ canonicalizer and the payload check need no crypto library; checking the signatu
 - `levyrail.verify_receipt(jws, jwks, expected_issuer=...)` checks one compact JWS off-line
   against a JWKS you hold (a saved copy of `GET /.well-known/levyrail-receipt-keys.json`); it never
   fetches a key. `expected_issuer` defaults to `levyrail.LEVYRAIL_ISSUER`
-  (`https://api.levyrail.com`); the JWKS's `issuer` and the payload's `iss` must both equal it. It
-  returns a frozen `SignatureVerdict`: `result` (`valid`, `valid_key_retired`, `key_revoked`,
-  `unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`), the header's `kid` once
-  readable, the `payload` only for `valid` and `valid_key_retired`, and for `key_revoked` and
-  `wrong_issuer` an `untrusted_payload` that must never be shown as signed. Bad input is a result,
-  never an exception; without `cryptography` installed the call raises `ImportError`, and
-  `import levyrail` still works.
+  (`https://api.levyrail.com`, also when `None`); the JWKS's `issuer` and the payload's `iss` must
+  both equal it. It returns a frozen `SignatureVerdict`: `result` (`valid`, `valid_key_retired`,
+  `key_revoked`, `unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`), the header's
+  `kid` once readable, the `payload` only for `valid` and `valid_key_retired`, and for
+  `key_revoked` and `wrong_issuer` an `untrusted_payload` that must never be shown as signed. Bad
+  input is a result, never an exception; without `cryptography` installed the call raises
+  `ImportError`, and `import levyrail` still works. A `cryptography` whose OpenSSL lacks Ed25519
+  raises its `UnsupportedAlgorithm`, as the TypeScript SDK throws without Web Crypto Ed25519. On
+  Python before 3.12, `kid` may be None for a header nested beyond about 1000 levels; the result
+  is `malformed` either way.
 
 All three run the shared cases of `tests/contract/fixtures/signed-receipts/` (`canonicalize.json`,
 `payloads.json`, `jws.json`), the same files the TypeScript SDK runs, so the two give the same

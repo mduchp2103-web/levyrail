@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
@@ -66,6 +67,23 @@ def test_the_vectors_reach_every_result() -> None:
 def test_expects_the_production_issuer_unless_told_otherwise() -> None:
     assert LEVYRAIL_ISSUER == "https://api.levyrail.com"
     assert verify_receipt(GOOD, MAIN).result == "valid"
+
+
+def test_no_issuer_means_the_production_issuer() -> None:
+    assert verify_receipt(GOOD, MAIN, expected_issuer=None).result == "valid"
+    other = {**MAIN, "issuer": "https://api.example.com"}
+    assert verify_receipt(GOOD, other, expected_issuer=None).result == "wrong_issuer"
+
+
+def test_an_engine_without_ed25519_is_an_error_not_a_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unsupported(data: bytes) -> Ed25519PublicKey:
+        raise UnsupportedAlgorithm("ed25519 is not supported by this version of OpenSSL.")
+
+    monkeypatch.setattr(Ed25519PublicKey, "from_public_bytes", staticmethod(unsupported))
+    with pytest.raises(UnsupportedAlgorithm):
+        verify_receipt(GOOD, MAIN)
 
 
 def test_the_verdict_is_frozen() -> None:
@@ -192,6 +210,15 @@ def test_a_header_that_is_not_json_with_a_kid_gives_no_kid(header: bytes) -> Non
 )
 def test_a_well_signed_payload_that_is_not_one_is_malformed(payload: bytes) -> None:
     assert verify_receipt(sign(HEADER, payload), JWKS) == SignatureVerdict("malformed", KID)
+
+
+def test_a_header_nested_deeply_is_malformed_with_or_without_its_kid() -> None:
+    # Python before 3.12 reaches its recursion limit here and reads no kid; 3.12+ and TS read it.
+    deep = HEADER[:-1] + b',"x":' + b"[" * 1100 + b"]" * 1100 + b"}"
+    v = verify_receipt(sign(deep, canonical_bytes(good_payload())), JWKS)
+    assert v.result == "malformed"
+    assert v.kid in (KID, None)
+    assert v.payload is None and v.untrusted_payload is None
 
 
 def test_a_float_version_in_otherwise_jcs_form_is_malformed() -> None:
