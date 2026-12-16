@@ -1,7 +1,7 @@
 // The comparison of a signed payload with the receipt a reader is shown (ADR-018 §6 "Against a
 // shown receipt", amended by #1388). It reads only the fields listed there, from either receipt
 // shape, and names every field that differs. Off-line and pure: no network, no clock.
-import type { SignedCheck, SignedReceiptPayload } from "./payload.js";
+import { SIGNED_RECEIPT_V2, type SignedCheck, type SignedReceiptPayload } from "./payload.js";
 
 const PRIVATE = "levyrail.receipt.v1";
 const PUBLIC = "levyrail.public_receipt.v1";
@@ -12,7 +12,12 @@ export type ComparedField =
   | "action_id"
   | "type"
   | "snapshot.hash"
+  /**
+   * When the signed payload has no `target`, a shown host is unsigned (a generic action's host is
+   * not compared): a UI renders a host as signed only from `verdict.payload.target`.
+   */
   | "target.host"
+  | "undoes"
   | "execution.status"
   | "execution.closed_at"
   | "verification.status"
@@ -27,9 +32,9 @@ export type Comparison =
 export interface CompareOptions {
   /**
    * Compare only what no later version can change (ADR-018 §6 step 4, `unsigned_reason` set):
-   * `action_id`, `type`, `snapshot.hash`, `target.host`, and, under a final signed execution
-   * status (`SUCCEEDED`, `FAILED`), the execution status and `closed_at` where the receipt shows
-   * them.
+   * `action_id`, `type`, `snapshot.hash`, `target.host`, `undoes`, and, under a final signed
+   * execution status (`SUCCEEDED`, `FAILED`), the execution status and `closed_at` where the
+   * receipt shows them.
    */
   readonly fixedOnly?: boolean;
 }
@@ -79,9 +84,27 @@ const sameInstant = (a: unknown, b: unknown): boolean => {
   return x !== null && x === instantMs(b);
 };
 
-/** Both absent is equal; present on one side only, or different, is not (ADR-018 §6). */
-const sameHost = (signed: string | undefined, shown: unknown): boolean =>
-  signed === undefined ? shown === undefined : shown === signed;
+/**
+ * Both absent is equal; present on one side only, or different, is not (ADR-018 §6), with one
+ * exception decided from the verified payload alone: a payload with no `target` whose type is not
+ * `cms.publish_post` is a generic action, which signs no host (ADR-018a §2.5) while its receipts
+ * may show the customer's own host (spec §6.6), so that shown host is unsigned and not compared.
+ * A `cms.publish_post` payload without `target` needs no host shown: an honest receipt shows the
+ * signer's value, so a shown host there is a mismatch.
+ */
+const sameHost = (payload: SignedReceiptPayload, shown: unknown): boolean => {
+  const signed = payload.target?.host;
+  if (signed !== undefined) return shown === signed;
+  return shown === undefined || payload.type !== "cms.publish_post";
+};
+
+/**
+ * `undoes` (ADR-020 §3.6) is in a `levyrail.signed_receipt.v2` payload only. Both absent is equal;
+ * the receipt's `null` (an action that undoes nothing) counts as absent. Present on one side only,
+ * or different, is a mismatch.
+ */
+const sameUndoes = (signed: string | undefined, shown: unknown): boolean =>
+  signed === undefined ? shown === undefined || shown === null : shown === signed;
 
 /**
  * The host a receipt shows for `target.host`: the public receipt's `target.host`, and the private
@@ -149,7 +172,11 @@ export const compareReceipt = (
   differ("action_id", at(receipt, "action_id") === payload.action_id);
   differ("type", at(receipt, "type") === payload.type);
   differ("snapshot.hash", at(receipt, "snapshot", "hash") === payload.snapshot.hash);
-  differ("target.host", sameHost(payload.target?.host, shownHost(receipt, isPublic)));
+  differ("target.host", sameHost(payload, shownHost(receipt, isPublic)));
+  // ADR-018 §6 step 4 predates `undoes` and does not list it; it is set when the action is
+  // created and never changed (ADR-020 §2.1), so it is compared in both modes, like `type`.
+  const undoes = payload.schema === SIGNED_RECEIPT_V2 ? payload.undoes : undefined;
+  differ("undoes", sameUndoes(undoes, at(receipt, "undoes")));
 
   const execution = at(receipt, "execution");
   // A public receipt shows its execution and verification status exactly for a managed
