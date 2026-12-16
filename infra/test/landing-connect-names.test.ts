@@ -21,6 +21,7 @@ describe("agent names on the install pages", () => {
       "docs-mcp.html",
       "about.html",
       "connect.html",
+      "connect-.html",
       "xconnect-a.html",
     ])
       expect(/^connect-[a-z0-9-]+\.html$/.test(p), p).toBe(false);
@@ -49,7 +50,7 @@ describe("agent names on the install pages", () => {
         .replace(/<[^>]+>/g, " ")
         .replace(/\s+/g, " ");
       expect(t, p).not.toMatch(
-        /\b(built|made|written|generated|powered) (with|by) (Claude|Codex|ChatGPT|Copilot)\b/i,
+        /\b(built|made|written|generated|powered|created|authored)\s+(with|by|using)\s+(the\s+)?(Claude|Codex|ChatGPT|Copilot)\b/i,
       );
     }
   });
