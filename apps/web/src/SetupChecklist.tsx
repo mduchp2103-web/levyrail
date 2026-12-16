@@ -5,7 +5,7 @@ import type { OnboardingApi } from "./onboarding.js";
 import { type AccountApi, listAllApiKeys } from "./planned-account.js";
 import type { PolicyApi } from "./policy.js";
 import { Link } from "./router.js";
-import { LoadFailed } from "./PageState.js";
+import { LoadFailed, Loading } from "./PageState.js";
 
 export type SetupApi = Pick<AccountApi, "listApiKeys"> &
   Pick<ChatApi, "listChatIdentities"> &
@@ -171,6 +171,10 @@ export function SetupChecklist({
   const done = tracked.filter((s) => s.check === "done").length;
   const settled = tracked.every((s) => s.check !== "checking");
   const unknown = tracked.filter((s) => s.check === "unknown").length;
+  // An unknown that only the page's action watch can clear (an API without §4.17): reading the
+  // checklist again would not change it, and the watch looks again on its own.
+  const watchOnly = reads.action === null && seen === "unknown" ? 1 : 0;
+  const ownUnknown = unknown - watchOnly;
 
   return (
     <section className="setup-checklist" aria-labelledby="setup-checklist-title">
@@ -190,17 +194,26 @@ export function SetupChecklist({
           </li>
         ))}
       </ul>
+      {!settled && attempt > 0 && (
+        // Shown while a "Try again" reads: the focus then goes to the new alert if it fails again.
+        <Loading>Checking your setup again…</Loading>
+      )}
       {settled && unknown > 0 && (
         // The count above is of steps known to be done: a step that could not be checked is not
         // counted as done or as not done, and this line says how many there are.
         <LoadFailed
-          onRetry={() => {
-            setAttempt((n) => n + 1);
-          }}
+          {...(ownUnknown > 0
+            ? {
+                onRetry: () => {
+                  setAttempt((n) => n + 1);
+                },
+              }
+            : {})}
         >
           {unknown === tracked.length
             ? "Your setup could not be checked, so no step is known to be done or not done."
             : `${unknown} of ${tracked.length} steps could not be checked.`}
+          {ownUnknown === 0 && " Looking again on its own…"}
         </LoadFailed>
       )}
     </section>
