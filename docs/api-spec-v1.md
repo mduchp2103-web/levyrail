@@ -234,12 +234,13 @@ reference (a shared response, parameter, header or request body), or a reference
 not in the document, makes it stop with an error instead of reading the target as empty; the
 document is written out in full until the checker is extended.
 
-**Open sets.** An enum cannot grow after the freeze, so eleven sets are open from the start: the
+**Open sets.** An enum cannot grow after the freeze, so twelve sets are open (eleven from the start, the twelfth added with §4.14a): the
 problem `code`, the usage `plan`, the cost-line `kind`, the cost `basis`, the verification `check`,
 the action `type`, the `actor.kind` of a receipt event (`user`, `agent`, `system` today), the
 `snapshot_schema` of a proposal (`levyrail.action.v1` today), the `reason` of a receipt's `policy`
-(`no_policy`, `policy_unreadable` today), the `status` of a receipt signing key and the
-`unsigned_reason` of a receipt (§6.6d). Their documented values are listed, a new value is **not**
+(`no_policy`, `policy_unreadable` today), the `status` of a receipt signing key, the
+`unsigned_reason` of a receipt (§6.6d) and the `reason` of a `chain_payment` result (§4.14a,
+`planned`). Their documented values are listed, a new value is **not**
 a breaking change, and a client treats a value it does not know as "unknown" and never fails on it
 (a key `status` it does not know as `revoked`, and a key of another shape as absent; an
 `unsigned_reason` as the neutral "Not signed"). In OpenAPI they are plain strings. Every other enum
@@ -1373,6 +1374,132 @@ validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spell
   did not, or another save came after. Another org's wallet with the same key is never involved:
   a version is judged against the org's own row only.
 
+### 4.14a The on-chain check `chain_payment` (`planned`)
+
+ADR-019 and ADR-019a (§3a wins where they differ). Nothing in this section is served yet; the
+sections above stay as they are until each part ships, and a client treats every field below as
+absent until then.
+
+**The nonce on the token.** The token response of an `x402.payment` action (§4.2) gains one
+additive field `x402`: `{ "nonce" }`, `0x` and 64 lower-case hex digits. It is drawn once per
+action, the first time a token is issued, and every answer for the action, a replay included,
+returns the same value. It is not secret. The agent uses it as the EIP-3009 `nonce` on Base, and as
+the Memo v2 data (the same 64 hex without `0x`) on Solana, with the wallet as the memo's one signer
+account; `@levyrail/sdk`, `@levyrail/mcp-server` and `@levyrail/agentkit` do both. Any other action
+type has no `x402` field. A payment without this nonce still goes through, but its receipt can never
+be `VERIFIED` or `FAILED` by this check (`unbound_transfer`).
+
+**The check.** On a mainnet network, while the operator's switch for on-chain checks is on, an
+`x402.payment` plans one check, `chain_payment` (`verification.planned_checks`). On a test network
+it is planned too. After a `succeeded` report that names a transaction, the server reads that
+transaction from two independent sources and compares it with the **approved** snapshot and the
+action's nonce, never with the report. Only a read can set the result: a report never does.
+
+- `pass`: final on both sources, which agree; one transfer bound to this action (its nonce, and on
+  Solana the wallet's signed memo), with the approved network, asset, payer, payee and amount
+  (exactly: one unit more is `fail`); no refund in the transaction. This is the one result that
+  can make the receipt `VERIFIED` (hard rule 6).
+- `fail`: only positive evidence that the claim is false, on a final reading of a bound transaction
+  that two sources agree on: a bound transfer with another payee or another amount, or a failed
+  Solana transaction whose binding is visible and binds. A reverted Base transaction binds nothing
+  and is `unbound_transfer`. The evidence names what failed (`failed`, a closed set: `payee`,
+  `amount`, `failed_transaction`).
+- `unknown`, with one reason. **Terminal** reasons end the check and list the action for manual
+  review; the others are read again (from 1 minute, doubling, at most hourly, for at most 24 hours).
+
+| Reason                            | Terminal  | Meaning                                                                   |
+| --------------------------------- | --------- | ------------------------------------------------------------------------- |
+| `network_disabled`                | yes       | the operator switched on-chain checks off for this network                |
+| `no_sources`                      | yes       | fewer than two usable sources (one refused at load is not usable)         |
+| `source_unreachable`              | no        | a source did not answer                                                   |
+| `source_unusable`                 | no        | a source answered something unreadable, or two share a label (re-checked) |
+| `sources_disagree`                | no        | the two sources differ on the reading                                     |
+| `not_found`                       | after 1 h | no source knows the transaction (a malformed id: at once)                 |
+| `unsupported_transaction_version` | yes       | a Solana transaction newer than this check reads                          |
+| `unsupported_transaction`         | yes       | the transaction itself cannot be judged (an owner, mint or amount)        |
+| `pending_finality`                | no        | not final yet                                                             |
+| `clock_anomaly`                   | yes       | a block more than 60 seconds before the nonce was drawn                   |
+| `unbound_transfer`                | yes       | no transfer bound to this action (another nonce, no nonce, a seller memo) |
+| `unsupported_signer`              | yes       | a Solana transfer signed by a delegate or a multisig                      |
+| `unsupported_destination`         | yes       | paid to another account of the payee                                      |
+| `binding_unconfirmed`             | yes       | Solana, until its binding is proven on a real network (ADR-019a §3a.4)    |
+| `refund_in_transaction`           | yes       | the payee pays back in the same transaction                               |
+| `split_payment`                   | yes       | the payer pays the payee and someone else in one transaction              |
+| `multiple_matches`                | yes       | more than one bound transfer                                              |
+| `finality_timeout`                | yes       | not confirmed within 24 hours                                             |
+| `recheck_limit`                   | yes       | the org already has 20 checks waiting to be read again                    |
+
+The reasons are an open set for a client (§1.9): one it does not know reads as "not confirmed".
+When several apply, the order of ADR-019a §3a.5 decides. When a check is planned and the
+`succeeded` report names no transaction (no `x402` block), the check ends at once as `unknown`
+`not_found` (terminal) with nothing read: `transaction`, every read field and `sources` empty or
+`null` (ADR-019a §3a.9).
+
+**The evidence** (private receipt only, under the result): `network`; `transaction` (as reported; a
+well-formed Base hash lower-cased; `null` only as above); `block` (`number`, the block number on
+Base or the slot on Solana, a decimal string, and its `hash`, the blockhash on Solana);
+`chain_specific`, by family: Base `{ "family": "evm", "log_index", "builder_codes" }`, Solana
+`{ "family": "solana", "outer", "inner" }`; `payer`, `payee`, `asset` (in the network's address
+form; `payer` and `payee` are owners on both families, on Solana the owners of the token accounts,
+never the accounts), `amount` (atomic string); `nonce` (the action's, as on the token) and
+`nonce_matched`; `final`; `sources` (each `{ "label", "reading_version", "reading_sha256" }`, two
+with distinct labels for a `pass` or a `fail`); `reason` (`null` on a `pass` and a `fail`); `failed`
+(empty unless `fail`); and `fetched_at`. A field the read did not reach is `null`. A `fail` holds
+one transfer: the bound one to another destination, or with two or more bound transfers none to the
+payee's account the first by position (Base: log index; Solana: outer, then inner, an outer
+instruction before its inner ones). Its `payee` is the owner of that destination; `amount` and
+`failed` describe that transfer (`amount` named exactly when it differs from the approval). A bound
+transfer to another token account of `pay_to` is never a `fail` but `unsupported_destination`
+(ADR-019a §3a.3). A source `label` is the operator's name, `^[a-z0-9][a-z0-9_-]{0,31}$`, never a URL
+or a host, and no source URL or key is ever part of the evidence. The full reading of each source is
+stored with the result, for the re-judge of ADR-019a §3a.4, and is not on the receipt: the receipt
+shows its version and digest. `builder_codes` (Base only, information, never part of the result,
+ADR-019a §4(c)) is `{ "source", "read": "ok" | "unavailable", "present", "levyrail_in_s" }`, with
+`present` and `levyrail_in_s` `null` exactly when the read is `unavailable`, or `null` when no read
+was made.
+
+**What a person sees** (receipt texts, ADR-019 §2.9): `pass` "Payment confirmed on chain";
+`unbound_transfer` "Payment not linked to this action (it did not use Levyrail's nonce)";
+`network_disabled` "Not checked on chain: checks for this network are switched off" (ADR-019a
+§3a.7); `finality_timeout` "Not confirmed on chain within 24 h: held for review"; every other
+terminal reason, `binding_unconfirmed` and `unsupported_transaction` included, "Could not confirm
+on chain: held for review". A `fail` says what differs: "The amount paid differs from the
+approval", "Paid to another address than approved", or "The transaction failed on chain"; never
+that the payment was invalid for the seller (ADR-019a §3.3). A re-checked reason has no text of its
+own: the check is still open. Nothing reads as "verified" but a `pass`, and nothing as a guarantee
+of the payment, custody or compliance (hard rules 6 and 10).
+
+**Test networks** (`testnet` in the closed list, e.g. Base Sepolia, Solana devnet). The receipt's
+`x402` block gains `testnet` (a boolean, from the closed list). A test-network receipt reads "test
+network", and a `VERIFIED` on it is never shown as real money. It is never signed (`signatures`
+empty, `unsigned_reason` `test_network`, a new value of that open set, in the contract from this
+section on and never on a public receipt) and cannot be published
+(§6.6). In the verified rate (ADR-016 §2.2) it counts like a sandbox action: left out.
+
+**The public receipt** (§6.6, mainnet only, once published). A passing `chain_payment` counts as
+a public check: it appears in `verification.checks` with its name, result and time only. The
+public receipt and the signed payload carry no transaction id, address, amount, block or reason;
+those stay in the private evidence. The paid resource's host may still appear as `target.host`, and
+a payee's address is public in its 402 answer, so a reader may find the transfer on chain: the
+publish dialog of an `x402.payment` says so.
+
+**Solana** (ADR-019a §3.1). The networks `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` (mainnet) and
+`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (devnet, a test network) join the closed list with their
+USDC mint. A Solana address is base58 decoding to 32 bytes, case kept and compared exactly; a
+transaction id is a base58 signature of 64 bytes. The payload, the report, the receipt's `x402`
+block and the wallet limits accept these forms in the PR that adds the networks; until then they
+stay `0x` only, as above.
+
+**Limits while mainnet is new** (ADR-019a §3a.7). Each mainnet network has a ceiling in the closed
+list, the same for every org and whatever the switch: `1000000` atomic units (1 USDC) per payment
+and `5000000` (5 USDC) per wallet per UTC day at first. The limit that applies is the lower of the
+org's own and the ceiling, checked at proposal, approval and token issue; a proposal over it gets
+`wallet_limit_exceeded`, and the receipt's `x402.limit` shows the ceiling when it was the limit
+that applied. `PUT /v1/wallets/limits` still accepts a higher value, which cannot raise the limit
+that applies. A Solana mainnet proposal is `422 invalid_payload` while the switch is off. A field
+`fail` also raises the anomaly alert `x402_report_mismatch`; the day and month counts keep what the
+report said and are not corrected by the check (ADR-019 §2.8).
+
 ### 4.15 Chat approval and alert settings (F2, `implemented`)
 
 docs/debut/f2-chat-approval-spec.md (§2 linking, §5 settings, §7 routes; founder decisions D1–D5).
@@ -1869,22 +1996,23 @@ Eligible (ADR-005 §2.11, read again at every public read): execution `SUCCEEDED
 every check the latest verification cites passed; every cited check that has an address class has
 `public` (`dev_allowed` is never public), and at least one has one, so an action verified only by
 reads with no address (`rest_readback`, `connector_read`) is not eligible; a `cms_post` also needs a
-passing `rest_readback` and a passing `public_url` (docs/lev-002/api-spec.md §4.3). Another org's
-action, an unknown one and a malformed id are the generic `404`.
+passing `rest_readback` and a passing `public_url` (docs/lev-002/api-spec.md §4.3). `planned`
+(§4.14a): a `chain_payment` row has the address class `public`, and an action on a test network is
+not eligible. Another org's action, an unknown one and a malformed id are the generic `404`.
 
 `GET /public/receipts/{public_id}` — no credential, `Cache-Control: no-store`. Unknown, withdrawn,
 never selected, replaced by a newer one, no longer eligible, dev-allowed, a sandbox action's or another
 tenant's: the **same generic `404`**. The body
 is built by copying an allowlist, never by deleting from the private receipt:
 
-| Field                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`                        | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `action_id`, `type`             |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `snapshot.hash`                 | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `target.host`                   | The public host of the target (without the port: a server that builds this answer from a target host that has one drops it, or leaves `target` out), only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
-| `verification.checks`           | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `signatures`, `unsigned_reason` | The action's own signatures and whether its current content is signed (§6.6d); `planned`: absent until signing runs on production                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Field                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`                        | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `action_id`, `type`             |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `snapshot.hash`                 | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `target.host`                   | The public host of the target (without the port: a server that builds this answer from a target host that has one drops it, or leaves `target` out), only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}`. The vectors of `tests/contract/fixtures/signed-receipts/public-host.json` define this rule (input, and the host shown or none): if this text and the file disagree, the file wins; a change to the rule changes that file first, and every copy of the rule must be tested on it |
+| `verification.checks`           | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `signatures`, `unsigned_reason` | The action's own signatures and whether its current content is signed (§6.6d); `planned`: absent until signing runs on production                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
@@ -2090,6 +2218,7 @@ production and absent before that (a client reads an absent `signatures` as "not
   | `unsigned_reason`        | Meaning                                                                   |
   | ------------------------ | ------------------------------------------------------------------------- |
   | `sandbox`                | a sandbox action, never signed (private receipt only)                     |
+  | `test_network`           | `planned` (§4.14a): an x402 payment on a test network, never signed       |
   | `held_for_review`        | held for manual review by Levyrail (over 16 KiB, or the data drifted)     |
   | `before_signing_started` | its last change was before the first key's `activated_at`, and none since |
   | `not_signed_yet`         | any other case                                                            |

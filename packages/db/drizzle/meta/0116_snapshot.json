@@ -1,5 +1,5 @@
 {
-  "id": "e69da0ed-9346-4fbc-b35b-8dbe56e03a4a",
+  "id": "9bd0d0d9-514d-4673-85ac-26420837fb4c",
   "prevId": "5c94bf7a-3354-449a-85b4-4aac87435189",
   "version": "7",
   "dialect": "postgresql",
@@ -8250,13 +8250,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "internal": {
-          "name": "internal",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {},
@@ -10655,7 +10648,7 @@
         },
         "receipt_signing_keys_issuer": {
           "name": "receipt_signing_keys_issuer",
-          "value": "\"receipt_signing_keys\".\"issuer\" ~ '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$' OR \"receipt_signing_keys\".\"issuer\" ~ '^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$'"
+          "value": "length(\"receipt_signing_keys\".\"issuer\") <= 267 AND (\"receipt_signing_keys\".\"issuer\" ~ '^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$' OR \"receipt_signing_keys\".\"issuer\" ~ '^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$')"
         },
         "receipt_signing_keys_revoke_reason": {
           "name": "receipt_signing_keys_revoke_reason",

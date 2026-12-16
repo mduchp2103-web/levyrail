@@ -112,7 +112,7 @@ export const organizations = pgTable("organizations", {
   name: text("name").notNull(),
   createdAt: createdAt(),
   // ADR-022 §2.4: Levyrail's own demo account and staging seeds, left out of the public numbers.
-  // Set only by the table owner (guard trigger, 0116).
+  // Set only by the table owner (guard trigger, 0121).
   internal: boolean("internal").notNull().default(false),
 });
 
@@ -1575,6 +1575,44 @@ export const rateLimitBuckets = pgTable(
 );
 
 /**
+ * "Reserve a place" for a paid plan (ADR-022 §4): not a payment, nothing charged or promised.
+ * Global, not tenant data (§2.7): row-level security on, no policy and no grant to any runtime
+ * role; written only by `reserve_plan()`, which keeps the first row of an (email, plan). No IP
+ * address, user agent or other header is stored. Rows are kept 12 months from `created_at`.
+ */
+export const planReservations = pgTable(
+  "plan_reservations",
+  {
+    id: pk(),
+    /** Trimmed, NFC and lower case, nothing else: `a+b@…` and dots stay as typed. */
+    email: text("email").notNull(),
+    plan: text("plan").notNull(),
+    clients: integer("clients").notNull(),
+    /** The id of the consent sentence and privacy text the submitter was shown. */
+    consentTextVersion: text("consent_text_version").notNull(),
+    /** The database clock at the insert, never the request body's. */
+    consentedAt: tstz("consented_at").notNull(),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("plan_reservations_email_plan_key").on(t.email, t.plan),
+    emailCheck("plan_reservations", t.email),
+    check("plan_reservations_email_lower", sql`${t.email} = lower(${t.email})`),
+    // One spelling per address: an NFD form would be a second row beside its NFC twin.
+    check("plan_reservations_email_nfc", sql`${t.email} IS NFC NORMALIZED`),
+    // Adding a plan needs a migration (ADR-022 §2.7); the names are placeholders until approved.
+    check("plan_reservations_plan_known", sql`${t.plan} IN ('plan_1', 'plan_2', 'plan_3')`),
+    check("plan_reservations_clients_range", sql`${t.clients} BETWEEN 1 AND 1000`),
+    check(
+      "plan_reservations_consent_text_version_format",
+      sql`${t.consentTextVersion} ~ '^[a-z0-9][a-z0-9-]{0,62}$'`,
+    ),
+    // The monthly retention step deletes rows older than 12 months (ADR-022 §4).
+    index("plan_reservations_created_at_idx").on(t.createdAt),
+  ],
+);
+
+/**
  * Actions created per org and UTC day (ADR-005 §2.10). A tenant reads its own rows; the count
  * moves only through `take_action_quota()`, inside the propose transaction.
  */
@@ -2361,6 +2399,13 @@ export const jobs = pgTable(
       .on(t.actionId, t.kind)
       .where(sql`${t.status} = 'queued' AND ${t.kind} IN ('receipt_sign', 'receipt_resign')`),
     index("jobs_due_idx").on(t.status, t.runAfter),
+    // 0119: the receipt reason asks whether one action has a signing job pending; without this the
+    // lookup walks every open job (no other index covers claimed signing jobs by action).
+    index("jobs_receipt_open_by_action")
+      .on(t.actionId)
+      .where(
+        sql`${t.status} IN ('queued', 'claimed') AND ${t.kind} IN ('receipt_sign', 'receipt_resign')`,
+      ),
   ],
 );
 
@@ -4443,7 +4488,8 @@ export const receiptSigningKeys = pgTable(
     ),
     check(
       "receipt_signing_keys_issuer",
-      sql`${t.issuer} ~ '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$' OR ${t.issuer} ~ '^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$'`,
+      // The contract's ReceiptIssuer (0116): DNS labels of at most 63 characters, 267 in all.
+      sql`length(${t.issuer}) <= 267 AND (${t.issuer} ~ '^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$' OR ${t.issuer} ~ '^http://(localhost|127\\.0\\.0\\.1)(:[0-9]{1,5})?$')`,
     ),
     check(
       "receipt_signing_keys_revoke_reason",

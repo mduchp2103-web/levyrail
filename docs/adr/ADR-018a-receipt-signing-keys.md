@@ -34,6 +34,9 @@ database check **what** was signed (the payload's content against its own rows) 
 - Each key is bound to one issuer (`iss` of ADR-018, the API's public origin), stored with the key.
   A payload whose `iss` differs from its key's issuer is refused (§2.4). Staging and production
   therefore never share a key.
+- The issuer is configuration, not a secret: `LEVYRAIL_RECEIPT_ISSUER`, the same value on the API
+  (the JWKS's `issuer`) and the worker (the payload's `iss`), checked against the contract's
+  `ReceiptIssuer` (#278 7730570348, 7732495710).
 
 ### 2.2 Where the private key lives
 
@@ -63,16 +66,16 @@ database check **what** was signed (the payload's content against its own rows) 
 
 A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row per key:
 
-| Column         | Notes                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------ |
-| `kid`          | primary key, format and hash checked as §2.1                                               |
-| `alg`, `crv`   | `EdDSA`, `Ed25519` (checks)                                                                |
-| `public_key`   | `bytea`, exactly 32 bytes                                                                  |
-| `issuer`       | the `iss` this key signs for                                                               |
-| `created_at`   | when the row was added                                                                     |
-| `activated_at` | the earliest time the worker may sign with it; at least 24 hours after `created_at` (§2.6) |
-| `retired_at`   | set once; no new signature after it, old ones stay valid                                   |
-| `revoked_at`   | set once; with `revoke_reason` ∈ `compromised`, `lost`, `other`                            |
+| Column         | Notes                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------- |
+| `kid`          | primary key, format and hash checked as §2.1                                                   |
+| `alg`, `crv`   | `EdDSA`, `Ed25519` (checks)                                                                    |
+| `public_key`   | `bytea`, exactly 32 bytes                                                                      |
+| `issuer`       | the `iss` this key signs for; the contract's `ReceiptIssuer` (labels ≤ 63, ≤ 267 in all, 0116) |
+| `created_at`   | when the row was added                                                                         |
+| `activated_at` | the earliest time the worker may sign with it; at least 24 hours after `created_at` (§2.6)     |
+| `retired_at`   | set once; no new signature after it, old ones stay valid                                       |
+| `revoked_at`   | set once; with `revoke_reason` ∈ `compromised`, `lost`, `other`                                |
 
 - A global reference table, like `price_versions` (amended with PR 1, migration 0114): no
   row-level security, `SELECT` for `levyrail_app` (and `levyrail_worker`, which inherits it), no
@@ -132,13 +135,20 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
      every other writer of a signed field holds while it commits (every `action_events` insert
      updates the row through `apply_action_event`; `report_execution_result`, the token and expiry
      functions and `note_execution_report` lock or update it too). Steps 5 and 6 therefore read one
-     consistent state, and two workers cannot assign the same version;
+     consistent state, and two workers cannot assign the same version. Under these locks it also
+     refuses an action of an erased org (`receipt_org_erased`), a sandbox action and one whose
+     execution is not closed, as `receipt_sign_input` does (no job is ever queued for them; 0117);
   3. checks `sha256(payload) = payload_sha256`, that `signature` is 64 bytes, and that `payload` is
      valid UTF-8 JSON of at most 16 KiB with no duplicate key in any object (the key count of every
      object as `json` equals its count as `jsonb`, so no verifier can read a different value than
-     the database checked);
+     the database checked), whose bytes are exactly the JCS form of themselves (`receipt_jcs`, 0117:
+     no space, keys in byte order, only the escapes a JCS encoder writes), with a string `iss` and
+     `receipt_version` as plain digits. A stored payload is therefore always one a verifier accepts,
+     and another key can always sign the same bytes (Opus review of PR 2b-ii, finding 5);
   4. checks the key at `statement_timestamp()`: the row exists, `activated_at` has passed, not
-     retired, not revoked, and the payload's `iss` equals the key's issuer;
+     retired, not revoked, and the payload's `iss` equals the key's issuer. The key row is read
+     `FOR SHARE`, so a revocation waits for a signer in flight and the re-sign function (§2.7)
+     never misses a row signed by a key revoked before that row committed;
   5. checks **what** was signed: the parsed payload, without `iss` and `receipt_version`, equals (as
      `jsonb`, so key order and spacing do not matter) what `receipt_sign_input` (§2.5) returns for
      this action after the lock; `action_id` and `schema` are therefore the action's and
@@ -147,21 +157,27 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   6. checks the version. The stored `receipt_version` is the one inside the payload bytes (C4 point
      1); `latest` is the highest stored version of the action (0 if none), and `basis` its current
      content generation (§2.5):
-     - **new version** (kind `receipt_sign` only): `receipt_version = latest + 1`, the payload
-       differs from the latest stored one, and `basis` is newer than the latest signature's `basis`
+     - **new version** (kind `receipt_sign` only): `receipt_version = latest + 1`, the payload's
+       content (without `iss` and `receipt_version`) differs from the latest stored one's, and
+       `basis` is newer than the latest signature's `basis`
        (or there is none). Content that changed **without** a recorded source change is never signed
        as a new version: that is drift, refused for manual review (C4 point 3);
      - **same version, another key** (either kind): `receipt_version = latest`, the payload bytes
        equal the latest stored payload, and no signature of this version by this `kid` exists;
-     - **already signed**: the same version, bytes and `kid` are already stored (a reclaimed job
-       after an expired lease);
+     - **already signed**: the latest version, with the same bytes and `kid`, is already stored (a
+       reclaimed job after an expired lease);
+     - **drift** (`receipt_drift`): `receipt_version` is `latest` or `latest + 1`, the content
+       differs from the latest stored one's, and the job is `receipt_resign` or `basis` is not
+       newer. Every other version (skipped, older, or the same content at a new number) is a plain
+       error;
   7. checks that the org is not erased (`receipt_org_erased`), then inserts the row (with its
      `basis`); the erasure guard on the table (§2.8) repeats that check under the erasure gate, and
      its refusal (`LRE01 content_erased`) is mapped to `receipt_org_erased` inside the function;
      then it ends the job (`finish_job`). Step 6 reads stored signatures without row locks, so
      erasure's `DELETE` of them cannot form a lock cycle with a signer.
-- Each refusal raises one of five codes (as `MESSAGE` with a fixed SQLSTATE per class), and the
-  worker acts on the class:
+- Each refusal raises one of five codes (as `MESSAGE` with a fixed SQLSTATE per class: `LRR01`
+  `receipt_already_signed`, `LRR02` `receipt_org_erased`, `LRR03` `receipt_content_changed`,
+  `LRR04` `receipt_key_unusable`, `LRR05` `receipt_drift`), and the worker acts on the class:
   - `receipt_already_signed` (step 6) and `receipt_org_erased` (§2.8): the worker ends the job as
     done;
   - `receipt_content_changed` (step 5 differs: the action's content moved between the worker's read
@@ -178,10 +194,31 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   `events[]` of a `cms_post` receipt) does not change because a receipt was signed. Rule 3 is about
   a state change and its event; signing is not one. An `action_events` row would also re-enqueue the
   job it was written by (§2.5).
-- Reads: the private receipt (`levyrail_app`, under the org's row-level security) and the public
-  receipt (through the existing pre-tenant lookup of 0097, extended to return the signatures of that
-  one action) list only the action's own rows; `receipt_signatures` is never listed without an
-  action id or a public id (C4 point 6).
+- Reads (0119, interface agreed with C2 on #278 7739598153): both receipts read inside one
+  `withOrgSnapshot(orgId)` (REPEATABLE READ) read, so the signature list, the reason and the
+  receipt body see one state: the private one under the session's org, the public one after the
+  existing pre-tenant lookup of 0097 (which is not changed). `listReceiptSignatures` lists only
+  that action's rows, under the org's row-level security, sorted as ADR-018 §2 says;
+  `receipt_signatures` is never listed without an action id (C4 point 6).
+  `receipt_unsigned_reason(action, issuer)` (SECURITY DEFINER, `EXECUTE` for `levyrail_app`,
+  scoped with `app_org_visible`) gives ADR-018 §2's `unsigned_reason` from stored rows with the
+  writer's own rules: `null` when the builder's content equals the newest stored payload's;
+  `sandbox`; `held_for_review` for drift (content differs, basis not newer: what step 6 refuses as
+  `receipt_drift`), a next-version payload over 16 KiB with that issuer, or a payload that cannot
+  be built (a time with no payload form: `receipt_time` refuses it for the writer too, so the read
+  says `held_for_review` instead of failing; C4 S1 on #1443); `before_signing_started`
+  when there is no signature, no `receipt_sign` or `receipt_resign` job is queued or claimed (a
+  pending job is signed once a key is usable, §2.5), and the action's last recorded change
+  precedes that issuer's first `activated_at` (or it has no key); otherwise `not_signed_yet`. The
+  issuer is the API's `LEVYRAIL_RECEIPT_ISSUER`; without it the API serves neither field (C2).
+  An erased org's action gets none of these: the function refuses it (`LRR02`, as the writer
+  does). The public receipt of it is not served (0097). The private one is still served, with
+  `erased_at` and no content; it carries neither `signatures` nor `unsigned_reason`, as without
+  an issuer, and the API does not call the function for it (an `LRR02` inside the receipt's read
+  would fail the whole read). Cost on the public route, under its
+  per-IP limit: one action; every read is by that action's id, its org's id or the issuer, with an
+  index for each (`jobs_receipt_open_by_action` for a pending signing job), and nothing scans other
+  actions (C4 7745660600, conditions 2 and 3; tested).
 
 ### 2.5 When a receipt is signed, and by whom
 
@@ -206,6 +243,25 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
     signed as a new version; the catalog test below is what keeps such paths from existing. PR 2
     adds a test per source: each change leaves exactly one queued job and a newer `basis`; and a
     catalog test that fails if a later migration writes a payload field from anywhere else.
+- **`target.host`** (amends ADR-018 §2 and spec §6.6; C4 7733163522): the public host of the
+  action's **site** `base_url`, through the one public-host rule (`receipt_public_host`, defined by
+  the shared vectors of #1394), the host ASCII lower-cased and its port dropped. `cms_sites` is
+  append-only (0013) except that an erasure rewrites `base_url` (0067), and an action's site is
+  fixed at create, so the host is the same in every signed version (an erased org is never signed,
+  §2.8). A host that is not public, and every action without a site (generic actions),
+  give no `target` at all. Both receipts show this same value as `target.host`: the public receipt
+  takes it instead of the host of the `public_url` evidence link, which stays a link; the private
+  receipt gains it for a `cms_post` (C3 contract and spec, C2 route). `compareReceipt`'s strict
+  rule then holds for both shapes. Every reader (API routes, UI, SDK) takes `target.host` from
+  this builder (`receipt_payload_core`, or the stored signed payload), never recomputes it from
+  `base_url`: `receipt_link_host` is a string rule, not a WHATWG URL parse, and the two can differ
+  for URLs the HTTPS check on `cms_sites.base_url` admits (an empty port, a trailing-dot or
+  short-form IPv4, percent-encoded or non-ASCII hosts; C4 S1 on #1405). The shared vectors of
+  #1394 cover the host rule, not the URL-to-host step.
+- **`schema`** is `levyrail.signed_receipt.v1` for every action today, with no `undoes` field:
+  `actions.undoes_action_id` exists in no migration yet. ADR-020's migration that adds it must
+  extend `receipt_payload_core` in the same PR (v2 = v1 plus `undoes`, ADR-020 §3.6), with a
+  version test (C4 S2 on #1405).
 - `jobs_one_open_per_action_kind` (0013: one queued or claimed job per action and kind) leaves out
   the two new kinds; instead a partial unique index allows at most one **queued** job of each of
   them per action. A claimed `receipt_sign` job and one queued behind it may coexist, so an event
@@ -230,7 +286,9 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   two kinds only) puts a claimed signing job back to queued with a later `run_after`, for
   `receipt_key_unusable`. It first locks the action row `FOR UPDATE`, which every writer that
   enqueues holds (§2.4 step 2), then looks for a queued job in a later statement (a fresh snapshot),
-  so it sees any queued job. If a job of the same kind is already queued for the action (an event
+  so it sees any queued job. This relies on `READ COMMITTED`, the isolation level of every
+  runtime connection; under `REPEATABLE READ` the later statement would keep the first snapshot
+  (C4 nit n1 on #1389). If a job of the same kind is already queued for the action (an event
   arrived meanwhile), it ends the claimed job as `done` instead, since the queued one covers it and
   the one-queued index would refuse a second. It is the only way a claimed job goes back to queued
   (the job guard of 0013 otherwise allows only `claim_jobs` and `finish_job`).
@@ -277,7 +335,40 @@ Old signatures stay valid; verifiers report `valid_key_retired` (ADR-018 §6).
   signature (C4 point 3), and may only store a row at the latest version with equal bytes and a new
   `kid` (§2.4 step 6). If the bytes differ, the job ends without a signature with `receipt_drift`;
   the ops script lists these actions for manual review. They are never silently signed as a new
-  version.
+  version. A re-sign job stores the same bytes, so it needs an active key of the **same issuer**
+  as the stored payload: the new key is added (§2.6) before the function runs. A drift entry whose
+  action has since been signed at a newer version by a key that is not revoked (a `receipt_sign`
+  job queued during the outage ran after the re-sign job) needs no review; the ops script leaves
+  it out. The function (`queue_receipt_resign(limit)`, 0118, owner only) works in batches: it
+  starts from the revoked keys' signatures and takes at most `limit` actions (default 500) in
+  action id order. It skips an action whose re-sign job is queued or claimed, and one whose re-sign
+  job created after that revocation has ended (it ended without a signature: drift, held for
+  review), so repeated calls converge. It locks its batch `FOR KEY SHARE` in id order before it
+  inserts, so a `defer_job` in flight and the run never wait on each other in a cycle, and returns
+  the number it queued. The ops script calls it, each call in its own transaction, until it
+  returns fewer than `limit` (C4 S2, S3, S4 on #1436). It refuses any caller
+  that is not `READ COMMITTED` and runs in its own `READ COMMITTED`
+  transaction after the revocation has committed: the writer reads the key row `FOR SHARE` (§2.4
+  step 4), so the set it selects can no longer grow. For the same reason it never runs inside the
+  revocation's own transaction: a signer in flight takes the action locks before the key row
+  `FOR SHARE`, so a transaction that holds the revoked key row and then queues jobs for those
+  actions could wait on a signer that waits on it (C4 nit on #1429).
+- An issuer change cannot re-sign old receipts. The stored payload's `iss` is part of its bytes, so
+  a key of a new issuer gives other bytes for the same content at the latest version: the writer
+  refuses that as a plain "version out of order" error (not drift, the content being equal), and
+  the job is retried until it is ended by hand. Re-signing after a domain change is therefore not
+  supported in v1. The ops script runs the function only when a non-revoked key of the stored
+  payload's issuer is active (C4 nit on #1429).
+- A stored signature that does not verify (C4 S3 on #1429). The writer checks only that the
+  signature is 64 bytes and trusts the worker, which verifies its own JWS with the published key
+  before sending it (§2.2). If a faulty worker still stores a wrong signature, that row stays for
+  (action, version, `kid`): the table is append-only, and every retry with that key ends as
+  `receipt_already_signed`. Verifiers report `invalid_signature` for that entry. The only repair is
+  the revocation path above: switch to a new key and revoke the faulty `kid` (as for a compromise,
+  since every signature by it is suspect), then run the re-sign function. It covers exactly these
+  actions, whose latest version then has no signature by a key that is not revoked, and the fresh
+  key adds a correct signature over the same bytes. A wrong signature by a key that stays in use is
+  not repaired; the worker's self-check is the control that keeps it from happening.
 
 ### 2.8 Erasure
 

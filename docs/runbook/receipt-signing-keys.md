@@ -4,10 +4,11 @@ For the maintainer. A receipt signing key signs the public receipt (ADR-018). Th
 worker service and in the password manager. The public key lives in the database table `receipt_signing_keys` and is published at
 `/.well-known/levyrail-receipt-keys.json`. This runbook covers the first key, a planned rotation and a revocation.
 
-**Status of the code:** none of ADR-018a is on `main` yet (tables, owner functions, worker signer, the JWKS route and the ops
-script, ADR-018a §5). ADR-018 and ADR-018a are both still Proposed; this runbook follows them as written and is updated if they
-change. Until each part ships, the matching step below cannot be done. Steps that need the ops script are marked
-**(ops script)**: the script is C2's and is written after the owner functions exist; this runbook does not invent its arguments.
+**Status of the code (15/12):** on `main`: the tables and the three owner functions (migration 0114), the reader and the public key
+list `/.well-known/levyrail-receipt-keys.json`, and the ops script (§6). Not on `main` yet: the worker signer that reads the two
+secrets below (ADR-018a PR 3), so §3 steps 3 and 4 cannot be done yet. ADR-018 and ADR-018a are both still Proposed; this runbook
+follows them as written and is updated if they change. Steps that need the ops script are marked
+**(ops script)**: it is `infra/ops/receipt-keys.sh` (§6); the owner functions are in migration 0114.
 The verifier library or tool that checks a signature (ADR-018 §6) is C3's and is not shipped yet either.
 `render.yaml` does not declare the two secrets yet; a later `core` PR adds them as `sync: false`, worker only, with a test that
 pins their absence on the API, migrate and web services.
@@ -28,8 +29,9 @@ bound to one issuer, ADR-018a §2.1).
 `<yyyymm>` is the UTC month the key is generated in. `<h>` is the first 8 hex characters of `sha256` of the **raw 32-byte public
 key**. The database recomputes `<h>` and refuses a row where it does not match (ADR-018a §2.1). The issuer is that environment's API public
 origin exactly as ADR-018 §2 gives it (scheme and host, no path, no trailing slash, for example `https://api.levyrail.com`;
-staging and production differ). The worker's own issuer setting is not named in ADR-018a yet; the worker PR adds it, and this
-table gets a row for it then.
+staging and production differ). The API reads the same origin from `LEVYRAIL_RECEIPT_ISSUER` (API service, per environment, not a secret): without it the key
+list answers 503; with a value that is not an `https` origin (or `http://localhost` in development) the API refuses to start.
+The worker will read the same variable with the same value once the signer ships (C1, 7730570348); this table gets that row then.
 
 If the worker cannot use the key it logs one line `receipt_signing_unavailable` with the `kid` and a reason code (never key
 material) and stops signing; other jobs run, and signing jobs wait (ADR-018a §2.2).
@@ -63,7 +65,7 @@ the system LibreSSL is not tested here; use `base64 | tr -d '\n'` and `shasum -a
 ## 3. First key, per environment
 
 - [ ] **1.** Generate the key (§2). The key for staging and the key for production are two different keys.
-- [ ] **2. (ops script)** Add the public row as the table owner: `add_receipt_signing_key(kid, public_key, issuer, activated_at)`.
+- [ ] **2. (ops script)** Add the public row as the table owner: `receipt-keys.sh add KID PUBLIC_KEY_HEX ISSUER` (§6).
       For the first key of an issuer the 24-hour wait is waived (ADR-018a §2.6); it may be activated at once. Check that the row
       exists before the next step.
 - [ ] **3.** Render → `levyrail-worker` → Environment → set `LEVYRAIL_RECEIPT_SIGNING_KEY` and `LEVYRAIL_RECEIPT_SIGNING_KID`. Save
@@ -76,11 +78,11 @@ the system LibreSSL is not tested here; use `base64 | tr -d '\n'` and `shasum -a
 ## 4. Planned rotation (ADR-018a §2.6)
 
 - [ ] **1.** Generate the new key (§2).
-- [ ] **2. (ops script)** Add its row with `activated_at` **at least 24 hours ahead**. The function refuses less. Verifiers that
+- [ ] **2. (ops script)** `receipt-keys.sh add KID PUBLIC_KEY_HEX ISSUER ACTIVATED_AT` with `ACTIVATED_AT` **at least 24 hours ahead**. The function refuses less. Verifiers that
       cache the key list see the new key from `created_at`, before the worker uses it.
 - [ ] **3.** After `activated_at`: set the two secrets on the worker to the new key and `kid`. Save only, deploy the commit
       currently live.
-- [ ] **4.** Check that a new receipt carries the new `kid`. Only then: **(ops script)** `retire_receipt_signing_key(<old kid>)`.
+- [ ] **4.** Check that a new receipt carries the new `kid`. Only then: **(ops script)** `receipt-keys.sh retire <old kid>`.
       A worker still holding the old key stops signing (jobs wait) and never signs with a retired key. Old signatures stay valid.
 - [ ] **5.** Remove the old private key from the password manager only after the retirement is recorded and a new receipt has
       verified; keep the old public row (it is never deleted).
@@ -90,7 +92,7 @@ the system LibreSSL is not tested here; use `base64 | tr -d '\n'` and `shasum -a
 Treat any sign that the private key was seen by someone else (a log line with key material, a pasted value, a lost device) as a
 compromise. Do not wait for a rotation date.
 
-- [ ] **1. (ops script)** `revoke_receipt_signing_key(<kid>, reason)` with reason `compromised`, `lost` or `other`. The worker
+- [ ] **1. (ops script)** `receipt-keys.sh revoke <kid> compromised|lost|other`. The worker
       refuses the key from then on and the key list shows it as `revoked`, so a verifier holding an old receipt reports
       `key_revoked`.
 - [ ] **2.** Generate a new key (§2). **(ops script)** Add it with `activated_at` now: the 24-hour wait is waived only when every
@@ -99,16 +101,60 @@ compromise. Do not wait for a rotation date.
       re-signing) or add the new key with `activated_at` 24 hours ahead and accept that signing stays off until then. ADR-018a
       does not settle this case; the choice needs maintainer approval.
 - [ ] **3.** Set the two worker secrets to the new key and `kid`, Save only, deploy the commit currently live. Check as in §3 step 4.
-- [ ] **4. (ops script)** Enqueue re-signing: one `receipt_resign` job for each action whose latest receipt version has signatures
+- [ ] **4. (ops script)** `receipt-keys.sh resign`, after the revoke of step 1 has committed. It enqueues re-signing: one `receipt_resign` job for each action whose latest receipt version has signatures
       only by revoked keys, in an org that is not erased. The job recomputes the payload from the database. An action whose bytes
-      changed ends with `receipt_drift` and is listed for manual review; it is never silently signed as a new version.
+      changed ends with `receipt_drift` and is listed for manual review; it is never silently signed as a new version. Add the new key of the issuer first (step 2): the script
+      refuses while an issuer with a revoked key has no active key. It repeats the call in batches until one returns fewer than
+      the batch size, then lists the actions that need manual review (a re-sign ended without a signature). A second run is safe (§6).
 - [ ] **5.** Record the `kid`, the time and the reason in the private incident record, not in a public issue (the repository is
       public). Do not copy key material into it. Remove the compromised key from the password manager and delete the leaked value
       wherever it appeared (log, chat) if the platform allows.
 
 If the compromised key is already retired and not in use, only steps 1, 4 and 5 apply.
 
-## 6. If something is wrong
+## 6. The ops script (`infra/ops/receipt-keys.sh`)
+
+Run on a machine of the maintainer that can reach the database. It needs only the owner connection string of that environment
+(the same `MIGRATION_DATABASE_URL` value the migrate job uses). Enter it with `read -rs`, so it is never on a command line (and
+so not in the shell history), and drop it afterwards. The script prints only public values (kid, status, issuer, times) and
+the target `host:port/database` before a retire or revoke. It never reads, prints or stores a private key.
+
+```sh
+read -rs MIGRATION_DATABASE_URL; export MIGRATION_DATABASE_URL     # paste the owner URL, Enter
+infra/ops/receipt-keys.sh list
+infra/ops/receipt-keys.sh add lr-202612-5664c620 <64 hex characters> https://api.example.com
+infra/ops/receipt-keys.sh add <kid> <64 hex> <issuer> 2026-12-20T10:00:00Z     # a rotation
+infra/ops/receipt-keys.sh retire <kid>
+infra/ops/receipt-keys.sh revoke <kid> compromised
+infra/ops/receipt-keys.sh resign               # after a revoke: queue re-signing (optional BATCH, default 500)
+unset MIGRATION_DATABASE_URL
+```
+
+- `<64 hex characters>` is the public key line printed in §2. `<issuer>` is the API's public origin of **that** environment and must
+  equal `LEVYRAIL_RECEIPT_ISSUER` on the API (the route lists the keys of that issuer only).
+- `retire` and `revoke` cannot be undone. They print the target and the key's current row, then ask you to **type the kid
+  again**; from a script pass `--yes` as the last argument. A repeated call prints that it is already done and changes nothing;
+  a `revoke` with a different reason than the first one is refused (the first reason stays).
+- `add` checks on your machine that the kid is the one derived from the public key you pass (ADR-018a §2.1), so a private key
+  or seed pasted by mistake is refused before anything is sent. The script refuses a weak TLS mode off this machine
+  (`sslmode` must be `require` or stronger) and ignores any inherited `PG*` environment variable.
+- A wrong input is refused before the database is touched (exit 2, with a message; a connection that fails also exits 2); a refusal of the database (the 24-hour wait, an unknown kid) shows its message and writes nothing. `retire` and `revoke` are set once: a second call
+  changes nothing.
+- `list` before and after each change, and keep the output in the private incident record, never in a public issue.
+- `resign [BATCH]` calls `queue_receipt_resign(BATCH)` (owner only, migration 0118) in a READ COMMITTED transaction of its own,
+  again and again, until a call queues fewer than `BATCH` jobs (default 500, 1 to 10000; it stops with an error after 100000
+  calls, then run it again), then prints the total. Run it after the `revoke` has committed, never inside it. Before the first
+  batch it refuses (exit 1, nothing queued) while an issuer that has a revoked key with signed receipts has no key that can
+  sign: a re-sign job stores the same bytes, so it needs an active key of the same issuer (`add` one first). After the total it
+  lists, for manual review, the actions whose re-sign job ended without a signature (a changed receipt, `receipt_drift`, or one
+  held for review) and that are still signed only by revoked keys; an action signed since by a key that is not revoked is not
+  listed. It is safe to run again: an action with a queued or claimed re-sign job is skipped, and so is one whose re-sign job
+  ended after the latest revocation. If two runs overlap, one can end early with work left: run it once more. It writes jobs
+  only; the worker does the signing.
+- **Not yet in the script:** the `untrusted_from` argument of `revoke` that ADR-023 §6 adds (the PR of that migration updates the
+  script and its test).
+
+## 7. If something is wrong
 
 - **`receipt_signing_unavailable` in the worker log:** the reason code says why. Typical causes: the secrets are missing
   (`not_configured`), the `kid` row does not exist in the database, the row's public key does not equal the one derived from the

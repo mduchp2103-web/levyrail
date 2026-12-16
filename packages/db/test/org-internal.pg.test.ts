@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0116, `organizations.internal` (ADR-022 §2.4, PR 2a; §5 item 2 without
+// REAL POSTGRES: migration 0121, `organizations.internal` (ADR-022 §2.4, PR 2a; §5 item 2 without
 // its erased-org half, which needs the snapshot of PR 2c). Only the table owner (or a superuser)
 // sets the flag; the app role, the worker role (which inherits the app role) and any other role are
 // refused, on insert and on update; an insert with the default `false` and every other update keep
@@ -11,7 +11,7 @@ import { type FreshPostgres, describePg, expectDbError, queryRows, freshPostgres
 
 const REFUSED = /internal is set only by the table owner/;
 
-describePg("organizations.internal (0116, real Postgres)", () => {
+describePg("organizations.internal (0121, real Postgres)", () => {
   let pgx: FreshPostgres;
   const ten = {} as Record<"A" | "B", Tenant>;
 

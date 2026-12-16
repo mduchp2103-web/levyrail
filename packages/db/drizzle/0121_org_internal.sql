@@ -15,7 +15,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '0116: organizations stayed busy for % tries; rerun later', tries
+        RAISE EXCEPTION '0121: organizations stayed busy for % tries; rerun later', tries
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(0.05 + random() * 0.1);
