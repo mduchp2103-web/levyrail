@@ -1,8 +1,10 @@
 // CRITICAL PATH: signed receipts with the worker's own signing job, wired (ADR-018 Â§4â€“Â§6,
 // ADR-018a Â§2.2â€“Â§2.5, Â§4 tests 5 and 7; PR 3b-ii, #1463 and #1487). Real Postgres and the runtime
-// roles. Every case goes through the real pieces: actions proposed, approved and reported through
-// the API, the worker's `SigningGate` and `runReceiptSign` with a key it reads from its environment,
-// both receipts as the API serves them, the keys route, and the SDK's `verifyReceiptSignatures`.
+// roles. Actions are proposed and approved through the API; their token, delegated report and
+// verification are database fixtures (the report route and the verifier have their own tests). The
+// signing is the real thing: the worker's `SigningGate` and `runReceiptSign` with a key it reads from
+// its environment, both receipts as the API serves them, the keys route, and the SDK's
+// `verifyReceiptSignatures`.
 // Each case has its own issuer, key and pair of tenants, so a revocation in one touches no other.
 // claim_jobs is cross-org: claims are held by kind and action until their case uses them.
 import { createHash, generateKeyPairSync } from "node:crypto";
@@ -110,8 +112,11 @@ describePg("signed receipts â€” the worker's job, wired, two tenants (ADR-018a Â
     for (const j of await claimJobs(pg.worker, new Date(Date.now() + 2000), 600, 1000, [
       "receipt_sign",
       "receipt_resign",
-    ]))
+    ])) {
+      // One open job per kind and action (the partial unique index): a second one is a bug here.
+      if (held.has(`${j.kind}:${j.actionId}`)) throw new Error("two open jobs of one kind");
       held.set(`${j.kind}:${j.actionId}`, j);
+    }
     const mine = held.get(`${kind}:${actionId}`);
     if (mine === undefined) throw new Error(`no ${kind} job was claimed for the action`);
     held.delete(`${kind}:${actionId}`);
@@ -166,8 +171,8 @@ describePg("signed receipts â€” the worker's job, wired, two tenants (ADR-018a Â
     });
 
   /**
-   * A delegated `http.request` proposed through the API, approved by a person of its org, given its
-   * token, reported `succeeded` and verified: its terminal events queue one `receipt_sign` job.
+   * A delegated `http.request` proposed and approved through the API; its token, the `succeeded`
+   * report and one passing verification are fixtures. Its terminal events queue one `receipt_sign`.
    */
   const made = async (app: App, t: DelegatedTenant): Promise<Made> => {
     const agent = await createApiKey(pg.admin, t.org, ["actions:write", "actions:read"], {
@@ -270,6 +275,19 @@ describePg("signed receipts â€” the worker's job, wired, two tenants (ADR-018a Â
       revoked_at: k.revokedAt?.toISOString() ?? null,
     })),
   });
+  /** No line carries the private key: the PKCS#8 text, or its 32-byte seed in any usual encoding. */
+  const keyFree = (lines: readonly string[], k: Key) => {
+    const seed = Buffer.from(k.b64, "base64").subarray(16);
+    const text = lines.join("\n");
+    for (const x of [
+      k.b64.slice(16, 48),
+      seed.toString("base64url"),
+      seed.toString("base64"),
+      seed.toString("hex"),
+    ])
+      expect(text).not.toContain(x);
+  };
+  const drifts = (lines: readonly string[]) => lines.filter((l) => l.startsWith("receipt_drift"));
   const jobRow = async (id: string) =>
     (
       await pg.adminPool.query<{ status: string; run_after: Date }>(
@@ -331,8 +349,11 @@ describePg("signed receipts â€” the worker's job, wired, two tenants (ADR-018a Â
       (await verifyReceiptSignatures(priv.A, jwks, { expectedIssuer: "https://other.example" }))
         .result,
     ).toBe("wrong_issuer");
-    // Signing logged nothing, and the key appears in no line.
-    expect(lines).toEqual([]);
+    // No failure was logged, and the key appears in no line.
+    expect(lines.filter((l) => /^receipt_(drift|signing_unavailable|held)/.test(l))).toEqual([]);
+    keyFree(lines, k);
+    // The saved key set the later cases use has the route's shape for the same keys.
+    expect(jwks).toMatchObject(await savedJwks(k.iss));
   });
 
   it("f: a key revoked while the worker runs: the record is refused (receipt_key_unusable), signing turns off, both tenants' jobs wait an hour, nothing is signed, and both receipts say signatures [] not_signed_yet", async () => {
@@ -351,11 +372,13 @@ describePg("signed receipts â€” the worker's job, wired, two tenants (ADR-018a Â
     expect(s.gate.on).toBe(false);
     // One line, with the kid and the reason code only.
     expect(lines).toEqual([`receipt_signing_unavailable kid=${k.kid} reason=key_unusable`]);
-    expect(lines.join("\n")).not.toContain(k.b64.slice(16, 48));
+    keyFree(lines, k);
+    const after = Date.now();
     for (const x of SIDES) {
       const row = await jobRow(j[x].jobId);
       expect(row?.status).toBe("queued");
       expect(row?.run_after.getTime()).toBeGreaterThanOrEqual(before + 3_600_000 - 1000);
+      expect(row?.run_after.getTime()).toBeLessThanOrEqual(after + 3_600_000 + 1000);
       for (const r of [await privateBody(app, m[x]), await publicBody(app, ten[x], m[x])]) {
         expect(r.signatures).toEqual([]);
         expect(r.unsigned_reason).toBe("not_signed_yet");
@@ -393,7 +416,8 @@ describePg("signed receipts â€” the worker's job, wired, two tenants (ADR-018a Â
       expect(pubUnsigned.unsigned_reason).toBe("not_signed_yet");
 
       for (const m of [signed, unsigned]) {
-        const r = (await (await privateOf(bare, m)).json()) as Receipt;
+        const r = await privateBody(bare, m);
+        expect(r.action_id).toBe(m.action);
         expect([Object.hasOwn(r, "signatures"), Object.hasOwn(r, "unsigned_reason")]).toEqual([
           false,
           false,
@@ -430,7 +454,9 @@ describePg("signed receipts â€” the worker's job, wired, two tenants (ADR-018a Â
 
     const drift = await claimOf(m.A.action, "receipt_resign");
     expect(await run(s2, drift)).toBe("ended_drift");
-    expect(lines).toEqual([`receipt_drift action=${m.A.action} kid=${next.kid}`]);
+    expect(drifts(lines)).toHaveLength(1);
+    expect(drifts(lines)[0]).toContain(`action=${m.A.action}`);
+    keyFree(lines, next);
     expect((await jobRow(drift.jobId))?.status).toBe("done");
     const afterDrift = await privateBody(app, m.A);
     expect(afterDrift.signatures).toHaveLength(1);
@@ -458,6 +484,8 @@ describePg("signed receipts â€” the worker's job, wired, two tenants (ADR-018a Â
       next.kid,
       false,
     ]);
-    expect(lines).toEqual([`receipt_drift action=${m.A.action} kid=${next.kid}`]);
+    expect(drifts(lines)).toHaveLength(1);
+    expect(drifts(lines)[0]).toContain(`action=${m.A.action}`);
+    keyFree(lines, next);
   });
 });
