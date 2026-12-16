@@ -106,12 +106,29 @@ the entry names none.
   used and the action is denied, whatever the action's type, cost or time, and whatever the other
   rules say"; the "because …" part is left out when the entry is the only place of the target.
 
-Which entries are read differently or cannot be parsed is decided by `new URL` of the runtime the
-text is made on, the same parser the evaluator uses, never by a fixed list. On the runtime that
-runs the evaluator (Node 24) the text therefore says what the evaluator does, and the tests derive
-their expectation for such an entry from `new URL` itself. Node versions differ at the edges: Node
-22 refuses an `xn--` label that is not valid Punycode (`xn--a`) and Node 24 accepts it, so the
-examples above use hosts that both refuse (an IPv4-like host with a number above 255).
+**The runtime the text is made on.** The text is not always made where the evaluator runs: the
+dashboard (§5) makes it in the person's browser, whose URL parser is neither Node 24's nor the same
+in every browser. Parsers that follow the URL Standard read the hosts the schema accepts in the
+same way (lower-case ASCII letters, digits and hyphens; a host that ends in a number is an IPv4
+address, written in decimal, octal or hex), except for a label with `--` in its third and fourth
+places, such as `xn--`, which IDNA reads and where parsers differ: Node 22 refuses `xn--a`, Node 24
+accepts it. So:
+
+- an entry whose host has such a label (a `hosts` entry, a wildcard's apex, or the host of a
+  `url_prefixes` entry) gets one sentence that holds whatever the parser, and none of the
+  sentences above: "; this entry may not be read as written: URL parsers differ on a label with
+  `--` in its third and fourth places, such as `xn--`, so it may never match; the policy preview
+  shows what the server decides" for a host, and for a URL prefix "… so it may never match, or,
+  when a target that can be read and compared reaches it, [because …,] the whole policy cannot be
+  used and the action is denied, …; the policy preview shows what the server decides". The policy
+  preview is `POST /v1/policy/preview` (§4.5a), which runs the evaluator on the server;
+- every other entry gets the sentences above from `new URL` of the runtime the text is made on,
+  never from a fixed list, since every such parser gives the same reading.
+
+A test replaces `URL` with a parser that refuses such a label, and one that reads it as another
+host, and expects the same text as the runtime's own parser gives. The dashboard (C5) uses
+`describePolicy` as it is and adds no reading of its own. Refusing such labels in the schema would
+remove the case, but it is a schema change and needs its own ADR.
 
 **Conditions that cannot be evaluated.** A rule with a cost or target condition also carries a
 line for each such condition, by its effect. On an `ALLOW` rule:

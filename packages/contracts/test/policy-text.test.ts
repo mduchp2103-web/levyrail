@@ -2,6 +2,8 @@
 // tests/contract/policy-text-agreement.test.ts).
 import { parseDecimal } from "@levyrail/money";
 import { describe, expect, it } from "vitest";
+
+const RealURL = globalThis.URL;
 import {
   type PolicyLine,
   type PolicyText,
@@ -557,10 +559,93 @@ describe("describePolicy over generated documents", () => {
   });
 });
 
-// The text follows the parser of the runtime it runs on, as the evaluator does (evaluator spec
-// §3.3): Node 22 refuses an `xn--` label that is not valid Punycode and Node 24 accepts it, so the
-// expectation here comes from `new URL` itself, never from a list written for one Node version.
-describe("cannot be parsed agrees with this runtime's new URL", () => {
+// The text may be made on a runtime that is not the evaluator's (the dashboard renders it in a
+// browser; ADR-025 §2.2). A label with `--` in its third and fourth places (`xn--`) is read by
+// IDNA, where parsers differ (Node 22 refuses `xn--a`, Node 24 accepts it): such an entry gets one
+// sentence that holds whatever the parser. Every other host the schema accepts is read the same by
+// every parser that follows the URL Standard, so its sentence comes from `new URL`.
+const MAY_DIFFER =
+  "; this entry may not be read as written: URL parsers differ on a label with `--` in its " +
+  "third and fourth places, such as `xn--`, so it may never match";
+const PREVIEW = "; the policy preview shows what the server decides";
+const hostRule = (host: string): Rule => ({
+  id: "h",
+  effect: "DENY",
+  when: { target: { hosts: [host] } },
+});
+const prefixRule = (...prefixes: string[]): Rule => ({
+  id: "u",
+  effect: "DENY",
+  when: { target: { url_prefixes: prefixes } },
+});
+const UNUSABLE =
+  "the whole policy cannot be used and the action is denied, whatever the action's type, cost " +
+  "or time, and whatever the other rules say";
+
+describe("entries whose reading depends on the URL parser (ADR-025 §2.2)", () => {
+  it.each(["xn--a", "xn--ls8h", "a.xn--a", "ab--c.test", "a---b.test"])("host %s", (host) => {
+    expect(lines(hostRule(host))[0]).toBe(
+      `\`h\`: *Deny* any action to \`${host}\`${ANY}${MAY_DIFFER}${PREVIEW}.`,
+    );
+  });
+
+  it("a wildcard over such a label", () => {
+    expect(lines(hostRule("*.xn--a.test"))[0]).toBe(
+      `\`h\`: *Deny* any action to any subdomain of \`xn--a.test\` (not \`xn--a.test\` ` +
+        `itself)${ANY}${MAY_DIFFER}${PREVIEW}.`,
+    );
+  });
+
+  it("a URL prefix with such a label, alone and in a list", () => {
+    expect(lines(prefixRule("https://xn--a/x"))[0]).toBe(
+      `\`u\`: *Deny* any action to \`https://xn--a/x\` or anything below it${MAY_DIFFER}, or, ` +
+        `when a target that can be read and compared reaches it, ${UNUSABLE}${PREVIEW}.`,
+    );
+    expect(lines(prefixRule("https://a.test/x", "https://xn--a/y/"))[0]).toContain(
+      `\`https://xn--a/y\` or anything below it${MAY_DIFFER}, or, when a target that can be ` +
+        `read and compared reaches it, because no entry before it in this list matches, ` +
+        `${UNUSABLE}${PREVIEW}.`,
+    );
+  });
+
+  it("not a label with -- elsewhere", () => {
+    for (const host of ["a-b--c.test", "abc--d.test"]) {
+      expect(lines(hostRule(host))[0]).toBe(`\`h\`: *Deny* any action to \`${host}\`${ANY}.`);
+    }
+  });
+
+  // A parser that refuses every such label, and one that reads it as another host: the text is
+  // the same, so it does not depend on the runtime it is made on.
+  it.each([
+    [
+      "refuses",
+      (): never => {
+        throw new TypeError("Invalid URL");
+      },
+    ],
+    ["reads as another host", () => new RealURL("http://other.test/")],
+  ] as const)("the same text with a parser that %s such a label", (_name, parse) => {
+    const rules = [
+      hostRule("xn--a"),
+      hostRule("*.xn--a.test"),
+      prefixRule("https://xn--a/x"),
+      prefixRule("https://a.test/x", "https://xn--a/y/"),
+    ];
+    const before = rules.map(lines);
+    const Stub = function (url: string | URL, base?: string | URL) {
+      const s = String(url);
+      return /\/\/[^/]*--/.test(s) ? parse() : new RealURL(url, base);
+    } as unknown as typeof URL;
+    globalThis.URL = Stub;
+    try {
+      expect(rules.map(lines)).toEqual(before);
+    } finally {
+      globalThis.URL = RealURL;
+    }
+  });
+});
+
+describe("other entries follow new URL, which the URL Standard fixes", () => {
   const parses = (url: string): boolean => {
     try {
       new URL(url);
@@ -569,15 +654,16 @@ describe("cannot be parsed agrees with this runtime's new URL", () => {
       return false;
     }
   };
-  for (const host of ["xn--a", "xn--ls8h", "a.256", "a.test", "4294967296"]) {
+  for (const host of ["a.256", "a.test", "4294967296", "0x7f.1"]) {
     it(host, () => {
-      const hostRule = { id: "h", effect: "DENY", when: { target: { hosts: [host] } } };
       const prefix = `https://${host}/x`;
-      const prefixRule = { id: "u", effect: "DENY", when: { target: { url_prefixes: [prefix] } } };
-      expect(lines(hostRule).join(" ").includes("cannot be parsed")).toBe(
+      expect(lines(hostRule(host)).join(" ").includes("cannot be parsed")).toBe(
         !parses(`http://${host}/`),
       );
-      expect(lines(prefixRule).join(" ").includes("cannot be parsed")).toBe(!parses(prefix));
+      expect(lines(prefixRule(prefix)).join(" ").includes("cannot be parsed")).toBe(
+        !parses(prefix),
+      );
+      expect(lines(hostRule(host)).join(" ")).not.toContain("may not be read as written");
     });
   }
 });

@@ -127,6 +127,23 @@ const ANY_PORT = " over http or https, on any port and any path";
 const PREFIX = /^(https?):\/\/([^/:]+)(?::([0-9]+))?(\/.*)?$/;
 const NO_MATCH = "; no target can match this entry: ";
 
+/**
+ * A label with `--` in its third and fourth places, such as `xn--`: IDNA reads it, and URL parsers
+ * differ there (Node 22 refuses `xn--a`, Node 24 accepts it). The text may be made on a runtime
+ * that is not the evaluator's (a browser), so such an entry gets one sentence that holds whatever
+ * the parser (ADR-025 §2.2). Every other label the schema accepts is lower-case ASCII letters,
+ * digits and hyphens, which the URL Standard reads the same everywhere, IPv4 number forms included.
+ */
+const PARSER_DEPENDENT = /(?:^|\.)[a-z0-9][a-z0-9-]--/;
+const MAY_DIFFER = (): PolicyTextPart[] => [
+  text("; this entry may not be read as written: URL parsers differ on a label with "),
+  code("--"),
+  text(" in its third and fourth places, such as "),
+  code("xn--"),
+  text(", so "),
+];
+const PREVIEW = "; the policy preview shows what the server decides";
+
 /** The host name the evaluator compares for `host`: what `new URL` reads, or `null`. */
 function parsedHost(host: string): string | null {
   try {
@@ -139,7 +156,9 @@ function parsedHost(host: string): string | null {
 /**
  * Which parsed host names can end with `.apex`. `x.apex` can, unless the apex ends in a number:
  * then every host under it is read as an IPv4 address, and only one written as four numbers from
- * 0 to 255 keeps its name (`1.1.0.1` under `0.1`), or none does.
+ * 0 to 255 keeps its name (`1.1.0.1` under `0.1`), or none does. The probe `x` stands for every
+ * label under the apex: which of the three it is depends on the apex only, never on the labels
+ * written before it. Called only for an apex that is not `PARSER_DEPENDENT`.
  */
 function subdomains(apex: string): "any" | "ipv4" | "none" {
   if (parsedHost(`x.${apex}`) === `x.${apex}`) return "any";
@@ -150,7 +169,11 @@ function subdomains(apex: string): "any" | "ipv4" | "none" {
 
 /** Evaluator §3.3: a host entry is compared with the host name of the parsed target URL. */
 function hostPlace(h: string): PolicyTextPart[] {
+  const mayDiffer = PARSER_DEPENDENT.test(h)
+    ? [...MAY_DIFFER(), text(`it may never match${PREVIEW}`)]
+    : null;
   if (!h.startsWith("*.")) {
+    if (mayDiffer !== null) return [code(h), text(ANY_PORT), ...mayDiffer];
     const read = parsedHost(h);
     const never =
       read === null
@@ -167,13 +190,14 @@ function hostPlace(h: string): PolicyTextPart[] {
     text(" (not "),
     code(apex),
     text(` itself)${ANY_PORT}`),
-    ...{
-      any: [],
-      ipv4: [text("; only IPv4 addresses that end in "), code(`.${apex}`), text(" match")],
-      none: [
-        text(`${NO_MATCH}a URL with a host under it cannot be parsed or is read as another host`),
-      ],
-    }[subdomains(apex)],
+    ...(mayDiffer ??
+      {
+        any: [],
+        ipv4: [text("; only IPv4 addresses that end in "), code(`.${apex}`), text(" match")],
+        none: [
+          text(`${NO_MATCH}a URL with a host under it cannot be parsed or is read as another host`),
+        ],
+      }[subdomains(apex)]),
   ];
 }
 
@@ -184,22 +208,26 @@ function hostPlace(h: string): PolicyTextPart[] {
 function prefixPlace(prefix: string, alone: boolean): PolicyTextPart[] {
   const m = PREFIX.exec(prefix);
   if (m === null) throw new TypeError(`not a URL prefix of the schema: ${prefix}`);
-  const [, scheme, host, port, path = ""] = m;
+  const [, scheme, host = "", port, path = ""] = m;
   // Shown without its trailing `/` (evaluator §3.3: `P`), otherwise exactly as written.
   const shown = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
+  const unusable =
+    "when a target that can be read and compared reaches it" +
+    (alone ? "" : ", because no entry before it in this list matches") +
+    ", the whole policy cannot be used and the action is denied, whatever the action's " +
+    "type, cost or time, and whatever the other rules say";
+  if (PARSER_DEPENDENT.test(host))
+    return [
+      code(shown),
+      text(" or anything below it"),
+      ...MAY_DIFFER(),
+      text(`it may never match, or, ${unusable}${PREVIEW}`),
+    ];
   let url: URL;
   try {
     url = new URL(prefix);
   } catch {
-    return [
-      code(shown),
-      text(
-        "; this entry cannot be parsed: when a target that can be read and compared reaches it" +
-          (alone ? "" : ", because no entry before it in this list matches") +
-          ", the whole policy cannot be used and the action is denied, whatever the action's " +
-          "type, cost or time, and whatever the other rules say",
-      ),
-    ];
+    return [code(shown), text(`; this entry cannot be parsed: ${unusable}`)];
   }
   const defaultPort = scheme === "http" ? "80" : "443";
   const base = url.pathname.replace(/\/$/, "");
