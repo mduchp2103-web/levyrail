@@ -1,47 +1,64 @@
-import { describe, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { verifyReceiptSignatures } from "../../packages/sdk-ts/src/index.js";
+import { describe, expect, it } from "vitest";
 
-// ADR-018 #1317 and ADR-018a #1316.
-// The SDK vector tests, JWKS route tests and receipt-signing-privileges suite run on main.
-// API receipt projection and tenant isolation run in apps/api/test/receipt-signatures.pg.test.ts.
-// The entries below cover the remaining worker, verifier parity and receipt UI behavior.
-describe("signed receipt bytes and verifier (#1317)", () => {
-  it.todo("#1317 compares the shown receipt with the signed payload and detects swapped labels");
+const fixture = "../contract/fixtures/signed-receipts/";
+const { cases } = JSON.parse(
+  readFileSync(new URL(fixture + "receipts.json", import.meta.url), "utf8"),
+) as {
+  cases: {
+    name: string;
+    receipt: Record<string, unknown>;
+    jwks: string;
+    expected_issuer: string;
+  }[];
+};
+const { jwks } = JSON.parse(
+  readFileSync(new URL(fixture + "jws.json", import.meta.url), "utf8"),
+) as { jwks: Record<string, unknown> };
+
+// The SDK tests cover the complete verdict table. These cases also check the execution
+// and verification status that a consumer actually receives with the verdict.
+describe("signed receipt versions (ADR-018)", () => {
+  it.each([
+    {
+      name: "reason set, v1 UNKNOWN under a receipt showing SUCCEEDED",
+      result: "older_version_signed",
+      execution: "UNKNOWN",
+      verification: "VERIFIED",
+    },
+    {
+      name: "a public receipt of a FAILED action shown as such",
+      result: "valid",
+      execution: "FAILED",
+      verification: "FAILED",
+    },
+  ])("retains the signed statuses in $name", async ({ name, result, execution, verification }) => {
+    const vector = cases.find((entry) => entry.name === name);
+    if (vector === undefined) throw new Error(`Missing receipt vector: ${name}`);
+    await expect(
+      verifyReceiptSignatures(vector.receipt, jwks[vector.jwks], {
+        expectedIssuer: vector.expected_issuer,
+      }),
+    ).resolves.toMatchObject({
+      result,
+      receipt_version: 1,
+      payload: { execution: { status: execution }, verification: { status: verification } },
+    });
+  });
+
   it.todo(
-    "#1317 limits the verdict to the newest receipt version and rejects conflicting valid payloads",
+    "#1317 compares shared offline signature and receipt verdicts when the Python verifier ships",
   );
-  it.todo("#1317 returns unsigned for an empty signatures array and displays a neutral label");
-  it.todo("#1317 preserves an older revoked verdict while the newest version decides");
-  it.todo("#1317 accepts a public receipt showing a permitted subset of checks");
-  it.todo("#1317 TS and Python return the same verdicts for the same shared vectors offline");
-  it.todo("#1317 a correctly signed UNKNOWN receipt stays UNKNOWN in verifier and UI");
-  it.todo("#1317 Signed by Levyrail is separate from the independent VERIFIED status");
 });
 
-describe("signed receipt scope and signing authority (#1316, #1317)", () => {
+// See the SDK verdict, receipt projection, worker signing job and critical receipt suites
+// for the existing format, tenant, lifecycle and retry coverage.
+describe("signed receipt coverage still pending (ADR-018 and ADR-018a)", () => {
   it.todo(
-    "#1317 independently checks the public response and signed payload against their allowlists",
+    "#1317 checks published response and payload allowlists across adapter types when their signed receipt projections ship",
   );
   it.todo(
-    "#1317 keeps other-tenant data, email, tenant ids, provider ids, credentials and agent inputs out",
+    "#1316 checks private-key redaction across readiness and crash output when the complete process fixture is available",
   );
-  it.todo("#1317 signs only closed execution states (SUCCEEDED, FAILED, UNKNOWN)");
-  it.todo("#1317 never signs sandbox or erased-tenant actions");
-  it.todo("#1317 a public receipt lists only its action signatures and unpublished ids give 404");
-  it.todo(
-    "#1317 a closed UNKNOWN can be signed while a later independent result creates a new version",
-  );
-  it.todo(
-    "#1316 verifies the generated signature using the published public key before recording it",
-  );
-  it.todo("#1316 refuses to record a signature from a key revoked between signing and writing");
-  it.todo("#1316 re-signs only the latest version when all its signing keys are revoked");
-  it.todo("#1316 re-signs from database data and sends changed hashes to manual review");
-  it.todo("#1316 reads recorded signatures before retrying an ambiguous write result");
-  it.todo("#1316 leaves signing jobs unclaimed while signing is unavailable");
-  it.todo("#1316 sends payloads over 16 KiB to manual review");
-  it.todo("#1316 preserves earlier signatures and records an identical retry only once");
-  it.todo(
-    "#1316 keeps private signing material out of logs, errors, crash output, readiness and responses",
-  );
-  it.todo("#1317 lists future active keys and retains retired and revoked keys");
 });
