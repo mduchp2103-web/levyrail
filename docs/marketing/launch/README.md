@@ -20,7 +20,6 @@ The text comes from the live site, not from new claims:
   day per account", "Launching January 2027".
 - `infra/landing/public/about.html`: the approved founder bio (#278 7557113595) and "How Levyrail
   is built".
-- `docs/marketing/how-i-built-levyrail.md`: the longer build story.
 
 If the site's wording changes before launch, change these drafts to match. The site wins.
 

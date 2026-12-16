@@ -6,6 +6,7 @@
 // The binding trusts the approved asset: only logs it emitted are read. So `approved.asset` must
 // be the closed list's USDC for that network, taken from the list and never from a request; the
 // wiring PR guarantees it, with a test (ADR-019a §7 step 2, C4 on #1445).
+import type { ChainPaymentEvidence } from "@levyrail/contracts/api";
 import {
   type ChainReadAnswer,
   type ChainReadPort,
@@ -77,9 +78,10 @@ const logOf = (x: unknown, tx: string, blockHash: string, blockNumber: bigint): 
   const o = object(x);
   const topics = field(o, "topics");
   if (!Array.isArray(topics) || topics.length > 4) return unusable();
-  // a log that names another transaction or block, or was removed, is not of this receipt
+  // a log that names another transaction or block, was removed, or leaves any of the four out is
+  // not of this receipt
   const own = (k: string, f: (v: unknown) => unknown, want: unknown) => {
-    if (field(o, k) !== undefined && f(field(o, k)) !== want) unusable();
+    if (f(field(o, k)) !== want) unusable();
   };
   own("transactionHash", hash, tx);
   own("blockHash", hash, blockHash);
@@ -292,4 +294,188 @@ export const readBase = async (
   if (tx === null || !configured || !approved.network.startsWith("eip155:") || sources.length !== 2)
     return sources.map((s) => ({ label: configured ? s.label : "", kind: "unusable" }));
   return Promise.all(sources.map((s) => readSource(port, s, approved, tx)));
+};
+
+/** The Builder Code read of the evidence (spec §4.14a `builder_codes`). */
+export type BuilderCodes = NonNullable<
+  Extract<NonNullable<ChainPaymentEvidence["chain_specific"]>, { family: "evm" }>["builder_codes"]
+>;
+
+/** The ERC-8021 marker that ends an attributed calldata: `0x8021` eight times. */
+const ERC8021_MARKER = "80218021802180218021802180218021";
+const MAX_CBOR_DEPTH = 16;
+
+/** A CBOR item, decoded only as far as the Schema 2 fields need. */
+type CborItem =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "array"; readonly items: readonly CborItem[] }
+  | { readonly kind: "map"; readonly entries: readonly (readonly [CborItem, CborItem])[] }
+  | { readonly kind: "other" };
+
+// `ignoreBOM`: a byte-order mark stays in the text, so "\uFEFFlevyrail" is not Levyrail's code
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/**
+ * One definite-length CBOR item (RFC 8949) at `pos`, and where it ends. An indefinite length, a
+ * reserved value, a length past the end or a depth over the bound throws: a malformed suffix.
+ */
+const cborItem = (b: Uint8Array, pos: number, depth: number): [CborItem, number] => {
+  if (depth > MAX_CBOR_DEPTH || pos >= b.length) throw new Error("cbor");
+  const head = b[pos] as number;
+  const major = head >> 5;
+  const info = head & 31;
+  let p = pos + 1;
+  let arg: bigint;
+  if (info < 24) arg = BigInt(info);
+  else if (info <= 27) {
+    const size = 1 << (info - 24);
+    if (p + size > b.length) throw new Error("cbor");
+    arg = 0n;
+    for (let i = 0; i < size; i++) arg = (arg << 8n) | BigInt(b[p + i] as number);
+    p += size;
+  } else throw new Error("cbor");
+  const length = (): number => {
+    if (arg > BigInt(b.length - p)) throw new Error("cbor");
+    return Number(arg);
+  };
+  switch (major) {
+    case 0:
+    case 1:
+      return [{ kind: "other" }, p];
+    case 2: {
+      const n = length();
+      return [{ kind: "other" }, p + n];
+    }
+    case 3: {
+      const n = length();
+      return [{ kind: "text", text: UTF8.decode(b.subarray(p, p + n)) }, p + n];
+    }
+    case 4: {
+      const n = length();
+      const items: CborItem[] = [];
+      for (let i = 0; i < n; i++) {
+        const [item, end] = cborItem(b, p, depth + 1);
+        items.push(item);
+        p = end;
+      }
+      return [{ kind: "array", items }, p];
+    }
+    case 5: {
+      const n = length();
+      const entries: [CborItem, CborItem][] = [];
+      for (let i = 0; i < n; i++) {
+        const [k, kEnd] = cborItem(b, p, depth + 1);
+        const [v, vEnd] = cborItem(b, kEnd, depth + 1);
+        entries.push([k, v]);
+        p = vEnd;
+      }
+      return [{ kind: "map", entries }, p];
+    }
+    case 6: {
+      // a tagged item is read past, never as what it wraps: a tagged text is not a code or a key
+      const [, end] = cborItem(b, p, depth + 1);
+      return [{ kind: "other" }, end];
+    }
+    default:
+      // simple values and floats: their bytes were taken with the argument
+      return [{ kind: "other" }, p];
+  }
+};
+
+/**
+ * The service codes of an ERC-8021 Schema 2 suffix at the very end of `input`: `null` without a
+ * suffix, else the `s` codes (empty when absent). Throws on a malformed suffix, and on any schema
+ * other than 2: the x402 `builder-code` extension builds Schema 2 (ADR-019a §4), and no other is
+ * read here.
+ */
+const serviceCodesOf = (input: string): string[] | null => {
+  const hex = input.slice(2);
+  if (!hex.endsWith(ERC8021_MARKER)) return null;
+  const bytes = Uint8Array.from(Buffer.from(hex, "hex"));
+  const end = bytes.length - ERC8021_MARKER.length / 2;
+  // schema id (1 byte) before the marker, the CBOR length (2 bytes) before it
+  if (end < 3 || bytes[end - 1] !== 2) throw new Error("schema");
+  const size = ((bytes[end - 3] as number) << 8) | (bytes[end - 2] as number);
+  const start = end - 3 - size;
+  if (start < 0) throw new Error("cbor");
+  // the CBOR is read from its own bytes only: no item can reach into the length or the marker
+  const payload = bytes.subarray(start, end - 3);
+  const [top, stop] = cborItem(payload, 0, 0);
+  if (stop !== payload.length || top.kind !== "map") throw new Error("cbor");
+  const keys = new Set<string>();
+  let codes: string[] = [];
+  for (const [k, v] of top.entries) {
+    if (k.kind !== "text" || keys.has(k.text)) throw new Error("cbor");
+    keys.add(k.text);
+    if ((k.text === "a" || k.text === "w") && v.kind !== "text") throw new Error("cbor");
+    if (k.text === "s") {
+      if (v.kind !== "array") throw new Error("cbor");
+      codes = v.items.map((i) => {
+        if (i.kind !== "text") throw new Error("cbor");
+        return i.text;
+      });
+    }
+  }
+  return codes;
+};
+
+/**
+ * Base Builder Codes, information only (ADR-019a §4(c)): one `eth_getTransactionByHash` on one
+ * source, made after the payment check, never part of the result and never making a source
+ * unusable. `present` says whether the outer input ends with an ERC-8021 suffix (an ERC-4337 or
+ * ERC-6492 payment may hide it: `false`); `levyrail_in_s` whether `levyrailCode` is one of its
+ * service codes `s`. Any failure, a missing transaction or a malformed suffix is `unavailable`;
+ * so is a source `loadChainSources` did not make (its label then empty, as in `readBase`) or an
+ * empty code, both with no call. Lenient where it claims nothing: `s` may hold more than the five
+ * codes of ADR-019a §4, and neither the chain id nor inclusion is read: the input is one trusted
+ * source's word, recorded as information, never checked against a second source or the result.
+ * `levyrailCode` is Levyrail's own code: the wiring takes it from a package constant or the
+ * server's configuration, never from a request or a tenant (ADR-019a §4), and tests that.
+ */
+export const readBuilderCodes = async (
+  port: ChainReadPort,
+  source: ChainSource,
+  transaction: string,
+  levyrailCode: string,
+): Promise<BuilderCodes> => {
+  const configured = isConfiguredSource(source);
+  const unavailable: BuilderCodes = {
+    source: configured ? source.label : "",
+    read: "unavailable",
+    present: null,
+    levyrail_in_s: null,
+  };
+  if (!configured || typeof levyrailCode !== "string" || levyrailCode === "") return unavailable;
+  try {
+    if (typeof transaction !== "string" || source.family !== "evm") return unavailable;
+    const tx = transactionIdOf(source.network, transaction);
+    if (tx === null) return unavailable;
+    const t = object(await ask(port, source, "eth_getTransactionByHash", [tx]));
+    if (hash(field(t, "hash")) !== tx) return unavailable;
+    const codes = serviceCodesOf(data(field(t, "input")));
+    return {
+      source: source.label,
+      read: "ok",
+      present: codes !== null,
+      levyrail_in_s: codes !== null && codes.includes(levyrailCode),
+    };
+  } catch {
+    return unavailable;
+  }
+};
+
+/**
+ * The evidence of `evidenceOf` with Base's Builder Code read added to its `chain_specific` part.
+ * Evidence with no transfer (`chain_specific` `null`) or of Solana is returned unchanged. A read
+ * whose source is not one of `evidence.sources` is held as no read (`null`): information only, it
+ * must never make the evidence fail the contract and so block storing the payment result.
+ */
+export const withBuilderCodes = (
+  evidence: ChainPaymentEvidence,
+  codes: BuilderCodes,
+): ChainPaymentEvidence => {
+  if (evidence.chain_specific?.family !== "evm") return evidence;
+  const known = evidence.sources.some((s) => s.label === codes.source);
+  const builder_codes = known ? codes : null;
+  return { ...evidence, chain_specific: { ...evidence.chain_specific, builder_codes } };
 };

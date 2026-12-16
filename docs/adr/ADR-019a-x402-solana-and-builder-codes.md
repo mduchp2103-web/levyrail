@@ -79,7 +79,7 @@ refused by the port.
   addresses loaded from lookup tables.
 - **An RPC error for a newer transaction version** (the scheme allows v1 transactions; version 0 is
   the most this read accepts) is `unknown` `unsupported_transaction_version`, terminal, never
-  `not_found`.
+  `not_found`, when both sources answer it (§3a.6).
 - **A Token-program instruction returned unparsed** (`programId` and `data`, no `parsed`) is
   `unknown` `source_unusable` (re-checked): it could hide a transfer or a refund.
 - Token-2022 and every other program are ignored for transfers. That is safe here: the USDC mints are
@@ -160,7 +160,9 @@ differs from it, this section wins.**
 - **Solana:** `transferChecked` uses `tokenAmount.amount`, and `transfer` uses `amount`. Both are
   the raw integer **string**, parsed to `bigint`. `uiAmount` and `uiAmountString` are never read.
   A `transferChecked` must also name the approved mint, with the decimals of the closed list (6 for
-  USDC).
+  USDC). A new Solana asset brings its decimals with its closed-list entry; they are never assumed
+  to be 6. Until such an entry exists, a Solana approval for any asset other than the listed USDC
+  ends `unsupported_transaction` (C4 7753774526).
 - In a succeeded transaction, an amount that does not parse as an unsigned integer, or a
   `transferChecked` from ATA(w) with another mint or other decimals, is `unknown`
   `unsupported_transaction` (terminal). It is a fact of the transaction, not a fault of a source,
@@ -223,6 +225,16 @@ Its parts:
   its position: the parsed text at that outer index must equal the UTF-8 of the raw data at the
   same index in the `json` read. The two-source rule of §3a.6 covers both.
 
+  Tightening (review of the reader): the inner instructions are matched the same way, group by
+  group at each outer index; a parsed Token `transfer` or `transferChecked` must match its raw
+  instruction (tag 3 or 12, the u64 amount, the decimals byte, and the source, mint, destination
+  and authority at their account positions); and a classic Token instruction that `jsonParsed`
+  parses as any other type counts as unparsed (§3.2 and the failed-transaction rule below) unless
+  its type moves no tokens (account, mint and multisig set-up, revoke, freeze and thaw, the
+  read-only queries; the reader names the list) and its raw data carries that type's tag.
+  `approve` and `approveChecked` count as unparsed: they leave a standing delegate on the token
+  account, which a reading cannot show (fail closed).
+
 - In the raw answer:
   - an instruction's program is `accountKeys[programIdIndex]`, with the loaded addresses appended
     in order: writable ones first, then read-only ones;
@@ -251,7 +263,9 @@ Its parts:
   the owner cross-check, the amount, mint and decimals checks of §3a.1 and the unparsed-Token rule
   of §3.2, since it may hold exactly the inconsistency that made it fail. The two-reads match
   above, the two-source rule (§3a.6), `blockTime` and the genesis check still apply: its binding
-  rests on the `json` read.
+  rests on the `json` read. An unparsed Token instruction could be a transfer from ATA(w), so the
+  binding memo must also come after every one of them, outer or inside an outer instruction
+  (counted at that outer index); otherwise the transaction is `unbound_transfer`, never `fail`.
 
 ### 3a.4 Binding (F1 and the Base nit)
 
@@ -358,6 +372,22 @@ Its parts:
 - The evidence stores, for each source, its label, its **full normalised reading**, the schema
   version of that reading and the reading's SHA-256. It is private evidence: no URL, no key
   (ADR-019 §2.8).
+- **The Solana block is its slot** (C4 7753774526). `getTransaction` names no block hash, and a
+  transaction's `recentBlockhash` is not the block it landed in, so the evidence's `block.hash` is
+  `null` on Solana and `chain_specific` carries `recent_blockhash`. Within a reading, the
+  `recentBlockhash` stands in the block's `hash`, so the two sources still compare it. There is no
+  `getBlock`.
+- **A Solana answer of JSON-RPC error -32015** (a transaction version above
+  `maxSupportedTransactionVersion`) is `unsupported_transaction_version` only when **both** sources
+  answer -32015. One -32015 beside a reading or a `not_found` is `sources_disagree` (one source
+  finds the transaction, the other does not). Beside another error the
+  precedence of §3a.5 holds: beside an unreachable source it is `source_unreachable`, beside any
+  other `source_unusable`. The port carries the error's `code` only, a number (`rpc_code`), never
+  its message or data (C4 7753774526).
+- **A body of a newer version** (a source that returns a version above 0 although the call asked
+  for at most 0) is the same answer as -32015 once both of that source's reads agree on its whole
+  envelope (§3a.3): a source that sends the body and one that sends the error agree. A body out of
+  form is `source_unusable`, as any other.
 
 ### 3a.7 The mainnet switch and low limits (F3)
 
@@ -470,15 +500,20 @@ Answers to the coordinator's questions:
 - **(c) Evidence, for information only.** `evm-base.ts` adds `eth_getTransactionByHash` (amends
   ADR-019 §2.7's list) in a **separate** call on one source, after the payment check. It parses an
   ERC-8021 suffix at the end of the outer transaction's input, if any, and records in
-  `chain_specific` (amends ADR-019 §2.8) `builder_codes: { read, present, levyrail_in_s }`. Its
-  failure (timeout, an `input` over the bounded-http limit, a malformed suffix) records
-  `read: "unavailable"` and never touches the payment result or makes a source unusable. For an
+  `chain_specific` (amends ADR-019 §2.8) `builder_codes: { source, read, present, levyrail_in_s }`,
+  `source` being the label of the one source read. Its failure (timeout, an `input` over the
+  bounded-http limit, a malformed suffix, a tagged or byte-order-marked text) records
+  `read: "unavailable"` and never touches the payment result or makes a source unusable. A read
+  whose `source` is not one of `evidence.sources[].label` is held as `builder_codes: null`, so it
+  can never make the evidence fail the contract (C4 on #1449). For an
   ERC-4337 or ERC-6492 payment the suffix may not be at the end of the outer input; that reads as
   `present: false`. Never on the public receipt or in the signed payload.
 - **(d) Solana:** no Builder Codes; Base only.
 - **The code itself** is public. The founder registers it on base.dev; the SDK reads it from a
   constant in the package, never from the agent or the tenant. C3 writes the click steps in the x402
-  runbook once this ADR merges.
+  runbook once this ADR merges. The worker's read takes `levyrailCode` the same way: from a package
+  constant or the server's configuration, never from a request or a tenant. The wiring PR tests
+  this (C4 on #1449).
 - **Founders Fuel (7662949635) items 1–3** are confirmed on #278 only when each runs on staging, with
   the SHA.
 

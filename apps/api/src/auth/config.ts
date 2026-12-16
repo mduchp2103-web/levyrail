@@ -30,6 +30,12 @@ export interface SignInConfig {
   /** `LEVYRAIL_SIGNUPS_PER_IP_DAY` (ADR-005 §2.2, default 5): new accounts one IP may create per UTC day. */
   readonly signupsPerIpDay: number;
   /**
+   * `false` when `LEVYRAIL_SIGNUPS_ENABLED=existing` (ADR-005 §8 item 3): sign-in is fully on, by
+   * magic link and by Google/GitHub, for an address that already has an account; an address that
+   * has none gets no account (the verify route answers `503`, nothing is written).
+   */
+  readonly signupsOpen: boolean;
+  /**
    * `LEVYRAIL_FREE_BUDGET_MICROS` (ADR-005 §2.2, default 5 000 000 = 5 USD): the limit of the sample
    * budget, in micro-units. A bigint: money is never a JS number (hard rule 1).
    */
@@ -77,6 +83,17 @@ export interface AuthConfig {
    * and rate limits stay live.
    */
   readonly signIn: SignInConfig | null;
+  /**
+   * The human check and the web origin of `POST /public/plan-reservations` (ADR-022 §4). Independent of
+   * the sign-ups switch (sign-ups can be off while a reservation is open). `null` while
+   * `LEVYRAIL_PLAN_RESERVATIONS` is `off` (the default) and when the check is not configured (no
+   * `LEVYRAIL_TURNSTILE_SECRET` for Turnstile, or no usable `LEVYRAIL_APP_ORIGIN`): the route then
+   * answers `503`. With the switch `on`, a secret that is set must be valid (32 bytes), as for sign-in.
+   */
+  readonly reservations: {
+    readonly humanCheck: SignInConfig["humanCheck"];
+    readonly appOrigin: string;
+  } | null;
   readonly limits: {
     readonly ipPerMinute: number;
     readonly publicIpPerMinute: number;
@@ -397,8 +414,8 @@ const FAKES_ALLOWED: readonly RuntimeEnv[] = ["development", "staging"];
 
 function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig | null {
   const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
-  if (enabled !== "true" && enabled !== "false")
-    throw new AuthConfigError("LEVYRAIL_SIGNUPS_ENABLED must be true or false");
+  if (enabled !== "true" && enabled !== "false" && enabled !== "existing")
+    throw new AuthConfigError("LEVYRAIL_SIGNUPS_ENABLED must be true, false or existing");
 
   const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
   if (check !== "fake" && check !== "turnstile")
@@ -456,12 +473,46 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     email,
     humanCheck,
     signupsPerIpDay: int(env, "LEVYRAIL_SIGNUPS_PER_IP_DAY", 5, 1, 10_000),
+    signupsOpen: enabled === "true",
     freeBudgetMicros: micros(
       env,
       "LEVYRAIL_FREE_BUDGET_MICROS",
       5_000_000n,
       1_000_000_000_000_000n,
     ),
+  };
+}
+
+/**
+ * ADR-022 §4: the human check of the reservation route. Unconfigured is `null` (the route answers
+ * `503`), never a start failure, so a production API without the secret still starts. A check kind
+ * that the environment does not allow is refused by `signIn()` before this runs.
+ */
+function reservations(env: Env, mode: RuntimeEnv): AuthConfig["reservations"] {
+  // ADR-022 §4, §6 item 3: the route does not go live before the erase script and the approved
+  // consent text are in place. Off (the default) answers 503; it is turned on by hand in the dashboard.
+  const switchValue = env.LEVYRAIL_PLAN_RESERVATIONS ?? "off";
+  if (switchValue !== "off" && switchValue !== "on")
+    throw new AuthConfigError("LEVYRAIL_PLAN_RESERVATIONS must be off or on");
+  if (switchValue === "off") return null;
+  // Additive: a missing or malformed origin leaves the route at 503 and never stops the start (it
+  // did not matter before this route, with sign-ups off); sign-in still refuses a bad origin.
+  let origin: string;
+  try {
+    origin = appOrigin(env, mode);
+  } catch {
+    return null;
+  }
+  const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
+  if (check === "fake") return { humanCheck: { kind: "fake" }, appOrigin: origin };
+  if (env.LEVYRAIL_TURNSTILE_SECRET === undefined) return null;
+  return {
+    humanCheck: {
+      kind: "turnstile",
+      secret: secret(env, "LEVYRAIL_TURNSTILE_SECRET"),
+      hostname: new URL(origin).hostname,
+    },
+    appOrigin: origin,
   };
 }
 
@@ -513,6 +564,7 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
     trustedProxyHops: int(env, "LEVYRAIL_TRUSTED_PROXY_HOPS", 0, 0, 5),
     oauth: oauthOf(env),
     signIn: signIn(env, mode, databaseUrl),
+    reservations: reservations(env, mode),
     limits: {
       ipPerMinute: int(env, "LEVYRAIL_RL_IP_PER_MIN", 120, 1, 100_000),
       publicIpPerMinute: int(env, "LEVYRAIL_RL_PUBLIC_IP_PER_MIN", 60, 1, 100_000),
