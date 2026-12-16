@@ -282,12 +282,17 @@ SELECT c.action_id::text FROM (SELECT DISTINCT s.action_id, s.org_id FROM public
                                           AND s3.receipt_version = (SELECT max(m3.receipt_version)
                                                                       FROM public.receipt_signatures m3
                                                                      WHERE m3.action_id = c.action_id)))
- ORDER BY 1 LIMIT 100;
+ ORDER BY 1 LIMIT 101;
 SQL
 )
   if [[ -n $review ]]; then
     echo "resign: manual review needed (a re-sign job ended without a signature; the receipt is still signed only by revoked keys):"
-    printf '  %s\n' $review
+    # One row more than the cap is read, only to know whether the list was cut.
+    mapfile -t ids <<<"$review"
+    printf '  %s\n' "${ids[@]:0:100}"
+    if (( ${#ids[@]} > 100 )); then
+      echo "resign: and more: the list shows the first 100 only; handle them and run resign again to see the rest."
+    fi
   fi
   exit 0
 fi
