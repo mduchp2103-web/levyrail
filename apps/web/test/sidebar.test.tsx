@@ -163,3 +163,13 @@ describe("group names in the stylesheet", () => {
     expect(css).toMatch(/header nav\[data-open\] \.nav-group-label \{[^}]*clip-path: none/);
   });
 });
+
+describe("the pinned link in the column", () => {
+  it("sticks to the foot of the sidebar, on its own background, so short screens keep it in view", () => {
+    const wide = css.slice(css.indexOf("@media (min-width: 960px)"));
+    const rule = /header nav \.nav-pinned \{([^}]*)\}/.exec(wide)?.[1] ?? "";
+    expect(rule).toMatch(/position: sticky/);
+    expect(rule).toMatch(/bottom: -?\d+px/);
+    expect(rule).toMatch(/background: var\(--card\)/);
+  });
+});

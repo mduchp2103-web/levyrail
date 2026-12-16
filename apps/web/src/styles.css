@@ -465,10 +465,14 @@ header > [role="alert"] {
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
+  /* The kill switch stays in view on short screens: it sticks to the foot of the column. */
   header nav .nav-pinned {
+    position: sticky;
+    bottom: -20px;
     margin-top: 16px;
-    padding-top: 12px;
+    padding: 12px 0 20px;
     border-top: 1px solid var(--line);
+    background: var(--card);
   }
   header .account {
     margin: auto 0 0;
