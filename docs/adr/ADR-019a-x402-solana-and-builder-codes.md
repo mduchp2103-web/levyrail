@@ -257,7 +257,10 @@ Its parts:
 
 - **Base:** a transfer is bound when its `AuthorizationUsed` has **both** the approved wallet as
   `authorizer` **and** this action's nonce.
-  - This action's nonce used by another authorizer is `unbound_transfer`, never `fail`.
+  - This action's nonce used by another authorizer is `unbound_transfer`, never `fail`. When that
+    transfer pays `pay_to`, the payee is paid from elsewhere with no bound transfer (§3a.2), which
+    comes first in the precedence (§3a.5, step 8): `unsupported_transaction`, terminal, never
+    `pass` (C4 7752421948).
   - So "payer differs → `fail`" (ADR-019 §2.2) no longer occurs.
 - **Solana (F1):** the binding memo of §3.3 must also have **exactly one account, the approved
   wallet, and that account must be a signer** (read as in §3a.3). The Memo v2 program requires
@@ -433,6 +436,17 @@ terminal `unknown`), with nothing read: the evidence's `transaction`, block, tra
 for review". A `fail` resting on two or more bound transfers none to the payee shows the first by
 position (§3a.2), so its evidence names one transfer.
 
+### 3a.10 A receipt from a block that is not canonical (amends ADR-019 §2.4 and §5 item 1)
+
+ADR-019 §2.4 calls this `sources_disagree`, but one source alone cannot produce that result.
+
+- A source whose `eth_getBlockByNumber(receipt.blockNumber, false).hash` is not the receipt's
+  `blockHash` gives an `unusable` answer. The result is `source_unusable`, re-checked for up to the
+  24 h of ADR-019 §2.5, since a reorg settles well within that window.
+- Reading it as `not_found` was rejected: on both sources that would end terminal after 1 h.
+- Vectors: one canonical source and one not → `source_unusable`; both not → `source_unusable`;
+  never `pass` (C4 7752421948).
+
 ## 4. Base Builder Codes (coordinator 7662879375)
 
 Builder Codes (ERC-8021, Schema 2) are codes registered on base.dev that a facilitator appends as a
@@ -497,7 +511,8 @@ Answers to the coordinator's questions:
   - a signer-listed memo (`binding_unconfirmed` until the recorded vector
     `solana-devnet/pass-signer-memo.json`, then `pass`);
   - a changed `@x402/svm` version (the pin test fails);
-  - this nonce used by another authorizer on Base (`unbound_transfer`);
+  - this nonce used by another authorizer on Base (`unbound_transfer`; when it pays `pay_to`,
+    `unsupported_transaction`, §3a.4);
   - a reverted Base transaction (`unbound_transfer`);
   - a `transferChecked` with another mint or other decimals (`unsupported_transaction`);
   - an owner that disagrees in the token balances, and pre and post balances that disagree
@@ -552,7 +567,14 @@ Answers to the coordinator's questions:
    - quantities are parsed only as `bigint` from hex;
    - the URL is never in a log, error, `/ready`, job payload or evidence.
 2. In parallel: `evm-base.ts` (with the Builder Code read) and `solana.ts`, each with its own
-   vectors, by two subagents on separate files (C3).
+   vectors, by two subagents on separate files (C3). `evm-base.ts` comes in two PRs (C4
+   7752421948): the payment reader first, then the Builder Code read. Its interface is
+   `readBase(port, sources, approved, transaction) → SourceAnswer[]`, one answer per source for
+   `judge`, in place of the `readPayment(port, network, txRef, nonce)` of §2: binding needs the
+   wallet and `pay_to` as well as the nonce.
+   The reader trusts `approved.asset`: only logs it emitted bind. The wiring PR therefore takes the
+   snapshot's asset only from the closed list (the network's USDC), never from a request, and tests
+   it (C4 on #1445, S2).
 3. SDK and MCP server: nonce (Base), memo (Solana), Levyrail's service code (Base) (C3).
 4. Recorded vectors from the staging wallet (C3 with C2), before the debut.
 

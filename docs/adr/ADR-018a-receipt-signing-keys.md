@@ -194,10 +194,31 @@ A global table (no `org_id`: the keys are Levyrail's, not a tenant's), one row p
   `events[]` of a `cms_post` receipt) does not change because a receipt was signed. Rule 3 is about
   a state change and its event; signing is not one. An `action_events` row would also re-enqueue the
   job it was written by (§2.5).
-- Reads: the private receipt (`levyrail_app`, under the org's row-level security) and the public
-  receipt (through the existing pre-tenant lookup of 0097, extended to return the signatures of that
-  one action) list only the action's own rows; `receipt_signatures` is never listed without an
-  action id or a public id (C4 point 6).
+- Reads (0119, interface agreed with C2 on #278 7739598153): both receipts read inside one
+  `withOrgSnapshot(orgId)` (REPEATABLE READ) read, so the signature list, the reason and the
+  receipt body see one state: the private one under the session's org, the public one after the
+  existing pre-tenant lookup of 0097 (which is not changed). `listReceiptSignatures` lists only
+  that action's rows, under the org's row-level security, sorted as ADR-018 §2 says;
+  `receipt_signatures` is never listed without an action id (C4 point 6).
+  `receipt_unsigned_reason(action, issuer)` (SECURITY DEFINER, `EXECUTE` for `levyrail_app`,
+  scoped with `app_org_visible`) gives ADR-018 §2's `unsigned_reason` from stored rows with the
+  writer's own rules: `null` when the builder's content equals the newest stored payload's;
+  `sandbox`; `held_for_review` for drift (content differs, basis not newer: what step 6 refuses as
+  `receipt_drift`), a next-version payload over 16 KiB with that issuer, or a payload that cannot
+  be built (a time with no payload form: `receipt_time` refuses it for the writer too, so the read
+  says `held_for_review` instead of failing; C4 S1 on #1443); `before_signing_started`
+  when there is no signature, no `receipt_sign` or `receipt_resign` job is queued or claimed (a
+  pending job is signed once a key is usable, §2.5), and the action's last recorded change
+  precedes that issuer's first `activated_at` (or it has no key); otherwise `not_signed_yet`. The
+  issuer is the API's `LEVYRAIL_RECEIPT_ISSUER`; without it the API serves neither field (C2).
+  An erased org's action gets none of these: the function refuses it (`LRR02`, as the writer
+  does). The public receipt of it is not served (0097). The private one is still served, with
+  `erased_at` and no content; it carries neither `signatures` nor `unsigned_reason`, as without
+  an issuer, and the API does not call the function for it (an `LRR02` inside the receipt's read
+  would fail the whole read). Cost on the public route, under its
+  per-IP limit: one action; every read is by that action's id, its org's id or the issuer, with an
+  index for each (`jobs_receipt_open_by_action` for a pending signing job), and nothing scans other
+  actions (C4 7745660600, conditions 2 and 3; tested).
 
 ### 2.5 When a receipt is signed, and by whom
 

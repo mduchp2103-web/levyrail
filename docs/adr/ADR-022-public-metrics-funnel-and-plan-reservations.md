@@ -265,9 +265,12 @@ Not a payment. Nothing is charged and nothing is promised.
   `people_email_format` check, plus `CHECK (email = lower(email))` and `unique (email, plan)` on the
   table as well as in the function), `plan`, `clients`, `consent_text_version`, `consented_at`
   (set by `reserve_plan` from `now()`, never from the body), `created_at` (C4 S4). **Not stored: IP address, user agent, any other header.** Written only by
-  `reserve_plan(...)`: `INSERT … ON CONFLICT (email, plan) DO NOTHING`. The first row's `clients`,
-  version and `consented_at` stay; the function returns nothing and the route never branches on
-  whether a row was inserted.
+  `reserve_plan(...)`: `INSERT … ON CONFLICT (email, plan) DO UPDATE` with no column changed (PR 2b:
+  with `DO NOTHING` a known address commits read-only, without a WAL flush, so its timing would
+  tell it from a new one). The first row's `clients`, version and `consented_at` stay; the function
+  returns nothing and the route never branches on whether a row was inserted. The address arrives
+  as the contract's `normalizeEmail` gives it (trimmed, NFC, lower case); the function and a
+  table check refuse any other form, so one address has one spelling.
 - **Consent is recorded, not proven.** The row records which wording the submitter was shown
   (`consent_text_version`), not that the owner of the address agreed: anyone can type someone
   else's address. No mail goes out until a confirmed double opt-in (a separate ADR). The lawful
@@ -290,7 +293,9 @@ Not a payment. Nothing is charged and nothing is promised.
   expiry; the privacy text says so. `erase_account` of a person does **not** touch this table (a
   separate table, a separate script), but an erasure request about a person covers every copy of
   their address: the runbook runs `erase-account.sh` **and** `erase-reservation.sh <email>`, and the
-  privacy text says the same.
+  privacy text says the same. The reservation route (3b) does not go live before the erase script
+  and its runbook step (3c) are merged, so no row is stored without a way to erase it (C4 S2 on
+  #1447).
 
 ## 5. Acceptance tests (two orgs, two sites, PostgreSQL)
 
@@ -362,8 +367,8 @@ needs another opens after that one has merged.
      header (§5 items 1, 2 erased-org half, 3–6, 7b, 12; needs 2a);
    - 2d: `funnel_counts` and the ops group (§5 items 7c, 9; needs 2a and 2b).
 3. C2: before 3a, the `rls-smoke` list (header); 3a the metrics route (needs 2c); 3b the
-   reservation route (needs 2b); 3c the scripts and the runbook (needs 2b, 2c and 2d; §5 items
-   10–11).
+   reservation route (needs 2b; it may merge first, but it does not go live before 3c is merged,
+   §4); 3c the scripts and the runbook (needs 2b, 2c and 2d; §5 items 10–11).
 4. C8: the page and the form.
 5. C6 with the founder: the privacy text and the consent wording ids, before 3b is deployed.
 
