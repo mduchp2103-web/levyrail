@@ -263,6 +263,15 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
       await c.query("rollback to savepoint s");
       await expectDbError(
         c.query(
+          `insert into receipt_anchor_batches (id, period, cut_at, tree_size, root, build_job_id)
+           values (gen_random_uuid(), '2030-01-01', '2030-01-02T00:00:00Z', 16, $1, $2)`,
+          [randomBytes(32), await job()],
+        ),
+        /owner functions only/,
+      );
+      await c.query("rollback to savepoint s");
+      await expectDbError(
+        c.query(
           `insert into receipt_anchor_events (id, batch_id, seq, state, made_by)
            values (gen_random_uuid(), $1, 1, 'built', 'worker')`,
           [b],
@@ -294,6 +303,21 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
       queryRows(tx, sql`select 1 from receipt_anchor_leaves`),
     );
     expect(none).toEqual([]);
+    // levyrail_worker inherits the app's read under the same policy (ADR-023 §6.1): its context's
+    // org only, and nothing with no context.
+    for (const k of ["A", "B"] as const)
+      await asRole("levyrail_worker", async (c) => {
+        await c.query("select set_config('app.org_id', $1, true)", [ten[k].org]);
+        const r = await c.query<{ org_id: string }>(
+          "select org_id from receipt_anchor_leaves where batch_id = $1",
+          [b],
+        );
+        expect(r.rows.map((x) => x.org_id)).toEqual(r.rows.map(() => ten[k].org));
+        expect(r.rows.length).toBe(k === "A" ? 2 : 1);
+      });
+    await asRole("levyrail_worker", async (c) => {
+      expect((await c.query("select 1 from receipt_anchor_leaves")).rows).toEqual([]);
+    });
   });
 
   it("same tenant: a leaf must name its signature's org and action", async () => {
@@ -334,7 +358,7 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
     );
   });
 
-  it("tree_size is a power of two from 16 to 2^21; root 32 bytes; cut_at a UTC midnight and period the day before", async () => {
+  it("tree_size is a power of two from 16 to 2^20; root 32 bytes; cut_at a UTC midnight and period the day before", async () => {
     const insert = (size: number, cut: string, period: string, root = randomBytes(32)) =>
       job().then((j) =>
         q(
@@ -343,7 +367,7 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
           [period, cut, size, root, j],
         ),
       );
-    for (const size of [8, 24, 48, 4_194_304, 0, -16])
+    for (const size of [8, 24, 48, 2_097_152, 4_194_304, 0, -16])
       await expectDbError(
         insert(size, "2025-05-02T00:00:00Z", "2025-05-01"),
         /receipt_anchor_batches_tree_size/,
@@ -362,7 +386,7 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
       /receipt_anchor_batches_cut/,
     );
     await insert(16, "2025-05-02T00:00:00Z", "2025-05-01");
-    await insert(2_097_152, "2025-05-03T00:00:00Z", "2025-05-02");
+    await insert(1_048_576, "2025-05-03T00:00:00Z", "2025-05-02");
     await expectDbError(insert(32, "2025-05-03T00:00:00Z", "2025-05-02"), /period_key/);
     // build_job_id names an anchor_build job.
     const send = await job("anchor_send", await batch(), BASE);
@@ -402,6 +426,8 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
     await expectDbError(at(small, -1, 128), /leaf_index/);
     await at(small, 15, 128);
     await at(big, 63, 192);
+    // The largest batch (2^20 leaves) has the longest path: 20 hashes, 640 bytes.
+    await at(await batch(1_048_576), 1_048_575, 640);
     await expectDbError(at(big, 63, 192), /batch_index_key/);
   });
 
@@ -437,7 +463,7 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
     }
   });
 
-  it("erasure deletes A's leaves and their salts before A's signatures; the batch and B's leaves stay", async () => {
+  it("erasure deletes A's leaves and their salts, with A's signatures; the batch and B's leaves stay", async () => {
     const b = await batch();
     await leafOf("A", b, 0);
     await leafOf("A", b, 5);
@@ -476,6 +502,41 @@ describePg("receipt anchor batches and leaves (0122, real Postgres)", () => {
       queryRows(tx, sql`select 1 from receipt_anchor_leaves`),
     );
     expect(seen.length).toBe(bBefore);
+  });
+
+  it("only the owner deletes a leaf, even of an erased org with the erasure switch on", async () => {
+    const b = await batch();
+    await leafOf("B", b, 0);
+    const before = await leavesOf(ten.B.org);
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      const r = await c.query<{ id: string }>(
+        `insert into erasure_requests (id, person_id, org_ids, email_sha256, requested_by, reason, counts)
+         values (gen_random_uuid(), $1::uuid, $2::uuid[], $3, 'operator one', 'request', '{}'::jsonb)
+         returning id`,
+        [ten.B.person, [ten.B.org], "ab".repeat(32)],
+      );
+      await c.query(
+        "insert into org_content_erasures (org_id, erased_at, erasure_request_id) values ($1, now(), $2)",
+        [ten.B.org, r.rows[0]?.id],
+      );
+      await c.query("select set_config('levyrail.erasure', 'on', true)");
+      // A role that RLS does not stop, given DELETE: only the owner's erasure pass may delete.
+      await c.query("create role anchor_leaf_probe nologin bypassrls");
+      await c.query("grant select, delete on receipt_anchor_leaves to anchor_leaf_probe");
+      // The guard reads the erasure marker as its caller; without it the probe stops earlier.
+      await c.query("grant select on org_content_erasures to anchor_leaf_probe");
+      await c.query("set local role anchor_leaf_probe");
+      await expectDbError(
+        c.query("delete from receipt_anchor_leaves where org_id = $1", [ten.B.org]),
+        /owner functions only/,
+      );
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+    expect(await leavesOf(ten.B.org)).toBe(before);
   });
 
   it("the erasure guard is the last insert trigger of the leaves", async () => {
