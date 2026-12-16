@@ -1,17 +1,26 @@
 # Connector: WooCommerce (create a product; refund an order)
 
-- Status: **Draft**: interface for #278, waiting for objections and the founder decisions of §8.
-  No code before they are answered and the ADR of §5 is accepted (hard rule 8).
-- Owner: C3 (spec, the ADR of §5, adapters in `packages/connectors-verified`, contract, connect
-  routes, docs). C1: the provider in the database (`need-migration`), the worker's reads (template
-  §4 steps 3 and 7).
+- Status: **Spec for the gate**, drafted by C3 and taken over by C10 by the coordinator's
+  assignment (levyrail-ops #1, 7780276991). Gates (7783121718): C9 for this spec (docs only) and
+  for the receipt contract and the adapters; C4 for ADR-011c, the worker read, the migration and the
+  connect routes (a sealed credential). Decisions D-w1 to D-w4 of §8 need maintainer approval, and
+  they gate different PRs: **D-w1** the connect and worker PRs only; **D-w2** (what the judge does
+  with a manual refund), **D-w3** (the receipt lines) and **D-w4** (which types ship) gate the
+  receipt contract and the adapters too. No code before the decision that gates it is answered and
+  the ADR of §5 is accepted (hard rule 8).
+- Owner: C10 (spec, ADR-011c, adapters in `packages/connectors-verified`, the receipt contract). C2:
+  the connect routes (OAuth and connect routes). C1: the provider in the database (`need-migration`),
+  the worker's reads (template §4 steps 3 and 7).
+- **Facts** marked "(docs)" were read from WooCommerce's REST API reference on 17/12/2026
+  (`woocommerce.github.io/woocommerce-rest-api-docs`: authentication, the application
+  authentication endpoint, order refund properties, the `dp` parameter). Facts marked "to check"
+  were not confirmed against a live store; each is a test or a runbook step before the PR that
+  relies on it.
 - Follows `docs/connectors/TEMPLATE.md` (headings of its §3, in order) and builds on F1
   (`docs/debut/f1-connectors-spec.md` §2a, §4, §4a, §5) and F1c
   (`f1c-notion-shopify-content-spec.md`). WooCommerce is a WordPress plugin: a store is a
   **self-hosted** WordPress site, so unlike Shopify the store's host is any customer domain, its
   clock is not trusted, and plugins on it can change what its API returns (§4, §5).
-- Facts about WooCommerce marked "to check" were not confirmed against a live store or the current
-  docs by the author; each is a test or a runbook step before the PR that relies on it.
 
 ## 1. What this is
 
@@ -53,8 +62,9 @@ Today Levyrail can approve those only as `http.request`, which ends `self_report
   string of digits, positive, within int64, and a whole number of the currency's minor units
   (`microsToMinor` must not be null), else `invalid_amount`, as `shopify.refund_order`.
 - **The read, a stated deviation from template §2 item 6.** WooCommerce returns amounts as decimal
-  strings rounded to the request's `dp`, which defaults to the store's price decimals (a store may
-  show EUR with 0 decimals, so a refund of 10.49 would read `"10"`). So every refund read pins
+  strings rounded to the request's `dp`, which the reference documents as an integer parameter,
+  default `2` (docs; the store's own price decimals may apply instead, to check: a store showing EUR
+  with 0 decimals would read a refund of 10.49 as `"10"`). So every refund read pins
   `dp=6`, and the judge compares **micros**, not minor units: a strict parser in `packages/money`
   (new code there, with its own tests; the existing `parseDecimal` accepts a sign and any number of
   fraction digits) takes digits, an optional `.` and 1–6 fraction digits, at most 25 characters, no
@@ -129,7 +139,9 @@ lies about both is not caught (limit (c)).
 4. **The approved amount.** The refund's `amount` (read with `dp=6`, parsed as §2) equals the
    payload's `amount_micros` (`amount`, `mismatch`).
 5. **Money was sent to the gateway.** `refunded_payment` is `true`: WooCommerce asked the payment
-   gateway to refund, not only noted it in the store (to check: the field on v3 refund objects).
+   gateway to refund, not only noted it in the store (docs: "If the payment was refunded via the
+   API", read-only, on the v3 refund object; its write-only counterpart `api_refund` defaults to
+   `true`).
    `false` is `mismatch` / `status` (D-w2). This only means the gateway plugin's `process_refund`
    returned true; the receipt says "WooCommerce recorded a gateway refund", never "the customer was
    paid" (limit (d)).
@@ -169,7 +181,7 @@ without moving money.
 **An ADR before the routes (template §4 step 2): ADR-011c, "WooCommerce connect".** The callback
 below is a sessionless server-to-server POST that carries a secret, outside ADR-011's
 `/v1/connectors/oauth/{provider}/…` table and with no provider signature; a pasted key is refused;
-and an org gets one account per store, not per provider. That is a new API pattern, so C3 writes
+and an org gets one account per store, not per provider. That is a new API pattern, so C10 writes
 ADR-011c (C4 gate) with this section as its decision, and no route is coded before it is accepted.
 
 **Proving the key cannot write.** WooCommerce keys are Read, Write or Read/Write, and no read-only
@@ -191,7 +203,7 @@ in an unauthenticated POST: whoever holds the state could send a Read/Write key 
   `core`, `docs/audit/scope.md`, the dashboard sentence before connect). It stores a key that may
   write.
 
-**Connect, step by step** (C3; ADR-011c; two phases, bound to the browser as ADR-011 §2.1 and
+**Connect, step by step** (C2 writes the routes; ADR-011c; two phases, bound to the browser as ADR-011 §2.1 and
 §2.5):
 
 1. **Start** (`POST /v1/connectors/woocommerce/start`, session with CSRF, owner or admin of the org;
@@ -209,7 +221,8 @@ in an unauthenticated POST: whoever holds the state could send a Read/Write key 
    (`https://<api host>/v1/connectors/woocommerce/callback`).
 2. **Callback** (`POST /v1/connectors/woocommerce/callback`; no session: it is the store's server).
    Per-IP limit, body cap 4 KiB, JSON with exactly `key_id`, `user_id`, `consumer_key`,
-   `consumer_secret`, `key_permissions` (to check: the field names), a key of the form `ck_` + 40
+   `consumer_secret`, `key_permissions` (docs: the field names, and `user_id` as sent, a string),
+   a key of the form `ck_` + 40
    hex and a secret `cs_` + 40 hex. The state is consumed atomically (one
    `UPDATE … WHERE consumed_at IS NULL AND expires_at > now() RETURNING`); unknown, used or expired
    → `400`, nothing stored. **No outbound call happens before that.** `key_permissions` other than
@@ -263,7 +276,7 @@ D-c3).
 - Default policy (ADR-008): both types `REQUIRE_APPROVAL`. A refund moves the customer's money,
   and `create_product` with `status: publish` puts a product live in a client's store.
 
-## 8. Founder decisions
+## 8. Open decisions (need maintainer approval)
 
 - **D-w1: how Levyrail knows the key cannot write (§5).** Proposal: (b), the one refused-write
   probe at connect, written into ADR-011c. Alternative: (a), the §2 item 1 exception. Pasted keys
@@ -332,9 +345,9 @@ Connect routes (`apps/api`, PGlite, two orgs, two stores):
 Worker, on PostgreSQL (C1): the read stores evidence for org A only, and org B's action naming the
 same store host and product id is judged on its own.
 
-## 10. Runbook for Đức
+## 10. Runbook for the maintainer
 
-`docs/runbook/woocommerce.md`, in Vietnamese, in the PR of template §4 step 11: a **public HTTPS**
+`docs/runbook/woocommerce.md`, in English, numbered step by step, in the PR of template §4 step 11: a **public HTTPS**
 test store (a staging site or a tunnel to a local WordPress; a local `http://` or private-address
 store cannot connect, §5), turning pretty permalinks on, the connect button and the WooCommerce
 screen it opens ("Approve"), a test product and a test refund with a test gateway, what the receipt
@@ -343,7 +356,7 @@ author are marked so.
 
 ## 11. Audit row
 
-For `docs/lev-001/test-matrix.md`, "Wave 2 connectors" (who places it: asked on #278):
+For `docs/lev-001/test-matrix.md`, "Wave 2 connectors" (who places it: asked on levyrail-ops #1):
 
 | Area        | Test evidence or interface                                                                                    | Remaining coverage                                                       | Audit risk                                                                       |
 | ----------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
