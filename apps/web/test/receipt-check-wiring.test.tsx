@@ -219,6 +219,14 @@ describe("public receipt: the verifier is wired at /r", () => {
     expect(note.textContent).toContain("The target shown is not part of the signature.");
   });
 
+  it("a cms.publish_post payload without target under a shown host: does not check out", async () => {
+    vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
+    open("pub_m", { pub_m: vector("a payload without target, a public receipt with a host") });
+    const note = await lineSaying("This signature does not check out");
+    expect(note.textContent).not.toContain("Signed by Levyrail");
+    expect(note.textContent).not.toContain("not part of the signature");
+  });
+
   it("a signature moved to another action: does not check out", async () => {
     vi.stubEnv("VITE_RECEIPT_ISSUER", ISSUER);
     open("pub_y", { pub_y: publicOf("X's JWS on receipt Y") });
