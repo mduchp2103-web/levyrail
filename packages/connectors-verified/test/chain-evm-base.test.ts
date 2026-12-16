@@ -822,9 +822,10 @@ describe("Base Builder Codes (ADR-019a §4): information only", () => {
   it("frames the suffix exactly: a bare marker, upper-case hex, non-minimal lengths", async () => {
     const MARKER = "8021".repeat(8);
     // a marker with no room for the length and schema id before it
-    for (const input of [`0x${MARKER}`, `0x02${MARKER}`, `0x0002${MARKER}`])
+    // and an empty payload (size 0): no map at all
+    for (const input of [`0x${MARKER}`, `0x02${MARKER}`, `0x0002${MARKER}`, `0x000002${MARKER}`])
       expect(await codes(tx(input)), input).toEqual(unread);
-    // hex is read case-blind: an upper-case input is the same bytes
+    // hex is read case-blind: an upper-case input is the same bytes (a guard; the marker is digits)
     expect(await codes(tx(`0x${CALL}${WITH_LEVYRAIL}`.toUpperCase().replace("0X", "0x")))).toEqual(
       ok(true, true),
     );
@@ -834,7 +835,7 @@ describe("Base Builder Codes (ADR-019a §4): information only", () => {
     expect(await codes(tx(`0x${NON_MINIMAL}${size}02${MARKER}`))).toEqual(ok(true, true));
   });
 
-  it("reads the codes after the check on the same sources, its result unchanged", async () => {
+  it("reads the codes with one call more on one source, held as the evidence's read", async () => {
     const w = world(pay(41), { tx: tx(`0x${CALL}${WITH_LEVYRAIL}`) });
     const { port, calls, violations } = fakePort({ "operator-a": w, "operator-b": w });
     const answers = await readBase(port, SOURCES, approved, TX);
@@ -850,6 +851,7 @@ describe("Base Builder Codes (ADR-019a §4): information only", () => {
     // one call more than the check, on one source, and only that read differs in the evidence
     expect(calls.length).toBe(plain.calls.length + 1);
     expect(calls.at(-1)?.call.method).toBe("eth_getTransactionByHash");
+    expect(calls.at(-1)?.label).toBe("operator-a");
     expect(withBuilderCodes(evidence, read)).toEqual({
       ...evidence,
       chain_specific: { family: "evm", log_index: 42, builder_codes: ok(true, true) },
