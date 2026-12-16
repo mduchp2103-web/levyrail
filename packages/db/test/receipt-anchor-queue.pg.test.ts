@@ -564,7 +564,11 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
       { state: "failed" },
     ])
       await expectDbError(ev(over), /receipt_anchor_events_attempt/);
-    for (const over of [{ state: "expired" }, { state: "failed" }, { state: "unknown" }])
+    for (const over of [
+      { state: "expired", evidence: { block: 1 } },
+      { state: "failed", evidence: { block: 1 } },
+      { state: "unknown" },
+    ])
       await ev({ ...over, attempt_id: att });
     await expectDbError(
       ev({ state: "sent", attempt_id: att, from_address: `0x${hex(20)}` }),
