@@ -1195,3 +1195,48 @@ pre code {
     height: 14px;
   }
 }
+
+/* Header: Sign in and Sign up as text links beside the call to action. On pages whose header has
+   no section nav, the links still sit at the right end. */
+.top-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.top-link:hover {
+  color: var(--ink);
+}
+.brand + .top-end {
+  margin-left: auto;
+}
+@media (max-width: 640px) {
+  .top .wrap {
+    gap: 12px;
+  }
+  .top-end {
+    gap: 8px;
+    font-size: 14px;
+  }
+}
+.top-end .btn {
+  white-space: nowrap;
+}
+/* On a phone the home header holds Sign in, Sign up and the button: the logo stands for the name
+   there (the link keeps its "Levyrail home" label), so all three fit on one line at 375 px. */
+@media (max-width: 440px) {
+  .top .wrap {
+    padding: 0 16px;
+  }
+  .top-end .btn {
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .top .wrap:has(.btn) .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
