@@ -1034,11 +1034,17 @@ describe("Solana's -32015 answer and its listed asset (ADR-019a §3a.1, §3a.6)"
     ]);
   });
 
-  it("is a source out of form on Base", () => {
-    expect(run(base([newer("operator-a"), newer("operator-b")]))).toEqual([
-      "unknown",
-      "source_unusable",
-    ]);
+  it("is a source out of form on Base, beside any answer", () => {
+    const evmRead = (label: string): SourceAnswer => ({
+      label,
+      kind: "reading",
+      reading: reading("evm"),
+    });
+    for (const other of [newer("operator-b"), evmRead("operator-b"), notFound("operator-b")]) {
+      expect(run(base([newer("operator-a"), other]))).toEqual(["unknown", "source_unusable"]);
+      const swapped = { ...other, label: "operator-a" } as SourceAnswer;
+      expect(run(base([swapped, newer("operator-b")]))).toEqual(["unknown", "source_unusable"]);
+    }
   });
 
   it("ends one -32015 by the other source's answer", () => {
@@ -1067,9 +1073,16 @@ describe("Solana's -32015 answer and its listed asset (ADR-019a §3a.1, §3a.6)"
       of("solana:4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z", SOL_USDC),
     ])
       expect(judge(input)).toMatchObject({ reason: "unsupported_transaction", terminal: true });
-    // the listed USDC of each network is accepted
-    expect(judge(of(devnet, "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU")).reason).not.toBe(
-      "unsupported_transaction",
-    );
+    // before the sources' state: an unreachable source does not change it
+    const down = solana([newer("operator-a"), one("operator-b", "unreachable")], {
+      approved: { ...solana([]).approved, asset: SOL_X },
+    });
+    expect(run(down)).toEqual(["unknown", "unsupported_transaction"]);
+    // the listed USDC of each network passes
+    const devnetUsdc = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
+    const onDevnet = solana(both(reading("solana", { network: devnet, asset: devnetUsdc })), {
+      approved: { ...solana([]).approved, network: devnet, asset: devnetUsdc },
+    });
+    expect(run(onDevnet)).toEqual(["pass", ""]);
   });
 });

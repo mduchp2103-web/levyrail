@@ -13,8 +13,8 @@ export const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 export const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
 /** The longest base58 text read: 1232 bytes (a whole transaction) are at most 1683 characters. */
 const MAX_DATA = 2_048;
-/** The runtime's seed bounds: 16 seeds with the bump (`MAX_SEEDS`), 32 bytes each. */
-const MAX_SEEDS = 15;
+/** The runtime's seed bounds: 16 seeds with the bump (its `MAX_SEEDS`), 32 bytes each. */
+const MAX_USER_SEEDS = 15;
 const MAX_SEED_BYTES = 32;
 
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -91,7 +91,8 @@ export const programAddress = (
   program: Uint8Array,
   isOnCurve: (bytes: Uint8Array) => boolean = onCurve,
 ): string | null => {
-  if (seeds.length > MAX_SEEDS || seeds.some((seed) => seed.length > MAX_SEED_BYTES)) return null;
+  if (seeds.length > MAX_USER_SEEDS || seeds.some((seed) => seed.length > MAX_SEED_BYTES))
+    return null;
   for (let bump = 255; bump >= 1; bump--) {
     const h = createHash("sha256");
     for (const seed of seeds) h.update(seed);

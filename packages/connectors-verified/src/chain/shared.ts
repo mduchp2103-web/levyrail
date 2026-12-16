@@ -383,6 +383,8 @@ const ownersHold = (r: ChainReading, a: Approved, payer: string, payee: string):
  */
 const approvalOk = (input: JudgeInput): boolean => {
   const a = input.approved;
+  // The listed asset is part of the approval's form, so an unlisted one ends before the sources'
+  // state (steps 3–6): it is Levyrail's own approval that cannot be checked (§3a.1).
   const evm = familyOf(a.network) === "evm";
   const form = evm ? EVM_ADDRESS : SOLANA_ADDRESS;
   return (
@@ -505,6 +507,12 @@ export const judge = (input: JudgeInput): Judgement => {
       return unknownOf("not_found", true);
     if (x.kind === "unreachable" || y.kind === "unreachable") return none("source_unreachable");
     if (x.kind === "unusable" || y.kind === "unusable") return none("source_unusable");
+    // -32015 is Solana's answer only: on another family it is a source out of form (step 4)
+    if (
+      family !== "solana" &&
+      (x.kind === "unsupported_version" || y.kind === "unsupported_version")
+    )
+      return none("source_unusable");
     // Step 4 before step 5: each reading is checked on its own before the two are compared.
     for (const s of [x, y])
       if (s.kind === "reading" && !(wellFormed(s.reading) && ofTheApproval(s.reading, input)))
@@ -516,9 +524,7 @@ export const judge = (input: JudgeInput): Judgement => {
     // One finds it and the other does not: never `not_found`, never a pass on one source.
     // One -32015 beside a reading or a `not_found` is the same disagreement (§3a.6).
     if (x.kind !== y.kind) return none("sources_disagree");
-    // Solana's answer only: on another family it is a source out of form
-    if (x.kind === "unsupported_version")
-      return none(family === "solana" ? "unsupported_transaction_version" : "source_unusable");
+    if (x.kind === "unsupported_version") return none("unsupported_transaction_version");
     return none("not_found");
   } catch {
     // Never a verdict, and never a throw, from input the judge could not handle.
