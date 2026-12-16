@@ -336,7 +336,7 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
     const mb = await made(b);
     await signIt(a, ma.action, 1);
     await signIt(b, mb.action, 1);
-    const beforeB = await (await private_(mb)).json();
+    const beforeB: unknown = await (await private_(mb)).json();
     expect(ActionReceiptV1.parse(await (await private_(ma)).json()).signatures).toHaveLength(1);
     // As `erase_account()` does it: lock, marker, redaction.
     await pgx.admin.transaction(async (tx) => {
