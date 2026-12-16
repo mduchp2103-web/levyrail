@@ -425,8 +425,10 @@ const serviceCodesOf = (input: string): string[] | null => {
  * service codes `s`. Any failure, a missing transaction or a malformed suffix is `unavailable`;
  * so is a source `loadChainSources` did not make (its label then empty, as in `readBase`) or an
  * empty code, both with no call. Lenient where it claims nothing: `s` may hold more than the five
- * codes of ADR-019a §4, and neither the chain id nor inclusion is read, since the hash commits to
- * the input and the payment check has already bound the transaction to this network.
+ * codes of ADR-019a §4, and neither the chain id nor inclusion is read: the input is one trusted
+ * source's word, recorded as information, never checked against a second source or the result.
+ * `levyrailCode` is Levyrail's own code: the wiring takes it from a package constant or the
+ * server's configuration, never from a request or a tenant (ADR-019a §4), and tests that.
  */
 export const readBuilderCodes = async (
   port: ChainReadPort,
@@ -462,12 +464,16 @@ export const readBuilderCodes = async (
 
 /**
  * The evidence of `evidenceOf` with Base's Builder Code read added to its `chain_specific` part.
- * Evidence with no transfer (`chain_specific` `null`) or of Solana is returned unchanged.
+ * Evidence with no transfer (`chain_specific` `null`) or of Solana is returned unchanged. A read
+ * whose source is not one of `evidence.sources` is held as no read (`null`): information only, it
+ * must never make the evidence fail the contract and so block storing the payment result.
  */
 export const withBuilderCodes = (
   evidence: ChainPaymentEvidence,
   codes: BuilderCodes,
-): ChainPaymentEvidence =>
-  evidence.chain_specific?.family === "evm"
-    ? { ...evidence, chain_specific: { ...evidence.chain_specific, builder_codes: codes } }
-    : evidence;
+): ChainPaymentEvidence => {
+  if (evidence.chain_specific?.family !== "evm") return evidence;
+  const known = evidence.sources.some((s) => s.label === codes.source);
+  const builder_codes = known ? codes : null;
+  return { ...evidence, chain_specific: { ...evidence.chain_specific, builder_codes } };
+};

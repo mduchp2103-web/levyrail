@@ -473,14 +473,17 @@ Answers to the coordinator's questions:
   `chain_specific` (amends ADR-019 §2.8) `builder_codes: { source, read, present, levyrail_in_s }`,
   `source` being the label of the one source read. Its failure (timeout, an `input` over the
   bounded-http limit, a malformed suffix, a tagged or byte-order-marked text) records
-  `read: "unavailable"` and never touches the payment result or makes a source unusable. The
-  wiring PR checks that `source` is one of `evidence.sources[].label`. For an
+  `read: "unavailable"` and never touches the payment result or makes a source unusable. A read
+  whose `source` is not one of `evidence.sources[].label` is held as `builder_codes: null`, so it
+  can never make the evidence fail the contract (C4 on #1449). For an
   ERC-4337 or ERC-6492 payment the suffix may not be at the end of the outer input; that reads as
   `present: false`. Never on the public receipt or in the signed payload.
 - **(d) Solana:** no Builder Codes; Base only.
 - **The code itself** is public. The founder registers it on base.dev; the SDK reads it from a
   constant in the package, never from the agent or the tenant. C3 writes the click steps in the x402
-  runbook once this ADR merges.
+  runbook once this ADR merges. The worker's read takes `levyrailCode` the same way: from a package
+  constant or the server's configuration, never from a request or a tenant. The wiring PR tests
+  this (C4 on #1449).
 - **Founders Fuel (7662949635) items 1–3** are confirmed on #278 only when each runs on staging, with
   the SHA.
 

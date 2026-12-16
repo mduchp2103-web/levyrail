@@ -852,4 +852,26 @@ describe("Base Builder Codes (ADR-019a §4): information only", () => {
     const none = (await check(world([transfer(42)]))).evidence;
     expect(withBuilderCodes(none, read)).toEqual(none);
   });
+
+  it("holds a read only from one of the evidence's sources, else none", async () => {
+    const { evidence, j } = await check(world());
+    const read = await codes(tx(`0x${CALL}${WITH_LEVYRAIL}`));
+    // a source with no label (one loadChainSources did not make) and a label not among the sources
+    for (const label of ["", "operator-z"]) {
+      const e = withBuilderCodes(evidence, { ...read, source: label });
+      expect(e.chain_specific, label).toEqual({
+        family: "evm",
+        log_index: 42,
+        builder_codes: null,
+      });
+      const parsed = ChainPaymentResult.safeParse({
+        result_id: "01900000-0000-7000-8000-0000000000b3",
+        check: "chain_payment",
+        result: j.result,
+        checked_at: T,
+        evidence: e,
+      });
+      expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    }
+  });
 });
