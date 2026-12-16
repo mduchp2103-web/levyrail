@@ -4613,7 +4613,11 @@ export const receiptAnchorAttempts = pgTable(
       sql`${t.sentAt} IS NULL OR ${t.sentAt} >= ${t.recordedAt}`,
     ),
     check("receipt_anchor_attempts_made_by", sql`kill_switch_note_ok(${t.madeBy}, 200)`),
-    index("receipt_anchor_attempts_from_idx").on(t.fromAddress, t.chain),
+    index("receipt_anchor_attempts_from_idx").on(t.chain, t.fromAddress, t.nonce),
+    // The worker never reuses a nonce on an address; only a person's replacement does (§5.3).
+    uniqueIndex("receipt_anchor_attempts_worker_nonce")
+      .on(t.chain, t.fromAddress, t.nonce)
+      .where(sql`${t.madeBy} = 'worker' AND ${t.nonce} IS NOT NULL`),
   ],
 );
 
@@ -4632,6 +4636,13 @@ export const receiptAnchorEvents = pgTable(
     seq: integer("seq").notNull(),
     state: text("state").notNull(),
     reason: text("reason"),
+    /** The anchor address the event is about: required with nonce_consumed, key_alert_cleared. */
+    fromAddress: text("from_address"),
+    /**
+     * The attempt the event is about, of the same batch and chain (checked by the insert guard):
+     * required with `sent` and manual_rebroadcast.
+     */
+    attemptId: uuid("attempt_id").references(() => receiptAnchorAttempts.id),
     evidence: jsonb("evidence"),
     /** `worker`, or the person who recorded a manual step. */
     madeBy: text("made_by").notNull(),
@@ -4656,7 +4667,23 @@ export const receiptAnchorEvents = pgTable(
       "receipt_anchor_events_evidence",
       sql`(${t.evidence} IS NOT NULL) = (${t.state} = 'anchored') AND (${t.evidence} IS NULL OR jsonb_typeof(${t.evidence}) = 'object')`,
     ),
+    check(
+      "receipt_anchor_events_reason_state",
+      sql`CASE WHEN ${t.reason} IN ('insufficient_funds', 'fee_cap') THEN ${t.state} = 'pending' WHEN ${t.reason} IN ('nonce_consumed', 'key_alert_cleared') THEN ${t.state} = 'failed' WHEN ${t.reason} IN ('not_found', 'sources_disagree') THEN ${t.state} IN ('pending', 'unknown') WHEN ${t.reason} IN ('manual_rebroadcast', 'manual_replacement') THEN ${t.state} = 'sent' ELSE true END`,
+    ),
+    check(
+      "receipt_anchor_events_from_address",
+      sql`CASE WHEN ${t.fromAddress} IS NULL THEN ${t.reason} IS NULL OR ${t.reason} NOT IN ('nonce_consumed', 'key_alert_cleared') WHEN ${t.chain} LIKE 'eip155:%' THEN ${t.fromAddress} ~ '^0x[0-9a-f]{40}$' ELSE ${t.chain} IS NOT NULL AND ${t.fromAddress} ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$' END`,
+    ),
+    check(
+      "receipt_anchor_events_attempt",
+      sql`${t.attemptId} IS NOT NULL OR (${t.state} <> 'sent' AND ${t.reason} IS DISTINCT FROM 'manual_rebroadcast')`,
+    ),
     check("receipt_anchor_events_made_by", sql`kill_switch_note_ok(${t.madeBy}, 200)`),
+    index("receipt_anchor_events_chain_idx").on(t.batchId, t.chain, t.seq),
+    index("receipt_anchor_events_nonce_consumed_idx")
+      .on(t.fromAddress)
+      .where(sql`${t.reason} = 'nonce_consumed'`),
   ],
 );
 
