@@ -974,9 +974,12 @@ export async function buildReceipt(
       onSigningError?.();
     }
   }
-  return checked(
-    ActionReceiptV1,
-    signing === null ? receipt : { ...receipt, ...signing },
-    "receipt",
-  );
+  if (signing === null) return checked(ActionReceiptV1, receipt, "receipt");
+  // `target.host` of a CMS post is the host that was signed (ADR-018a §2.5), never recomputed from
+  // the site's address; an unsigned receipt has none (the field is optional and `planned`).
+  const withHost =
+    cms === null || signing.targetHost === null
+      ? receipt
+      : { ...receipt, target: { ...receipt.target, host: signing.targetHost } };
+  return checked(ActionReceiptV1, { ...withHost, ...signing.fields }, "receipt");
 }
