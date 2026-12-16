@@ -31,7 +31,9 @@ export type SigningOffReason =
   | "retired"
   | "revoked"
   /** `record_receipt_signature` refused the key (`receipt_key_unusable`) while signing. */
-  | "key_unusable";
+  | "key_unusable"
+  /** The worker's own signature did not verify with the published key; nothing was stored. */
+  | "self_verify_failed";
 
 /** A key read from the environment and checked for its own consistency (not yet the database). */
 export interface SigningKey {
