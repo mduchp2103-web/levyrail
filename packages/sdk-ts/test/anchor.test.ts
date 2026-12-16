@@ -78,6 +78,7 @@ describe("RFC 9162 Merkle tree", () => {
   });
 
   it("verifies every index of trees of 1 to 65 leaves, and refuses a path of another length", async () => {
+    // about 90 000 SHA-256 calls through Web Crypto: seconds on a loaded machine
     const all = await Promise.all(
       Array.from({ length: 65 }, (_, i) => leafHash(Uint8Array.of(i, i >> 8))),
     );
@@ -103,7 +104,7 @@ describe("RFC 9162 Merkle tree", () => {
       expect(await rootFromInclusionPath(all[0] as Uint8Array, size, size, [])).toBeNull();
       expect(await rootFromInclusionPath(all[0] as Uint8Array, -1, size, [])).toBeNull();
     }
-  });
+  }, 60_000);
 
   it("keeps a leaf from being read as an inner node (the 0x00 and 0x01 prefixes)", async () => {
     const [a, b] = [new Uint8Array(32).fill(1), new Uint8Array(32).fill(2)];
