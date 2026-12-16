@@ -2,7 +2,8 @@
 // written from the parts and never from the document, says which rules describe an input; they
 // must be exactly the evaluator's `matched_rules`, and the summary and default line must give its
 // decision. The inputs and conditions are those of the evaluator's own tests
-// (docs/lev-012/spec-policy-evaluator.md §5; packages/actions-core/test/policy.test.ts).
+// (docs/lev-012/spec-policy-evaluator.md §5; packages/actions-core/test/policy.test.ts), then
+// entries the evaluator reads differently (ADR-025 §2.2) and inputs that reach them.
 import { type Estimate, type PolicyInput, evaluatePolicy } from "@levyrail/actions-core";
 import {
   type PolicyLine,
@@ -32,14 +33,32 @@ const toMicros = (decimal: string) => {
   return BigInt(whole + fraction.padEnd(6, "0"));
 };
 
-/** The note that covers a clause, and what it says to do when the case applies. */
+/** The sentence of a rule after its id and effect, without the final ".", cut into clauses. */
+function clauses(rule: PolicyRuleText): PolicyTextPart[][] | null {
+  const body = rule.sentence.slice(3, -1);
+  const first = body[0];
+  if (body.length === 1 && first?.value === " every action") return null;
+  const rest = first?.value === " any action " || first?.value === " " ? body.slice(1) : body;
+  return split(rest, " and ");
+}
+
+/**
+ * The note that covers a clause, and what it says to do when the case applies. "Also applies"
+ * holds only "if its other conditions match", which `describes` checks; the note must say so
+ * exactly when the rule has other conditions.
+ */
 function noteFor(rule: PolicyRuleText, says: string): boolean {
   const note = rule.notes.map(joined).find((n) => n.includes(says));
   if (note === undefined) throw new Error(`no note says "${says}" for ${rule.id}`);
   if (note.startsWith("Not allowed this way")) return false;
-  if (note.startsWith("Also applies")) return true;
-  throw new Error(`unknown note: ${note}`);
+  if (!note.startsWith("Also applies")) throw new Error(`unknown note: ${note}`);
+  const others = (clauses(rule)?.length ?? 0) > 1;
+  expect([note, note.endsWith(", if its other conditions match")]).toEqual([note, others]);
+  return true;
 }
+
+/** Thrown when a clause reaches an entry that "cannot be parsed": the whole policy is denied. */
+class PolicyCannotBeUsed extends Error {}
 
 /** The whole-target cases the note lists, each checked as it reads. */
 function unreadableTarget(t: PolicyInput["target"]): URL | null {
@@ -60,13 +79,14 @@ const TARGET_NOTE =
   "the target is missing or cannot be read: no target, a URL that does not parse, a user name " +
   "or password in the URL, a scheme other than http or https, a target host that is not the " +
   "URL's host and port, or a host name that ends with a dot";
-/** The path cases of the URL-entry note: `;`, `//`, `\`, encoded `.` `/` `\` `%`, a stray `%`. */
-const badPath = (p: string) => /;|\/\/|\\|%2e|%2f|%5c|%25|%(?![0-9a-f]{2})/i.test(p);
-/** The path as written: the URL up to `?` or `#`, without its `scheme://`. */
-const writtenPath = (url: string) => (url.split(/[?#]/, 1)[0] ?? "").replace(/^[a-z]+:\/\//i, "");
+/** The cases of the URL-entry note: `;`, `\`, encoded `.` `/` `\` `%`, a stray `%`. */
+const bad = (p: string) => /;|\\|%2e|%2f|%5c|%25|%(?![0-9a-f]{2})/i.test(p);
+/** "the target's URL before `?` or `#`, or its path, has …, or its path has `//`". */
+const badUrl = (raw: string, url: URL) =>
+  bad(raw.split(/[?#]/, 1)[0] ?? "") || bad(url.pathname) || url.pathname.includes("//");
 const PATH_NOTE =
-  "the target's path has ;, //, a backslash, an encoded ., /, \\ or %, or a % without " +
-  "two hex digits";
+  "the target's URL before ? or #, or its path, has ;, a backslash, an encoded ., /, \\ or %, " +
+  "or a % without two hex digits, or its path has //";
 /** "`%31` is read as `1`; case differs except in the hex of a `%XX` escape". */
 const normal = (path: string) =>
   path.replace(/%([0-9A-Fa-f]{2})/g, (_e, hex: string) => {
@@ -74,16 +94,24 @@ const normal = (path: string) =>
     return /^[A-Za-z0-9._~-]$/.test(c) ? c : `%${hex.toUpperCase()}`;
   });
 
-function placeMatches(place: PolicyTextPart[], url: URL): "host" | "prefix" | false {
+type Place = "host" | "prefix" | "cannot be parsed" | false;
+function placeMatches(place: PolicyTextPart[], url: URL): Place {
   const [first, second] = place;
+  const all = joined(place);
+  if (all.includes("; no target can match this entry: ")) return false;
   if (first?.kind === "text" && first.value === "any subdomain of ") {
     const apex = second?.value ?? "";
     return url.hostname.endsWith(`.${apex}`) ? "host" : false; // "(not … itself)"
   }
-  const words = joined(place.slice(1));
+  if (all.includes("; this entry cannot be parsed: ")) return "cannot be parsed";
+  if (all.includes("; no target can match this entry by prefix: ")) return false;
+  // "(read as …)": the entry the evaluator compares.
+  const readAs = place[1]?.value === " (read as " ? 3 : 0;
+  const words = joined(place.slice(1 + readAs));
   if (words.startsWith(" over http or https, on any port and any path"))
     return url.hostname === first?.value ? "host" : false;
-  const m = /^(https?):\/\/([^/:]+)(?::[0-9]+)?(.*)$/.exec(first?.value ?? "");
+  const entry = readAs > 0 ? place[2]?.value : first?.value;
+  const m = /^(https?):\/\/([^/:]+)(?::[0-9]+)?(.*)$/.exec(entry ?? "");
   const port = /on port ([0-9]+)/.exec(words)?.[1];
   if (m === null || port === undefined || !words.startsWith(" or anything below it"))
     throw new Error(`unread place: ${joined(place)}`);
@@ -100,10 +128,13 @@ function targetClause(rule: PolicyRuleText, clause: PolicyTextPart[], i: PolicyI
   const places = split(clause.slice(1), ", or ");
   const kinds = places.map((p) => placeMatches(p, url));
   if (kinds.includes("host")) return true;
-  const hasPrefix = places.some((p) => joined(p).includes(" or anything below it ("));
-  const rawPath = writtenPath(i.target?.url ?? "");
-  if (hasPrefix && (badPath(rawPath) || badPath(url.pathname))) return noteFor(rule, PATH_NOTE);
-  return kinds.includes("prefix");
+  const isUrl = places.map((p) => /^https?:\/\//.test(p[0]?.value ?? ""));
+  if (!isUrl.includes(true)) return false;
+  if (badUrl(i.target?.url ?? "", url)) return noteFor(rule, PATH_NOTE);
+  // In list order: the first URL entry that matches, or one that cannot be parsed, decides.
+  const decisive = kinds.find((k, n) => isUrl[n] && (k === "prefix" || k === "cannot be parsed"));
+  if (decisive === "cannot be parsed") throw new PolicyCannotBeUsed();
+  return decisive === "prefix";
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -113,7 +144,7 @@ function timeClause(words: string, now: Date): boolean {
   const m = now.getUTCHours() * 60 + now.getUTCMinutes();
   const same = /^on ([A-Za-z, ]+) from (\d\d:\d\d) UTC until (\d\d:\d\d) UTC \(\3 excluded\)$/;
   const wrap =
-    /^starting ([A-Za-z, ]+) at (\d\d:\d\d) UTC, (?:each )?until (\d\d:\d\d) UTC the next day/;
+    /^starting ([A-Za-z, ]+) at (\d\d:\d\d) UTC(?:, each)? until (\d\d:\d\d) UTC the next day/;
   const wrapEnd = / \((\d\d:\d\d) excluded\)$/;
   const s = same.exec(words);
   if (s) {
@@ -151,13 +182,11 @@ function actionClause(clause: PolicyTextPart[], type: string): boolean {
   );
 }
 
-/** Does this rule's text describe the input? */
+/** Does this rule's text describe the input? Every clause is read, as the evaluator does. */
 function describes(rule: PolicyRuleText, i: PolicyInput): boolean {
-  const body = rule.sentence.slice(3, -1);
-  const first = body[0];
-  if (body.length === 1 && first?.value === " every action") return true;
-  const rest = first?.value === " any action " || first?.value === " " ? body.slice(1) : body;
-  return split(rest, " and ").every((clause) => {
+  const all = clauses(rule);
+  if (all === null) return true;
+  const read = all.map((clause) => {
     const words = joined(clause);
     if (/^(actions of type |any action whose type |actions whose type is )/.test(words))
       return actionClause(clause, i.action_type);
@@ -166,9 +195,10 @@ function describes(rule: PolicyRuleText, i: PolicyInput): boolean {
     if (/^(on |starting )/.test(words)) return timeClause(words, i.now);
     throw new Error(`unread clause: ${words}`);
   });
+  return read.every(Boolean);
 }
 
-// ---- The conditions and inputs of the evaluator's own tests. ----
+// ---- The conditions and inputs of the evaluator's own tests, then this view's own. ----
 
 const usd = (amount: string): Estimate => ({
   state: "known",
@@ -187,7 +217,7 @@ const at = (url: string): PolicyInput["target"] => ({ host: new URL(url).host, u
 const usdCost = (c: Record<string, string>) => ({ estimated_cost: { currency: "USD", ...c } });
 const prefixes = (...p: string[]) => ({ target: { url_prefixes: p } });
 const A = "https://api.example.com";
-const WHENS: Record<string, unknown>[] = [
+const COPIED_WHENS: Record<string, unknown>[] = [
   ...[
     ["http.request"],
     ["cms.publish", "http.request"],
@@ -240,7 +270,29 @@ const WHENS: Record<string, unknown>[] = [
   },
   {},
 ];
-const INPUTS: PolicyInput[] = [
+/** Entries the evaluator reads as another host, or that can never match. */
+const OWN_WHENS: Record<string, unknown>[] = [
+  ...[["2130706433"], ["0x7f.1"], ["1.2"], ["127.0.0.1"], ["xn--a"], ["*.a.1"], ["*.0.1"]].map(
+    (hosts) => ({ target: { hosts } }),
+  ),
+  ...[
+    ["https://2130706433/x"],
+    ["https://0x7f.1/x/"],
+    ["http://1.2:80"],
+    [`${A}/a;b`],
+    [`${A}/p%25`],
+    [`${A}:443/v1`, "https://0x7f.1:8443/x"],
+  ].map((p) => prefixes(...p)),
+  { action_type: ["http.*"], ...prefixes(`${A}/v1`) },
+  { time_utc: { days: ["wed"], from: "11:00", to: "13:00" }, ...prefixes(`${A}/v1`) },
+];
+/** Entries that cannot be parsed: a target that reaches one makes the whole policy unusable. */
+const UNPARSABLE_WHENS: Record<string, unknown>[] = [
+  prefixes(`${A}/v1`, "https://xn--a.example.com/x"),
+  { target: { hosts: ["api.example.com"], url_prefixes: ["https://a.1/x"] } },
+  { action_type: ["cms.*"], ...prefixes("https://xn--a.example.com/x", `${A}/v1`) },
+];
+const COPIED_INPUTS: PolicyInput[] = [
   base,
   ...["cms.publish", "cmsx.publish", "http_x.get", "http.requests"].map((action_type) => ({
     ...base,
@@ -352,31 +404,73 @@ const INPUTS: PolicyInput[] = [
     "2027-03-13T03:00:00Z",
   ].map((iso) => ({ ...base, now: new Date(iso) })),
 ];
+const OWN_INPUTS: PolicyInput[] = [
+  ...[
+    "https://127.0.0.1/x",
+    "https://127.0.0.1/x/y",
+    "https://127.0.0.1:8443/x",
+    "https://127.0.0.1/",
+    "https://1.0.0.2/x",
+    "http://1.0.0.2/x",
+    "https://1.1.0.1/",
+    "https://0.0.0.1/",
+    `${A}/a;b/c`,
+    `${A}/a`,
+    `${A}/p%25/x`,
+    `${A}/p`,
+    `${A}/v2`,
+    "https://b.example.com/v1",
+  ].map((u) => ({ ...base, target: at(u) })),
+  ...["2130706433", "0x7f.1", "1.2", "xn--a", "x.a.1"].map((h) => ({
+    ...base,
+    target: { host: h, url: `https://${h}/x` },
+  })),
+  // The host is decoded, so it is the URL's host; the URL before `?` still has `%2e`.
+  { ...base, target: { host: "api.example.com", url: "https://api%2eexample.com/v1" } },
+  { ...base, target: { host: "api.example.com", url: "https://api%2Eexample.com/v2" } },
+  { ...base, action_type: "cms.publish", target: at(`${A}/v2`) },
+];
+const INPUTS = [...COPIED_INPUTS, ...OWN_INPUTS];
 
 const EFFECTS = ["ALLOW", "DENY", "REQUIRE_APPROVAL"] as const;
 /** Every condition with every effect; an ALLOW rule gets the action type the schema requires. */
-const RULES = WHENS.flatMap((when, n) =>
-  EFFECTS.map((effect) => ({
-    id: `r${String(n)}-${effect.toLowerCase()}`,
-    effect,
-    when:
-      effect === "ALLOW" && !("action_type" in when) ? { action_type: ["http.*"], ...when } : when,
-  })),
-);
-const DOCS = [0, 1, 2].map((k) =>
+const rulesOf = (whens: Record<string, unknown>[], tag: string) =>
+  whens.flatMap((when, n) =>
+    EFFECTS.map((effect) => ({
+      id: `${tag}${String(n)}-${effect.toLowerCase()}`,
+      effect,
+      when:
+        effect === "ALLOW" && !("action_type" in when)
+          ? { action_type: ["http.*"], ...when }
+          : when,
+    })),
+  );
+const RULES = rulesOf([...COPIED_WHENS, ...OWN_WHENS], "r");
+const document = (rules: unknown[], k: number) =>
   PolicyDocument.parse({
     schema: "levyrail.policy.v1",
-    default: k === 1 ? "DENY" : "REQUIRE_APPROVAL",
-    rules: RULES.slice(k * 50, k * 50 + 50),
-  }),
-);
+    default: k % 2 === 1 ? "DENY" : "REQUIRE_APPROVAL",
+    rules,
+  });
+const DOCS = [
+  ...Array.from({ length: Math.ceil(RULES.length / 50) }, (_, k) =>
+    document(RULES.slice(k * 50, k * 50 + 50), k),
+  ),
+  // Alone in its document, so the other rules keep their decisions.
+  ...UNPARSABLE_WHENS.map((when, k) => document(rulesOf([when], `u${String(k)}-`), k)),
+];
 
 describe("describePolicy agrees with evaluatePolicy", () => {
   it("covers every rule, in documents the schema accepts", () => {
-    expect(DOCS.reduce((n, d) => n + d.rules.length, 0)).toBe(RULES.length);
-    expect(INPUTS.length).toBeGreaterThan(90);
+    const all = RULES.length + 3 * UNPARSABLE_WHENS.length;
+    expect(DOCS.reduce((n, d) => n + d.rules.length, 0)).toBe(all);
   });
 
+  it("copies every condition and input of the evaluator's tests (policy.test.ts)", () => {
+    expect([COPIED_WHENS.length, COPIED_INPUTS.length]).toEqual([41, 99]);
+  });
+
+  let unusable = 0;
   it.each(DOCS.map((d, k) => [k, d] as const))("document %i: rules and decision", (_k, doc) => {
     const text = describePolicy(doc);
     if (text.kind !== "policy") throw new Error("expected a policy");
@@ -387,8 +481,20 @@ describe("describePolicy agrees with evaluatePolicy", () => {
     const dflt = text.default.find((p) => p.kind === "effect")?.value;
     for (const i of INPUTS) {
       const result = evaluatePolicy(doc, i);
-      const selected = text.rules.filter((r) => describes(r, i));
       const name = JSON.stringify([i.action_type, i.estimate, i.target, i.now.toISOString()]);
+      let selected: PolicyRuleText[];
+      try {
+        selected = text.rules.filter((r) => describes(r, i));
+      } catch (e) {
+        if (!(e instanceof PolicyCannotBeUsed)) throw e;
+        // "the whole policy cannot be used and the action is denied"
+        expect([name, result]).toEqual([
+          name,
+          { decision: "DENY", reason: "policy_unreadable", matched_rules: [] },
+        ]);
+        unusable++;
+        continue;
+      }
       expect([name, selected.map((r) => r.id)]).toEqual([name, result.matched_rules]);
       const effects = selected.map((r) => rank[r.sentence[2]?.value ?? ""] ?? 2);
       const decision =
@@ -397,8 +503,14 @@ describe("describePolicy agrees with evaluatePolicy", () => {
           : dflt === "deny"
             ? "DENY"
             : "REQUIRE_APPROVAL";
-      expect([name, decision]).toEqual([name, result.decision]);
+      const reason = effects.length > 0 ? "rule" : "default";
+      expect([name, decision, reason]).toEqual([name, result.decision, result.reason]);
     }
+  });
+
+  it("an entry that cannot be parsed was reached, and not by every input", () => {
+    expect(unusable).toBeGreaterThan(0);
+    expect(unusable).toBeLessThan(INPUTS.length * UNPARSABLE_WHENS.length);
   });
 
   it("no policy: every action asks a person, as the evaluator decides", () => {

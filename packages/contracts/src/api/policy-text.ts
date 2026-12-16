@@ -100,15 +100,15 @@ function actionTypes(patterns: readonly string[]): PolicyTextPart[] {
 }
 
 function cost(c: Cost): PolicyTextPart[] {
-  const cur = [text(" "), code(c.currency)];
+  const cur = () => [text(" "), code(c.currency)];
   if (c.gte_micros !== undefined && c.lte_micros !== undefined)
     return [
       text("with an estimated cost from "),
       amount(c.gte_micros),
-      ...cur,
+      ...cur(),
       text(" to "),
       amount(c.lte_micros),
-      ...cur,
+      ...cur(),
       text(" (both included)"),
     ];
   const [word, bound] =
@@ -116,7 +116,7 @@ function cost(c: Cost): PolicyTextPart[] {
   return [
     text(`with an estimated cost of ${word} `),
     amount(bound),
-    ...cur,
+    ...cur(),
     text(" ("),
     amount(bound),
     text(" included)"),
@@ -124,32 +124,114 @@ function cost(c: Cost): PolicyTextPart[] {
 }
 
 const ANY_PORT = " over http or https, on any port and any path";
-const PREFIX = /^(https?):\/\/[^/:]+(?::([0-9]+))?(\/.*)?$/;
+const PREFIX = /^(https?):\/\/([^/:]+)(?::([0-9]+))?(\/.*)?$/;
+const NO_MATCH = "; no target can match this entry: ";
 
-function place(entry: { host: string } | { prefix: string }): PolicyTextPart[] {
-  if ("host" in entry) {
-    const h = entry.host;
-    if (!h.startsWith("*.")) return [code(h), text(ANY_PORT)];
-    const apex = code(h.slice(2));
-    return [text("any subdomain of "), apex, text(" (not "), apex, text(` itself)${ANY_PORT}`)];
+/** The host name the evaluator compares for `host`: what `new URL` reads, or `null`. */
+function parsedHost(host: string): string | null {
+  try {
+    return new URL(`http://${host}/`).hostname;
+  } catch {
+    return null;
   }
+}
+
+/**
+ * Whether a parsed host name can end with `.apex`. `x.apex` can, unless the apex ends in a number:
+ * then every host under it is read as an IPv4 address, and only one written as four numbers from
+ * 0 to 255 keeps its name (`1.1.0.1` under `0.1`).
+ */
+function subdomainCanMatch(apex: string): boolean {
+  const labels = apex.split(".").length;
+  const names = [`x.${apex}`, ...(labels < 4 ? [`${"1.".repeat(4 - labels)}${apex}`] : [])];
+  return names.some((n) => parsedHost(n) === n);
+}
+
+/** Evaluator §3.3: a host entry is compared with the host name of the parsed target URL. */
+function hostPlace(h: string): PolicyTextPart[] {
+  if (!h.startsWith("*.")) {
+    const read = parsedHost(h);
+    const never =
+      read === null
+        ? [text(`${NO_MATCH}a URL with this host cannot be parsed`)]
+        : read !== h
+          ? [text(`${NO_MATCH}a URL with this host is read as `), code(read)]
+          : [];
+    return [code(h), text(ANY_PORT), ...never];
+  }
+  const apex = h.slice(2);
+  return [
+    text("any subdomain of "),
+    code(apex),
+    text(" (not "),
+    code(apex),
+    text(` itself)${ANY_PORT}`),
+    ...(subdomainCanMatch(apex)
+      ? []
+      : [
+          text(`${NO_MATCH}a URL with a host under it cannot be parsed or is read as another host`),
+        ]),
+  ];
+}
+
+/**
+ * Evaluator §3.3: a URL entry is compared as `new URL` reads it. An entry it cannot parse throws
+ * inside the evaluator, which then reads the whole policy as unreadable (`DENY`).
+ */
+function prefixPlace(prefix: string): PolicyTextPart[] {
+  const m = PREFIX.exec(prefix);
+  if (m === null) throw new TypeError(`not a URL prefix of the schema: ${prefix}`);
+  const [, scheme, host, port, path = ""] = m;
   // Shown without its trailing `/` (evaluator §3.3: `P`), otherwise exactly as written.
-  const shown = entry.prefix.endsWith("/") ? entry.prefix.slice(0, -1) : entry.prefix;
-  const m = PREFIX.exec(entry.prefix);
-  const port = m?.[2] ?? (m?.[1] === "http" ? "80" : "443");
-  const path = (m?.[3] ?? "").replace(/\/$/, "");
+  const shown = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
+  let url: URL;
+  try {
+    url = new URL(prefix);
+  } catch {
+    return [
+      code(shown),
+      text(
+        "; this entry cannot be parsed: when a target that can be read and compared reaches it, " +
+          "because no entry before it in this list matches, the whole policy cannot be used and " +
+          "the action is denied",
+      ),
+    ];
+  }
+  const defaultPort = scheme === "http" ? "80" : "443";
+  const base = url.pathname.replace(/\/$/, "");
+  const read = `${url.protocol}//${url.host}${base}`;
+  const same =
+    url.hostname === host &&
+    url.port === (port === defaultPort ? "" : (port ?? "")) &&
+    base === path.replace(/\/$/, "");
+  const uncomparable = [";", "%25"].filter((s) => path.includes(s));
   return [
     code(shown),
+    ...(same ? [] : [text(" (read as "), code(read), text(")")]),
     text(" or anything below it ("),
-    code(`${path}/…`),
-    text(`), on port ${port}; upper and lower case in the path differ, except in the hex of a `),
+    code(`${base}/…`),
+    text(
+      `), on port ${url.port || defaultPort}; upper and lower case in the path differ, except ` +
+        "in the hex of a ",
+    ),
     code("%XX"),
     text(" escape; "),
     code("%31"),
     text(" is read as "),
     code("1"),
     text("; the query and the fragment are ignored"),
+    ...(uncomparable.length === 0
+      ? []
+      : [
+          text("; no target can match this entry by prefix: a path below it has "),
+          ...uncomparable.flatMap((s, i) => [...(i > 0 ? [text(" and ")] : []), code(s)]),
+          text(", which cannot be compared"),
+        ]),
   ];
+}
+
+function place(entry: { host: string } | { prefix: string }): PolicyTextPart[] {
+  return "host" in entry ? hostPlace(entry.host) : prefixPlace(entry.prefix);
 }
 
 function target(t: Target): PolicyTextPart[] {
@@ -167,10 +249,10 @@ function time(w: TimeWindow): PolicyTextPart[] {
   const days = w.days.map((d) => DAY[d]).join(", ");
   if (w.from < w.to)
     return [text(`on ${days} from ${w.from} UTC until ${w.to} UTC (${w.to} excluded)`)];
-  const each = w.days.length > 1 ? "each " : "";
+  const each = w.days.length > 1 ? ", each " : " ";
   return [
     text(
-      `starting ${days} at ${w.from} UTC, ${each}until ${w.to} UTC the next day (${w.to} excluded)`,
+      `starting ${days} at ${w.from} UTC${each}until ${w.to} UTC the next day (${w.to} excluded)`,
     ),
   ];
 }
@@ -196,11 +278,14 @@ const WHOLE_TARGET =
   "the target is missing or cannot be read: no target, a URL that does not parse, a user name " +
   "or password in the URL, a scheme other than http or https, a target host that is not the " +
   "URL's host and port, or a host name that ends with a dot";
-const UNCOMPARABLE_PATH: PolicyTextPart[] = [
-  text("the target's path has "),
+/** Fresh parts on each call: a line never shares a part object with another line. */
+const uncomparablePath = (): PolicyTextPart[] => [
+  text("the target's URL before "),
+  code("?"),
+  text(" or "),
+  code("#"),
+  text(", or its path, has "),
   code(";"),
-  text(", "),
-  code("//"),
   text(", a backslash, an encoded "),
   code("."),
   text(", "),
@@ -211,7 +296,8 @@ const UNCOMPARABLE_PATH: PolicyTextPart[] = [
   code("%"),
   text(", or a "),
   code("%"),
-  text(" without two hex digits"),
+  text(" without two hex digits, or its path has "),
+  code("//"),
 ];
 
 /** Evaluator §3: a condition that cannot be evaluated counts against the caller. */
@@ -234,10 +320,10 @@ function notes(rule: PolicyRule, keys: readonly (keyof PolicyCondition)[]): Poli
         allow
           ? [
               text("Not allowed this way by a URL entry when "),
-              ...UNCOMPARABLE_PATH,
+              ...uncomparablePath(),
               ...(when.target.hosts !== undefined ? [text("; the host entries still apply")] : []),
             ]
-          : [text("Also applies, on any host, when "), ...UNCOMPARABLE_PATH, ...others("target")],
+          : [text("Also applies, on any host, when "), ...uncomparablePath(), ...others("target")],
       );
   }
   return out;

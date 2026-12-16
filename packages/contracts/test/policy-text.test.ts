@@ -49,8 +49,9 @@ const TARGET =
   "or password in the URL, a scheme other than http or https, a target host that is not the " +
   "URL's host and port, or a host name that ends with a dot";
 const BAD_PATH =
-  "the target's path has `;`, `//`, a backslash, an encoded `.`, `/`, `\\` or `%`, or a `%` " +
-  "without two hex digits";
+  "the target's URL before `?` or `#`, or its path, has `;`, a backslash, an encoded `.`, `/`, " +
+  "`\\` or `%`, or a `%` without two hex digits, or its path has `//`";
+const NEVER = "; no target can match this entry: ";
 const COST = "the cost estimate is missing or in another currency";
 const HTTP = { action_type: ["http.request"] };
 
@@ -184,6 +185,93 @@ const TABLE: [string, Rule, string[]][] = [
     ],
   ],
   [
+    "URL prefix on DENY with another condition: the path note waits for it",
+    { id: "u", effect: "DENY", when: { ...HTTP, target: { url_prefixes: ["https://a.test/x"] } } },
+    [
+      "`u`: *Deny* actions of type `http.request` and to `https://a.test/x` or anything below " +
+        `it (\`/x/…\`), on port 443${PATH}.`,
+      `Also applies when ${TARGET}, if its other conditions match`,
+      `Also applies, on any host, when ${BAD_PATH}, if its other conditions match`,
+    ],
+  ],
+  [
+    "URL prefix on REQUIRE_APPROVAL with another condition, and the default port written",
+    {
+      id: "u",
+      effect: "REQUIRE_APPROVAL",
+      when: {
+        target: { url_prefixes: ["https://a.test:443/x"] },
+        time_utc: { days: ["wed"], from: "09:00", to: "10:00" },
+      },
+    },
+    [
+      "`u`: *Ask a person before* any action to `https://a.test:443/x` or anything below it " +
+        `(\`/x/…\`), on port 443${PATH} and on Wed from 09:00 UTC until 10:00 UTC ` +
+        "(10:00 excluded).",
+      `Also applies when ${TARGET}, if its other conditions match`,
+      `Also applies, on any host, when ${BAD_PATH}, if its other conditions match`,
+    ],
+  ],
+  [
+    "hosts the evaluator reads as another host, or cannot parse",
+    {
+      id: "n",
+      effect: "DENY",
+      when: { target: { hosts: ["1.2", "2130706433", "xn--a", "*.a.1", "*.0.1", "10.0.0.1"] } },
+    },
+    [
+      `\`n\`: *Deny* any action to one of these places: \`1.2\`${ANY}${NEVER}a URL with this ` +
+        `host is read as \`1.0.0.2\`, or \`2130706433\`${ANY}${NEVER}a URL with this host is ` +
+        `read as \`127.0.0.1\`, or \`xn--a\`${ANY}${NEVER}a URL with this host cannot be ` +
+        "parsed, or any subdomain of `a.1` (not `a.1` itself)" +
+        `${ANY}${NEVER}a URL with a host under it cannot be parsed or is read as another host, ` +
+        `or any subdomain of \`0.1\` (not \`0.1\` itself)${ANY}, or \`10.0.0.1\`${ANY}.`,
+      `Also applies when ${TARGET}`,
+    ],
+  ],
+  [
+    "URL prefixes the evaluator reads as another host",
+    {
+      id: "r",
+      effect: "DENY",
+      when: { target: { url_prefixes: ["https://0x7f.1/x/", "http://1.2:80"] } },
+    },
+    [
+      "`r`: *Deny* any action to one of these places: `https://0x7f.1/x` (read as " +
+        `\`https://127.0.0.1/x\`) or anything below it (\`/x/…\`), on port 443${PATH}, or ` +
+        "`http://1.2:80` (read as `http://1.0.0.2`) or anything below it (`/…`), on port " +
+        `80${PATH}.`,
+      `Also applies when ${TARGET}`,
+      `Also applies, on any host, when ${BAD_PATH}`,
+    ],
+  ],
+  [
+    "URL prefixes that can never match by prefix, or cannot be parsed",
+    {
+      id: "p",
+      effect: "ALLOW",
+      when: {
+        ...HTTP,
+        target: {
+          url_prefixes: ["https://a.test/a;b", "https://a.test/c%25d;e", "https://xn--a.test/x"],
+        },
+      },
+    },
+    [
+      "`p`: *Allow without asking* actions of type `http.request` and to one of these places: " +
+        `\`https://a.test/a;b\` or anything below it (\`/a;b/…\`), on port 443${PATH}; no ` +
+        "target can match this entry by prefix: a path below it has `;`, which cannot be " +
+        `compared, or \`https://a.test/c%25d;e\` or anything below it (\`/c%25d;e/…\`), on port ` +
+        `443${PATH}; no target can match this entry by prefix: a path below it has \`;\` and ` +
+        "`%25`, which cannot be compared, or `https://xn--a.test/x`; this entry cannot be " +
+        "parsed: when a target that can be read and compared reaches it, because no entry " +
+        "before it in this list matches, the whole policy cannot be used and the action is " +
+        "denied.",
+      `Not allowed this way when ${TARGET}`,
+      `Not allowed this way by a URL entry when ${BAD_PATH}`,
+    ],
+  ],
+  [
     "time window",
     {
       id: "t",
@@ -199,7 +287,7 @@ const TABLE: [string, Rule, string[]][] = [
     "a window across midnight belongs to the day it starts on",
     { id: "n", effect: "DENY", when: { time_utc: { days: ["fri"], from: "22:00", to: "06:00" } } },
     [
-      "`n`: *Deny* any action starting Fri at 22:00 UTC, until 06:00 UTC the next day " +
+      "`n`: *Deny* any action starting Fri at 22:00 UTC until 06:00 UTC the next day " +
         "(06:00 excluded).",
     ],
   ],
