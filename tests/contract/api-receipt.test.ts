@@ -3415,6 +3415,13 @@ describe("the target.host of a cms_post (ADR-018a §2.5, planned)", () => {
       "Shop-A.example.com",
       "shop-a.example.com:8443",
       "https://shop-a.example.com",
+      "shop-a.example.com.",
+      "user@shop-a.example.com",
+      "bücher.com",
+      "[::1]",
+      "127.1",
+      "a.0x7f",
+      `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}.com`,
       "",
       null,
     ])

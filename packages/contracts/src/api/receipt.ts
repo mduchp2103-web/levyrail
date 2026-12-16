@@ -487,7 +487,8 @@ const Target = z.discriminatedUnion("kind", [
       /**
        * `planned` (ADR-018a §2.5): the public host of the site, by the one public-host rule, the
        * same value the signed payload and the public receipt carry as `target.host`. Absent when
-       * the site's host is not public, and on a receipt served before the route adds it.
+       * the site's host is not public, and on a receipt served before the route adds it. Taken from
+       * the payload builder, never recomputed from the site's `base_url`.
        */
       host: PublicHost.optional(),
     })
