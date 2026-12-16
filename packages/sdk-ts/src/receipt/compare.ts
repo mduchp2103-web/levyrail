@@ -1,7 +1,7 @@
 // The comparison of a signed payload with the receipt a reader is shown (ADR-018 §6 "Against a
 // shown receipt", amended by #1388). It reads only the fields listed there, from either receipt
 // shape, and names every field that differs. Off-line and pure: no network, no clock.
-import type { SignedCheck, SignedReceiptPayload } from "./payload.js";
+import { SIGNED_RECEIPT_V2, type SignedCheck, type SignedReceiptPayload } from "./payload.js";
 
 const PRIVATE = "levyrail.receipt.v1";
 const PUBLIC = "levyrail.public_receipt.v1";
@@ -13,6 +13,7 @@ export type ComparedField =
   | "type"
   | "snapshot.hash"
   | "target.host"
+  | "undoes"
   | "execution.status"
   | "execution.closed_at"
   | "verification.status"
@@ -27,9 +28,9 @@ export type Comparison =
 export interface CompareOptions {
   /**
    * Compare only what no later version can change (ADR-018 §6 step 4, `unsigned_reason` set):
-   * `action_id`, `type`, `snapshot.hash`, `target.host`, and, under a final signed execution
-   * status (`SUCCEEDED`, `FAILED`), the execution status and `closed_at` where the receipt shows
-   * them.
+   * `action_id`, `type`, `snapshot.hash`, `target.host`, `undoes`, and, under a final signed
+   * execution status (`SUCCEEDED`, `FAILED`), the execution status and `closed_at` where the
+   * receipt shows them.
    */
   readonly fixedOnly?: boolean;
 }
@@ -79,9 +80,22 @@ const sameInstant = (a: unknown, b: unknown): boolean => {
   return x !== null && x === instantMs(b);
 };
 
-/** Both absent is equal; present on one side only, or different, is not (ADR-018 §6). */
+/**
+ * ADR-018a §2.5: a payload without `target` (an action without a site, or a host that is not
+ * public) signs no host, so a host the receipt shows then is unsigned and not compared (spec §6.6
+ * shows a generic action's own host on the public receipt). A payload with a host needs the same
+ * host shown: absent or different is a mismatch.
+ */
 const sameHost = (signed: string | undefined, shown: unknown): boolean =>
-  signed === undefined ? shown === undefined : shown === signed;
+  signed === undefined || shown === signed;
+
+/**
+ * `undoes` (ADR-020 §3.6) is in a `levyrail.signed_receipt.v2` payload only. Both absent is equal;
+ * the receipt's `null` (an action that undoes nothing) counts as absent. Present on one side only,
+ * or different, is a mismatch.
+ */
+const sameUndoes = (signed: string | undefined, shown: unknown): boolean =>
+  signed === undefined ? shown === undefined || shown === null : shown === signed;
 
 /**
  * The host a receipt shows for `target.host`: the public receipt's `target.host`, and the private
@@ -150,6 +164,10 @@ export const compareReceipt = (
   differ("type", at(receipt, "type") === payload.type);
   differ("snapshot.hash", at(receipt, "snapshot", "hash") === payload.snapshot.hash);
   differ("target.host", sameHost(payload.target?.host, shownHost(receipt, isPublic)));
+  // ADR-018 §6 step 4 predates `undoes` and does not list it; it is set when the action is
+  // created and never changed (ADR-020 §2.1), so it is compared in both modes, like `type`.
+  const undoes = payload.schema === SIGNED_RECEIPT_V2 ? payload.undoes : undefined;
+  differ("undoes", sameUndoes(undoes, at(receipt, "undoes")));
 
   const execution = at(receipt, "execution");
   // A public receipt shows its execution and verification status exactly for a managed

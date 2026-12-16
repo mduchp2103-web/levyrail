@@ -73,21 +73,23 @@ def shown(p, reason=None, signatures=(), **over):
         "signatures": list(signatures),
         "unsigned_reason": reason,
     }
+    if "undoes" in p:
+        r["undoes"] = p["undoes"]
     r.update(over)
     return r
 
 
-def public(p, reason=None, signatures=(), checks=None):
-    """The public receipt (`levyrail.public_receipt.v1`): passing checks only."""
-    return {
+def public(p, reason=None, signatures=(), checks=None, **over):
+    """The public receipt (`levyrail.public_receipt.v1`) showing payload p: passing checks only."""
+    r = {
         "schema": "levyrail.public_receipt.v1",
         "action_id": p["action_id"],
         "type": p["type"],
         "snapshot": {"hash": p["snapshot"]["hash"]},
         "target": {"host": p["target"]["host"]},
-        "execution": {"status": "SUCCEEDED", "closed_at": p["execution"]["closed_at"]},
+        "execution": {"status": p["execution"]["status"], "closed_at": p["execution"]["closed_at"]},
         "verification": {
-            "status": "VERIFIED",
+            "status": p["verification"]["status"],
             "checks": [c for c in p["verification"]["checks"] if c["result"] == "pass"]
             if checks is None
             else checks,
@@ -95,6 +97,10 @@ def public(p, reason=None, signatures=(), checks=None):
         "signatures": list(signatures),
         "unsigned_reason": reason,
     }
+    if "undoes" in p:
+        r["undoes"] = p["undoes"]
+    r.update(over)
+    return r
 
 
 V1 = payload(1)
@@ -104,8 +110,11 @@ GOOD = entry(ACTIVE, V1)
 CASES = []
 
 
-def case(name, receipt, result, version, signed_result=None, fields=None, jwks="main"):
+def case(name, receipt, result, version, signed_result=None, fields=None, jwks="main",
+         earlier_revoked=False):
     expected = {"result": result, "receipt_version": version}
+    if result in ("valid", "valid_key_retired"):
+        expected["earlier_revoked"] = earlier_revoked
     if signed_result is not None:
         expected["signed_result"] = signed_result
     if fields is not None:
@@ -248,14 +257,16 @@ case("reason set, the newest entry invalid_signature",
            signatures=[{**entry(ACTIVE, V2), "jws": jws.flip_payload_byte(entry(ACTIVE, V2)["jws"])},
                        GOOD]),
      "invalid_signature", 2)
+# A payload without target (an action without a site, ADR-018a §2.5) signs no host: a host the
+# receipt shows is unsigned and not compared. A payload with one still needs it shown.
 NO_TARGET = payload(1, target=DROP)
-case("a payload without target, a cms_post receipt with a host",
+case("a payload without target, a cms_post receipt with a host: not compared",
      shown(NO_TARGET, signatures=[entry(ACTIVE, NO_TARGET)],
            target={"kind": "cms_post", "host": HOST}),
-     "payload_mismatch", 1, "valid", ["target.host"])
+     "valid", 1)
 no_target_public = public(V1, signatures=[entry(ACTIVE, NO_TARGET)])
-case("a payload without target, a public receipt with a host", no_target_public,
-     "payload_mismatch", 1, "valid", ["target.host"])
+case("a payload without target, a public receipt with a host: not compared", no_target_public,
+     "valid", 1)
 case("reason set, a different closed_at under a final status",
      shown(V2, "not_signed_yet", signatures=[GOOD],
            execution={"status": "SUCCEEDED", "closed_at": "2026-12-16T14:00:01.000Z"}),
@@ -265,12 +276,107 @@ case("reason set on the public receipt", public(V2, "not_signed_yet", signatures
 case("a retired and an active signature over one payload", shown(V1, signatures=[GOOD, entry(RETIRED, V1)]),
      "valid", 1)
 
+# Gate review additions (C4 on #1477)
+# `undoes` (ADR-020 §3.6): part of a v2 payload; both absent (or shown null) is equal
+UNDO = payload(1, schema="levyrail.signed_receipt.v2", undoes=OTHER_ACTION)
+UNDO_GOOD = entry(ACTIVE, UNDO)
+ELSEWHERE = "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a03"
+case("a v2 undo receipt showing its undoes", shown(UNDO, signatures=[UNDO_GOOD]), "valid", 1)
+case("a v2 undo receipt on the public receipt", public(UNDO, signatures=[UNDO_GOOD]), "valid", 1)
+case("a v2 undo receipt showing another undoes",
+     shown(UNDO, signatures=[UNDO_GOOD], undoes=ELSEWHERE),
+     "payload_mismatch", 1, "valid", ["undoes"])
+case("a v2 undo receipt on the public receipt showing another undoes",
+     public(UNDO, signatures=[UNDO_GOOD], undoes=ELSEWHERE), "payload_mismatch", 1, "valid",
+     ["undoes"])
+case("a v2 undo receipt not showing its undoes",
+     without(shown(UNDO, signatures=[UNDO_GOOD]), "undoes"), "payload_mismatch", 1, "valid",
+     ["undoes"])
+case("a v1 payload under a receipt showing undoes",
+     shown(V1, signatures=[GOOD], undoes=OTHER_ACTION),
+     "payload_mismatch", 1, "valid", ["undoes"])
+case("a v1 payload under a receipt showing undoes null", shown(V1, signatures=[GOOD], undoes=None),
+     "valid", 1)
+UNDO2 = payload(2, schema="levyrail.signed_receipt.v2", undoes=OTHER_ACTION,
+                verification__checks=[CHECK, LINK])
+case("reason set, v1 of an undo signed, v2's content", shown(UNDO2, "not_signed_yet",
+                                                            signatures=[UNDO_GOOD]),
+     "older_version_signed", 1, "valid")
+case("reason set, v1 of an undo signed, another undoes shown",
+     shown(UNDO2, "not_signed_yet", signatures=[UNDO_GOOD], undoes=ELSEWHERE),
+     "payload_mismatch", 1, "valid", ["undoes"])
+case("reason set, a v1 payload under a receipt showing undoes",
+     shown(V2, "not_signed_yet", signatures=[GOOD], undoes=OTHER_ACTION),
+     "payload_mismatch", 1, "valid", ["undoes"])
+
+# An action without a site, shown honestly on its public receipt with the customer's host
+# (spec §6.6)
+generic_public = dict(NOTION_PUBLIC, target={"host": HOST})
+case("a public receipt of a generic action showing a host the payload does not sign",
+     generic_public, "valid", 1)
+case("a public receipt without the target the payload signs",
+     without(public(V1, signatures=[GOOD]), "target"), "payload_mismatch", 1, "valid",
+     ["target.host"])
+
+# Several versions with the older one listed first
+case("v1 then v2 signed: the newest decides", shown(V2, signatures=[GOOD, entry(ACTIVE, V2)]),
+     "valid", 2)
+case("reason set, v1 then v2 signed under v3's content",
+     shown(V3, "not_signed_yet", signatures=[GOOD, entry(ACTIVE, V2)]), "older_version_signed", 2,
+     "valid")
+
+# Public receipts compare the execution and verification status by value
+FAILED = payload(1, execution__status="FAILED", verification__status="FAILED",
+                 verification__checks=[CHECK, dict(LINK, result="fail")])
+FAILED_GOOD = entry(ACTIVE, FAILED)
+case("a public receipt of a FAILED action shown as such", public(FAILED, signatures=[FAILED_GOOD]),
+     "valid", 1)
+case("a public receipt showing SUCCEEDED over a FAILED payload",
+     public(FAILED, signatures=[FAILED_GOOD],
+            execution={"status": "SUCCEEDED", "closed_at": FAILED["execution"]["closed_at"]}),
+     "payload_mismatch", 1, "valid", ["execution.status"])
+case("a public receipt showing VERIFIED over a FAILED verification",
+     public(FAILED, signatures=[FAILED_GOOD],
+            verification={"status": "VERIFIED", "checks": [CHECK]}),
+     "payload_mismatch", 1, "valid", ["verification.status"])
+case("a public receipt of another type showing a status the payload does not hold",
+     dict(NOTION_PUBLIC, verification={"status": "FAILED", "checks": [CHECK]}),
+     "payload_mismatch", 1, "valid", ["verification.status"])
+
+# Step 3's order between key_revoked and unknown_kid, in either position
+case("unknown kid then revoked key in one version",
+     shown(V1, signatures=[entry(UNLISTED, V1), entry(REVOKED, V1)]), "key_revoked", 1)
+case("revoked key then unknown kid in one version",
+     shown(V1, signatures=[entry(REVOKED, V1), entry(UNLISTED, V1)]), "key_revoked", 1)
+
+# The private checks are a multiset: equal sizes with other counts differ
+TRIPLE = payload(1, verification__checks=[CHECK, CHECK, LINK])
+case("signed checks [C, C, L] shown as [C, L, L]",
+     shown(TRIPLE, signatures=[entry(ACTIVE, TRIPLE)],
+           verification={"status": "VERIFIED", "results": [CHECK, LINK, LINK]}),
+     "payload_mismatch", 1, "valid", ["verification.checks"])
+
+# An empty unsigned_reason is still a string: only the fixed fields are compared
+case("unsigned_reason empty: not the signed content", shown(V2, "", signatures=[GOOD]),
+     "older_version_signed", 1, "valid")
+
+# An older version whose best result is key_revoked (ADR-018 §7)
+case("v1 by a revoked key, v2 valid", shown(V2, signatures=[entry(REVOKED, V1), entry(ACTIVE, V2)]),
+     "valid", 2, earlier_revoked=True)
+case("v1 by a revoked key, v2 by a retired key",
+     shown(V2, signatures=[entry(REVOKED, V1), entry(RETIRED, V2)]), "valid_key_retired", 2,
+     earlier_revoked=True)
+case("v1 by a revoked and an active key, v2 valid",
+     shown(V2, signatures=[entry(REVOKED, V1), GOOD, entry(ACTIVE, V2)]), "valid", 2)
+
 doc = {
     "_about": "The receipt-level verdict (ADR-018 §6, amended by #1388): each case gives a receipt "
     "as shown (only the fields the verdict reads, with signatures[] and unsigned_reason), the JWKS to "
     "use (from jws.json's `jwks`), the issuer the caller expects, and the expected result, the "
-    "deciding receipt_version, for payload_mismatch and older_version_signed the deciding version's "
-    "own result, and for payload_mismatch the fields that differ. Every key is a TEST KEY from "
+    "deciding receipt_version, for valid and valid_key_retired whether an older version's best "
+    "result is key_revoked (earlier_revoked), for payload_mismatch and older_version_signed the "
+    "deciding version's own result, and for payload_mismatch the fields that differ. Every key is "
+    "a TEST KEY from "
     "generate_jws.py, never a Levyrail signing key. Written by generate_receipts.py.",
     "cases": CASES,
 }

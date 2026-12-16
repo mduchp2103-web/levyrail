@@ -22,6 +22,7 @@ interface Case {
     readonly receipt_version: number | null;
     readonly signed_result?: string;
     readonly fields?: readonly string[];
+    readonly earlier_revoked?: boolean;
   };
 }
 const { cases } = read("receipts.json") as { cases: Case[] };
@@ -36,7 +37,11 @@ describe("verifyReceiptSignatures (ADR-018 §6)", () => {
     const got: Record<string, unknown> = { result: v.result, receipt_version: v.receipt_version };
     if (v.signed_result !== undefined) got.signed_result = v.signed_result;
     if (v.fields !== undefined) got.fields = v.fields;
+    if (v.earlier_revoked !== undefined) got.earlier_revoked = v.earlier_revoked;
     expect(got).toEqual(c.expected);
+    // earlier_revoked is always there on valid and valid_key_retired, never on another result
+    const decided = ["valid", "valid_key_retired"].includes(v.result);
+    expect(v.earlier_revoked !== undefined, c.name).toBe(decided);
     // the payload comes back only for a verdict that rests on a signature that counts
     const signed = ["valid", "valid_key_retired", "older_version_signed"].includes(v.result);
     expect(v.payload !== undefined, c.name).toBe(signed);
@@ -44,7 +49,7 @@ describe("verifyReceiptSignatures (ADR-018 §6)", () => {
     expect(v.unsigned_reason).toBe(typeof reason === "string" ? reason : null);
   });
 
-  it("covers every result of ADR-018 §6 but the one ADR-023 adds", () => {
+  it("covers every result of ADR-018 §6 but key_revoked_anchored_before (ADR-023)", () => {
     const seen = new Set(cases.map((c) => c.expected.result));
     for (const r of [
       "unsigned",
