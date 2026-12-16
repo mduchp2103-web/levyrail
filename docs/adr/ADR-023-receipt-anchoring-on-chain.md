@@ -589,7 +589,8 @@ and `getBlockHeight` for Solana. All three are reads; the methods it refuses sta
      check of PR 4.) The API does not try to detect a mismatch with the worker.
   3. **Network by environment, on both services.** With `LEVYRAIL_ENV` exactly `production` only
      mainnet CAIP-2 ids are accepted; with `staging` or `development` only the test networks; any
-     other value serves nothing. An unknown CAIP-2 id is refused.
+     other value serves nothing. An unknown CAIP-2 id is refused. The API does this in PR 5b; the
+     worker's half is C1's (the worker does not read the variable before that PR).
   4. **Setting the same value on both services is a deploy step of the maintainer** (Render), in the
      numbered steps of `docs/runbook/anchor-wallets.md` §6.
 

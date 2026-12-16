@@ -243,7 +243,8 @@ services:
       - key: LEVYRAIL_RECEIPT_ISSUER
         sync: false
       # The published anchor addresses (ADR-023 §5.4): the SAME value as on levyrail-api. The worker anchors on
-      # a chain only when the address derived from its key equals that chain's open entry (C1's start-up check).
+      # a chain only when the address derived from its key equals that chain's open entry (C1's start-up check;
+      # until that PR is merged the worker does not read this variable).
       # Not a secret. docs/runbook/anchor-wallets.md §6.
       - key: LEVYRAIL_ANCHOR_ADDRESSES
         sync: false

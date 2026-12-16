@@ -164,16 +164,26 @@ entry per address ever used:
 ]
 ```
 
-Rules, each checked by the API when it starts (a list that breaks one is refused whole: the route answers 503 and the log has one line
-with a reason, never a value):
+Checked by the API when it starts (a list that breaks one is refused whole: the route answers 503 with `Retry-After: 300` and the log has
+one line with a reason word, never a value):
 
-- **Never delete an entry; close it with `until`.** A receipt anchored from a retired address must stay explainable.
 - One chain's windows never overlap, and at most one entry per chain has `until: null` (the open one).
 - The address is of the chain's family (`0x` plus 40 lower-case hex digits on Base; base58 on Solana), `until` is after `from`, and
-  times are RFC 3339 in UTC.
+  times are RFC 3339 in UTC with a `Z`.
 - **Production names mainnets only; staging and development name test networks only.** A list of the wrong kind is refused.
-- The worker anchors on a chain only when the address derived from its key equals that chain's open entry. If they differ, anchoring
-  on that chain stays off and the log names the chain (never an address).
+
+Procedure (nothing checks it, so you do):
+
+- **Never delete an entry; close it with `until`.** A receipt anchored from a retired address must stay explainable. The API holds no
+  earlier list, so a deleted entry is served as if it had never existed.
+- The same text on both services.
+
+Worker check (C1's worker PR; **until it is merged the worker does not read this variable**, so nothing yet stops it anchoring from an
+address that is not in the list): the worker anchors on a chain only when the address derived from its key equals that chain's open
+entry; if they differ, anchoring on that chain stays off and the log names the chain, never an address.
+
+A `503` with `Retry-After: 300` means the list is unset or refused. A `503` with `Retry-After: 5` is the per-IP limiter or the start-up
+role check, not the list.
 
 ### 6.1 First entry (per chain, before go-live)
 
@@ -184,7 +194,7 @@ with a reason, never a value):
 3. Enter **exactly the same text** in `levyrail-worker` → _Environment_ → `LEVYRAIL_ANCHOR_ADDRESSES`.
 4. _Save only_ on both, then _Deploy a specific commit_ `<SHA>` on both (API first, then the worker).
 5. Check: `curl -s https://<api origin>/.well-known/levyrail-anchor-addresses.json` returns the list with the right `issuer` and
-   `Cache-Control: public, max-age=300`. A 503 means the list was refused: read the one log line of `levyrail-api` (a reason word) and
+   `Cache-Control: public, max-age=300`. A 503 with `Retry-After: 300` means the list was refused: read the one log line of `levyrail-api` (a reason word) and
    fix the text.
 
 ### 6.2 To move to a new address (a leaked key, or a planned change)

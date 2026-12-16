@@ -12,9 +12,10 @@ import {
   ANCHOR_TEST_CHAINS,
   AnchorAddressEntry,
   AnchorAddressesResponse,
+  type AnchorChain,
 } from "@levyrail/contracts/api";
 
-/** The variable's size limit: 100 entries of at most ~250 bytes, with room for spacing. */
+/** The variable's size limit, in UTF-16 code units: 100 entries of at most ~250 characters, with room for spacing. */
 const MAX_LENGTH = 32_768;
 
 /**
@@ -28,7 +29,8 @@ export type AnchorAddressesRefusal =
   | "entry_invalid"
   | "network_not_allowed"
   | "list_invalid"
-  | "environment_unknown";
+  | "environment_unknown"
+  | "no_issuer";
 
 export type AnchorAddressesResult =
   | { readonly ok: true; readonly body: AnchorAddressesResponse }
@@ -68,7 +70,7 @@ export function parseAnchorAddresses(
     if (!e.success) return bad("entry_invalid");
     entries.push(e.data);
   }
-  const testNetwork = (chain: string): boolean => ANCHOR_TEST_CHAINS.includes(chain);
+  const testNetwork = (chain: AnchorChain): boolean => ANCHOR_TEST_CHAINS.includes(chain);
   // Production names mainnets only; every other environment names test networks only.
   if (entries.some((e) => testNetwork(e.chain) === (env === "production")))
     return bad("network_not_allowed");

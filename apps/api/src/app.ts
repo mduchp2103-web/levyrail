@@ -113,6 +113,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     app.use("/internal/*", closed);
     // The receipt keys are public and read the database like /public: same gate (ADR-018 §5).
     app.use("/.well-known/levyrail-receipt-keys.json", closed);
+    // The anchor addresses read no table, but their limiter below does: the gate comes first, so a
+    // closed gate does no database work (spec LEV-005 §1.3).
+    app.use("/.well-known/levyrail-anchor-addresses.json", closed);
   }
 
   // Per-IP limit first: before any credential lookup (ADR-005 §2.5). /health and /ready are
@@ -125,7 +128,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       "/.well-known/levyrail-receipt-keys.json",
       ipRateLimit(deps.db, deps.rateLimit, "ip_public"),
     );
-    // The anchor addresses read no database, but are as anonymous and as public: the same budget.
+    // The route itself reads no table, but it is as anonymous and as public: the same budget.
     app.use(
       "/.well-known/levyrail-anchor-addresses.json",
       ipRateLimit(deps.db, deps.rateLimit, "ip_public"),

@@ -377,11 +377,11 @@ async function startApi(
     anchorRaw === undefined || anchorRaw === ""
       ? undefined
       : config.receiptIssuer === null
-        ? ({ ok: false, reason: "list_invalid" } as const)
+        ? ({ ok: false, reason: "no_issuer" } as const)
         : parseAnchorAddresses(anchorRaw, config.receiptIssuer, runtimeEnv);
   if (anchorAddresses !== undefined && !anchorAddresses.ok)
     console.error(
-      `LEVYRAIL_ANCHOR_ADDRESSES refused (${config.receiptIssuer === null ? "no_issuer" : anchorAddresses.reason}): the anchor addresses route answers 503`,
+      `LEVYRAIL_ANCHOR_ADDRESSES refused (${anchorAddresses.reason}): the anchor addresses route answers 503`,
     );
   // Outside development the login must be the runtime login, not the owner's (issue #514, spec
   // LEV-005 §1.3): checked before the app and the port exist. The auth pool shares the login of

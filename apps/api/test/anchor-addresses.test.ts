@@ -6,7 +6,8 @@
 // test network and every other environment refuses a mainnet; an unknown environment names none;
 // overlapping windows, a second open entry, the wrong address family, `until <= from`, an unknown chain
 // and an unknown key are each refused whole (never trimmed); the list is served the same to two tenants'
-// credentials (no tenant scope: it is global and public); only GET is served; `main()` wires the variable
+// credentials (no tenant scope: it is global and public); a closed role gate answers before the limiter
+// touches the database, and with the gate open the per-IP limiter is on the path; only GET is served; `main()` wires the variable
 // and logs a refusal's reason only, never a value.
 import { AnchorAddressesResponse } from "@levyrail/contracts/api";
 import type { Db } from "@levyrail/db";
@@ -193,6 +194,56 @@ describe("GET /.well-known/levyrail-anchor-addresses.json through createApp", ()
     }
   });
 
+  it("a closed role gate answers first (503, Retry-After 5) and the database is never touched", async () => {
+    let touched = 0;
+    const db = new Proxy(
+      {},
+      {
+        get: () => {
+          touched += 1;
+          throw new Error("the database must not be used");
+        },
+      },
+    ) as unknown as Db;
+    const app = createApp({
+      db,
+      apiKey: { pepper: "p".repeat(40) },
+      roleGate: () => false,
+      rateLimit: {
+        ipHashKey: "k".repeat(32),
+        trustedProxyHops: 0,
+        socketAddress: () => "203.0.113.9",
+      },
+      anchorAddresses: ok,
+    });
+    const res = await get(app);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe("5");
+    expect(touched).toBe(0);
+  });
+
+  it("with the gate open the per-IP public limiter is on the path: a database that cannot count makes it a 503 (without the limiter it is a 200)", async () => {
+    const broken = { execute: () => Promise.reject(new Error("down")) } as unknown as Db;
+    const deps = {
+      db: broken,
+      apiKey: { pepper: "p".repeat(40) },
+      roleGate: () => true,
+      anchorAddresses: ok,
+    };
+    expect((await get(createApp(deps))).status).toBe(200);
+    const limited = createApp({
+      ...deps,
+      rateLimit: {
+        ipHashKey: "k".repeat(32),
+        trustedProxyHops: 0,
+        socketAddress: () => "203.0.113.9",
+      },
+    });
+    const res = await get(limited);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe("5");
+  });
+
   it("only GET is served", async () => {
     const app = createApp({ ...base, anchorAddresses: ok });
     for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
@@ -242,6 +293,16 @@ describe("main() wires LEVYRAIL_ANCHOR_ADDRESSES (ADR-023 §5.4)", () => {
   it("a test-network list on staging is passed as ok", async () => {
     const { deps, lines } = await started({
       LEVYRAIL_ANCHOR_ADDRESSES: list(e(BASE_TEST, EVM_A, T1, null)),
+    });
+    expect(deps.anchorAddresses?.ok).toBe(true);
+    expect(lines).toEqual([]);
+  });
+
+  it("a mainnet list in production is passed as ok (the same list is refused on staging, below)", async () => {
+    const { deps, lines } = await started({
+      LEVYRAIL_ENV: "production",
+      LEVYRAIL_SIGNUPS_ENABLED: "false",
+      LEVYRAIL_ANCHOR_ADDRESSES: list(e(BASE, EVM_A, T1, null)),
     });
     expect(deps.anchorAddresses?.ok).toBe(true);
     expect(lines).toEqual([]);

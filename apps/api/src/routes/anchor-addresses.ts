@@ -1,7 +1,8 @@
 // `GET /.well-known/levyrail-anchor-addresses.json` (docs/api-spec-v1.md §6.6e, ADR-023 §5.4): the
 // addresses that anchor receipts on chain, with the window each one was in use. No credential: no
-// header or cookie is read, and no database either, since the list is the checked value of
-// `LEVYRAIL_ANCHOR_ADDRESSES` (start-up, rule 16). Entries are never removed: a retired address
+// header or cookie is read, and the route reads no table, since the list is the checked value of
+// `LEVYRAIL_ANCHOR_ADDRESSES` (start-up, rule 16). The app's per-IP limiter does use the database,
+// behind the role gate, as for the receipt keys (app.ts). Entries are never removed: a retired address
 // keeps its `until`, so an old anchor stays explainable. A verifier library never fetches this on
 // its own (ADR-023 §5.4); the caller passes the address and window it trusts. The answer is
 // cacheable for five minutes, never `no-store`.
