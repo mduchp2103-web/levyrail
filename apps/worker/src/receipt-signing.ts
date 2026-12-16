@@ -33,7 +33,9 @@ export type SigningOffReason =
   /** `record_receipt_signature` refused the key (`receipt_key_unusable`) while signing. */
   | "key_unusable"
   /** Reading the key row failed (database unreachable, timeout); read again at the next check. */
-  | "key_check_failed";
+  | "key_check_failed"
+  /** The worker's own signature did not verify with the published key; nothing was stored. */
+  | "self_verify_failed";
 
 /** A key read from the environment and checked for its own consistency (not yet the database). */
 export interface SigningKey {
