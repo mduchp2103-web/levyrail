@@ -47,6 +47,7 @@ import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
+import { registerAnchorAddressesRoute } from "./routes/anchor-addresses.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
@@ -122,6 +123,11 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     // An anonymous read of the database, so the public counter too (one IP, one budget for both).
     app.use(
       "/.well-known/levyrail-receipt-keys.json",
+      ipRateLimit(deps.db, deps.rateLimit, "ip_public"),
+    );
+    // The anchor addresses read no database, but are as anonymous and as public: the same budget.
+    app.use(
+      "/.well-known/levyrail-anchor-addresses.json",
       ipRateLimit(deps.db, deps.rateLimit, "ip_public"),
     );
   }
@@ -256,6 +262,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerOnboardingRoutes(app, deps);
   registerPublicReceiptRoute(app, deps);
   registerReceiptKeysRoute(app, deps);
+  registerAnchorAddressesRoute(app, deps);
   if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
   // The clients of an account (ADR-005 §12): only with their store, as the branding.
   if (deps.clients !== undefined) registerClientRoutes(app, deps, deps.clients);

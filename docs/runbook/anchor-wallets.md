@@ -17,13 +17,14 @@ chat, a pull request, an issue, a log or a test fixture.
 
 ## 1. What is configured
 
-| Variable                              | Secret | Service     | Meaning (ADR-023)                                                                                       |
-| ------------------------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------- |
-| `LEVYRAIL_ANCHOR_CHAINS`              | no     | worker      | Comma-separated CAIP-2 ids to anchor on (§5.1).                                                         |
-| `LEVYRAIL_ANCHOR_KEY_BASE`            | yes    | worker only | The anchor key of the Base wallet (§5.4). `sync: false`.                                                |
-| `LEVYRAIL_ANCHOR_KEY_SOLANA`          | yes    | worker only | The anchor key of the Solana wallet (§5.4). `sync: false`.                                              |
-| `LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>` | no     | worker      | The balance floor of one chain, in its smallest unit (wei, lamports), parsed as `bigint` (§5.3 item 5). |
-| fee caps (names open, §8)             | no     | worker      | Base: max fee per gas. Solana: compute-unit price and limit (§5.3 item 6).                              |
+| Variable                              | Secret | Service     | Meaning (ADR-023)                                                                                        |
+| ------------------------------------- | ------ | ----------- | -------------------------------------------------------------------------------------------------------- |
+| `LEVYRAIL_ANCHOR_CHAINS`              | no     | worker      | Comma-separated CAIP-2 ids to anchor on (§5.1).                                                          |
+| `LEVYRAIL_ANCHOR_KEY_BASE`            | yes    | worker only | The anchor key of the Base wallet (§5.4). `sync: false`.                                                 |
+| `LEVYRAIL_ANCHOR_KEY_SOLANA`          | yes    | worker only | The anchor key of the Solana wallet (§5.4). `sync: false`.                                               |
+| `LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>` | no     | worker      | The balance floor of one chain, in its smallest unit (wei, lamports), parsed as `bigint` (§5.3 item 5).  |
+| fee caps (names open, §8)             | no     | worker      | Base: max fee per gas. Solana: compute-unit price and limit (§5.3 item 6).                               |
+| `LEVYRAIL_ANCHOR_ADDRESSES`           | no     | api, worker | The published addresses (§6): JSON array of `{chain, address, from, until}`. **The same value on both.** |
 
 `LEVYRAIL_ENV` must be exactly `production`, `staging` or `development` (docs/review-checklist.md §7); an unset or unknown value
 turns anchoring off. Only `production` may
@@ -148,16 +149,54 @@ The addresses are published at `GET /.well-known/levyrail-anchor-addresses.json`
 max-age=300`): `issuer`, and per chain its CAIP-2 id, the address, `from` and `until`. The same list is in the API spec document
 and the libraries' README, which never fetch it on their own.
 
-To move to a new address (a leaked key, or a planned change):
+The list is **`LEVYRAIL_ANCHOR_ADDRESSES`**, a JSON array, **the same value on `levyrail-api` and `levyrail-worker`** (ADR-023 §5.4). One
+entry per address ever used:
+
+```json
+[
+  { "chain": "eip155:8453", "address": "0x…", "from": "2027-01-05T00:00:00.000Z", "until": null },
+  {
+    "chain": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    "address": "…",
+    "from": "2027-01-05T00:00:00.000Z",
+    "until": null
+  }
+]
+```
+
+Rules, each checked by the API when it starts (a list that breaks one is refused whole: the route answers 503 and the log has one line
+with a reason, never a value):
+
+- **Never delete an entry; close it with `until`.** A receipt anchored from a retired address must stay explainable.
+- One chain's windows never overlap, and at most one entry per chain has `until: null` (the open one).
+- The address is of the chain's family (`0x` plus 40 lower-case hex digits on Base; base58 on Solana), `until` is after `from`, and
+  times are RFC 3339 in UTC.
+- **Production names mainnets only; staging and development name test networks only.** A list of the wrong kind is refused.
+- The worker anchors on a chain only when the address derived from its key equals that chain's open entry. If they differ, anchoring
+  on that chain stays off and the log names the chain (never an address).
+
+### 6.1 First entry (per chain, before go-live)
+
+1. Create the wallet and key (§2) and note the **address** only (the address is public; the key never leaves the password manager and the
+   worker's variable).
+2. Render → `levyrail-api` → _Environment_ → `LEVYRAIL_ANCHOR_ADDRESSES`: enter the JSON array with one open entry per chain, `from` = the
+   moment you start anchoring from this address (UTC, RFC 3339 with a `Z`).
+3. Enter **exactly the same text** in `levyrail-worker` → _Environment_ → `LEVYRAIL_ANCHOR_ADDRESSES`.
+4. _Save only_ on both, then _Deploy a specific commit_ `<SHA>` on both (API first, then the worker).
+5. Check: `curl -s https://<api origin>/.well-known/levyrail-anchor-addresses.json` returns the list with the right `issuer` and
+   `Cache-Control: public, max-age=300`. A 503 means the list was refused: read the one log line of `levyrail-api` (a reason word) and
+   fix the text.
+
+### 6.2 To move to a new address (a leaked key, or a planned change)
 
 1. Create the new wallet and key (§2). Fund it to the target of §3.
-2. Replace `LEVYRAIL_ANCHOR_KEY_<CHAIN>` on the worker (Save only, deploy a specific commit), then check `/ready`. First make sure
-   no anchor from the old address is still `sent` or `unknown` (§5.1): a record that lands after `until` is verified as
+2. First make sure no anchor from the old address is still `sent` or `unknown` (§5.1): a record that lands after `until` is verified as
    `wrong_sender`, although it is genuine. For a leaked key there is no time to wait; say so in the record of the incident.
-3. Publish the new address with a `from` date, and set the old one's `until` date to the moment the worker stopped using the old
-   key, and no later. Readers may see the old document for up to 5 minutes (`max-age=300`).
-4. Remove the old key from the password manager only after the old address has no pending anchor.
-5. Where the addresses document is stored, and how a new entry is added, is fixed by the route PR (§8).
+3. Edit the list on **both** services at the same time: set the old entry's `until` to the moment the worker stops using the old key,
+   and no later; add the new entry with `from` equal to that same moment and `until: null`. Do not remove the old entry.
+4. Replace `LEVYRAIL_ANCHOR_KEY_<CHAIN>` on the worker. _Save only_ on both services, _Deploy a specific commit_ on both, then check
+   `/ready` and the document as in §6.1 step 5. Readers may see the old document for up to 5 minutes (`max-age=300`).
+5. Remove the old key from the password manager only after the old address has no pending anchor. The old address stays in the list.
 
 ## 7. Go-live (production)
 
@@ -177,7 +216,6 @@ To move to a new address (a leaked key, or a planned change):
 - The ops role and script that call `record_anchor_manual` (actions `clear_key_alert`, rebroadcast, replacement), and the exact read
   of `receipt_anchor_attempts` (C1, ADR-023 §6).
 - The suffix `<CHAIN>` of `LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>` (C1).
-- Where the addresses document is stored and how a rotation is entered (C2's route PR, once C3's contract is merged).
 - How the maintainer sweeps or moves a float safely (§5.2), and the backup retention window that ADR-023 §6 leaves to this
   runbook for erased salts (C1 states the backup facts; C2 writes them here).
-- The `render.yaml` entries (`sync: false`, worker only) and their test (C2, ADR-023 §10 PR 5).
+- The `render.yaml` entries of the keys and floors (`sync: false`, worker only) and their test (C2, PR 5a, after C1's worker PR fixes the names). `LEVYRAIL_ANCHOR_ADDRESSES` is already in `render.yaml` on both services.
