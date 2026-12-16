@@ -58,8 +58,8 @@ const evidence = {
 const solana = {
   network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
   transaction: "5".repeat(88),
-  block: { number: "300000000", hash: "H".repeat(44) },
-  chain_specific: { family: "solana", outer: 2, inner: null },
+  block: { number: "300000000", hash: null },
+  chain_specific: { family: "solana", outer: 2, inner: null, recent_blockhash: "H".repeat(44) },
   payer: SOL_WALLET,
   payee: SOL_PAY_TO,
   asset: SOL_USDC,

@@ -394,7 +394,12 @@ describe("the evidence", () => {
     const e = ev(input);
     expect(e.payer).toBe(SOL_W);
     expect(e.payee).toBe(SOL_P);
-    expect(e.chain_specific).toEqual({ family: "solana", outer: 2, inner: null });
+    expect(e.chain_specific).toEqual({
+      family: "solana",
+      outer: 2,
+      inner: null,
+      recent_blockhash: "H".repeat(44),
+    });
     expect(e.sources).toEqual([
       { label: "operator-a", reading_version: 1, reading_sha256: readingDigest(reading("solana")) },
       { label: "operator-b", reading_version: 1, reading_sha256: readingDigest(reading("solana")) },
@@ -642,8 +647,13 @@ describe("the review of the judge (red before, green after)", () => {
     // a base58 block hash and an inner index reach the evidence
     const inner = solana(both(reading("solana", { transfers: [sol({ position: sat(2, 1) })] })));
     const ie = ev(inner);
-    expect(ie.chain_specific).toEqual({ family: "solana", outer: 2, inner: 1 });
-    expect(ie.block).toEqual({ number: "24000000", hash: "H".repeat(44) });
+    expect(ie.chain_specific).toEqual({
+      family: "solana",
+      outer: 2,
+      inner: 1,
+      recent_blockhash: "H".repeat(44),
+    });
+    expect(ie.block).toEqual({ number: "24000000", hash: null });
   });
 });
 
