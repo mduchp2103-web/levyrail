@@ -1708,6 +1708,8 @@ Query, all optional:
 - `agent_id`: one agent. A value that is not one of the org's agents, or not a UUID, gives an empty
   `agents` list, never `404` or `403`, so it says nothing about another org (ADR-016 §2.5).
 
+Any other query parameter is `400 validation_failed`, as on the other reads.
+
 The org is the session's (the client org when the session acts for a client, §6.3a). Every agent of
 that org is listed, also one with no action in the window: zero counts and `verified_rate_bp: null`.
 The agents of a client org never appear in the agency's answer, nor the reverse.
@@ -1738,20 +1740,27 @@ The agents of a client org never appear in the agency's answer, nor the reverse.
 }
 ```
 
-- **Classes.** Each counted action is in exactly one class, from its current state, in ADR-016
-  §2.1's order. `proposed` is the total of the ten classes; `sandbox` is counted apart and is in no
-  class (ADR-016 §2.2).
-- **The rate.** `finished = verified + verification_failed + execution_failed + unknown +
-not_checked`. `verified_rate_bp` is `floor(10000 × verified / finished)`, in basis points
-  (0–10000, an integer), and `null` when `finished < 5` ("not enough data"). Only `verified` counts
-  as good (rule 6). `not_checked` and `unknown` count against it (ADR-016 §2.3).
+- **Classes.** Each counted action is in exactly one class, from its current state: the classes are
+  checked in ADR-016 §2.1's order and the first match wins. `proposed` is the total of the ten
+  classes; `sandbox` is counted apart and is in no class (ADR-016 §2.2).
+- **The rate.** `verified_rate_bp` (`scoreBp` in ADR-016 §2.7) is
+  `floor(10000 × verified / finished)`, in basis points (0–10000, an integer), and `null` when
+  `finished < 5` ("not enough data"), where
+  `finished = verified + verification_failed + execution_failed + unknown + not_checked`.
+  - Only `verified` counts as good (rule 6). `not_checked` and `unknown` count against it.
+  - `denied_by_policy`, `rejected`, `invalidated` and `lapsed` are outside the rate: they are the
+    control working, not the agent failing. `pending` and `sandbox` are outside it too (ADR-016
+    §2.3).
 - **Counts are integers**, a JSON number each. They are counts, not money (rule 1 does not apply).
-- **Order:** by `agent_name`, then `agent_id`. There is no paging: an org's agents fit in one
-  answer (§1.9 limits).
+- **Order and paging:** by `agent_name`, then `agent_id`. This read is a deliberate exception to the
+  cursor convention of §1.9: one answer holds every agent of the org. A cursor would be an
+  additive change if an org's agents outgrow one answer.
 - **Wording** (ADR-016 §2.6, rule 10): a client shows it as "verified rate", always with its
   denominator and window ("42 of 45 finished actions verified · last 30 days"). It is never shown as
-  a trust score, a rating, a certification or a bare percentage. It is never on the public receipt,
-  its badge or the signed receipt payload. It is not a guarantee or a compliance claim.
+  a trust score, a rating, certified, safe or a bare percentage. The rate appears on nothing public:
+  not on the public receipt, its badge or the signed receipt payload (ADR-022 §2.8 allows plain
+  counts only). It is not a guarantee, a certification or a compliance claim, and the client says
+  so in one line beside it.
 
 The answer is computed when asked; nothing is stored. A later class or field is an additive change
 (§1.9), and a client ignores a field it does not know. No new problem code: §1.7 and §6.7.
