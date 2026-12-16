@@ -53,12 +53,14 @@ describe("readSigningConfig (no database)", () => {
     const rsa = generateKeyPairSync("rsa", { modulusLength: 1024 })
       .privateKey.export({ format: "der", type: "pkcs8" })
       .toString("base64");
+    const trailing = Buffer.concat([Buffer.from(k.b64, "base64"), Buffer.from([0, 0, 0])]);
     for (const bad of [
       "not base64!",
       `${k.b64}x`,
       k.b64.slice(4),
       rsa,
       Buffer.from("x").toString("base64"),
+      trailing.toString("base64"),
     ]) {
       expect(
         readSigningConfig({ ...envOf(k), LEVYRAIL_RECEIPT_SIGNING_KEY: bad }, "production"),
@@ -70,13 +72,40 @@ describe("readSigningConfig (no database)", () => {
     }
   });
 
+  it("another key type whose public key is 32 bytes, with a kid of that key, is key_malformed", () => {
+    const k = newKey();
+    for (const other of [
+      generateKeyPairSync("x25519"),
+      generateKeyPairSync("ec", { namedCurve: "P-256" }),
+      generateKeyPairSync("ed448"),
+    ]) {
+      const raw = Buffer.from(other.publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+      const kid = `lr-202612-${createHash("sha256").update(raw).digest("hex").slice(0, 8)}`;
+      const b64 = other.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+      expect(
+        readSigningConfig(
+          { ...envOf(k), LEVYRAIL_RECEIPT_SIGNING_KEY: b64, LEVYRAIL_RECEIPT_SIGNING_KID: kid },
+          "production",
+        ),
+      ).toEqual({ state: "off", kid, reason: "key_malformed" });
+    }
+  });
+
   it("a kid missing, malformed or of another key is kid_malformed; a bad issuer is issuer_malformed", () => {
     const k = newKey();
     const other = newKey();
-    for (const kid of ["", "lr-202613-00000000", other.kid, k.kid.toUpperCase()]) {
+    // A kid that is not a kid is never kept (nor logged); a well-formed kid of another key is.
+    for (const [kid, kept] of [
+      ["", null],
+      ["lr-202613-00000000", null],
+      [k.kid.toUpperCase(), null],
+      [`${k.kid}\n`, null],
+      [k.b64, null],
+      [other.kid, other.kid],
+    ] as const) {
       expect(
         readSigningConfig({ ...envOf(k), LEVYRAIL_RECEIPT_SIGNING_KID: kid }, "production"),
-      ).toMatchObject({ state: "off", reason: "kid_malformed" });
+      ).toEqual({ state: "off", kid: kept, reason: "kid_malformed" });
     }
     for (const issuer of [
       "",
@@ -184,11 +213,17 @@ describePg("checkSigningKey and SigningGate (real Postgres)", () => {
       usable: false,
       reason: "key_not_found",
     });
-    // A row whose public key is not the one derived from the private key (the database's own
-    // checks keep such a row out, so the key is built here).
+    // The row is compared with the key that signs: a private key of another key pair under this
+    // kid is key_mismatch even when the public key carried beside it is the row's, and a stale
+    // public key beside the right private key changes nothing (the database's own checks keep
+    // such keys out, so they are built here).
+    const stranger = configured(newKey()).privateKey;
+    expect(
+      await checkSigningKey(pgx.worker, { ...configured(first), privateKey: stranger }, now),
+    ).toEqual({ usable: false, reason: "key_mismatch" });
     expect(
       await checkSigningKey(pgx.worker, { ...configured(first), publicKey: newKey().raw }, now),
-    ).toEqual({ usable: false, reason: "key_mismatch" });
+    ).toEqual({ usable: true });
     // A second key of the issuer activates 25 hours later.
     const second = newKey();
     await add(second, ISS);
@@ -281,6 +316,17 @@ describePg("checkSigningKey and SigningGate (real Postgres)", () => {
     for (let i = 0; i < 3; i++)
       expect(await none.refresh(counting, new Date(t0 + i * SIGNING_RECHECK_MS))).toBe(false);
     expect(quiet).toEqual(["receipt_signing_unavailable kid=- reason=not_configured"]);
+    expect(reads).toBe(4);
+    // A KID variable holding the key text, or a kid with a newline: logged as no kid at all.
+    for (const kid of [later.b64, `${later.kid}\n`]) {
+      const said: string[] = [];
+      const bad = new SigningGate(
+        readSigningConfig({ ...envOf(later), LEVYRAIL_RECEIPT_SIGNING_KID: kid }, "production"),
+        (l) => said.push(l),
+      );
+      expect(await bad.refresh(counting, new Date(t0))).toBe(false);
+      expect(said).toEqual(["receipt_signing_unavailable kid=- reason=kid_malformed"]);
+    }
     expect(reads).toBe(4);
     const shown = [
       ...lines,
