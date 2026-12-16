@@ -60,6 +60,18 @@ describe("landing pages: sign up", () => {
     expect(links(body)).toContainEqual({ href: "/early-access", name: "Get early access" });
     expect(text(body)).toContain("January 2027");
     expect(read(SWITCH)).toContain('<link rel="canonical" href="https://levyrail.com/sign-up" />');
+    // Its own header link is its only link to itself, and it sends nobody to the app yet.
+    expect(links(noComments(read(SWITCH))).filter((l) => l.href === "/sign-up")).toHaveLength(1);
+    expect(noComments(read(SWITCH))).not.toMatch(/app\.levyrail\.com/);
+  });
+
+  it("only the home header (nav and two buttons) drops the wordmark on the smallest phones", () => {
+    const css = read("styles.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    const small = css.slice(css.indexOf("@media (max-width: 360px)"));
+    expect(small).toMatch(
+      /^@media \(max-width: 360px\) \{\s*\.top:has\(\.nav\) \.brand \{[^}]*font-size: 0/,
+    );
+    expect(css).not.toMatch(/(^|\})\s*\.top \.brand \{[^}]*font-size: 0/);
   });
 
   it.each(pages)("%s: no header link to app.levyrail.com", (page) => {

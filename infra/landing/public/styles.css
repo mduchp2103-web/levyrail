@@ -1221,9 +1221,10 @@ pre code {
     padding: 0 10px;
   }
 }
-/* The smallest phones keep the logo mark only; the link is still named "Levyrail home". */
+/* The home header (the one with a nav and two buttons) keeps the logo mark only on the smallest
+   phones; the link is still named "Levyrail home". Other pages have room for the wordmark. */
 @media (max-width: 360px) {
-  .top .brand {
+  .top:has(.nav) .brand {
     gap: 0;
     font-size: 0;
   }
