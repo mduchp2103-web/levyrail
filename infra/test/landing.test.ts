@@ -49,7 +49,8 @@ const target = (path: string): string | undefined => {
 // The only links that may leave the site: our own canonical address (canonical, Open Graph; the
 // path must exist here too), the one mailbox, and the Turnstile script on the form page.
 const OWN_SITE = /^https:\/\/levyrail\.com(\/[a-z0-9/._-]*)$/;
-const EXTERNAL_OK = /^(https:\/\/levyrail\.com\/[a-z0-9/._-]*|mailto:dev@levyrail\.com)$/;
+const EXTERNAL_OK =
+  /^(https:\/\/levyrail\.com\/[a-z0-9/._-]*|mailto:dev@levyrail\.com|https:\/\/app\.levyrail\.com\/)$/;
 const TURNSTILE = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 
 describe("landing pages: structure", () => {
@@ -160,6 +161,10 @@ describe("landing pages: structure", () => {
     expect(target("/no-such-page")).toBeUndefined();
     expect(urls('<link href="//cdn.evil.com/x.css">')[0]).not.toMatch(/^\/(?!\/)/);
     expect(EXTERNAL_OK.test("https://evil.example/a.png")).toBe(false);
+    expect(EXTERNAL_OK.test("https://app.levyrail.com/")).toBe(true);
+    expect(EXTERNAL_OK.test("https://app.levyrail.com/x")).toBe(false);
+    expect(EXTERNAL_OK.test("https://app.levyrail.com/?x")).toBe(false);
+    expect(EXTERNAL_OK.test("https://app.levyrail.com.evil.example/")).toBe(false);
     expect(EXTERNAL_OK.test("https://app.levyrail.com")).toBe(false);
     expect(urls('<a href="#">x</a>')[0]).toMatch(/^#?$/);
     expect(urls("<pre><code>action = client.propose(</code></pre>")).toEqual([]);
@@ -169,9 +174,11 @@ describe("landing pages: structure", () => {
     ]);
   });
 
-  it("sends nobody to the app before the debut, and never links GitHub", () => {
+  it("sends nobody to the app except through the header's Sign in link, and never links GitHub", () => {
     for (const page of pages) {
-      expect(read(page), page).not.toMatch(/app\.levyrail\.com/);
+      // the header's "Sign in" link is the one way to the app (ops #1 7748984144)
+      const signIn = '<a class="top-link" href="https://app.levyrail.com/">Sign in</a>';
+      expect(read(page).replaceAll(signIn, ""), page).not.toMatch(/app\.levyrail\.com/);
       // the founder's own profile in the /about Person's sameAs is not a link on the page
       // (#278 7581809206; landing-founder-seo.test.ts checks the list)
       const html =
