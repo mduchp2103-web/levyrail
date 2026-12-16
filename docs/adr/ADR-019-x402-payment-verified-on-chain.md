@@ -112,7 +112,8 @@ value)`, both from the token's proxy address. The check pairs a `Transfer` only 
 - **Final is the chain's own finality, not a count Levyrail picks.** On each source: the receipt's
   block number is at or below that of `eth_getBlockByNumber("finalized", false)`, **and**
   `eth_getBlockByNumber(receipt.blockNumber, false).hash` equals `receipt.blockHash` (a receipt from
-  a block that was reorged out is refused as `sources_disagree`). A source that does not answer the
+  a block that was reorged out is refused as `sources_disagree`; amended by ADR-019a §3a.10: that
+  source is `unusable`, so `source_unusable`, re-checked). A source that does not answer the
   `finalized` tag is `source_unusable`.
 - **Time:** the block's `timestamp` (from that block read) must be after the moment the action's
   nonce was drawn (`payment_nonce_at`, the database clock). With a matching nonce an earlier block
@@ -270,9 +271,9 @@ part, and Builder Codes on Base. It fixes at least:
      `multiple_matches`; a deploy-plus-pay transaction (ERC-6492) with one bound transfer → `pass`;
      a refund from payee to payer in the transaction → `refund_in_transaction`;
    - not final → `pending_finality`; a receipt whose block hash is not canonical →
-     `sources_disagree`; the finalized tag unsupported → `source_unusable`; another chain id; the
-     two sources disagreeing; one source only; a block 1 second after the draw → `pass`, 120
-     seconds before → `clock_anomaly`.
+     `sources_disagree` (amended by ADR-019a §3a.10: `source_unusable`); the finalized tag
+     unsupported → `source_unusable`; another chain id; the two sources disagreeing; one source
+     only; a block 1 second after the draw → `pass`, 120 seconds before → `clock_anomaly`.
 2. Port: every method outside §2.7 refused; another origin, a redirect, `http`, an oversize answer
    refused; two sources with the same host or label refused; the URL never in a log, error,
    `/ready`, a job payload or evidence.

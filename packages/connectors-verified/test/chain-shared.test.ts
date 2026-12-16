@@ -58,6 +58,7 @@ const reading = (family: "evm" | "solana", over: Partial<ChainReading> = {}): Ch
   family,
   network: family === "evm" ? "eip155:8453" : "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
   asset: family === "evm" ? USDC : SOL_USDC,
+  transaction: family === "evm" ? TX : SOL_TX,
   payer_account: family === "evm" ? WALLET : ATA_W,
   payee_account: family === "evm" ? PAY_TO : ATA_P,
   succeeded: true,
@@ -167,7 +168,7 @@ describe("the precedence of ADR-019a §3a.5", () => {
     ]);
     expect(run(base(both(ok).slice(0, 1)))).toEqual(["unknown", "no_sources"]);
     const same = both(ok).map((a) => ({ ...a, label: "operator-a" }));
-    expect(run(base(same))).toEqual(["unknown", "no_sources"]);
+    expect(run(base(same))).toEqual(["unknown", "source_unusable"]);
     expect(run(base(both(ok), { transaction: "nope" }))).toEqual(["unknown", "not_found"]);
     const [a] = both(ok);
     if (a === undefined) throw new Error("fixture");
@@ -493,7 +494,7 @@ describe("the review of the judge (red before, green after)", () => {
       "unsupported_transaction",
     ]);
     const same = both(ok).map((a) => ({ ...a, label: "operator-a" }));
-    expect(run(base(same, { transaction: "nope" }))).toEqual(["unknown", "no_sources"]);
+    expect(run(base(same, { transaction: "nope" }))).toEqual(["unknown", "source_unusable"]);
     // a malformed id wins over the sources' state: it is refused without a read
     expect(
       run(
@@ -621,10 +622,13 @@ describe("the review of the judge (red before, green after)", () => {
     expect(
       run(base(both({ ...ok, transfers: [evm({ to: OTHER, to_owner: OTHER }), refund] }))),
     ).toEqual(["unknown", "refund_in_transaction"]);
-    // more than two answers: the first two are judged
+    // more than two answers: not the two configured sources
     const [a, b] = both(ok);
     if (a === undefined || b === undefined) throw new Error("fixture");
-    expect(run(base([a, b, { label: "operator-c", kind: "unreachable" }]))).toEqual(["pass", ""]);
+    expect(run(base([a, b, { label: "operator-c", kind: "unreachable" }]))).toEqual([
+      "unknown",
+      "no_sources",
+    ]);
     // an unknown's evidence names no transfer
     const u = base(both({ ...ok, final: false }));
     const ue = ev(u);
@@ -875,7 +879,7 @@ describe("the gate review of the judge (red before, green after)", () => {
           { label: "operator-a", kind: "unreachable" },
         ]),
       ),
-    ).toEqual(["unknown", "no_sources"]);
+    ).toEqual(["unknown", "source_unusable"]);
     // 7/8
     expect(
       run(
@@ -923,5 +927,51 @@ describe("the gate review of the judge (red before, green after)", () => {
   it("takes a source label only as a string of its form (nit)", () => {
     const answers = both(ok).map((s, i) => ({ ...s, label: i === 0 ? ["operator-a"] : "b" }));
     expect(run(base(answers as unknown as SourceAnswer[]))).toEqual(["unknown", "no_sources"]);
+  });
+});
+
+describe("exactly two answers (C4 OK 7749023420, item 1)", () => {
+  it("ends no_sources, terminal, on a third answer, even one that agrees", () => {
+    const ok = reading("evm");
+    const three: SourceAnswer[] = [
+      ...both(ok),
+      { label: "operator-c", kind: "reading", reading: ok },
+    ];
+    expect(run(base(three))).toEqual(["unknown", "no_sources"]);
+    expect(judge(base(three)).terminal).toBe(true);
+  });
+});
+
+describe("two sources with one label (C4 OK 7749023420, item 2)", () => {
+  const ok = reading("evm");
+  it("makes the second unusable, re-checked, and never passes", () => {
+    const same = both(ok).map((a) => ({ ...a, label: "operator-a" }));
+    const j = judge(base(same));
+    expect([j.result, j.reason, j.terminal]).toEqual(["unknown", "source_unusable", false]);
+    for (const r of [ok, reading("solana")])
+      expect(judge(base(both(r).map((a) => ({ ...a, label: "operator-b" })))).result).not.toBe(
+        "pass",
+      );
+  });
+  it("keeps 2/3 in order with one source and one unreachable", () => {
+    expect(run(base([{ label: "operator-a", kind: "unreachable" }]))).toEqual([
+      "unknown",
+      "no_sources",
+    ]);
+  });
+});
+
+describe("the transaction in the reading (C4 OK 7749023420, item 3)", () => {
+  const ok = reading("evm");
+  it("must be the reported transaction, and is in the digest", () => {
+    const other = { ...ok, transaction: `0x${"cd".repeat(32)}` };
+    expect(run(base(both(other)))).toEqual(["unknown", "source_unusable"]);
+    expect(run(base(both({ ...ok, transaction: TX.toUpperCase() })))).toEqual([
+      "unknown",
+      "source_unusable",
+    ]);
+    // a reported id in upper case is normalised before the comparison
+    expect(run(base(both(ok), { transaction: `0x${"AB".repeat(32)}` }))).toEqual(["pass", ""]);
+    expect(readingDigest(ok)).not.toBe(readingDigest(other));
   });
 });
