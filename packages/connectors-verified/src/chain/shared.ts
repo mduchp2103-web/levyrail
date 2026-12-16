@@ -1,7 +1,9 @@
 // The chain-neutral part of the on-chain check `chain_payment` (ADR-019, ADR-019a §2 and §3a; spec
 // §4.14a): the reading each chain file produces, the one judge that turns two sources' readings into
 // a result, the nonce and its two encodings, and the transaction-id form per network. A chain file
-// never decides `pass`; this file does, once, for both families. Pure: no network, no clock.
+// never decides `pass`; this file does, once, for both families. Pure: no network, no clock (the
+// asset registry of `@levyrail/assets` is a file shipped with the code).
+import { findByChainAndAddress } from "@levyrail/assets";
 import { jcs, jcsSha256 } from "@levyrail/contracts";
 import {
   CHAIN_PAYMENT_REASONS,
@@ -106,12 +108,15 @@ export type SourceAnswer =
     };
 
 /**
- * The listed USDC mint of each Solana network (ADR-019a §3a.1, C4 7753774526). A Solana approval
- * of another asset ends `unsupported_transaction` until a closed-list entry brings its decimals.
+ * The decimals of a Solana asset Levyrail lists, or `null` (ADR-019a §3a.1, C4 7753774526): USDC
+ * only, by the asset registry's symbol and kind, which holds its address and decimals with their
+ * source. A Solana approval of another asset ends `unsupported_transaction` until a listed entry
+ * brings its decimals.
  */
-export const SOLANA_USDC: Readonly<Record<string, string>> = {
-  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-  "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+export const solanaListedDecimals = (network: string, asset: string): number | null => {
+  if (familyOf(network) !== "solana") return null;
+  const found = findByChainAndAddress(network, asset);
+  return found?.symbol === "USDC" && found.kind === "stablecoin" ? found.decimals : null;
 };
 
 /** What was approved (ADR-019 §2.1): the check compares with this, never with the report. */
@@ -388,7 +393,7 @@ const approvalOk = (input: JudgeInput): boolean => {
   const evm = familyOf(a.network) === "evm";
   const form = evm ? EVM_ADDRESS : SOLANA_ADDRESS;
   return (
-    (evm || (Object.hasOwn(SOLANA_USDC, a.network) && SOLANA_USDC[a.network] === a.asset)) &&
+    (evm || solanaListedDecimals(a.network, a.asset) !== null) &&
     [a.wallet, a.pay_to, a.asset, input.accounts.payer, input.accounts.payee].every((x) =>
       form.test(x),
     ) &&
