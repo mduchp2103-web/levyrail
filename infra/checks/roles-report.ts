@@ -11,9 +11,10 @@
 //   LEVYRAIL_OWNER_ROLE=<owner> tsx infra/checks/roles-report.ts     (with DATABASE_URL)
 //   tsx infra/checks/roles-report.ts                                 (with MIGRATION_DATABASE_URL)
 //
-// LEVYRAIL_RUNTIME_ROLE defaults to the name in render.yaml; LEVYRAIL_AUTH_RUNTIME_ROLE has no default:
-// unset, the auth login is "not configured" (as in the release job) and only the owner may be in
-// levyrail_auth. LEVYRAIL_WORKER_RUNTIME_ROLE likewise (ADR-015): the worker's login, member of
+// LEVYRAIL_RUNTIME_ROLE defaults to the name in render.yaml; LEVYRAIL_AUTH_RUNTIME_ROLE defaults like the
+// migration step does: unset, it is `levyrail_auth_runtime` when LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD is set and
+// "not configured" otherwise (only the owner may then be in levyrail_auth). LEVYRAIL_WORKER_RUNTIME_ROLE
+// likewise (ADR-015, default `levyrail_worker_runtime` with its _PASSWORD): the worker's login, member of
 // `levyrail_worker` only. The group `levyrail_worker` is itself a member of `levyrail_app` (it
 // inherits the tenant privileges there) and is the only group that may be; the worker's login
 // then reaches `levyrail_app` through it, and nobody else may. A
@@ -186,6 +187,33 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
   return out;
 }
 
+/**
+ * The names of the auth and worker logins the report expects. The same rule as the migration step
+ * (`apps/migrate/src/config.ts`): a name given in the environment wins (an empty string means "not
+ * configured"); unset, the login is the default name when its password is set (the job then creates
+ * it), and not configured otherwise. Without this a service that has the password but not the name
+ * is reported as having no login while the migration created one (staging, cb47acb8).
+ */
+export function loginRoleNames(env: Readonly<Record<string, string | undefined>>): {
+  readonly auth: string | undefined;
+  readonly worker: string | undefined;
+} {
+  const pick = (name: string | undefined, password: string | undefined, fallback: string) =>
+    name === "" ? undefined : (name ?? (password === undefined ? undefined : fallback));
+  return {
+    auth: pick(
+      env.LEVYRAIL_AUTH_RUNTIME_ROLE,
+      env.LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD,
+      "levyrail_auth_runtime",
+    ),
+    worker: pick(
+      env.LEVYRAIL_WORKER_RUNTIME_ROLE,
+      env.LEVYRAIL_WORKER_RUNTIME_ROLE_PASSWORD,
+      "levyrail_worker_runtime",
+    ),
+  };
+}
+
 export async function main(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<{ code: number; lines: string[] }> {
@@ -215,9 +243,7 @@ export async function main(
     const findings = await rolesReport(client, {
       owner,
       runtime: env.LEVYRAIL_RUNTIME_ROLE ?? "levyrail_runtime",
-      auth: env.LEVYRAIL_AUTH_RUNTIME_ROLE === "" ? undefined : env.LEVYRAIL_AUTH_RUNTIME_ROLE,
-      worker:
-        env.LEVYRAIL_WORKER_RUNTIME_ROLE === "" ? undefined : env.LEVYRAIL_WORKER_RUNTIME_ROLE,
+      ...loginRoleNames(env),
     });
     const lines = findings.map((f) => `${f.ok ? "ok  " : "FAIL"} ${f.check}: ${f.detail}`);
     const bad = findings.filter((f) => !f.ok).length;
