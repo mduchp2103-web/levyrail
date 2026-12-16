@@ -328,4 +328,34 @@ describePg("signed receipts on both receipts (ADR-018 §4, real Postgres)", () =
     expect(Object.hasOwn(pub, "signatures")).toBe(false);
     expect(Object.hasOwn(pub, "unsigned_reason")).toBe(false);
   });
+
+  it("an erased org's receipt carries neither field (no oracle), the other tenant's is unchanged", async () => {
+    const a = await delegatedTenant(pgx, `SgE${String(++n)}`, 1_000_000n);
+    const b = await delegatedTenant(pgx, `SgF${String(++n)}`, 1_000_000n);
+    const ma = await made(a);
+    const mb = await made(b);
+    await signIt(a, ma.action, 1);
+    await signIt(b, mb.action, 1);
+    const beforeB = await (await private_(mb)).json();
+    expect(ActionReceiptV1.parse(await (await private_(ma)).json()).signatures).toHaveLength(1);
+    // As `erase_account()` does it: lock, marker, redaction.
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`select erasure_lock(${a.org}::uuid)`);
+      await tx.execute(
+        sql`with p as (insert into people (id, email) values (gen_random_uuid(), 'gone-' || ${a.org} || '@example.test') returning id),
+                 q as (insert into erasure_requests (id, person_id, org_ids, email_sha256, requested_by, reason, counts)
+                       select gen_random_uuid(), p.id, array[${a.org}]::uuid[], ${"ef".repeat(32)}, 'op', 'asked', '{}'::jsonb from p returning id)
+            insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+            select ${a.org}::uuid, now(), q.id from q`,
+      );
+      await tx.execute(sql`select * from erasure_redact(${a.org}::uuid)`);
+    });
+    const res = await private_(ma);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(ActionReceiptV1.safeParse(body).success).toBe(true);
+    expect(Object.hasOwn(body, "signatures")).toBe(false);
+    expect(Object.hasOwn(body, "unsigned_reason")).toBe(false);
+    expect(await (await private_(mb)).json()).toEqual(beforeB);
+  });
 });

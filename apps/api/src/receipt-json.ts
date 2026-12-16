@@ -958,7 +958,9 @@ export async function buildReceipt(
       occurred_at: iso(e.occurredAt),
     })),
   };
-  const signing = await readSigningFields(tx, a.id, issuer);
+  // An erased org's receipt carries neither field (ADR-018a §2.8: its signatures are deleted with the
+  // marker, and the reader refuses it, so there is no erasure oracle).
+  const signing = erasedAt !== null ? null : await readSigningFields(tx, a.id, issuer);
   return checked(
     ActionReceiptV1,
     signing === null ? receipt : { ...receipt, ...signing },
