@@ -1595,6 +1595,8 @@ export const planReservations = pgTable(
     unique("plan_reservations_email_plan_key").on(t.email, t.plan),
     emailCheck("plan_reservations", t.email),
     check("plan_reservations_email_lower", sql`${t.email} = lower(${t.email})`),
+    // One spelling per address: an NFD form would be a second row beside its NFC twin.
+    check("plan_reservations_email_nfc", sql`${t.email} IS NFC NORMALIZED`),
     // Adding a plan needs a migration (ADR-022 §2.7); the names are placeholders until approved.
     check("plan_reservations_plan_known", sql`${t.plan} IN ('plan_1', 'plan_2', 'plan_3')`),
     check("plan_reservations_clients_range", sql`${t.clients} BETWEEN 1 AND 1000`),

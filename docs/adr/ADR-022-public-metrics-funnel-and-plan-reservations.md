@@ -265,9 +265,12 @@ Not a payment. Nothing is charged and nothing is promised.
   `people_email_format` check, plus `CHECK (email = lower(email))` and `unique (email, plan)` on the
   table as well as in the function), `plan`, `clients`, `consent_text_version`, `consented_at`
   (set by `reserve_plan` from `now()`, never from the body), `created_at` (C4 S4). **Not stored: IP address, user agent, any other header.** Written only by
-  `reserve_plan(...)`: `INSERT … ON CONFLICT (email, plan) DO NOTHING`. The first row's `clients`,
-  version and `consented_at` stay; the function returns nothing and the route never branches on
-  whether a row was inserted.
+  `reserve_plan(...)`: `INSERT … ON CONFLICT (email, plan) DO UPDATE` with no column changed (PR 2b:
+  with `DO NOTHING` a known address commits read-only, without a WAL flush, so its timing would
+  tell it from a new one). The first row's `clients`, version and `consented_at` stay; the function
+  returns nothing and the route never branches on whether a row was inserted. The address arrives
+  as the contract's `normalizeEmail` gives it (trimmed, NFC, lower case); the function and a
+  table check refuse any other form, so one address has one spelling.
 - **Consent is recorded, not proven.** The row records which wording the submitter was shown
   (`consent_text_version`), not that the owner of the address agreed: anyone can type someone
   else's address. No mail goes out until a confirmed double opt-in (a separate ADR). The lawful

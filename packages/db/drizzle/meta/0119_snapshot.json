@@ -9370,6 +9370,10 @@
           "name": "plan_reservations_email_lower",
           "value": "\"plan_reservations\".\"email\" = lower(\"plan_reservations\".\"email\")"
         },
+        "plan_reservations_email_nfc": {
+          "name": "plan_reservations_email_nfc",
+          "value": "\"plan_reservations\".\"email\" IS NFC NORMALIZED"
+        },
         "plan_reservations_plan_known": {
           "name": "plan_reservations_plan_known",
           "value": "\"plan_reservations\".\"plan\" IN ('plan_1', 'plan_2', 'plan_3')"

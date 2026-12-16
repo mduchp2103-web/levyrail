@@ -1,7 +1,8 @@
 // REAL POSTGRES: migration 0119 (ADR-022 PR 2b; §4 "reserve a place", §2.7 hardening, §5 items 7a
 // and 8). `plan_reservations` is a global table (no tenant data, §2.7): row-level security on, no
 // policy, no grant to any runtime role; `reserve_plan` is its only writer and keeps the first row
-// of an (email, plan). §2.7 puts §5 item 8 in the place of a two-tenant test for this table.
+// of an (email, plan), rewriting it unchanged so a known address costs what a new one does. §2.7 puts §5 item 8 in the place of a two-tenant test for this table.
+import { inspect } from "node:util";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type PlanReservationInput, reservePlan } from "../src/index.js";
@@ -101,6 +102,42 @@ describePg("plan_reservations and reserve_plan (0119, real Postgres)", () => {
     expect(await rowsOf(email)).toHaveLength(1);
   });
 
+  it("a known (email, plan) writes as a new one does, so the commit's cost does not tell them apart", async () => {
+    // A transaction id is assigned only when a row is written; without one the commit is read-only
+    // and skips the WAL flush, which an anonymous caller could time (ADR-022 §4).
+    const writes = (email: string) =>
+      pgx.app.transaction(async (tx) => {
+        await reservePlan(tx, ok({ email, plan: "plan_2" }));
+        const [x] = await queryRows<{ wrote: boolean }>(
+          tx,
+          sql`select pg_current_xact_id_if_assigned() is not null as wrote`,
+        );
+        return x?.wrote;
+      });
+    const email = addr("timing");
+    expect(await writes(email)).toBe(true);
+    const [first] = await rowsOf(email);
+    expect(await writes(email)).toBe(true);
+    expect(await rowsOf(email)).toEqual([first]);
+  });
+
+  it("one spelling per address: the NFC form is stored, its NFD twin is refused by the function and the table", async () => {
+    const nfc = `\u00e9${addr("accent")}`;
+    await reservePlan(pgx.app, ok({ email: nfc }));
+    expect((await rowsOf(nfc)).map((r) => r.email)).toEqual([nfc]);
+    const nfd = nfc.normalize("NFD");
+    expect(nfd).not.toBe(nfc);
+    await expectDbError(reservePlan(pgx.app, ok({ email: nfd })), /invalid email/);
+    await expectDbError(
+      pgx.admin.execute(
+        sql`insert into plan_reservations (id, email, plan, clients, consent_text_version, consented_at)
+            values (gen_random_uuid(), ${nfd}, 'plan_1', 1, 'v0', now())`,
+      ),
+      /plan_reservations_email_nfc/,
+    );
+    expect(await rowsOf(nfd)).toEqual([]);
+  });
+
   it("concurrent repeats of one (email, plan) store one row and none of them fails", async () => {
     const email = addr("race");
     const results = await Promise.allSettled(
@@ -134,18 +171,24 @@ describePg("plan_reservations and reserve_plan (0119, real Postgres)", () => {
       [{ email: "x​@example.com" }, /invalid email/],
       [{ email: `${"a".repeat(250)}@example.com` }, /invalid email/],
       [{ email: "a@" }, /invalid email/],
+      // NFD (e + combining acute): refused, never stored as a second spelling of the NFC address.
+      [{ email: `e\u0301${email}` }, /invalid email/],
     ];
     for (const [over, msg] of bad) {
       const input = ok({ email, ...over });
-      let message = "";
+      let whole = "";
       await expectDbError(
         reservePlan(pgx.app, input).catch((e: unknown) => {
-          for (let x: unknown = e; x instanceof Error; x = x.cause) message += ` ${x.message}`;
+          // Everything a logger could print: every field (detail, where, query, params, cause …).
+          whole = inspect(e, { depth: 10, showHidden: true });
           throw e;
         }),
         msg,
       );
-      expect(message).not.toContain("@");
+      expect(whole).toContain("reserve_plan: ");
+      // Not the address as sent, nor its local part (the stack's package paths hold other "@"s).
+      expect(whole).not.toContain(input.email);
+      expect(whole).not.toContain(email.split("@")[0] ?? email);
     }
     // A null in any argument is refused too.
     for (const args of [
