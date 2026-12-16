@@ -2,8 +2,9 @@
 // private receipt (`buildReceipt`) and the public one (`projectPublicReceipt`) alike; it is never
 // recomputed from the site's address. A receipt without a signed host has none (the private field is
 // optional and `planned`), and the public receipt keeps showing the host of its link as before.
-// Tenants A and B each have two sites (the fixture's base URLs are `https://shop.example.com` etc.), so
-// the signed host differs from the site address on purpose, and each tenant gets its own.
+// Tenants A and B each have two sites (rule 16); the posts here use each tenant's first site, whose base URL
+// (`https://shop.example.com`, `https://shop-b.example.com`) differs from the host that is signed on purpose,
+// and each tenant gets its own signed host.
 // Every answer is checked against its contract schema.
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { ActionReceiptV1, PublicReceiptV1 } from "@levyrail/contracts/api";
@@ -254,6 +255,7 @@ describe("target.host of a managed WordPress receipt is the signed host (ADR-018
     const r = await privateReceipt(t.A, a);
     checked(r);
     expect(cmsHost(r)).toBeUndefined();
+    expect(r.signatures).toBeUndefined(); // the existing failure path: the signing block is left out, nothing else changes
   });
 
   it("a generic action's receipt never takes a host from a signed payload", async () => {
