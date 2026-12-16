@@ -1693,6 +1693,82 @@ own reads; it never shows a step as done from a guess. An agent that will connec
 (ADR-011a, proposed) holds OAuth tokens rather than an API key: `agent_key` is revisited when that
 lands.
 
+### 4.18 `GET /v1/agents/verified-rate` — each agent's verified rate (ADR-016, `planned`)
+
+The private dashboard's per-agent numbers (ADR-016). Session only, any person of the org; no CSRF (a
+read). Without a session it is `401`. A key is refused as on the other session routes: an agent key
+gets `403 wrong_principal_kind`, a person's key `403 session_required` (§6.4). A cookie and a key
+together get `400 ambiguous_credentials`. **An agent can never read its own rate** (ADR-016 §5).
+
+Query, all optional:
+
+- `since`, `until`: RFC 3339 instants, the window `since <= created_at < until` (ADR-016 §2.4).
+  The defaults are `until` = the request's time and `since` = `until` − 30 days. A value that is
+  not RFC 3339, a window with `since >= until`, or one longer than 366 days is
+  `400 validation_failed`, with `errors[]` naming `since` or `until`: never an empty answer.
+- `agent_id`: one agent. A value that is not one of the org's agents, or not a UUID, gives an empty
+  `agents` list, never `404` or `403`, so it says nothing about another org (ADR-016 §2.5).
+
+Any other query parameter is `400 validation_failed`, as on the other reads.
+
+The org is the session's (the client org when the session acts for a client, §6.3a). Every agent of
+that org is listed, also one with no action in the window: zero counts and `verified_rate_bp: null`.
+The agents of a client org never appear in the agency's answer, nor the reverse.
+
+```json
+{
+  "window": { "since": "2026-11-16T10:00:00Z", "until": "2026-12-16T10:00:00Z" },
+  "agents": [
+    {
+      "agent_id": "01900000-0000-7000-8000-0000000000a1",
+      "agent_name": "Content agent",
+      "proposed": 51,
+      "denied_by_policy": 2,
+      "rejected": 1,
+      "invalidated": 0,
+      "lapsed": 1,
+      "pending": 2,
+      "execution_failed": 1,
+      "unknown": 1,
+      "verification_failed": 1,
+      "verified": 42,
+      "not_checked": 0,
+      "sandbox": 7,
+      "finished": 45,
+      "verified_rate_bp": 9333
+    }
+  ]
+}
+```
+
+- **Classes.** Each counted action is in exactly one class, from its current state: the classes are
+  checked in ADR-016 §2.1's order and the first match wins. `proposed` is the total of the ten
+  classes; `sandbox` is counted apart and is in no class (ADR-016 §2.2).
+- **The rate.** `verified_rate_bp` (`scoreBp` in ADR-016 §2.7) is
+  `floor(10000 × verified / finished)`, in basis points (0–10000, an integer), and `null` when
+  `finished < 5` ("not enough data"), where
+  `finished = verified + verification_failed + execution_failed + unknown + not_checked`.
+  - Only `verified` counts as good (rule 6). `not_checked` and `unknown` count against it.
+  - `denied_by_policy`, `rejected`, `invalidated` and `lapsed` are outside the rate: they are the
+    control working, not the agent failing. `pending` and `sandbox` are outside it too (ADR-016
+    §2.3).
+- **Counts are integers**, a JSON number each. They are counts, not money (rule 1 does not apply).
+- **Order and paging:** by `agent_name`, then `agent_id`. This read is a deliberate exception to the
+  cursor convention of §1.9: one answer holds every agent of the org. A cursor would be an
+  additive change if an org's agents outgrow one answer.
+- **Wording** (ADR-016 §2.6, rule 10): a client shows it as "verified rate", always with its
+  denominator and window ("42 of 45 finished actions verified · last 30 days"). It is never shown as
+  a trust score, a rating, certified, safe or a bare percentage. The rate appears on nothing public:
+  not on the public receipt, its badge or the signed receipt payload (ADR-022 §2.8 allows plain
+  counts only). It is not a guarantee, a certification or a compliance claim, and the client says
+  so in one line beside it.
+
+The answer is computed when asked; nothing is stored. A later class or field is an additive change
+(§1.9), and a client ignores a field it does not know. No new problem code: §1.7 and §6.7.
+
+This section is the agreed shape. The route joins the §2 endpoint index together with its contract
+schema and OpenAPI operation (`planned`), so the index and the OpenAPI document stay one list.
+
 ## 5. Still open
 
 ### 5.1 From C1

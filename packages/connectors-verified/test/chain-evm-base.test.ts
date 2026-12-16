@@ -819,6 +819,45 @@ describe("Base Builder Codes (ADR-019a §4): information only", () => {
       expect(await read(source, id, code), name).toEqual({ r: want, calls: 0 });
   });
 
+  it("frames the suffix exactly: a bare marker, upper-case hex, non-minimal lengths", async () => {
+    const MARKER = "8021".repeat(8);
+    // a marker with no room for the length and schema id before it
+    // and an empty payload (size 0): no map at all
+    for (const input of [`0x${MARKER}`, `0x02${MARKER}`, `0x0002${MARKER}`, `0x000002${MARKER}`])
+      expect(await codes(tx(input)), input).toEqual(unread);
+    // hex is read case-blind: an upper-case input is the same bytes (a guard; the marker is digits)
+    expect(await codes(tx(`0x${CALL}${WITH_LEVYRAIL}`.toUpperCase().replace("0X", "0x")))).toEqual(
+      ok(true, true),
+    );
+    // a non-minimal length (`s` as 0x78 0x01) is accepted: lenient where it claims nothing
+    const NON_MINIMAL = "a17801738178086c6576797261696c";
+    const size = (NON_MINIMAL.length / 2).toString(16).padStart(4, "0");
+    expect(await codes(tx(`0x${NON_MINIMAL}${size}02${MARKER}`))).toEqual(ok(true, true));
+  });
+
+  it("reads the codes with one call more on one source, held as the evidence's read", async () => {
+    const w = world(pay(41), { tx: tx(`0x${CALL}${WITH_LEVYRAIL}`) });
+    const { port, calls, violations } = fakePort({ "operator-a": w, "operator-b": w });
+    const answers = await readBase(port, SOURCES, approved, TX);
+    const read = await readBuilderCodes(port, SOURCE_A, TX, LEVYRAIL_CODE);
+    expect(violations).toEqual([]);
+    const i = input(answers);
+    const j = judge(i);
+    const evidence = evidenceOf(i, j, T);
+    const plain = await check(world(pay(41), { tx: tx(`0x${CALL}`) }));
+    expect(j).toEqual(plain.j);
+    expect(evidence).toEqual(plain.evidence);
+    if (evidence === null) throw new Error("a pass has evidence");
+    // one call more than the check, on one source, and only that read differs in the evidence
+    expect(calls.length).toBe(plain.calls.length + 1);
+    expect(calls.at(-1)?.call.method).toBe("eth_getTransactionByHash");
+    expect(calls.at(-1)?.label).toBe("operator-a");
+    expect(withBuilderCodes(evidence, read)).toEqual({
+      ...evidence,
+      chain_specific: { family: "evm", log_index: 42, builder_codes: ok(true, true) },
+    });
+  });
+
   it("never changes the result: the same with and without a suffix", async () => {
     const plain = await check(world(pay(41), { tx: tx(`0x${CALL}`) }));
     const coded = await check(world(pay(41), { tx: tx(`0x${CALL}${WITH_LEVYRAIL}`) }));
