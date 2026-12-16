@@ -20,8 +20,9 @@
 
 ## 1. Context
 
-A new org has no policy, so every action waits for a person (ADR-008 §2.1). Writing a first policy
-means writing JSON against rules a person does not see (ADR-025 §1). Templates give a start that a
+A new org starts with policy version 1, `{ "default": "REQUIRE_APPROVAL", "rules": [] }`, so every
+action waits for a person (ADR-005 §2.2; an older org may have no policy at all, which decides the
+same, ADR-008 §2.1). Writing the next policy means writing JSON against rules a person does not see (ADR-025 §1). Templates give a start that a
 person can read: "ask before any WordPress post on these sites", "allow small calls to my own API".
 
 A template is also a risk. The test matrix (`docs/lev-001/test-matrix.md`, wave 2) rates it High:
@@ -97,10 +98,10 @@ The catalog of v1 is three templates. `H` is the `hosts` list as typed, in the o
 { "schema": "levyrail.policy.v1", "default": "REQUIRE_APPROVAL", "rules": [] }
 ```
 
-It decides what an org with no policy decides (`REQUIRE_APPROVAL`), and a person uses it to return
-to that. It is not the same state: the reason is `default`, not `no_policy`; every receipt then
-carries a `policy_version`; and the org has a policy, so a later `if_version: null` is a conflict
-(§2.5). The screen says "This version has no rules; every action waits for a person" and does not
+It is the document of the policy every org starts with (ADR-005 §2.2), and a person uses it to
+return to that. Compared with an org that has no policy at all, the decision is the same but the
+reason is `default`, not `no_policy`, and the org has a policy, so a later `if_version: null` is a
+conflict (§2.5). The screen says "This version has no rules; every action waits for a person" and does not
 say that it removes the policy.
 
 **`wordpress-ask-first.v1`**, title "For WordPress posts". Parameter: `hosts`.
@@ -159,7 +160,8 @@ otherwise:
 ### 2.4 Applying a template is publishing a version, with three safeguards
 
 Applying a template publishes an ordinary version, by the same people as any publish (a user of
-that org with `policies:write` and a human key or session, ADR-008 §2.1), through the new
+that org with the role `admin` or above, ADR-017 §2.2, and a human key or session with
+`policies:write`, ADR-008 §2.1), through the new
 `PUT /v1/policy` (§2.5). There is no "apply" route and no route that renders a template. Tenant
 scope comes from the credential, as for every publish (rule 2). The dashboard adds three steps:
 
@@ -185,6 +187,8 @@ the second save must not silently replace what the first one did. It is a new op
 must keep working for every client that uses it today.
 
 - **Request.** `PUT /v1/policy`, a person only (a session or a human key with `policies:write`),
+  minimum role `admin` (the row of `POST /v1/policy/versions` in ADR-017 §2.2 gains this route; the
+  drift test fails closed without it, and C2 writes the line),
   body `{ "if_version": integer ≥ 1 | null, "document": PolicyDocument }`, both required, the object
   closed. `if_version` is the active version the save was made from; `null` means "the org has no
   policy". A session needs the CSRF header as for every dashboard write (spec §6.1). There is no
@@ -215,8 +219,8 @@ must keep working for every client that uses it today.
   the answer is the generic error of today, never `409`: the person has not learned that the policy
   changed.
 - **Order of refusals.** Credential, then scope (an agent key holding `actions:read` is
-  `403 wrong_principal_kind`, one without it `403 forbidden_scope`, as for the `POST`), then CSRF
-  for a session, then the body shape (`if_version` missing, or not an integer ≥ 1 or `null`:
+  `403 wrong_principal_kind`, one without it `403 forbidden_scope`, as for the `POST`), then the role
+  (`403 insufficient_role`), then CSRF for a session, then the body shape (`if_version` missing, or not an integer ≥ 1 or `null`:
   `400 validation_failed`), then the document (`422 invalid_policy`), then the version
   (`409 policy_version_conflict`). A bad document is therefore a `422` whatever the version.
 - **A lost answer.** The publish is never resent by itself (hard rule 5, spec §1.8; the screen
@@ -328,7 +332,8 @@ a new template version.
 
 Org A and org B each hold a policy (A at version 3, B at version 5) unless a case says otherwise.
 
-- **AC-V1.** Org with no policy, `if_version: null`: `201`, version `1`.
+- **AC-V1.** Org with no policy (an older org), `if_version: null`: `201`, version `1`. An org made
+  by sign-up is at version 1 already, so `null` is `409` for it.
 - **AC-V2.** A at 3, `if_version: 3`: `201`, version `4`; the head of A is `4`.
 - **AC-V3.** A at 3, `if_version: 2`: `409 policy_version_conflict`. No row exists for version `4`,
   and the next publish gets `4` (the refusal used no version number).
@@ -349,7 +354,8 @@ Org A and org B each hold a policy (A at version 3, B at version 5) unless a cas
 - **AC-V10, no value.** The `409` body holds the members of any problem and no policy version,
   hash or document, of this org or any other.
 - **AC-V11, authority.** An agent key holding `actions:read`: `403 wrong_principal_kind`; an agent
-  key without it: `403 forbidden_scope`. A session without the CSRF header: `403 csrf_failed`. A user
+  key without it: `403 forbidden_scope`. A session without the CSRF header: `403 csrf_failed`. A `viewer` and an `approver`:
+  `403 insufficient_role`. A user
   of org B for org A's policy, and an agency user on a client org: refused exactly as a `POST` is
   today (the existing tests are listed by name in the C1 PR, so no new path skips them).
 - **AC-V12, isolation level.** The publish runs READ COMMITTED. A `40001` or `40P01` raised by the
