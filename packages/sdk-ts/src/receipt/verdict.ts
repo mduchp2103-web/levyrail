@@ -6,10 +6,27 @@
 import { canonicalBytes } from "./canonicalize.js";
 import { type ComparedField, compareReceipt } from "./compare.js";
 import type { SignedReceiptPayload } from "./payload.js";
-import { type SignatureResult, type VerifyOptions, verifyReceipt } from "./verify.js";
+import {
+  type AnchoredSignatureResult,
+  anchoredBeforeOf,
+  type ReceiptAnchorsVerdict,
+} from "../anchor/receipt-anchors.js";
+import { type VerifyOptions, verifyReceipt } from "./verify.js";
 
 export type ReceiptResult =
-  "unsigned" | SignatureResult | "payload_mismatch" | "older_version_signed";
+  "unsigned" | AnchoredSignatureResult | "payload_mismatch" | "older_version_signed";
+
+/** A result whose payload is the signed one for the compare of step 4. */
+export type SignedResult = "valid" | "valid_key_retired" | "key_revoked_anchored_before";
+
+export interface VerdictOptions extends VerifyOptions {
+  /**
+   * The result of `verifyReceiptAnchors` for this same receipt and JWKS object: with it, a
+   * revoked key's signature whose payload was anchored before the key's `untrusted_from` is
+   * `key_revoked_anchored_before` (ADR-023 §4.3). Without it, that signature stays `key_revoked`.
+   */
+  readonly anchors?: ReceiptAnchorsVerdict;
+}
 
 export interface ReceiptVerdict {
   /**
@@ -36,8 +53,12 @@ export interface ReceiptVerdict {
    * For `older_version_signed` and `payload_mismatch`: the deciding version's own result
    * (`valid` or `valid_key_retired`).
    */
-  readonly signed_result?: "valid" | "valid_key_retired";
-  /** For `valid`, `valid_key_retired` and `older_version_signed`: the signed payload. */
+  readonly signed_result?: SignedResult;
+  /**
+   * For `valid`, `valid_key_retired`, `key_revoked_anchored_before` and `older_version_signed`:
+   * the signed payload. Under `key_revoked_anchored_before` the key is revoked: show the result's
+   * own text (ADR-023 §4.3), never "valid".
+   */
   readonly payload?: SignedReceiptPayload;
   /** For `payload_mismatch`: the fields that differ. */
   readonly fields?: readonly ComparedField[];
@@ -48,19 +69,21 @@ export interface ReceiptVerdict {
    */
   readonly kid?: string | null;
   /**
-   * Always set on `valid` and `valid_key_retired`, never on another result: `true` when a version
-   * older than the deciding one has `key_revoked` as its best result (step 3 order). ADR-018 §7,
+   * Always set on `valid`, `valid_key_retired` and `key_revoked_anchored_before`, never on another
+   * result: `true` when a version
+   * older than the deciding one has `key_revoked` or `key_revoked_anchored_before` as its best
+   * result (step 3 order). ADR-018 §7,
    * "an older version, only `key_revoked`, newer one valid": "the newer version's verdict, and
-   * 'an earlier version's signature used a revoked key'". `earlier_revoked` is reported on
-   * `valid` and `valid_key_retired` only.
+   * 'an earlier version's signature used a revoked key'".
    */
   readonly earlier_revoked?: boolean;
 }
 
 /** ADR-018 §6 step 3: the best result of a version wins, in this order. */
-const ORDER: readonly SignatureResult[] = [
+const ORDER: readonly AnchoredSignatureResult[] = [
   "valid",
   "valid_key_retired",
+  "key_revoked_anchored_before",
   "key_revoked",
   "unknown_kid",
   "invalid_signature",
@@ -68,7 +91,7 @@ const ORDER: readonly SignatureResult[] = [
   "wrong_issuer",
 ];
 /** `invalid_signature`, `malformed` and `wrong_issuer` are equal: the first in the list stands. */
-const rank = (r: SignatureResult): number => Math.min(ORDER.indexOf(r), 4);
+const rank = (r: AnchoredSignatureResult): number => Math.min(ORDER.indexOf(r), 5);
 
 type Loose = Record<string, unknown>;
 const obj = (x: unknown): Loose | null =>
@@ -76,7 +99,7 @@ const obj = (x: unknown): Loose | null =>
 
 interface Checked {
   readonly version: number;
-  readonly result: SignatureResult;
+  readonly result: AnchoredSignatureResult;
   readonly kid: string | null;
   readonly payload?: SignedReceiptPayload;
 }
@@ -97,7 +120,25 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
 export const verifyReceiptSignatures = async (
   receipt: unknown,
   jwks: unknown,
-  options?: VerifyOptions | null,
+  options?: VerdictOptions | null,
+): Promise<ReceiptVerdict> =>
+  verdictWith(
+    receipt,
+    jwks,
+    options?.expectedIssuer === undefined ? null : { expectedIssuer: options.expectedIssuer },
+    options?.anchors === undefined ? [] : anchoredBeforeOf(options.anchors, receipt, jwks),
+  );
+
+/**
+ * The verdict with `raised[i]` saying whether entry `i` of `signatures[]` was anchored before its
+ * key's `untrusted_from`. Not exported from the package: the shared vectors give `raised` as the
+ * on-chain result (ADR-018 §9 item 4); a caller passes `verifyReceiptAnchors`'s result instead.
+ */
+export const verdictWith = async (
+  receipt: unknown,
+  jwks: unknown,
+  options: VerifyOptions | null,
+  raised: readonly boolean[],
 ): Promise<ReceiptVerdict> => {
   const r = obj(receipt);
   const own = (k: string): unknown => (r !== null && Object.hasOwn(r, k) ? r[k] : undefined);
@@ -116,7 +157,7 @@ export const verifyReceiptSignatures = async (
   if (!Array.isArray(entries) || entries.length > 1000) return malformedAll;
 
   const checked: Checked[] = [];
-  for (const raw of entries) {
+  for (const [i, raw] of entries.entries()) {
     const e = obj(raw);
     const field = (k: string): unknown => (e !== null && Object.hasOwn(e, k) ? e[k] : undefined);
     const label = field("receipt_version");
@@ -133,8 +174,14 @@ export const verifyReceiptSignatures = async (
       field("kid") !== v.kid ||
       (said !== undefined &&
         (said.receipt_version !== version || said.action_id !== own("action_id")));
-    const result: SignatureResult = labelsDiffer ? "malformed" : v.result;
-    const payload = labelsDiffer ? undefined : v.payload;
+    // ADR-023 §4.3: a revoked key's signature anchored before the key was at risk
+    const before = !labelsDiffer && v.result === "key_revoked" && raised[i] === true;
+    const result: AnchoredSignatureResult = labelsDiffer
+      ? "malformed"
+      : before
+        ? "key_revoked_anchored_before"
+        : v.result;
+    const payload = labelsDiffer ? undefined : before ? v.untrusted_payload : v.payload;
     checked.push(
       payload === undefined
         ? { version, result, kid: v.kid }
@@ -155,7 +202,7 @@ export const verifyReceiptSignatures = async (
   const bytes = canonicalBytes(first);
   if (!signed.every((c) => c.payload !== undefined && sameBytes(canonicalBytes(c.payload), bytes)))
     return { ...base, result: "malformed" };
-  const result = best.result as "valid" | "valid_key_retired";
+  const result = best.result as SignedResult;
 
   // step 4: compare with the receipt shown
   const comparison = compareReceipt(first, receipt, { fixedOnly });
@@ -169,8 +216,10 @@ export const verifyReceiptSignatures = async (
   if (fixedOnly)
     return { ...base, result: "older_version_signed", signed_result: result, payload: first };
   const older = new Set(checked.filter((c) => c.version < newest).map((c) => c.version));
-  const earlier_revoked = [...older].some(
-    (n) => bestOf(checked.filter((c) => c.version === n)).result === "key_revoked",
+  const earlier_revoked = [...older].some((n) =>
+    ["key_revoked", "key_revoked_anchored_before"].includes(
+      bestOf(checked.filter((c) => c.version === n)).result,
+    ),
   );
   return { ...base, result, payload: first, earlier_revoked };
 };

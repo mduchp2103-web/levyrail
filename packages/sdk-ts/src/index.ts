@@ -38,7 +38,12 @@ export type { SignatureResult, SignatureVerdict, VerifyOptions } from "./receipt
 export { compareReceipt, instantMs } from "./receipt/compare.js";
 export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
 export { verifyReceiptSignatures } from "./receipt/verdict.js";
-export type { ReceiptResult, ReceiptVerdict } from "./receipt/verdict.js";
+export type {
+  ReceiptResult,
+  ReceiptVerdict,
+  SignedResult,
+  VerdictOptions,
+} from "./receipt/verdict.js";
 export {
   inclusionPath,
   inclusionPathLength,
@@ -51,6 +56,16 @@ export { ANCHOR_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
 export type { AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";
 export { parseAnchorEntry } from "./anchor/proof.js";
 export type { AnchorEntry } from "./anchor/proof.js";
+export { verifyReceiptAnchors } from "./anchor/receipt-anchors.js";
+export type {
+  AnchorChainCheck,
+  AnchorChainTrust,
+  AnchoredSignatureResult,
+  ReceiptAnchorsOptions,
+  ReceiptAnchorsVerdict,
+  SignatureAnchors,
+  TrustedAnchorAddress,
+} from "./anchor/receipt-anchors.js";
 export {
   MEMO_PROGRAM,
   checkAnchorOnChain,

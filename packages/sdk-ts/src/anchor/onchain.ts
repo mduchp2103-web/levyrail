@@ -73,15 +73,15 @@ export const solanaAnchorMemo = (a: AnchorEntry): string => {
 
 const RFC3339 =
   /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?(?:Z|([+-])([0-9]{2}):([0-9]{2}))$/;
-/** An RFC 3339 time from 1970 on, as milliseconds (a fraction is cut to milliseconds); the same
- * rule as the Python SDK, so `Date.parse`'s other forms are refused on purpose. */
-const timeMs = (t: unknown): number => {
+/** An RFC 3339 time from 1970 on, as milliseconds (a fraction is cut to milliseconds), or `null`;
+ * the same rule as the Python SDK, so `Date.parse`'s other forms are refused on purpose. */
+export const rfc3339Ms = (t: unknown): number | null => {
   const m = typeof t === "string" ? RFC3339.exec(t) : null;
-  const n = (i: number) => Number(m?.[i] ?? "0");
+  if (m === null) return null;
+  const n = (i: number) => Number(m[i] ?? "0");
   const [y, mo, d, h, mi, s, oh, om] = [n(1), n(2), n(3), n(4), n(5), n(6), n(9), n(10)];
   const day = new Date(Date.UTC(y, mo - 1, d));
   if (
-    m === null ||
     y < 1970 ||
     day.getUTCFullYear() !== y ||
     day.getUTCMonth() !== mo - 1 ||
@@ -92,10 +92,15 @@ const timeMs = (t: unknown): number => {
     oh > 23 ||
     om > 59
   )
-    throw new TypeError("from and until are RFC 3339 times from 1970 on");
+    return null;
   const sign = m[8] === "-" ? -1 : 1;
   const frac = Number((m[7] ?? "").slice(0, 3).padEnd(3, "0"));
   return day.getTime() + ((h * 60 + mi) * 60 + s) * 1000 + frac - sign * (oh * 60 + om) * 60_000;
+};
+const timeMs = (t: unknown): number => {
+  const ms = rfc3339Ms(t);
+  if (ms === null) throw new TypeError("from and until are RFC 3339 times from 1970 on");
+  return ms;
 };
 
 const rpc = (o: AnchorChainOptions, timeoutMs: number) => {

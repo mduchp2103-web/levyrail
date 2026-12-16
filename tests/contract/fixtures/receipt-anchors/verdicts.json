@@ -1,0 +1,987 @@
+{
+  "_about": "The receipt-level verdict with key_revoked_anchored_before (ADR-023 \u00a74.3, \u00a79 item 4; ADR-018 \u00a76 step 3). Each case gives a receipt as shown, the JWKS to use (from ../signed-receipts/jws.json's `jwks`), the issuer the caller expects, `raised` (raised[i] is true when entry i of signatures[] was anchored, checked on the reader's own RPC, before its key's untrusted_from: the on-chain result as an input) and the expected verdict, in the form of ../signed-receipts/receipts.json, with earlier_revoked also on key_revoked_anchored_before. Every key is a TEST KEY, never a Levyrail signing key. Written by generate_verdicts.py.",
+  "cases": [
+    {
+      "name": "a revoked key anchored before untrusted_from",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true],
+      "expected": {
+        "result": "key_revoked_anchored_before",
+        "receipt_version": 1,
+        "earlier_revoked": false
+      }
+    },
+    {
+      "name": "a revoked key, not anchored before untrusted_from",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [false],
+      "expected": {
+        "result": "key_revoked",
+        "receipt_version": 1
+      }
+    },
+    {
+      "name": "a revoked key, no on-chain input",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [],
+      "expected": {
+        "result": "key_revoked",
+        "receipt_version": 1
+      }
+    },
+    {
+      "name": "on the public receipt",
+      "receipt": {
+        "schema": "levyrail.public_receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "host": "shop-a.example.com"
+        },
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "checks": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true],
+      "expected": {
+        "result": "key_revoked_anchored_before",
+        "receipt_version": 1,
+        "earlier_revoked": false
+      }
+    },
+    {
+      "name": "raised on a valid signature",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true],
+      "expected": {
+        "result": "valid",
+        "receipt_version": 1,
+        "earlier_revoked": false
+      }
+    },
+    {
+      "name": "raised on an invalid signature",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "public_url",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:06.000Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 2,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6Miwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9LHsiY2hlY2siOiJwdWJsaWNfdXJsIiwiY2hlY2tlZF9hdCI6IjIwMjYtMTItMTZUMTQ6MDA6MDYuMDAwWiIsInJlc3VsdCI6InBhc3MifV0sImV2aWRlbmNlX2xldmVsIjoidmVyaWZpZWQiLCJzdGF0dXMiOiJWRVJJRklFRCJ9fQ.16UMyPmGU0e018d25pM1Y7kd5j1asonW5w82Qyt_AWQJJ1UYEDk-Wq6TaJucjFr5-BZ9x6Z1buweOMiUi3tNCQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 2,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiWFVDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6Miwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9LHsiY2hlY2siOiJwdWJsaWNfdXJsIiwiY2hlY2tlZF9hdCI6IjIwMjYtMTItMTZUMTQ6MDA6MDYuMDAwWiIsInJlc3VsdCI6InBhc3MifV0sImV2aWRlbmNlX2xldmVsIjoidmVyaWZpZWQiLCJzdGF0dXMiOiJWRVJJRklFRCJ9fQ.CmK4R3BpZiNby4TLVGbHCwrC-UMKed6W0ScNdpQUNh7WK5F2Ix83xCtA0H71Dr_o38iYByHIYPCxwPE4dURCBQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [false, true, false],
+      "expected": {
+        "result": "key_revoked",
+        "receipt_version": 2
+      }
+    },
+    {
+      "name": "raised on an unknown kid",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-471f0f29",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi00NzFmMGYyOSIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.HjEZ2iDcEzRhGwSm1IivjWSXJUx1jvxF30df9-psosQY588sf0y-dewbK6Tlq0vrywJk3-QRCLflCt-_p8nnCA",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true, false],
+      "expected": {
+        "result": "key_revoked",
+        "receipt_version": 1
+      }
+    },
+    {
+      "name": "a revoked key's JWS with another issuer",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLm90aGVyLWlzc3Vlci5jb20iLCJyZWNlaXB0X3ZlcnNpb24iOjEsInNjaGVtYSI6ImxldnlyYWlsLnNpZ25lZF9yZWNlaXB0LnYxIiwic25hcHNob3QiOnsiaGFzaCI6IjlmODZkMDgxODg0YzdkNjU5YTJmZWFhMGM1NWFkMDE1YTNiZjRmMWIyYjBiODIyY2QxNWQ2YzE1YjBmMDBhMDgifSwidGFyZ2V0Ijp7Imhvc3QiOiJzaG9wLWEuZXhhbXBsZS5jb20ifSwidHlwZSI6ImNtcy5wdWJsaXNoX3Bvc3QiLCJ2ZXJpZmljYXRpb24iOnsiY2hlY2tzIjpbeyJjaGVjayI6InBvc3Rfc3RhdHVzIiwiY2hlY2tlZF9hdCI6IjIwMjYtMTItMTZUMTQ6MDA6MDUuMTIwWiIsInJlc3VsdCI6InBhc3MifV0sImV2aWRlbmNlX2xldmVsIjoidmVyaWZpZWQiLCJzdGF0dXMiOiJWRVJJRklFRCJ9fQ.Ru5mCAAQbGEVjlg7tK4A_5J1UQTTrpXukdarcqyLO9iplAiYmG415wa85pD2mw9qni5kELWoy5aYgHs_N4SzCw",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true],
+      "expected": {
+        "result": "wrong_issuer",
+        "receipt_version": 1
+      }
+    },
+    {
+      "name": "labels that are not the JWS's",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 2,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true],
+      "expected": {
+        "result": "malformed",
+        "receipt_version": 2
+      }
+    },
+    {
+      "name": "revoked anchored, then invalid, in the newest version",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "public_url",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:06.000Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 2,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6Miwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9LHsiY2hlY2siOiJwdWJsaWNfdXJsIiwiY2hlY2tlZF9hdCI6IjIwMjYtMTItMTZUMTQ6MDA6MDYuMDAwWiIsInJlc3VsdCI6InBhc3MifV0sImV2aWRlbmNlX2xldmVsIjoidmVyaWZpZWQiLCJzdGF0dXMiOiJWRVJJRklFRCJ9fQ.16UMyPmGU0e018d25pM1Y7kd5j1asonW5w82Qyt_AWQJJ1UYEDk-Wq6TaJucjFr5-BZ9x6Z1buweOMiUi3tNCQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 2,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiWFVDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6Miwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9LHsiY2hlY2siOiJwdWJsaWNfdXJsIiwiY2hlY2tlZF9hdCI6IjIwMjYtMTItMTZUMTQ6MDA6MDYuMDAwWiIsInJlc3VsdCI6InBhc3MifV0sImV2aWRlbmNlX2xldmVsIjoidmVyaWZpZWQiLCJzdGF0dXMiOiJWRVJJRklFRCJ9fQ.CmK4R3BpZiNby4TLVGbHCwrC-UMKed6W0ScNdpQUNh7WK5F2Ix83xCtA0H71Dr_o38iYByHIYPCxwPE4dURCBQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true, false, false],
+      "expected": {
+        "result": "key_revoked_anchored_before",
+        "receipt_version": 2,
+        "earlier_revoked": false
+      }
+    },
+    {
+      "name": "unknown kid then revoked key anchored",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-471f0f29",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi00NzFmMGYyOSIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.HjEZ2iDcEzRhGwSm1IivjWSXJUx1jvxF30df9-psosQY588sf0y-dewbK6Tlq0vrywJk3-QRCLflCt-_p8nnCA",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [false, true],
+      "expected": {
+        "result": "key_revoked_anchored_before",
+        "receipt_version": 1,
+        "earlier_revoked": false
+      }
+    },
+    {
+      "name": "valid beside revoked anchored: valid",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true, false],
+      "expected": {
+        "result": "valid",
+        "receipt_version": 1,
+        "earlier_revoked": false
+      }
+    },
+    {
+      "name": "retired beside revoked anchored: retired",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-2a264dfe",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0yYTI2NGRmZSIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.-Cr9LKTLNtHYKHjxBCxU144d2aP_qeQBsozEzDboZdYrGpZ2Y_JB_1CTnCLKK1jtHJtSVeCFm4Yj8kVXXeJDAA",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true, false],
+      "expected": {
+        "result": "valid_key_retired",
+        "receipt_version": 1,
+        "earlier_revoked": false
+      }
+    },
+    {
+      "name": "two revoked anchored signatures over different payloads",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IkZBSUxFRCJ9fQ.VzB0XRpMpqI8hqLsRGvgYnBj3hP2t9yC31h7a1dm-lFFU8UNmQwFancfZwVXnQ3GXlp-_TTpSpulvprDfqanBA",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true, true],
+      "expected": {
+        "result": "malformed",
+        "receipt_version": 1
+      }
+    },
+    {
+      "name": "anchored, the receipt shows another verification status",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "UNKNOWN",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true],
+      "expected": {
+        "result": "payload_mismatch",
+        "receipt_version": 1,
+        "signed_result": "key_revoked_anchored_before",
+        "fields": ["verification.status"]
+      }
+    },
+    {
+      "name": "anchored, reason set, v2's content",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "public_url",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:06.000Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": "not_signed_yet"
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true],
+      "expected": {
+        "result": "older_version_signed",
+        "receipt_version": 1,
+        "signed_result": "key_revoked_anchored_before"
+      }
+    },
+    {
+      "name": "anchored, reason set, another type",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.update_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "public_url",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:06.000Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": "not_signed_yet"
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true],
+      "expected": {
+        "result": "payload_mismatch",
+        "receipt_version": 1,
+        "signed_result": "key_revoked_anchored_before",
+        "fields": ["type"]
+      }
+    },
+    {
+      "name": "v1 by a revoked key anchored, v2 valid",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "public_url",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:06.000Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 2,
+            "kid": "lr-202612-1a61e8bc",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6Miwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9LHsiY2hlY2siOiJwdWJsaWNfdXJsIiwiY2hlY2tlZF9hdCI6IjIwMjYtMTItMTZUMTQ6MDA6MDYuMDAwWiIsInJlc3VsdCI6InBhc3MifV0sImV2aWRlbmNlX2xldmVsIjoidmVyaWZpZWQiLCJzdGF0dXMiOiJWRVJJRklFRCJ9fQ.CmK4R3BpZiNby4TLVGbHCwrC-UMKed6W0ScNdpQUNh7WK5F2Ix83xCtA0H71Dr_o38iYByHIYPCxwPE4dURCBQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [true, false],
+      "expected": {
+        "result": "valid",
+        "receipt_version": 2,
+        "earlier_revoked": true
+      }
+    },
+    {
+      "name": "v1 by a revoked key, v2 by a revoked key anchored",
+      "receipt": {
+        "schema": "levyrail.receipt.v1",
+        "action_id": "0b6f3f0e-6a0e-4c3e-9a51-6b1d2f6e1a01",
+        "type": "cms.publish_post",
+        "snapshot": {
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        },
+        "target": {
+          "kind": "cms_post",
+          "host": "shop-a.example.com"
+        },
+        "evidence_level": "verified",
+        "execution": {
+          "status": "SUCCEEDED",
+          "closed_at": "2026-12-16T14:00:00.000Z"
+        },
+        "verification": {
+          "status": "VERIFIED",
+          "results": [
+            {
+              "check": "post_status",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:05.120Z"
+            },
+            {
+              "check": "public_url",
+              "result": "pass",
+              "checked_at": "2026-12-16T14:00:06.000Z"
+            }
+          ]
+        },
+        "signatures": [
+          {
+            "receipt_version": 1,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.xXctbqnfnwQ1LYuLrFw-g1QxcVVBdlwR9nrADIpXSjAHbMY5cGScpKJjTN2y1OpLb1pMjSHlVZ0GQiYHfvL7CQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          },
+          {
+            "receipt_version": 2,
+            "kid": "lr-202612-611b1b3c",
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi02MTFiMWIzYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6Miwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9LHsiY2hlY2siOiJwdWJsaWNfdXJsIiwiY2hlY2tlZF9hdCI6IjIwMjYtMTItMTZUMTQ6MDA6MDYuMDAwWiIsInJlc3VsdCI6InBhc3MifV0sImV2aWRlbmNlX2xldmVsIjoidmVyaWZpZWQiLCJzdGF0dXMiOiJWRVJJRklFRCJ9fQ.16UMyPmGU0e018d25pM1Y7kd5j1asonW5w82Qyt_AWQJJ1UYEDk-Wq6TaJucjFr5-BZ9x6Z1buweOMiUi3tNCQ",
+            "signed_at": "2026-12-16T14:00:10.000Z"
+          }
+        ],
+        "unsigned_reason": null
+      },
+      "jwks": "main",
+      "expected_issuer": "https://api.levyrail.com",
+      "raised": [false, true],
+      "expected": {
+        "result": "key_revoked_anchored_before",
+        "receipt_version": 2,
+        "earlier_revoked": true
+      }
+    }
+  ]
+}
