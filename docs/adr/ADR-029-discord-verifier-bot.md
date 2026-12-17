@@ -150,7 +150,9 @@ add. The connect route lists the channels that pass, and the runbook says how.
   org, would get `oauth_failed` forever. So a new successful install of the bot in G **moves the
   binding**: the code grant proves the installer's current Manage Guild right, the old account is
   revoked and the old org gets an event that names no person, and the new account is stored, in
-  one transaction. The migration issue of §2.4 carries it (the unique index is on live rows, so the
+  one transaction. A verification in flight when the guild moves reads the new state: the old org's
+  account is revoked, so the read ends `no_credential` with no request, never a pass or a fail.
+  The migration issue of §2.4 carries it (the unique index is on live rows, so the
   revoke and the insert are one statement group). The alternative, release when the bot is no
   longer in the guild, is D-d4's other option.
 

@@ -120,10 +120,13 @@ the worker PR: the form of `body.content` Graph returns for a post made with `co
   team X while one of its people owns X, that person later loses the role or leaves, and X's real
   owner, in another org, would get `oauth_failed` forever. So a new successful delegated connect by
   a person who **owns X** **moves X only**: X leaves the old account's list, the old org gets an
-  event that names no person (it names the team id), and X joins the new account's list, in one
+  event that names no person and no team (events stay free of text, as C1's move of 0141 writes
+  them; the team is read from the released row), and X joins the new account's list, in one
   transaction. The rest of the old account is untouched, and an account left with no team is
   revoked. A person can therefore move only the teams they own, which they could already remove the
-  app from (and which a team owner can already do anything to). The alternatives, release when the
+  app from (and which a team owner can already do anything to). A verification that is in
+  flight when its team moves reads the new state: the old org's account no longer holds the team,
+  so the read ends `no_credential` with no Graph request, never a pass or a fail. The alternatives, release when the
   app is no longer installed in the team, or require a checked tenant administrator role (a `wids`
   value in the ID token) for a move, are D-t5's other options.
 
