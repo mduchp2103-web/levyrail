@@ -16,7 +16,7 @@
 /** A cell of the export. `null` is an empty field; a boolean is `true` or `false`. */
 export type CsvCell = string | boolean | null;
 
-const BOM = "\uFEFF";
+export const BOM = "\uFEFF";
 const REPLACEMENT = "\uFFFD";
 
 // U+0000-U+0008, U+000A-U+001F (tab U+0009 stays), U+007F-U+009F, U+061C, U+200E, U+200F,
@@ -51,14 +51,18 @@ export function csvField(cell: CsvCell): string {
  * that does not have as many cells as the header is a defect and throws, never a misaligned file.
  */
 export function writeCsv(header: readonly string[], rows: readonly (readonly CsvCell[])[]): string {
-  const line = (cells: readonly CsvCell[]): string => cells.map(csvField).join(",");
   rows.forEach((r, i) => {
     if (r.length !== header.length)
       throw new RangeError(
         `csv row ${String(i)} has ${String(r.length)} cells, the header ${String(header.length)}`,
       );
   });
-  return BOM + [line(header), ...rows.map(line)].join("\r\n");
+  return BOM + [csvLine(header), ...rows.map(csvLine)].join("\r\n");
+}
+
+/** One row, every field through `csvField`, without its line break. */
+export function csvLine(cells: readonly CsvCell[]): string {
+  return cells.map(csvField).join(",");
 }
 
 /**

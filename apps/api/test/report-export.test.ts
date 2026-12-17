@@ -1,4 +1,4 @@
-// ADR-027 §2.7 and §2.8, api-spec §4.12b (AC-X1 to AC-X8, AC-X11 on the route side): `GET
+// ADR-027 §2.7 and §2.8, api-spec §4.12b (AC-X1 to AC-X6 and AC-X8 on the route side): `GET
 // /v1/report/export`. PGlite with all migrations for the real session, key and rate-limit checks; the
 // store is a recording stand-in until C1's windowed read and `record_report_export` land. Two orgs (A,
 // B): the org and the user come from the session only (hard rule 2).
@@ -128,7 +128,7 @@ const untouched = () => {
   expect(store.records).toEqual([]);
 };
 
-describe("who may call it (AC-X1, X2, X11)", () => {
+describe("who may call it (AC-X2; the ADR-017 §2.2 drift test AC-X11 comes with its own PR)", () => {
   it("nobody without a session, and a key is never enough", async () => {
     expect((await app.request(`${PATH}?month=2027-02`)).status).toBe(401);
     const agent = await t.agentKey(t.A);
@@ -184,7 +184,7 @@ describe("who may call it (AC-X1, X2, X11)", () => {
   });
 });
 
-describe("the query is closed (AC-X3)", () => {
+describe("the query is closed, a month with no action (AC-X8)", () => {
   it.each([
     ["no month", ""],
     ["an empty month", "?month="],
@@ -208,7 +208,7 @@ describe("the query is closed (AC-X3)", () => {
   });
 });
 
-describe("the file (AC-X4, X5)", () => {
+describe("the file and its headers (AC-X6, AC-F1 to F6)", () => {
   it("answers with the headers of §2.7, a fixed file name and the BOM", async () => {
     store.rows.set(t.A.org, [row()]);
     const r = await get(await signIn(t.A.org, "alice"), "?month=2027-02");
@@ -234,6 +234,13 @@ describe("the file (AC-X4, X5)", () => {
         limit: 50_001,
       },
     ]);
+  });
+
+  it("reads the month it was asked for, also for a year below 100", async () => {
+    const p = await signIn(t.A.org, "alice");
+    await get(p, "?month=0099-12");
+    expect(store.reads[0]?.from.toISOString()).toBe("0099-12-01T00:00:00.000Z");
+    expect(store.reads[0]?.to.toISOString()).toBe("0100-01-01T00:00:00.000Z");
   });
 
   it("writes every column, money as the integer string, a pending cost as empty cells, never 0", async () => {
@@ -281,6 +288,16 @@ describe("the file (AC-X4, X5)", () => {
     expect(na[9]).toBe("true");
   });
 
+  it("a self-reported part above the amount is a defect: a 500, nothing recorded", async () => {
+    store.rows.set(t.A.org, [
+      row({
+        cost: { state: "metered", amountMicros: 5n, selfReportedMicros: 6n, currency: "USD" },
+      }),
+    ]);
+    expect((await get(await signIn(t.A.org, "alice"))).status).toBe(500);
+    expect(store.records).toEqual([]);
+  });
+
   it("a cell that would run as a formula or hide text is made safe by the writer", async () => {
     store.rows.set(t.A.org, [row({ agentName: "=HYPERLINK(1)", target: "a\u202Eb\nc" })]);
     const out = await body(await get(await signIn(t.A.org, "alice")));
@@ -289,7 +306,7 @@ describe("the file (AC-X4, X5)", () => {
   });
 });
 
-describe("recorded before it is sent (AC-X6)", () => {
+describe("recorded before it is sent (AC-X4)", () => {
   it("one record per file, by the session's user and org, with the number of rows", async () => {
     store.rows.set(t.A.org, [row(), row(), row()]);
     const p = await signIn(t.A.org, "alice");
@@ -297,6 +314,27 @@ describe("recorded before it is sent (AC-X6)", () => {
     expect(store.records).toEqual([
       { orgId: t.A.org, userId: p.userId, month: "2027-02", rows: 3 },
     ]);
+  });
+
+  it("nothing is sent while the record is still pending", async () => {
+    store.rows.set(t.A.org, [row()]);
+    let release: () => void = () => undefined;
+    store.record = () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    const pending = Promise.resolve(get(await signIn(t.A.org, "alice")));
+    const state = await Promise.race([
+      pending.then(() => "answered" as const),
+      new Promise<"waiting">((done) => {
+        setTimeout(() => {
+          done("waiting");
+        }, 300);
+      }),
+    ]);
+    expect(state).toBe("waiting");
+    release();
+    expect((await pending).status).toBe(200);
   });
 
   it("if the record fails the answer is a 500 and no data leaves", async () => {
@@ -309,7 +347,7 @@ describe("recorded before it is sent (AC-X6)", () => {
   });
 });
 
-describe("bounded (AC-X7)", () => {
+describe("bounded (AC-X3) and rate limited (AC-X5)", () => {
   it("more than 50 000 rows is 422 export_too_large with the real number, nothing recorded", async () => {
     store.override = { rowCount: 73_001, rows: [row()], more: true };
     const r = await get(await signIn(t.A.org, "alice"));
@@ -318,8 +356,39 @@ describe("bounded (AC-X7)", () => {
     expect(store.records).toEqual([]);
   });
 
+  it("50 001 rows is 422 even when the store says `more` is false (the count decides too)", async () => {
+    store.override = { rowCount: 50_001, rows: [row()], more: false };
+    const r = await get(await signIn(t.A.org, "alice"));
+    expect(r.status).toBe(422);
+    expect(await problem(r)).toMatchObject({ code: "export_too_large", rows: 50_001 });
+    expect(store.records).toEqual([]);
+  });
+
+  it("a read that hands back more rows than the cap is 422, never a file", async () => {
+    store.override = {
+      rowCount: 3,
+      rows: Array.from({ length: 50_001 }, () => row()),
+      more: false,
+    };
+    const r = await get(await signIn(t.A.org, "alice"));
+    expect(r.status).toBe(422);
+    expect(store.records).toEqual([]);
+  });
+
+  it("a read that hands back fewer rows than it counted is a 500, nothing recorded or sent", async () => {
+    store.override = { rowCount: 5, rows: [row({ agentName: "PARTIAL-FILE" })], more: false };
+    const r = await get(await signIn(t.A.org, "alice"));
+    expect(r.status).toBe(500);
+    expect(await r.text()).not.toContain("PARTIAL-FILE");
+    expect(store.records).toEqual([]);
+  });
+
   it("exactly 50 000 rows still passes", async () => {
-    store.override = { rowCount: 50_000, rows: [], more: false };
+    store.override = {
+      rowCount: 50_000,
+      rows: Array.from({ length: 50_000 }, () => row()),
+      more: false,
+    };
     expect((await get(await signIn(t.A.org, "alice"))).status).toBe(200);
   });
 
@@ -331,6 +400,29 @@ describe("bounded (AC-X7)", () => {
     expect(r.status).toBe(422);
     expect(await problem(r)).toMatchObject({ code: "export_too_large", rows: 40 });
     expect(store.records).toEqual([]);
+  });
+
+  it("the 32 MiB cap counts bytes, not characters", async () => {
+    // 12 rows of 1 000 000 euro signs: about 12 million characters, about 36 million bytes.
+    const rows = Array.from({ length: 12 }, () => row({ agentName: "€".repeat(1_000_000) }));
+    store.override = { rowCount: 12, rows, more: false };
+    const r = await get(await signIn(t.A.org, "alice"));
+    expect(r.status).toBe(422);
+    expect(await problem(r)).toMatchObject({ code: "export_too_large", rows: 12 });
+    expect(store.records).toEqual([]);
+  });
+
+  it("a month just under the cap in bytes passes", async () => {
+    const rows = Array.from({ length: 10 }, () => row({ agentName: "€".repeat(1_000_000) }));
+    store.override = { rowCount: 10, rows, more: false };
+    expect((await get(await signIn(t.A.org, "alice"))).status).toBe(200);
+  });
+
+  it("a request that fails the query does not use the hourly count", async () => {
+    const p = await signIn(t.A.org, "alice");
+    for (let i = 0; i < 12; i++) expect((await get(p, "?month=nope")).status).toBe(400);
+    for (let i = 0; i < 10; i++) expect((await get(p)).status).toBe(200);
+    expect((await get(p)).status).toBe(429);
   });
 
   it("10 an hour per org: the 11th is 429 with Retry-After, a 422 counts, another org is not affected", async () => {
@@ -357,7 +449,7 @@ describe("bounded (AC-X7)", () => {
   });
 });
 
-describe("two tenants (AC-X8)", () => {
+describe("two tenants (AC-X1)", () => {
   it("each session reads and records its own org only, whatever the query says", async () => {
     store.rows.set(t.A.org, [row({ agentName: "agent-of-A" })]);
     store.rows.set(t.B.org, [row({ agentName: "agent-of-B" }), row({ agentName: "agent-of-B" })]);

@@ -1,7 +1,7 @@
 // ADR-017 §2.2: the order of the roles and the answer below the minimum. Pure: no database.
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import { type MemberRole, requireRole, roleAtLeast } from "../src/auth/role-gate.js";
+import { type MemberRole, requireRole, roleAtLeast } from "../src/auth/member-role.js";
 
 const ROLES: MemberRole[] = ["viewer", "approver", "admin", "owner"];
 
