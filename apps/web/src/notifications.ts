@@ -26,9 +26,8 @@ export const ALERT_EVENTS: readonly (readonly [AlertEvent, string])[] = [
 
 /**
  * The weekly report (ADR-027 §2.1, AC-S1): an event of `email` destinations only, not an alert.
- * The cast stands until the contract's `AlertEvent` gains the value (ADR-027 §2.4, step 1).
  */
-export const WEEKLY_REPORT = "weekly_report" as AlertEvent;
+export const WEEKLY_REPORT: AlertEvent = "weekly_report";
 export const WEEKLY_WORDS =
   "Counts and costs of the previous week, sent every Monday, with the name of this client. No agent names, hosts or rows.";
 
