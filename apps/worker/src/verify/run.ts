@@ -34,7 +34,7 @@ export interface VerifyDeps {
    * runs and ends `unknown` / `no_credential`.
    */
   readonly connector?:
-    Pick<ConnectorReadDeps, "key" | "devPort" | "google" | "discord" | "log"> | undefined;
+    Pick<ConnectorReadDeps, "key" | "devPort" | "google" | "discord" | "teams" | "log"> | undefined;
 }
 
 /** The `connector_read` port of one job: the org is the job's own. */
@@ -50,6 +50,7 @@ export const connectorPortFor = (
       ...(deps.connector?.devPort === undefined ? {} : { devPort: deps.connector.devPort }),
       ...(deps.connector?.google === undefined ? {} : { google: deps.connector.google }),
       ...(deps.connector?.discord === undefined ? {} : { discord: deps.connector.discord }),
+      ...(deps.connector?.teams === undefined ? {} : { teams: deps.connector.teams }),
       ...(deps.connector?.log === undefined ? {} : { log: deps.connector.log }),
     },
     orgId,
