@@ -7,7 +7,7 @@
 // - While checking, and after a failure, the line keeps its place; a failure claims nothing and
 //   offers to try again.
 // Two tenants (rule 16): receipts of two orgs on two sites.
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiClient } from "../src/api.js";
@@ -147,7 +147,7 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
       verdict: "valid",
       version: 2,
       kid: "k2",
-      payload: pay(2),
+      payload: { ...pay(2), target: { host: "blog-a.example" } },
       older_revoked: false,
     });
     expect(line?.textContent).toBe(
@@ -304,16 +304,18 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
     expect(note()?.textContent).toBe("Checking the signature…");
     const region = note()?.parentElement;
     expect(region?.getAttribute("aria-live")).toBe("polite");
-    await act(async () => {
+    act(() => {
       release(
         new Response(JSON.stringify(JWKS), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),
       );
-      await new Promise<void>((r) => setTimeout(r, 0));
     });
-    expect(note()?.textContent).toBe("This signature does not check out");
+    // The keys' body is read as a stream: one macrotask is not always enough (main 47c2de91).
+    await waitFor(() => {
+      expect(note()?.textContent).toBe("This signature does not check out");
+    });
     expect(note()?.parentElement).toBe(region);
   });
 

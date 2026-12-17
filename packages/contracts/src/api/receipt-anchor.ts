@@ -47,6 +47,9 @@ export const MAX_ANCHOR_TREE_SIZE = 2 ** 20;
 /** The smallest tree: real leaves are padded with dummy leaves to at least 16 (ADR-023 §2.2). */
 export const MIN_ANCHOR_TREE_SIZE = 16;
 
+/** RFC 3339 UTC with exactly three fractional digits and `Z`, as every receipt time (ADR-018 §2). */
+const ReceiptTime = z.iso.datetime({ precision: 3 });
+
 /**
  * One chain's record of a batch (ADR-023 §4.1). `tx`, `block` and `block_time` are set exactly when
  * `status` is `anchored`, which means final and confirmed by two independent sources (§5.2), so a
@@ -58,8 +61,11 @@ export const AnchorChainEntry = z
     tx: z.string().nullable(),
     status: z.enum(["pending", "anchored", "unknown"]),
     block: BlockNumber.nullable(),
-    /** The block's time (Base: its `timestamp`; Solana: `getBlockTime` at `finalized`). */
-    block_time: OutRfc3339.nullable(),
+    /**
+     * The block's time (Base: its `timestamp`; Solana: `getBlockTime` at `finalized`), in the one
+     * spelling of a receipt time (ADR-018 §2): UTC, exactly three fractional digits and `Z`.
+     */
+    block_time: ReceiptTime.nullable(),
   })
   .strict()
   .superRefine((c, ctx) => {

@@ -119,6 +119,13 @@ services:
       # LEVYRAIL_TURNSTILE_SECRET and LEVYRAIL_APP_ORIGIN, and the web form's Turnstile action `plan_reservation`.
       - key: LEVYRAIL_PLAN_RESERVATIONS
         value: "off"
+      # The key that opens the vault (ADR-028 §2.5): 32 random bytes in base64, a SECRET, typed by hand. The API
+      # uses it to seal the signing secret of a webhook endpoint when a person creates one; the worker uses
+      # it to open that secret when it sends. The SAME value on levyrail-api and levyrail-worker, on no other
+      # service. Unset on the API: the webhook endpoint routes are not registered. Unset on the worker: it sends
+      # no webhook. docs/runbook/pii-key.md.
+      - key: LEVYRAIL_PII_KEK
+        sync: false
       # The public origin of this API, https, no path or trailing slash (ADR-018a §2.1): the issuer of the
       # signed receipts. Not a secret, but it differs between staging and production, so it is typed by hand.
       # The SAME value on levyrail-worker. Unset: receipts carry no signing fields and the keys file answers 503.
@@ -217,6 +224,13 @@ services:
       # from LEVYRAIL_TELEGRAM_WEBHOOK_SECRET. Unset: the sender is off and the worker starts anyway.
       - key: LEVYRAIL_TELEGRAM_BOT_TOKEN
         sync: false
+      # The same entry as on levyrail-api (ADR-028 §2.5): 32 random bytes in base64, a SECRET, typed by hand. The API
+      # uses it to seal the signing secret of a webhook endpoint when a person creates one; the worker uses
+      # it to open that secret when it sends. The SAME value on levyrail-api and levyrail-worker, on no other
+      # service. Unset on the API: the webhook endpoint routes are not registered. Unset on the worker: it sends
+      # no webhook. docs/runbook/pii-key.md.
+      - key: LEVYRAIL_PII_KEK
+        sync: false
       # The Google client of the Search Console connect button, the same pair as on levyrail-api (ADR-011b
       # §2.2: the one OAuth pair that also reaches the worker). Unset: every Search Console read ends
       # `no_credential`; one without the other stops the worker's start-up.
@@ -236,6 +250,12 @@ services:
       # The same switch as on levyrail-api (ADR-019a §3a.7).
       - key: LEVYRAIL_X402_MAINNET
         value: "off"
+      # The managed proposal script (apps/worker/src/propose-managed.ts, LEV-005, run by hand in this service's
+      # shell) counts the org's daily actions as the API does (ADR-005 §2.10): ONE quota per org, so the SAME value
+      # as on levyrail-api (whole digits, at most six; unset means 100, which is not the API's 20). Nothing else
+      # on the worker reads it. On staging the dashboard values differ from this file: keep the two equal there too.
+      - key: LEVYRAIL_FREE_DAILY_ACTIONS
+        value: "20"
       # Signed receipts (ADR-018a §2.1, §2.2): the issuer (the same value as on levyrail-api) and the signing key.
       # The private key (PKCS#8 DER, base64, one line) and its kid are SECRETS, typed by hand, on this service
       # ONLY (never the API, MCP, migrate, web, probe or backup). Once the signer ships (ADR-018a §2.2), unset means signing is off and other jobs run as before.
@@ -271,6 +291,29 @@ services:
       - key: LEVYRAIL_CHAIN_RPC_SOLANA_1
         sync: false
       - key: LEVYRAIL_CHAIN_RPC_SOLANA_2
+        sync: false
+      # Receipt anchoring (ADR-023 §5.1, §5.3, §5.4, docs/runbook/anchor-wallets.md). Every entry is typed by hand, on this
+      # service ONLY (never the API, MCP, migrate, web, probe or backup), and none has a value here: the chains, the floors
+      # and the fee caps differ between staging (Base Sepolia, Solana devnet) and production (mainnets), and a Blueprint
+      # operation must never put a mainnet value on staging. The two keys are SECRETS (separate from the receipt-signing
+      # key). A floor or fee cap that is unset or does not parse turns that chain off (§5.3 items 5 and 6); unset
+      # `LEVYRAIL_ANCHOR_CHAINS` turns anchoring off. The names are those of the worker PR (C1, 17/12). Not read by the worker
+      # until that PR is merged.
+      - key: LEVYRAIL_ANCHOR_CHAINS
+        sync: false
+      - key: LEVYRAIL_ANCHOR_KEY_BASE
+        sync: false
+      - key: LEVYRAIL_ANCHOR_KEY_SOLANA
+        sync: false
+      - key: LEVYRAIL_ANCHOR_MIN_BALANCE_BASE
+        sync: false
+      - key: LEVYRAIL_ANCHOR_MIN_BALANCE_SOLANA
+        sync: false
+      - key: LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CU_PRICE_SOLANA
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA
         sync: false
 
   # ------------------------------------------------------------------ the remote MCP
@@ -338,8 +381,8 @@ services:
       # carries the same password.
       - key: LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD
         sync: false
-      # The name of that role, for roles-report (the last step of release.sh): the migration defaults it to
-      # this name, roles-report has no default and would list the real login as a stranger in levyrail_auth.
+      # The name of that role, for roles-report (the last step of release.sh). The migration and roles-report
+      # default to this name when the password above is set; it is declared so that the name is explicit.
       - key: LEVYRAIL_AUTH_RUNTIME_ROLE
         value: levyrail_auth_runtime
       # The password of the worker's login role levyrail_worker_runtime (ADR-015 §2.4): another value than

@@ -61,10 +61,13 @@ const HANDLED = [
   "sessions",
   // mutable tenant content
   "cms_site_secrets",
+  "connector_account_objects",
   "connector_accounts",
   "connector_secrets",
   "idempotency_keys",
+  "receipt_anchor_leaves",
   "receipt_signatures",
+  "report_export_events",
   "slack_installation_secrets",
   "slack_installations",
   "wallet_limits",
@@ -291,7 +294,14 @@ describePg("erase_account (0068, real Postgres)", () => {
       allowedRecipients: ["0x2222222222222222222222222222222222222222"],
     });
     await withOrg(app, t.org, async (tx) => {
-      await registerWebhookEndpoint(tx, kek, t.org, `https://hooks.${word}.example/h`, ["*"]);
+      await registerWebhookEndpoint(
+        tx,
+        kek,
+        t.org,
+        `https://hooks.${word}.example/h`,
+        ["*"],
+        row.user_id,
+      );
       await beginIdempotent(tx, t.org, "k1", "POST", "/v1/x", hex(`k1:${word}`), NOW);
       await completeIdempotent(tx, t.org, "k1", 201, { said: `${word} response` });
       await tx.execute(

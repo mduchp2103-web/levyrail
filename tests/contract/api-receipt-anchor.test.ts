@@ -245,6 +245,11 @@ describe("ReceiptAnchor (levyrail.receipt_anchor.v1)", () => {
       [{ ...anchoredBase, block: 24681012 }, false],
       [{ ...anchoredBase, status: "failed" }, false],
       [{ ...anchoredBase, extra: 1 }, false],
+      // one spelling of a receipt time (ADR-018 §2): three fractional digits and Z, nothing else
+      [{ ...anchoredBase, block_time: "2026-12-17T00:16:04Z" }, false],
+      [{ ...anchoredBase, block_time: "2026-12-17T00:16:04.000000Z" }, false],
+      [{ ...anchoredBase, block_time: "2026-12-17T00:16:04.0Z" }, false],
+      [{ ...anchoredBase, block_time: "2026-12-17T01:16:04.000+01:00" }, false],
     ] as const) {
       expect(ok(ReceiptAnchor, anchor(2, KID_A, { chains: [entry] })), JSON.stringify(entry)).toBe(
         good,
