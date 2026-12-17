@@ -349,6 +349,46 @@ describePg("connector bindings: the Teams and Discord move (0140, real Postgres)
     expect(await account(b1.id)).toEqual({ live: true, by: null, reason: null });
   });
 
+  it("one org binding the same guild or tenant twice at once: the second is the org's own conflict, never the no-row answer", async () => {
+    const [a] = await tenants(1);
+    for (const [provider, host, ids] of [
+      ["discord", GUILD(7), null],
+      ["teams", TENANT(7), [TEAM(7)]],
+    ] as const) {
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      let held = () => {};
+      const first = new Promise<void>((r) => {
+        held = r;
+      });
+      const tx = app.transaction(async (t) => {
+        await t.execute(sql`select set_config('app.org_id', ${a.org}, true)`);
+        await t.execute(
+          sql`select connect_connector_binding(gen_random_uuid(), ${a.user}::uuid, ${provider}, 'Bot',
+                ${host}, ${ids === null ? sql`null` : sql`array[${ids[0]}]`}::text[])`,
+        );
+        held();
+        await gate;
+      });
+      await first;
+      const second = connectConnectorBinding(app, a.org, {
+        id: crypto.randomUUID(),
+        userId: a.user,
+        provider,
+        label: "Bot",
+        host,
+        objectIds: ids,
+      });
+      // the second waits for the first's lock, then sees its committed account
+      await new Promise((r) => setTimeout(r, 200));
+      release();
+      await tx;
+      await expect(second).rejects.toMatchObject({ name: "ConnectorAccountExists" });
+    }
+  });
+
   it("erasure of an org whose account moved away, and of the mover; the other tenant is untouched", async () => {
     const [a, b] = await tenants(2);
     const a1 = await live(a, TENANT(1), [TEAM(1)]);

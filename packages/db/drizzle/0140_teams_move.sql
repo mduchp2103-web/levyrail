@@ -141,8 +141,8 @@ $$;
 -- (D-d4, D-t5) instead of answering no row: a moved team row is released `moved`, a moved guild's
 -- account revoked `moved`, each old account's org gets one `connector.moved` event, and an old
 -- Teams account left with no team is revoked `moved`. Every binding runs in READ COMMITTED, under
--- a lock on the guild or on each team. The no-row answer stays for a conflict those locks leave
--- out; none is expected.
+-- a lock on the guild or on each team, and the org's own live account is checked after them. The
+-- no-row answer stays for a conflict those locks leave out; none is expected.
 CREATE OR REPLACE FUNCTION connect_connector_binding(p_id uuid, p_actor_user uuid, p_provider text,
   p_label text, p_host text, p_object_ids text[])
 RETURNS public.connector_accounts
@@ -181,12 +181,6 @@ BEGIN
     RAISE EXCEPTION 'connector binding: only discord and teams are bound'
       USING ERRCODE = 'check_violation';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.connector_accounts a
-              WHERE a.org_id = o AND a.provider = p_provider AND a.host = p_host
-                AND a.revoked_at IS NULL) THEN
-    RAISE EXCEPTION 'connector binding: this guild or tenant is already connected'
-      USING ERRCODE = 'unique_violation';
-  END IF;
   -- A fresh snapshot after each lock: another org's rows are read as committed.
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'connector binding: a binding is made only in a READ COMMITTED transaction'
@@ -199,6 +193,14 @@ BEGIN
     END LOOP;
   ELSE
     PERFORM pg_advisory_xact_lock(hashtextextended('connector_guild:' || p_host, 0));
+  END IF;
+  -- The org's own live account, read after the locks: a second bind of the same guild or tenant
+  -- by this org that waited on the first sees its commit (C4 nit on #1597).
+  IF EXISTS (SELECT 1 FROM public.connector_accounts a
+              WHERE a.org_id = o AND a.provider = p_provider AND a.host = p_host
+                AND a.revoked_at IS NULL) THEN
+    RAISE EXCEPTION 'connector binding: this guild or tenant is already connected'
+      USING ERRCODE = 'unique_violation';
   END IF;
   BEGIN
     IF p_provider = 'discord' THEN
