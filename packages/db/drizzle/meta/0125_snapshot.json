@@ -1,6 +1,6 @@
 {
-  "id": "c16c3745-96d2-4abd-8595-5d4ea6c93d6a",
-  "prevId": "1a0c07cf-8848-468b-a7cb-52b7935aa725",
+  "id": "111df933-4c30-4f8c-97d9-ee981c2e22e7",
+  "prevId": "7c913980-c2b4-48ab-8695-bb560e79b89f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8366,6 +8366,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "resent_by_user_id": {
+          "name": "resent_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8430,6 +8436,19 @@
           ],
           "onUpdate": "no action",
           "onDelete": "no action"
+        },
+        "outbox_deliveries_resent_by_user_id_users_id_fk": {
+          "name": "outbox_deliveries_resent_by_user_id_users_id_fk",
+          "tableFrom": "outbox_deliveries",
+          "columnsFrom": [
+            "resent_by_user_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -8448,7 +8467,7 @@
       "checkConstraints": {
         "outbox_deliveries_status_known": {
           "name": "outbox_deliveries_status_known",
-          "value": "\"outbox_deliveries\".\"status\" IN ('pending', 'claimed', 'delivered', 'retry', 'failed')"
+          "value": "\"outbox_deliveries\".\"status\" IN ('pending', 'claimed', 'delivered', 'retry', 'failed', 'unknown')"
         },
         "outbox_deliveries_due_time": {
           "name": "outbox_deliveries_due_time",
@@ -15883,6 +15902,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -15912,6 +15937,19 @@
           ],
           "onUpdate": "no action",
           "onDelete": "no action"
+        },
+        "webhook_endpoint_events_user_id_users_id_fk": {
+          "name": "webhook_endpoint_events_user_id_users_id_fk",
+          "tableFrom": "webhook_endpoint_events",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -15920,7 +15958,7 @@
       "checkConstraints": {
         "webhook_endpoint_events_kind_known": {
           "name": "webhook_endpoint_events_kind_known",
-          "value": "\"webhook_endpoint_events\".\"kind\" IN ('activated', 'deactivated')"
+          "value": "\"webhook_endpoint_events\".\"kind\" IN ('created', 'activated', 'deactivated', 'auto_deactivated')"
         }
       },
       "isRLSEnabled": false
@@ -16020,7 +16058,15 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "webhook_endpoints_secret_pii_id_key": {
+          "name": "webhook_endpoints_secret_pii_id_key",
+          "columns": [
+            "secret_pii_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "webhook_endpoints_url_https": {

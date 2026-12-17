@@ -20,6 +20,7 @@ import {
   withOrg,
 } from "../src/index.js";
 import { hex } from "./action-fixtures.js";
+import { createUser } from "./fixtures.js";
 import {
   type DelegatedTenant,
   delegatedTenant,
@@ -150,6 +151,19 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
+    // The free-text error below is a row of before 0124 (ADR-028 §2.5): its closed-code CHECK is
+    // NOT VALID, so such rows stay. Written without it, then the CHECK is back as 0124 adds it.
+    // 0124's own text, so the re-added CHECK cannot drift from the migration.
+    const [errorCheck] = await queryRows<{ def: string }>(
+      pgx.admin,
+      sql`select pg_get_constraintdef(oid) as def from pg_constraint
+          where conname = 'outbox_deliveries_error_known'`,
+    );
+    const errorCheckDef = (errorCheck?.def ?? "").replace(/ NOT VALID$/, "");
+    if (!errorCheckDef.startsWith("CHECK")) throw new Error("0124's CHECK is missing");
+    await pgx.admin.execute(
+      sql`alter table outbox_deliveries drop constraint outbox_deliveries_error_known`,
+    );
     A = await delegatedTenant(pgx, "A", 100_000_000n);
     B = await delegatedTenant(pgx, "B", 100_000_000n);
     for (const t of [A, B]) {
@@ -189,8 +203,10 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
         maxPerMonth: null,
         allowedRecipients: ["0x2222222222222222222222222222222222222222"],
       });
+      // ADR-028 §2.1: the author is a person with role admin or owner (0124).
+      const author = await createUser(pgx.admin, t.org, "webhook author");
       await withOrg(app, t.org, async (tx) => {
-        await registerWebhookEndpoint(tx, kek, t.org, "https://hooks.example/h", ["*"]);
+        await registerWebhookEndpoint(tx, kek, t.org, "https://hooks.example/h", ["*"], author);
         await enqueueEvent(
           tx,
           t.org,
@@ -214,6 +230,11 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
         t.org,
       ]);
     }
+    await pgx.admin.execute(
+      sql.raw(
+        `alter table outbox_deliveries add constraint outbox_deliveries_error_known ${errorCheckDef} not valid`,
+      ),
+    );
   });
   afterAll(async () => {
     await pgx.close();

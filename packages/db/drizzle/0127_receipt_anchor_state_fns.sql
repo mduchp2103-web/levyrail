@@ -9,14 +9,14 @@
 --   or write, so a worker whose job was reclaimed records nothing.
 -- * Locks: on Base the anchor address (the attempt's, or the one passed for a send job's
 --   nonce_consumed), then the batch; on Solana the batch only. The order of record_anchor_attempt
---   (0124), so an attempt and a state of one address or batch never interleave. seq is the batch's
+--   (0125), so an attempt and a state of one address or batch never interleave. seq is the batch's
 --   last + 1 under the batch lock.
 -- * An outcome is about the claimed job's (batch, chain). Once that (batch, chain) has an
 --   anchored event, every state is refused.
--- * A check job's outcome names a non-final attempt (0124). expired, a nonce_consumed failed and
+-- * A check job's outcome names a non-final attempt (0125). expired, a nonce_consumed failed and
 --   unknown name the latest non-final attempt; anchored and a reverted failed may name any
 --   non-final one, because after a person's replacement (§5.3 item 4) either transaction on the
---   nonce may be the one that is included. Once one is, 0124 makes the other final (its nonce is
+--   nonce may be the one that is included. Once one is, 0125 makes the other final (its nonce is
 --   used), so a new send follows only then.
 -- * A send job records pending or a nonce_consumed failed only while its (batch, chain) has no
 --   non-final attempt: a send job reclaimed after recording an attempt records sent (p_sent
@@ -120,7 +120,7 @@ BEGIN
     END IF;
     address := p_from_address;
   END IF;
-  -- 4. Locks: the address (Base), then the batch, as record_anchor_attempt (0124).
+  -- 4. Locks: the address (Base), then the batch, as record_anchor_attempt (0125).
   IF base AND address IS NOT NULL THEN
     PERFORM pg_catalog.pg_advisory_xact_lock(
       pg_catalog.hashtextextended('receipt_anchor_address:' || j.chain || ':' || address, 0));

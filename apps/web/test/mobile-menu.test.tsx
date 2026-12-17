@@ -67,13 +67,18 @@ describe.each(["a", "b"])("the ☰ menu (workspace %s)", (org) => {
     expect(document.activeElement).toBe(toggle);
   });
 
-  it("keeps Tab and Shift+Tab between the button and the sections while open", async () => {
+  it("keeps Tab and Shift+Tab between the button, the sections and Sign out while open", async () => {
     const { toggle, links } = await signedIn(org);
     fireEvent.click(toggle);
     const last = links.at(-1);
+    const signOut = screen.getByRole("button", { name: "Sign out" });
     last?.focus();
     key("Tab");
+    expect(document.activeElement).toBe(signOut);
+    key("Tab");
     expect(document.activeElement).toBe(toggle);
+    key("Tab", true);
+    expect(document.activeElement).toBe(signOut);
     key("Tab", true);
     expect(document.activeElement).toBe(last);
   });
@@ -127,11 +132,11 @@ describe("the ☰ menu's layout rules", () => {
     expect(phone).toMatch(/\.menu-toggle \{[^}]*width: 44px/);
   });
 
-  it("a phone hides the sections until opened, then lays them over the page in a column", () => {
+  it("a phone hides the sections until opened, then lays them over the page as a drawer", () => {
     expect(phone).toMatch(/header nav:not\(\[data-open\]\) \{\s*display: none;\s*\}/);
     expect(phone).toMatch(/header \{\s*position: relative;\s*\}/);
     expect(phone).toMatch(
-      /header nav\[data-open\] \{[^}]*position: absolute;[^}]*top: 100%;[^}]*flex-direction: column/,
+      /header nav\[data-open\] \{[^}]*position: fixed;[^}]*top: 0;[^}]*bottom: 0;[^}]*left: 0;[^}]*flex-direction: column/,
     );
   });
 });
