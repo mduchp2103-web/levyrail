@@ -8,8 +8,10 @@ import {
   DISCORD_HOST,
   DISCORD_WRITE_BITS,
   type DiscordReadContext,
+  DiscordReadConfigError,
   canWrite,
   discordReader,
+  discordReaderFromEnv,
 } from "../src/verify/discord-read.js";
 
 const GUILD = "111111111111111111";
@@ -416,5 +418,67 @@ describe("discord read: limits", () => {
     t.advance(5 * 60_000 + 1);
     await t.reader.read(req(), ctx());
     expect(t.calls.length).toBeGreaterThan(before);
+  });
+});
+
+describe("discord read: the refusal count (C4's nit on #1618)", () => {
+  it("a 404 on the channel does not reset the count of refusals; only a good message read does", async () => {
+    let step = 0;
+    // message 403 twice, then a channel 404, then a message 403 again: the third refusal stops the guild
+    const t = setup({
+      channel: () => (step === 2 ? reply(404) : reply(200, channelBody())),
+      message: () => reply(403),
+    });
+    await t.reader.read(req(), ctx());
+    step++;
+    await t.reader.read(req(), ctx());
+    step++;
+    await t.reader.read(req(), ctx()); // channel 404
+    step++;
+    await t.reader.read(req(), ctx()); // third message 403
+    const before = t.calls.length;
+    expect(await t.reader.read(req(), ctx())).toEqual(gone("scope_missing"));
+    expect(t.calls).toHaveLength(before);
+  });
+});
+
+describe("discordReaderFromEnv", () => {
+  const read = { devPrivateHosts: new Set<string>() };
+  const good = {
+    LEVYRAIL_DISCORD_BOT_TOKEN: "x".repeat(30),
+    LEVYRAIL_DISCORD_BOT_USER_ID: BOT,
+  };
+  it("is off with neither variable, or both blank", () => {
+    expect(discordReaderFromEnv({}, read)).toBeNull();
+    expect(
+      discordReaderFromEnv(
+        { LEVYRAIL_DISCORD_BOT_TOKEN: " ", LEVYRAIL_DISCORD_BOT_USER_ID: "" },
+        read,
+      ),
+    ).toBeNull();
+  });
+  it("is a reader with both set", () => {
+    expect(discordReaderFromEnv(good, read)).not.toBeNull();
+  });
+  it("stops the start-up on one without the other, a token that is not header-safe, or a bad bot id, and says no value", () => {
+    const bad = [
+      { LEVYRAIL_DISCORD_BOT_TOKEN: good.LEVYRAIL_DISCORD_BOT_TOKEN },
+      { LEVYRAIL_DISCORD_BOT_USER_ID: BOT },
+      { ...good, LEVYRAIL_DISCORD_BOT_TOKEN: `${"x".repeat(25)} y` },
+      { ...good, LEVYRAIL_DISCORD_BOT_TOKEN: `${"x".repeat(25)}\r\nX-Evil: 1` },
+      { ...good, LEVYRAIL_DISCORD_BOT_TOKEN: "short" },
+      { ...good, LEVYRAIL_DISCORD_BOT_USER_ID: "12ab" },
+    ];
+    for (const env of bad) {
+      let message = "";
+      try {
+        discordReaderFromEnv(env, read);
+      } catch (e) {
+        expect(e).toBeInstanceOf(DiscordReadConfigError);
+        message = (e as Error).message;
+      }
+      expect(message).not.toBe("");
+      expect(message).not.toContain("x".repeat(20));
+    }
   });
 });
