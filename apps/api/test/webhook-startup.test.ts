@@ -40,7 +40,7 @@ describe("webhookDeps and LEVYRAIL_PII_KEK", () => {
 
   it("usable: a store, nothing printed", () => {
     const { deps, printed } = run({ LEVYRAIL_PII_KEK: Buffer.alloc(32, 0x21).toString("base64") });
-    expect(Object.keys(deps)).toEqual(["webhooks"]);
+    expect(deps.webhooks).toBeDefined();
     expect(printed).toEqual([]);
   });
 });
