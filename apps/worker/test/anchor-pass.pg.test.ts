@@ -134,4 +134,20 @@ describePg("anchor pass (ADR-023, real Postgres)", () => {
     expect(base.sent).toBe(0);
     expect(await states(b)).toEqual([]);
   });
+  it("once stopped, the pass starts no further job: the rest stay claimed until their lease ends", async () => {
+    const base = sender(BASE);
+    const setup: AnchorSetup = {
+      chains: [BASE],
+      senders: new Map<string, AnchorChainSender>([[BASE, base]]),
+      readers: new Map([[BASE, reader(BASE)]]),
+      notes: [],
+    };
+    const d = anchorPassDeps(setup, () => undefined);
+    if (d === null) throw new Error("no deps");
+    const b = await dueSend(BASE);
+    expect(await runAnchorPass(pgx.worker, d, () => true)).toBe(0);
+    expect(base.sent).toBe(0);
+    expect(await states(b)).toEqual([]);
+    expect((await q("select status from receipt_anchor_jobs where batch_id = $1 and kind = 'anchor_send'", [b])).rows).toEqual([{ status: "claimed" }]); // prettier-ignore
+  });
 });

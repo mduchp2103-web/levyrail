@@ -7,6 +7,7 @@ import { type AnchorBuildDeps, runAnchorBuild } from "./anchor-build-job.js";
 import { type AnchorCheckDeps, runAnchorCheck } from "./anchor-check-job.js";
 import type { AnchorSetup } from "./anchor-config.js";
 import { type AnchorSendDeps, runAnchorSend } from "./anchor-send-job.js";
+import { errorLabel } from "./error-label.js";
 
 /** How often the loop starts a pass. Anchor jobs are due on minutes, never seconds. */
 export const ANCHOR_PASS_EVERY_MS = 30_000;
@@ -52,8 +53,16 @@ const runOne = (db: Db, d: AnchorPassDeps, job: AnchorJob): Promise<unknown> => 
   }
 };
 
-/** One pass: the build kept queued, then up to `ANCHOR_PASS_BATCH` due jobs, oldest first. */
-export async function runAnchorPass(db: Db, d: AnchorPassDeps): Promise<number> {
+/**
+ * One pass: the build kept queued, then up to `ANCHOR_PASS_BATCH` due jobs, oldest first. Once
+ * `stopped()` is true no further job starts: a send started during the stop wait could be cut
+ * between its record and its send, and on Base such an attempt needs a person (rule 5).
+ */
+export async function runAnchorPass(
+  db: Db,
+  d: AnchorPassDeps,
+  stopped: () => boolean = () => false,
+): Promise<number> {
   await queueAnchorBuild(db);
   const jobs = await claimAnchorJobs(db, ANCHOR_PASS_BATCH, ANCHOR_LEASE_SECONDS, [
     "anchor_build",
@@ -62,13 +71,15 @@ export async function runAnchorPass(db: Db, d: AnchorPassDeps): Promise<number> 
   ]);
   let ran = 0;
   for (const job of jobs) {
+    // left claimed: handed out again when the lease ends
+    if (stopped()) break;
     // not enough lease left: untouched, handed out again when the lease ends
     if (job.leaseUntil.getTime() - d.now().getTime() < ANCHOR_JOB_BUDGET_MS) continue;
     try {
       await runOne(db, d, job);
       ran++;
     } catch (e) {
-      d.log(`anchor_job_error kind=${job.kind} error=${e instanceof Error ? e.name : "error"}`);
+      d.log(`anchor_job_error kind=${job.kind} error=${errorLabel(e)}`);
     }
   }
   return ran;

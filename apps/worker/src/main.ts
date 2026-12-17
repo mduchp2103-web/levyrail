@@ -198,7 +198,12 @@ export function anchorLoopSettings(
   for (const note of setup.notes) log(note);
   const deps = anchorPassDeps(setup, log);
   if (deps === null) return {};
-  return { anchor: { run: (db) => runAnchorPass(db, deps), everyMs: ANCHOR_PASS_EVERY_MS } };
+  return {
+    anchor: {
+      run: (db, stopped) => runAnchorPass(db, deps, stopped),
+      everyMs: ANCHOR_PASS_EVERY_MS,
+    },
+  };
 }
 
 /**

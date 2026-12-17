@@ -111,6 +111,17 @@ describe("anchorSetup", () => {
     }
   });
 
+  it("one source short: that chain is off, and the refused variable is named with its label and problem, never its URL", () => {
+    const s = anchorSetup({ ...STAGING, LEVYRAIL_CHAIN_RPC_BASE_SEPOLIA_2: `b|https://a.test/${KEY_IN_URL}` }); // prettier-ignore
+    expect([...s.senders.keys()]).toEqual(["solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]);
+    expect(s.notes).toEqual([
+      "anchor_source_refused chain=eip155:84532 variable=LEVYRAIL_CHAIN_RPC_BASE_SEPOLIA_2 label=b problem=same_host",
+      "anchor_chain_off chain=eip155:84532 reason=two_sources_needed",
+      "anchor_chain_on chain=solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+    ]);
+    notesHoldNoSecret(s.notes);
+  });
+
   it("the bounds themselves are accepted: a floor of 0, a fee cap of 1, the largest compute settings", () => {
     const s = anchorSetup({ ...STAGING, LEVYRAIL_ANCHOR_MIN_BALANCE_BASE: "0", LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE: "1", LEVYRAIL_ANCHOR_CU_PRICE_SOLANA: "1000000", LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA: "100000" }); // prettier-ignore
     expect(s.senders.size).toBe(2);

@@ -10,6 +10,7 @@
 //   lower-case hex digits.
 // Both are generated with `openssl rand -hex 32`, never printed to a terminal history or a log.
 import {
+  CHAIN_SOURCE_VARIABLES,
   type ChainSource,
   MAX_ANCHOR_COMPUTE_UNITS,
   MAX_ANCHOR_UNIT_PRICE,
@@ -86,8 +87,13 @@ const solanaSettings = (env: Readonly<Record<string, string | undefined>>) => {
  */
 export function anchorSetup(
   env: Readonly<Record<string, string | undefined>>,
-  rpc: Omit<ChainRpcOptions, "ca"> = {},
+  given: Omit<ChainRpcOptions, "ca"> = {},
 ): AnchorSetup {
+  // rebuilt without `ca` at run time too: the type alone lets a wider object carry one through
+  const rpc = Object.fromEntries(Object.entries(given).filter(([k]) => k !== "ca")) as Omit<
+    ChainRpcOptions,
+    "ca"
+  >;
   const raw = env.LEVYRAIL_ANCHOR_CHAINS;
   if (raw === undefined || raw.trim() === "") return off(["anchor_off reason=no_chains"]);
   const runtime = env.LEVYRAIL_ENV;
@@ -101,7 +107,7 @@ export function anchorSetup(
   if (chains.some((c) => !allowed.includes(c)))
     return off([`anchor_off reason=${runtime === "production" ? "test_network_in_production" : "mainnet_outside_production"}`]); // prettier-ignore
 
-  const { sources } = loadChainSources(env);
+  const { sources, notes: sourceNotes } = loadChainSources(env);
   const read = chainReadPort(rpc);
   const senders = new Map<string, AnchorChainSender>();
   const readers = new Map<string, AnchorChainReader>();
@@ -110,6 +116,10 @@ export function anchorSetup(
     const two: readonly ChainSource[] = sources[chain] ?? [];
     const first = two[0];
     if (two.length !== 2 || first === undefined) {
+      // which variable was refused and why: the variable name and its label only, never the URL
+      const ours: readonly string[] = CHAIN_SOURCE_VARIABLES[chain as keyof typeof CHAIN_SOURCE_VARIABLES]; // prettier-ignore
+      for (const n of sourceNotes.filter((x) => ours.includes(x.variable)))
+        notes.push(`anchor_source_refused chain=${chain} variable=${n.variable} label=${n.label ?? "-"} problem=${n.problem}`); // prettier-ignore
       notes.push(`anchor_chain_off chain=${chain} reason=two_sources_needed`);
       continue;
     }

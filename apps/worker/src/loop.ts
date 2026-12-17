@@ -82,7 +82,8 @@ export const ANCHOR_STOP_WAIT_MS = 15_000;
 
 /** The anchoring queue (ADR-023): one pass claims and runs due anchor jobs. */
 export interface AnchorLoopSettings {
-  readonly run: (db: Db) => Promise<number>;
+  /** `stopped()` turns true once the loop is told to stop: the pass then starts no further job. */
+  readonly run: (db: Db, stopped: () => boolean) => Promise<number>;
   /** Default `ANCHOR_PASS_EVERY_MS` of anchor-pass.ts; replaced only in tests. */
   readonly everyMs: number;
   /** Replaced only in tests; default `ANCHOR_STOP_WAIT_MS`. */
@@ -197,7 +198,7 @@ export async function runLoop(
         lastAnchor = at;
         // Never a gate for the other jobs; a failure is said once, by class.
         anchoring = anc
-          .run(deps.db)
+          .run(deps.db, stopped)
           .then(() => undefined)
           .catch((e: unknown) => {
             report("anchor", e);
@@ -380,24 +381,16 @@ export async function runLoop(
   // caller closes the pool; what it does not write stays `unknown` and is never sent again.
   // An anchor pass in flight may be between recording an attempt and sending it: give it a bounded
   // time. A send cut off after its record is recorded as unknown and never sent again (rule 5).
-  const anchorInFlight = anchoring;
-  if (anchorInFlight !== undefined) {
-    const over = new AbortController();
-    await Promise.race([
-      anchorInFlight,
-      pause(settings.anchor?.stopWaitMs ?? ANCHOR_STOP_WAIT_MS, over.signal),
-    ]);
-    over.abort();
-  }
-  const inFlight = sending;
-  if (inFlight !== undefined) {
-    // Aborted once the race is over, so the timer does not keep the process alive.
-    const over = new AbortController();
-    await Promise.race([
-      inFlight,
-      pause(settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS, over.signal),
-    ]);
-    over.abort();
-  }
+  // Both waits run at once, each with its own bound: one after the other they could outlast the
+  // platform's shutdown delay, and the chat pass be killed inside its own window.
+  const over = new AbortController();
+  const bounded = (p: Promise<void> | undefined, ms: number) =>
+    p === undefined ? Promise.resolve() : Promise.race([p, pause(ms, over.signal)]);
+  await Promise.all([
+    bounded(anchoring, settings.anchor?.stopWaitMs ?? ANCHOR_STOP_WAIT_MS),
+    bounded(sending, settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
+  ]);
+  // Aborted once both are over, so no timer keeps the process alive.
+  over.abort();
   return { jobs };
 }
