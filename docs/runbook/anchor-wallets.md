@@ -45,10 +45,12 @@ probe, backup) gets them (rule 16).
 The two compute-unit bounds are those of the signer (`MAX_ANCHOR_COMPUTE_UNITS` 100,000 and `MAX_ANCHOR_UNIT_PRICE` 1,000,000): a value
 above them turns Solana off with `anchor_chain_off` and `reason=cu_limit_solana` or `reason=cu_price_solana`.
 
-**Provider checklist for the Base sources.** Each source must answer `eth_getTransactionReceipt` with the OP-stack field `l1Fee`. A source
-without it makes every anchor read unusable, so nothing is ever recorded as anchored and the attempt goes `unknown` after 24 hours. That
-fails closed (the fee is stored with the anchor, ADR-023 §5.3 item 8), but check it when you choose a provider. The sender also uses
-`eth_feeHistory`, `eth_estimateGas` and `eth_getTransactionCount` at `finalized`.
+**Provider checklist for the Base sources** (applies once the worker's anchor wiring is released; until then the worker ignores them). Each
+source must answer `eth_getTransactionReceipt` with the OP-stack field `l1Fee`. A source without it makes every anchor read unusable, so
+nothing is ever recorded as anchored and the attempt goes `unknown` after 24 hours. That fails closed (the fee is stored with the anchor,
+ADR-023 §5.3 item 8), but check it when you choose a provider. The sender also needs `eth_chainId`, `eth_getBalance`,
+`eth_feeHistory`, `eth_estimateGas`, `eth_sendRawTransaction`, and `eth_getTransactionCount` for the nonce at `finalized` (never `pending`);
+the reads use `eth_getTransactionReceipt` and `eth_getBlockByNumber` at `finalized`.
 
 Chain reads use the same sources as the x402 check (`LEVYRAIL_CHAIN_RPC_*`, docs/runbook/x402-chain-sources.md). **No new
 variable holds a URL.** `anchored` needs two independent sources to agree; with one usable source an anchor is at best `pending`.
@@ -99,8 +101,8 @@ attempt follows once the balance is back above the floor. Solana is not affected
 If the alert repeats within a day of a top-up, the balance is falling faster than the float of §3 assumed: read the fees paid
 since the last top-up before topping up again, and look for the key alert of §5 first.
 
-**Log lines to alert on** (worker): `anchor_off reason=no_chains|levyrail_env|chains_malformed|test_network_in_production|mainnet_outside_production`;
-`anchor_chain_off chain=… reason=…` (one chain off); `anchor_source_refused chain=… variable=… label=… problem=malformed|not_https|same_label|same_host`
+**Log lines of the worker's anchor wiring** (they exist once that wiring is released; the alerts themselves are the `anchor_alert reason=…` lines): `anchor_off reason=no_chains|levyrail_env|chains_malformed|test_network_in_production|mainnet_outside_production`;
+`anchor_chain_off chain=… reason=…` (one chain off; the reasons include `two_sources_needed`, `cu_limit_solana` and `cu_price_solana`); `anchor_source_refused chain=… variable=… label=… problem=malformed|not_https|same_label|same_host`
 (a read source that is refused, so a chain may have fewer than two); `anchor_chain_on chain=…`; `anchor_job_error kind=… error=<class> [SQLSTATE]`.
 
 ## 5. Base anchor `unknown`, or the key alert `nonce_consumed`
