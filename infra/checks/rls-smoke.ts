@@ -142,6 +142,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "confirm_email_check(text)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea, text[], text, text[])",
+  "connect_connector_binding(uuid, uuid, text, text, text, text[])",
   "connector_secret_for(text)",
   "connector_secret_for(text, text)",
   "create_webhook_endpoint(uuid, uuid, uuid, text, text[], uuid)",
