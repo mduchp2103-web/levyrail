@@ -181,6 +181,10 @@ mutate("no chains", "malformed", chains=[])
 mutate("chains out of order", "malformed", chains=[SOLANA_PENDING, BASE_ANCHORED])
 mutate("a chain twice", "malformed", chains=[BASE_ANCHORED, BASE_ANCHORED])
 mutate("an unlisted chain", "malformed", chains=[{**BASE_ANCHORED, "chain": "eip155:1"}])
+mutate("a mainnet and a test network together", "malformed",
+       chains=[BASE_ANCHORED, {**SOLANA_PENDING, "chain": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"}])
+mutate("a test network and a mainnet together", "malformed",
+       chains=[{**BASE_ANCHORED, "chain": "eip155:84532"}, SOLANA_PENDING])
 mutate("anchored without a transaction", "malformed", chains=[{**BASE_ANCHORED, "tx": None}])
 mutate("pending with a transaction", "malformed",
        chains=[{**SOLANA_PENDING, "tx": "5" * 87}])

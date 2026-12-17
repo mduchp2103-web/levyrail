@@ -39,6 +39,14 @@ ANCHOR_CHAINS: tuple[str, ...] = (
     "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
 )
 
+#: The test networks of ANCHOR_CHAINS. A deployment anchors on test networks only or mainnets
+#: only, so an entry naming both is malformed, as the contract, the database and the receipt page
+#: refuse it.
+ANCHOR_TEST_CHAINS: tuple[str, ...] = (
+    "eip155:84532",
+    "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+)
+
 _HEX32 = re.compile(r"[0-9a-f]{64}")
 _KID = re.compile(r"lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}")
 _PERIOD = re.compile(r"([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])")
@@ -252,6 +260,9 @@ def _parse_entry(a: Any) -> _Entry | None:
         return None
     names = [c["chain"] for c in chains]
     if any(names[i - 1] >= names[i] for i in range(1, len(names))):
+        return None
+    tests = sum(1 for n in names if n in ANCHOR_TEST_CHAINS)
+    if tests not in (0, len(names)):
         return None
     return _Entry(version, kid, period, size, index, salt, path, root)
 

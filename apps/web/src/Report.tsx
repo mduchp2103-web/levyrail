@@ -7,6 +7,9 @@ import type { MonthlyReport, ReportApi, ReportRow } from "./report.js";
 import { Link } from "./router.js";
 import { EmptyState } from "./EmptyState.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import type { MemberRole } from "./members.js";
+import { EXPORT_ROLES, type ReportExportApi } from "./report-export.js";
+import { ReportExport } from "./ReportExport.js";
 
 export const REPORT_PATH = "/report";
 /** The client version of the report (ClientReport.tsx); kept here so the two files do not import each other. */
@@ -65,8 +68,14 @@ export function Report({
   api,
   branding,
   now = () => new Date(),
+  exporter,
 }: {
   api: ReportApi;
+  /**
+   * The CSV export (ADR-027 §3.5) and the role of the person: the button is shown to an admin
+   * and an owner only, and the server still decides. Left out, or role not known: no button.
+   */
+  exporter?: { readonly api: ReportExportApi; readonly role: MemberRole | null };
   /** The branding of the client version (F3 §3); the section is left out without it. */
   branding?: BrandingApi;
   now?: () => Date;
@@ -133,6 +142,10 @@ export function Report({
       {state.kind === "ready" && (
         <ReportBody report={state.report} current={state.report.month === months[0]} />
       )}
+      {exporter !== undefined &&
+        exporter.role !== null &&
+        EXPORT_ROLES.includes(exporter.role) &&
+        settled && <ReportExport api={exporter.api} month={month} />}
       {branding !== undefined && settled && (
         <p>
           <Link className="go" to={CLIENT_REPORT_PATH}>
