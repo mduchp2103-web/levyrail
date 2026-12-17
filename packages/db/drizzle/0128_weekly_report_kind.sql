@@ -18,6 +18,9 @@ ALTER TABLE "notification_destinations" ADD CONSTRAINT "notification_destination
 --   the week of a claimed row to be the latest closed week at the moment of the claim (§2.3).
 --   source_id is derived from the org and the week's Monday, so the queue's unique key allows one
 --   row per org, week and address: a second call, from a second worker or run, inserts nothing.
+-- * A row stays in the queue's unique key whatever its end: an address removed and added again in
+--   the window, or an org unlocked on the Tuesday, gets no second row for that week. That is the
+--   safe direction (never two e-mails); the next week is queued as usual.
 -- * claim_chat_deliveries (0102) needs no change: its generic branch closes a row whose
 --   destination no longer lists the kind as `destination_gone`, and an e-mail is not stopped by
 --   the org's chat switch.
@@ -136,25 +139,31 @@ CREATE FUNCTION weekly_report_window(p_at timestamptz,
   OUT week date, OUT due_at timestamptz, OUT expires_at timestamptz)
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
-  this_monday timestamptz;
+  -- In UTC wall-clock time, so the result never depends on the session's TimeZone: every step
+  -- below is timestamp (without zone) arithmetic, converted to timestamptz once.
+  m timestamp;
 BEGIN
   IF p_at IS NULL THEN
     RETURN;
   END IF;
-  this_monday := date_trunc('week', p_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
-  IF p_at >= this_monday + interval '2 days 7 hours' THEN
+  m := date_trunc('week', p_at AT TIME ZONE 'UTC');
+  IF p_at >= (m + interval '2 days 7 hours') AT TIME ZONE 'UTC' THEN
     RETURN;
   END IF;
-  week := ((this_monday - interval '7 days') AT TIME ZONE 'UTC')::date;
-  due_at := this_monday + interval '7 hours';
-  expires_at := this_monday + interval '2 days 7 hours';
+  week := (m - interval '7 days')::date;
+  due_at := (m + interval '7 hours') AT TIME ZONE 'UTC';
+  expires_at := (m + interval '2 days 7 hours') AT TIME ZONE 'UTC';
 END
 $$;
 --> statement-breakpoint
--- The deterministic source of an org's week: the SHA-256 of both, shaped as a UUID.
+-- The deterministic source of an org's week: the SHA-256 of both, shaped as a UUID. The week is
+-- hashed as its day number since 2000-01-01, never as date text, which follows the session's
+-- DateStyle: the same org and week always give the same source (one e-mail, rule 5).
 CREATE FUNCTION weekly_report_source(p_org uuid, p_week date) RETURNS uuid
 LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT substr(encode(sha256(convert_to('weekly_report:' || p_org::text || ':' || p_week::text, 'UTF8')), 'hex'), 1, 32)::uuid
+  SELECT substr(encode(sha256(convert_to(
+           'weekly_report:' || p_org::text || ':' || (p_week - DATE '2000-01-01')::text, 'UTF8')),
+           'hex'), 1, 32)::uuid
 $$;
 --> statement-breakpoint
 CREATE FUNCTION weekly_report_orgs() RETURNS SETOF uuid
@@ -177,7 +186,8 @@ BEGIN
     RAISE EXCEPTION 'queue_weekly_report: an org and a time' USING ERRCODE = 'check_violation';
   END IF;
   SELECT * INTO w FROM public.weekly_report_window(t);
-  IF w.week IS NULL THEN
+  -- A locked org gets no row (the claim would close it account_locked anyway).
+  IF w.week IS NULL OR public.org_locked(p_org) THEN
     RETURN 0;
   END IF;
   WITH made AS (

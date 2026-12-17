@@ -14,6 +14,8 @@ type K = "A" | "B";
 const EVENTS4 = ["anomaly_alert", "kill_switch_on", "verification_mismatch", "weekly_report"];
 /** Monday 14/12/2026 00:00 UTC; the week before it starts on Monday 7/12. */
 const MON = "2026-12-14T00:00:00Z";
+/** weekly_report_source('00000000-0000-4000-8000-000000000001', 2026-12-07). */
+const PINNED_SOURCE = "11bdf816-e991-0b61-5ad3-e07c8c132aad";
 const at = (offset: string) => sql`(${MON}::timestamptz + ${offset}::interval)`;
 
 describePg("weekly_report in the chat queue (0128, real Postgres)", () => {
@@ -225,10 +227,22 @@ describePg("weekly_report in the chat queue (0128, real Postgres)", () => {
       "late@a.example",
       "ops@a.example",
     ]);
+    // The next Monday queues the next week for both addresses: a new source, a second e-mail each.
+    expect(await queueAt("A", "7 days 8 hours")).toBe(2);
+    const perAddress = await queryRows<{ destination: string; sources: number }>(
+      pgx.admin,
+      sql`select destination, count(distinct source_id)::int as sources from chat_deliveries
+           where org_id = ${org.A}::uuid group by destination order by destination`,
+    );
+    expect(perAddress).toEqual([
+      { destination: "late@a.example", sources: 2 },
+      { destination: "ops@a.example", sources: 2 },
+    ]);
   });
 
   it("weekly_report_orgs lists the orgs with an enabled email destination that lists it", async () => {
     await destination("A", "email", "ops@a.example", ["weekly_report"]);
+    await destination("A", "email", "cfo@a.example", ["weekly_report"]);
     await destination("B", "email", "ops@b.example", ["weekly_report"], false);
     await destination("B", "email", "alerts@b.example", ["anomaly_alert"]);
     const rows = await queryRows<{ o: string }>(
@@ -270,7 +284,9 @@ describePg("weekly_report in the chat queue (0128, real Postgres)", () => {
       pgx.admin,
       sql`select f, r, has_function_privilege(r, f, 'EXECUTE') as run
             from unnest(array['weekly_report_orgs()', 'queue_weekly_report(uuid)',
-                              'queue_weekly_report_at(uuid,timestamptz)']) f,
+                              'queue_weekly_report_at(uuid,timestamptz)',
+                              'weekly_report_window(timestamptz)',
+                              'weekly_report_source(uuid,date)']) f,
                  unnest(array['levyrail_app', 'levyrail_worker', 'levyrail_auth']) r
            order by f, r`,
     );
@@ -290,5 +306,87 @@ describePg("weekly_report in the chat queue (0128, real Postgres)", () => {
       sql`select queue_weekly_report(${org.A}::uuid) as n`,
     );
     expect([0, 1]).toContain(Number(n[0]?.n));
+  });
+
+  it("the window and the source do not depend on the session's TimeZone or DateStyle", async () => {
+    const c = await pgx.adminPool.connect();
+    const read = async () =>
+      (
+        await c.query<{ week: string; due: string; src: string }>(
+          `select to_char(w.week, 'YYYY-MM-DD') as week, to_char(w.due_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as due,
+                  weekly_report_source('00000000-0000-4000-8000-000000000001', date '2026-12-07')::text as src
+             from weekly_report_window(timestamptz '2026-10-26 08:00:00+00') w`,
+        )
+      ).rows[0];
+    try {
+      await c.query("begin");
+      await c.query("set local timezone = 'UTC'");
+      await c.query("set local datestyle = 'ISO, MDY'");
+      const utc = await read();
+      // The day after the end of summer time in Europe: a day of 25 hours there.
+      expect(utc?.week).toBe("2026-10-19");
+      expect(utc?.due).toBe("2026-10-26 07:00");
+      await c.query("set local timezone = 'Europe/Warsaw'");
+      await c.query("set local datestyle = 'German'");
+      const local = await read();
+      await c.query("set local timezone = 'UTC'");
+      expect(local).toEqual(utc);
+      // The derivation is pinned: a change between deploys would queue a week twice.
+      expect(utc?.src).toBe(PINNED_SOURCE);
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+
+  it("two runs at once queue each row once", async () => {
+    await destination("A", "email", "ops@a.example", ["weekly_report"]);
+    await destination("A", "email", "cfo@a.example", ["weekly_report"]);
+    const c1 = await pgx.adminPool.connect();
+    const c2 = await pgx.adminPool.connect();
+    try {
+      await c1.query("begin");
+      await c2.query("begin");
+      const n1 =
+        (
+          await c1.query<{ n: number }>(
+            `select queue_weekly_report_at($1, timestamptz '${MON}' + interval '8 hours') as n`,
+            [org.A],
+          )
+        ).rows[0]?.n ?? -1;
+      // The second waits on the first's rows of the unique key, then inserts nothing.
+      const q2 = c2.query<{ n: number }>(
+        `select queue_weekly_report_at($1, timestamptz '${MON}' + interval '9 hours') as n`,
+        [org.A],
+      );
+      await c1.query("commit");
+      const n2 = (await q2).rows[0]?.n ?? -1;
+      await c2.query("commit");
+      expect([n1, n2]).toEqual([2, 0]);
+    } finally {
+      await c1.query("rollback").catch(() => undefined);
+      await c2.query("rollback").catch(() => undefined);
+      c1.release();
+      c2.release();
+    }
+    expect((await queued("A")).length).toBe(2);
+  });
+
+  it("a locked org gets no row; no org is refused", async () => {
+    const locked = await createOrg(pgx.admin, "locked");
+    await pgx.admin.execute(
+      sql`insert into notification_destinations (id, org_id, channel, destination, events, enabled, created_at)
+          values (${randomUUID()}::uuid, ${locked}::uuid, 'email', 'ops@locked.example', '{weekly_report}', true, now())`,
+    );
+    await pgx.admin.execute(sql`select lock_account(${locked}::uuid, 'operator one', 'test lock')`);
+    const n = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select queue_weekly_report_at(${locked}::uuid, ${at("8 hours")}) as n`,
+    );
+    expect(n).toEqual([{ n: 0 }]);
+    await expectDbError(
+      pgx.admin.execute(sql`select queue_weekly_report_at(null, ${at("8 hours")})`),
+      /queue_weekly_report: an org and a time/,
+    );
   });
 });
