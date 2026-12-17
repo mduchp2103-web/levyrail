@@ -25,8 +25,8 @@ chat, a pull request, an issue, a log or a test fixture.
 | `LEVYRAIL_ANCHOR_MIN_BALANCE_BASE`     | no     | worker only | The balance floor of the Base wallet, in wei, a `bigint` (`^[0-9]{1,30}$`; `0` allowed) (§5.3 item 5).        |
 | `LEVYRAIL_ANCHOR_MIN_BALANCE_SOLANA`   | no     | worker only | The balance floor of the Solana wallet, in lamports (same rule).                                              |
 | `LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE` | no     | worker only | Base fee cap, wei per gas, at least 1: a send whose `maxFeePerGas` would be above it is not made (`fee_cap`). |
-| `LEVYRAIL_ANCHOR_CU_PRICE_SOLANA`      | no     | worker only | Solana compute-unit price, micro-lamports per compute unit, at least 1.                                       |
-| `LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA`      | no     | worker only | Solana compute-unit limit, 1 to 1,400,000.                                                                    |
+| `LEVYRAIL_ANCHOR_CU_PRICE_SOLANA`      | no     | worker only | Solana compute-unit price, micro-lamports per compute unit, 1 to 1,000,000.                                   |
+| `LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA`      | no     | worker only | Solana compute-unit limit, 1 to 100,000.                                                                      |
 
 `LEVYRAIL_ENV` must be exactly `production`, `staging` or `development` (docs/review-checklist.md §7); an unset or unknown value
 turns anchoring off. Only `production` may
@@ -41,6 +41,14 @@ A refused configuration (a test network in production, a mainnet elsewhere) turn
 does not parse or is out of range turns off that chain only (ADR-023 §5.3 items 5 and 6). Either way there is a log line and a `/ready` detail, and
 nothing falls back to another network. The keys and the floors are on the **worker only**: no other service (API, MCP, migrate,
 probe, backup) gets them (rule 16).
+
+The two compute-unit bounds are those of the signer (`MAX_ANCHOR_COMPUTE_UNITS` 100,000 and `MAX_ANCHOR_UNIT_PRICE` 1,000,000): a value
+above them turns Solana off with `anchor_chain_off` and `reason=cu_limit_solana` or `reason=cu_price_solana`.
+
+**Provider checklist for the Base sources.** Each source must answer `eth_getTransactionReceipt` with the OP-stack field `l1Fee`. A source
+without it makes every anchor read unusable, so nothing is ever recorded as anchored and the attempt goes `unknown` after 24 hours. That
+fails closed (the fee is stored with the anchor, ADR-023 §5.3 item 8), but check it when you choose a provider. The sender also uses
+`eth_feeHistory`, `eth_estimateGas` and `eth_getTransactionCount` at `finalized`.
 
 Chain reads use the same sources as the x402 check (`LEVYRAIL_CHAIN_RPC_*`, docs/runbook/x402-chain-sources.md). **No new
 variable holds a URL.** `anchored` needs two independent sources to agree; with one usable source an anchor is at best `pending`.
@@ -90,6 +98,10 @@ attempt follows once the balance is back above the floor. Solana is not affected
 
 If the alert repeats within a day of a top-up, the balance is falling faster than the float of §3 assumed: read the fees paid
 since the last top-up before topping up again, and look for the key alert of §5 first.
+
+**Log lines to alert on** (worker): `anchor_off reason=no_chains|levyrail_env|chains_malformed|test_network_in_production|mainnet_outside_production`;
+`anchor_chain_off chain=… reason=…` (one chain off); `anchor_source_refused chain=… variable=… label=… problem=malformed|not_https|same_label|same_host`
+(a read source that is refused, so a chain may have fewer than two); `anchor_chain_on chain=…`; `anchor_job_error kind=… error=<class> [SQLSTATE]`.
 
 ## 5. Base anchor `unknown`, or the key alert `nonce_consumed`
 
