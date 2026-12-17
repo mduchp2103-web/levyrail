@@ -13,6 +13,9 @@ export const PROVIDERS: Readonly<Record<string, string>> = {
   slack: "Slack",
   webflow: "Webflow",
   search_console: "Google Search Console",
+  discord: "Discord",
+  bluesky: "Bluesky",
+  teams: "Microsoft Teams",
 };
 
 /** A mismatch: the check that failed (§4a). */
@@ -26,6 +29,7 @@ const FAILED: Readonly<Record<string, string>> = {
   text: "the text differs",
   properties: "a property is absent or holds another value",
   title: "the title differs",
+  author: "the sender is not the one the approval named",
 };
 
 /** An unknown: why no verdict could be reached. */
@@ -50,6 +54,8 @@ const UNKNOWN: Readonly<Record<string, string>> = {
   malformed: "the provider's answer could not be read",
   reported_missing: "the agent reported no id of what it created",
   scope_missing: "the key lacks a permission this action needs",
+  credential_can_write:
+    "the read was not made: the verifier bot holds a permission to write in this channel",
 };
 
 const MATCHED_BY: Readonly<Record<string, string>> = {

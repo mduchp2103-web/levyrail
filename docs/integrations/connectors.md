@@ -543,3 +543,144 @@ Two things to know about the hash:
 - **A short or guessable text can be recovered from its hash.** "ok" or "done" has a known SHA-256, so
   for such texts the hash hides nothing. Levyrail stores the hash and never the text; do not rely on
   the hash as a secret for text that can be guessed.
+
+## `discord.post_message` (planned)
+
+**Planned: `POST /v1/actions` does not accept this type yet, and no Discord server can be connected
+yet.** The payload below is the contract the adapter checks; the spec is
+[`docs/connectors/discord.md`](../connectors/discord.md) and the decision is ADR-029.
+
+```json
+{
+  "type": "discord.post_message",
+  "payload": {
+    "guild_id": "100000000000000001",
+    "channel_id": "200000000000000001",
+    "text_sha256": "<sha-256 of the message content as Discord returns it>",
+    "summary": "Weekly report announced"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-17T00:00:00Z"
+}
+```
+
+| Field         | Rule                                                                               |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `guild_id`    | A Discord server id (a snowflake: 17 to 20 digits), as a string.                   |
+| `channel_id`  | A text or announcement channel id of that server (not a thread), as a string.      |
+| `text_sha256` | 64 lower-case hex characters: the hash of the text, which Levyrail never receives. |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                          |
+| `account`     | Optional with one connected server, required with two or more (UUID).              |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_guild`, `invalid_channel`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The
+hash of the empty text is refused. The estimate is `0`.
+
+Your agent posts with its own bot and reports the message id. Levyrail would then read that one
+message back with its own verifier bot, and show `verified` only if the message is in that channel of
+your connected server, has the hash of your text, was made after your token and has not been edited.
+The evidence holds the message id and time, never the text.
+
+Two things to know about the hash:
+
+- **Which text is hashed.** Discord may strip characters from a message. The read hashes the content
+  **as Discord returns it**, so your agent must hash that stored form: the `content` of the message
+  object that Create Message returns. If it hashes what it sent and
+  Discord changed it, the message does not match: the action ends with a `text` mismatch, never a
+  false `verified`.
+- **A short or guessable text can be recovered from its hash.** Levyrail stores the hash and never
+  the text; do not rely on the hash as a secret for text that can be guessed.
+
+The verifier bot needs a **member overwrite in each channel that denies it Send Messages** and the
+other write permissions listed in ADR-029 §2.2; otherwise the read is not made and the receipt says
+`credential_can_write`. A post made of an embed or an attachment alone cannot be verified.
+
+## `teams.post_message` (planned)
+
+**Planned: `POST /v1/actions` does not accept this type yet, and no Teams team can be connected
+yet.** The payload below is the contract the adapter checks; the spec is
+[`docs/connectors/teams-post-message.md`](../connectors/teams-post-message.md) and the decision is
+ADR-030.
+
+```json
+{
+  "type": "teams.post_message",
+  "payload": {
+    "team_id": "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b",
+    "channel_id": "19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2",
+    "body_type": "text",
+    "text_sha256": "<sha-256 of body.content as Microsoft Graph returns it>",
+    "sender_id": "8ea0e38b-efb3-4757-924a-5f94061cf8c2",
+    "summary": "Weekly report announced"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-18T00:00:00Z"
+}
+```
+
+| Field         | Rule                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------- |
+| `team_id`     | The team's id (a GUID) of a team where Levyrail's Teams app is installed.             |
+| `channel_id`  | A channel of that team, as Graph names it (`19:…@thread.tacv2`).                      |
+| `body_type`   | `text` or `html`: the `body.contentType` Graph returns for the message.               |
+| `text_sha256` | 64 lower-case hex characters: the hash of the content, which Levyrail never receives. |
+| `sender_id`   | The Entra object id of the posting user, or the app id of the posting bot (a GUID).   |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                             |
+| `account`     | Optional with one connected tenant, required with two or more (UUID).                 |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_team`, `invalid_channel`, `invalid_body_type`, `invalid_text_hash`, `invalid_sender`,
+`invalid_summary`, `invalid_account`. The hash of the empty text is refused. The estimate is `0`.
+
+Your agent posts with its own credential and reports the message id. Levyrail would then read that
+one message back with its own read-only app, and show `verified` only if the message is a post (not a
+reply) in that channel, was sent by `sender_id`, was created after your token, has the hash of your
+text and has not been edited or deleted. The evidence holds the channel and message id and the time,
+never the text.
+
+**Which text is hashed.** The read hashes `body.content` exactly as Graph returns it, so your agent
+must hash that form: read the message back from its own post and hash what Graph returns, with the
+`body.contentType` it returns. Teams may rewrite HTML, and a message with a mention is always HTML.
+A short or guessable text can be recovered from its hash; do not rely on the hash as a secret.
+Cards, attachments and reactions are not checked, and a message with no text cannot be planned.
+
+## `bluesky.publish_post` (planned)
+
+**Planned: `POST /v1/actions` does not accept this type yet, and no Bluesky account can be connected
+yet.** The payload below is the contract the adapter checks; the spec is
+[`docs/connectors/bluesky.md`](../connectors/bluesky.md).
+
+```json
+{
+  "type": "bluesky.publish_post",
+  "payload": {
+    "did": "did:plc:abcdefghijklmnopqrstuvwx",
+    "text_sha256": "<sha-256 of record.text as the PDS returns it>",
+    "summary": "Weekly report announced"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-18T00:00:00Z"
+}
+```
+
+| Field         | Rule                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `did`         | The connected account's DID: `did:plc:` and 24 base32 characters, or a hostname `did:web`. |
+| `text_sha256` | 64 lower-case hex characters: the hash of the post text, which Levyrail never receives.    |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                                  |
+| `account`     | Optional with one connected account, required with two or more (UUID).                     |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_did`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The hash of the empty text
+is refused. The estimate is `0`.
+
+Your agent posts with its own credential and reports the post's AT URI
+(`at://{did}/app.bsky.feed.post/{rkey}`). Levyrail holds no Bluesky credential: it would read the
+record from the account's own server and Bluesky's index (both public), and show `verified` only if
+both return the same post of that DID, first indexed after your token, with the hash of your text.
+The time is Bluesky's `indexedAt`, never the post's own `createdAt`. The evidence holds the AT URI
+and the time, never the text. A post cannot be edited, so a changed text is a new post.
+
+**Which text is hashed.** The read hashes `record.text` exactly as the account's server returns it
+(UTF-8, no normalisation). A short or guessable text can be recovered from its hash; do not rely on
+the hash as a secret. A post with images or links is verified on its text only.
