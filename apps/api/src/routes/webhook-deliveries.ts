@@ -26,6 +26,7 @@ import { signedInGate } from "./signed-in.js";
 import {
   type StoredWebhookDelivery,
   type WebhookDeliveryCursor,
+  type WebhookDeliveryStore,
   WebhookEndpointInactive,
   WebhookRoleRefused,
   type WebhookStore,
@@ -79,7 +80,8 @@ function decodeCursor(raw: string): WebhookDeliveryCursor | null {
 export function registerWebhookDeliveryRoutes(
   app: Hono<Env>,
   deps: ApiDeps,
-  store: WebhookStore,
+  endpoints: WebhookStore,
+  store: WebhookDeliveryStore,
 ): void {
   const signedIn = signedInGate(deps);
   const now = () => (deps.now ?? (() => new Date()))();
@@ -102,7 +104,7 @@ export function registerWebhookDeliveryRoutes(
     const endpointId = q.data.endpoint_id?.toLowerCase() ?? null;
     // An endpoint of another org (or none) is the generic 404, as on every webhook route.
     if (endpointId !== null) {
-      const own = await store.list(orgId);
+      const own = await endpoints.list(orgId);
       if (!own.some((e) => e.id === endpointId)) return problemResponse(c, "not_found");
     }
     let after: WebhookDeliveryCursor | null = null;

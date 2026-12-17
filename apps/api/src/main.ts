@@ -333,9 +333,13 @@ export function apiKeyOptions(
 export function webhookDeps(
   db: Db,
   env: Record<string, string | undefined>,
-): { webhooks?: ReturnType<typeof dbWebhookStore> } {
+): {
+  webhooks?: ReturnType<typeof dbWebhookStore>;
+  webhookDeliveries?: ReturnType<typeof dbWebhookStore>;
+} {
   try {
-    return { webhooks: dbWebhookStore(db, kekFromEnv(env)) };
+    const store = dbWebhookStore(db, kekFromEnv(env));
+    return { webhooks: store, webhookDeliveries: store };
   } catch (e) {
     if (!(e instanceof PiiKeyError)) throw e;
     if ((env.LEVYRAIL_PII_KEK ?? "") !== "") {

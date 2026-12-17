@@ -22,6 +22,7 @@ import {
   TooManyWebhookEndpoints,
   WebhookEndpointInactive,
   WebhookRoleRefused,
+  type WebhookDeliveryStore,
   type WebhookStore,
 } from "./routes/webhook-store.js";
 
@@ -115,7 +116,7 @@ async function read(tx: Db, id: string | null): Promise<StoredWebhookEndpoint[]>
   }));
 }
 
-export function dbWebhookStore(db: Db, kek: Kek): WebhookStore {
+export function dbWebhookStore(db: Db, kek: Kek): WebhookStore & WebhookDeliveryStore {
   return {
     list: (orgId) => withOrg(db, orgId, (tx) => read(tx, null)),
     create: async (orgId, userId, url, eventTypes) => {

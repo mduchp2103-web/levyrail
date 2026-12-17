@@ -70,6 +70,10 @@ export interface WebhookStore {
     id: string,
     active: boolean,
   ): Promise<StoredWebhookEndpoint | null>;
+}
+
+/** The deliveries half of the store: the list, "send a test" and a person's resend. */
+export interface WebhookDeliveryStore {
   /** `limit` rows of the org's deliveries after `after`, newest first (the caller asks for one more). */
   deliveries(
     orgId: string,

@@ -47,11 +47,13 @@ describePg("webhook delivery routes (§4.19, real Postgres)", () => {
 
   beforeAll(async () => {
     pgx = await freshPostgres();
+    const store = dbWebhookStore(pgx.app, kekFromBytes(Buffer.alloc(32, 7)));
     app = createApp({
       db: pgx.app,
       apiKey: { pepper: PEPPER },
       session: { sessionSecret: SECRET },
-      webhooks: dbWebhookStore(pgx.app, kekFromBytes(Buffer.alloc(32, 7))),
+      webhooks: store,
+      webhookDeliveries: store,
     });
   });
   afterAll(async () => {

@@ -4,6 +4,7 @@
 // from the session only (hard rule 2).
 import { randomUUID } from "node:crypto";
 import { WebhookDelivery, WebhookDeliveryList } from "@levyrail/contracts/api";
+import type { Db } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -13,9 +14,11 @@ import {
   sealSession,
 } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
+import { webhookDeps } from "../src/main.js";
 import {
   type StoredWebhookDelivery,
   WebhookEndpointInactive,
+  type WebhookDeliveryStore,
   WebhookRoleRefused,
   type WebhookStore,
 } from "../src/routes/webhooks.js";
@@ -43,7 +46,7 @@ const delivery = (n: number, over: Partial<StoredWebhookDelivery> = {}): StoredW
 const EP_A = "11111111-1111-4111-8111-111111111111";
 const EP_B = "22222222-2222-4222-8222-222222222222";
 
-class FakeStore implements WebhookStore {
+class FakeStore implements WebhookStore, WebhookDeliveryStore {
   calls: string[] = [];
   rows: StoredWebhookDelivery[] = [];
   endpoints = new Map<string, string[]>([]); // org -> endpoint ids
@@ -70,7 +73,7 @@ class FakeStore implements WebhookStore {
   setActive() {
     return Promise.reject(new Error("not used"));
   }
-  deliveries(orgId: string, q: Parameters<WebhookStore["deliveries"]>[1]) {
+  deliveries(orgId: string, q: Parameters<WebhookDeliveryStore["deliveries"]>[1]) {
     this.calls.push(
       `deliveries:${orgId}:${q.endpointId ?? "-"}:${q.state ?? "-"}:${String(q.limit)}`,
     );
@@ -120,6 +123,7 @@ beforeEach(async () => {
     apiKey: { pepper: PEPPER },
     session: { sessionSecret: SECRET },
     webhooks: store,
+    webhookDeliveries: store,
     logger: { error: () => undefined },
   });
 });
@@ -406,5 +410,16 @@ describe("the limit shared by test and resend (10 a minute per org)", () => {
       expect([r.status, (await problem(r)).code]).toEqual([503, "service_unavailable"]);
     }
     expect(store.calls).toEqual([]);
+  });
+});
+
+describe("start-up: the deliveries half is given with the endpoints half", () => {
+  it("a usable LEVYRAIL_PII_KEK gives both slots the same store; none gives neither", () => {
+    const some = webhookDeps({} as unknown as Db, {
+      LEVYRAIL_PII_KEK: Buffer.alloc(32, 0x21).toString("base64"),
+    });
+    expect(some.webhooks).toBeDefined();
+    expect(some.webhookDeliveries).toBe(some.webhooks);
+    expect(webhookDeps({} as unknown as Db, {})).toEqual({});
   });
 });

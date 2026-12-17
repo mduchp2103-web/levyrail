@@ -21,7 +21,6 @@ import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkWebhookUrl, webhookUrlOrigin } from "../webhook-url.js";
 import { parseBody } from "./actions.js";
-import { registerWebhookDeliveryRoutes } from "./webhook-deliveries.js";
 import {
   type StoredWebhookEndpoint,
   TooManyWebhookEndpoints,
@@ -50,7 +49,6 @@ function shown(e: StoredWebhookEndpoint, full: boolean): WebhookEndpoint {
 
 export function registerWebhookRoutes(app: Hono<Env>, deps: ApiDeps, store: WebhookStore): void {
   const signedIn = signedInGate(deps);
-  registerWebhookDeliveryRoutes(app, deps, store);
 
   app.get("/v1/webhooks/endpoints", async (c) => {
     const state = await signedIn(c);
