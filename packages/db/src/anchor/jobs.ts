@@ -66,6 +66,7 @@ export class AnchorDbError extends Error {
  * The batch's leaves could not be serialised for `record_anchor_batch` (a `RangeError` from
  * `JSON.stringify` or the hex step: a string past the engine's limit). Nothing was sent; the build
  * job handles it as the size cap (C4's nit on #1540: only this step, not any `RangeError`).
+ * A stack overflow is also a `RangeError` in V8; the leaves are a flat list, so none can arise here.
  */
 export class AnchorBatchTooLargeToSend extends Error {
   override readonly name = "AnchorBatchTooLargeToSend";
