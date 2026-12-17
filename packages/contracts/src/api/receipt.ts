@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PublicHost } from "./auth.js";
 import { ReceiptSignatures, UnsignedReason, checkSigningFields } from "./signed-receipt.js";
+import { ReceiptAnchors, checkAnchorFields } from "./receipt-anchor.js";
 import { PublicUrlEvidence, RestReadbackEvidence } from "../action-api.js";
 import { AsciiId, Hash, OutRfc3339, Uuid, freeText } from "./common.js";
 import { CostV1 } from "./cost.js";
@@ -236,6 +237,8 @@ export const CONNECTOR_PROVIDERS = [
   "discord",
   // docs/connectors/bluesky.md (no new error or failed value: every code it uses exists)
   "bluesky",
+  // ADR-030 (docs/connectors/teams-post-message.md)
+  "teams",
 ] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
@@ -244,6 +247,8 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "notion.update_page": "notion",
   "slack.post_message": "slack",
   "discord.post_message": "discord",
+  "bluesky.publish_post": "bluesky",
+  "teams.post_message": "teams",
   "webflow.publish_item": "webflow",
   "search_console.submit_sitemap": "search_console",
   // F1c (docs/debut/f1c-notion-shopify-content-spec.md §6): the same one read, by the same provider.
@@ -317,6 +322,8 @@ const ConnectorReadEvidence = z
         "properties",
         // F1c: the title of a created page, product or article
         "title",
+        // ADR-030 §2.5: the sender of a message is not the one the approval named
+        "author",
         "unrecognised",
       ])
       .nullable(),
@@ -492,10 +499,10 @@ const Target = z.discriminatedUnion("kind", [
       // (the site's own version text, e.g. a modification time: a space is allowed)
       draft_version: z.string().regex(/^[\x20-\x7e]{1,255}$/),
       /**
-       * `planned` (ADR-018a §2.5): the public host of the site, by the one public-host rule, the
-       * same value the signed payload and the public receipt carry as `target.host`. Absent when
-       * the site's host is not public, and on a receipt served before the route adds it. Taken from
-       * the payload builder, never recomputed from the site's `base_url`.
+       * The public host of the site (ADR-018a §2.5), by the one public-host rule, the same value
+       * the signed payload and the public receipt carry as `target.host`. Absent when the site's
+       * host is not public. Taken from the payload builder, never recomputed from the site's
+       * `base_url`.
        */
       host: PublicHost.optional(),
     })
@@ -978,6 +985,12 @@ export const ActionReceiptV1 = z
      */
     signatures: ReceiptSignatures.optional(),
     unsigned_reason: UnsignedReason.nullable().optional(),
+    /**
+     * Where each signature sits in a day's Merkle tree and that tree's record on chain (ADR-023
+     * §4.1; spec §6.6e). `planned`: absent until production anchors on mainnet; only with
+     * `signatures`.
+     */
+    anchors: ReceiptAnchors.optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -985,6 +998,7 @@ export const ActionReceiptV1 = z
       ctx.addIssue({ code: "custom", message, path });
     };
     checkSigningFields(r, fail);
+    checkAnchorFields(r, fail);
     // A test-network payment is never signed, and only it says so (spec §4.14a).
     if (r.unsigned_reason === "test_network" && r.x402?.testnet !== true)
       fail(["unsigned_reason"], "test_network is the reason of a test-network x402 payment only");

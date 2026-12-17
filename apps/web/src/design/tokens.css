@@ -1,0 +1,238 @@
+/* Levyrail design tokens (C12). One source for colour, type, space, radius, shadow, motion and
+   layer order, shared by the dashboard's components and, by copy, the landing. Names start with
+   --lr- so they never collide with the older --bg / --ink names in styles.css, which stay until
+   each screen moves to the components. No web font, no external resource (CSP style-src 'self').
+
+   Two layers:
+   1. primitives (--lr-neutral-*, --lr-rust-*, …): raw values, never used by a component;
+   2. semantic tokens (--lr-color-*, --lr-text-*, --lr-space-*, …): what components read.
+   A dark surface (the landing hero, a dark panel) sets class "lr-dark" and gets the same semantic
+   names with dark values; it sets its own color and background. test/design-tokens.test.ts checks
+   text on every ground for 4.5:1 and control edges and the focus colour for 3:1, in both themes. */
+:root {
+  /* Primitives: the landing's warm neutrals (cream ground, ink) and its one accent (rust). */
+  --lr-neutral-0: #ffffff;
+  --lr-neutral-25: #fbfaf7;
+  --lr-neutral-50: #f5f4f0;
+  --lr-neutral-100: #eeece6;
+  --lr-neutral-200: #e2e0d8;
+  --lr-neutral-300: #cfccc2;
+  --lr-neutral-400: #a9a69b;
+  --lr-neutral-500: #858278;
+  --lr-neutral-600: #5f5d56;
+  --lr-neutral-700: #4a4944;
+  --lr-neutral-800: #2b2b29;
+  --lr-neutral-850: #222220;
+  --lr-neutral-900: #181817;
+  --lr-neutral-950: #0e0e0d;
+  --lr-ink: #111111; /* the landing's text colour, not on the scale */
+
+  --lr-rust-50: #fdf3ee;
+  --lr-rust-100: #fbe3d6;
+  --lr-rust-200: #f6c3a7;
+  --lr-rust-300: #ff8a4c;
+  --lr-rust-600: #b23a0a;
+  --lr-rust-700: #93300a;
+  --lr-rust-800: #74270b;
+
+  --lr-green-50: #edf7f0;
+  --lr-green-200: #b7dfc3;
+  --lr-green-300: #7fd69c;
+  --lr-green-700: #166534;
+  --lr-amber-50: #fdf6e8;
+  --lr-amber-200: #f0d39b;
+  --lr-amber-300: #f2bd63;
+  --lr-amber-700: #92400e;
+  --lr-blue-50: #eef2fc;
+  --lr-blue-200: #c3d1f3;
+  --lr-blue-300: #9db8ff;
+  --lr-blue-700: #1e40af;
+  --lr-red-50: #fcefef;
+  --lr-red-200: #f1c2c2;
+  --lr-red-300: #ff9b9b;
+  --lr-red-700: #991b1b;
+
+  /* Grounds and lines. */
+  --lr-color-bg: var(--lr-neutral-50);
+  --lr-color-surface: var(--lr-neutral-0);
+  --lr-color-surface-sunken: var(--lr-neutral-100);
+  --lr-color-surface-hover: var(--lr-neutral-25);
+  --lr-color-overlay: rgb(14 14 13 / 0.48);
+  --lr-color-border: var(--lr-neutral-200);
+  /* A control's own edge (field, checkbox, secondary button): 3:1 on the surface (WCAG 1.4.11). */
+  --lr-color-border-strong: var(--lr-neutral-500);
+
+  /* Text. "subtle" is the faintest text allowed: still 4.5:1 on bg and surface. */
+  --lr-color-text: var(--lr-ink);
+  --lr-color-text-muted: var(--lr-neutral-700);
+  --lr-color-text-subtle: var(--lr-neutral-600);
+  --lr-color-text-inverse: var(--lr-neutral-50);
+
+  /* The one accent: primary actions, the current item, links on hover, the focus ring. */
+  --lr-color-accent: var(--lr-rust-600);
+  --lr-color-accent-hover: var(--lr-rust-700);
+  --lr-color-accent-pressed: var(--lr-rust-800);
+  --lr-color-accent-soft: var(--lr-rust-50);
+  --lr-color-accent-border: var(--lr-rust-200);
+  --lr-color-on-accent: var(--lr-neutral-0);
+  --lr-color-focus: var(--lr-rust-600);
+
+  /* Status (badge, toast, notice): text, soft ground, edge. Colour never carries the meaning
+     alone: a status always has its word. */
+  --lr-color-success: var(--lr-green-700);
+  --lr-color-success-soft: var(--lr-green-50);
+  --lr-color-success-border: var(--lr-green-200);
+  --lr-color-warning: var(--lr-amber-700);
+  --lr-color-warning-soft: var(--lr-amber-50);
+  --lr-color-warning-border: var(--lr-amber-200);
+  --lr-color-info: var(--lr-blue-700);
+  --lr-color-info-soft: var(--lr-blue-50);
+  --lr-color-info-border: var(--lr-blue-200);
+  --lr-color-danger: var(--lr-red-700);
+  --lr-color-danger-soft: var(--lr-red-50);
+  --lr-color-danger-border: var(--lr-red-200);
+  --lr-color-neutral: var(--lr-neutral-700);
+  --lr-color-neutral-soft: var(--lr-neutral-100);
+  --lr-color-neutral-border: var(--lr-neutral-200);
+
+  /* Type: the system stack (no web font, no layout shift from a late font). Sizes in px: they
+     scale with page zoom, not with the browser's font-size setting (accepted trade-off). */
+  --lr-font-sans:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --lr-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --lr-text-xs: 12px; /* labels in caps, table meta */
+  --lr-text-sm: 14px; /* table cells, secondary text, badges */
+  --lr-text-md: 16px; /* body, fields (16px: no zoom on focus in iOS Safari) */
+  --lr-text-lg: 18px;
+  --lr-text-xl: 20px; /* section heading */
+  --lr-text-2xl: 24px; /* page heading on a phone */
+  --lr-text-3xl: 30px; /* page heading */
+  --lr-text-4xl: 40px; /* landing section heading */
+  --lr-text-5xl: 56px; /* landing hero */
+  --lr-leading-tight: 1.15;
+  --lr-leading-snug: 1.3;
+  --lr-leading-normal: 1.55;
+  --lr-weight-regular: 400;
+  --lr-weight-medium: 500;
+  --lr-weight-semibold: 600;
+  --lr-weight-bold: 700;
+  --lr-tracking-tight: -0.02em;
+  --lr-tracking-snug: -0.01em;
+  --lr-tracking-caps: 0.06em;
+
+  /* Space: a 4px grid. */
+  --lr-space-0: 0;
+  --lr-space-0-5: 2px;
+  --lr-space-1: 4px;
+  --lr-space-2: 8px;
+  --lr-space-3: 12px;
+  --lr-space-4: 16px;
+  --lr-space-5: 20px;
+  --lr-space-6: 24px;
+  --lr-space-8: 32px;
+  --lr-space-10: 40px;
+  --lr-space-12: 48px;
+  --lr-space-16: 64px;
+  --lr-space-20: 80px;
+  --lr-space-24: 96px;
+
+  /* Radius. */
+  --lr-radius-xs: 4px;
+  --lr-radius-sm: 6px;
+  --lr-radius-md: 8px; /* buttons, fields */
+  --lr-radius-lg: 12px; /* cards, table frames */
+  --lr-radius-xl: 16px; /* sheets, the hero's panels */
+  --lr-radius-full: 999px; /* badges, avatars */
+
+  /* Shadow: warm, low. A card at rest has a border and xs; a floating layer (menu, toast, sheet)
+     has md or lg. */
+  --lr-shadow-xs: 0 1px 2px rgb(17 17 17 / 0.05);
+  --lr-shadow-sm: 0 1px 3px rgb(17 17 17 / 0.08), 0 1px 2px rgb(17 17 17 / 0.04);
+  --lr-shadow-md: 0 4px 12px rgb(17 17 17 / 0.08), 0 2px 4px rgb(17 17 17 / 0.04);
+  --lr-shadow-lg: 0 16px 40px rgb(17 17 17 / 0.14), 0 4px 12px rgb(17 17 17 / 0.06);
+  /* Two layers: a gap in the surface colour, then the focus colour, so the ring also shows
+     around an accent-filled button. Declared again in .lr-dark (var() resolves where declared). */
+  --lr-ring: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-focus);
+  --lr-ring-ink: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-text);
+
+  /* Motion: transform and opacity only, short. With reduced motion every duration is 0ms
+     (below), so a transition needs no media query of its own. A looping animation (a skeleton,
+     the hero) still sets animation: none under reduced motion. */
+  --lr-duration-instant: 80ms;
+  --lr-duration-fast: 140ms; /* hover, press */
+  --lr-duration-normal: 220ms; /* a toast, a menu */
+  --lr-duration-slow: 320ms; /* a sheet, a drawer */
+  --lr-duration-slower: 560ms; /* the hero's steps */
+  --lr-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --lr-ease-enter: cubic-bezier(0, 0, 0, 1);
+  --lr-ease-exit: cubic-bezier(0.3, 0, 1, 1);
+
+  /* Layers. */
+  --lr-z-sticky: 10;
+  --lr-z-drawer: 40;
+  --lr-z-overlay: 50;
+  --lr-z-sheet: 60;
+  --lr-z-toast: 70;
+
+  /* Layout. Breakpoints cannot be variables in @media; they are 640px (phone), 960px (sidebar)
+     and 1280px (wide); styles.css already uses the first two. */
+  --lr-sidebar-width: 248px;
+  --lr-topbar-height: 56px;
+  --lr-content-max: 1200px;
+  --lr-tap-target: 44px;
+}
+
+/* A dark surface: the landing hero, a dark panel. Same semantic names, dark values. */
+.lr-dark {
+  --lr-color-bg: var(--lr-neutral-950);
+  --lr-color-surface: var(--lr-neutral-900);
+  --lr-color-surface-sunken: var(--lr-neutral-950);
+  --lr-color-surface-hover: var(--lr-neutral-850);
+  --lr-color-border: var(--lr-neutral-800);
+  --lr-color-border-strong: var(--lr-neutral-500);
+  --lr-color-text: var(--lr-neutral-50);
+  --lr-color-text-muted: #b4b3ad;
+  --lr-color-text-subtle: #a3a29b;
+  --lr-color-text-inverse: var(--lr-ink);
+  --lr-color-accent: var(--lr-rust-300);
+  --lr-color-accent-hover: #ffa071;
+  --lr-color-accent-pressed: #ffb48f;
+  --lr-color-accent-soft: #2a1a12;
+  --lr-color-accent-border: #5c2e17;
+  --lr-color-on-accent: var(--lr-neutral-950);
+  --lr-color-focus: var(--lr-rust-300);
+  --lr-color-success: var(--lr-green-300);
+  --lr-color-success-soft: #12261a;
+  --lr-color-success-border: #1f4a2e;
+  --lr-color-warning: var(--lr-amber-300);
+  --lr-color-warning-soft: #2b2010;
+  --lr-color-warning-border: #5a4217;
+  --lr-color-info: var(--lr-blue-300);
+  --lr-color-info-soft: #141c33;
+  --lr-color-info-border: #2a3a66;
+  --lr-color-danger: var(--lr-red-300);
+  --lr-color-danger-soft: #2e1414;
+  --lr-color-danger-border: #5e2424;
+  --lr-color-neutral: #b4b3ad;
+  --lr-color-neutral-soft: var(--lr-neutral-850);
+  --lr-color-neutral-border: var(--lr-neutral-800);
+  --lr-shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --lr-shadow-sm: 0 1px 3px rgb(0 0 0 / 0.45);
+  --lr-shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);
+  --lr-shadow-lg: 0 16px 40px rgb(0 0 0 / 0.6);
+  --lr-ring: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-focus);
+  --lr-ring-ink: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-text);
+  color-scheme: dark;
+}
+
+/* No motion asked: every transition that reads a duration token is instant. Durations are
+   declared on :root only; a theme (.lr-dark) that declared its own would escape this reset. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --lr-duration-instant: 0ms;
+    --lr-duration-fast: 0ms;
+    --lr-duration-normal: 0ms;
+    --lr-duration-slow: 0ms;
+    --lr-duration-slower: 0ms;
+  }
+}

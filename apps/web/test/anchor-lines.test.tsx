@@ -290,13 +290,14 @@ describe("the dashboard receipt", () => {
     fake.signInAs(org);
     return {
       ...fake,
-      getActionReceipt: async (id) => ({
-        ...(await fake.getActionReceipt(id)),
-        signatures: [LABEL],
-        unsigned_reason: null,
-        anchors,
-        ...(sandbox ? { sandbox: true } : {}),
-      }),
+      getActionReceipt: async (id) =>
+        ({
+          ...(await fake.getActionReceipt(id)),
+          signatures: [LABEL],
+          unsigned_reason: null,
+          anchors,
+          ...(sandbox ? { sandbox: true } : {}),
+        }) as Awaited<ReturnType<FakeApi["getActionReceipt"]>>,
     };
   }
   const keys = createApiClient(
