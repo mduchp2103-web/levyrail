@@ -2231,9 +2231,27 @@ export const actions = pgTable(
     closedAt: tstz("closed_at"),
     /** Proposed with a sandbox key (ADR-014 §2.1): the key's flag, checked by a trigger. */
     sandbox: boolean("sandbox").notNull().default(false),
+    /**
+     * The action this one reverses (ADR-020 §2.1): set at insert for an undo, null for every
+     * forward action. Same org, scope equal to the original's, checked by insert triggers;
+     * immutable (actions_guard).
+     */
+    undoesActionId: uuid("undoes_action_id").references((): AnyPgColumn => actions.id),
+    /**
+     * The person who proposed an undo from a session (ADR-020 §2.1), set from the credential;
+     * null when the agent proposed it. A user of the same org; immutable. Not signed.
+     */
+    proposedByUserId: uuid("proposed_by_user_id").references((): AnyPgColumn => users.id),
     createdAt: createdAt(),
   },
   (t) => [
+    // ADR-020 §2.1: a person's key lives in its own namespace, `user:<proposed_by_user_id>:<key>`,
+    // and an agent's key never starts with `user:`.
+    check(
+      "actions_idempotency_key_namespace",
+      sql`CASE WHEN ${t.proposedByUserId} IS NULL THEN NOT starts_with(${t.idempotencyKey}, 'user:')
+        ELSE starts_with(${t.idempotencyKey}, 'user:' || ${t.proposedByUserId}::text || ':') END`,
+    ),
     // ADR-014 §2.3: one key under a real and a sandbox key of one agent makes two actions. The
     // name is the one of 0013; 0090 only adds the column.
     unique("actions_org_id_agent_id_idempotency_key_key").on(
