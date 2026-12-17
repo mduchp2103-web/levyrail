@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0137, connector bindings (issue #1570 part B; ADR-029 §2.3-2.4,
+// REAL POSTGRES: migration 0138, connector bindings (issue #1570 part B; ADR-029 §2.3-2.4,
 // ADR-030 §2.3-2.4), under role levyrail_app. Every case makes its own two tenants (A, B), each
 // with its own site, agent, user and session.
 import { sql } from "drizzle-orm";
@@ -16,7 +16,7 @@ import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 describePg(
-  "connector bindings: Discord guilds, Teams tenants and teams (0137, real Postgres)",
+  "connector bindings: Discord guilds, Teams tenants and teams (0138, real Postgres)",
   () => {
     let pgx: FreshPostgres;
     let app: Db;

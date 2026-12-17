@@ -39,6 +39,8 @@ export { compareReceipt, instantMs } from "./receipt/compare.js";
 export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
 export { verifyReceiptSignatures } from "./receipt/verdict.js";
 export type { ReceiptResult, ReceiptVerdict } from "./receipt/verdict.js";
+export { verifyWebhook, WEBHOOK_SCHEMA, WEBHOOK_TOLERANCE_SECONDS } from "./webhook.js";
+export type { VerifyWebhookOptions, WebhookCheck, WebhookEvent } from "./webhook.js";
 export {
   inclusionPath,
   inclusionPathLength,
@@ -62,3 +64,13 @@ export type {
   AnchorChainResult,
   AnchorChainVerdict,
 } from "./anchor/onchain.js";
+export { AMOUNT_MICROS, LIST_FILTERS, MAX_REQUEST_MICROS, TOOL_INPUTS } from "./tool-inputs.js";
+export type {
+  ToolFieldValue,
+  ToolInput,
+  ToolInputCheck,
+  ToolInputField,
+  ToolInputObject,
+  ToolName,
+  ToolObjectValue,
+} from "./tool-inputs.js";

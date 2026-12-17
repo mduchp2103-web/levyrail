@@ -125,7 +125,9 @@ const SENDS: ReadonlySet<string> = new Set(["eth_sendRawTransaction", "sendTrans
 /**
  * The `anchor_send` port (ADR-023 §5.3) of one anchor wallet: the reads and the one send the
  * anchor port allows for `anchorAddress`, on the source's own network. A transaction goes only to
- * `sendSource` (the network's `_1`); to any other source it is refused.
+ * `sendSource` (the network's `_1`); to any other source it is refused. The comparison is by
+ * identity: pass the very object `loadChainSources` returned for `_1`, never a copy (a copy is not
+ * a configured source either, so it is refused for reads as well).
  */
 export const anchorSendPort = (
   anchorAddress: string,

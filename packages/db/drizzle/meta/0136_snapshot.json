@@ -1,5 +1,5 @@
 {
-  "id": "8ce7409d-41e9-4695-8664-24034257ea80",
+  "id": "69884830-ed95-4d14-9f44-729bb1235088",
   "prevId": "531d6667-e903-4284-afce-bd306b8b35cc",
   "version": "7",
   "dialect": "postgresql",
@@ -3970,18 +3970,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "provider_account_id": {
-          "name": "provider_account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "allowed_object_ids": {
-          "name": "allowed_object_ids",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -4002,7 +3990,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"connector_accounts\".\"revoked_at\" IS NULL AND \"connector_accounts\".\"provider\" NOT IN ('search_console', 'discord', 'teams')",
+          "where": "\"connector_accounts\".\"revoked_at\" IS NULL AND \"connector_accounts\".\"provider\" <> 'search_console'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4030,29 +4018,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"connector_accounts\".\"revoked_at\" IS NULL AND \"connector_accounts\".\"provider\" IN ('search_console', 'discord', 'teams')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "connector_accounts_discord_guild_unique": {
-          "name": "connector_accounts_discord_guild_unique",
-          "columns": [
-            {
-              "expression": "provider",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "host",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"connector_accounts\".\"revoked_at\" IS NULL AND \"connector_accounts\".\"provider\" = 'discord'",
+          "where": "\"connector_accounts\".\"revoked_at\" IS NULL AND \"connector_accounts\".\"provider\" = 'search_console'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4113,7 +4079,7 @@
       "checkConstraints": {
         "connector_accounts_provider_known": {
           "name": "connector_accounts_provider_known",
-          "value": "\"connector_accounts\".\"provider\" IN ('stripe', 'shopify', 'notion', 'gmail', 'slack', 'webflow', 'search_console', 'hubspot', 'airtable', 'mailchimp', 'discord', 'teams')"
+          "value": "\"connector_accounts\".\"provider\" IN ('stripe', 'shopify', 'notion', 'gmail', 'slack', 'webflow', 'search_console')"
         },
         "connector_accounts_label": {
           "name": "connector_accounts_label",
@@ -4121,15 +4087,7 @@
         },
         "connector_accounts_host": {
           "name": "connector_accounts_host",
-          "value": "CASE \"connector_accounts\".\"provider\" WHEN 'shopify'\n        THEN \"connector_accounts\".\"host\" IS NOT NULL AND \"connector_accounts\".\"host\" ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$'\n        WHEN 'search_console'\n        THEN \"connector_accounts\".\"host\" IS NOT NULL AND octet_length(\"connector_accounts\".\"host\") <= 2048 AND \"connector_accounts\".\"host\" ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$'\n        WHEN 'mailchimp'\n        THEN \"connector_accounts\".\"host\" IS NOT NULL AND \"connector_accounts\".\"host\" ~ '^[a-z]{2,3}[0-9]{1,2}\\.api\\.mailchimp\\.com$'\n        WHEN 'discord'\n        THEN \"connector_accounts\".\"host\" IS NOT NULL AND \"connector_accounts\".\"host\" ~ '^[0-9]{17,20}$'\n        WHEN 'teams'\n        THEN \"connector_accounts\".\"host\" IS NOT NULL AND \"connector_accounts\".\"host\" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'\n        ELSE \"connector_accounts\".\"host\" IS NULL END"
-        },
-        "connector_accounts_provider_account_id": {
-          "name": "connector_accounts_provider_account_id",
-          "value": "CASE \"connector_accounts\".\"provider\" WHEN 'hubspot'\n        THEN \"connector_accounts\".\"provider_account_id\" IS NOT NULL AND \"connector_accounts\".\"provider_account_id\" ~ '^[0-9]{1,20}$'\n        WHEN 'mailchimp'\n        THEN \"connector_accounts\".\"provider_account_id\" IS NOT NULL AND \"connector_accounts\".\"provider_account_id\" ~ '^[0-9a-z]{1,64}$'\n        ELSE \"connector_accounts\".\"provider_account_id\" IS NULL END"
-        },
-        "connector_accounts_allowed_object_ids": {
-          "name": "connector_accounts_allowed_object_ids",
-          "value": "CASE \"connector_accounts\".\"provider\" WHEN 'airtable'\n        THEN connector_ids_ok(\"connector_accounts\".\"allowed_object_ids\", '^app[A-Za-z0-9]{14}$', 50)\n        WHEN 'mailchimp'\n        THEN connector_ids_ok(\"connector_accounts\".\"allowed_object_ids\", '^[0-9a-z]{1,20}$', 20)\n        ELSE \"connector_accounts\".\"allowed_object_ids\" IS NULL END"
+          "value": "CASE \"connector_accounts\".\"provider\" WHEN 'shopify'\n        THEN \"connector_accounts\".\"host\" IS NOT NULL AND \"connector_accounts\".\"host\" ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$'\n        WHEN 'search_console'\n        THEN \"connector_accounts\".\"host\" IS NOT NULL AND octet_length(\"connector_accounts\".\"host\") <= 2048 AND \"connector_accounts\".\"host\" ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$'\n        ELSE \"connector_accounts\".\"host\" IS NULL END"
         },
         "connector_accounts_ref": {
           "name": "connector_accounts_ref",
@@ -4265,7 +4223,7 @@
       "checkConstraints": {
         "connector_evidence_keys_provider_known": {
           "name": "connector_evidence_keys_provider_known",
-          "value": "\"connector_evidence_keys\".\"provider\" IN ('stripe', 'shopify', 'notion', 'gmail', 'slack', 'webflow', 'search_console', 'hubspot', 'airtable', 'mailchimp', 'discord', 'teams')"
+          "value": "\"connector_evidence_keys\".\"provider\" IN ('stripe', 'shopify', 'notion', 'gmail', 'slack', 'webflow', 'search_console')"
         },
         "connector_evidence_keys_object": {
           "name": "connector_evidence_keys_object",
@@ -8446,6 +8404,27 @@
         }
       },
       "indexes": {
+        "outbox_deliveries_endpoint_recorded_idx": {
+          "name": "outbox_deliveries_endpoint_recorded_idx",
+          "columns": [
+            {
+              "expression": "endpoint_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "outbox_deliveries_due_idx": {
           "name": "outbox_deliveries_due_idx",
           "columns": [
