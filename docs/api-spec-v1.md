@@ -267,6 +267,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/budget`                                | any     | `actions:read`      | `implemented` | C3 · ADR-007 §2.7 (§4.4)             |
 | `GET /v1/policy`                                | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5)                  |
 | `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)             |
+| `PUT /v1/policy`                                | human   | `policies:write`    | `planned`     | C1 · ADR-026 §2.5 (§4.5b)            |
 | `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
 | `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
 | `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)              |
@@ -879,6 +880,72 @@ number the active policy did, so it may be negative. The replay evaluates each a
 `created_at`; a difference of a few milliseconds at the edge of a time window is possible and is
 stated on the screen.
 
+### 4.5b Policy templates and `PUT /v1/policy` (ADR-026)
+
+**The catalog.** A template is a pure function in the contract package
+(`packages/contracts/src/api/policy-templates.ts`, `@levyrail/contracts/api`) that renders an
+ordinary `levyrail.policy.v1` document from a closed set of typed parameters. There is no route
+that lists or renders templates, no table and no org-made template. `renderPolicyTemplate(id,
+params)` returns `{ "ok": true, "document" }` or `{ "ok": false, "errors": [{ "param", "reason" }] }`,
+with `reason` one of `missing`, `unknown_key`, `out_of_bounds`, `invalid_host` and `duplicate`; it
+refuses, never clamps. An id is `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$`; a published id never changes, and
+a superseded one still renders but is not offered (`current: false`).
+
+Parameters (ADR-026 §2.2):
+
+- `hosts`: 1 to 20 exact hosts, each once, each passing the host rule of §4.5, never a `*.`
+  pattern, and never a host that parsers read differently (ADR-025 §2.2: a last label of digits or
+  starting with `0x`, a label with `--` in its third and fourth places, a label outside lower-case
+  letters, digits and hyphens): `invalid_host`.
+- `cost_cap`: `{ "currency", "lte_micros" }`, the currency three upper-case letters and the amount
+  a canonical integer micro-unit string from `"1"` to `"5000000"` of that currency, with no
+  conversion between currencies.
+
+The catalog of v1, `H` the hosts as typed and in that order, `C` the cost cap:
+
+- `ask-first.v1`, "Ask before every action", no parameter:
+  `{ "schema": "levyrail.policy.v1", "default": "REQUIRE_APPROVAL", "rules": [] }`. It is the
+  policy every org starts with; it publishes a version, so the org then has a policy.
+- `wordpress-ask-first.v1`, "For WordPress posts", `hosts`: `default` `DENY` and one rule
+  `{ "id": "tpl-wp-ask", "effect": "REQUIRE_APPROVAL", "when": { "action_type": ["cms.*"],
+"target": { "hosts": H } } }`. A `cms.*` action on one of the hosts, or with no readable target,
+  waits for a person; **every other action is denied**, a `cms.*` action on another host included.
+- `own-api-calls.v1`, "For calls to your own APIs", `hosts` and `cost_cap`: `default`
+  `REQUIRE_APPROVAL` and one rule `{ "id": "tpl-api-allow", "effect": "ALLOW", "when": {
+"action_type": ["http.request"], "target": { "hosts": H }, "estimated_cost": { "currency":
+C.currency, "lte_micros": C.lte_micros } } }`. It allows **any HTTP method**, a `POST` or `DELETE`
+  included, on **any port and both `http` and `https`** of those hosts. The cost condition reads
+  the **estimate the customer declared**: it is not a spending limit, which only a budget sets
+  (§4.4).
+
+No template has a `default` of `ALLOW`, an `ALLOW` rule without one exact `action_type` and a
+`hosts` target, or an `ALLOW` rule for `cms.*`, `x402.*` or another money-moving type. Rule ids
+start with `tpl-`; that is a hint for a reader, **not proof** that a rule came from a template,
+since anyone may write such an id. No field records which template a version came from.
+
+**`PUT /v1/policy`** (`planned`): a person publishes a version only if the org is still at the
+version they saw. A human key with `policies:write` or a session with the CSRF header (§6.1),
+minimum role `admin` (ADR-017 §2.2). Body, closed, both members required:
+`{ "if_version": integer ≥ 1 | null, "document": PolicyDocument }`, `null` meaning "the org has no
+policy". No `Idempotency-Key` (§1.6). `201` with the body of `POST /v1/policy/versions`
+(`version`, `document_hash`, `created_at`); the version is stored exactly as that route stores
+one.
+
+- `409 policy_version_conflict` (not retryable), nothing written and no version number used, when
+  `if_version` is a number that is not the active version, a number for an org with no policy, or
+  `null` for an org that has one. The problem names no value of the stored policy: read
+  `GET /v1/policy` and let the person decide again. The server never merges two saves.
+- The check holds under concurrency: of two saves made from one version exactly one succeeds. A
+  serialization failure of the database is the generic error, never this `409`.
+- Order of refusals: credential, scope (`403 wrong_principal_kind` for an agent key holding
+  `actions:read`, otherwise `403 forbidden_scope`), role (`403 insufficient_role`), CSRF for a
+  session (`403 csrf_failed`), body shape (`400 validation_failed`), document
+  (`422 invalid_policy`), version (`409 policy_version_conflict`).
+- A lost answer is never resent by itself (§1.8). The save applied if `GET /v1/policy` shows the
+  version sent plus one (`1` after `null`) with the `document_hash` of the document sent.
+
+`POST /v1/policy/versions` is unchanged (frozen, §1.9) and keeps having no precondition.
+
 ### 4.6 Kill switch
 
 Three scopes: `global` (operator only, no public route), `org` and `api_key` (a user of that
@@ -1093,6 +1160,7 @@ Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All 
 | `execution_mode_not_allowed`     | 403    | no        | A customer key asked for `managed`.                                                                                    |
 | `kill_switch_active` ◇           | 403    | no        | A kill switch applies; the problem has a `scope` member.                                                               |
 | `policy_changed`                 | 409    | yes       | The org's policy changed while the action was being proposed; send the request again (LEV-012, A6.2).                  |
+| `policy_version_conflict`        | 409    | no        | `PUT /v1/policy`: the active version is not `if_version`; nothing was written (ADR-026 §2.5, §4.5b).                   |
 | `kill_switch_busy`               | 503    | yes       | The kill switch was **not** changed (its lock did not come in time); send the request again. `Retry-After` when known. |
 | `token_already_issued` ◇         | 409    | no        | The action already has its one token.                                                                                  |
 | `result_already_reported` ◇      | 409    | no        | The action's one report exists.                                                                                        |
