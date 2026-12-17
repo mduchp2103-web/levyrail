@@ -443,6 +443,17 @@ that Levyrail has not changed it since, because any change gives another leaf.
     its notes at start (`anchor_off`, `anchor_chain_off`, `anchor_source_refused`,
     `anchor_chain_on`; never a key, an address or a URL). The worker serves no `/ready`, so a
     `/ready` detail waits for an API-side read (issue #1624).
+  - **The worker anchors only from a published address** (#1628, C4's condition 2 for PR 5b). It
+    reads `LEVYRAIL_ANCHOR_ADDRESSES`, the list the API serves (§5.4), with the API's checks: the
+    contract, and the network rule above. An unset list (`anchor_off reason=addresses_unset`) or
+    a refused one (`anchor_off reason=addresses_refused`, refused whole, never trimmed) turns
+    anchoring off. A chain is on only when its key's derived address equals that chain's open
+    entry (`until` null) and that entry's `from` has passed at start-up. Otherwise it reads
+    `anchor_chain_off chain=<id> reason=address_not_published`, with no address. The check runs
+    once, at start-up. A rotation therefore publishes the new entry, with its `from` at or before
+    the restart, on the API and the worker (the same value on both, runbook anchor-wallets.md),
+    then restarts the worker with the new key. A rotation published ahead of time leaves the chain
+    off until a restart after its `from` (it fails closed).
   - A proof names its chain by CAIP-2, so a test-network anchor is never shown as mainnet.
 
 ### 5.2 Sources and finality (reused from ADR-019 §2.4, §2.6 and ADR-019a §3)

@@ -3,22 +3,30 @@
 // functions read the org from the transaction setting, never from a value this store trusts. Creating
 // goes through `registerWebhookEndpoint` (the secret in the vault, then `create_webhook_endpoint()`
 // with its `created` event and the per-org caps) and switching through `set_webhook_endpoint_active()`;
-// this store adds no other writer. A refusal of the caps is `LRO01`; any other database error is left
+// the two person buttons go through `send_webhook_ping()` and `resend_webhook_delivery()`; this store
+// adds no other writer. A refusal of the caps is `LRO01`; any other database error is left
 // as an error (500), since the route has checked the same rules first.
 import {
   type Db,
   type Kek,
   registerWebhookEndpoint,
+  resendWebhookDelivery,
+  sendWebhookPing,
   setWebhookEndpointActive,
+  webhookDeliveryStates,
   withOrg,
 } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import {
+  type StoredWebhookDelivery,
   type StoredWebhookEndpoint,
   TooManyWebhookEndpoints,
+  WebhookEndpointInactive,
   WebhookRoleRefused,
+  type WebhookDeliveryCursor,
+  type WebhookDeliveryStore,
   type WebhookStore,
-} from "./routes/webhooks.js";
+} from "./routes/webhook-store.js";
 
 /** The SQLSTATE of a database error, through driver wrappers; never its message. */
 function sqlState(e: unknown): string | undefined {
@@ -31,6 +39,58 @@ function sqlState(e: unknown): string | undefined {
   return undefined;
 }
 
+/** True when an error, or one of its causes, carries this text (the database's own, fixed message). */
+function hasMessage(e: unknown, text: string): boolean {
+  let x: unknown = e;
+  for (let depth = 0; depth < 8 && typeof x === "object" && x !== null; depth++) {
+    const m = (x as { message?: unknown }).message;
+    if (typeof m === "string" && m.includes(text)) return true;
+    x = (x as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** The most pages `pairState` reads: 100 rows each, so one pair is searched among 5 000 events. */
+const PAIR_PAGES = 50;
+
+/**
+ * The current row of one pair. The list is newest first by the event's time, so the search starts
+ * just after that time (read from the org's own events) and pages on until the pair is found: many
+ * events can share one timestamp (one transaction writes them), so the pair may be on a later page.
+ */
+async function pairState(
+  tx: Db,
+  eventId: string,
+  endpointId: string,
+): Promise<StoredWebhookDelivery | null> {
+  // One microsecond past the event's time, as the cursor's text: the list is `<` the cursor.
+  const found: unknown = await tx.execute(sql`
+    SELECT to_char((created_at + interval '1 microsecond') AT TIME ZONE 'UTC',
+                   'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+           to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS own
+      FROM outbox_events
+     WHERE org_id = nullif(current_setting('app.org_id', true), '')::uuid
+       AND event ->> 'id' = ${eventId} LIMIT 1`);
+  const first = rowsOf<{ at: string; own: string }>(found)[0];
+  if (first === undefined) return null;
+  let after: WebhookDeliveryCursor = {
+    at: first.at,
+    eventId: "~",
+    endpointId: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+  };
+  for (let page = 0; page < PAIR_PAGES; page++) {
+    const rows = await webhookDeliveryStates(tx, { endpointId, limit: 100, after });
+    const hit = rows.find((r) => r.eventId === eventId);
+    if (hit !== undefined) return hit;
+    const last = rows[rows.length - 1];
+    // A short page is the end of the list; a row older than the event means the pair is not here
+    // (the texts are fixed-width UTC, so they compare as times).
+    if (rows.length < 100 || last === undefined || last.cursor.at < first.own) return null;
+    after = last.cursor;
+  }
+  return null;
+}
+
 interface Row {
   id: string;
   url: string;
@@ -40,8 +100,8 @@ interface Row {
   last_kind: string | null;
 }
 
-const rowsOf = (result: unknown): Row[] =>
-  Array.isArray(result) ? (result as Row[]) : (result as { rows: Row[] }).rows;
+const rowsOf = <T = Row>(result: unknown): T[] =>
+  Array.isArray(result) ? (result as T[]) : (result as { rows: T[] }).rows;
 
 /**
  * The endpoint rows of the session's org with the kind of the latest endpoint event of each: the
@@ -74,7 +134,7 @@ async function read(tx: Db, id: string | null): Promise<StoredWebhookEndpoint[]>
   }));
 }
 
-export function dbWebhookStore(db: Db, kek: Kek): WebhookStore {
+export function dbWebhookStore(db: Db, kek: Kek): WebhookStore & WebhookDeliveryStore {
   return {
     list: (orgId) => withOrg(db, orgId, (tx) => read(tx, null)),
     create: async (orgId, userId, url, eventTypes) => {
@@ -105,6 +165,50 @@ export function dbWebhookStore(db: Db, kek: Kek): WebhookStore {
         if (state === "42501") throw new WebhookRoleRefused();
         // `no_data_found`: not this org's endpoint, or an unknown id: the same answer.
         if (state === "P0002") return null;
+        throw e;
+      }
+    },
+    deliveries: (orgId, q) =>
+      withOrg(db, orgId, (tx) =>
+        webhookDeliveryStates(tx, {
+          endpointId: q.endpointId,
+          state: q.state,
+          limit: q.limit,
+          after: q.after,
+        }),
+      ),
+    ping: async (orgId, userId, endpointId) => {
+      try {
+        return await withOrg(db, orgId, async (tx) => {
+          const eventId = await sendWebhookPing(tx, endpointId, userId);
+          const queued = await pairState(tx, eventId, endpointId);
+          if (queued === null) throw new Error("the queued webhook ping cannot be read");
+          return queued;
+        });
+      } catch (e) {
+        const state = sqlState(e);
+        if (state === "42501") throw new WebhookRoleRefused();
+        // `no_data_found` (not this org's endpoint) and a user of another org: the same 404.
+        if (state === "P0002" || state === "23503") return null;
+        if (state === "P0001" && hasMessage(e, "endpoint_inactive")) {
+          throw new WebhookEndpointInactive();
+        }
+        throw e;
+      }
+    },
+    resend: async (orgId, userId, eventId, endpointId) => {
+      try {
+        return await withOrg(db, orgId, async (tx) => {
+          const result = await resendWebhookDelivery(tx, eventId, endpointId, userId);
+          if (result === "not_resendable") return result;
+          const queued = await pairState(tx, eventId, endpointId);
+          if (queued === null) throw new Error("the resent webhook delivery cannot be read");
+          return queued;
+        });
+      } catch (e) {
+        const state = sqlState(e);
+        if (state === "42501") throw new WebhookRoleRefused();
+        if (state === "P0002" || state === "23503") return null;
         throw e;
       }
     },

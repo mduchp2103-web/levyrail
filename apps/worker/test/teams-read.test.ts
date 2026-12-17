@@ -8,8 +8,10 @@ import {
   TEAMS_GRAPH_HOST,
   TEAMS_LOGIN_HOST,
   type TeamsReadContext,
+  TeamsReadConfigError,
   teamsMessage,
   teamsReader,
+  teamsReaderFromEnv,
 } from "../src/verify/teams-read.js";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
@@ -496,5 +498,65 @@ describe("teamsMessage", () => {
       "2026-12-17T10:02:00Z",
       "1",
     ]);
+  });
+});
+
+describe("teams read: C4's nits on #1608", () => {
+  it("the cool-off answers with the code of the refusals: no_credential after 401s, scope_missing after 403s", async () => {
+    const t = setup({ graph: () => response(401) });
+    for (let i = 0; i < 3; i++) await t.reader.read(req(), ctx());
+    const before = t.calls.length;
+    expect(await t.reader.read(req(), ctx())).toEqual({
+      result: "unavailable",
+      code: "no_credential",
+    });
+    expect(t.calls).toHaveLength(before);
+  });
+  it("a 404 does not end a run of refusals; only a good message read does", async () => {
+    const seq = [403, 403, 404, 403];
+    let i = 0;
+    const t = setup({ graph: () => response(seq[i++] ?? 403) });
+    for (let n = 0; n < 4; n++) await t.reader.read(req(), ctx());
+    const before = t.calls.length;
+    expect(await t.reader.read(req(), ctx())).toEqual({
+      result: "unavailable",
+      code: "scope_missing",
+    });
+    expect(t.calls).toHaveLength(before);
+  });
+});
+
+describe("teamsReaderFromEnv", () => {
+  const read = { devPrivateHosts: new Set<string>() };
+  const good = {
+    LEVYRAIL_TEAMS_CLIENT_ID: TEAM_B,
+    LEVYRAIL_TEAMS_CLIENT_SECRET: "s".repeat(20),
+  };
+  it("is off with neither variable, or both blank; a reader with both", () => {
+    expect(teamsReaderFromEnv({}, read)).toBeNull();
+    expect(
+      teamsReaderFromEnv({ LEVYRAIL_TEAMS_CLIENT_ID: "", LEVYRAIL_TEAMS_CLIENT_SECRET: " " }, read),
+    ).toBeNull();
+    expect(teamsReaderFromEnv(good, read)).not.toBeNull();
+  });
+  it("stops the start-up on one without the other, a client id that is not a GUID or a bad secret, and says no value", () => {
+    const bad = [
+      { LEVYRAIL_TEAMS_CLIENT_ID: TEAM_B },
+      { LEVYRAIL_TEAMS_CLIENT_SECRET: good.LEVYRAIL_TEAMS_CLIENT_SECRET },
+      { ...good, LEVYRAIL_TEAMS_CLIENT_ID: "not-a-guid" },
+      { ...good, LEVYRAIL_TEAMS_CLIENT_SECRET: `${"s".repeat(20)} x` },
+      { ...good, LEVYRAIL_TEAMS_CLIENT_SECRET: "short" },
+    ];
+    for (const env of bad) {
+      let message = "";
+      try {
+        teamsReaderFromEnv(env, read);
+      } catch (e) {
+        expect(e).toBeInstanceOf(TeamsReadConfigError);
+        message = (e as Error).message;
+      }
+      expect(message).not.toBe("");
+      expect(message).not.toContain("s".repeat(8));
+    }
   });
 });
