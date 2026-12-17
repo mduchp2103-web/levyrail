@@ -32,6 +32,7 @@ import { ReceiptPage } from "./Receipt.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
+import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { type BrandingApi, createBrandingApi } from "./branding.js";
 import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
@@ -197,6 +198,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWebhooksApi(api),
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
+      ...createReportExportApi(api),
     }),
     [api, planned],
   );
@@ -592,7 +594,8 @@ function route(
     MembersApi &
     WebhooksApi &
     WebhookDeliveriesApi &
-    VerifiedRateApi,
+    VerifiedRateApi &
+    ReportExportApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -613,7 +616,8 @@ function route(
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
-  if (path === REPORT_PATH) return <Report api={api} branding={api} />;
+  if (path === REPORT_PATH)
+    return <Report api={api} branding={api} exporter={{ api, role: sessionRole(session) }} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
   if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
   if (path === WEBHOOKS_PATH && webhooksOn())
