@@ -3479,7 +3479,7 @@
       "get": {
         "operationId": "exportMonthlyReport",
         "summary": "The month's actions of the session's client as one CSV file, recorded before it is sent (session, admin; spec §4.12b)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3593,7 +3593,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, session_required (a key), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {

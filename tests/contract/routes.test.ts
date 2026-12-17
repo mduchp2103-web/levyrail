@@ -30,6 +30,7 @@ const app = createApp({
   branding: {} as never,
   webhooks: {} as never,
   webhookDeliveries: {} as never,
+  reportExport: {} as never,
   clients: {} as never,
   rateLimit: {
     ipHashKey: "k".repeat(32),
