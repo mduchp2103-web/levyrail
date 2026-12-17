@@ -26,27 +26,28 @@ ALTER TABLE "outbox_deliveries" ADD CONSTRAINT "outbox_deliveries_resent_by"
 ALTER TABLE "webhook_endpoint_events" ADD CONSTRAINT "webhook_endpoint_events_user"
   CHECK (("kind" = 'auto_deactivated') = ("user_id" IS NULL)) NOT VALID;
 --> statement-breakpoint
--- A URL is at most 2048 characters (§2.1). NOT VALID for the same reason.
+-- A URL is at most 2048 characters (§2.1). Validated: a longer row of before would otherwise be
+-- re-checked on its next switch and could never be switched off, so the migration fails instead.
 ALTER TABLE "webhook_endpoints" ADD CONSTRAINT "webhook_endpoints_url_length"
-  CHECK (char_length("url") <= 2048) NOT VALID;
+  CHECK (char_length("url") <= 2048);
 --> statement-breakpoint
 -- The same-org check of 0012 gains the two person columns: a user of another org is never written.
 CREATE OR REPLACE FUNCTION check_outbox_same_org() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF TG_TABLE_NAME = 'inbox_processing' THEN
-    IF org_of('inbox_events', NEW.inbox_event_id) IS DISTINCT FROM NEW.org_id THEN PERFORM reject_cross_org('inbox_event_id'); END IF;
+    IF public.org_of('inbox_events', NEW.inbox_event_id) IS DISTINCT FROM NEW.org_id THEN PERFORM public.reject_cross_org('inbox_event_id'); END IF;
   ELSIF TG_TABLE_NAME = 'inbox_events' THEN
-    IF NEW.payload_pii_id IS NOT NULL AND org_of('pii_values', NEW.payload_pii_id) IS DISTINCT FROM NEW.org_id THEN PERFORM reject_cross_org('payload_pii_id'); END IF;
+    IF NEW.payload_pii_id IS NOT NULL AND public.org_of('pii_values', NEW.payload_pii_id) IS DISTINCT FROM NEW.org_id THEN PERFORM public.reject_cross_org('payload_pii_id'); END IF;
   ELSIF TG_TABLE_NAME = 'webhook_endpoints' THEN
-    IF org_of('pii_values', NEW.secret_pii_id) IS DISTINCT FROM NEW.org_id THEN PERFORM reject_cross_org('secret_pii_id'); END IF;
+    IF public.org_of('pii_values', NEW.secret_pii_id) IS DISTINCT FROM NEW.org_id THEN PERFORM public.reject_cross_org('secret_pii_id'); END IF;
   ELSIF TG_TABLE_NAME = 'webhook_endpoint_events' THEN
-    IF org_of('webhook_endpoints', NEW.endpoint_id) IS DISTINCT FROM NEW.org_id THEN PERFORM reject_cross_org('endpoint_id'); END IF;
-    IF NEW.user_id IS NOT NULL AND org_of('users', NEW.user_id) IS DISTINCT FROM NEW.org_id THEN PERFORM reject_cross_org('user_id'); END IF;
+    IF public.org_of('webhook_endpoints', NEW.endpoint_id) IS DISTINCT FROM NEW.org_id THEN PERFORM public.reject_cross_org('endpoint_id'); END IF;
+    IF NEW.user_id IS NOT NULL AND public.org_of('users', NEW.user_id) IS DISTINCT FROM NEW.org_id THEN PERFORM public.reject_cross_org('user_id'); END IF;
   ELSE
-    IF org_of('outbox_events', NEW.outbox_event_id) IS DISTINCT FROM NEW.org_id THEN PERFORM reject_cross_org('outbox_event_id'); END IF;
-    IF org_of('webhook_endpoints', NEW.endpoint_id) IS DISTINCT FROM NEW.org_id THEN PERFORM reject_cross_org('endpoint_id'); END IF;
-    IF NEW.resent_by_user_id IS NOT NULL AND org_of('users', NEW.resent_by_user_id) IS DISTINCT FROM NEW.org_id THEN PERFORM reject_cross_org('resent_by_user_id'); END IF;
+    IF public.org_of('outbox_events', NEW.outbox_event_id) IS DISTINCT FROM NEW.org_id THEN PERFORM public.reject_cross_org('outbox_event_id'); END IF;
+    IF public.org_of('webhook_endpoints', NEW.endpoint_id) IS DISTINCT FROM NEW.org_id THEN PERFORM public.reject_cross_org('endpoint_id'); END IF;
+    IF NEW.resent_by_user_id IS NOT NULL AND public.org_of('users', NEW.resent_by_user_id) IS DISTINCT FROM NEW.org_id THEN PERFORM public.reject_cross_org('resent_by_user_id'); END IF;
   END IF;
   RETURN NEW;
 END
@@ -60,6 +61,12 @@ CREATE FUNCTION create_webhook_endpoint(p_id uuid, p_org uuid, p_user uuid, p_ur
                                         p_event_types text[], p_secret_pii_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
+  -- The count below must see a create or switch that committed while this one waited for the
+  -- lock: only a fresh snapshot per statement does (READ COMMITTED).
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'webhook endpoints are changed only in a READ COMMITTED transaction'
+      USING ERRCODE = 'invalid_transaction_state';
+  END IF;
   -- The org is the caller's (rule 2): the app sets it from the credential, never from a body.
   IF p_org IS NULL OR NOT public.app_org_visible(p_org) THEN
     RAISE EXCEPTION 'organization % not found', p_org USING ERRCODE = 'no_data_found';
@@ -78,7 +85,7 @@ BEGIN
   IF (SELECT count(*) FROM public.webhook_endpoints w WHERE w.org_id = p_org) >= 50
      OR (SELECT count(*) FROM public.webhook_endpoints w WHERE w.org_id = p_org AND w.active) >= 5 THEN
     RAISE EXCEPTION 'too_many_endpoints: at most 5 active endpoints and 50 in all per organization'
-      USING ERRCODE = 'LRH01';
+      USING ERRCODE = 'LRO01';
   END IF;
   INSERT INTO public.webhook_endpoints (id, org_id, url, secret_pii_id, event_types, active)
     VALUES (p_id, p_org, p_url, p_secret_pii_id, p_event_types, true);
@@ -101,6 +108,12 @@ DECLARE
   o uuid;
   e public.webhook_endpoints%ROWTYPE;
 BEGIN
+  -- The count below must see a create or switch that committed while this one waited for the
+  -- lock: only a fresh snapshot per statement does (READ COMMITTED).
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'webhook endpoints are changed only in a READ COMMITTED transaction'
+      USING ERRCODE = 'invalid_transaction_state';
+  END IF;
   SELECT w.org_id INTO o FROM public.webhook_endpoints w WHERE w.id = p_id;
   IF o IS NULL OR NOT public.app_org_visible(o) THEN
     RAISE EXCEPTION 'webhook endpoint % not found', p_id USING ERRCODE = 'no_data_found';
@@ -117,7 +130,7 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM public.webhook_endpoints w WHERE w.org_id = o AND w.active) >= 5 THEN
       RAISE EXCEPTION 'too_many_endpoints: at most 5 active endpoints per organization'
-        USING ERRCODE = 'LRH01';
+        USING ERRCODE = 'LRO01';
     END IF;
   END IF;
   PERFORM set_config('levyrail.webhook_active', 'on', true);

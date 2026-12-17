@@ -2,6 +2,7 @@
 // endpoint, the caps, the state `unknown` and the closed error codes. Two orgs (rules 2 and 16).
 import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type Db,
@@ -18,6 +19,19 @@ import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows
 
 const kek = kekFromBytes(randomBytes(32));
 const NOW = new Date("2026-12-17T10:00:00Z");
+
+/** Resolves once some session waits on an advisory lock: the other side reached the lock. */
+async function lockWaiter(db: Db): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    const [w] = await queryRows<{ n: number }>(
+      db,
+      sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`,
+    );
+    if ((w?.n ?? 0) > 0) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error("no session waited on the lock");
+}
 
 /** The SQLSTATE of a refused statement, from anywhere in Drizzle's cause chain. */
 async function sqlState(promise: Promise<unknown>): Promise<string> {
@@ -196,13 +210,13 @@ describePg("webhook endpoints: people, caps and closed codes (0123, real Postgre
         sqlState(make(100)).catch(() => "ok"),
         sqlState(make(101)).catch(() => "ok"),
       ]);
-      expect(both.sort()).toEqual(["LRH01", "ok"]);
-      expect(await sqlState(make(5))).toBe("LRH01");
+      expect(both.sort()).toEqual(["LRO01", "ok"]);
+      expect(await sqlState(make(5))).toBe("LRO01");
       const first = made[0];
       if (first === undefined) throw new Error("no endpoint");
       expect(await toggle(first.id, false)).toBe(true);
       const sixth = await make(6);
-      expect(await sqlState(toggle(first.id, true))).toBe("LRH01");
+      expect(await sqlState(toggle(first.id, true))).toBe("LRO01");
       expect(await toggle(sixth.id, false)).toBe(true);
       expect(await toggle(first.id, true)).toBe(true);
       // The refused attempts wrote nothing: one `created` per endpoint, no orphan secret.
@@ -244,15 +258,57 @@ describePg("webhook endpoints: people, caps and closed codes (0123, real Postgre
       });
       await fifthMade;
       const sixth = sqlState(withOrg(app, D, (tx) => mk(tx, 5)));
-      await new Promise((r) => setTimeout(r, 300));
+      await lockWaiter(pgx.admin);
       release();
       await fifth;
-      expect(await sixth).toBe("LRH01");
+      expect(await sixth).toBe("LRO01");
       const [n] = await queryRows<{ n: string }>(
         pgx.admin,
         sql`select count(*)::text as n from webhook_endpoints where org_id = ${D}::uuid and active`,
       );
       expect(n?.n).toBe("5");
+    });
+
+    it("two concurrent switch-ons at four active give one (the lock on the org)", async () => {
+      const S = await createOrg(pgx.admin, "Switch");
+      const W = await createUser(pgx.admin, S);
+      const ids: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        const e = await withOrg(app, S, (tx) =>
+          registerWebhookEndpoint(
+            tx,
+            kek,
+            S,
+            `https://sw-${String(i)}.example/h`,
+            ["action.execution"],
+            W,
+          ),
+        );
+        ids.push(e.id);
+        // Four stay on; the fifth and sixth are switched off as they are made.
+        if (i >= 4) await withOrg(app, S, (tx) => setWebhookEndpointActive(tx, e.id, W, false));
+      }
+      let release = (): void => undefined;
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      let firstDone = (): void => undefined;
+      const firstOn = new Promise<void>((r) => {
+        firstDone = r;
+      });
+      const first = withOrg(app, S, async (tx) => {
+        await setWebhookEndpointActive(tx, ids[4] ?? "", W, true);
+        firstDone();
+        await gate;
+      });
+      await firstOn;
+      const second = sqlState(
+        withOrg(app, S, (tx) => setWebhookEndpointActive(tx, ids[5] ?? "", W, true)),
+      );
+      await lockWaiter(pgx.admin);
+      release();
+      await first;
+      expect(await second).toBe("LRO01");
     });
 
     it("the 51st row is refused, active or not", async () => {
@@ -270,7 +326,7 @@ describePg("webhook endpoints: people, caps and closed codes (0123, real Postgre
         const e = await make(1000 + i);
         expect(await toggle(e.id, false)).toBe(true);
       }
-      expect(await sqlState(make(2000))).toBe("LRH01");
+      expect(await sqlState(make(2000))).toBe("LRO01");
       // Org A is not affected by org C's count.
       await expect(register("A", user.A, "a-after-caps")).resolves.toMatchObject({});
     });
@@ -371,6 +427,22 @@ describePg("webhook endpoints: people, caps and closed codes (0123, real Postgre
       await append("A", p, 2, { status: "pending", attempt: 0, resentBy: user.A });
     });
 
+    it("the first row of a pair is never a resend", async () => {
+      const e = await register("B", user.B, "b-first");
+      const [ev] = await queryRows<{ id: string }>(
+        pgx.admin,
+        sql`insert into outbox_events (id, org_id, event) values (gen_random_uuid(), ${org.B}::uuid,
+              ${JSON.stringify({ id: `execution:${uuidv7()}`, type: "action.execution" })}::jsonb) returning id`,
+      );
+      const state = await sqlState(
+        pgx.admin.execute(
+          sql`insert into outbox_deliveries (id, org_id, outbox_event_id, endpoint_id, seq, attempt, status, next_attempt_at, resent_by_user_id)
+              values (gen_random_uuid(), ${org.B}::uuid, ${ev?.id ?? ""}::uuid, ${e.id}::uuid, 0, 0, 'pending', now(), ${user.B}::uuid)`,
+        ),
+      );
+      expect(state).toBe("23514");
+    });
+
     it("an endpoint event names a person, except `auto_deactivated`; never another org's", async () => {
       const e = await register("B", user.B, "b-events");
       const add = (kind: string, u: string | null) =>
@@ -385,7 +457,7 @@ describePg("webhook endpoints: people, caps and closed codes (0123, real Postgre
       await add("auto_deactivated", null);
     });
 
-    it("the three checks of 0123 that rows written before may break are NOT VALID", async () => {
+    it("the two checks of 0123 that rows written before may break are NOT VALID; the others are validated", async () => {
       const rows = await queryRows<{ conname: string; convalidated: boolean }>(
         pgx.admin,
         sql`select conname, convalidated from pg_constraint
@@ -397,9 +469,68 @@ describePg("webhook endpoints: people, caps and closed codes (0123, real Postgre
         { conname: "outbox_deliveries_error_known", convalidated: false },
         { conname: "outbox_deliveries_resent_by", convalidated: true },
         { conname: "webhook_endpoint_events_user", convalidated: false },
-        { conname: "webhook_endpoints_url_length", convalidated: false },
+        { conname: "webhook_endpoints_url_length", convalidated: true },
       ]);
     });
+  });
+
+  it("only READ COMMITTED: a snapshot older than the lock would miss a committed endpoint", async () => {
+    const pool = new pg.Pool({ ...pgx.adminPool.options, max: 2 });
+    pool.on("connect", (c) => {
+      void c.query("set role levyrail_app");
+    });
+    const c = await pool.connect();
+    const run = async (q: string, args: unknown[]) => {
+      await c.query("begin isolation level repeatable read");
+      await c.query("select set_config('app.org_id', $1, true)", [org.A]);
+      try {
+        return await sqlState(c.query(q, args));
+      } finally {
+        await c.query("rollback");
+      }
+    };
+    try {
+      expect(
+        await run(
+          "select create_webhook_endpoint($1::uuid, $2::uuid, $3::uuid, 'https://rr.example/h', '{action.execution}', $1::uuid)",
+          [uuidv7(), org.A, user.A],
+        ),
+      ).toBe("25000");
+      const R = await createOrg(pgx.admin, "Repeatable");
+      const V = await createUser(pgx.admin, R);
+      const e = await withOrg(app, R, (tx) =>
+        registerWebhookEndpoint(tx, kek, R, "https://rr.example/h", ["action.execution"], V),
+      );
+      expect(
+        await run("select set_webhook_endpoint_active($1::uuid, $2::uuid, false)", [e.id, V]),
+      ).toBe("25000");
+    } finally {
+      c.release();
+      await pool.end();
+    }
+  });
+
+  it("a temporary table of the caller does not shadow the functions' reads", async () => {
+    const c = new pg.Client({ connectionString: pgx.adminPool.options.connectionString });
+    await c.connect();
+    try {
+      await c.query("set role levyrail_app");
+      // A fake `users` in which org B's user is a user of org A.
+      await c.query("create temp table users (id uuid, org_id uuid)");
+      await c.query("insert into pg_temp.users values ($1, $2)", [user.B, org.A]);
+      await c.query("begin");
+      await c.query("select set_config('app.org_id', $1, true)", [org.A]);
+      const state = await sqlState(
+        c.query(
+          "select create_webhook_endpoint($1::uuid, $2::uuid, $3::uuid, 'https://tmp.example/h', '{action.execution}', $1::uuid)",
+          [uuidv7(), org.A, user.B],
+        ),
+      );
+      await c.query("rollback");
+      expect(state).toBe("23503");
+    } finally {
+      await c.end();
+    }
   });
 
   it("the functions: the old switch is gone; the app may call the two new ones, PUBLIC neither", async () => {

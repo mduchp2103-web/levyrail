@@ -211,7 +211,7 @@ export const sendWebhook: SendWebhook = async (req) => {
   return { status: res.status };
 };
 
-export type DeliveryOutcome = "delivered" | "retry" | "failed";
+export type DeliveryOutcome = "delivered" | "retry" | "failed" | "unknown";
 
 /**
  * Sends one claimed delivery, signed with Standard Webhooks (`webhook-id` = the event id, the
@@ -249,15 +249,20 @@ export async function deliver(
   // A closed code only (ADR-028 §2.5; the CHECK of 0123), never the receiver's or the
   // transport's text. The classification of §2.5 comes with the bounded sender (step 4).
   let error: DeliveryError | null = null;
+  let thrown = false;
   try {
     statusCode = (await send({ url: prepared.ep.url, headers, body })).status;
     if (statusCode < 200 || statusCode >= 300) error = "http";
-  } catch (e) {
-    error = e instanceof Error && e.name === "TimeoutError" ? "timeout" : "connect";
+  } catch {
+    // Whether the request left is not known here (rule 5): `unknown`, never sent again by the
+    // worker. The bounded sender of step 4 tells a known failure apart with its closed code.
+    thrown = true;
   }
   let status: DeliveryOutcome = "delivered";
   let nextAttemptAt: Date | null = null;
-  if (error !== null) {
+  if (thrown) {
+    status = "unknown";
+  } else if (error !== null) {
     const next = new Date(now.getTime() + retryDelaySeconds(claim.attempt) * 1000);
     if (next.getTime() > prepared.ev.createdAt.getTime() + RETRY_WINDOW_MS) {
       status = "failed";
