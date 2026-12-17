@@ -35,7 +35,7 @@ describe("a Discord read on the receipt", () => {
       getActionReceipt: async (id: string): Promise<ActionReceipt> =>
         ({
           ...(await fake.getActionReceipt(id)),
-          type: "stripe.refund",
+          type: "discord.post_message",
           verification: {
             planned_checks: ["connector_read"],
             status: "UNKNOWN",

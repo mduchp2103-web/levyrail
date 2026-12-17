@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0130, the record of an audit export (ADR-027 §2.7; AC-X4, AC-X9,
+// REAL POSTGRES: migration 0131, the record of an audit export (ADR-027 §2.7; AC-X4, AC-X9,
 // AC-X10). One function writes it, for a person's admin or owner of exactly the session's org;
 // no runtime role reads or writes the table; it is append-only; the erasure deletes the org's rows
 // and no other org's.
@@ -14,7 +14,7 @@ const ERASED =
   /content_erased: the content of this organization was erased; report_export_events takes no new row/;
 const SHAPE = /a month YYYY-MM and 0 to 50000 rows/;
 
-describePg("report_export_events (0130, real Postgres)", () => {
+describePg("report_export_events (0131, real Postgres)", () => {
   let pgx: FreshPostgres;
   const org = {} as Record<"A" | "B", string>;
   const owner = {} as Record<"A" | "B", string>;
