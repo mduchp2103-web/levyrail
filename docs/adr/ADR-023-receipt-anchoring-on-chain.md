@@ -578,8 +578,9 @@ only. It sends the anchor wallet's own signed transactions, and nothing else.
     transfer.
   - The bounded-http limits and the origin rules of ADR-019 §2.7 apply.
 
-`chain_read` (ADR-019 §2.7) gains `eth_getTransactionByHash` for EVM, and `getSignatureStatuses`
-and `getBlockHeight` for Solana. All three are reads; the methods it refuses stay refused.
+`chain_read` (ADR-019 §2.7) gains `eth_getTransactionByHash` for EVM, and `getSignatureStatuses`,
+`getBlockHeight` and `getEpochInfo` (the finalized bank's slot and height, each at `finalized`
+only) for Solana. All four are reads; the methods it refuses stay refused.
 
 ### 5.4 Keys, wallets and the published addresses
 
