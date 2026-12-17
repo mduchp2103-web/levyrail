@@ -124,9 +124,10 @@ the worker PR: the form of `body.content` Graph returns for a post made with `co
   them; the team is read from the released row), and X joins the new account's list, in one
   transaction. The rest of the old account is untouched, and an account left with no team is
   revoked. A person can therefore move only the teams they own, which they could already remove the
-  app from (and which a team owner can already do anything to). A verification that is in
-  flight when its team moves reads the new state: the old org's account no longer holds the team,
-  so the read ends `no_credential` with no Graph request, never a pass or a fail. The alternatives, release when the
+  app from (and which a team owner can already do anything to). A verification whose binding is
+  read after the move commits ends `no_credential` with no Graph request; one that read the
+  binding before the move finishes its one read as the old org's, which held the team when the
+  action ran. The alternatives, release when the
   app is no longer installed in the team, or require a checked tenant administrator role (a `wids`
   value in the ID token) for a move, are D-t5's other options.
 

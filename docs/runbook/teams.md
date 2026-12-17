@@ -23,7 +23,7 @@ Verifier`. Supported account types: **Accounts in any organizational directory (
 
 ## 2. Build and install the Teams app
 
-1. Make a Teams app manifest with the application id of step 1 as the web application id and, in
+1. Make a Teams app manifest with the application id of step 1 as `webApplicationInfo.id` and, in
    `authorization.permissions.resourceSpecific`, exactly one entry:
    `{ "name": "ChannelMessage.Read.Group", "type": "Application" }`. Declare no other permission.
 2. Zip the manifest with its two icons and upload it in Teams: **Apps** → **Manage your apps** →
