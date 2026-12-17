@@ -11,6 +11,7 @@ import {
   resendWebhookDelivery,
   sendWebhookPing,
   setWebhookEndpointActive,
+  type WebhookDeliveryCursor,
   webhookDeliveryStates,
   withOrg,
 } from "../src/index.js";
@@ -313,7 +314,7 @@ describePg("webhook test, resend and deliveries list (0136, real Postgres)", () 
     const one = await list(a.org, { limit: 2 });
     const last = one[1];
     if (last === undefined) throw new Error("no row");
-    const two = await list(a.org, { limit: 2, after: { occurredAt: last.occurredAt, eventId: last.eventId, endpointId: last.endpointId } }); // prettier-ignore
+    const two = await list(a.org, { limit: 2, after: last.cursor });
     expect([...one, ...two].map((r) => r.eventId)).toEqual(all.map((r) => r.eventId));
     expect((await list(a.org, { limit: 100, state: "failed" })).map((r) => r.eventId)).toEqual([
       e2,
@@ -329,6 +330,33 @@ describePg("webhook test, resend and deliveries list (0136, real Postgres)", () 
         ),
       ),
     ).rejects.toThrow();
+  });
+
+  it("the cursor keeps microseconds: two events in one millisecond are both listed across two pages", async () => {
+    const a = await tenant("ListUs");
+    const ids = [`execution:${crypto.randomUUID()}`, `execution:${crypto.randomUUID()}`];
+    // the second is stored 0.4 ms before the first, in the same millisecond
+    for (const [id, at] of [
+      [ids[0], "2026-12-17T10:00:00.000900Z"],
+      [ids[1], "2026-12-17T10:00:00.000500Z"],
+    ] as const)
+      // prettier-ignore
+      await admin(
+        sql`with e as (insert into outbox_events (id, org_id, event, created_at)
+                       values (gen_random_uuid(), ${a.org}::uuid, jsonb_build_object('id', ${id}::text, 'type', 'action.execution'), ${at}::timestamptz)
+                       returning id)
+            insert into outbox_deliveries (id, org_id, outbox_event_id, endpoint_id, seq, attempt, status, next_attempt_at)
+            select gen_random_uuid(), ${a.org}::uuid, e.id, ${a.endpoint}::uuid, 0, 0, 'pending', now() from e`,
+      );
+    const list = (after: WebhookDeliveryCursor | null) =>
+      withOrg(app, a.org, (tx) => webhookDeliveryStates(tx, { limit: 1, after }));
+    const [p1] = await list(null);
+    if (p1 === undefined) throw new Error("no row");
+    expect(p1.cursor.at).toBe("2026-12-17T10:00:00.000900Z");
+    const [p2] = await list(p1.cursor);
+    if (p2 === undefined) throw new Error("the second row was skipped");
+    expect([p1.eventId, p2.eventId]).toEqual(ids);
+    expect(await list(p2.cursor)).toEqual([]);
   });
 
   it("privileges: the three functions are the tenant role's; the shared check is nobody's", async () => {
