@@ -508,11 +508,15 @@ describe("the static sites: one origin for the dashboard, security headers, no t
     expect(routes.map((r) => [r.type, r.source])).toEqual([
       ["rewrite", "/v1/*"],
       ["rewrite", "/public/*"],
+      ["rewrite", "/.well-known/levyrail-receipt-keys.json"],
       ["rewrite", "/*"],
     ]);
     expect(routes[0]?.destination).toBe("https://levyrail-api.onrender.com/v1/*");
     expect(routes[1]?.destination).toBe("https://levyrail-api.onrender.com/public/*");
-    expect(routes[2]?.destination).toBe("/index.html");
+    expect(routes[2]?.destination).toBe(
+      "https://levyrail-api.onrender.com/.well-known/levyrail-receipt-keys.json",
+    );
+    expect(routes[3]?.destination).toBe("/index.html");
     expect(service("levyrail-web").staticPublishPath).toBe("apps/web/dist");
     expect(service("levyrail-web").buildCommand).toContain("pnpm install --frozen-lockfile");
   });
