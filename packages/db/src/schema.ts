@@ -3331,6 +3331,11 @@ export const CONNECTOR_PROVIDERS = [
   "slack",
   "webflow",
   "search_console",
+  "hubspot",
+  "airtable",
+  "mailchimp",
+  "discord",
+  "teams",
 ] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 
@@ -3373,15 +3378,35 @@ export const connectorAccounts = pgTable(
      * and connects anew.
      */
     needsReconnectAt: tstz("needs_reconnect_at"),
+    /**
+     * HubSpot and Mailchimp only (connector set B): the provider's own account id (the HubSpot
+     * portal, the Mailchimp account), as the API proved it at connect. Null for every other provider.
+     */
+    providerAccountId: text("provider_account_id"),
+    /**
+     * Airtable and Mailchimp only (connector set B): the objects the person allowed at connect (Airtable
+     * bases, Mailchimp audiences). A read names one of these or is `account_mismatch`. Set only at
+     * connect; to change it the person revokes and connects anew. Null for every other provider.
+     */
+    allowedObjectIds: text("allowed_object_ids").array(),
   },
   (t) => [
-    // One live account per org and provider; for Search Console one per site (ADR-011b §2.5).
+    // One live account per org and provider. Search Console: one per site (ADR-011b §2.5); Discord
+    // and Teams: one per guild or tenant (ADR-029 §2.4, ADR-030 §2.4).
     uniqueIndex("connector_accounts_live_unique")
       .on(t.orgId, t.provider)
-      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} <> 'search_console'`),
+      .where(
+        sql`${t.revokedAt} IS NULL AND ${t.provider} NOT IN ('search_console', 'discord', 'teams')`,
+      ),
     uniqueIndex("connector_accounts_live_site_unique")
       .on(t.orgId, t.provider, t.host)
-      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} = 'search_console'`),
+      .where(
+        sql`${t.revokedAt} IS NULL AND ${t.provider} IN ('search_console', 'discord', 'teams')`,
+      ),
+    // A Discord guild is bound to one org at a time, across orgs (ADR-029 §2.3).
+    uniqueIndex("connector_accounts_discord_guild_unique")
+      .on(t.provider, t.host)
+      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} = 'discord'`),
     unique("connector_accounts_credential_ref_unique").on(t.credentialRef),
     oneOf("connector_accounts", t.provider, "provider", CONNECTOR_PROVIDERS),
     check(
@@ -3394,7 +3419,29 @@ export const connectorAccounts = pgTable(
         THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$'
         WHEN 'search_console'
         THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$'
+        WHEN 'mailchimp'
+        THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z]{2,3}[0-9]{1,2}\\.api\\.mailchimp\\.com$'
+        WHEN 'discord'
+        THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[0-9]{17,20}$'
+        WHEN 'teams'
+        THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         ELSE ${t.host} IS NULL END`,
+    ),
+    check(
+      "connector_accounts_provider_account_id",
+      sql`CASE ${t.provider} WHEN 'hubspot'
+        THEN ${t.providerAccountId} IS NOT NULL AND ${t.providerAccountId} ~ '^[0-9]{1,20}$'
+        WHEN 'mailchimp'
+        THEN ${t.providerAccountId} IS NOT NULL AND ${t.providerAccountId} ~ '^[0-9a-z]{1,64}$'
+        ELSE ${t.providerAccountId} IS NULL END`,
+    ),
+    check(
+      "connector_accounts_allowed_object_ids",
+      sql`CASE ${t.provider} WHEN 'airtable'
+        THEN connector_ids_ok(${t.allowedObjectIds}, '^app[A-Za-z0-9]{14}$', 50)
+        WHEN 'mailchimp'
+        THEN connector_ids_ok(${t.allowedObjectIds}, '^[0-9a-z]{1,20}$', 20)
+        ELSE ${t.allowedObjectIds} IS NULL END`,
     ),
     check("connector_accounts_ref", sql`${t.credentialRef} = 'connector/' || ${t.id}::text`),
     check(
