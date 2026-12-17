@@ -350,6 +350,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
       { what: "defer_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
       { what: "finish_anchor_job(uuid,uuid)", privilege: "EXECUTE" },
       { what: "queue_anchor_build()", privilege: "EXECUTE" },
+      { what: "queue_weekly_report(uuid)", privilege: "EXECUTE" },
       { what: "receipt_sign_input(uuid,uuid)", privilege: "EXECUTE" },
       {
         what: "record_anchor_attempt(uuid,uuid,text,bytea,text,bigint,bigint,text,bigint)",
@@ -371,6 +372,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         what: "record_verification(uuid,uuid,jsonb,timestamp with time zone)",
         privilege: "EXECUTE",
       },
+      { what: "weekly_report_orgs()", privilege: "EXECUTE" },
     ]);
     const can = await queryRows<{ role: string; run: boolean; row: boolean }>(
       pgx.admin,
