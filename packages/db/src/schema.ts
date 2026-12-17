@@ -111,6 +111,9 @@ export const organizations = pgTable("organizations", {
   parentOrgId: uuid("parent_org_id").references((): AnyPgColumn => organizations.id),
   name: text("name").notNull(),
   createdAt: createdAt(),
+  // ADR-022 §2.4: Levyrail's own demo account and staging seeds, left out of the public numbers.
+  // Set only by the table owner (guard trigger, 0131).
+  internal: boolean("internal").notNull().default(false),
 });
 
 export const jurisdictions = pgTable("jurisdictions", {
@@ -2399,6 +2402,11 @@ export const actionEvents = pgTable(
     index("action_events_bad_end_idx")
       .on(t.recordedAt, t.orgId)
       .where(sql`${t.axis} = 'execution' AND ${t.toStatus} IN ('FAILED', 'UNKNOWN')`),
+    // The receipt builder reads an action's latest verification event (0116). This index pins that
+    // read to that one event, whatever the statistics say (0130).
+    index("action_events_verification_by_action")
+      .on(t.actionId, t.seq)
+      .where(sql`${t.axis} = 'verification'`),
     check("action_events_actor", sql`(${t.actorKind} = 'system') = (${t.actorId} IS NULL)`),
   ],
 );
