@@ -109,6 +109,11 @@ const notServed = [
   // ADR-017 (spec §6.3b): planned by C3 in #1306; C2's route PR moves it to `sweptBySession`
   // (another org's user id, a personless user and an unknown id give the same generic 404).
   "PUT /v1/members/{user_id}/role",
+  // ADR-028 §2.6 (spec §4.19): planned by C3 in #1538; C2's route PR moves them to
+  // `sweptBySession` (another org's endpoint or event, and an unknown id, give the same 404).
+  "POST /v1/webhooks/endpoints/{id}/state",
+  "POST /v1/webhooks/endpoints/{id}/test",
+  "POST /v1/webhooks/deliveries/{event_id}/resend",
 ] as const;
 
 const spec = JSON.parse(
