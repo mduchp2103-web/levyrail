@@ -79,7 +79,13 @@ export interface AnchorChainSender {
   finalizedNonce(): Promise<bigint | null>;
   /** Builds and signs the record of §5.1; a Base nonce is given, Solana reads its blockhash. */
   sign(record: AnchorRecordFields, nonce: bigint | null): Promise<SignedAnchorAttempt>;
-  /** Sends the recorded bytes, once. Resolves on the node's answer; throws when there is none. */
+  /**
+   * Sends the recorded bytes, once. Resolves only on the node's acceptance (its success answer,
+   * the transaction's own hash or signature); throws on anything else: no answer, a timeout, a
+   * non-2xx, a malformed answer, or a JSON-RPC error such as "already known" or "nonce too low".
+   * A throw is never a known no-send: the job records the attempt as sent without an answer and
+   * never calls send again for it (rule 5); the check job reads the chain. Bounded in time.
+   */
   send(signed: SignedAnchorAttempt): Promise<void>;
 }
 
