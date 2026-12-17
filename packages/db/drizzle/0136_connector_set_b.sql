@@ -14,7 +14,7 @@
 --   list from the row, never from a payload (rule 2).
 -- No new table, so no new RLS: the existing policies cover the new columns.
 CREATE FUNCTION connector_ids_ok(ids text[], pattern text, max int) RETURNS boolean
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT ids IS NOT NULL
      AND cardinality(ids) BETWEEN 1 AND max
      AND array_ndims(ids) = 1
