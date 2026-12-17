@@ -1,11 +1,12 @@
 // docs/lev-002/api-spec.md §5: the OpenAPI document and the registered routes agree.
-import { API_KEY_SCOPES } from "@levyrail/db";
+import { API_KEY_SCOPES, kekFromBytes } from "@levyrail/db";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { FakeEmailSender } from "../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../src/auth/human-check.js";
 import { dbBrandingStore } from "../src/db-branding-store.js";
 import { dbConnectFlowStore } from "../src/db-connect-flow-store.js";
 import { dbSlackInstallStore } from "../src/db-slack-install-store.js";
+import { dbWebhookStore } from "../src/db-webhook-store.js";
 import { buildOpenApi, createApp } from "../src/index.js";
 import { PEPPER, call, setupActions } from "./actions-harness.js";
 
@@ -45,6 +46,7 @@ const wiredApp = () =>
     chat: { codeKey: new Uint8Array(32) },
     emailChecks: { emailSender: new FakeEmailSender(), appOrigin: "https://app.example.com" },
     branding: dbBrandingStore(t.db),
+    webhooks: dbWebhookStore(t.db, kekFromBytes(Buffer.alloc(32, 7))),
     clients: {} as never,
     rateLimit: {
       ipHashKey: "k".repeat(32),
