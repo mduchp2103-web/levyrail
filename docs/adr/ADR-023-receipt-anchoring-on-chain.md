@@ -449,8 +449,11 @@ that Levyrail has not changed it since, because any change gives another leaf.
     a refused one (`anchor_off reason=addresses_refused`, refused whole, never trimmed) turns
     anchoring off. A chain is on only when its key's derived address equals that chain's open
     entry (`until` null) and that entry's `from` has passed at start-up. Otherwise it reads
-    `anchor_chain_off chain=<id> reason=address_not_published`, with no address. A rotation
-    therefore publishes the new entry first, then restarts the worker with the new key.
+    `anchor_chain_off chain=<id> reason=address_not_published`, with no address. The check runs
+    once, at start-up. A rotation therefore publishes the new entry, with its `from` at or before
+    the restart, on the API and the worker (the same value on both, runbook anchor-wallets.md),
+    then restarts the worker with the new key. A rotation published ahead of time leaves the chain
+    off until a restart after its `from` (it fails closed).
   - A proof names its chain by CAIP-2, so a test-network anchor is never shown as mainnet.
 
 ### 5.2 Sources and finality (reused from ADR-019 §2.4, §2.6 and ADR-019a §3)

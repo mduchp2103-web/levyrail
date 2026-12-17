@@ -105,6 +105,23 @@ describe("anchorSetup and the published anchor addresses (#1628)", () => {
     );
   });
 
+  it("a list in any order is accepted, as the API sorts it before its check", () => {
+    const closed: Entry = { chain: BASE_T, address: OTHER_BASE, from: "2026-10-01T00:00:00Z", until: "2026-11-01T00:00:00Z" }; // prettier-ignore
+    for (const list of [
+      [open(SOL_T, SOL_ADDRESS), open(BASE_T, BASE_ADDRESS)],
+      [open(BASE_T, BASE_ADDRESS), open(SOL_T, SOL_ADDRESS), closed],
+    ]) {
+      const s = withList(list);
+      expect([...s.senders.keys()]).toEqual([BASE_T, SOL_T]);
+    }
+  });
+
+  it("the size limit: a list of exactly 32,768 characters is read, one more is refused", () => {
+    const json = JSON.stringify(PUBLISHED);
+    expect(setup(json + " ".repeat(32_768 - json.length)).senders.size).toBe(2);
+    expect(setup(json + " ".repeat(32_769 - json.length)).notes).toEqual(["anchor_off reason=addresses_refused"]); // prettier-ignore
+  });
+
   it("an unset list turns anchoring off", () => {
     for (const list of [undefined, "", "  "]) {
       const s = setup(list);
@@ -161,5 +178,8 @@ describe("anchorSetup and the published anchor addresses (#1628)", () => {
     expect(ok.senders.size).toBe(2);
     const mixed = anchorSetup({ ...prod, LEVYRAIL_ANCHOR_ADDRESSES: JSON.stringify([...mainnets, open(BASE_T, BASE_ADDRESS)]) }, {}, NOW); // prettier-ignore
     expect(mixed.notes).toEqual(["anchor_off reason=addresses_refused"]);
+    // a list of test networks only, in production: refused by the network rule itself
+    const tests = anchorSetup({ ...prod, LEVYRAIL_ANCHOR_ADDRESSES: JSON.stringify(PUBLISHED) }, {}, NOW); // prettier-ignore
+    expect(tests.notes).toEqual(["anchor_off reason=addresses_refused"]);
   });
 });
