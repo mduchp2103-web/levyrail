@@ -3,8 +3,8 @@
 // row-level security on and one `FOR SELECT TO levyrail_app USING (true)` policy. The smoke check
 // accepts that one policy by table AND policy name, and nothing wider: the same text on another
 // table or under another name, for another command or role, or on a table that has an org_id, stays
-// a finding. The table is created here by hand (its migration is a later PR). Two tenants and two
-// sites are seeded as in rls-smoke.pg.test.ts (rule 16).
+// a finding. The table is the migrated one (0122); each case changes it in with_ and restores it.
+// Two tenants and two sites are seeded as in rls-smoke.pg.test.ts (rule 16).
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -78,6 +78,8 @@ const globalTable = (table: string) => `
 const dropTable = (table: string) => `drop table if exists public.${table}`;
 const READ = "receipt_anchor_batches";
 const READ_POLICY = "receipt_anchor_batches_read";
+/** The migrated policy, as 0122 creates it. */
+const readPolicy = `create policy ${READ_POLICY} on public.${READ} for select to levyrail_app using (true);`;
 
 describe.skipIf(adminUrl === undefined)("rls-smoke: the reviewed global read policy", () => {
   beforeAll(async () => {
@@ -125,18 +127,9 @@ describe.skipIf(adminUrl === undefined)("rls-smoke: the reviewed global read pol
   });
 
   it("the reviewed table with the reviewed policy is no finding, and is counted as a policy", async () => {
-    await superuser((c) =>
-      c.query(
-        `${globalTable(READ)} create policy ${READ_POLICY} on public.${READ} for select to levyrail_app using (true);`,
-      ),
-    );
-    try {
-      expect(await findings()).toEqual([]);
-      const policies = (await smoke()).find((f) => f.check === "policies");
-      expect(policies?.ok).toBe(true);
-    } finally {
-      await superuser((c) => c.query(dropTable(READ)));
-    }
+    expect(await findings()).toEqual([]);
+    const policies = (await smoke()).find((f) => f.check === "policies");
+    expect(policies?.ok).toBe(true);
   });
 
   it("the same policy text on another table is a finding (it was reviewed by name)", async () => {
@@ -151,8 +144,8 @@ describe.skipIf(adminUrl === undefined)("rls-smoke: the reviewed global read pol
 
   it("the reviewed table under another policy name is a finding", async () => {
     const found = await with_(
-      `${globalTable(READ)} create policy zz_other_name on public.${READ} for select to levyrail_app using (true);`,
-      dropTable(READ),
+      `alter policy ${READ_POLICY} on public.${READ} rename to zz_other_name;`,
+      `alter policy zz_other_name on public.${READ} rename to ${READ_POLICY};`,
     );
     expect(found.join("\n")).toMatch(
       new RegExp(`policy zz_other_name on ${READ} has a shape that was not reviewed`),
@@ -161,9 +154,12 @@ describe.skipIf(adminUrl === undefined)("rls-smoke: the reviewed global read pol
 
   it("the reviewed name for ALL commands is a finding: its USING would cover writes too", async () => {
     const found = await with_(
-      `${globalTable(READ)} grant insert on public.${READ} to levyrail_app;
+      `drop policy ${READ_POLICY} on public.${READ};
+       grant insert on public.${READ} to levyrail_app;
        create policy ${READ_POLICY} on public.${READ} for all to levyrail_app using (true);`,
-      dropTable(READ),
+      `drop policy ${READ_POLICY} on public.${READ};
+       revoke insert on public.${READ} from levyrail_app;
+       ${readPolicy}`,
     );
     expect(found.join("\n")).toMatch(
       new RegExp(`policy ${READ_POLICY} on ${READ} has a shape that was not reviewed`),
@@ -172,8 +168,8 @@ describe.skipIf(adminUrl === undefined)("rls-smoke: the reviewed global read pol
 
   it("the reviewed name granted to PUBLIC instead of the tenant role is a finding", async () => {
     const found = await with_(
-      `${globalTable(READ)} create policy ${READ_POLICY} on public.${READ} for select to public using (true);`,
-      dropTable(READ),
+      `alter policy ${READ_POLICY} on public.${READ} to public;`,
+      `alter policy ${READ_POLICY} on public.${READ} to levyrail_app;`,
     );
     expect(found.join("\n")).toMatch(
       new RegExp(`policy ${READ_POLICY} on ${READ} has a shape that was not reviewed`),
@@ -182,8 +178,8 @@ describe.skipIf(adminUrl === undefined)("rls-smoke: the reviewed global read pol
 
   it("the reviewed name with a condition other than true is a finding", async () => {
     const found = await with_(
-      `${globalTable(READ)} create policy ${READ_POLICY} on public.${READ} for select to levyrail_app using (leaves > 0);`,
-      dropTable(READ),
+      `alter policy ${READ_POLICY} on public.${READ} using (tree_size > 0);`,
+      `alter policy ${READ_POLICY} on public.${READ} using (true);`,
     );
     expect(found.join("\n")).toMatch(
       new RegExp(`policy ${READ_POLICY} on ${READ} has a shape that was not reviewed`),
@@ -192,11 +188,8 @@ describe.skipIf(adminUrl === undefined)("rls-smoke: the reviewed global read pol
 
   it("the reviewed name on a table that has an org_id is a finding: a `true` read would show every tenant's rows", async () => {
     const found = await with_(
-      `create table public.${READ} (id bigint primary key, org_id uuid not null, root text not null);
-       alter table public.${READ} enable row level security;
-       grant select on public.${READ} to levyrail_app;
-       create policy ${READ_POLICY} on public.${READ} for select to levyrail_app using (true);`,
-      dropTable(READ),
+      `alter table public.${READ} add column org_id uuid;`,
+      `alter table public.${READ} drop column org_id;`,
     );
     expect(found.join("\n")).toMatch(
       new RegExp(`policy ${READ_POLICY} on ${READ} has a shape that was not reviewed`),
@@ -205,20 +198,18 @@ describe.skipIf(adminUrl === undefined)("rls-smoke: the reviewed global read pol
 
   it("the reviewed table with row-level security switched off is a finding, whatever its policy says", async () => {
     const found = await with_(
-      `${globalTable(READ)} create policy ${READ_POLICY} on public.${READ} for select to levyrail_app using (true);
-       alter table public.${READ} disable row level security;`,
-      dropTable(READ),
+      `alter table public.${READ} disable row level security;`,
+      `alter table public.${READ} enable row level security;`,
     );
     expect(found.join("\n")).toMatch(new RegExp(`${READ} has no row-level security`));
   });
 
   it("an extra permissive policy on the reviewed table is judged on its own and is a finding", async () => {
     const found = await with_(
-      `${globalTable(READ)}
-       create policy ${READ_POLICY} on public.${READ} for select to levyrail_app using (true);
-       grant insert on public.${READ} to levyrail_app;
+      `grant insert on public.${READ} to levyrail_app;
        create policy zz_extra_insert on public.${READ} for insert to levyrail_app with check (true);`,
-      dropTable(READ),
+      `drop policy zz_extra_insert on public.${READ};
+       revoke insert on public.${READ} from levyrail_app;`,
     );
     expect(found.join("\n")).toMatch(
       new RegExp(`policy zz_extra_insert on ${READ} has a shape that was not reviewed`),
