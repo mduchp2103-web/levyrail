@@ -120,7 +120,7 @@ describe("reserve a place on a paid plan (ADR-022 §4; api-spec §6.6c)", () => 
       plan: "plan_2",
       clients: 3,
       consent: true,
-      consent_text_version: "plan-reservation-v0",
+      consent_text_version: "plan-reservation-v1",
       human_check: "tok-1",
     });
     expect(Object.keys(calls[0]?.body as object).sort()).toEqual(
