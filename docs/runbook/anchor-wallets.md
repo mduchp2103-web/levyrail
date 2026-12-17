@@ -193,5 +193,22 @@ To move to a new address (a leaked key, or a planned change):
 - The format of `LEVYRAIL_ANCHOR_KEY_*` and the key-generation commands (C1).
 - The ops role and script that call `record_anchor_manual` (actions `clear_key_alert`, rebroadcast, replacement), and the exact read
   of `receipt_anchor_attempts` (C1, ADR-023 §6).
-- How the maintainer sweeps or moves a float safely (§5.2), and the backup retention window that ADR-023 §6 leaves to this
-  runbook for erased salts (C1 states the backup facts; C2 writes them here).
+- How the maintainer sweeps or moves a float safely (§5.2).
+
+## 9. Backup window for erased salts (ADR-023 §6)
+
+An erased org's salts are deleted from the live database at once; a copy stays in a backup until that backup expires. The window,
+as read from the Render dashboard and Render's documentation on 17/12 (workspace plan Hobby, one database `levyrail-db`):
+
+| Copy                                                | Kept                 | Source                                              |
+| --------------------------------------------------- | -------------------- | --------------------------------------------------- |
+| Point-in-time recovery of `levyrail-db`             | 3 days               | Render, Hobby plan                                  |
+| Logical backups (exports made by hand in Render)    | 7 days               | Render, "regardless of your workspace plan"         |
+| `levyrail-backup` job (encrypted dumps, own bucket) | none now (suspended) | `infra/backup/daily.sh`; see below if it is resumed |
+
+So the longest copy Render keeps is **7 days**, and the claim "Levyrail can no longer prove it" holds 7 days after an erasure. If
+the `levyrail-backup` job is ever resumed, its defaults keep 14 daily and 8 weekly dumps (the oldest about 56 days), which is
+longer than the 30 days the privacy text promises. Before resuming it, set `BACKUP_KEEP_WEEKLY=4` in its environment (the script
+accepts 4 as the minimum): the oldest dump is then at most 28 days old, and this window becomes 28 days. Any manual export kept
+longer than 7 days is deleted by the maintainer. After a restore from a backup, re-apply the erasures made after that backup
+before the service opens again (`docs/lev-010/spec-erasure.md` §7).
