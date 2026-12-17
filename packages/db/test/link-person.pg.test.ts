@@ -59,6 +59,12 @@ describePg("link-person: a new user of an org for a person who never signed in",
   };
   const count = async (q: ReturnType<typeof sql>) =>
     (await queryRows<{ n: string }>(pgx.admin, q))[0]?.n;
+  /** Every `user_linked` account event (rule 3), as (org, user) pairs. */
+  const linkedEvents = () =>
+    queryRows<{ org_id: string; user_id: string }>(
+      pgx.admin,
+      sql`select org_id, user_id from auth_events where kind = 'user_linked' order by occurred_at, id`,
+    );
 
   it("the first sign-in of the linked address opens that org, as its new user, with role approver by default", async () => {
     const linked = await linkPerson(pgx.admin, org.A, "  Approver@Example.TEST\n");
@@ -70,6 +76,10 @@ describePg("link-person: a new user of an org for a person who never signed in",
       sql`select role, org_id from users where id = ${linked.userId}::uuid`,
     );
     expect(u).toEqual({ role: "approver", org_id: org.A });
+    // Rule 3: exactly one account event, in the same transaction, naming the new user.
+    expect((await linkedEvents()).filter((e) => e.user_id === linked.userId)).toEqual([
+      { org_id: org.A, user_id: linked.userId },
+    ]);
     // No signup happened: org B and every other org are untouched; no sample workspace.
     expect(await count(sql`select count(*)::text as n from organizations`)).toBe("2");
     expect(await count(sql`select count(*)::text as n from users where org_id = ${org.B}::uuid`)).toBe("0"); // prettier-ignore
@@ -77,16 +87,32 @@ describePg("link-person: a new user of an org for a person who never signed in",
 
   it("an address that already belongs to a person is refused, and nothing is written", async () => {
     const before = await signIn("used@example.test"); // signup: a sample workspace
+    const events = (await linkedEvents()).length;
     await expect(linkPerson(pgx.admin, org.B, "used@example.test")).rejects.toBeInstanceOf(
       LinkUsageError,
     );
     expect(await count(sql`select count(*)::text as n from users where org_id = ${org.B}::uuid`)).toBe("0"); // prettier-ignore
     expect((await signIn("used@example.test")).orgId).toBe(before.orgId);
+    expect(await linkedEvents()).toHaveLength(events);
+  });
+
+  it("an admin or owner is named for its role, with its own one event", async () => {
+    const C = await createOrg(pgx.admin, "C");
+    const linked = await linkPerson(pgx.admin, C, "owner-link@example.test", "owner");
+    const [u] = await queryRows<{ display_name: string; role: string }>(
+      pgx.admin,
+      sql`select display_name, role from users where id = ${linked.userId}::uuid`,
+    );
+    expect(u).toEqual({ display_name: "Demo owner", role: "owner" });
+    expect((await linkedEvents()).filter((e) => e.user_id === linked.userId)).toEqual([
+      { org_id: C, user_id: linked.userId },
+    ]);
   });
 
   it("refuses an unknown, a locked or an erased org, a bad id and a bad address, writing nothing", async () => {
     const people = () => count(sql`select count(*)::text as n from people`);
     const n = await people();
+    const events = (await linkedEvents()).length;
     const refused = (o: string, a = "x1@example.test") =>
       expect(linkPerson(pgx.admin, o, a)).rejects.toBeInstanceOf(LinkUsageError);
     await refused("00000000-0000-4000-8000-000000000000");
@@ -113,6 +139,7 @@ describePg("link-person: a new user of an org for a person who never signed in",
     await refused(erased);
     expect(await people()).toBe(m);
     expect(Number(m) - Number(n)).toBe(1); // only the erasure fixture's own person
+    expect(await linkedEvents()).toHaveLength(events);
   });
 
   it("stores only what the API's normalizeEmail would present at sign-in, and refuses the rest", () => {
@@ -145,6 +172,7 @@ describePg("link-person: a new user of an org for a person who never signed in",
   });
 
   it("a concurrent first sign-in of the same address wins, and the script refuses with nothing written", async () => {
+    const events = (await linkedEvents()).length;
     const c = await pgx.adminPool.connect();
     try {
       await c.query("begin");
@@ -165,6 +193,7 @@ describePg("link-person: a new user of an org for a person who never signed in",
       c.release();
     }
     expect(await count(sql`select count(*)::text as n from users where org_id = ${org.B}::uuid`)).toBe("0"); // prettier-ignore
+    expect(await linkedEvents()).toHaveLength(events);
   });
 
   it("the runtime roles cannot do it: a user with a person is the owner's to write", async () => {

@@ -61,14 +61,15 @@ async function rows<T>(db: Db, q: ReturnType<typeof sql>): Promise<T[]> {
  * Creates the person of `address` and a new user of `orgId` for them, in one transaction of the
  * owner's connection. Refuses (`LinkUsageError`, nothing written) when the address already
  * belongs to a person (their oldest user would stay theirs) or the org is unknown, erased or
- * locked. The person is new, so this user is their only one: sign-in opens `orgId`.
+ * locked. The person is new, so this user is their only one: sign-in opens `orgId`. The
+ * account event `user_linked` is written in the same transaction (rule 3).
  */
 export async function linkPerson(
   owner: Db,
   orgId: string,
   address: string,
   role: LinkRole = "approver",
-  displayName = "Demo approver",
+  displayName = `Demo ${role}`,
 ): Promise<LinkedPerson> {
   if (!UUID.test(orgId)) throw new LinkUsageError("the org id must be a lower-case uuid");
   if (!(LINK_ROLES as readonly string[]).includes(role))
@@ -104,6 +105,11 @@ export async function linkPerson(
           returning id`,
     );
     if (user === undefined) throw new Error("the user was not inserted");
+    // Rule 3: the account event in the same transaction (0125), naming the new user.
+    await tx.execute(
+      sql`insert into auth_events (id, org_id, kind, user_id, occurred_at)
+          values (gen_random_uuid(), ${orgId}::uuid, 'user_linked', ${user.id}::uuid, now())`,
+    );
     return { userId: user.id, orgId };
   });
 }
