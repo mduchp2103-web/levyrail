@@ -265,6 +265,13 @@ export const PROBLEMS = {
     title: "The organization's policy changed since it was read",
     retryable: false,
   },
+  // ADR-027 §2.7: the month is over 50 000 rows or 32 MiB; the problem has `rows`. Nothing is sent
+  // or recorded. Not retryable: the same month fails the same way.
+  export_too_large: {
+    status: 422,
+    title: "The month has too many actions for one export file",
+    retryable: false,
+  },
   // Sandbox keys (ADR-014 §2.4, §2.6; docs/api-spec-v1.md §4.16): nothing is written.
   sandbox_type_unsupported: {
     status: 422,
