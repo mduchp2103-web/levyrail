@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { withOrg } from "../src/index.js";
+import { AnchorDbError, anchorJobInput, withOrg } from "../src/index.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
@@ -219,5 +219,35 @@ describePg("anchor_job_input (0133, real Postgres)", () => {
     expect(await sqlstate(input({ job: send.job, token: randomUUID() }))).toBe("55P03");
     await q("update receipt_anchor_jobs set lease_until = now() - interval '1 second' where id = $1", [send.job]); // prettier-ignore
     expect(await sqlstate(input(send))).toBe("55P03");
+  });
+
+  it("anchorJobInput: bigints, dates and the root's bytes; a refusal is AnchorDbError with its code", async () => {
+    const { b, root, period } = await batch();
+    const send = await claimed(b, BASE);
+    const claim = { jobId: send.job, claimToken: send.token };
+    expect(await anchorJobInput(pgx.worker, claim)).toEqual({
+      chain: BASE,
+      period,
+      treeSize: 16,
+      root: new Uint8Array(root),
+      anchored: false,
+      attempts: [],
+    });
+    const from = evm();
+    const id = await attempt(send, BASE, from, 2n ** 62n);
+    const got = await anchorJobInput(pgx.worker, claim);
+    expect(got.attempts).toHaveLength(1);
+    const [a] = got.attempts;
+    expect([a?.attemptId, a?.attempt, a?.fromAddress, a?.nonce, a?.lastValidBlockHeight, a?.sentAt]).toEqual([id, 1, from, 2n ** 62n, null, null]); // prettier-ignore
+    expect(a?.recordedAt).toBeInstanceOf(Date);
+    expect(Math.abs((a?.recordedAt.getTime() ?? 0) - Date.now())).toBeLessThan(60_000);
+    const sol = await claimed((await batch()).b, SOLANA);
+    await attempt(sol, SOLANA, b58(44));
+    const s = await anchorJobInput(pgx.worker, { jobId: sol.job, claimToken: sol.token });
+    expect([s.attempts[0]?.nonce, s.attempts[0]?.lastValidBlockHeight]).toEqual([null, 1000n]);
+    const build = await claimed(null, null, "anchor_build");
+    const err = await anchorJobInput(pgx.worker, { jobId: build.job, claimToken: build.token }).catch((e: unknown) => e); // prettier-ignore
+    expect(err).toBeInstanceOf(AnchorDbError);
+    expect((err as AnchorDbError).code).toBe("23514");
   });
 });
