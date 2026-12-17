@@ -5,6 +5,7 @@ import { FakeEmailSender } from "../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../src/auth/human-check.js";
 import { dbBrandingStore } from "../src/db-branding-store.js";
 import { dbConnectFlowStore } from "../src/db-connect-flow-store.js";
+import { dbReportExportStore } from "../src/db-report-export-store.js";
 import { dbSlackInstallStore } from "../src/db-slack-install-store.js";
 import { buildOpenApi, createApp } from "../src/index.js";
 import { PEPPER, call, setupActions } from "./actions-harness.js";
@@ -45,6 +46,7 @@ const wiredApp = () =>
     chat: { codeKey: new Uint8Array(32) },
     emailChecks: { emailSender: new FakeEmailSender(), appOrigin: "https://app.example.com" },
     branding: dbBrandingStore(t.db),
+    reportExport: dbReportExportStore(t.db),
     clients: {} as never,
     rateLimit: {
       ipHashKey: "k".repeat(32),

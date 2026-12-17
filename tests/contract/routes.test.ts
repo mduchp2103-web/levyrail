@@ -28,6 +28,7 @@ const app = createApp({
   },
   telegram: { webhookSecret: "w".repeat(32) },
   branding: {} as never,
+  reportExport: {} as never,
   clients: {} as never,
   rateLimit: {
     ipHashKey: "k".repeat(32),
