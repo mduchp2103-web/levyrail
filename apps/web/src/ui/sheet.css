@@ -144,3 +144,7 @@
     animation: none;
   }
 }
+/* The drawer holds a Sidebar, which brings its own padding and ground. */
+.lr-sheet--start .lr-sheet-body {
+  padding: 0;
+}
