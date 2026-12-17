@@ -344,6 +344,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
     );
     expect(own).toEqual([
       { what: "anchor_batch_input(uuid,uuid)", privilege: "EXECUTE" },
+      { what: "anchor_job_input(uuid,uuid)", privilege: "EXECUTE" },
       { what: "anchor_next_nonce(uuid,uuid,text,bigint)", privilege: "EXECUTE" },
       { what: "claim_anchor_jobs(integer,integer,text[])", privilege: "EXECUTE" },
       { what: "defer_anchor_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
