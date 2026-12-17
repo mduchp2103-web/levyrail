@@ -17,6 +17,10 @@ classifiers = [
   "Typing :: Typed",
 ]
 
+[project.optional-dependencies]
+# Only `levyrail.verify_receipt` needs it (Ed25519, ADR-018 §6); the base package needs nothing.
+verify = ["cryptography>=42"]
+
 [project.urls]
 Source = "https://github.com/mduchp2103-web/levyrail/tree/main/sdks/python"
 

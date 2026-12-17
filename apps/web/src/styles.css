@@ -1306,6 +1306,36 @@ html.no-splash #splash {
 [data-region="reservation-status"] {
   min-height: 3.5em;
 }
+/* The reservation form: each field's label above its box, the box the form's width; each plan and
+   the consent box a whole row of at least 44px, the text beside the control, so a tap on the words
+   picks it and two choices never run together. The form is capped at 34rem, so on a wide screen a
+   box stays the width of an address, not of the page. */
+.reserve-form {
+  max-width: 34rem;
+}
+.reserve-form > label {
+  display: block;
+}
+.reserve-form > label > input:not([type="checkbox"]) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 6px 0 0;
+}
+.reserve-form fieldset label,
+.reserve-form > label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 0;
+  margin: 0;
+}
+.reserve-form fieldset label > input,
+.reserve-form > label > input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+}
 
 /* Members (C8, ADR-017): each row's status line is always there and one line high, so an answer
    moves nothing, without the empty margins of a paragraph. */
