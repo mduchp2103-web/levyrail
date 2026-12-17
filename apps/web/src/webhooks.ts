@@ -55,7 +55,6 @@ const hasExactly = (x: Record<string, unknown>, keys: readonly string[]) =>
 const UUID =
   /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
-const TYPES = new Set<string>([...WEBHOOK_EVENTS.map(([t]) => t), "*"]);
 
 export function isWebhookEndpoint(x: unknown): x is WebhookEndpoint {
   if (!isObject(x)) return false;
@@ -69,7 +68,8 @@ export function isWebhookEndpoint(x: unknown): x is WebhookEndpoint {
     url.length > 0 &&
     url.length <= 2048 &&
     Array.isArray(types) &&
-    types.every((t) => typeof t === "string" && TYPES.has(t)) &&
+    // An open set (spec §1.9): a type this page does not know is shown as it is, never refused.
+    types.every((t) => typeof t === "string" && t.length > 0) &&
     typeof active === "boolean" &&
     (why === null || why === "person" || why === "failing") &&
     // An endpoint that is on has no reason to be off.
