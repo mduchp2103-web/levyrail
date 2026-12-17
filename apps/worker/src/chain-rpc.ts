@@ -1,0 +1,128 @@
+// The worker's transport for the chain ports (ADR-019 §2.7, ADR-023 §5.3): one JSON-RPC call to
+// one configured source, as a bounded POST (allowed host = the source's own, checked and pinned
+// address, verified certificate, one deadline, a size cap, never a redirect, never retried here).
+// The two ports differ only in their check: `chain_read` sends what `checkedCall` returns for the
+// source's family, `anchor_send` what the anchor port's check returns for the anchor wallet. Each
+// sends the call the check rebuilt, never the one it was given, and only to a source the loader
+// made from the worker's environment. The URL is revealed only at the moment of sending and
+// reaches no answer, log or error: an answer carries `ok` and the result, or a fixed code.
+import { type BoundedGetOptions, boundedPostJson } from "@levyrail/bounded-http";
+import {
+  type ChainCall,
+  type ChainReadAnswer,
+  type ChainSource,
+  checkedBaseSendCall,
+  checkedCall,
+  checkedSolanaSendCall,
+  isConfiguredSource,
+} from "@levyrail/connectors-verified/chain";
+
+/** One call to one source; the answer never holds the URL. */
+export type ChainRpcPort = (source: ChainSource, call: ChainCall) => Promise<ChainReadAnswer>;
+
+/** The whole call, lookup to last byte (ADR-019 §2.7). */
+export const CHAIN_RPC_TIMEOUT_MS = 10_000;
+/** A Solana `getTransaction` is a few kB; anything near this is not an answer we read. */
+export const CHAIN_RPC_MAX_BYTES = 1024 * 1024;
+/** The largest magnitude of a JSON-RPC error code kept: the spec's codes fit in 32 bits. */
+const MAX_RPC_CODE = 2 ** 31;
+
+export type ChainRpcOptions = Partial<
+  Pick<BoundedGetOptions, "devPrivateHosts" | "timeoutMs" | "maxBytes" | "lookup" | "env" | "ca">
+>;
+
+type Check = (source: ChainSource, call: ChainCall) => ChainCall | null;
+
+const refused: ChainReadAnswer = Object.freeze({ result: "unavailable", code: "refused" });
+const unreachable: ChainReadAnswer = Object.freeze({ result: "unavailable", code: "unreachable" });
+const unusable = (rpcCode?: number): ChainReadAnswer =>
+  Object.freeze(
+    rpcCode === undefined
+      ? { result: "unavailable", code: "unusable" }
+      : { result: "unavailable", code: "unusable", rpc_code: rpcCode },
+  );
+
+const isRecord = (x: unknown): x is Record<string, unknown> =>
+  typeof x === "object" && x !== null && !Array.isArray(x);
+
+/** The JSON-RPC answer to request id 1: its result, or an error with its code only. */
+export const readRpcBody = (body: Buffer): ChainReadAnswer => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body.toString("utf8"));
+  } catch {
+    return unusable();
+  }
+  if (!isRecord(parsed) || parsed.jsonrpc !== "2.0" || parsed.id !== 1) return unusable();
+  if (Object.hasOwn(parsed, "error")) {
+    const code = isRecord(parsed.error) ? parsed.error.code : undefined;
+    return typeof code === "number" && Number.isInteger(code) && Math.abs(code) <= MAX_RPC_CODE
+      ? unusable(code)
+      : unusable();
+  }
+  if (!Object.hasOwn(parsed, "result")) return unusable();
+  return Object.freeze({ result: "ok", value: parsed.result });
+};
+
+const port =
+  (check: Check, o: ChainRpcOptions): ChainRpcPort =>
+  async (source, given) => {
+    if (!isConfiguredSource(source)) return refused;
+    let c: ChainCall | null;
+    try {
+      c = check(source, given);
+    } catch {
+      c = null;
+    }
+    if (c === null) return refused;
+    const link = source.url.reveal();
+    let host: string;
+    try {
+      host = new URL(link).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    } catch {
+      return unreachable;
+    }
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: c.method, params: c.params });
+    try {
+      const read = await boundedPostJson(
+        link,
+        {
+          allowedHosts: new Set([host]),
+          devPrivateHosts: o.devPrivateHosts ?? new Set<string>(),
+          timeoutMs: o.timeoutMs ?? CHAIN_RPC_TIMEOUT_MS,
+          maxBytes: o.maxBytes ?? CHAIN_RPC_MAX_BYTES,
+          ...(o.lookup === undefined ? {} : { lookup: o.lookup }),
+          ...(o.env === undefined ? {} : { env: o.env }),
+          ...(o.ca === undefined ? {} : { ca: o.ca }),
+        },
+        body,
+      );
+      if (read.kind !== "response") return read.error === "too_large" ? unusable() : unreachable;
+      // A JSON-RPC error may come with any status; anything else outside 2xx is not an answer.
+      const answer = readRpcBody(read.body);
+      if (read.status >= 200 && read.status <= 299) return answer;
+      return answer.result === "unavailable" && answer.rpc_code !== undefined
+        ? answer
+        : unreachable;
+    } catch {
+      // never the error itself: a transport's message may echo the URL
+      return unreachable;
+    }
+  };
+
+/** The `chain_read` port (ADR-019 §2.7): reads only, per the source's family. */
+export const chainReadPort = (o: ChainRpcOptions = {}): ChainRpcPort =>
+  port((source, call) => checkedCall(source.family, call), o);
+
+/**
+ * The `anchor_send` port (ADR-023 §5.3) of one anchor wallet: the reads and the one send the
+ * anchor port allows for `anchorAddress`, on the source's own network.
+ */
+export const anchorSendPort = (anchorAddress: string, o: ChainRpcOptions = {}): ChainRpcPort =>
+  port(
+    (source, call) =>
+      source.family === "evm"
+        ? checkedBaseSendCall(source.network, anchorAddress, call)
+        : checkedSolanaSendCall(anchorAddress, call),
+    o,
+  );
