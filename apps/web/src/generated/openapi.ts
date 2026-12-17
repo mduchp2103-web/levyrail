@@ -2725,7 +2725,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             url: string;
-            event_types: (("action.approval_requested" | "action.authorization" | "action.execution" | "action.verification" | "action.verification_mismatch" | "kill_switch.changed") | "*")[];
+            event_types: string[];
             active: boolean;
             disabled_reason: ("person" | "failing") | null;
             /** Format: date-time */
@@ -2736,7 +2736,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 url: string;
-                event_types: (("action.approval_requested" | "action.authorization" | "action.execution" | "action.verification" | "action.verification_mismatch" | "kill_switch.changed") | "*")[];
+                event_types: ("action.approval_requested" | "action.authorization" | "action.execution" | "action.verification" | "action.verification_mismatch" | "kill_switch.changed" | "*")[];
                 active: boolean;
                 disabled_reason: ("person" | "failing") | null;
                 /** Format: date-time */
@@ -2748,7 +2748,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 url: string;
-                event_types: (("action.approval_requested" | "action.authorization" | "action.execution" | "action.verification" | "action.verification_mismatch" | "kill_switch.changed") | "*")[];
+                event_types: ("action.approval_requested" | "action.authorization" | "action.execution" | "action.verification" | "action.verification_mismatch" | "kill_switch.changed" | "*")[];
                 active: boolean;
                 disabled_reason: ("person" | "failing") | null;
                 /** Format: date-time */
@@ -2758,15 +2758,14 @@ export interface components {
         };
         WebhookDelivery: {
             event_id: string;
-            /** @enum {string} */
-            type: "action.approval_requested" | "action.authorization" | "action.execution" | "action.verification" | "action.verification_mismatch" | "kill_switch.changed" | "webhook.ping";
+            type: string;
             /** Format: uuid */
             endpoint_id: string;
             /** @enum {string} */
             state: "pending" | "claimed" | "retry" | "delivered" | "failed" | "unknown";
             attempt: number;
             last_status: number | null;
-            error: ("destination_refused" | "connect" | "tls" | "timeout" | "too_large" | "redirect" | "http" | "lease_lost" | "endpoint_inactive" | "erased" | "other") | null;
+            error: string | null;
             /** Format: date-time */
             occurred_at: string;
             next_attempt_at: string | null;
@@ -5184,7 +5183,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not_found (generic body: another org's endpoint or event, no such id, or a pair with no delivery) */
+            /** @description not_found (generic body: another org's endpoint, or no such id) */
             404: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
@@ -5296,7 +5295,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not_found (generic body: another org's endpoint or event, no such id, or a pair with no delivery) */
+            /** @description not_found (generic body: another org's endpoint, or no such id) */
             404: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
