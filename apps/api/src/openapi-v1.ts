@@ -901,7 +901,7 @@ const DEFS: readonly Def[] = [
     scope: "policies:write",
     request: "PutPolicyRequest",
     forbiddenCodes:
-      "wrong_principal_kind (an agent key holding actions:read), forbidden_scope, csrf_failed (with a cookie), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked",
+      "in the order of refusals: wrong_principal_kind (an agent key holding actions:read) or forbidden_scope, insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it), csrf_failed (with a cookie); account_locked on every route",
     ok: [["201", "Published", "PublishPolicyResponse"]],
     errors: {
       "409":

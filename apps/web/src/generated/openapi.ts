@@ -3999,7 +3999,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description wrong_principal_kind (an agent key holding actions:read), forbidden_scope, csrf_failed (with a cookie), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked */
+            /** @description in the order of refusals: wrong_principal_kind (an agent key holding actions:read) or forbidden_scope, insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it), csrf_failed (with a cookie); account_locked on every route */
             403: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
