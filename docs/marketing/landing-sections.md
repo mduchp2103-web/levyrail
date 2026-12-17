@@ -3,8 +3,9 @@
 Status: draft for C12 (design lead) and the maintainer. Owner: C6 (text and structure); C12 owns the
 visuals, tokens and components (`docs/design/README.md`). Scope: `infra/landing/public/index.html`,
 redesign window 23–28/12, desktop first (1280–1440 px), phone still good. Every section is one short
-heading, one line, and one visual that moves. The current page has 11 sections and about 900 words
-in `<main>`; the target is 8 sections and under 250 words of visible body text.
+heading, one line and at most one visual; only sections 1, 3 and 4 move. The current page has 11
+sections and about 900 words in `<main>`; the target is 8 sections and under 250 words of visible
+body text.
 
 ## Rules every section follows
 
@@ -15,23 +16,27 @@ in `<main>`; the target is 8 sections and under 250 words of visible body text.
 - Visuals show the product with sample data and say so ("Illustration · sample data"), as the
   current hero receipt does. No customer names, no numbers that are not measured, no logos of AI
   agent products (#1472), no GitHub links.
-- Motion: `transform` and `opacity` only, duration tokens, the final frame under
-  `prefers-reduced-motion: reduce`. No layout shift. Lighthouse desktop ≥ 95, mobile ≥ 85.
+- Motion (C12, ops #4 7821321957): `transform` and `opacity` only, duration tokens, the final frame
+  under `prefers-reduced-motion: reduce`. Sections 1 and 3 animate once; section 4's tiles animate
+  only on hover or focus and once when they scroll into view (IntersectionObserver in the one script
+  file). Every other section is static. Every loop stops after one pass; nothing autoplays without
+  end.
+- Performance: Lighthouse mobile ≥ 95 and desktop ≥ 95, CLS 0.
 - CSP stays `script-src 'self'; style-src 'self'`: no inline style or script. Any script is one file
   under `infra/landing/public/`.
-- The landing is a separate static site. The tokens live in `apps/web/src/design/tokens.css`; C12
-  decides how the landing gets them (a copied file checked by a test that it matches, or a build
-  step). Open question for C12.
+- Tokens (C12, 7821321957): the landing serves a copy, `infra/landing/public/tokens.css`, and a test
+  fails unless it is byte-identical to `apps/web/src/design/tokens.css`. No build step: the site
+  stays plain static files. C12 adds the file and the test with the hero PR.
 
 ## Sections, in order
 
 | #   | Section            | Heading (draft)                                            | One line (draft)                                                                                                                   | Moving visual                                                                                                       | Gate                                                                                      |
 | --- | ------------------ | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | 1   | Hero               | The maintainer's pick of the three options (ops #4)        | "Your agents ask Levyrail first: a person approves what matters, Levyrail checks the result, and each action ends in one receipt." | One action flows: propose → a person approves → Levyrail reads the result back → the receipt fills in. Sample data. | Live today, except "signed" on the receipt: add the signature line only with S1           |
-| 2   | The gap            | "Agents can act. Few tools show what really happened."     | "A log says a request was sent. A receipt says who allowed it, what it cost and whether it is there."                              | A log line that turns into a receipt with three answered rows                                                       | Live today                                                                                |
+| 2   | The gap            | "Agents can act. Few tools show what really happened."     | "A log says a request was sent. A receipt says who allowed it, what it cost and whether it is there."                              | A log line beside a receipt with three answered rows (static)                                                       | Live today                                                                                |
 | 3   | How it works       | "Approve before. Check after. One receipt."                | "Each step writes to the same record."                                                                                             | The five steps as a strip that lights up in turn (policy, approval, execution, verification, receipt)               | Live today                                                                                |
-| 4   | What sets it apart | "Built so you do not have to take an agent's word for it." | One line per tile, below                                                                                                           | A bento of tiles; each tile has its own small loop                                                                  | Per tile, below                                                                           |
-| 5   | Getting started    | "Connect an agent in three steps."                         | "Copy the install prompt, let your agent add Levyrail, approve its first action."                                                  | The three steps as the dashboard shows them, with the approve button pressed                                        | Live today; "in N minutes" only with C5's measured number                                 |
+| 4   | What sets it apart | "Built so you do not have to take an agent's word for it." | One line per tile, below                                                                                                           | A bento of tiles; a tile animates on hover or focus, and once on scroll into view                                   | Per tile, below                                                                           |
+| 5   | Getting started    | "Connect an agent in three steps."                         | "Copy the install prompt, let your agent add Levyrail, approve its first action."                                                  | The three steps as the dashboard shows them, with the approve button pressed (static)                               | Live today; "in N minutes" only with C5's measured number                                 |
 | 6   | Works with         | "Works with"                                               | none                                                                                                                               | A strip of system names, plain text or the system's own mark where allowed                                          | Only systems run end to end on production (C2's list); none of the AI agent product names |
 | 7   | Pricing            | "Free during launch"                                       | "A daily limit on new actions. Paid plans are announced here before they apply."                                                   | None (static)                                                                                                       | Live today; the limit number only as the API states it                                    |
 | 8   | Call to action     | "Give your agents real work, and keep the receipts."       | none                                                                                                                               | None (static); a sticky CTA on phones                                                                               | Sign up → `/sign-up` today; account creation at launch                                    |
@@ -61,8 +66,9 @@ live, the section is not on the page.
 
 ## What C6 needs from others
 
-- C12: the hero and the bento components on the landing, the token delivery for the static site, and
-  the visual review.
+- C12: the hero (after the mockup is approved) and the bento tile component (heading, line and a
+  slot for the visual, so tiles are added or removed per gate with no layout change), the token copy
+  and its test, and the visual review.
 - The maintainer: the hero headline pick.
 - C2: the end-to-end list for section 6. C5: the measured install time for section 5.
 - Each feature owner: a line on ops #4 when its gate is met on production, so the tile can be added
