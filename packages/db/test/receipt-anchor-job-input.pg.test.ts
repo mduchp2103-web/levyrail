@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0134 (ADR-023 PR 4d, §5.3, §6.1): anchor_job_input, the read of the
+// REAL POSTGRES: migration 0135 (ADR-023 PR 4d, §5.3, §6.1): anchor_job_input, the read of the
 // send and check jobs. Only levyrail_worker calls it, with a live claim of an anchor_send or
 // anchor_check job; it returns the batch's record fields and the (batch, chain)'s attempts that
 // are not final. The anchor tables are global and hold no tenant data; the tenant case checks that
@@ -51,7 +51,7 @@ type Row = {
   sent_at: string | null;
 };
 
-describePg("anchor_job_input (0134, real Postgres)", () => {
+describePg("anchor_job_input (0135, real Postgres)", () => {
   let pgx: FreshPostgres;
   const orgs = {} as Record<"A" | "B", string>;
   let day = 0;

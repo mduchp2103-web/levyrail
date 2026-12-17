@@ -146,23 +146,37 @@ export interface ClaimedDelivery {
   readonly attempt: number;
 }
 
-/** Seconds a claim holds a delivery before another worker may take it over. */
-export const CLAIM_LEASE_SECONDS = 300;
+/**
+ * Takes up to `limit` due deliveries across orgs (ADR-028 §2.5), so several workers never send the
+ * same one. Each claim is a new `claimed` row, committed before the request is made, and it is the
+ * record of the attempt: a claim whose lease (120 seconds, fixed in the function and not an
+ * argument) has ended is closed `unknown` / `lease_lost` and never claimed again. At most 20
+ * deliveries of one org are in flight; a delivery of an inactive endpoint is closed `failed` /
+ * `endpoint_inactive` with no request. Run it in a READ COMMITTED transaction (the default).
+ */
+export async function claimDueDeliveries(db: Db, limit: number): Promise<ClaimedDelivery[]> {
+  return claimRows(await db.execute(sql`select * from claim_due_deliveries(${limit}::int)`));
+}
 
 /**
- * Takes up to `limit` due deliveries (FOR UPDATE SKIP LOCKED inside the database, across orgs),
- * so several workers never send the same one. Each claim is a new `claimed` row.
+ * The same claim at a time the caller names. The function behind it has no grant for the runtime
+ * roles (a worker's clock must not decide who is late), so only the owner can call it: tests,
+ * to move the clock.
  */
-export async function claimDueDeliveries(
+export async function claimDueDeliveriesAt(
   db: Db,
   limit: number,
   now: Date,
-  leaseSeconds: number = CLAIM_LEASE_SECONDS,
 ): Promise<ClaimedDelivery[]> {
-  const result: unknown = await db.execute(
-    sql`select * from claim_due_deliveries(${limit}::int, ${now.toISOString()}::timestamptz, ${leaseSeconds}::int)`,
+  return claimRows(
+    await db.execute(
+      sql`select * from claim_due_deliveries_at(${limit}::int, ${now.toISOString()}::timestamptz)`,
+    ),
   );
-  return (
+}
+
+const claimRows = (result: unknown): ClaimedDelivery[] =>
+  (
     result as {
       rows: {
         delivery_id: string;
@@ -181,7 +195,6 @@ export async function claimDueDeliveries(
     seq: r.seq,
     attempt: r.attempt,
   }));
-}
 
 /** First retry after 30 s, then doubling: 30 s, 1 min, 2 min, … */
 export const RETRY_BASE_SECONDS = 30;

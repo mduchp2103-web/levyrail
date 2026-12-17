@@ -298,7 +298,7 @@ export interface AnchorOpenAttempt {
   readonly sentAt: Date | null;
 }
 
-/** What a send or check job reads first (`anchor_job_input`, 0134). */
+/** What a send or check job reads first (`anchor_job_input`, 0135). */
 export interface AnchorJobInput {
   readonly chain: string;
   /** The record's period, `YYYY-MM-DD` (ADR-023 §5.1). */
@@ -326,7 +326,7 @@ const bigintOrNull = (fn: string, v: unknown): bigint | null => {
 };
 
 /**
- * `anchor_job_input` (0134): the claimed send or check job's batch fields and its (batch, chain)'s
+ * `anchor_job_input` (0135): the claimed send or check job's batch fields and its (batch, chain)'s
  * attempts that are not final. A build job is refused (`AnchorDbError` 23514); a claim that is
  * gone is `AnchorDbError` 55P03.
  */
