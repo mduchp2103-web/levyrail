@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0125 (ADR-023 PR 3b-iii, §2, §3, §6, §6.1): the build of a daily batch.
+// REAL POSTGRES: migration 0126 (ADR-023 PR 3b-iii, §2, §3, §6, §6.1): the build of a daily batch.
 // The test plays the worker: it reads anchor_batch_input, builds the RFC 9162 tree in TypeScript
 // (salted leaves, dummy padding, sorted by hash) and hands it to record_anchor_batch, which rebuilds
 // every leaf and path in SQL. Tenants A and B (an org, a site, an action each) sign; erasure, sandbox
@@ -15,6 +15,8 @@ import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows
 
 const BASE = "eip155:8453";
 const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+const BASE_SEPOLIA = "eip155:84532";
+const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 const DAY = 86_400_000;
 const sha = (...parts: Buffer[]) => createHash("sha256").update(Buffer.concat(parts)).digest();
 const leafHash = (data: Buffer) => sha(Buffer.from([0]), data);
@@ -82,7 +84,7 @@ const sqlstate = async (p: Promise<unknown>): Promise<string> => {
   throw new Error("the call succeeded");
 };
 
-describePg("receipt anchor batch build (0125, real Postgres)", () => {
+describePg("receipt anchor batch build (0126, real Postgres)", () => {
   let pgx: FreshPostgres;
   const ten = {} as Record<"A" | "B" | "C", Tenant & { action: string; sandbox: string }>;
   let kid = "";
@@ -390,6 +392,10 @@ describePg("receipt anchor batch build (0125, real Postgres)", () => {
     // Bad input that is not a tree at all.
     expect(await sqlstate(record(j, t, { chains: "{}" }))).toBe("23514");
     expect(await sqlstate(record(j, t, { chains: `{${BASE},${BASE}}` }))).toBe("23514");
+    // A test network and a mainnet in one batch (C4 S1 on #1531): both mixes are refused.
+    expect(await sqlstate(record(j, t, { chains: `{${BASE},${SOLANA_DEVNET}}` }))).toBe("23514");
+    expect(await sqlstate(record(j, t, { chains: `{${BASE},${BASE_SEPOLIA}}` }))).toBe("23514");
+    expect(await stored()).toBe(0);
     expect(await sqlstate(record(j, t, { leaves: { a: 1 } }))).toBe("23514");
     // The right tree is accepted.
     await record(j, t);
@@ -435,7 +441,23 @@ describePg("receipt anchor batch build (0125, real Postgres)", () => {
     expect(await stored()).toBe(0);
   });
 
+  it("the test networks alone make a batch, one send job each", async () => {
+    await sign("A", 1);
+    await sign("B", 1);
+    const j = await buildJob();
+    const t = buildTree(await input(j));
+    await record(j, t, { chains: `{${BASE_SEPOLIA},${SOLANA_DEVNET}}` });
+    expect(await stored()).toBe(1);
+    const sends = await q<{ chain: string }>(
+      "select chain from receipt_anchor_jobs where kind = 'anchor_send' order by chain",
+    );
+    expect(sends.rows.map((r) => r.chain)).toEqual([BASE_SEPOLIA, SOLANA_DEVNET]);
+  });
+
+  // 2^20 rows is too many for a test: the cap is lowered to 2 inside this case's own transaction,
+  // and the real constant is pinned by the catalog read at its start.
   it("the cap: more eligible signatures than the cap before the cut is refused (LRA06), never folded", async () => {
+    expect((await q<{ c: number }>("select anchor_cap() as c")).rows[0]?.c).toBe(1048576);
     for (const k of ["A", "B", "A"] as const) await sign(k, 2);
     const j = await buildJob();
     const rows = await input(j);

@@ -752,7 +752,8 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   | `LRA03` | `anchor_key_alert`       | Base: a `nonce_consumed` of the address has no `key_alert_cleared` after it              |
   | `LRA05` | `anchor_nonce_stale`     | Base: `nonce` is not the next one (checked first, so a stale read never raises an alert) |
   | `LRA04` | `anchor_key_nonce_ahead` | Base: `finalized_nonce` is above the next one; nothing is inserted (§5.3 item 7)         |
-  - **An attempt is final** once an event about it is `anchored`, `expired` or `failed`; or its
+  - **An attempt is final** once an event about it is `anchored` or `failed`, or `expired` on
+    Solana only (a Base transaction has no expiry a read can prove, §5.3 item 4); or its
     `(batch, chain)` is `anchored`; or, on Base, another attempt on its nonce (chain, address,
     nonce) is `anchored` or `failed`, since the nonce is used and this one can never land. A
     `key_alert_cleared` is a person's acknowledgement, never an outcome, whatever attempt it names.
@@ -810,7 +811,8 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   `record_anchor_batch(job, claim, cut_at, tree_size, root, leaves, chains)`. `leaves` is a JSON
   array of `{signature_id, leaf_index, salt, path}`, `salt` and `path` in lowercase hex. `chains`
   is the worker's `LEVYRAIL_ANCHOR_CHAINS` as CAIP-2 ids (§5.1's networks, the queue's check), at
-  least one, no repeats. It
+  least one, no repeats, and all test networks or all mainnets (the receipt contract's one kind
+  per receipt; a mix is `check_violation`). It
   serialises builds with one advisory lock (stronger than one per period), and refuses as
   `anchor_batch_mismatch` also a leaf whose signature is not before the cut and leaves whose order
   is not the order of their leaf hashes (§2.2). It writes the `built` event and, per chain, a

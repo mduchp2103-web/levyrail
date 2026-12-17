@@ -37,7 +37,8 @@
 -- * A batch holds every eligible signature signed before its cut, no fewer: a subset is LRA07, and
 --   more than the cap is LRA06 here too, so a worker that drops rows cannot fold a day.
 -- * The chains are the worker's configured ones (LEVYRAIL_ANCHOR_CHAINS, §3): at least one, no
---   repeat, each one of §5.1's networks (the queue's own CHECK).
+--   repeat, each one of §5.1's networks (the queue's own CHECK), and all test networks or all
+--   mainnets (C4 S1 on #1531).
 -- * One advisory lock (receipt_anchor_cut) serialises builds; a period is unique besides.
 CREATE FUNCTION anchor_b64u(p bytea) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, public, pg_temp AS $$
@@ -185,6 +186,13 @@ BEGIN
      OR p_leaves IS NULL OR pg_catalog.jsonb_typeof(p_leaves) <> 'array'
      OR p_cut_at IS NULL OR p_tree_size IS NULL OR p_root IS NULL THEN
     RAISE EXCEPTION 'record_anchor_batch: a cut, a tree, a leaf array and at least one chain, no repeat'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  -- One kind of network per batch (§5.1, the receipt contract's oneKind): all test networks or all
+  -- mainnets, so no receipt carries anchors a reader rejects and no mainnet fee pays for one.
+  IF (SELECT count(DISTINCT x IN ('eip155:84532', 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'))
+        FROM pg_catalog.unnest(p_chains) x) > 1 THEN
+    RAISE EXCEPTION 'record_anchor_batch: the chains are all test networks or all mainnets'
       USING ERRCODE = 'check_violation';
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('receipt_anchor_cut', 0));

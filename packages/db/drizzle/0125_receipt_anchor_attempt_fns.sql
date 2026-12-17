@@ -68,7 +68,11 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
                    JOIN public.receipt_anchor_events e ON e.batch_id = a.batch_id AND e.chain = a.chain
                   WHERE a.id = p_attempt
                     AND (e.state = 'anchored'
-                         OR (e.attempt_id = a.id AND e.state IN ('expired', 'failed')
+                         OR (e.attempt_id = a.id
+                             AND (e.state = 'failed'
+                                  -- Only a Solana blockhash expires (§5.3 item 4); a Base
+                                  -- transaction can land while its nonce is unused.
+                                  OR (e.state = 'expired' AND a.chain NOT LIKE 'eip155:%'))
                              AND e.reason IS DISTINCT FROM 'key_alert_cleared')))
       OR EXISTS (SELECT 1 FROM public.receipt_anchor_attempts a
                    JOIN public.receipt_anchor_attempts o

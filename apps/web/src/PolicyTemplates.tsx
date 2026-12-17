@@ -76,6 +76,7 @@ export function PolicyTemplates({
           A template writes a whole new policy version. You see all of it, and what it replaces,
           before anything is saved.
         </p>
+        {current.length === 0 && <p>No template is available.</p>}
         <ul className="template-list">
           {current.map((t) => (
             <li key={t.id}>
@@ -121,7 +122,11 @@ export function PolicyTemplates({
         // An error for a field this form does not show is said in the summary, never dropped.
         const key =
           (e.param === "hosts" || e.param === "cost_cap") && takes(e.param) ? e.param : "other";
-        found[key] ??= errorWords(e, currency.trim());
+        // Each distinct reason of a field is said, not only the first.
+        const words = errorWords(e, currency.trim());
+        const before = found[key];
+        if (before === undefined) found[key] = words;
+        else if (!before.includes(words)) found[key] = `${before} ${words}`;
       }
       // A refusal that names nothing still says it refused: no silent dead button.
       if (Object.keys(found).length === 0) found.other = "The template could not be filled in.";
@@ -236,6 +241,10 @@ export function PolicyTemplates({
           type="button"
           onClick={() => {
             setErrors({});
+            // What was typed for one template is not carried into another unnoticed.
+            setHosts("");
+            setCurrency("");
+            setAmount("");
             setChosen(null);
           }}
         >
