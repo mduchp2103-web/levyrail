@@ -258,8 +258,12 @@ The delivery log is `outbox_deliveries`: one append-only row per state, the row 
   switched off with a `webhook_endpoint_events` row of the kind `auto_deactivated`. A ping does not
   count, and neither does a delivery closed `endpoint_inactive`. After a person switches it back
   on, the count starts at zero: one failure does not switch it off again. The dashboard shows it. A
-  notification of its own is left to a later spec. The database function that does it (called by the
-  worker role only, after each `failed` or `unknown` closing) compares the sender's clock stamps
+  notification of its own is left to a later spec. The database function that does it is called by the
+  worker role only, after each `failed` or `unknown` closing that the sender (`deliver`) writes. The
+  closings that the claim function writes itself (`lease_lost`, which counts in the 50, and
+  `endpoint_inactive`, which does not) do not trigger the check: a lease lost means the worker
+  failed, not the receiver, so a switch-off that such a closing completes waits for the next closing
+  the sender writes. The function compares the sender's clock stamps
   with the database clock of the switch-on: a sender clock that runs a few seconds ahead can count a
   failure that finished just before it. That edge is accepted.
 - **A person's resend** appends a `pending` row with the next `seq`, `attempt` 0 and the new column
