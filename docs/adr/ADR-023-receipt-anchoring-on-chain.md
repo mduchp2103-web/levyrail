@@ -871,6 +871,44 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
     one of its key and kind is; a queued one of the other kind becomes the needed one, so the next
     step is never dropped.
 
+- **`record_anchor_manual` (PR 3b-ii(c)): a person's steps.**
+  `record_anchor_manual(batch, chain, action, person, attempt, from_address, raw_tx, tx_id) → uuid`,
+  run by the ops script as the tables' owner. No runtime role may execute it (no `EXECUTE` grant;
+  `PUBLIC` revoked). `person` is the operator's name, at most 200 characters of plain ASCII
+  (letters, digits, space, `. _ @ -`, starting with a letter or digit), whose letters alone never
+  spell `worker` in any case. It becomes the event's or attempt's `made_by`. It takes the same locks
+  as `record_anchor_state` and is refused once the (batch, chain) is `anchored`. Each call is one
+  transaction (rule 3). Anything not in this table is `check_violation`:
+
+  | Action             | Chain | Needs                                                                                                          | Writes                                                           | Jobs                 |
+  | ------------------ | ----- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------- |
+  | `clear_key_alert`  | Base  | `from_address` with an open alert; the batch of its latest `nonce_consumed`; the clear must close it           | event `failed`, `key_alert_cleared`                              | a send now           |
+  | `rebroadcast`      | both  | the latest non-final attempt, with an event already (its `sent`); no bytes (the stored `raw_tx` is sent again) | event `sent`, `manual_rebroadcast`; `sent_at` if null            | a check within 1 min |
+  | `replace`          | Base  | a non-final attempt with an event already; `raw_tx`, and a `tx_id` no attempt uses (23505 otherwise)           | a new attempt with the stored `from_address` and nonce; no event | none                 |
+  | `replacement_sent` | Base  | an attempt made by a person, not final, with no event about it yet                                             | event `sent`, `manual_replacement`; `sent_at`                    | a check within 1 min |
+  - **No person's step comes before the worker's `sent`.** While the worker's attempt has no event
+    (the send is in flight, or the worker stopped before recording it), `rebroadcast` and `replace`
+    are refused. So the send job's `sent` is never refused, its job always ends, and a check
+    follows (rule 5: the worker still never sends again on its own).
+  - **Jobs.** The needed job (a send for a clear, a check otherwise) takes the place of a queued
+    job of the (batch, chain) of the other kind, and brings a queued one of its own kind forward
+    (a clear pulls the send job's 1-hour deferral to now). It is queued when none of the key is
+    queued and none of its kind is claimed. So no person's step is left without the job that
+    reconciles it.
+  - `replace` returns the new attempt's id; the others return the event's id.
+  - **The database cannot check that `tx_id` is the hash of `raw_tx`** (keccak256 is not in
+    PostgreSQL). The ops script checks it before the call. The check job records `anchored` only
+    from reads of a recorded `tx_id` **whose transaction carries the batch's record** (§5.3 item 4,
+    "final with the right data"). A wrong pair can therefore never be `anchored`: at worst its check
+    finds nothing and the attempt reaches `unknown`, for a person again. A person's replacement
+    with other data (a cancel) that is included uses the nonce, so 0124 makes the other attempt
+    final, and the check records it as a reverted `failed` or a `nonce_consumed`, never `anchored`.
+  - A replacement shares the nonce, so at most one of the attempts can land; reconciliation reads
+    every recorded hash of the nonce (§5.3 item 4).
+  - **An alert whose batch was anchored meanwhile** (from a rotated address) cannot be cleared: nothing
+    is recorded on an anchored (batch, chain). Its address is retired (§6.1, key alerts), so the
+    open alert blocks nothing else.
+
 ## 7. Rejected
 
 - **One transaction per receipt.** The cost grows with volume, and it would put one hash per
