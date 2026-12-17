@@ -44,6 +44,8 @@ export const PROBLEMS = {
   },
   unauthorized: { status: 401, title: "Authentication required", retryable: false },
   forbidden_scope: { status: 403, title: "Credentials lack the required scope", retryable: false },
+  // WIP (C3 to confirm): ADR-017 §2.2; the problem has `required_role`.
+  insufficient_role: { status: 403, title: "Your role does not allow this", retryable: false },
   rate_limited: { status: 429, title: "Too many requests", retryable: true },
   // ADR-005 §2.10: the org's daily action quota is used; `Retry-After` says when it resets.
   quota_exceeded: { status: 429, title: "Daily action quota used up", retryable: true },
@@ -310,6 +312,10 @@ export const Problem = z
      * proposals hold, in atomic units of the asset (a decimal string, never a number).
      */
     held: AtomicAmount.optional(),
+    /** Of an `export_too_large` only: the number of rows of the month (ADR-027 §2.7). */
+    rows: z.number().int().nonnegative().optional(),
+    /** Of an `insufficient_role` only: the least role the route needs (ADR-017 §2.2). */
+    required_role: z.enum(["viewer", "approver", "admin", "owner"]).optional(),
   })
   .strict()
   .superRefine((p, ctx) => {
@@ -358,6 +364,8 @@ export function problem(
     scope?: "global" | "org" | "api_key";
     limit?: "per_payment" | "per_day" | "per_month";
     held?: string;
+    rows?: number;
+    required_role?: "viewer" | "approver" | "admin" | "owner";
   } = {},
 ): Problem {
   const def = PROBLEMS[code];
