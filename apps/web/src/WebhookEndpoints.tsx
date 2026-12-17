@@ -3,7 +3,14 @@ import { AddWebhookEndpoint } from "./AddWebhookEndpoint.js";
 import { isDefiniteRefusal } from "./api.js";
 import { EmptyState } from "./EmptyState.js";
 import { Loading, LoadFailed } from "./PageState.js";
-import { hostOf, WEBHOOK_EVENTS, type WebhookEndpoint, type WebhooksApi } from "./webhooks.js";
+import { WebhookDeliveries } from "./WebhookDeliveries.js";
+import {
+  hostOf,
+  WEBHOOK_EVENTS,
+  type WebhookDeliveriesApi,
+  type WebhookEndpoint,
+  type WebhooksApi,
+} from "./webhooks.js";
 
 type View = {
   readonly api: WebhooksApi;
@@ -48,7 +55,14 @@ function refusalWords(code: string, status: number, active: boolean): string {
  * 404 or a refusal of the role, the list is read again so the page shows what holds now. The org is
  * the session's (hard rule 2).
  */
-export function WebhookEndpoints({ api }: { api: WebhooksApi }) {
+export function WebhookEndpoints({
+  api,
+  deliveries,
+}: {
+  api: WebhooksApi;
+  /** The deliveries, the test and the resend (AC-U4, AC-U5); absent, the section is not shown. */
+  deliveries?: WebhookDeliveriesApi;
+}) {
   const [view, setView] = useState<View>(() => fresh(api));
   // Another session (org): nothing of the old one is shown, not even for one frame.
   const v = view.api === api ? view : fresh(api);
@@ -238,6 +252,9 @@ export function WebhookEndpoints({ api }: { api: WebhooksApi }) {
             ))}
           </tbody>
         </table>
+      )}
+      {deliveries !== undefined && v.load === "ready" && (
+        <WebhookDeliveries api={deliveries} endpoints={v.endpoints} />
       )}
     </section>
   );

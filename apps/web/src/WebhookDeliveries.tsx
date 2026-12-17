@@ -1,0 +1,342 @@
+import { useEffect, useRef, useState } from "react";
+import { isDefiniteRefusal } from "./api.js";
+import { EmptyState } from "./EmptyState.js";
+import { Loading, LoadFailed } from "./PageState.js";
+import {
+  hostOf,
+  WEBHOOK_EVENTS,
+  type WebhookDeliveriesApi,
+  type WebhookDelivery,
+  type WebhookEndpoint,
+} from "./webhooks.js";
+
+/** The word "unknown" as ADR-028 AC-U4 explains it. */
+export const UNKNOWN_WORDS =
+  "Unknown: we sent it and did not hear back; we will not send it again by ourselves";
+
+const STATE_WORDS: Readonly<Record<WebhookDelivery["state"], string>> = {
+  pending: "Queued",
+  claimed: "Sending",
+  retry: "Will try again",
+  delivered: "Delivered: the receiver answered with a success status",
+  failed: "Failed",
+  unknown: UNKNOWN_WORDS,
+};
+
+/** The closed error codes (ADR-028 §2.6), in words. `other` has no text to show. */
+export function errorWords(d: WebhookDelivery): string | null {
+  switch (d.error) {
+    case null:
+      return null;
+    case "destination_refused":
+      return "The address was refused";
+    case "connect":
+      return "Could not connect";
+    case "tls":
+      return "The secure connection failed";
+    case "timeout":
+      return "No answer in time";
+    case "too_large":
+      return "The answer was too large";
+    case "redirect":
+      return "The receiver redirected (not followed)";
+    case "http":
+      return d.last_status === null
+        ? "The receiver answered with an error"
+        : `The receiver answered ${String(d.last_status)}`;
+    case "lease_lost":
+      return "The send was interrupted";
+    case "endpoint_inactive":
+      return "The endpoint was off";
+    case "erased":
+      return "The event was erased";
+    case "other":
+      return "Another error";
+  }
+}
+
+const TYPE_WORDS: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(WEBHOOK_EVENTS),
+  "webhook.ping": "Test",
+};
+
+const keyOf = (d: WebhookDelivery) => `${d.event_id} ${d.endpoint_id}`;
+const minute = (at: string) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+/** `test` and `resend` share 10 a minute per org (ADR-028 §2.6): the wait after a `429`. */
+export const RATE_WINDOW_S = 60;
+const UNCLEAR =
+  "No clear answer arrived. Nothing is sent again by itself; the list was read again.";
+
+type View = {
+  readonly api: WebhookDeliveriesApi;
+  readonly load: "loading" | "failed" | "ready";
+  readonly rows: readonly WebhookDelivery[];
+  readonly next: string | null;
+  readonly more: "idle" | "loading" | "failed";
+  /** The press in flight (a row key, or "test"): one at a time, never pressed twice. */
+  readonly busy: string | null;
+  readonly notes: Readonly<Record<string, string>>;
+  /** Until when (ms) a `429` holds the sends back. */
+  readonly waitUntil: number | null;
+};
+const fresh = (api: WebhookDeliveriesApi): View => ({
+  api,
+  load: "loading",
+  rows: [],
+  next: null,
+  more: "idle",
+  busy: null,
+  notes: {},
+  waitUntil: null,
+});
+
+/**
+ * The deliveries of `/settings/webhooks` (ADR-028 AC-U4, AC-U5): the state and closed error of
+ * each (event, endpoint) pair, "Send again" on `failed` and `unknown`, and "Send a test". Each
+ * press is one request, never resent (hard rule 5); after it the list is read again. A `429`
+ * shows the wait and holds both sends back until it is over.
+ */
+export function WebhookDeliveries({
+  api,
+  endpoints,
+  now = Date.now,
+}: {
+  api: WebhookDeliveriesApi;
+  endpoints: readonly WebhookEndpoint[];
+  now?: () => number;
+}) {
+  const [view, setView] = useState<View>(() => fresh(api));
+  const v = view.api === api ? view : fresh(api);
+  if (view.api !== api) setView(v);
+  const update = (f: (s: View) => View) => {
+    setView((s) => (s.api === api ? f(s) : s));
+  };
+  const inFlight = useRef(false);
+  const active = endpoints.filter((e) => e.active);
+  const [chosen, setChosen] = useState<string>("");
+  const target = active.find((e) => e.id === chosen) ?? active[0];
+  const hosts = new Map(endpoints.map((e) => [e.id, hostOf(e.url)]));
+  const hostFor = (id: string) => hosts.get(id) ?? "an endpoint no longer listed";
+
+  // While a 429 wait runs, tick once a second so the seconds left are shown.
+  const [, tick] = useState(0);
+  const left = v.waitUntil === null ? 0 : Math.ceil((v.waitUntil - now()) / 1000);
+  useEffect(() => {
+    if (v.waitUntil === null) return;
+    const t = setInterval(() => {
+      if (now() >= (v.waitUntil ?? 0)) update((s) => ({ ...s, waitUntil: null }));
+      tick((n) => n + 1);
+    }, 1000);
+    return () => {
+      clearInterval(t);
+    };
+  }, [v.waitUntil]);
+  const waiting = left > 0;
+
+  const reload = (initial: boolean) => {
+    if (initial) update((s) => ({ ...s, load: "loading" }));
+    return api.listWebhookDeliveries(null).then(
+      (page) => {
+        update((s) => ({ ...s, load: "ready", rows: page.data, next: page.next_cursor }));
+      },
+      () => {
+        update((s) => ({ ...s, load: "failed" }));
+      },
+    );
+  };
+  useEffect(() => {
+    void reload(true);
+  }, [api]);
+
+  function loadMore() {
+    if (v.next === null || v.more === "loading") return;
+    const cursor = v.next;
+    update((s) => ({ ...s, more: "loading" }));
+    api.listWebhookDeliveries(cursor).then(
+      (page) => {
+        update((s) => {
+          const seen = new Set(s.rows.map(keyOf));
+          const added = page.data.filter((d) => !seen.has(keyOf(d)));
+          return { ...s, rows: [...s.rows, ...added], next: page.next_cursor, more: "idle" };
+        });
+      },
+      () => {
+        update((s) => ({ ...s, more: "failed" }));
+      },
+    );
+  }
+
+  /** One press: one request; the list is read again after any answer but a definite "no". */
+  async function press(key: string, send: () => Promise<WebhookDelivery>, done: string) {
+    // The wait is read at the press, not at the last render.
+    if (inFlight.current || (v.waitUntil !== null && now() < v.waitUntil)) return;
+    inFlight.current = true;
+    update((s) => ({ ...s, busy: key, notes: { ...s.notes, [key]: "" } }));
+    let note = done;
+    let again = true;
+    let waitUntil: number | null = null;
+    try {
+      await send();
+    } catch (err) {
+      if (isDefiniteRefusal(err)) {
+        const { code, status } = err.problem;
+        again =
+          status === 404 || code === "delivery_not_resendable" || code === "endpoint_inactive";
+        if (code === "rate_limited") {
+          waitUntil = now() + RATE_WINDOW_S * 1000;
+          note = `Too many sends in the last minute. Nothing was sent. Wait ${String(RATE_WINDOW_S)} seconds, then press again.`;
+        } else if (code === "insufficient_role")
+          note = "Only an admin or an owner can send. Nothing was sent.";
+        else if (code === "delivery_not_resendable")
+          note =
+            "This delivery is no longer failed or unknown. Nothing was sent; the list was read again.";
+        else if (code === "endpoint_inactive")
+          note = "This endpoint is off. Nothing was sent; switch it on first.";
+        else if (status === 404) note = "This is no longer there. The list was read again.";
+        else note = `Not sent (${code}).`;
+      } else note = UNCLEAR;
+    }
+    if (again) await reload(false);
+    inFlight.current = false;
+    update((s) => ({ ...s, busy: null, waitUntil, notes: { ...s.notes, [key]: note } }));
+  }
+
+  const waitNote = waiting ? `Wait ${String(left)} seconds, then press again.` : "";
+
+  return (
+    <section aria-labelledby="deliveries-title">
+      <h2 id="deliveries-title">Deliveries</h2>
+      {target !== undefined ? (
+        <div>
+          {active.length > 1 && (
+            <label>
+              Endpoint to test{" "}
+              <select
+                value={target.id}
+                onChange={(e) => {
+                  setChosen(e.target.value);
+                }}
+              >
+                {active.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {hostOf(e.url)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            type="button"
+            aria-disabled={v.busy !== null || waiting}
+            aria-label={`Send a test to ${hostOf(target.url)}`}
+            onClick={() => {
+              const host = hostOf(target.url);
+              void press(
+                "test",
+                () => api.sendWebhookTest(target.id),
+                `Test queued for ${host}. This says it was queued, not that the receiver took it; its state is in the list below.`,
+              );
+            }}
+          >
+            {v.busy === "test" ? "Sending…" : "Send a test"}
+          </button>
+          <p role="status">{v.notes["test"] ?? ""}</p>
+        </div>
+      ) : (
+        <p>Switch an endpoint on to send a test.</p>
+      )}
+      <p role="status">{waitNote}</p>
+      {v.load === "loading" && <Loading />}
+      {v.load === "failed" && (
+        <LoadFailed onRetry={() => void reload(true)}>Could not load the deliveries.</LoadFailed>
+      )}
+      {v.load === "ready" && v.rows.length === 0 && (
+        <EmptyState>
+          <p>No delivery yet.</p>
+        </EmptyState>
+      )}
+      {v.load === "ready" && v.rows.length > 0 && (
+        <table role="table" className="cards" tabIndex={0} aria-labelledby="deliveries-title">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">
+                Event
+              </th>
+              <th role="columnheader" scope="col">
+                Endpoint
+              </th>
+              <th role="columnheader" scope="col">
+                State
+              </th>
+              <th role="columnheader" scope="col">
+                Send again
+              </th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {v.rows.map((d) => {
+              const key = keyOf(d);
+              const error = errorWords(d);
+              return (
+                <tr role="row" key={key}>
+                  <td role="cell" data-label="Event">
+                    {TYPE_WORDS[d.type] ?? d.type}
+                    <br />
+                    <time dateTime={d.occurred_at}>{minute(d.occurred_at)}</time>
+                    <br />
+                    <code>{d.event_id}</code>
+                  </td>
+                  <td role="cell" data-label="Endpoint">
+                    {hostFor(d.endpoint_id)}
+                  </td>
+                  <td role="cell" data-label="State">
+                    {STATE_WORDS[d.state]}
+                    {error !== null && (
+                      <>
+                        <br />
+                        {error}
+                      </>
+                    )}
+                    {d.next_attempt_at !== null && (
+                      <>
+                        <br />
+                        Next try{" "}
+                        <time dateTime={d.next_attempt_at}>{minute(d.next_attempt_at)}</time>
+                      </>
+                    )}
+                  </td>
+                  <td role="cell" data-label="Send again">
+                    {(d.state === "failed" || d.state === "unknown") && (
+                      <button
+                        type="button"
+                        aria-disabled={v.busy !== null || waiting}
+                        aria-label={`Send again ${d.event_id} to ${hostFor(d.endpoint_id)}`}
+                        onClick={() => {
+                          void press(
+                            key,
+                            () => api.resendWebhookDelivery(d.event_id, d.endpoint_id),
+                            "Queued again, with the same webhook-id. The list was read again.",
+                          );
+                        }}
+                      >
+                        {v.busy === key ? "Sending…" : "Send again"}
+                      </button>
+                    )}
+                    <p role="status">{v.notes[key] ?? ""}</p>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {v.load === "ready" && v.next !== null && (
+        <button type="button" aria-disabled={v.more === "loading"} onClick={loadMore}>
+          {v.more === "loading" ? "Loading…" : "Show more deliveries"}
+        </button>
+      )}
+      {v.more === "failed" && <p role="status">Could not load more. Press again to try.</p>}
+    </section>
+  );
+}
