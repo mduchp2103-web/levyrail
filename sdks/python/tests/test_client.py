@@ -42,6 +42,7 @@ def call_all(c: Client) -> None:
     c.budget.get({"currency": "USD"})
     c.policy.get()
     c.policy.publish(X)
+    c.policy.put(X)
     c.kill_switch.get()
     c.kill_switch.set(X)
     c.usage.get()
@@ -69,6 +70,7 @@ def test_every_operation_goes_to_its_method_and_path_and_a_key_only_on_a_create(
         "GET /v1/budget?currency=USD",
         "GET /v1/policy",
         "POST /v1/policy/versions",
+        "PUT /v1/policy",
         "GET /v1/kill-switch",
         "POST /v1/kill-switch",
         "GET /v1/usage",
@@ -192,6 +194,7 @@ METHODS = {
     "getBudget": Budget.get,
     "getPolicy": Policy.get,
     "publishPolicy": Policy.publish,
+    "putPolicy": Policy.put,
     "getKillSwitch": KillSwitch.get,
     "setKillSwitch": KillSwitch.set,
     "getUsage": Usage.get,
