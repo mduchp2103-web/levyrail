@@ -211,6 +211,9 @@ P = 2**255 - 19
 SMALL_ORDER_HEADER = jcs({"alg": "EdDSA", "kid": SMALL_ORDER_KID, "typ": "levyrail-receipt+jws"})
 FORGED = f"{b64u(SMALL_ORDER_HEADER)}.{p}.{b64u(IDENTITY + bytes(32))}"
 BOM = b"\xef\xbb\xbf"
+# An integer member longer than Python's default int digit limit (4300): the header is still JSON
+# with a readable kid, so the kid is given, whatever a parser makes of the number.
+LONG_INT_HEADER = header()[:-1] + b',"x":' + b"1" * 4301 + b"}"
 CASES = [
     ("valid: an active key", GOOD, "main", ISSUER, "valid", ACTIVE.kid),
     ("a retired key", RETIRED.sign(BYTES), "main", ISSUER, "valid_key_retired", RETIRED.kid),
@@ -255,6 +258,7 @@ CASES = [
     ("a key without status counts as revoked", GOOD, "no_status", ISSUER, "key_revoked", ACTIVE.kid),
     ("status active with revoked_at set is revoked", GOOD, "active_with_revoked_at", ISSUER, "key_revoked", ACTIVE.kid),
     ("status active with retired_at set is retired", GOOD, "active_with_retired_at", ISSUER, "valid_key_retired", ACTIVE.kid),
+    ("a header member that is an integer of 4301 digits", ACTIVE.sign(BYTES, LONG_INT_HEADER), "main", ISSUER, "malformed", ACTIVE.kid),
 ] + [
     (f"a listed key that is not usable ({name})", FORGED, name, ISSUER, "unknown_kid", SMALL_ORDER_KID)
     for name in UNUSABLE_KEYS
