@@ -218,6 +218,27 @@ describePg("anchor build job (ADR-023 §3, real Postgres)", () => {
     expect(lines.some((l) => l.startsWith("anchor_alert"))).toBe(false);
   });
 
+  it("an erasure in flight (LRE01) is handled as a refusal: read again once, then alert and wait", async () => {
+    await sign("A", 1);
+    await sign("B", 1);
+    const j = await claimed();
+    const erasing = () =>
+      new AnchorDbError("record_anchor_batch", "LRE01", new Error("erasure in flight"));
+    spy.fail.push(erasing());
+    expect(await runAnchorBuild(pgx.worker, deps(), j, () => new Date())).toBe("built");
+    expect(spy.record).toBe(2);
+    await raw((c) => c.query("delete from receipt_anchor_leaves"));
+    await raw((c) => c.query("delete from receipt_anchor_events"));
+    await raw((c) => c.query("delete from receipt_anchor_jobs where kind = 'anchor_send'"));
+    await raw((c) => c.query("delete from receipt_anchor_batches"));
+    const k = await claimed();
+    spy.record = 0;
+    spy.fail.push(erasing(), erasing());
+    expect(await runAnchorBuild(pgx.worker, deps(), k, () => new Date())).toBe("deferred_mismatch");
+    expect(spy.record).toBe(2);
+    expect(lines).toContain("anchor_alert reason=anchor_batch_mismatch");
+  });
+
   it("a second refusal in the same run alerts, stores nothing and waits 1 hour", async () => {
     await sign("A", 1);
     await sign("B", 1);

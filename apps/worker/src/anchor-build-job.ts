@@ -1,4 +1,5 @@
 import {
+  AnchorDbError,
   type AnchorJob,
   AnchorRefused,
   type Db,
@@ -19,7 +20,8 @@ import { buildAnchorTree } from "./anchor-tree.js";
  *   where it would come back due at once.
  * - **Above the cap** (`anchor_batch_too_large`): an alert, and the job is deferred by 1 hour.
  *   Nothing moves to a later label; a person decides (§2.3).
- * - **Refused** (`anchor_batch_mismatch`, e.g. an org erased between the read and the record):
+ * - **Refused** (`anchor_batch_mismatch`, e.g. an org erased between the read and the record, or
+ *   `LRE01`, an erasure still in flight):
  *   nothing was stored; the job reads again once. A second refusal in the same run raises an alert
  *   and defers the job by 1 hour (§3).
  * - **Any other error** is thrown: the claim lapses and the job runs again from a fresh read. A
@@ -86,13 +88,15 @@ export async function runAnchorBuild(
         chains: deps.chains,
       });
     } catch (err) {
-      if (!(err instanceof AnchorRefused)) throw err;
-      if (err.refusal === "anchor_batch_too_large") {
+      // An erasure in flight (LRE01) stores nothing either, and is handled as a refusal (§6.1).
+      const erasing = err instanceof AnchorDbError && err.code === "LRE01";
+      if (!(err instanceof AnchorRefused) && !erasing) throw err;
+      if (err instanceof AnchorRefused && err.refusal === "anchor_batch_too_large") {
         deps.log("anchor_alert reason=anchor_batch_too_large");
         await deferAnchorJob(db, claim, later(ANCHOR_BUILD_RETRY_MS));
         return "deferred_too_large";
       }
-      if (err.refusal !== "anchor_batch_mismatch") throw err;
+      if (err instanceof AnchorRefused && err.refusal !== "anchor_batch_mismatch") throw err;
       refused += 1;
       if (refused >= 2) {
         deps.log("anchor_alert reason=anchor_batch_mismatch");
