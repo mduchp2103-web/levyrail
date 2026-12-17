@@ -9,6 +9,7 @@ import {
   connectorKeyFromEnv,
   createPinnedPool,
   kekFromEnv,
+  stopFailingEndpoint,
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { type RuntimeEnv, RuntimeEnvError } from "@levyrail/contracts";
@@ -255,7 +256,16 @@ export function webhookSendSettings(
     return undefined;
   }
   const send = post ?? webhookPoster({ devPrivateHosts: new Set(config.devPrivateHosts), env });
-  return { run: (db) => sendWebhooks({ db, kek, send }) };
+  const stop = async (db: Db, endpointId: string): Promise<boolean> => {
+    const off = await stopFailingEndpoint(db, endpointId);
+    // Counts and a fixed line only: no endpoint id, no URL.
+    if (off)
+      console.error(
+        "worker webhook send: an endpoint failed 50 deliveries in a row and was switched off",
+      );
+    return off;
+  };
+  return { run: (db) => sendWebhooks({ db, kek, send, stop }) };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */

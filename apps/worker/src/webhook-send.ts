@@ -30,6 +30,13 @@ export interface WebhookSendDeps {
   /** The one function that makes a request; `webhookPoster` in production. */
   readonly send: SendWebhook;
   readonly now?: () => Date;
+  /**
+   * Asks the database whether an endpoint has failed 50 deliveries in a row and switches it off
+   * (`stopFailingEndpoint`, ADR-028 §2.5, AC-D6). Called once per endpoint that had a `failed` or
+   * `unknown` closing in the pass, after the pass's answers are written. A rejection is counted in
+   * no report and never stops the pass: the next failed or unknown closing asks again.
+   */
+  readonly stop?: (db: Db, endpointId: string) => Promise<boolean>;
 }
 
 /** The poster of this process: the bounded sender with the worker's development settings. */
@@ -103,6 +110,21 @@ export async function sendWebhooks(
     }
   };
   await Promise.all(Array.from({ length: Math.min(WEBHOOK_PARALLEL, claims.length) }, lane));
+  if (deps.stop !== undefined) {
+    const failing = new Set<string>();
+    claims.forEach((c, i) => {
+      const o = outcomes[i];
+      if (o?.status === "fulfilled" && (o.value === "failed" || o.value === "unknown"))
+        failing.add(c.endpointId);
+    });
+    for (const endpointId of failing) {
+      try {
+        await deps.stop(deps.db, endpointId);
+      } catch {
+        // Asked again by the next failed or unknown closing of this endpoint.
+      }
+    }
+  }
   for (const r of outcomes) {
     if (r.status === "rejected") report.unrecorded += 1;
     else if (r.value === "delivered") report.delivered += 1;
