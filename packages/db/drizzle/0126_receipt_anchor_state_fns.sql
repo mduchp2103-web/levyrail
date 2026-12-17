@@ -13,10 +13,17 @@
 --   last + 1 under the batch lock.
 -- * An outcome is about the claimed job's (batch, chain). Once that (batch, chain) has an
 --   anchored event, every state is refused.
--- * A check job's outcome names a non-final attempt (0124: final = an anchored, expired or failed
---   event about it). expired, failed and unknown name the latest non-final attempt; anchored may
---   name any non-final one, because after a person's replacement (§5.3 item 4) either transaction
---   on the nonce may be the one that lands.
+-- * A check job's outcome names a non-final attempt (0124). expired, a nonce_consumed failed and
+--   unknown name the latest non-final attempt; anchored and a reverted failed may name any
+--   non-final one, because after a person's replacement (§5.3 item 4) either transaction on the
+--   nonce may be the one that is included. Once one is, 0124 makes the other final (its nonce is
+--   used), so a new send follows only then.
+-- * A send job records pending or a nonce_consumed failed only while its (batch, chain) has no
+--   non-final attempt: a send job reclaimed after recording an attempt records sent (p_sent
+--   false), so the check job reads the chain (rule 5).
+-- * anchored stores the two reads (§6, rule 6): evidence.block (an integer, the block number or the
+--   slot), evidence.block_time and evidence.read_at (UTC timestamps), evidence.sources (two
+--   distinct labels), and on Base evidence.block_hash (0x and 64 hex digits; absent on Solana).
 -- * A new send is queued only when the old attempt can never land (rule 5), proved by stored reads:
 --   - expired (Solana): evidence.finalized_block_height, an integer read with getBlockHeight,
 --     above the attempt's last_valid_block_height, and evidence.signature_found false
@@ -25,7 +32,8 @@
 --     transaction's status read from both sources, and fee_paid.
 --   So the events' evidence check (0121) widens: evidence is stored with anchored, expired and a
 --   failed that has no reason, and only with those.
--- * fee_paid is an integer in the chain's smallest unit (wei, lamports), written once on the
+-- * fee_paid is an integer of at least 1 in the chain's smallest unit (wei, lamports): no included
+--   transaction is free, so 0 would be an unknown fee written as known (rule 7). It is written once on the
 --   attempt by the set-once guard (0121) with anchored or a reverted failed. Other states never
 --   write it: an attempt without fee_paid has an unknown fee, never 0 (rule 7).
 -- * sent: the send job's latest attempt, with no event about it yet. p_sent true marks sent_at (the
@@ -36,8 +44,9 @@
 --   recorded_at). The check keeps reading: it is deferred by 1 hour, and a landing later is still
 --   recorded as anchored.
 -- * Delays are the database clock. A job that would be put back while one of the same queue key is
---   already queued ends as done (defer_anchor_job, 0123); a new job is not queued if one of its key
---   is queued already.
+--   already queued ends as done (defer_anchor_job, 0123). A new job is not queued if one of its key
+--   and kind is queued already; a queued job of the key of the other kind becomes the needed one
+--   (one queued per key, 0121), so the next step is never dropped.
 ALTER TABLE "receipt_anchor_events" DROP CONSTRAINT "receipt_anchor_events_evidence";--> statement-breakpoint
 ALTER TABLE "receipt_anchor_events" ADD CONSTRAINT "receipt_anchor_events_evidence" CHECK (("receipt_anchor_events"."evidence" IS NOT NULL) = ("receipt_anchor_events"."state" IN ('anchored', 'expired') OR ("receipt_anchor_events"."state" = 'failed' AND "receipt_anchor_events"."reason" IS NULL)) AND ("receipt_anchor_events"."evidence" IS NULL OR jsonb_typeof("receipt_anchor_events"."evidence") = 'object'));
 --> statement-breakpoint
@@ -84,8 +93,8 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
   fee := p_state = 'anchored' OR (p_state = 'failed' AND p_reason IS NULL);
-  IF fee <> (p_fee_paid IS NOT NULL) OR p_fee_paid < 0 THEN
-    RAISE EXCEPTION 'record_anchor_state: fee_paid, an integer of at least 0, comes with anchored and a reverted failed only'
+  IF fee <> (p_fee_paid IS NOT NULL) OR p_fee_paid < 1 THEN
+    RAISE EXCEPTION 'record_anchor_state: fee_paid, an integer of at least 1, comes with anchored and a reverted failed only'
       USING ERRCODE = 'check_violation';
   END IF;
   IF (p_state IN ('anchored', 'expired') OR (p_state = 'failed' AND p_reason IS NULL))
@@ -93,7 +102,7 @@ BEGIN
     RAISE EXCEPTION 'record_anchor_state: evidence, an object, comes with anchored, expired and a reverted failed only'
       USING ERRCODE = 'check_violation';
   END IF;
-  IF p_from_address IS NOT NULL AND NOT (j.kind = 'anchor_send' AND p_reason = 'nonce_consumed') THEN
+  IF p_from_address IS NOT NULL AND (j.kind <> 'anchor_send' OR p_reason IS DISTINCT FROM 'nonce_consumed') THEN
     RAISE EXCEPTION 'record_anchor_state: from_address is passed only with a send job''s nonce_consumed'
       USING ERRCODE = 'check_violation';
   END IF;
@@ -124,6 +133,12 @@ BEGIN
     RAISE EXCEPTION 'record_anchor_state: the batch is anchored on %; nothing follows', j.chain
       USING ERRCODE = 'check_violation';
   END IF;
+  IF j.kind = 'anchor_send' AND p_state <> 'sent' AND EXISTS (
+       SELECT 1 FROM public.receipt_anchor_attempts x
+        WHERE x.batch_id = j.batch_id AND x.chain = j.chain AND NOT public.anchor_attempt_final(x.id)) THEN
+    RAISE EXCEPTION 'record_anchor_state: the (batch, chain) has a live attempt: a send job records sent'
+      USING ERRCODE = 'check_violation';
+  END IF;
   IF p_state = 'sent' THEN
     IF EXISTS (SELECT 1 FROM public.receipt_anchor_attempts x
                 WHERE x.batch_id = j.batch_id AND x.chain = j.chain AND x.attempt > a.attempt)
@@ -133,15 +148,35 @@ BEGIN
     END IF;
   ELSIF p_attempt IS NOT NULL THEN
     IF public.anchor_attempt_final(a.id)
-       OR (p_state <> 'anchored' AND EXISTS (
+       OR (p_state <> 'anchored' AND NOT (p_state = 'failed' AND p_reason IS NULL) AND EXISTS (
              SELECT 1 FROM public.receipt_anchor_attempts x
               WHERE x.batch_id = j.batch_id AND x.chain = j.chain AND x.attempt > a.attempt
                 AND NOT public.anchor_attempt_final(x.id))) THEN
-      RAISE EXCEPTION 'record_anchor_state: % is about a non-final attempt (the latest, unless anchored)', p_state
+      RAISE EXCEPTION 'record_anchor_state: % is about a non-final attempt (the latest, unless anchored or reverted)', p_state
         USING ERRCODE = 'check_violation';
     END IF;
   END IF;
-  IF p_state = 'expired' THEN
+  IF p_state = 'anchored' THEN
+    -- A missing key makes a regex test null: the whole test must be false to pass.
+    IF (pg_catalog.jsonb_typeof(p_evidence -> 'block') IS DISTINCT FROM 'number'
+       OR (p_evidence ->> 'block') !~ '^[0-9]{1,18}$'
+       OR (p_evidence ->> 'block_time') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$'
+       OR (p_evidence ->> 'read_at') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$'
+       OR pg_catalog.jsonb_typeof(p_evidence -> 'sources') IS DISTINCT FROM 'array'
+       OR pg_catalog.jsonb_array_length(CASE WHEN pg_catalog.jsonb_typeof(p_evidence -> 'sources') = 'array'
+                                             THEN p_evidence -> 'sources' ELSE '[]'::jsonb END) <> 2
+       OR (p_evidence -> 'sources' -> 0) = (p_evidence -> 'sources' -> 1)
+       OR (p_evidence -> 'sources' ->> 0) !~ '^[a-z0-9_-]{1,40}$'
+       OR (p_evidence -> 'sources' ->> 1) !~ '^[a-z0-9_-]{1,40}$'
+       OR pg_catalog.jsonb_typeof(p_evidence -> 'sources' -> 0) IS DISTINCT FROM 'string'
+       OR pg_catalog.jsonb_typeof(p_evidence -> 'sources' -> 1) IS DISTINCT FROM 'string'
+       OR (CASE WHEN base THEN (p_evidence ->> 'block_hash') !~ '^0x[0-9a-f]{64}$'
+                     OR pg_catalog.jsonb_typeof(p_evidence -> 'block_hash') IS DISTINCT FROM 'string'
+                ELSE p_evidence ? 'block_hash' END)) IS NOT FALSE THEN
+      RAISE EXCEPTION 'record_anchor_state: anchored needs the reads: block, block_time, read_at, two sources, and the block hash on Base only'
+        USING ERRCODE = 'check_violation';
+    END IF;
+  ELSIF p_state = 'expired' THEN
     height := p_evidence ->> 'finalized_block_height';
     IF pg_catalog.jsonb_typeof(p_evidence -> 'finalized_block_height') <> 'number'
        OR (CASE WHEN height ~ '^[0-9]{1,18}$' THEN height::bigint <= a.last_valid_block_height
@@ -180,6 +215,12 @@ BEGIN
   ELSE
     PERFORM public.finish_anchor_job(p_job, p_claim);
     IF p_state = 'sent' OR p_state = 'expired' OR (p_state = 'failed' AND p_reason IS NULL) THEN
+      UPDATE public.receipt_anchor_jobs q
+         SET kind = CASE WHEN p_state = 'sent' THEN 'anchor_check' ELSE 'anchor_send' END,
+             run_after = pg_catalog.clock_timestamp()
+               + CASE WHEN p_state = 'sent' THEN interval '1 minute' ELSE interval '0' END
+       WHERE q.status = 'queued' AND q.batch_id = j.batch_id AND q.chain = j.chain
+         AND q.kind = CASE WHEN p_state = 'sent' THEN 'anchor_send' ELSE 'anchor_check' END;
       INSERT INTO public.receipt_anchor_jobs (id, kind, batch_id, chain, status, run_after)
       SELECT pg_catalog.gen_random_uuid(),
              CASE WHEN p_state = 'sent' THEN 'anchor_check' ELSE 'anchor_send' END,
