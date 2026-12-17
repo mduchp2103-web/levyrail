@@ -801,6 +801,19 @@ describe("checkAnchorOnChain: the calls it makes and the checks they pin", () =>
       ).toBe("source_error");
   });
 
+  it("is source_error for an answer whose id is not the call's, though its result is the right one", async () => {
+    // Each method gets its own correct result; only the id is the next one (C13 N1, #1565).
+    const wrongId: typeof fetch = async (url, init) => {
+      const answer = JSON.parse(await (await fakeFetch(base())(url, init)).text()) as {
+        id: number;
+      };
+      return new Response(JSON.stringify({ ...answer, id: answer.id + 1 }));
+    };
+    expect(
+      (await checkAnchorOnChain(ANCHOR, baseEntry, { ...baseOpts(base()), fetch: wrongId })).result,
+    ).toBe("source_error");
+  });
+
   it("throws for a timeout or fetch out of form before reading the entry", async () => {
     const pending = { chain: BASE, tx: null, status: "pending", block: null, block_time: null };
     for (const over of [
