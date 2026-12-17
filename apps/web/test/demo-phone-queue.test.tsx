@@ -33,7 +33,7 @@ function rule(selector: string): string {
 describe("phone header: the logo, Clients and Sign out on one row", () => {
   it("tightens the gaps and the two buttons so 360px holds them (16+44+106+88+98 and gaps did not)", () => {
     expect(rule("header")).toMatch(/column-gap:\s*8px/);
-    expect(rule("header")).toMatch(/padding:\s*8px 12px 0/);
+    expect(rule("header")).toMatch(/padding:\s*8px 12px;/);
     expect(rule("header > a:first-child")).toMatch(/gap:\s*8px/);
     expect(phone).toMatch(
       /header \.account button,\s*header \.client-picker > button\s*\{[^}]*padding:\s*10px 12px/,

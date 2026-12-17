@@ -43,7 +43,7 @@ describe("x402 pages say what the code on main does", () => {
       expect(t).toContain(LIMIT_SENTENCE);
       expect(t).toContain(ASSETS_SENTENCE);
       expect(t).toContain(UNKNOWN_SENTENCE);
-      expect(t).toContain("Levyrail holds no keys and no funds");
+      expect(t).toContain("Levyrail holds no wallet keys and no funds");
     },
   );
 

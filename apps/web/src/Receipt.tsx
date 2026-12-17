@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { isDefiniteRefusal } from "./api.js";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createApiClient, isDefiniteRefusal, type ApiClient } from "./api.js";
 import { ConnectorRead } from "./ConnectorRead.js";
 import { CostTable } from "./CostTable.js";
 import {
@@ -16,6 +16,8 @@ import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
 import { PublicLink } from "./PublicLink.js";
 import type { PublicationApi } from "./publication.js";
+import { ReceiptSignature } from "./ReceiptSignature.js";
+import type { SignatureCheck } from "./receipt-verdict.js";
 import { isSandboxFlag, SANDBOX, SandboxNote } from "./SandboxNote.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { Loading, LoadFailed } from "./PageState.js";
@@ -79,10 +81,27 @@ function DelegatedParts({ execution }: { execution: object }) {
 export function ReceiptPage({
   api,
   id,
+  signatureCheck,
+  keysClient,
 }: {
   api: Pick<LevyrailApi, "getActionReceipt"> & Partial<PublicationApi>;
   id: string;
+  /**
+   * The verifier of ADR-018 §6 and the issuer it must accept, as on the public receipt. Without
+   * it, present signatures show no line: this page never says "signed" on its own.
+   */
+  signatureCheck?: SignatureCheck | undefined;
+  /**
+   * For tests only. The receipt keys are public and read without a credential: by default with a
+   * client of their own that sends no cookie. Never the signed-in client: it refuses an answer
+   * without this session's tag, which the keys file (not under /v1) never carries.
+   */
+  keysClient?: ApiClient | undefined;
 }) {
+  const anonymousKeys = useMemo(
+    () => createApiClient((url, init) => fetch(url, { ...init, credentials: "omit" })),
+    [],
+  );
   const [state, setState] = useState<State>({ kind: "loading" });
   const latest = useRef(0);
   const load = useCallback(() => {
@@ -175,6 +194,21 @@ export function ReceiptPage({
       </dl>
 
       {signature !== null && <SignatureNote verdict={signature} />}
+      {/* The receipt as the API answered it (kept unchanged in state): the verifier checks it. A
+          sandbox action is never signed (ADR-018 §7, spec §6.6d), and `sandbox` is not in the
+          signed payload, so signatures on one do not check out whatever the verifier says. */}
+      {signatureCheck !== undefined &&
+        Array.isArray(receipt.signatures) &&
+        receipt.signatures.length > 0 &&
+        (isSandboxFlag(receipt.sandbox) ? (
+          <SignatureNote verdict={{ kind: "does_not_check_out" }} />
+        ) : (
+          <ReceiptSignature
+            client={keysClient ?? anonymousKeys}
+            receipt={receipt}
+            check={signatureCheck}
+          />
+        ))}
 
       <section aria-label="Authorization">
         <h2>Authorization</h2>
