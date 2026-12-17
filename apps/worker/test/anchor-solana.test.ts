@@ -179,7 +179,7 @@ describe("solanaAnchorReader", () => {
   /** A source that has the signature in slot 300 000 123. */
   const has = (o: Opts = {}): Script => ({
     getGenesisHash: () => ok(o.genesis ?? GENESIS),
-    getBlockHeight: () => ok(290_000_000),
+    getEpochInfo: () => ok({ epoch: 700, slotIndex: 1, slotsInEpoch: 432_000, absoluteSlot: 300_000_150, blockHeight: 290_000_000 }), // prettier-ignore
     getSignatureStatuses: () => ok({ context: { slot: o.contextSlot ?? 300_000_200 }, value: [{ slot: o.statusSlot ?? o.slot ?? 300_000_123, confirmationStatus: o.status ?? "finalized", err: o.statusErr !== undefined ? o.statusErr : (o.err ?? null) }] }), // prettier-ignore
     getTransaction: () =>
       ok({
@@ -208,9 +208,10 @@ describe("solanaAnchorReader", () => {
         },
       }),
   });
-  const absent = (height: number, contextSlot = height + 10): Script => ({
+  /** A source that does not know the signature; its finalized block has this height and slot. */
+  const absent = (height: number, slot = height + 500, contextSlot = slot + 10): Script => ({
     getGenesisHash: () => ok(GENESIS),
-    getBlockHeight: () => ok(height),
+    getEpochInfo: () => ok({ epoch: 0, slotIndex: slot, slotsInEpoch: 432_000, absoluteSlot: slot, blockHeight: height }), // prettier-ignore
     getSignatureStatuses: () => ok({ context: { slot: contextSlot }, value: [null] }),
     getTransaction: () => ok(null),
   });
@@ -229,7 +230,7 @@ describe("solanaAnchorReader", () => {
     });
     expect(calls.filter((c) => c[0] === "one").map((c) => [c[1], c[2]])).toEqual([
       ["getGenesisHash", []],
-      ["getBlockHeight", [{ commitment: "finalized" }]],
+      ["getEpochInfo", [{ commitment: "finalized" }]],
       ["getSignatureStatuses", [[SIG], { searchTransactionHistory: true }]],
       ["getTransaction", [SIG, { commitment: "finalized", encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }]], // prettier-ignore
     ]);
@@ -325,23 +326,35 @@ describe("solanaAnchorReader", () => {
     });
     expect(await read(absent(1002), absent(1000)).r).toEqual({ outcome: "not_found" });
     expect(await read(absent(1000), absent(1002)).r).toEqual({ outcome: "not_found" });
-    // a status answer from a view older than the height read before it: never expired
-    expect(await read(absent(1002, 1001), absent(1002)).r).toEqual({ outcome: "not_found" });
+    // a status answer from a view older than the finalized block read before it: never expired
+    expect(await read(absent(1002, 1502, 1501), absent(1002)).r).toEqual({ outcome: "not_found" });
+    expect(await read(absent(1002, 1502, 1502), absent(1002)).r).toEqual({ outcome: "expired", evidence: { finalized_block_height: 1002, signature_found: false, sources: ["one", "two"] } }); // prettier-ignore
     // the transaction found on the second look: never expired
     expect(await read({ ...absent(1002), getTransaction: () => ok({ slot: 1 }) }, absent(1002)).r).toEqual({ outcome: "not_found" }); // prettier-ignore
     const { r, calls } = read(absent(1002), absent(1002));
     await r;
     // the height is read before the signature's status, then the transaction looked up again
-    expect(calls.filter((c) => c[0] === "one").map((c) => c[1])).toEqual(["getGenesisHash", "getBlockHeight", "getSignatureStatuses", "getTransaction"]); // prettier-ignore
+    expect(calls.filter((c) => c[0] === "one").map((c) => c[1])).toEqual(["getGenesisHash", "getEpochInfo", "getSignatureStatuses", "getTransaction"]); // prettier-ignore
     expect(await read(absent(1002), {}).r).toEqual({ outcome: "not_found" });
     expect(await read(absent(1002), has({ status: "processed" })).r).toEqual({ outcome: "sources_disagree" }); // prettier-ignore
     expect(await read(absent(1002), absent(1002), attempt({ lastValidBlockHeight: null })).r).toEqual({ outcome: "not_found" }); // prettier-ignore
+  });
+
+  it("slots and heights are different counters: the status answer's slot is held to the finalized slot, never to the height", async () => {
+    // slots skipped: the finalized block at height 1002 is slot 1600; a status view at slot 1300
+    // is above the height but before that block, so it proves no absence (CX14-1587)
+    expect(await read(absent(1002, 1600, 1300), absent(1002, 1600, 1300)).r).toEqual({ outcome: "not_found" }); // prettier-ignore
+    expect(await read(absent(1002, 1600, 1599), absent(1002)).r).toEqual({ outcome: "not_found" });
+    expect(await read(absent(1002, 1600, 1600), absent(1002, 1700, 1800)).r).toEqual({ outcome: "expired", evidence: { finalized_block_height: 1002, signature_found: false, sources: ["one", "two"] } }); // prettier-ignore
+    // a finalized block at or below the last valid height expires nothing, whatever its slot
+    expect(await read(absent(1000, 9000, 9001), absent(1002)).r).toEqual({ outcome: "not_found" });
   });
 
   it("a source that does not answer or answers out of form settles nothing", async () => {
     expect(await read({}, has()).r).toEqual({ outcome: "not_found" });
     expect(await read({ ...has(), getTransaction: () => ok(null) }, has()).r).toEqual({ outcome: "not_found" }); // prettier-ignore
     expect(await read({ getSignatureStatuses: () => ok({ value: [] }) }, has()).r).toEqual({ outcome: "not_found" }); // prettier-ignore
-    expect(await read({ ...absent(5000), getBlockHeight: () => ok(1.5) }, absent(5000)).r).toEqual({ outcome: "not_found" }); // prettier-ignore
+    for (const epoch of [null, 7, { absoluteSlot: 5600 }, { blockHeight: 5000 }, { absoluteSlot: 5600, blockHeight: 1.5 }, { absoluteSlot: 4999, blockHeight: 5000 }, { absoluteSlot: 2 ** 53, blockHeight: 5000 }]) // prettier-ignore
+      expect(await read({ ...absent(5000), getEpochInfo: () => ok(epoch) }, absent(5000)).r).toEqual({ outcome: "not_found" }); // prettier-ignore
   });
 });

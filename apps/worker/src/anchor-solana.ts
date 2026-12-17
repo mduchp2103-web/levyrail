@@ -209,17 +209,20 @@ const seenOn = async (
 ): Promise<Seen> => {
   try {
     if (!(await sameNetwork(c, s))) return { kind: "unusable" };
-    // The finalized height first, the signature after it: a source whose status answer lags
-    // behind its height answer cannot make a landed transaction look expired (rule 5).
-    const height = safe(await result(c.read, s, "getBlockHeight", [FINALIZED]));
-    if (height === null) return { kind: "unusable" };
+    // The finalized bank first, the signature after it. One answer gives the finalized slot and
+    // that block's height, so the status answer's slot is compared in slots: a source whose status
+    // answer comes from a view older than that finalized block cannot make a landed transaction
+    // look expired (ADR-023 §5.3, rule 5).
+    const epoch = await result(c.read, s, "getEpochInfo", [FINALIZED]);
+    const final = isRecord(epoch) ? safe(epoch.absoluteSlot) : null;
+    const height = isRecord(epoch) ? safe(epoch.blockHeight) : null;
+    // a block's height is never above its slot
+    if (final === null || height === null || height > final) return { kind: "unusable" };
     const answer = await result(c.read, s, "getSignatureStatuses", [[attempt.txId], { searchTransactionHistory: true }]); // prettier-ignore
     const statuses = valueOf(answer, "getSignatureStatuses");
-    // the status answer's slot is never below the height read before it (a slot is at least its
-    // block's height); an answer from an older view of the chain settles nothing
     const context = isRecord(answer) ? answer.context : undefined;
     const at = isRecord(context) ? safe(context.slot) : null;
-    if (at === null || at < height) return { kind: "unusable" };
+    if (at === null || at < final) return { kind: "unusable" };
     if (!Array.isArray(statuses) || statuses.length !== 1) return { kind: "unusable" };
     const status: unknown = statuses[0];
     if (status === null) {

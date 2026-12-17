@@ -483,7 +483,8 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
 4. **Outcomes:**
    - **Final with the right data:** `anchored`.
    - **Solana, never landed:** the recorded `lastValidBlockHeight` is below the `finalized` block
-     height on both sources, and neither source knows the signature. The transaction can then
+     height on both sources, and neither source knows the signature in a status answer whose slot
+     is at or above that finalized block's slot. The transaction can then
      never land, so the outcome is known: `expired`. With one usable source the state stays as it
      is and the read is repeated. A **new** attempt, with a new blockhash, is
      allowed, because this is not a resend of an unknown outcome.
@@ -579,7 +580,10 @@ only. It sends the anchor wallet's own signed transactions, and nothing else.
   - The bounded-http limits and the origin rules of ADR-019 §2.7 apply.
 
 `chain_read` (ADR-019 §2.7) gains `eth_getTransactionByHash` for EVM, and `getSignatureStatuses`
-and `getBlockHeight` for Solana. All three are reads; the methods it refuses stay refused.
+and `getEpochInfo` (`finalized` only) for Solana. All three are reads; the methods it refuses stay
+refused. `getEpochInfo` gives the finalized block's slot and its height in one answer. Slots and
+heights are different counters (skipped slots have no block), so the status answer of item 4 is
+held to that slot: its `context.slot` must be at or above it, or the read settles nothing.
 
 ### 5.4 Keys, wallets and the published addresses
 
