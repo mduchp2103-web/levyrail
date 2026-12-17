@@ -1,5 +1,5 @@
 {
-  "id": "80fe29ba-9182-4d6a-86ab-b4b86a1d729e",
+  "id": "93543b39-e099-4749-b222-60d5365d363f",
   "prevId": "269739c2-1b5f-40de-8e9f-444f5347b115",
   "version": "7",
   "dialect": "postgresql",
@@ -2878,7 +2878,7 @@
       "checkConstraints": {
         "chat_deliveries_kind_known": {
           "name": "chat_deliveries_kind_known",
-          "value": "\"chat_deliveries\".\"kind\" IN ('approval_pending', 'anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'chat_linked')"
+          "value": "\"chat_deliveries\".\"kind\" IN ('approval_pending', 'anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'chat_linked', 'weekly_report')"
         },
         "chat_deliveries_channel_known": {
           "name": "chat_deliveries_channel_known",
@@ -7694,7 +7694,7 @@
         },
         "notification_destinations_shape": {
           "name": "notification_destinations_shape",
-          "value": "\"notification_destinations\".\"destination\" ~ '^[!-~]{1,254}$' AND cardinality(\"notification_destinations\".\"events\") BETWEEN 1 AND 3 AND \"notification_destinations\".\"events\" <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch']::text[]"
+          "value": "\"notification_destinations\".\"destination\" ~ '^[!-~]{1,254}$' AND cardinality(\"notification_destinations\".\"events\") BETWEEN 1 AND 4 AND \"notification_destinations\".\"events\" <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'weekly_report']::text[] AND (\"notification_destinations\".\"channel\" = 'email' OR NOT 'weekly_report' = ANY (\"notification_destinations\".\"events\"))"
         }
       },
       "isRLSEnabled": false
@@ -11881,109 +11881,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.report_export_events": {
-      "name": "report_export_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "month": {
-          "name": "month",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rows": {
-          "name": "rows",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "report_export_events_org_idx": {
-          "name": "report_export_events_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "report_export_events_org_id_organizations_id_fk": {
-          "name": "report_export_events_org_id_organizations_id_fk",
-          "tableFrom": "report_export_events",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "report_export_events_user_id_users_id_fk": {
-          "name": "report_export_events_user_id_users_id_fk",
-          "tableFrom": "report_export_events",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "report_export_events_shape": {
-          "name": "report_export_events_shape",
-          "value": "\"report_export_events\".\"month\" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND \"report_export_events\".\"rows\" BETWEEN 0 AND 50000"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.rule_packs": {
