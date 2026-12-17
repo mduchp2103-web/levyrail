@@ -586,17 +586,17 @@ counts and Levyrail's own transactions.
 **Grants per role** (no role gets `UPDATE` or `DELETE` on any of the four tables, except the one
 `UPDATE` named below; all writes go through the owner functions):
 
-| Table                     | `levyrail_api`               | `levyrail_worker`           | ops role |
-| ------------------------- | ---------------------------- | --------------------------- | -------- |
-| `receipt_anchor_batches`  | `SELECT`                     | `SELECT`                    | `SELECT` |
-| `receipt_anchor_leaves`   | `SELECT`, own org only (RLS) | none (owner functions only) | none     |
-| `receipt_anchor_attempts` | none                         | none (owner functions only) | `SELECT` |
-| `receipt_anchor_events`   | none (the receipt function)  | none (owner functions only) | `SELECT` |
+| Table                     | `levyrail_api`               | `levyrail_worker`           | ops role (§6.1) |
+| ------------------------- | ---------------------------- | --------------------------- | --------------- |
+| `receipt_anchor_batches`  | `SELECT`                     | `SELECT`                    | owner (§6.1)    |
+| `receipt_anchor_leaves`   | `SELECT`, own org only (RLS) | own org, inherited (§6.1)   | none            |
+| `receipt_anchor_attempts` | none                         | none (owner functions only) | owner (§6.1)    |
+| `receipt_anchor_events`   | none (the receipt function)  | none (owner functions only) | owner (§6.1)    |
 
 - `INSERT` on every table is by the owner functions only.
 - The only `UPDATE` is `receipt_anchor_attempts.sent_at` and `fee_paid`, each from `null` once, by
-  an owner function. A `BEFORE UPDATE` trigger refuses any other change, and any change to a value
-  already set.
+  an owner function. A `BEFORE UPDATE` trigger refuses any other change, any change to a value
+  already set, and any writer but the owner.
 - `DELETE` is refused on all four, except the erasure pass on `receipt_anchor_leaves`.
 
 **`receipt_anchor_batches`** is global: no `org_id`, since the batch mixes tenants and holds only
@@ -689,16 +689,17 @@ checked as in ADR-018a §2.4.
 - **`anchor_next_nonce(job, claim, address, finalized_nonce)`** is a plain read: the next nonce
   after the last one Levyrail recorded for that Base address, or `finalized_nonce` when Levyrail
   has recorded none (the first send from a new address). The worker signs with it.
-- **`record_anchor_attempt(job, claim, batch, chain, raw_tx, tx_id, nonce, finalized_nonce, …)`**
+- **`record_anchor_attempt(job, claim, from_address, raw_tx, tx_id, nonce, finalized_nonce, …)`**
+  (the batch and chain from the job; as built in §6.1)
   enforces §5.3 item 7 in the database, in one insert, under an advisory lock on the anchor
-  address (Base and Solana alike; a partial unique index on live attempts per `(batch, chain)`
-  backs it):
+  address (Base and Solana alike; the function alone enforces "one live attempt", and the schema
+  backs only the worker's nonces, §6.1):
   - it refuses a second live attempt on the `(batch, chain)`;
   - on Base, it refuses while an earlier attempt from the address is not final;
   - on Base, it refuses unless `nonce` is still the next one, so a nonce read before a concurrent
     insert is refused, and the worker reads again;
   - on Base, it refuses while an uncleared `nonce_consumed` failure exists for the address;
-  - on Base, when `finalized_nonce` is above `nonce`, it returns `anchor_key_nonce_ahead` without
+  - on Base, when `finalized_nonce` is above the next nonce, it returns `anchor_key_nonce_ahead` without
     inserting. A refusal rolls back, so the worker raises the key alert and records the
     `nonce_consumed` event through `record_anchor_state`, in its own transaction.
 - **`record_anchor_state`** and the ops function **`record_anchor_manual(batch, chain, action,
@@ -718,6 +719,112 @@ invariant of every other job (rules 2 and 16).
   chain.
 - No API role can see, cancel or enqueue these jobs; only the worker's owner functions touch the
   table.
+
+### 6.1 Amendments from PR 3a (C1, 16/12)
+
+These settle points that §6 leaves open or that the schema cannot hold as written. They change no
+receipt field and nothing on chain.
+
+- **The "ops role" is the ops script, running as the tables' owner**, as for
+  `receipt_signing_keys` (ADR-018a §2.3). `levyrail_ops` keeps no table privilege (0046, and the
+  ops snapshot test). So `receipt_anchor_attempts`, `receipt_anchor_events` and the anchor queue
+  have row-level security on, **no policy and no grant**. The `USING (true)` read policy of the
+  first bullet of §6 applies to `receipt_anchor_batches` only, for the API role. A read grant to an
+  ops role, if one is ever wanted, is a later migration with its own line here.
+- **"One live attempt per `(batch, chain)`" is enforced by `record_anchor_attempt` alone**, under
+  the advisory lock on the anchor address. It cannot be a partial unique index, because whether an
+  attempt is live is read from the events, and a manual replacement (§5.3 item 4) is a second live
+  attempt on purpose. What the schema does back is narrower: **the worker never records two
+  attempts with the same nonce from one Base address** (a partial unique index on
+  `(chain, from_address, nonce)` where `made_by = 'worker'`). A person's replacement on the same
+  nonce stays possible.
+- **`record_anchor_attempt` and `anchor_next_nonce` (PR 3b-ii(a)), as built.**
+  `record_anchor_attempt(job, claim, from_address, raw_tx, tx_id, nonce, finalized_nonce,
+recent_blockhash, last_valid_block_height) → attempt id` and `anchor_next_nonce(job, claim,
+address, finalized_nonce) → bigint`. The batch and chain come from the live claim of an
+  `anchor_send` job, never from a parameter, and `made_by` is always `worker`. It takes the
+  address lock, then the batch lock. Refusals have their own SQLSTATE:
+
+  | Code    | Name                     | When                                                                                     |
+  | ------- | ------------------------ | ---------------------------------------------------------------------------------------- |
+  | `LRA01` | `anchor_attempt_live`    | the `(batch, chain)` has an attempt that is not final, or is `anchored`                  |
+  | `LRA02` | `anchor_address_busy`    | Base: an attempt from the address, on any batch, is not final                            |
+  | `LRA03` | `anchor_key_alert`       | Base: a `nonce_consumed` of the address has no `key_alert_cleared` after it              |
+  | `LRA05` | `anchor_nonce_stale`     | Base: `nonce` is not the next one (checked first, so a stale read never raises an alert) |
+  | `LRA04` | `anchor_key_nonce_ahead` | Base: `finalized_nonce` is above the next one; nothing is inserted (§5.3 item 7)         |
+  - **An attempt is final** once an event about it is `anchored` or `failed`, or `expired` on
+    Solana only (a Base transaction has no expiry a read can prove, §5.3 item 4); or its
+    `(batch, chain)` is `anchored`; or, on Base, another attempt on its nonce (chain, address,
+    nonce) is `anchored` or `failed`, since the nonce is used and this one can never land. A
+    `key_alert_cleared` is a person's acknowledgement, never an outcome, whatever attempt it names.
+  - **A key alert does not move the nonce.** The next nonce is always one above the highest
+    Levyrail recorded for the address (the finalized one for a new address). A person's clear
+    lifts `LRA03`, so a false alarm (the finalized nonce back at the next one) sends again. A real
+    gap keeps `LRA04`: the key was used outside Levyrail, and recovery is a new key and address
+    (§5.4), never a skipped nonce. This makes precise "nothing is sent until a person has cleared
+    it" of §5.3 item 7: the clear is needed, and for a used key it is not enough.
+  - A `nonce_consumed` and its clear are ordered by `recorded_at`; both are written under the
+    address lock (`record_anchor_state`, `record_anchor_manual`).
+
+- **An event names what it is about.** `receipt_anchor_events` gains:
+  - `from_address`, required for `nonce_consumed` and `key_alert_cleared`. The key alert is per
+    anchor address, and the refusal `anchor_key_nonce_ahead` stores no attempt that could name it;
+  - `attempt_id`, required with every state about an attempt (`sent`, `anchored`, `expired`,
+    `unknown`, and `failed` except with `nonce_consumed` or `key_alert_cleared`), and checked to be
+    an attempt of the same batch and chain, and of the same address when the event names one. After
+    a manual replacement there are two attempts, and the event must say which one it is about.
+- **Reasons go with fixed states:**
+
+  | Reason                                     | State                  |
+  | ------------------------------------------ | ---------------------- |
+  | `insufficient_funds`, `fee_cap`            | `pending`              |
+  | `nonce_consumed`, `key_alert_cleared`      | `failed`, Base only    |
+  | `not_found`, `sources_disagree`            | `pending` or `unknown` |
+  | `manual_rebroadcast`, `manual_replacement` | `sent`                 |
+
+- **The worker reads leaves as the API role does.** `levyrail_worker` is a member of `levyrail_app`
+  (0107) and inherits its `SELECT` on `receipt_anchor_leaves` under the same policy: the rows of the
+  org its transaction's context names, and none with no context. A grant cannot be taken from one
+  member only, and 0114 records the same for `receipt_signatures`. The worker's anchoring writes
+  still go through the owner functions only.
+- **`tree_size` is 16 to 2^20** (§2.2, §2.3: at most 2^20 leaves, padded to a power of two of at
+  least 16), so a path holds 4 to 20 hashes (128 to 640 bytes). The schema checks both bounds.
+- **`seq` counts per batch, across its chains**, so `record_anchor_state` locks the batch before it
+  writes (PR 3b): the Base and Solana jobs of one batch may record at the same time.
+- **The next cut (PR 3b; replaces check 1 of `record_anchor_batch` in §6, and the "midnight of
+  `now()`" of §2.3).** One SQL function,
+  `anchor_next_cut()`, used by `anchor_batch_input` and checked again by `record_anchor_batch`:
+  the later of the latest batch's `cut_at` + 24 hours and the UTC midnight after the oldest
+  eligible signature, if that is at or before today's UTC midnight; otherwise no cut, and nothing
+  to build. All of it is computed in UTC (`date_trunc('day', …, 'UTC')`), whatever the session's
+  `TimeZone`. So after an outage the missed days get one batch each, oldest first, each with only
+  its own day's signatures (§3); a day with no signature gets no batch and no label; and a
+  signature that commits after its day's batch was built joins the next batch built.
+- **The cap is never a fold (replaces "the rest waits" of §2.3).** A batch holds every eligible
+  signature signed before its cut, no fewer. When there are more than 2^20, `anchor_batch_input`
+  and `record_anchor_batch` both refuse with `anchor_batch_too_large` (`LRA06`) and nothing is
+  built; a subset is `anchor_batch_mismatch`. So a day's signatures are never moved into a later
+  day's batch (a late signature, above, is the only exception: it committed after its day's batch).
+- **`anchor_batch_input` returns the JWS** as the API serves it (rebuilt from `kid`, payload and
+  signature in SQL), with `cut_at` and the signature id, not the three parts.
+- **`record_anchor_batch` takes the chains and the leaves as data**:
+  `record_anchor_batch(job, claim, cut_at, tree_size, root, leaves, chains)`. `leaves` is a JSON
+  array of `{signature_id, leaf_index, salt, path}`, `salt` and `path` in lowercase hex. `chains`
+  is the worker's `LEVYRAIL_ANCHOR_CHAINS` as CAIP-2 ids (§5.1's networks, the queue's check), at
+  least one, no repeats, and all test networks or all mainnets (the receipt contract's one kind
+  per receipt; a mix is `check_violation`). It
+  serialises builds with one advisory lock (stronger than one per period), and refuses as
+  `anchor_batch_mismatch` also a leaf whose signature is not before the cut and leaves whose order
+  is not the order of their leaf hashes (§2.2). It writes the `built` event and, per chain, a
+  `pending` event and one queued `anchor_send`, so every chain has a state from the start (§4).
+  It does not finish the build job.
+- **When the build job ends (PR 4).** The worker keeps the claim across missed days, one
+  `record_anchor_batch` per day. When `anchor_batch_input` returns nothing, it finishes the job if a
+  batch cut at today's UTC midnight exists, and otherwise defers it to the next 00:15 UTC (a day
+  with nothing to build), so that `queue_anchor_build` never makes a new build due at once.
+- **An erasure in flight** makes `record_anchor_batch` wait on the erasure gate and then fail with
+  `LRE01` instead of `anchor_batch_mismatch`. Nothing is stored either way; the worker treats both
+  the same (§3: one fresh read, then an alert and a 1-hour deferral).
 
 ## 7. Rejected
 

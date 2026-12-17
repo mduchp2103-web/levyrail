@@ -5,7 +5,7 @@
 Draft. None of these sentences is on the landing, and none may be put there now. Each sentence may
 go live only when its gate below is met **on production**, not on staging and not in a merged PR
 alone. Publishing any of them needs maintainer approval. Facts were checked against `origin/main` at
-`231f68c9` (15 December 2026). Levyrail opens in January 2027; until then there is no public service
+`ac52eaba` (17 December 2026). Levyrail opens in January 2027; until then there is no public service
 (`infra/landing/public/status.html:42-44`), so no gate below is met today.
 
 ## How to use
@@ -76,9 +76,11 @@ Merged: migration `0114_receipt_signing_keys.sql` (key table) and `0115_receipt_
 trigger queues one `receipt_sign` job per change of a signed field), the key reader for the JWKS
 route (#1400), the contract with the route and the `signatures[]` field marked `planned`
 (`apps/api/src/openapi-v1.ts`, `getReceiptKeys`), and the off-line TypeScript `verifyReceipt` with
-its RFC 8785 canonicalizer in `packages/sdk-ts` (#1395). Not on `main`: the worker that signs (no
-`receipt_sign` handling in `apps/worker/src`), the JWKS route handler, the Python `verify_receipt`
-(only its canonicalizer and payload check, #1398). No SDK is on npm or PyPI. A signature attests
+its RFC 8785 canonicalizer in `packages/sdk-ts` (#1395). Also merged since: the worker's signing key and
+`receipt_sign` job, wired into the worker behind the signing gate (#1460, #1463, #1487); the JWKS
+route (`apps/api/src/routes/receipt-keys.ts`); the Python `verify_receipt`,
+`verify_receipt_signatures` and `compare_receipt` (#1488, #1493). Nothing is signed on production. No SDK
+is on npm or PyPI. A signature attests
 what Levyrail recorded, not that it is true (ADR-018a §3).
 
 **S1. Receipts signed by Levyrail.**
@@ -90,7 +92,9 @@ fields breaks the signature.
   held-for-review receipts excluded; ADR-018 §3, ADR-018a §2.5); `signatures[]` served on both
   receipts (api-spec §6.6d no longer `planned`); receipt standard §9 row "Signed payload" updated to
   live.
-- Status today: partly merged (0114, 0115, contract); signer not written.
+- Status today: the signing key (#1460) and the `receipt_sign` job (#1463) are merged and wired into
+  the worker behind the signing gate (#1487), with the writer and the reads (0116 to 0119). Nothing
+  is signed on production.
 
 **S2. Check a receipt yourself, off-line.**
 
@@ -101,8 +105,8 @@ Levyrail's service.
   `getReceiptKeys` marked `implemented`), plus `verifyReceipt` published on npm and `verify_receipt`
   published on PyPI.
 - Status today: partly merged (TypeScript `verifyReceipt` in
-  `packages/sdk-ts/src/receipt/verify.ts`, unpublished; key reader #1400); route handler and Python
-  verifier not written.
+  `packages/sdk-ts/src/receipt/verify.ts`; the JWKS route; Python verifier #1488, #1493); nothing
+  published on npm or PyPI; nothing signed on production.
 
 **S3. The signature covers the outcome, not only the decision.**
 
@@ -139,7 +143,8 @@ with only a rounded count beside it. No customer data goes on chain.
   (`eip155:8453`) and Solana mainnet, with receipts showing "Anchored on <chain> on <date>" (ADR-023
   §3 and the wording table after §4.3; "anchored" only once production anchors on mainnet); the
   anchor addresses document published (receipt standard §9).
-- Status today: specified only (ADR-023 Proposed; no code).
+- Status today: ADR-023 Proposed. Migrations 0121 to 0123 merged (#1489, #1496, #1500); the jobs
+  and chain ports planned for 22/12; no anchor address published.
 
 **A2. A public date for signed receipts.**
 
@@ -193,7 +198,7 @@ saved.
 - Gate: `verifyReceipt` and `verify_receipt` released on npm and PyPI from the Apache-2.0
   directories listed in `LICENSING.md`.
 - Status today: partly merged (licence set, #1365; TypeScript verifier merged, #1395; Python
-  verifier not written; nothing published).
+  verifier merged, #1488, #1493; nothing published).
 
 **R3. Write your own verifier.**
 
@@ -211,19 +216,112 @@ own.
 source" for Levyrail as a whole (only the listed directories are); "open receipt standard" as live
 before its §9 parts are live; any count of implementations or users.
 
+## 5. x402 payments checked on chain
+
+What is true: ADR-019 and ADR-019a are **Accepted**. An agent proposes an x402 payment, a person
+approves it if the policy asks, and the agent pays from its own wallet and reports the transaction
+(api-spec §4.14). The planned check `chain_payment` then reads that transaction on the chain itself.
+It compares network, asset, payment nonce, payer, payee and the exact amount with the **approved**
+payment, not with the agent's report. It passes only when the transaction is final and two
+independent sources agree, and it fails closed (ADR-019 §2.1, §2.2). Levyrail holds no wallet keys
+and no funds, signs no payment and never sends one. Merged: the chain-neutral judge (#1428), the Base
+reader (#1445), the Solana accounts module and judge (#1446, #1461), the Solana reader (#1467), and
+Base Builder Codes (#1449). Not on `main`: the worker does not run `chain_payment` yet, so today every
+payment on a receipt is self-reported (`what-is-x402.html:164`).
+
+**X1. Payments checked on the chain, not taken on trust.**
+
+After an agent pays with x402, Levyrail reads the transaction on the chain. The receipt says verified
+only when the chain shows exactly the payment a person approved.
+
+- Gate: the worker running `chain_payment` on production for `x402.payment` on Base mainnet
+  (`eip155:8453`), with two independent sources configured (ADR-019 §2.6). The receipt's `x402` block
+  is no longer `planned` (api-spec §4.14), and the landing's release-day wording is changed in the
+  same release (the landing's release-day wording change).
+- Status today: the readers and judges are merged, but the worker wiring is not. Not on production.
+
+**X2. Base and Solana.**
+
+The same check covers USDC on Base and on Solana.
+
+- Gate: X1, plus the Solana check running on production on Solana mainnet, and Solana USDC on the
+  closed asset list (`packages/x402-payment/src/assets.ts`). Until then, say Base only.
+- Status today: the Solana reader is merged (#1467), but Solana USDC is not on the asset list and
+  the reader is not wired into the worker.
+
+**Do not say (theme 5):** "Levyrail pays", "Levyrail moves money", "wallet", "custody" or "holds
+keys" for Levyrail; "verified" for a payment on a test network; "instant" or "real time" (the check
+waits for finality, ADR-019 §2.4); "every payment is verified" (a payment the agent never reports,
+or one the check cannot read, ends `UNKNOWN` or self-reported); any chain other than the ones its
+gate names; any fee, volume or price figure; "Builder Code" as a customer benefit.
+
+## 6. White-label reports for agencies
+
+What is true: an agency or freelancer who runs agents for its own client can produce a monthly
+report under the agency's name and logo, not Levyrail's (`docs/debut/f3-whitelabel-report-spec.md`
+§1). The client needs no login. The report counts actions, approvals, refusals, outcomes, evidence
+levels and cost for one client and one month, counted by the database in one snapshot (api-spec
+§4.12). It keeps the receipt's evidence words (self-reported, observed, verified) as the receipt
+shows them, and it shows pending cost as "pending", never as 0. It is a report, not a receipt and
+not an invoice. Merged: `GET /v1/report` and `GET`/`PUT /v1/report/branding` (api-spec §4.12,
+§4.12a, `implemented`).
+
+**W1. Evidence your client can read, under your name.**
+
+Each month, give each client a report of what your agents did for them, with your name and logo on
+it. It shows how much was checked at the source and how much was only reported.
+
+- Gate: the report and branding routes and the printable page live on production, per client, with
+  the debut check done (BETA_SCOPE debut feature 3).
+- Status today: the routes and the web pages (`apps/web/src/Report.tsx`, `ClientReport.tsx`,
+  `BrandingSettings.tsx`) are merged. Not on production (no public service until January 2027).
+
+**Do not say (theme 6):** "audit report", "audited", "certified", "compliance report", "invoice",
+"verified" for anything the receipt does not show as verified; "your client can see everything live"
+(the report covers one month); "unlimited clients" or any plan figure; "white-label" for the
+dashboard or the receipt, since only the report carries the agency's brand.
+
+## 7. EU VAT information on the receipt
+
+What is true: ADR-012 (level 1) is **Proposed**. An action may carry the facts of a sale: kind of
+supply, supplier and customer country, customer kind, VAT number and net amount. The receipt then
+shows which EU rule row applies, where the sale is taxed and at which standard rate, with the
+result of the VIES check when it was asked (api-spec §4.13). Level 1 covers electronic services in
+the 27 Member States at standard rates only. Every block says it is not an invoice and not a tax
+position, and it never influences policy, approval, execution, verification or cost. The worker's
+`vat.ts` is on `main`.
+
+**E1. EU VAT information beside the action, not instead of your accountant.**
+
+For a sale your agent makes, the receipt shows where EU VAT is due and at which standard rate, with
+the VIES check when you ask for it. It is information, not an invoice.
+
+- Gate: ADR-012 accepted, the `vat` block filled on production receipts (api-spec §4.13 no longer
+  pending), and the debut check of BETA_SCOPE debut feature 7 done.
+- Status today: the code is merged and the ADR is Proposed. Not on production.
+
+**Do not say (theme 7):** "VAT compliant", "tax-ready", "files your VAT", "invoice", "e-invoicing",
+"OSS return", "tax advice", "guaranteed correct rate"; any country outside the 27 Member States;
+reduced rates; "KSeF" (dropped); Levyrail as a tax, invoice or compliance provider (CLAUDE.md
+rule 10).
+
 ## Gate summary
 
-| Sentence | Gate (on production)                                                                  | Status today                                                  |
-| -------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| V1       | `verify` job live with `rest_readback`, `public_url`, `http_check`                    | Code merged; LEV-013 open; not on production                  |
-| V2       | V1 + receipt showing stored check results                                             | Code merged; LEV-013 open; not on production                  |
-| V3       | V1 + evidence level and UNKNOWN review path in the dashboard                          | Code merged; LEV-013 open; not on production                  |
-| S1       | `receipt_sign` job signing every eligible receipt; `signatures[]` served (§6.6d)      | Partly merged (0114, 0115, contract); signer not written      |
-| S2       | S1 + `GET /.well-known/levyrail-receipt-keys.json` live + verifiers on npm and PyPI   | Partly merged (TS verifier #1395, key reader #1400)           |
-| S3       | As S1                                                                                 | Specified; payload schema merged; nothing signed              |
-| A1       | Daily batch and `anchor_send` on Base and Solana mainnet; anchor addresses published  | Specified only (ADR-023 Proposed)                             |
-| A2       | A1 + `checkAnchorOnChain` published                                                   | Specified only                                                |
-| A3       | A2 + `untrusted_from` in the JWKS and `key_revoked_anchored_before` in both libraries | Specified only                                                |
-| R1       | Receipt standard §9: signed payload and verifiers live                                | Specified only (#1375)                                        |
-| R2       | Verifiers released on npm and PyPI under Apache-2.0                                   | Partly merged (licence #1365, TS verifier #1395; Python none) |
-| R3       | Shared test vectors merged and licensed                                               | Partly merged (receipt vectors; anchor vectors planned)       |
+| Sentence | Gate (on production)                                                                  | Status today                                                    |
+| -------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| V1       | `verify` job live with `rest_readback`, `public_url`, `http_check`                    | Code merged; LEV-013 open; not on production                    |
+| V2       | V1 + receipt showing stored check results                                             | Code merged; LEV-013 open; not on production                    |
+| V3       | V1 + evidence level and UNKNOWN review path in the dashboard                          | Code merged; LEV-013 open; not on production                    |
+| S1       | `receipt_sign` job signing every eligible receipt; `signatures[]` served (§6.6d)      | Signer wired behind its gate (#1487); none signed on production |
+| S2       | S1 + `GET /.well-known/levyrail-receipt-keys.json` live + verifiers on npm and PyPI   | TS and Python verifiers, JWKS route merged; none published      |
+| S3       | As S1                                                                                 | Specified; payload schema merged; nothing signed                |
+| A1       | Daily batch and `anchor_send` on Base and Solana mainnet; anchor addresses published  | Migrations 0121–0123 merged; jobs planned for 22/12             |
+| A2       | A1 + `checkAnchorOnChain` published                                                   | Specified only                                                  |
+| A3       | A2 + `untrusted_from` in the JWKS and `key_revoked_anchored_before` in both libraries | Specified only                                                  |
+| R1       | Receipt standard §9: signed payload and verifiers live                                | Specified only (#1375)                                          |
+| R2       | Verifiers released on npm and PyPI under Apache-2.0                                   | Licence #1365; TS #1395 and Python #1488, #1493; unpublished    |
+| R3       | Shared test vectors merged and licensed                                               | Partly merged (receipt vectors; anchor vectors planned)         |
+| X1       | Worker runs `chain_payment` on Base mainnet; receipt `x402` block live                | Readers and judges merged; not wired; not on production         |
+| X2       | X1 + Solana mainnet check + Solana USDC on the asset list                             | Solana reader merged (#1467); asset not listed; not wired       |
+| W1       | Report, branding and printable page live per client                                   | Routes and web pages merged; not on production                  |
+| E1       | ADR-012 accepted; `vat` block filled on production receipts                           | Code merged; ADR Proposed; not on production                    |
