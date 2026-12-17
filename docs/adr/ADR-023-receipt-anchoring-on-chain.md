@@ -148,6 +148,9 @@ the grant applications (7685784813). The method:
   label.
 - **A chain added later.** A chain added to `LEVYRAIL_ANCHOR_CHAINS` anchors only batches built
   after it was added. Older batches are never anchored there afterwards.
+- **A chain listed but off.** A chain in `LEVYRAIL_ANCHOR_CHAINS` that a missing or refused setting
+  turns off is still in each batch. Its sends and checks wait with `anchor_chain_off`, and it
+  anchors those batches once it is on, so no day is dropped while a setting is fixed.
 
 ## 4. The proof on the receipt
 
@@ -436,8 +439,10 @@ that Levyrail has not changed it since, because any change gives another leaf.
     check runs at start-up on `LEVYRAIL_ENV`, matched exactly (`production`, `staging`,
     `development`; docs/review-checklist.md §7). Only `production` may anchor on a mainnet, and it
     may anchor only there. An unset or unknown value turns anchoring off. A refused configuration
-    turns anchoring off, with a log line and a `/ready` detail; it never falls back to another
-    network.
+    turns anchoring off, with a log line; it never falls back to another network. The worker logs
+    its notes at start (`anchor_off`, `anchor_chain_off`, `anchor_source_refused`,
+    `anchor_chain_on`; never a key, an address or a URL). The worker serves no `/ready`, so a
+    `/ready` detail waits for an API-side read (issue #1624).
   - A proof names its chain by CAIP-2, so a test-network anchor is never shown as mainnet.
 
 ### 5.2 Sources and finality (reused from ADR-019 §2.4, §2.6 and ADR-019a §3)
