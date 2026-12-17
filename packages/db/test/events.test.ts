@@ -60,8 +60,6 @@ describe("inbox", () => {
 });
 
 describe("outbox and webhook delivery", () => {
-  const ok: SendWebhook = () => Promise.resolve({ status: 200 });
-
   it("enqueues once per event id, only for matching active endpoints", async () => {
     const all = await registerWebhookEndpoint(db, kek, A, "https://a.example/hook", ["*"], U);
     await registerWebhookEndpoint(
@@ -177,7 +175,7 @@ describe("outbox and webhook delivery", () => {
     expect(rows.some((r) => r.status === "failed" && r.statusCode === 500)).toBe(true);
   });
 
-  it("an abandoned claim falls due again after its lease", async () => {
+  it("an abandoned claim is closed unknown, lease_lost, and never claimed again (ADR-028 §2.5)", async () => {
     const o = await createOrg(db, "Lease");
     await registerWebhookEndpoint(
       db,
@@ -188,13 +186,15 @@ describe("outbox and webhook delivery", () => {
       await createUser(db, o),
     );
     await enqueueEvent(db, o, event(), t0);
-    const [c1] = await claimDueDeliveries(db, 10, t0, 60);
+    const [c1] = await claimDueDeliveries(db, 10, t0);
     expect(c1?.attempt).toBe(1);
-    expect(await claimDueDeliveries(db, 10, at(30_000), 60)).toEqual([]);
-    const [c2] = await claimDueDeliveries(db, 10, at(61_000), 60);
-    expect(c2?.attempt).toBe(2);
-    if (c2 === undefined) throw new Error("no claim");
-    expect(await deliver(db, kek, c2, ok, at(61_000))).toBe("delivered");
+    expect(await claimDueDeliveries(db, 10, at(60_000))).toEqual([]);
+    expect(await claimDueDeliveries(db, 10, at(121_000))).toEqual([]);
+    expect(await claimDueDeliveries(db, 10, at(3_600_000))).toEqual([]);
+    const rows = (await db.select().from(outboxDeliveries)).filter((r) => r.orgId === o);
+    expect(rows.map((r) => [r.seq, r.status, r.error])).toEqual(
+      expect.arrayContaining([[2, "unknown", "lease_lost"]]),
+    );
   });
 
   it("no personal data in outbox_events (scan)", async () => {
