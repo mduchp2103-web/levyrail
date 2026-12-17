@@ -1293,8 +1293,8 @@ action's content (LEV-010): it is the org's own setting.
 `GET /v1/report/export?month=YYYY-MM` returns the month's actions of the session's client (§6.3a,
 never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
 
-- **Who.** A **session** of a person of the org with the role **`admin` or above**: a key is
-  `403 session_required`; a `viewer` or an `approver` is `403 insufficient_role` (§6.3b names this
+- **Who.** A **session** of a person of the org with the role **`admin` or above**: an agent key is
+  `403 wrong_principal_kind` and a person's key `403 session_required`; a `viewer` or an `approver` is `403 insufficient_role` (§6.3b names this
   read as the exception). It asks for `X-CSRF-Token`, a read with a record (§6.1): missing or wrong
   is `403 csrf_failed` before anything is read or recorded.
 - **The query** is closed: `month` only, `YYYY-MM`; anything else is `400 validation_failed`. A

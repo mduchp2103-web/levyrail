@@ -993,7 +993,7 @@ const DEFS: readonly Def[] = [
     query: "ReportQuery",
     csrfOnRead: true,
     forbiddenCodes:
-      "csrf_failed, session_required (a key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
+      "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
     ok: [
       [
         "200",
