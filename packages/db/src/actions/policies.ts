@@ -42,6 +42,47 @@ export async function insertPolicyVersion(
   return row;
 }
 
+/**
+ * The publish was not made from the active version (ADR-026 §2.5): an integer that is not the
+ * org's active version, an integer for an org with no policy, or `null` for an org that has one.
+ * Nothing was written and no version number was used. The route answers
+ * `409 policy_version_conflict`. A `40001` or `40P01` is never turned into this error: it does not
+ * say the policy changed (AC-V12).
+ */
+export class PolicyVersionConflict extends Error {
+  override readonly name = "PolicyVersionConflict";
+  constructor() {
+    super("policy_version_conflict");
+  }
+}
+
+/**
+ * {@link insertPolicyVersion} for a publish made from `ifVersion`, the active version the person
+ * saw (`null`: the org had no policy). Run under `withOrg(orgId)`, READ COMMITTED.
+ *
+ * The check is made after the insert, in the same transaction: the insert returns the version the
+ * trigger stamped (migration 0031) while it holds the org's `policy_heads` row lock until the
+ * commit, so a concurrent publish waits and stamps the next number. The version before this
+ * insert is `stamped - 1`. A difference throws {@link PolicyVersionConflict}, which rolls back the
+ * row and the increment of the caller's transaction. A check made before the insert would read
+ * the version before that lock, and two saves made from one version could both pass.
+ */
+export async function insertPolicyVersionIf(
+  tx: Db,
+  input: {
+    readonly orgId: string;
+    readonly document: Record<string, unknown>;
+    readonly documentHash: string;
+    readonly createdByUserId: string;
+    readonly ifVersion: number | null;
+  },
+): Promise<PolicyVersion> {
+  const { ifVersion, ...row } = input;
+  const inserted = await insertPolicyVersion(tx, row);
+  if (inserted.version - 1 !== (ifVersion ?? 0)) throw new PolicyVersionConflict();
+  return inserted;
+}
+
 /** The newest version of an org's policy, or null when the org has none (→ REQUIRE_APPROVAL). */
 export async function latestPolicyVersion(tx: Db, orgId: string): Promise<PolicyVersion | null> {
   const [row] = await tx
