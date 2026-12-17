@@ -136,13 +136,20 @@ export interface WebhookDeliveryState {
   readonly lastStatus: number | null;
   /** Closed; `blocked_host`, `blocked_address` and `dns` come back as `destination_refused`. */
   readonly error: string | null;
+  /** For display (milliseconds). Page with `cursor`, never with this. */
   readonly occurredAt: Date;
   readonly nextAttemptAt: Date | null;
+  /** This row as the cursor of the next page, its time at the database's full precision. */
+  readonly cursor: WebhookDeliveryCursor;
 }
 
-/** The cursor of the next page: the last row's time, event id and endpoint id. */
+/**
+ * The cursor of the next page: the last row's time, event id and endpoint id. `at` is the
+ * stored time as text in microseconds (a `Date` would floor it to the millisecond and skip a row
+ * stored less than a millisecond before the last one); pass it back unchanged.
+ */
 export interface WebhookDeliveryCursor {
-  readonly occurredAt: Date;
+  readonly at: string;
   readonly eventId: string;
   readonly endpointId: string;
 }
@@ -162,9 +169,10 @@ export async function webhookDeliveryStates(
 ): Promise<WebhookDeliveryState[]> {
   const a = q.after ?? null;
   const result: unknown = await db.execute(
-    sql`select * from webhook_delivery_states(${q.endpointId ?? null}::uuid, ${q.state ?? null},
-          ${q.limit}::int, ${a === null ? null : a.occurredAt.toISOString()}::timestamptz,
-          ${a?.eventId ?? null}, ${a?.endpointId ?? null}::uuid)`,
+    sql`select s.*, to_char(s.occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+          from webhook_delivery_states(${q.endpointId ?? null}::uuid, ${q.state ?? null},
+          ${q.limit}::int, ${a?.at ?? null}::timestamptz, ${a?.eventId ?? null},
+          ${a?.endpointId ?? null}::uuid) s`,
   );
   type Row = {
     event_id: string;
@@ -176,6 +184,7 @@ export async function webhookDeliveryStates(
     error: string | null;
     occurred_at: Date | string;
     next_attempt_at: Date | string | null;
+    at: string;
   };
   return (result as { rows: Row[] }).rows.map((r) => ({
     eventId: r.event_id,
@@ -187,6 +196,7 @@ export async function webhookDeliveryStates(
     error: r.error,
     occurredAt: new Date(r.occurred_at),
     nextAttemptAt: r.next_attempt_at === null ? null : new Date(r.next_attempt_at),
+    cursor: { at: r.at, eventId: r.event_id, endpointId: r.endpoint_id },
   }));
 }
 
