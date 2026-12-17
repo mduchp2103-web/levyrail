@@ -109,7 +109,11 @@ describe("outbox and webhook delivery", () => {
     let n = 0;
     const flaky: SendWebhook = (r) => {
       seen.push(r);
-      return Promise.resolve({ status: ++n === 1 ? 503 : 204 });
+      return Promise.resolve(
+        ++n === 1
+          ? { kind: "response", status: 503, retryAfter: "120" }
+          : { kind: "response", status: 204, retryAfter: null },
+      );
     };
     let now = t0;
     for (const expected of ["retry", "delivered"]) {
@@ -134,7 +138,7 @@ describe("outbox and webhook delivery", () => {
     expect(await claimDueDeliveriesAt(db, 10, at(48 * 3_600_000))).toEqual([]);
   });
 
-  it("a server answering 500 is retried on the exponential schedule, then marked failed", async () => {
+  it("a connect failure is retried on the exponential schedule, then marked failed", async () => {
     const o = await createOrg(db, "Down");
     await registerWebhookEndpoint(
       db,
@@ -145,7 +149,8 @@ describe("outbox and webhook delivery", () => {
       await createUser(db, o),
     );
     await enqueueEvent(db, o, event(), t0);
-    const fails: SendWebhook = () => Promise.resolve({ status: 500 });
+    const fails: SendWebhook = () =>
+      Promise.resolve({ kind: "error", error: "connect", requestSent: false });
     let now = t0;
     const waits: number[] = [];
     let last = "";
@@ -172,7 +177,9 @@ describe("outbox and webhook delivery", () => {
     expect(await claimDueDeliveriesAt(db, 10, at(72 * 3_600_000))).toEqual([]);
     const rows = (await db.select().from(outboxDeliveries)).filter((r) => r.orgId === o);
     expect(rows.at(-1)?.status).not.toBe("pending");
-    expect(rows.some((r) => r.status === "failed" && r.statusCode === 500)).toBe(true);
+    expect(
+      rows.some((r) => r.status === "failed" && r.error === "connect" && r.statusCode === null),
+    ).toBe(true);
   });
 
   it("an abandoned claim is closed unknown, lease_lost, and never claimed again (ADR-028 §2.5)", async () => {
