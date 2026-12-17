@@ -50,10 +50,10 @@ const sha256 = (text: string): string => createHash("sha256").update(text, "utf8
 /** What Discord sends for the content of a message the bot may not read (no Message Content intent). */
 const EMPTY_SHA256 = sha256("");
 
-/** Milliseconds since the Unix epoch of a snowflake (`(id >> 22) + 1420070400000`), else `NaN`. */
 /** The text types a channel may have: a text channel (0) or an announcement channel (5). */
 const TEXT_CHANNEL_TYPES: readonly number[] = [0, 5];
 
+/** Milliseconds since the Unix epoch of a snowflake (`(id >> 22) + 1420070400000`), else `NaN`. */
 export const snowflakeMs = (id: unknown): number =>
   typeof id === "string" && SNOWFLAKE.test(id)
     ? Number((BigInt(id) >> 22n) + 1420070400000n)
