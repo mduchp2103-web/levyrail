@@ -12,10 +12,10 @@
   - ADR-017 (roles).
 - Changes:
   - one event, `weekly_report`, for `email` notification destinations (§2.1);
-  - one new route, `GET /v1/report/export` (§2.4), and one new problem code, `422 export_too_large`;
+  - one new route, `GET /v1/report/export` (§2.7), and one new problem code, `422 export_too_large`;
   - one new kind in the existing delivery queue, a fourth value of the destination `events`, an
     e-mail sender for the queue's worker, and one new append-only table for export events
-    (§2.3, §2.3b, §2.3c, §2.4), written by C1 and C2.
+    (§2.3, §2.4, §2.5, §2.7), written by C1 and C2.
   - `GET /v1/report` is **not changed**. Neither `/v1/report/*` nor `/v1/notifications/*` is in the
     v1 freeze, so a new route and a new event value pass the freeze check.
   - No receipt meaning. Neither the e-mail nor the file is a receipt, an invoice or a signed
@@ -56,9 +56,10 @@ The test matrix (`docs/lev-001/test-matrix.md`, wave 2) rates both High:
   has no e-mail destination.
 - **An org is its own recipient list.** A client org of an agency has its own destinations, and its
   e-mail reports on that client only. The agency org never receives its clients' counts.
-- **The e-mail names the client.** An address may be a destination of several client orgs, and the
+- **The e-mail names the org.** An address may be a destination of several client orgs, and the
   e-mail's link opens whichever client the reader has chosen (spec §6.3a). The body therefore has
-  one line "Client: <name>" (§2.2). Without it two e-mails of one address could not be told apart.
+  one line "Workspace: <name>" (§2.2), the same label for every org, an agency
+  or a client. Without it two e-mails of one address could not be told apart.
 - **The recipients are read again when the e-mail is claimed for sending** (§2.3). An address
   removed or disabled by then, or a destination that no longer has the event, gets nothing.
 
@@ -78,7 +79,7 @@ name, no host or URL, no person's name or address, and no settle note.
   by a person or by policy; ended `SUCCEEDED`, `FAILED` and `UNKNOWN` (never merged); still in
   progress. Of those that succeeded, how many are `verified`, `observed` and `self_reported`.
   - They come from one database snapshot, by the same function that counts a month, called with the
-    week as its window (§2.3a). They are not computed again in the mail code.
+    week as its window (§2.6). They are not computed again in the mail code.
 - **The cost** per currency, from the same function as §4.12's `cost`:
   - the metered amount, the self-reported part of it, and the reconciled amount, as decimal text
     for reading, formatted by `packages/money` and rounded only for display (rule 1);
@@ -136,7 +137,7 @@ must give every guarantee below, and the change goes back through this ADR.
   07:00 is queued on the next run and still gets the closed week, once. After that, one e-mail
   every Monday.
 
-### 2.3b Where `weekly_report` is accepted
+### 2.4 Where `weekly_report` is accepted
 
 The value is refused today at four levels, and all of them change, in this order (C3 and C1, one
 deploy order: the contract and the web first, so no client sees a value it cannot read):
@@ -155,7 +156,7 @@ The claim function needs no change for the kind: its generic branch already comp
 with the destination's `events`. A row of the kind for a destination that no longer holds it is
 closed `failed`.
 
-### 2.3c The e-mail sender of the queue
+### 2.5 The e-mail sender of the queue
 
 The queue has no e-mail sender today. The worker closes every non-Telegram row as
 `failed / channel_not_available` (`apps/worker/src/chat-send.ts`), `chat_linked` e-mails included,
@@ -175,7 +176,7 @@ the provider took the message. This ADR therefore needs, and C1 and C2 write:
 That also closes the `chat_linked` e-mails, which are `channel_not_available` today. Whether to turn
 them on is not decided here: it is a separate change with its own tests.
 
-### 2.3a The week read
+### 2.6 The week read
 
 `GET /v1/report` is `readMonthlyReport` (`packages/db/src/actions/monthly-report.ts`): TypeScript
 that runs SQL, taking a month and a row limit of 1 to 1000. C1 gives it a window, `{ from, to,
@@ -186,7 +187,7 @@ so the e-mail, the page and the file cannot disagree. Each figure is rounded on 
 §4.12), so the weeks of a month do not add up exactly to the month; the e-mail does not claim that
 they do. A window that is not a whole week or a whole month is only for the tests.
 
-### 2.4 The audit export
+### 2.7 The audit export
 
 `GET /v1/report/export?month=YYYY-MM` returns the month's actions as one CSV file.
 
@@ -244,7 +245,7 @@ they do. A window that is not a whole week or a whole month is only for the test
   - `Cache-Control: no-store`;
   - `X-Content-Type-Options: nosniff`.
 
-### 2.5 Safe cells (CSV)
+### 2.8 Safe cells (CSV)
 
 - **The format.** RFC 4180: every field in double quotes, a `"` doubled, `CRLF` between rows, a
   header row of the column names above. UTF-8 with a byte order mark, so a spreadsheet reads it as
@@ -265,7 +266,8 @@ they do. A window that is not a whole week or a whole month is only for the test
   full-width `＝`, `＋`, `－`, `＠`, the field gets a single quote `'` as its **first** character
   (before any leading space). A field that starts with a tab gets the quote too. This applies to
   every column. No amount, count or time can start with one of these, so they never change; the
-  tests check that.
+  tests check that. This holds because every amount of the report is non-negative (spec §4.12), so
+  none starts with `-`; a future signed amount needs this rule reviewed first.
 - **Empty and typed values.** `null` is an empty field, a boolean is `true` or `false`, and
   `cost_currency` is empty exactly when the amount is empty. A number is the integer string of the
   API, never an exponent.
@@ -286,7 +288,7 @@ A test names the case it covers. Every database, worker or route test uses two o
   gets nothing, and its row is closed `failed` with no provider call.
 - **AC-W4.** The counts and costs equal the output of the counting function for the same window,
   and for a window equal to a month they equal `GET /v1/report`'s `totals` and `cost` for that
-  month (§2.3a).
+  month (§2.6).
 - **AC-W5.** A pending cost is a count with the word "pending", never `0`; an amount is never built
   from a JS number (rule 1).
 - **AC-W6.** A week with no action sends an e-mail that says "no actions".
@@ -301,7 +303,7 @@ A test names the case it covers. Every database, worker or route test uses two o
 - **AC-W9, agency.** An address that is a destination of two client orgs of one agency gets two
   e-mails, each with its own client's counts; the agency org's own destinations receive nothing
   about its clients.
-- **AC-W10, the name.** The body has one line "Client: <name>" with the org's name; a name holding
+- **AC-W10, the name.** The body has one line "Workspace: <name>" with the org's name; a name holding
   control, bidirectional or tag characters, or 200 characters, is cleaned and cut to 80 as §2.2
   says; the subject and the headers never hold it.
 
@@ -317,6 +319,8 @@ A test names the case it covers. Every database, worker or route test uses two o
   provider double sees one call for it.
 - **AC-D6.** Org A's queueing or sending failing delays no other org and never reads org B's
   destinations or rows; a retry of A's row builds A's text only.
+- **AC-D7.** The queue's other kinds (`approval_pending`, the alerts, `chat_linked`) behave as
+  before; their existing tests pass unedited.
 - **AC-D8, the week.** A row claimed on a Tuesday reports the week that ended on the Sunday before.
 - **AC-D9, an address added late.** An address added on Tuesday gets the closed week once and the
   next week's e-mail on the next Monday, never two for one week.
@@ -327,17 +331,15 @@ A test names the case it covers. Every database, worker or route test uses two o
 - **AC-D11, the event.** The database refuses `weekly_report` on a `telegram` or `slack` row even
   when the API is bypassed (`notification_destinations_shape`), and `set_notification_settings`
   refuses it too. A destination with four events passes; five fail.
-- **AC-D7.** The queue's other kinds (`approval_pending`, the alerts, `chat_linked`) behave as
-  before; their existing tests pass unedited.
 
 ### 3.3 The export (C2, route; C1, reads)
 
 - **AC-X1.** Org B's session never gets org A's rows, and a month is read for the session's client
   only. A `client` or `org` parameter is `400`.
-- **AC-X2b, CSRF.** A session without or with a wrong `X-CSRF-Token` is `403 csrf_failed`: no read,
-  no event, not counted by the rate limit. The route is on the web's `CSRF_READ` list.
 - **AC-X2.** A key is `403 session_required`; a `viewer` and an `approver` are
   `403 insufficient_role`; an `admin` and an `owner` get the file.
+- **AC-X2b, CSRF.** A session without or with a wrong `X-CSRF-Token` is `403 csrf_failed`: no read,
+  no event, not counted by the rate limit. The route is on the web's `CSRF_READ` list.
 - **AC-X3.** More than 50 000 rows, or more than 32 MiB, is `422 export_too_large` with the number
   of rows in the problem, no file, and no event row.
 - **AC-X4.** A successful export writes exactly one `report_export_events` row with the user, the
@@ -345,7 +347,7 @@ A test names the case it covers. Every database, worker or route test uses two o
   insert gives `500` and no byte (a double that fails the insert).
 - **AC-X5.** The eleventh request in an hour of one org is `429` with `Retry-After`; another org
   is not limited. With the limiter's store down: `503`, no event, no byte.
-- **AC-X6.** The headers are exact (§2.4) and the file name holds no text from the org.
+- **AC-X6.** The headers are exact (§2.7) and the file name holds no text from the org.
 - **AC-X7.** The rows and amounts equal the output of `GET /v1/report` for the same month, field by
   field, plus the two extra columns; no amount is computed by the export. Rows beyond the 500 that
   the report page lists are in the file.
@@ -360,11 +362,11 @@ A test names the case it covers. Every database, worker or route test uses two o
 
 ### 3.4 Safe cells (C2, the writer)
 
-- **AC-F1.** Each starting character of §2.5, ASCII and full-width, gets the quote, also after
+- **AC-F1.** Each starting character of §2.8, ASCII and full-width, gets the quote, also after
   leading `U+0020`, `U+00A0` or `U+3000` (the quote goes first), and a field that starts with a tab
   gets it. A field that starts with a carriage return or a line feed starts with `U+FFFD` and is
   not quoted twice.
-- **AC-F2.** Every character of §2.5's replacement list becomes `U+FFFD`, `U+061C`, `U+200E`,
+- **AC-F2.** Every character of §2.8's replacement list becomes `U+FFFD`, `U+061C`, `U+200E`,
   `U+200F`, `U+2028`, `U+2029` and the tag range included; a line feed inside a field never
   produces a second line.
 - **AC-F6.** `null` is an empty field, booleans are `true` and `false`, and `cost_currency` is empty
@@ -388,7 +390,7 @@ A test names the case it covers. Every database, worker or route test uses two o
 - **AC-S3, the export button.** On the report page, a button "Download CSV for this month". It is
   shown to an `admin` and an `owner` and not to a `viewer` or an `approver`; a server refusal
   (`403 insufficient_role`) is still shown as given if the page was stale.
-- **AC-S4, the answers.** The page fetches the file with the CSRF header (§2.4) and saves it.
+- **AC-S4, the answers.** The page fetches the file with the CSRF header (§2.7) and saves it.
   `422 export_too_large`: "This month has N rows; the limit is 50,000" (no file). `429`: the wait
   from `Retry-After`. `503` and `500`: "Nothing was downloaded." A `403 csrf_failed` asks the person
   to reload. A success is the saved file; the page does not claim that anyone received it.
@@ -415,7 +417,7 @@ A test names the case it covers. Every database, worker or route test uses two o
   divide by 1 000 000 in their own sheet.
 - **Export for a `viewer`.** A viewer can read the page already, 500 rows at a time. A full copy
   of the month is a different act, and the record of it is the reason to limit who does it.
-- **Streaming the file while it is recorded.** The record must exist before data leaves (§2.4).
+- **Streaming the file while it is recorded.** The record must exist before data leaves (§2.7).
 
 ## 5. Consequences
 
@@ -434,13 +436,13 @@ A test names the case it covers. Every database, worker or route test uses two o
 
 - **C3, spec PR (docs) and contract:** spec §4.12b (the export), the `weekly_report` event in §4.15
   and the exception in §6.3b, all `planned`; the OpenAPI entries; the `export_too_large` problem;
-  the contract change of §2.3b item 1, which ships before the API returns the value. This ADR's
+  the contract change of §2.4 item 1, which ships before the API returns the value. This ADR's
   acceptance comes first.
 - **C1 (`core`, a migration, so C4 is the gate for it):** the migration (the `weekly_report` kind,
-  §2.3b items 2 to 4, the queueing functions, `report_export_events`, its erasure); the windowed
+  §2.4 items 2 to 4, the queueing functions, `report_export_events`, its erasure); the windowed
   `readMonthlyReport`; the two extra export columns; the worker job and its `email` branch; AC-W3 to W9 and AC-D1 to D7, AC-X9. Split as the
   working agreement asks: migration and functions, then the worker.
 - **C2 (`core`):** the export route, the CSV writer, the mail template and the sender call, the rate
-  limit, the ADR-017 §2.2 row, the e-mail provider call of §2.3c, with AC-W1, W2, W7, AC-W10, AC-X1 to X8, AC-X11, AC-F1 to F6 and
+  limit, the ADR-017 §2.2 row, the e-mail provider call of §2.5, with AC-W1, W2, W7, AC-W10, AC-X1 to X8, AC-X11, AC-F1 to F6 and
   AC-D10 (with C1).
 - **C8:** the screens of §3.5.
