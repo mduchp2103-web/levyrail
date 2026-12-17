@@ -4895,7 +4895,7 @@
             }
           },
           "404": {
-            "description": "not_found (generic body: another org's endpoint or event, no such id, or a pair with no delivery)",
+            "description": "not_found (generic body: another org's endpoint, or no such id)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5141,7 +5141,7 @@
             }
           },
           "404": {
-            "description": "not_found (generic body: another org's endpoint or event, no such id, or a pair with no delivery)",
+            "description": "not_found (generic body: another org's endpoint, or no such id)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21663,23 +21663,8 @@
           "event_types": {
             "type": "array",
             "items": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "action.approval_requested",
-                    "action.authorization",
-                    "action.execution",
-                    "action.verification",
-                    "action.verification_mismatch",
-                    "kill_switch.changed"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "const": "*"
-                }
-              ]
+              "type": "string",
+              "x-levyrail-open-set": true
             }
           },
           "active": {
@@ -21725,22 +21710,15 @@
                 "event_types": {
                   "type": "array",
                   "items": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "action.approval_requested",
-                          "action.authorization",
-                          "action.execution",
-                          "action.verification",
-                          "action.verification_mismatch",
-                          "kill_switch.changed"
-                        ]
-                      },
-                      {
-                        "type": "string",
-                        "const": "*"
-                      }
+                    "type": "string",
+                    "enum": [
+                      "action.approval_requested",
+                      "action.authorization",
+                      "action.execution",
+                      "action.verification",
+                      "action.verification_mismatch",
+                      "kill_switch.changed",
+                      "*"
                     ]
                   }
                 },
@@ -21789,22 +21767,15 @@
               "event_types": {
                 "type": "array",
                 "items": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "action.approval_requested",
-                        "action.authorization",
-                        "action.execution",
-                        "action.verification",
-                        "action.verification_mismatch",
-                        "kill_switch.changed"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "const": "*"
-                    }
+                  "type": "string",
+                  "enum": [
+                    "action.approval_requested",
+                    "action.authorization",
+                    "action.execution",
+                    "action.verification",
+                    "action.verification_mismatch",
+                    "kill_switch.changed",
+                    "*"
                   ]
                 }
               },
@@ -21832,7 +21803,7 @@
           },
           "secret": {
             "type": "string",
-            "pattern": "^whsec_[A-Za-z0-9+/]{43}=$"
+            "pattern": "^whsec_[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$"
           }
         },
         "required": ["endpoint", "secret"]
@@ -21846,15 +21817,7 @@
           },
           "type": {
             "type": "string",
-            "enum": [
-              "action.approval_requested",
-              "action.authorization",
-              "action.execution",
-              "action.verification",
-              "action.verification_mismatch",
-              "kill_switch.changed",
-              "webhook.ping"
-            ]
+            "x-levyrail-open-set": true
           },
           "endpoint_id": {
             "type": "string",
@@ -21875,7 +21838,7 @@
               {
                 "type": "integer",
                 "minimum": 100,
-                "maximum": 599
+                "maximum": 999
               },
               {
                 "type": "null"
@@ -21886,19 +21849,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "destination_refused",
-                  "connect",
-                  "tls",
-                  "timeout",
-                  "too_large",
-                  "redirect",
-                  "http",
-                  "lease_lost",
-                  "endpoint_inactive",
-                  "erased",
-                  "other"
-                ]
+                "x-levyrail-open-set": true
               },
               {
                 "type": "null"
@@ -21978,7 +21929,7 @@
                     {
                       "type": "integer",
                       "minimum": 100,
-                      "maximum": 599
+                      "maximum": 999
                     },
                     {
                       "type": "null"

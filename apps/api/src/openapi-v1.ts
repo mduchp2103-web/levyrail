@@ -44,6 +44,11 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   "PublicReceiptV1.unsigned_reason",
   // ADR-019 §2.2, ADR-019a §3a.5: a reason a client does not know reads as "not confirmed"
   "ActionReceiptV1.verification.results[].evidence.reason",
+  // ADR-028 §2.2, §2.5 (spec §4.19): event types and delivery errors grow; a client shows one it
+  // does not know as it is
+  "WebhookEndpoint.event_types[]",
+  "WebhookDelivery.type",
+  "WebhookDelivery.error",
 ]);
 
 /**
@@ -100,7 +105,12 @@ const open = (node: unknown, path: string): unknown => {
           return [name, OPEN_SET_PATHS.has(here) ? asOpenSet(opened) : opened];
         }),
       );
-    } else out[k] = open(v, k === "items" ? `${path}[]` : path);
+    } else if (k === "items") {
+      // the items of an array can be the open set (`Component.list[]`), as a property can
+      const here = `${path}[]`;
+      const opened = open(v, here);
+      out[k] = OPEN_SET_PATHS.has(here) ? asOpenSet(opened) : opened;
+    } else out[k] = open(v, path);
   }
   return out;
 };
@@ -691,9 +701,9 @@ const clientRoute403 = (locked: string) =>
   `csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (${locked})`;
 const CLIENT_ROUTE_429 =
   "rate_limited (per session and per IP; the add and the switch also share one bucket of 30 per person per hour)";
-/** The member routes of ADR-017 (spec §6.3b): who is refused before the role is looked at. */
 // ADR-028 §2.6 (spec §4.19): every webhook route is a session's; an agent key and a person's key
-// are refused as on the other session routes, and every call asks for the CSRF token (the list too).
+// are refused as on the other session routes (the same words as MEMBERS_403 below), and every write
+// asks for the CSRF token, as does the endpoint list.
 const WEBHOOKS_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
 const WEBHOOKS_WRITE_403 = `${WEBHOOKS_403}, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)`;
@@ -705,10 +715,12 @@ const WEBHOOK_EVENT_ID = pathParam(
 );
 const WEBHOOK_404 =
   "not_found (generic body: another org's endpoint or event, no such id, or a pair with no delivery)";
+const WEBHOOK_ENDPOINT_404 = "not_found (generic body: another org's endpoint, or no such id)";
 const WEBHOOK_LIMITED = {
   "429": "rate_limited (10 a minute per org, `test` and `resend` together), with `Retry-After`",
   "503": "service_unavailable (the rate limiter cannot be read; nothing written)",
 };
+/** The member routes of ADR-017 (spec §6.3b): who is refused before the role is looked at. */
 const MEMBERS_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
 const MEMBER_USER_ID = pathParam(
@@ -1108,7 +1120,7 @@ const DEFS: readonly Def[] = [
       ],
     ],
     errors: {
-      "404": WEBHOOK_404,
+      "404": WEBHOOK_ENDPOINT_404,
       "409": "too_many_endpoints (switching on a sixth active endpoint; nothing was written)",
     },
   },
@@ -1125,7 +1137,7 @@ const DEFS: readonly Def[] = [
     forbiddenCodes: WEBHOOKS_WRITE_403,
     ok: [["202", "The queued delivery, `pending`", "WebhookDelivery"]],
     errors: {
-      "404": WEBHOOK_404,
+      "404": WEBHOOK_ENDPOINT_404,
       "409": "endpoint_inactive (the endpoint is switched off; nothing was queued)",
       ...WEBHOOK_LIMITED,
     },
