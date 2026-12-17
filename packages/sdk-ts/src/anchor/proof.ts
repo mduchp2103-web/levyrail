@@ -1,0 +1,219 @@
+// The off-line check of one anchor entry (ADR-023 §4.2 `verifyAnchorProof`): that a receipt's JWS is
+// a leaf of the tree whose root the entry names. It does not check the signature (that is
+// `verifyReceipt`) and reads no chain (that is `checkAnchorOnChain`). Each failure gives one result,
+// never an exception; only a runtime without Web Crypto SHA-256 throws.
+import { leafHash, rootFromInclusionPath } from "./merkle.js";
+
+export type AnchorProofResult = "included" | "not_included" | "label_mismatch" | "malformed";
+
+export interface AnchorProofVerdict {
+  readonly result: AnchorProofResult;
+  /** For `included`: what the proof binds the JWS to. `period` is a label, never a time claim. */
+  readonly root?: string;
+  readonly period?: string;
+  readonly tree_size?: number;
+}
+
+/** The networks an anchor may name (ADR-023 §5.1), by CAIP-2 id. */
+export const ANCHOR_CHAINS: readonly string[] = [
+  "eip155:8453",
+  "eip155:84532",
+  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+];
+
+/**
+ * The test networks of `ANCHOR_CHAINS`. A deployment anchors on test networks only or mainnets
+ * only, so an entry naming both is `malformed`, as the contract, the database and the receipt page
+ * refuse it.
+ */
+export const ANCHOR_TEST_CHAINS: readonly string[] = [
+  "eip155:84532",
+  "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+];
+
+const HEX32 = /^[0-9a-f]{64}$/;
+const KID = /^lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}$/;
+const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+const BLOCK = /^(0|[1-9][0-9]{0,19})$/;
+const EVM_TX = /^0x[0-9a-f]{64}$/;
+const SOLANA_TX = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
+const TIME = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/;
+/** The contract's cap on a compact JWS (`CompactJws`). */
+const MAX_JWS = 22029;
+const JWS = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const MIN_TREE = 16;
+const MAX_TREE = 2 ** 20;
+
+type Loose = Record<string, unknown>;
+const obj = (x: unknown): Loose | null =>
+  typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Loose) : null;
+const exactKeys = (o: Loose, keys: readonly string[]): boolean => {
+  const own = Object.keys(o);
+  return own.length === keys.length && keys.every((k) => Object.hasOwn(o, k));
+};
+const hex = (s: string): Uint8Array =>
+  Uint8Array.from({ length: s.length / 2 }, (_, i) => parseInt(s.slice(2 * i, 2 * i + 2), 16));
+
+const ENTRY_KEYS = [
+  "schema",
+  "receipt_version",
+  "kid",
+  "period",
+  "tree_size",
+  "leaf_index",
+  "salt",
+  "path",
+  "root",
+  "chains",
+] as const;
+const CHAIN_KEYS = ["chain", "tx", "status", "block", "block_time"] as const;
+
+/** A date that exists, year 0001 or later, written as `toISOString` writes it. */
+const isDate = (p: string): boolean => isTime(`${p}T00:00:00.000Z`);
+const isTime = (t: string): boolean => {
+  const d = new Date(t);
+  return !Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 1 && d.toISOString() === t;
+};
+
+/** One chain's record, in the shape of `levyrail.receipt_anchor.v1` (ADR-023 §4.1). */
+const isChainEntry = (x: unknown): boolean => {
+  const c = obj(x);
+  if (c === null || !exactKeys(c, CHAIN_KEYS)) return false;
+  const chain = c["chain"];
+  if (typeof chain !== "string" || !ANCHOR_CHAINS.includes(chain)) return false;
+  const status = c["status"];
+  if (status !== "pending" && status !== "anchored" && status !== "unknown") return false;
+  const [tx, block, time] = [c["tx"], c["block"], c["block_time"]];
+  if (status !== "anchored") return tx === null && block === null && time === null;
+  const txForm = chain.startsWith("eip155:") ? EVM_TX : SOLANA_TX;
+  return (
+    typeof tx === "string" &&
+    txForm.test(tx) &&
+    typeof block === "string" &&
+    BLOCK.test(block) &&
+    typeof time === "string" &&
+    TIME.test(time) &&
+    isTime(time)
+  );
+};
+
+interface Entry {
+  readonly receipt_version: number;
+  readonly kid: string;
+  readonly period: string;
+  readonly tree_size: number;
+  readonly leaf_index: number;
+  readonly salt: string;
+  readonly path: readonly string[];
+  readonly root: string;
+}
+
+/** ADR-023 §4.2 step 1: the entry is exactly `levyrail.receipt_anchor.v1`, or `null`. */
+const parseEntry = (x: unknown): Entry | null => {
+  const a = obj(x);
+  if (a === null || !exactKeys(a, ENTRY_KEYS)) return null;
+  if (a["schema"] !== "levyrail.receipt_anchor.v1") return null;
+  const [version, kid, period, size, index] = [
+    a["receipt_version"],
+    a["kid"],
+    a["period"],
+    a["tree_size"],
+    a["leaf_index"],
+  ];
+  const [salt, path, root, chains] = [a["salt"], a["path"], a["root"], a["chains"]];
+  if (!Number.isSafeInteger(version) || (version as number) < 1) return null;
+  if (typeof kid !== "string" || !KID.test(kid)) return null;
+  if (typeof period !== "string" || !PERIOD.test(period) || !isDate(period)) return null;
+  if (!Number.isSafeInteger(size) || (size as number) < MIN_TREE || (size as number) > MAX_TREE)
+    return null;
+  // a power of two (ADR-023 §2.2)
+  if (((size as number) & ((size as number) - 1)) !== 0) return null;
+  if (!Number.isSafeInteger(index)) return null;
+  if (typeof salt !== "string" || !HEX32.test(salt)) return null;
+  if (typeof root !== "string" || !HEX32.test(root)) return null;
+  if (!Array.isArray(path) || path.length > 20) return null;
+  if (!path.every((p) => typeof p === "string" && HEX32.test(p))) return null;
+  if (!Array.isArray(chains) || chains.length < 1 || chains.length > ANCHOR_CHAINS.length)
+    return null;
+  if (!chains.every(isChainEntry)) return null;
+  const names = chains.map((c) => (c as Loose)["chain"] as string);
+  if (!names.every((n, i) => i === 0 || (names[i - 1] as string) < n)) return null;
+  const tests = names.filter((n) => ANCHOR_TEST_CHAINS.includes(n)).length;
+  if (tests !== 0 && tests !== names.length) return null;
+  return {
+    receipt_version: version as number,
+    kid,
+    period,
+    tree_size: size as number,
+    leaf_index: index as number,
+    salt,
+    path: path as string[],
+    root,
+  };
+};
+
+/** The JWS's own `kid` and `receipt_version`, read without checking the signature, or `null`. */
+const jwsLabels = (jws: string): { kid: unknown; receipt_version: unknown } | null => {
+  const [h, p] = jws.split(".");
+  const json = (s: string | undefined): unknown => {
+    if (s === undefined || s.length % 4 === 1) return undefined;
+    try {
+      const bin = atob(
+        s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4),
+      );
+      return JSON.parse(
+        new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+          Uint8Array.from(bin, (c) => c.charCodeAt(0)),
+        ),
+      ) as unknown;
+    } catch {
+      return undefined;
+    }
+  };
+  const header = obj(json(h));
+  const payload = obj(json(p));
+  if (header === null || payload === null) return null;
+  return {
+    kid: Object.hasOwn(header, "kid") ? header["kid"] : undefined,
+    receipt_version: Object.hasOwn(payload, "receipt_version")
+      ? payload["receipt_version"]
+      : undefined,
+  };
+};
+
+/**
+ * Checks one anchor entry against a receipt's JWS (ADR-023 §4.2), off-line, in this order: the
+ * entry's schema; `0 ≤ leaf_index < tree_size`; the path's RFC 9162 length for that index and
+ * size; the root recomputed from the leaf `salt ‖ jws` and the path (`not_included` when it
+ * differs); the JWS's `kid` and `receipt_version` against the entry's labels (`label_mismatch`).
+ * The JWS is taken as the API serves it, its ASCII bytes. The signature is not checked here.
+ */
+export const verifyAnchorProof = async (
+  jws: unknown,
+  anchor: unknown,
+): Promise<AnchorProofVerdict> => {
+  const malformed: AnchorProofVerdict = { result: "malformed" };
+  if (typeof jws !== "string" || jws.length > MAX_JWS || !JWS.test(jws)) return malformed;
+  const a = parseEntry(anchor);
+  if (a === null) return malformed;
+  if (a.leaf_index < 0 || a.leaf_index >= a.tree_size) return malformed;
+  const leafData = new Uint8Array(32 + jws.length);
+  leafData.set(hex(a.salt));
+  leafData.set(new TextEncoder().encode(jws), 32);
+  const root = await rootFromInclusionPath(
+    await leafHash(leafData),
+    a.leaf_index,
+    a.tree_size,
+    a.path.map(hex),
+  );
+  // a path of another length than RFC 9162 gives for this index and size
+  if (root === null) return malformed;
+  if (Array.from(root, (b) => b.toString(16).padStart(2, "0")).join("") !== a.root)
+    return { result: "not_included" };
+  const labels = jwsLabels(jws);
+  if (labels === null) return malformed;
+  if (labels.kid !== a.kid || labels.receipt_version !== a.receipt_version)
+    return { result: "label_mismatch" };
+  return { result: "included", root: a.root, period: a.period, tree_size: a.tree_size };
+};

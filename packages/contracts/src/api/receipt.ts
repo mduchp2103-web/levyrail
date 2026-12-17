@@ -234,6 +234,8 @@ export const CONNECTOR_PROVIDERS = [
   "search_console",
   // ADR-029 (docs/connectors/discord.md)
   "discord",
+  // docs/connectors/bluesky.md (no new error or failed value: every code it uses exists)
+  "bluesky",
 ] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
@@ -241,6 +243,7 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "shopify.refund_order": "shopify",
   "notion.update_page": "notion",
   "slack.post_message": "slack",
+  "discord.post_message": "discord",
   "webflow.publish_item": "webflow",
   "search_console.submit_sitemap": "search_console",
   // F1c (docs/debut/f1c-notion-shopify-content-spec.md §6): the same one read, by the same provider.

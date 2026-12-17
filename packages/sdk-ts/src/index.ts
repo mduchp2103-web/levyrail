@@ -39,6 +39,16 @@ export { compareReceipt, instantMs } from "./receipt/compare.js";
 export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
 export { verifyReceiptSignatures } from "./receipt/verdict.js";
 export type { ReceiptResult, ReceiptVerdict } from "./receipt/verdict.js";
+export {
+  inclusionPath,
+  inclusionPathLength,
+  leafHash,
+  nodeHash,
+  rootFromInclusionPath,
+  treeHash,
+} from "./anchor/merkle.js";
+export { ANCHOR_CHAINS, ANCHOR_TEST_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
+export type { AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";
 export { AMOUNT_MICROS, LIST_FILTERS, MAX_REQUEST_MICROS, TOOL_INPUTS } from "./tool-inputs.js";
 export type {
   ToolFieldValue,

@@ -62,6 +62,19 @@ export class AnchorDbError extends Error {
   }
 }
 
+/**
+ * The batch's leaves could not be serialised for `record_anchor_batch` (a `RangeError` from
+ * `JSON.stringify` or the hex step: a string past the engine's limit). Nothing was sent; the build
+ * job handles it as the size cap (C4's nit on #1540: only this step, not any `RangeError`).
+ * A stack overflow is also a `RangeError` in V8; the leaves are a flat list, so none can arise here.
+ */
+export class AnchorBatchTooLargeToSend extends Error {
+  override readonly name = "AnchorBatchTooLargeToSend";
+  constructor(cause?: unknown) {
+    super("anchor batch too large to serialise", { cause });
+  }
+}
+
 async function call<T>(fn: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
@@ -242,14 +255,20 @@ export async function recordAnchorBatch(
   claim: AnchorClaim,
   b: AnchorBatchRecord,
 ): Promise<string> {
-  const leaves = JSON.stringify(
-    b.leaves.map((l) => ({
-      signature_id: l.signatureId,
-      leaf_index: l.leafIndex,
-      salt: hex(l.salt),
-      path: l.path.map(hex).join(""),
-    })),
-  );
+  let leaves: string;
+  try {
+    leaves = JSON.stringify(
+      b.leaves.map((l) => ({
+        signature_id: l.signatureId,
+        leaf_index: l.leafIndex,
+        salt: hex(l.salt),
+        path: l.path.map(hex).join(""),
+      })),
+    );
+  } catch (err) {
+    if (err instanceof RangeError) throw new AnchorBatchTooLargeToSend(err);
+    throw err;
+  }
   const r = await call("record_anchor_batch", () =>
     db.execute(
       sql`select record_anchor_batch(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
@@ -260,4 +279,247 @@ export async function recordAnchorBatch(
   const id = rowsOf(r)[0]?.id;
   if (typeof id !== "string") throw new Error("record_anchor_batch: no batch id returned");
   return id;
+}
+
+/** An attempt of the job's (batch, chain) that is not final (0125), as `anchor_job_input` lists it. */
+export interface AnchorOpenAttempt {
+  readonly attemptId: string;
+  readonly attempt: number;
+  readonly fromAddress: string;
+  /** The hash (Base) or signature (Solana) the attempt recorded before the send. */
+  readonly txId: string;
+  /** Base only; null on Solana. */
+  readonly nonce: bigint | null;
+  /** Solana only; null on Base. */
+  readonly lastValidBlockHeight: bigint | null;
+  /** The start of the 24-hour clock of `unknown` (§5.3 item 4). */
+  readonly recordedAt: Date;
+  /** Null when the send never marked it as gone out (a crash between recording and sending). */
+  readonly sentAt: Date | null;
+  /** The state of the latest event about this attempt (`sent`, `unknown`), or null when none. */
+  readonly lastState: string | null;
+}
+
+/** What a send or check job reads first (`anchor_job_input`, 0135). */
+export interface AnchorJobInput {
+  readonly chain: string;
+  /** The record's period, `YYYY-MM-DD` (ADR-023 §5.1). */
+  readonly period: string;
+  readonly treeSize: number;
+  /** 32 bytes. */
+  readonly root: Uint8Array;
+  /** The (batch, chain) is anchored already: nothing to send or read. */
+  readonly anchored: boolean;
+  /** Oldest first; empty when there is none. */
+  readonly attempts: readonly AnchorOpenAttempt[];
+}
+
+const dateOf = (fn: string, v: string): Date => {
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw new Error(`${fn}: unexpected column type`);
+  return d;
+};
+
+const bigintOrNull = (fn: string, v: unknown): bigint | null => {
+  const s = textOrNull(fn, v);
+  if (s === null) return null;
+  if (!/^-?[0-9]+$/.test(s)) throw new Error(`${fn}: unexpected column type`);
+  return BigInt(s);
+};
+
+/**
+ * `anchor_job_input` (0135): the claimed send or check job's batch fields and its (batch, chain)'s
+ * attempts that are not final. A build job is refused (`AnchorDbError` 23514); a claim that is
+ * gone is `AnchorDbError` 55P03.
+ */
+export async function anchorJobInput(db: Db, claim: AnchorClaim): Promise<AnchorJobInput> {
+  const fn = "anchor_job_input";
+  const r = await call(fn, () =>
+    db.execute(
+      sql`select chain, period::text as period, tree_size, root, anchored, attempt_id::text as attempt_id,
+            attempt, from_address, tx_id, nonce::text as nonce,
+            last_valid_block_height::text as last_valid_block_height,
+            to_json(recorded_at) #>> '{}' as recorded_at, to_json(sent_at) #>> '{}' as sent_at,
+            last_state
+            from anchor_job_input(${claim.jobId}::uuid, ${claim.claimToken}::uuid)`,
+    ),
+  );
+  const rows = rowsOf(r);
+  const first = rows[0];
+  if (first === undefined) throw new Error(`${fn}: no batch row`);
+  const size = first.tree_size;
+  const root = first.root;
+  if (
+    typeof size !== "number" ||
+    !(root instanceof Uint8Array) ||
+    typeof first.anchored !== "boolean"
+  )
+    throw new Error(`${fn}: unexpected column type`);
+  return {
+    chain: text(fn, first.chain),
+    period: text(fn, first.period),
+    treeSize: size,
+    root: new Uint8Array(root),
+    anchored: first.anchored,
+    attempts: rows
+      .filter((x) => x.attempt_id !== null)
+      .map((x) => {
+        const sent = textOrNull(fn, x.sent_at);
+        if (typeof x.attempt !== "number") throw new Error(`${fn}: unexpected column type`);
+        return {
+          attemptId: text(fn, x.attempt_id),
+          attempt: x.attempt,
+          fromAddress: text(fn, x.from_address),
+          txId: text(fn, x.tx_id),
+          nonce: bigintOrNull(fn, x.nonce),
+          lastValidBlockHeight: bigintOrNull(fn, x.last_valid_block_height),
+          recordedAt: dateOf(fn, text(fn, x.recorded_at)),
+          sentAt: sent === null ? null : dateOf(fn, sent),
+          lastState: textOrNull(fn, x.last_state),
+        };
+      }),
+  };
+}
+
+const quantity = (n: bigint | null): string | null => (n === null ? null : n.toString());
+
+/**
+ * `anchor_next_nonce` (0125): the Base nonce the claimed send job's attempt must use, from the
+ * database (the next after the last Levyrail recorded for the address), or `finalizedNonce` when
+ * none is recorded (§5.3 item 7).
+ */
+export async function anchorNextNonce(
+  db: Db,
+  claim: AnchorClaim,
+  address: string,
+  finalizedNonce: bigint,
+): Promise<bigint> {
+  const fn = "anchor_next_nonce";
+  const r = await call(fn, () =>
+    db.execute(
+      sql`select anchor_next_nonce(${claim.jobId}::uuid, ${claim.claimToken}::uuid, ${address},
+            ${quantity(finalizedNonce)}::bigint)::text as n`,
+    ),
+  );
+  const n = bigintOrNull(fn, rowsOf(r)[0]?.n ?? null);
+  if (n === null) throw new Error(`${fn}: no nonce`);
+  return n;
+}
+
+/** What the send job records before it sends (§5.3 item 1, rule 5). */
+export interface AnchorAttemptRecord {
+  readonly fromAddress: string;
+  /** The signed transaction's bytes, exactly what is then sent. */
+  readonly rawTx: Uint8Array;
+  /** The hash (Base) or signature (Solana). */
+  readonly txId: string;
+  /** Base: the nonce and the nonce read at `finalized`; both null on Solana. */
+  readonly nonce: bigint | null;
+  readonly finalizedNonce: bigint | null;
+  /** Solana: the blockhash and its last valid block height; both null on Base. */
+  readonly recentBlockhash: string | null;
+  readonly lastValidBlockHeight: bigint | null;
+}
+
+/**
+ * `record_anchor_attempt` (0125): the attempt, before the send, as the claimed send job's (batch,
+ * chain). Returns the attempt's id. Its refusals (`LRA01` to `LRA05`) are `AnchorRefused`.
+ */
+export async function recordAnchorAttempt(
+  db: Db,
+  claim: AnchorClaim,
+  a: AnchorAttemptRecord,
+): Promise<string> {
+  const fn = "record_anchor_attempt";
+  const r = await call(fn, () =>
+    db.execute(
+      sql`select record_anchor_attempt(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
+            ${a.fromAddress}, ${Buffer.from(a.rawTx)}::bytea, ${a.txId},
+            ${quantity(a.nonce)}::bigint, ${quantity(a.finalizedNonce)}::bigint,
+            ${a.recentBlockhash}, ${quantity(a.lastValidBlockHeight)}::bigint)::text as id`,
+    ),
+  );
+  return text(fn, rowsOf(r)[0]?.id ?? null);
+}
+
+/**
+ * The reads an outcome stores (§6.1): `block` an integer (block number or slot), `block_time` and
+ * `read_at` UTC timestamps, `sources` two distinct labels (never a URL), `tx_id` the attempt's own;
+ * a number is a safe integer (a block or slot), checked before the call, so none loses precision;
+ * on Base `block_hash`, and `receipt_status` 0 for a reverted transaction. `expired` stores
+ * `finalized_block_height`, `signature_found` false and `sources`. The database checks each shape.
+ */
+export type AnchorEvidence = Readonly<
+  Record<string, string | number | boolean | readonly string[]>
+>;
+
+/** One row of the table of ADR-023 §6.1 (`record_anchor_state`, 0128). */
+export type AnchorStateRecord =
+  // the send job
+  | { readonly state: "sent"; readonly attemptId: string; readonly sent: boolean }
+  | { readonly state: "pending"; readonly reason: "insufficient_funds" | "fee_cap" }
+  | {
+      readonly state: "failed";
+      readonly reason: "nonce_consumed";
+      readonly fromAddress: string;
+      readonly attemptId?: never;
+    }
+  // the check job
+  | {
+      readonly state: "anchored";
+      readonly attemptId: string;
+      readonly evidence: AnchorEvidence;
+      readonly feePaid: bigint;
+    }
+  | { readonly state: "expired"; readonly attemptId: string; readonly evidence: AnchorEvidence }
+  | {
+      readonly state: "failed";
+      readonly reason: null;
+      readonly attemptId: string;
+      readonly evidence: AnchorEvidence;
+      readonly feePaid: bigint;
+    }
+  | {
+      readonly state: "failed";
+      readonly reason: "nonce_consumed";
+      readonly attemptId: string;
+      readonly fromAddress?: never;
+    }
+  | {
+      readonly state: "unknown";
+      readonly reason: null | "not_found" | "sources_disagree";
+      readonly attemptId: string;
+    };
+
+/**
+ * `record_anchor_state` (0128): one event of the claimed job's (batch, chain), with its attempt
+ * update and its jobs, in one transaction (rule 3). Returns the event's `seq`. Anything outside the
+ * table of §6.1 is `AnchorDbError` 23514 and writes nothing.
+ */
+export async function recordAnchorState(
+  db: Db,
+  claim: AnchorClaim,
+  s: AnchorStateRecord,
+): Promise<number> {
+  const fn = "record_anchor_state";
+  const reason = "reason" in s ? s.reason : null;
+  const attempt = "attemptId" in s ? s.attemptId : null;
+  const from = "fromAddress" in s ? s.fromAddress : null;
+  const sent = s.state === "sent" ? s.sent : null;
+  if ("evidence" in s)
+    for (const v of Object.values(s.evidence))
+      if (typeof v === "number" && !Number.isSafeInteger(v))
+        throw new TypeError(`${fn}: an evidence number is a safe integer`);
+  const evidence = "evidence" in s ? JSON.stringify(s.evidence) : null;
+  const fee = "feePaid" in s ? s.feePaid.toString() : null;
+  const r = await call(fn, () =>
+    db.execute(
+      sql`select record_anchor_state(${claim.jobId}::uuid, ${claim.claimToken}::uuid, ${s.state},
+            ${reason}, ${attempt}::uuid, ${from}, ${sent}::boolean, ${evidence}::jsonb,
+            ${fee}::bigint) as seq`,
+    ),
+  );
+  const seq = rowsOf(r)[0]?.seq;
+  if (typeof seq !== "number") throw new Error(`${fn}: unexpected column type`);
+  return seq;
 }

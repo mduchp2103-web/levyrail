@@ -911,6 +911,48 @@
       "when": 1797496000915,
       "tag": "0129_receipt_anchor_manual",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1797499386133,
+      "tag": "0130_receipt_reads_plan_pin",
+      "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1797502950105,
+      "tag": "0131_org_internal",
+      "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1797506557482,
+      "tag": "0132_weekly_report_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1797508405229,
+      "tag": "0133_report_export_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1797510157482,
+      "tag": "0134_webhook_claim",
+      "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1797513953348,
+      "tag": "0135_anchor_job_input",
+      "breakpoints": true
     }
   ]
 }
