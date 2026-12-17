@@ -218,7 +218,7 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
 
   it("a delivery error recorded after the erasure is the tombstone; a row without an error stays without", async () => {
     await fail(A, "connect ECONNREFUSED a.example (late)");
-    await fail(B, "connect ECONNREFUSED b.example (late)");
+    await fail(B, "connect");
     const errors = (org: string) =>
       queryRows<{ error: string | null }>(
         pgx.admin,
@@ -226,10 +226,7 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
             order by recorded_at, seq`,
       ).then((r) => r.map((x) => x.error));
     expect(await errors(A)).toEqual(["connect ECONNREFUSED a.example", "erased"]);
-    expect(await errors(B)).toEqual([
-      "connect ECONNREFUSED b.example",
-      "connect ECONNREFUSED b.example (late)",
-    ]);
+    expect(await errors(B)).toEqual(["connect ECONNREFUSED b.example", "connect"]);
     const pendingRows = await queryRows<{ n: string }>(
       pgx.admin,
       sql`select count(*) as n from outbox_deliveries

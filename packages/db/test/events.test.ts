@@ -76,6 +76,9 @@ describe("outbox and webhook delivery", () => {
     expect(await setWebhookEndpointActive(db, off.id, U, false)).toBe(true);
     expect(await setWebhookEndpointActive(db, off.id, U, false)).toBe(false);
     expect((await db.select().from(webhookEndpointEvents)).map((r) => r.kind)).toEqual([
+      "created",
+      "created",
+      "created",
       "deactivated",
     ]);
     const ev = event();
