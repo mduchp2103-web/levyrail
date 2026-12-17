@@ -44,6 +44,11 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   "PublicReceiptV1.unsigned_reason",
   // ADR-019 §2.2, ADR-019a §3a.5: a reason a client does not know reads as "not confirmed"
   "ActionReceiptV1.verification.results[].evidence.reason",
+  // ADR-028 §2.2, §2.5 (spec §4.19): event types and delivery errors grow; a client shows one it
+  // does not know as it is
+  "WebhookEndpoint.event_types[]",
+  "WebhookDelivery.type",
+  "WebhookDelivery.error",
 ]);
 
 /**
@@ -100,7 +105,12 @@ const open = (node: unknown, path: string): unknown => {
           return [name, OPEN_SET_PATHS.has(here) ? asOpenSet(opened) : opened];
         }),
       );
-    } else out[k] = open(v, k === "items" ? `${path}[]` : path);
+    } else if (k === "items") {
+      // the items of an array can be the open set (`Component.list[]`), as a property can
+      const here = `${path}[]`;
+      const opened = open(v, here);
+      out[k] = OPEN_SET_PATHS.has(here) ? asOpenSet(opened) : opened;
+    } else out[k] = open(v, path);
   }
   return out;
 };
@@ -161,6 +171,9 @@ const REQUESTS = {
   SwitchClientRequest: api.SwitchClientRequest,
   CreateClientRequest: api.CreateClientRequest,
   SetMemberRoleRequest: api.SetMemberRoleRequest,
+  CreateWebhookEndpointRequest: api.CreateWebhookEndpointRequest,
+  SetWebhookEndpointStateRequest: api.SetWebhookEndpointStateRequest,
+  ResendWebhookDeliveryRequest: api.ResendWebhookDeliveryRequest,
   PublicationRequest: api.PublicationRequest,
   VatFacts: api.VatFacts,
   SetWalletLimitRequest: api.SetWalletLimitRequest,
@@ -231,17 +244,24 @@ const RESPONSES = {
   OnboardingResponse: api.OnboardingResponse,
   Member: api.Member,
   MembersResponse: api.MembersResponse,
+  WebhookEndpoint: api.WebhookEndpoint,
+  WebhookEndpointList: api.WebhookEndpointList,
+  CreatedWebhookEndpoint: api.CreatedWebhookEndpoint,
+  WebhookDelivery: api.WebhookDelivery,
+  WebhookDeliveryList: api.WebhookDeliveryList,
   PublicOutcomeCounts: api.PublicOutcomeCounts,
   PublicMetricsResponse: api.PublicMetricsResponse,
   PlanReservationAccepted: api.PlanReservationAccepted,
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
+  AnchorAddressesResponse: api.AnchorAddressesResponse,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
   ListActionsQuery: api.ListActionsQuery,
   ListApiKeysQuery: api.ListApiKeysQuery,
   ReportQuery: api.ReportQuery,
+  ListWebhookDeliveriesQuery: api.ListWebhookDeliveriesQuery,
   OAuthCallbackQuery: api.OAuthCallbackQuery,
 };
 
@@ -682,6 +702,25 @@ const clientRoute403 = (locked: string) =>
   `csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (${locked})`;
 const CLIENT_ROUTE_429 =
   "rate_limited (per session and per IP; the add and the switch also share one bucket of 30 per person per hour)";
+// ADR-028 §2.6 (spec §4.19): every webhook route is a session's; an agent key and a person's key
+// are refused as on the other session routes (the same words as MEMBERS_403 below), and every write
+// asks for the CSRF token, as does the endpoint list.
+const WEBHOOKS_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
+const WEBHOOKS_WRITE_403 = `${WEBHOOKS_403}, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)`;
+const WEBHOOK_ENDPOINT_ID = pathParam("id", undefined, "The endpoint's id.");
+const WEBHOOK_EVENT_ID = pathParam(
+  "event_id",
+  { type: "string", pattern: (toJson(api.WebhookEventId) as { pattern: string }).pattern },
+  "The textual event id of ADR-028 §2.2, as the delivery list gives it (for example `execution:<id>`).",
+);
+const WEBHOOK_404 =
+  "not_found (generic body: another org's endpoint or event, no such id, or a pair with no delivery)";
+const WEBHOOK_ENDPOINT_404 = "not_found (generic body: another org's endpoint, or no such id)";
+const WEBHOOK_LIMITED = {
+  "429": "rate_limited (10 a minute per org, `test` and `resend` together), with `Retry-After`",
+  "503": "service_unavailable (the rate limiter cannot be read; nothing written)",
+};
 /** The member routes of ADR-017 (spec §6.3b): who is refused before the role is looked at. */
 const MEMBERS_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
@@ -900,14 +939,14 @@ const DEFS: readonly Def[] = [
     method: "put",
     path: "/v1/policy",
     id: "putPolicy",
-    status: "planned",
+    status: "implemented",
     summary:
       "Publish a policy version only if the org is still at `if_version`, the version it was made from (person only; spec §4.5b)",
     credential: "human",
     scope: "policies:write",
     request: "PutPolicyRequest",
     forbiddenCodes:
-      "in the order of refusals: wrong_principal_kind (an agent key holding actions:read) or forbidden_scope, insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it), csrf_failed (with a cookie); account_locked on every route",
+      "wrong_principal_kind (an agent key holding actions:read), forbidden_scope, csrf_failed (with a cookie), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
     ok: [["201", "Published", "PublishPolicyResponse"]],
     errors: {
       "409":
@@ -1027,6 +1066,116 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (generic body: another org's user, a user with no person, or no such id)",
       "409": "last_owner (no active owner would be left; nothing was written)",
+    },
+  },
+  // ADR-028 §2.6: outbound webhook endpoints and their deliveries (spec §4.19). An endpoint never
+  // changes except `active`: no route edits or deletes one. Nothing here returns a body sent to a
+  // receiver; the secret is in the create answer only.
+  {
+    method: "get",
+    path: "/v1/webhooks/endpoints",
+    id: "listWebhookEndpoints",
+    status: "planned",
+    summary:
+      "Every webhook endpoint of the session's org, newest first; the full URL for admin and owner only, never a secret (session; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    csrfOnRead: true,
+    forbiddenCodes: WEBHOOKS_403,
+    ok: [["200", "The endpoints", "WebhookEndpointList"]],
+  },
+  {
+    method: "post",
+    path: "/v1/webhooks/endpoints",
+    id: "createWebhookEndpoint",
+    status: "planned",
+    summary:
+      "Add a webhook endpoint; the answer holds its signing secret, this once (session, admin; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateWebhookEndpointRequest",
+    forbiddenCodes: WEBHOOKS_WRITE_403,
+    ok: [["201", "The endpoint and its secret, shown this once", "CreatedWebhookEndpoint"]],
+    errors: {
+      "409":
+        "too_many_endpoints (a sixth active endpoint or a 51st row of the org; nothing was written)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/webhooks/endpoints/{id}/state",
+    id: "setWebhookEndpointState",
+    status: "planned",
+    summary:
+      "Switch a webhook endpoint on or off; nothing else of it changes (session, admin; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    params: [WEBHOOK_ENDPOINT_ID],
+    request: "SetWebhookEndpointStateRequest",
+    forbiddenCodes: WEBHOOKS_WRITE_403,
+    ok: [
+      [
+        "200",
+        "The endpoint as it now is (the same state again changes nothing)",
+        "WebhookEndpoint",
+      ],
+    ],
+    errors: {
+      "404": WEBHOOK_ENDPOINT_404,
+      "409": "too_many_endpoints (switching on a sixth active endpoint; nothing was written)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/webhooks/endpoints/{id}/test",
+    id: "testWebhookEndpoint",
+    status: "planned",
+    summary:
+      "Queue one `webhook.ping` delivery to this endpoint; the answer is the queued delivery, not the receiver's answer (session, admin; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    params: [WEBHOOK_ENDPOINT_ID],
+    forbiddenCodes: WEBHOOKS_WRITE_403,
+    ok: [["202", "The queued delivery, `pending`", "WebhookDelivery"]],
+    errors: {
+      "404": WEBHOOK_ENDPOINT_404,
+      "409": "endpoint_inactive (the endpoint is switched off; nothing was queued)",
+      ...WEBHOOK_LIMITED,
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/webhooks/deliveries",
+    id: "listWebhookDeliveries",
+    status: "planned",
+    summary:
+      "The current state of each delivery of the org, newest first, paged; no body, URL or secret (session; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    query: "ListWebhookDeliveriesQuery",
+    forbiddenCodes:
+      "wrong_principal_kind (an agent key), session_required (a person's key) or account_locked",
+    ok: [["200", "One page of deliveries", "WebhookDeliveryList"]],
+    errors: { "404": "not_found (generic body: `endpoint_id` is another org's or no such id)" },
+  },
+  {
+    method: "post",
+    path: "/v1/webhooks/deliveries/{event_id}/resend",
+    id: "resendWebhookDelivery",
+    status: "planned",
+    summary:
+      "Send a failed or unknown delivery again, with the same webhook-id; the only way an unknown one is sent again (session, admin; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    params: [WEBHOOK_EVENT_ID],
+    request: "ResendWebhookDeliveryRequest",
+    forbiddenCodes: WEBHOOKS_WRITE_403,
+    ok: [["202", "The delivery queued again, `pending` with `attempt` 0", "WebhookDelivery"]],
+    errors: {
+      "404": WEBHOOK_404,
+      "409":
+        "delivery_not_resendable (the delivery is not `failed` or `unknown`, or another resend came first; nothing was written)",
+      ...WEBHOOK_LIMITED,
     },
   },
   {
@@ -1739,6 +1888,29 @@ const DEFS: readonly Def[] = [
       "503":
         "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment cannot serve its keys now: no receipt issuer is configured, or a key cannot be listed as this document requires)",
     },
+  },
+  {
+    method: "get",
+    path: "/.well-known/levyrail-anchor-addresses.json",
+    id: "getAnchorAddresses",
+    status: "planned",
+    summary:
+      "The addresses that anchor receipts on chain, each with its validity window (spec §6.6e; ADR-023 §5.4)",
+    credential: "none",
+    ok: [
+      [
+        "200",
+        "Every anchor address of this deployment's issuer, old ones with their `until`",
+        "AnchorAddressesResponse",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300` (spec §6.6e).",
+            schema: { type: "string", const: "public, max-age=300" },
+          },
+        },
+      ],
+    ],
+    errors: {},
   },
 ];
 
