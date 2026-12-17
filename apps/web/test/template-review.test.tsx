@@ -5,6 +5,7 @@
 // unknown outcome is decided only by version sent + 1 and the hash of the document sent.
 // No tenant data: the org comes from the session on every call (rule 2), and no call names one.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProblem } from "../src/api.js";
 import type { PolicyVersion } from "../src/policy.js";
@@ -314,5 +315,158 @@ describe("template review: the helpers", () => {
     expect(await documentHash({ a: 1 })).toBe(
       "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
     );
+  });
+});
+
+/** Answers each read with the next version, then keeps answering with the last. */
+const inTurn = (reads: PolicyVersion[]) => () => {
+  const next = reads.length > 1 ? reads.shift() : reads[0];
+  return next === undefined ? Promise.reject(new TypeError("none")) : Promise.resolve(next);
+};
+
+describe("template review: independent review fixes at 7c8b41b", () => {
+  const props = (over: Partial<Parameters<typeof TemplateReview>[0]> = {}) => ({
+    rendered: WP,
+    policy: { getPolicy: () => Promise.resolve(v(7, ["a"])) },
+    save: {
+      putPolicy: vi.fn<PolicySaveApi["putPolicy"]>(() =>
+        Promise.resolve({ version: 8, document_hash: "a".repeat(64), created_at: "x" }),
+      ),
+    },
+    preview: { previewPolicy: () => Promise.resolve(PREVIEW) },
+    describe: describePolicy,
+    onBack: () => undefined,
+    ...over,
+  });
+
+  it("under StrictMode the review is reached", async () => {
+    render(
+      <StrictMode>
+        <TemplateReview {...props()} />
+      </StrictMode>,
+    );
+    expect(await saveButton()).toBeTruthy();
+  });
+
+  it("no save before the preview has answered (AC-S3)", async () => {
+    let answer: (p: PolicyPreview) => void = () => undefined;
+    render(
+      <TemplateReview
+        {...props({
+          preview: {
+            previewPolicy: () =>
+              new Promise<PolicyPreview>((r) => {
+                answer = r;
+              }),
+          },
+        })}
+      />,
+    );
+    const button = await saveButton();
+    expect(button.hasAttribute("disabled")).toBe(true);
+    await act(() => {
+      answer(PREVIEW);
+      return Promise.resolve();
+    });
+    expect(button.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("new inputs while a save is in flight: no second PUT until it settles", async () => {
+    let settle: () => void = () => undefined;
+    const putPolicy = vi.fn<PolicySaveApi["putPolicy"]>(
+      () =>
+        new Promise((r) => {
+          settle = () => {
+            r({ version: 8, document_hash: "a".repeat(64), created_at: "x" });
+          };
+        }),
+    );
+    const first = props({ save: { putPolicy } });
+    const { rerender } = render(<TemplateReview {...first} />);
+    fireEvent.click(await saveButton());
+    await vi.waitFor(() => {
+      expect(putPolicy).toHaveBeenCalledTimes(1);
+    });
+    rerender(
+      <TemplateReview {...first} policy={{ getPolicy: () => Promise.resolve(v(8, ["a"])) }} />,
+    );
+    const again = await screen.findByRole("button", { name: "Saving…" });
+    fireEvent.click(again);
+    expect(putPolicy).toHaveBeenCalledTimes(1);
+    await act(() => {
+      settle();
+      return Promise.resolve();
+    });
+    expect(putPolicy).toHaveBeenCalledTimes(1);
+    expect(text()).not.toContain("Saved as version 8");
+  });
+
+  it("a document that cannot be hashed: not sent, said", async () => {
+    const putPolicy = vi.fn<PolicySaveApi["putPolicy"]>();
+    const p = props({
+      rendered: { ...WP, document: { ...WP.document, n: 1n } },
+      save: { putPolicy },
+    });
+    render(<TemplateReview {...p} />);
+    fireEvent.click(await saveButton());
+    await screen.findByText(/Not sent: this browser could not prepare the document/);
+    expect(putPolicy).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Back to the templates" })).toBeTruthy();
+  });
+
+  it("a conflict: focus on the notice above the new comparison (AC-S9)", async () => {
+    const reads = [v(7, ["a"]), v(9, ["b"])];
+    render(
+      <TemplateReview
+        {...props({
+          policy: {
+            getPolicy: inTurn(reads),
+          },
+          save: { putPolicy: () => Promise.reject(problem(409, "policy_version_conflict")) },
+        })}
+      />,
+    );
+    fireEvent.click(await saveButton());
+    const notice = await screen.findByText(
+      "The policy changed since you opened this. Nothing was saved.",
+    );
+    await vi.waitFor(() => {
+      expect(document.activeElement?.outerHTML).toBe(notice.outerHTML);
+    });
+  });
+
+  it("no policy, unknown outcome, version 1 with the hash sent: saved", async () => {
+    const hash = await documentHash(WP.document);
+    const reads = [NONE, v(1, ["tpl-wp-ask"], hash)];
+    render(
+      <TemplateReview
+        {...props({
+          policy: {
+            getPolicy: inTurn(reads),
+          },
+          save: { putPolicy: () => Promise.reject(new TypeError("network")) },
+        })}
+      />,
+    );
+    fireEvent.click(await saveButton());
+    await screen.findByText(/Saved as version 1\./);
+  });
+
+  it("documentHash equals the server's jcsSha256 on a template document with non-ASCII text", async () => {
+    // Pinned from packages/contracts/src/jcs.ts (jcsSha256) on this exact document.
+    expect(
+      await documentHash({
+        schema: "levyrail.policy.v1",
+        default: "DENY",
+        rules: [
+          {
+            id: "tpl-wp-ask",
+            effect: "REQUIRE_APPROVAL",
+            when: { target: { hosts: ["blog-a.example.com"] }, action_type: ["cms.*"] },
+          },
+        ],
+        note: "zażółć €",
+      }),
+    ).toBe("a49b9ba1fa7025e35c31537c15c5fe1c547afe529ab9f5a5a6efe1421bff560e");
   });
 });

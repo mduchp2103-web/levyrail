@@ -92,37 +92,45 @@ export function TemplateReview({
   const [phase, setPhase] = useState<Phase>({ kind: "reading" });
   const [draft, setDraft] = useState<Preview>({ kind: "loading" });
   const said = useRef<HTMLElement>(null);
-  const alive = useRef(true);
-  useEffect(
-    () => () => {
-      alive.current = false;
-    },
-    [],
-  );
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  /**
+   * Counts the inputs this screen was made for (policy, preview, document) and unmounts: an answer
+   * that belongs to an earlier one is dropped (as `PublishPolicy` does on a tenant switch).
+   */
+  const epoch = useRef(0);
+  /**
+   * True from the click until the PUT has settled, whatever the inputs do meanwhile: while it holds,
+   * no second save can start (hard rule 5), even from a comparison read again under new inputs.
+   */
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
 
   /** Reads the policy the comparison is made from; `notice` is said above the new comparison. */
   const read = useCallback(
-    (notice?: string) => {
+    (mine: number, notice?: string) => {
       setPhase({ kind: "reading" });
       policy.getPolicy().then(
         (current) => {
-          if (alive.current) setPhase({ kind: "review", current, ...(notice ? { notice } : {}) });
+          if (mine === epoch.current)
+            setPhase({ kind: "review", current, ...(notice ? { notice } : {}) });
         },
         () => {
-          if (alive.current) setPhase({ kind: "read_failed" });
+          if (mine === epoch.current) setPhase({ kind: "read_failed" });
         },
       );
     },
     [policy],
   );
   useEffect(() => {
-    read();
+    const mine = ++epoch.current;
+    setDraft({ kind: "loading" });
+    read(mine);
     preview.previewPolicy(rendered.document, 30).then(
       (p) => {
-        if (alive.current) setDraft({ kind: "ready", preview: p });
+        if (mine === epoch.current) setDraft({ kind: "ready", preview: p });
       },
       (e: unknown) => {
-        if (!alive.current) return;
+        if (mine !== epoch.current) return;
         const words =
           e instanceof ApiProblem && isDefiniteRefusal(e)
             ? `The preview was refused: ${e.problem.title ?? e.problem.code} (${e.problem.status}).`
@@ -130,77 +138,110 @@ export function TemplateReview({
         setDraft({ kind: "refused", words });
       },
     );
+    return () => {
+      epoch.current++;
+    };
   }, [read, preview, rendered.document]);
-  // Each step moves focus to what it says (AC-S9).
+  // Each step moves focus to what it says (AC-S9); a notice above a new comparison first. Sending
+  // keeps the focus where it is: the button stays, disabled.
   useEffect(() => {
-    said.current?.focus();
-  }, [phase.kind]);
+    if (phase.kind === "sending") return;
+    (noticeRef.current ?? said.current)?.focus();
+    // The phase object, not its kind: sending → reading → review can land in one render.
+  }, [phase]);
+
+  const done = (mine: number, words: string) => {
+    if (mine === epoch.current) setPhase({ kind: "done", words });
+  };
+  const saved = (version: number) =>
+    `Saved as version ${version}. It applies to new actions only; actions already decided keep their version.`;
 
   const send = async (current: PolicyVersion) => {
+    // Taken at the click, before any await: a second click finds it held.
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    const mine = epoch.current;
     const ifVersion = current.version;
-    setPhase({ kind: "sending", current });
-    const hash = await documentHash(rendered.document);
+    const document = rendered.document;
+    let hash: string;
     try {
-      const done = await save.putPolicy(ifVersion, rendered.document);
-      if (alive.current)
-        setPhase({
-          kind: "done",
-          words: `Saved as version ${done.version}. It applies to new actions only; actions already decided keep their version.`,
-        });
+      hash = await documentHash(document);
+    } catch {
+      inFlight.current = false;
+      setBusy(false);
+      done(mine, "Not sent: this browser could not prepare the document. Nothing was saved.");
+      return;
+    }
+    if (mine !== epoch.current) {
+      inFlight.current = false;
+      setBusy(false);
+      return;
+    }
+    setPhase({ kind: "sending", current });
+    try {
+      const answer = await save.putPolicy(ifVersion, document);
+      done(mine, saved(answer.version));
     } catch (e) {
-      if (!alive.current) return;
       if (
         e instanceof ApiProblem &&
         e.problem.status === 409 &&
         e.problem.code === "policy_version_conflict"
       ) {
-        read("The policy changed since you opened this. Nothing was saved.");
+        if (mine === epoch.current)
+          read(mine, "The policy changed since you opened this. Nothing was saved.");
         return;
       }
       if (isDefiniteRefusal(e)) {
-        setPhase({ kind: "done", words: refusalWords(e) });
+        done(mine, refusalWords(e));
         return;
       }
       // Unknown outcome: never resent; the policy read back decides (ADR-026 §2.5).
-      policy.getPolicy().then(
-        (back) => {
-          if (!alive.current) return;
-          if (isThisSave(back, ifVersion, hash) && back.version !== null)
-            setPhase({
-              kind: "done",
-              words: `Saved as version ${back.version}. It applies to new actions only; actions already decided keep their version.`,
-            });
-          else
-            setPhase({
-              kind: "review",
-              current: back,
-              notice: "Not saved, or another change came after. The current policy is shown below.",
-            });
-        },
-        () => {
-          if (alive.current)
-            setPhase({
-              kind: "done",
-              words:
-                "It is not known whether this was saved. Open the policy page to see the current version before you try again.",
-            });
-        },
-      );
+      try {
+        const back = await policy.getPolicy();
+        if (mine !== epoch.current) return;
+        if (isThisSave(back, ifVersion, hash) && back.version !== null)
+          done(mine, saved(back.version));
+        else
+          setPhase({
+            kind: "review",
+            current: back,
+            notice: "Not saved, or another change came after. The current policy is shown below.",
+          });
+      } catch {
+        done(
+          mine,
+          "It is not known whether this was saved. Open the policy page to see the current version before you try again.",
+        );
+      }
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
   };
 
   if (phase.kind === "reading") return <p role="status">Reading the current policy…</p>;
   if (phase.kind === "read_failed")
     return (
-      <p role="alert" ref={said as React.RefObject<HTMLParagraphElement>} tabIndex={-1}>
-        The current policy could not be read, so nothing can be compared or saved.
-      </p>
+      <>
+        <p role="alert" ref={said as React.RefObject<HTMLParagraphElement>} tabIndex={-1}>
+          The current policy could not be read, so nothing can be compared or saved.
+        </p>
+        <button type="button" onClick={onBack}>
+          Change the template
+        </button>
+      </>
     );
   if (phase.kind === "done")
     return (
-      <p role="status" ref={said as React.RefObject<HTMLParagraphElement>} tabIndex={-1}>
-        {phase.words}
-      </p>
+      <>
+        <p role="status" ref={said as React.RefObject<HTMLParagraphElement>} tabIndex={-1}>
+          {phase.words}
+        </p>
+        <button type="button" onClick={onBack}>
+          Back to the templates
+        </button>
+      </>
     );
 
   const { current } = phase;
@@ -210,7 +251,11 @@ export function TemplateReview({
       <h2 id="template-review" ref={said as React.RefObject<HTMLHeadingElement>} tabIndex={-1}>
         Review: {rendered.template.title}
       </h2>
-      {phase.kind === "review" && phase.notice !== undefined && <p role="alert">{phase.notice}</p>}
+      {phase.kind === "review" && phase.notice !== undefined && (
+        <p role="alert" ref={noticeRef} tabIndex={-1}>
+          {phase.notice}
+        </p>
+      )}
       <h3>The new policy</h3>
       <TextOf text={describe(rendered.document)} />
       {rendered.template.id === "wordpress-ask-first.v1" && (
@@ -253,10 +298,15 @@ export function TemplateReview({
         </>
       )}
       <p>A new version applies to new actions only; actions already decided keep their version.</p>
-      <button type="button" disabled={phase.kind === "sending"} onClick={() => void send(current)}>
-        {phase.kind === "sending" ? "Saving…" : `Save as the new policy`}
+      {/* AC-S3: no save before the preview has answered, whatever it said. */}
+      <button
+        type="button"
+        disabled={busy || draft.kind === "loading"}
+        onClick={() => void send(current)}
+      >
+        {busy ? "Saving…" : "Save as the new policy"}
       </button>
-      <button type="button" disabled={phase.kind === "sending"} onClick={onBack}>
+      <button type="button" disabled={busy} onClick={onBack}>
         Change the template
       </button>
     </section>
