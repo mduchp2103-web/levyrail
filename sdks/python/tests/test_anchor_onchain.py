@@ -528,6 +528,42 @@ def test_solana_window() -> None:
     assert on_solana(solana(), from_="2026-12-12T00:00:00.000Z") == "wrong_sender"
 
 
+def test_the_default_transport_takes_no_proxy_for_loopback_http(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import http.server
+    import threading
+
+    seen: list[str] = []
+
+    class Rpc(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(req["method"])
+            answer = json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": "0x1"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    # a proxy that answers nothing: a request sent through it never reaches the server
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("http_proxy", "http://192.0.2.1:9")
+    monkeypatch.setenv("HTTP_PROXY", "http://192.0.2.1:9")
+    server = http.server.HTTPServer(("127.0.0.1", 0), Rpc)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}/rpc"
+        assert on_base(base(), rpc_url=url, post=None, timeout=1) == "source_error"
+    finally:
+        server.shutdown()
+    assert seen == ["eth_chainId"]
+
+
 def test_the_default_transport_posts_once_and_follows_no_redirect() -> None:
     import http.server
     import threading

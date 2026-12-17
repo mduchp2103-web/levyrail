@@ -154,7 +154,11 @@ def _urllib_post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
     request = urllib.request.Request(  # noqa: S310
         url, data=body, method="POST", headers={"Content-Type": "application/json"}
     )
-    opener = urllib.request.build_opener(_NoRedirect)
+    handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
+    if urllib.parse.urlsplit(url).scheme.lower() == "http":
+        # loopback only: never through a proxy from the environment, which would see it in clear
+        handlers.append(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(*handlers)
     # `timeout` bounds each wait and, from the first byte of the answer on, the whole read: a
     # source that drips its answer is cut off, so the call ends within about twice `timeout`
     with opener.open(request, timeout=timeout) as res:
