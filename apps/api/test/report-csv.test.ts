@@ -9,7 +9,7 @@
 // null is empty and booleans are true and false. The cost cells (the currency empty exactly
 // when the amount is, AC-F6) are money semantics and ship with the route, not here.
 import { describe, expect, it } from "vitest";
-import { type CsvCell, csvField, writeCsv } from "../src/report-csv.js";
+import { type CsvCell, costCells, csvField, writeCsv } from "../src/report-csv.js";
 
 /** A small RFC 4180 reader, written here so the writer is not checked against itself. */
 function parseCsv(text: string): string[][] {
@@ -173,5 +173,24 @@ describe("writeCsv (AC-F3, AC-F4, AC-F5)", () => {
 
   it("the header goes through the same steps", () => {
     expect(writeCsv(["=h", "a\nb"], [])).toBe('\uFEFF"\'=h","a\uFFFDb"');
+  });
+});
+
+describe("costCells: the currency is empty exactly when the amount is (AC-F6, rule 7)", () => {
+  it("an unknown cost is two empty cells, never 0", () => {
+    expect(costCells(null, null)).toEqual([null, null]);
+  });
+
+  it("an amount comes with its currency, as the integer string it came as", () => {
+    expect(costCells("1500000", "USD")).toEqual(["1500000", "USD"]);
+    expect(costCells("0", "EUR")).toEqual(["0", "EUR"]);
+  });
+
+  it("a currency without an amount, an amount without a currency or not an integer string is a defect", () => {
+    expect(() => costCells(null, "USD")).toThrow(RangeError);
+    expect(() => costCells("5", null)).toThrow(RangeError);
+    expect(() => costCells("5", "")).toThrow(RangeError);
+    for (const bad of ["1e6", "-1", "1.5", "01", "", " 5", "1".repeat(31)])
+      expect(() => costCells(bad, "USD"), bad).toThrow(RangeError);
   });
 });
