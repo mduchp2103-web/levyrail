@@ -52,6 +52,7 @@ class _ProblemOptional(TypedDict, total=False):
     scope: str
     required_role: str
     limit: str
+    rows: int
     held: str
 
 class Problem(_ProblemRequired, _ProblemOptional):
@@ -112,6 +113,10 @@ class ResolveUnknownRequest(TypedDict):
     note: str
 
 class PublishPolicyRequest(TypedDict):
+    document: PolicyDocument
+
+class PutPolicyRequest(TypedDict):
+    if_version: int | None
     document: PolicyDocument
 
 class _PolicyDocumentRulesWhenEstimatedCostRequired(TypedDict):

@@ -147,7 +147,7 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
       verdict: "valid",
       version: 2,
       kid: "k2",
-      payload: pay(2),
+      payload: { ...pay(2), target: { host: "blog-a.example" } },
       older_revoked: false,
     });
     expect(line?.textContent).toBe(
