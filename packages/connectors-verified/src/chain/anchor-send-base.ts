@@ -5,6 +5,9 @@
 // anchor record of §5.1 from the configured address to itself, on the configured chain, is
 // refused. Pure: no network, no clock, no database; the worker supplies the transport (the
 // bounded-http limits and origin rules of ADR-019 §2.7) and records the attempt before it sends.
+// Fees: the port refuses a tip above the fee cap (no valid EIP-1559 transaction has one) but does
+// not bound the fees or the gas limit themselves; the worker's spending cap of §5.3 item 6 does.
+// The anchor address is the lower-case `0x` form (`baseAnchorAddress`); any other form is refused.
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3";
 import type { ChainCall } from "./port.js";
@@ -34,6 +37,11 @@ const QUANTITY = /^0x(0|[1-9a-f][0-9a-f]{0,63})$/;
 const DATA = /^0x([0-9a-f]{2})*$/;
 const N = secp256k1.Point.CURVE().n;
 const MAX_UINT256 = (1n << 256n) - 1n;
+/**
+ * A signed anchor record is about 150 bytes, and under 400 even with every amount at 32 bytes. A
+ * longer raw transaction is refused before it is decoded, which also bounds the decoder's nesting.
+ */
+const MAX_RAW_BYTES = 512;
 
 // ---- bytes and RLP (strict: canonical forms only, nothing left over) ----
 
@@ -136,7 +144,11 @@ const isAnchorRecord = (data: Uint8Array): boolean => {
   const d = day % 100;
   const t = new Date(Date.UTC(y, m - 1, d));
   const real =
-    y >= 1970 && t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+    y >= 1970 &&
+    y <= 9999 &&
+    t.getUTCFullYear() === y &&
+    t.getUTCMonth() === m - 1 &&
+    t.getUTCDate() === d;
   return real && size >= 1;
 };
 
@@ -192,6 +204,7 @@ export const signBaseAnchor = (f: BaseAnchorFields, privateKey: Uint8Array): Sig
   for (const v of [f.nonce, f.maxPriorityFeePerGas, f.maxFeePerGas, f.gasLimit])
     if (typeof v !== "bigint" || v < 0n || v > MAX_UINT256) throw new TypeError("not a uint256");
   if (f.nonce >= 1n << 64n) throw new TypeError("a nonce is below 2^64");
+  if (f.maxPriorityFeePerGas > f.maxFeePerGas) throw new TypeError("the tip is above the fee cap");
   if (typeof f.data !== "string" || !DATA.test(f.data) || !isAnchorRecord(fromHex(f.data.slice(2))))
     throw new TypeError("data is not an anchor record");
   const from = baseAnchorAddress(privateKey);
@@ -222,6 +235,7 @@ export const isBaseAnchorTransaction = (
     : undefined;
   if (chainId === undefined || typeof raw !== "string" || !DATA.test(raw)) return false;
   if (typeof anchorAddress !== "string" || !ADDRESS.test(anchorAddress)) return false;
+  if (raw.length > 2 + 2 * MAX_RAW_BYTES) return false;
   const bytes = fromHex(raw.slice(2));
   if (bytes[0] !== 2) return false;
   const tx = decode(bytes.subarray(1));
@@ -229,8 +243,9 @@ export const isBaseAnchorTransaction = (
   const [id, nonce, tip, cap, gas, to, value, data, access, parity, r, s] = tx;
   const amounts = [id, nonce, tip, cap, gas, value, parity, r, s].map(quantity);
   if (amounts.some((x) => x === null)) return false;
-  const [cid, n, , , , v, y, rr, ss] = amounts as bigint[];
+  const [cid, n, tipFee, capFee, , v, y, rr, ss] = amounts as bigint[];
   if (cid !== chainId || (n ?? 0n) >= 1n << 64n || v !== 0n) return false;
+  if ((tipFee ?? 0n) > (capFee ?? 0n)) return false;
   if (!(to instanceof Uint8Array) || hex(to) !== anchorAddress.slice(2)) return false;
   if (!(data instanceof Uint8Array) || !isAnchorRecord(data)) return false;
   if (access instanceof Uint8Array || access === undefined || access.length !== 0) return false;
@@ -288,7 +303,11 @@ export const checkedBaseSendCall = (
   anchorAddress: string,
   given: ChainCall,
 ): ChainCall | null => {
-  if (!Object.hasOwn(ANCHOR_EVM_CHAIN_IDS, network) || !ADDRESS.test(anchorAddress)) return null;
+  if (typeof network !== "string" || !Object.hasOwn(ANCHOR_EVM_CHAIN_IDS, network)) return null;
+  if (typeof anchorAddress !== "string" || !ADDRESS.test(anchorAddress)) return null;
+  // A caller outside the type checker may pass anything: refuse, never throw.
+  const g: unknown = given;
+  if (typeof g !== "object" || g === null) return null;
   const method: unknown = given.method;
   const params = plainArray(given.params);
   if (params === null) return null;
@@ -313,7 +332,8 @@ export const checkedBaseSendCall = (
         return null;
       if (
         pct.length > 10 ||
-        !pct.every((p) => Number.isInteger(p) && (p as number) >= 0 && (p as number) <= 100)
+        !pct.every((p) => Number.isInteger(p) && (p as number) >= 0 && (p as number) <= 100) ||
+        !pct.every((p, i) => i === 0 || (p as number) >= (pct[i - 1] as number))
       )
         return null;
       return call(method, [first, "latest", Object.freeze(pct)]);

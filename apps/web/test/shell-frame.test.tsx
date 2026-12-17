@@ -67,13 +67,15 @@ describe("the frame's layout rules", () => {
     expect(wide).toMatch(/header \.account \{[^}]*margin: auto 0 0/);
   });
 
-  it("on a phone the sections scroll in one row and who is signed in stays visible", () => {
+  it("on a phone who is signed in is shown at the foot of the open drawer", () => {
     expect(css).toMatch(/header nav \{[^}]*overflow-x: auto/);
     const phone = [...css.matchAll(/@media \(max-width: 640px\) \{([\s\S]*?)\n\}/g)]
       .map((m) => m[1] ?? "")
       .join("\n");
-    expect(phone).toMatch(/header \.account span \{[^}]*flex: 1 0 100%/);
-    expect(phone).not.toMatch(/header \.account span \{[^}]*display: none/);
+    expect(phone).toMatch(
+      /header nav\[data-open\] ~ \.account > span \{[^}]*position: fixed;[^}]*bottom: calc\(/,
+    );
+    expect(phone).not.toMatch(/header nav\[data-open\] ~ \.account > span \{[^}]*display: none/);
   });
 
   it("the scrolling row leaves room for the focus ring above the links", () => {

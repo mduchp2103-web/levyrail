@@ -1,16 +1,16 @@
 /**
  * What a receipt's signatures say, from the verifier of ADR-018 §6, in the cases of ADR-018 §7.
  *
- * The verifier is `verifyReceiptSignatures` of `@levyrail/sdk` (PR 2c, not on main yet). Until it
- * lands, its planned shape (C3, levyrail-ops #1 7745659098) is mirrored here as a local adapter,
- * and nothing passes a verifier in: the public page shows no "signed" line before then.
+ * The verifier is `verifyReceiptSignatures` of `@levyrail/sdk`; `receipt-check.ts` maps its
+ * verdict into the shape read here, and the public page passes it in only when the build names an
+ * issuer (`VITE_RECEIPT_ISSUER`).
  */
 import type { SignatureVerdict } from "./SignatureNote.js";
 
 /** The receipt keys (ADR-018 §5, spec §6.6d): public, no session. */
 export const RECEIPT_KEYS_PATH = "/.well-known/levyrail-receipt-keys.json";
 
-/** The verifier's answer as planned. Read as `unknown`: an unknown verdict does not check out. */
+/** The verifier's answer, mapped. Read as `unknown`: an unknown verdict does not check out. */
 export type ReceiptVerifier = (
   receipt: unknown,
   jwks: unknown,
@@ -85,6 +85,9 @@ const payloadOf = (verdict: unknown, version: number, expectedIssuer: string): u
     : undefined;
 };
 
+/** `target.host` of a receipt or a signed payload, if any. */
+const hostOf = (o: unknown): unknown => field(field(o, "target"), "host");
+
 const UNSIGNED: Readonly<Record<string, "sandbox" | "held" | "before_signing" | "not_yet">> = {
   sandbox: "sandbox",
   held_for_review: "held",
@@ -117,7 +120,8 @@ export function signatureLine(
       const kid = field(verdict, "kid");
       const older = field(verdict, "older_revoked");
       if (!isVersion(version) || !isText(kid) || typeof older !== "boolean") return NOT_OK;
-      if (payloadOf(verdict, version, expectedIssuer) === undefined) return NOT_OK;
+      const payload = payloadOf(verdict, version, expectedIssuer);
+      if (payload === undefined) return NOT_OK;
       // Spec §6.6d: a set `unsigned_reason` means the content shown is not signed, whatever a
       // verifier says; the two disagreeing is not a signature this page may show.
       if (reason !== null && reason !== undefined) return NOT_OK;
@@ -142,6 +146,9 @@ export function signatureLine(
         signedAt,
         retired: kind === "valid_key_retired",
         earlierRevoked: older,
+        // The SDK compares a host only against `payload.target` (ADR-018 §6, amended #1477): a
+        // generic action's payload signs no target, so a host the receipt shows is not signed.
+        hostUnsigned: isText(hostOf(receipt)) && hostOf(payload) !== hostOf(receipt),
       });
     }
     case "key_revoked": {

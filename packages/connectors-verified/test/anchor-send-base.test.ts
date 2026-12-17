@@ -371,3 +371,234 @@ describe("checkedBaseSendCall", () => {
       expect(callAllowed("evm", call(method, ADDR, "finalized")), method).toBe(false);
   });
 });
+
+// Cases from the self-review of PR 4b (fable at ceeac02b): each check below had no failing case.
+describe("review cases: the guard", () => {
+  const good = signBaseAnchor(FIELDS, KEY).raw;
+  const q = (n: bigint) => (n === 0n ? "0x" : toHex(n));
+  const UNSIGNED: Hex[] = [
+    toHex(8453),
+    q(7n),
+    q(1_000_000n),
+    q(50_000_000n),
+    q(30_000n),
+    ADDR as Hex,
+    "0x",
+    record() as Hex,
+  ];
+  /** The fields as given (any RLP), an empty access list, signed over exactly them by the anchor key. */
+  const signedOver = (fields: (Hex | Hex[])[], extra: Hex[] = []): string => {
+    const unsigned = [...fields, []];
+    const digest = keccak_256(hexToBytes(`0x02${toRlp(unsigned).slice(2)}`));
+    const sig = secp256k1.sign(digest, KEY, { lowS: true });
+    return `0x02${toRlp([...unsigned, q(BigInt(sig.recovery)), toHex(sig.r), toHex(sig.s), ...extra]).slice(2)}`;
+  };
+  const at = (i: number, v: Hex) => UNSIGNED.map((x, j) => (j === i ? v : x));
+  /** `good` with its signature fields replaced (r, s as given; parity as given). */
+  const withSig = (parity: Hex, r: Hex, s: Hex): string => {
+    const tx = parseTransaction(good as Hex);
+    const fields = [
+      toHex(8453),
+      q(BigInt(tx.nonce ?? 0)),
+      q(tx.maxPriorityFeePerGas ?? 0n),
+      q(tx.maxFeePerGas ?? 0n),
+      q(tx.gas ?? 0n),
+      ADDR as Hex,
+      "0x" as Hex,
+      record() as Hex,
+      [] as Hex[],
+    ];
+    return `0x02${toRlp([...fields, parity, r, s]).slice(2)}`;
+  };
+  const N = secp256k1.Point.CURVE().n;
+
+  it("the helper signs what the guard accepts", () => {
+    expect(isBaseAnchorTransaction(signedOver(UNSIGNED), BASE, ADDR)).toBe(true);
+  });
+
+  it("refuses a raw transaction past 512 bytes without decoding it, deep nesting included (S1)", () => {
+    const deep = `0x02${"c1".repeat(5000)}c0`;
+    expect(() => isBaseAnchorTransaction(deep, BASE, ADDR)).not.toThrow();
+    expect(isBaseAnchorTransaction(deep, BASE, ADDR)).toBe(false);
+    expect(checkedBaseSendCall(BASE, ADDR, call("eth_sendRawTransaction", deep))).toBeNull();
+    // A real record signed with 32-byte amounts is still well under the limit.
+    const big = signBaseAnchor(
+      {
+        ...FIELDS,
+        maxPriorityFeePerGas: 2n ** 255n,
+        maxFeePerGas: 2n ** 255n,
+        gasLimit: 2n ** 255n,
+      },
+      KEY,
+    ).raw;
+    expect(isBaseAnchorTransaction(big, BASE, ADDR)).toBe(true);
+  });
+
+  it("refuses a long-form length under 56 and a single byte written as 0x81 xx (canonical RLP)", () => {
+    const bytes = hexToBytes(signedOver(UNSIGNED) as Hex);
+    const h = Buffer.from(bytes).toString("hex");
+    // `to`: 0x94 ‖ 20 bytes becomes 0xb8 0x14 ‖ 20 bytes, with the outer list length adjusted.
+    const to = `94${ADDR.slice(2)}`;
+    expect(h).toContain(to);
+    const relist = (body: string) => {
+      const len = body.length / 2;
+      return len < 56
+        ? `${(0xc0 + len).toString(16)}${body}`
+        : len < 256
+          ? `f8${len.toString(16).padStart(2, "0")}${body}`
+          : `f9${len.toString(16).padStart(4, "0")}${body}`;
+    };
+    const outerBody = (x: string) => {
+      const first = parseInt(x.slice(2, 4), 16);
+      return first >= 0xf8 ? x.slice(4 + 2 * (first - 0xf7)) : x.slice(4);
+    };
+    const body = outerBody(h);
+    const longTo = `0x02${relist(body.replace(to, `b814${ADDR.slice(2)}`))}`;
+    expect(isBaseAnchorTransaction(longTo, BASE, ADDR)).toBe(false);
+    // the nonce 0x07 as 0x81 0x07
+    const nonceAt = body.indexOf("82210507");
+    expect(nonceAt).toBe(0);
+    const longNonce = `0x02${relist(body.replace("82210507", "8221058107"))}`;
+    expect(isBaseAnchorTransaction(longNonce, BASE, ADDR)).toBe(false);
+    // an item that runs past the end of its list
+    expect(isBaseAnchorTransaction(`0x02c2820102`, BASE, ADDR)).toBe(false);
+  });
+
+  it("refuses a quantity over 32 bytes, 13 fields, a nonce of 2^64 and a tip above the cap", () => {
+    expect(isBaseAnchorTransaction(signedOver(at(4, `0x01${"00".repeat(32)}`)), BASE, ADDR)).toBe(
+      false,
+    );
+    expect(isBaseAnchorTransaction(signedOver(UNSIGNED, ["0x"]), BASE, ADDR)).toBe(false);
+    expect(isBaseAnchorTransaction(signedOver(at(1, toHex(2n ** 64n))), BASE, ADDR)).toBe(false);
+    expect(isBaseAnchorTransaction(signedOver(at(1, toHex(2n ** 64n - 1n))), BASE, ADDR)).toBe(
+      true,
+    );
+    expect(isBaseAnchorTransaction(signedOver(at(2, toHex(50_000_001n))), BASE, ADDR)).toBe(false);
+    expect(isBaseAnchorTransaction(signedOver(at(2, toHex(50_000_000n))), BASE, ADDR)).toBe(true);
+    expect(() => signBaseAnchor({ ...FIELDS, maxPriorityFeePerGas: 50_000_001n }, KEY)).toThrow(
+      TypeError,
+    );
+  });
+
+  it("signs no amount above a uint256", () => {
+    for (const k of ["maxPriorityFeePerGas", "maxFeePerGas", "gasLimit"] as const)
+      expect(
+        () => signBaseAnchor({ ...FIELDS, maxFeePerGas: 2n ** 256n, [k]: 2n ** 256n }, KEY),
+        k,
+      ).toThrow(TypeError);
+  });
+
+  it("refuses a parity other than 0 or 1, a zero r or s, and r at or above N", () => {
+    const tx = parseTransaction(good as Hex);
+    const r = tx.r as Hex;
+    const s = tx.s as Hex;
+    const y = tx.yParity === 1 ? "0x01" : "0x";
+    expect(isBaseAnchorTransaction(withSig(y, r, s), BASE, ADDR)).toBe(true);
+    expect(isBaseAnchorTransaction(withSig("0x02", r, s), BASE, ADDR)).toBe(false);
+    expect(isBaseAnchorTransaction(withSig("0x1b", r, s), BASE, ADDR)).toBe(false);
+    expect(isBaseAnchorTransaction(withSig(y, "0x", s), BASE, ADDR)).toBe(false);
+    expect(isBaseAnchorTransaction(withSig(y, r, "0x"), BASE, ADDR)).toBe(false);
+    expect(isBaseAnchorTransaction(withSig(y, toHex(BigInt(r) + N), s), BASE, ADDR)).toBe(false);
+  });
+
+  it("refuses an anchor address that is not a string, and a record dated before 1970 or after 9999", () => {
+    const sneaky = { toString: () => ADDR } as unknown as string;
+    expect(isBaseAnchorTransaction(good, BASE, sneaky)).toBe(false);
+    for (const day of [19691231, 100000101]) {
+      expect(
+        isBaseAnchorTransaction(signedOver(at(7, record(day) as Hex)), BASE, ADDR),
+        String(day),
+      ).toBe(false);
+      expect(() => signBaseAnchor({ ...FIELDS, data: record(day) }, KEY), String(day)).toThrow(
+        TypeError,
+      );
+    }
+    expect(isBaseAnchorTransaction(signedOver(at(7, record(19700101) as Hex)), BASE, ADDR)).toBe(
+      true,
+    );
+    expect(isBaseAnchorTransaction(signedOver(at(7, record(99991231) as Hex)), BASE, ADDR)).toBe(
+      true,
+    );
+  });
+});
+
+describe("review cases: the port's calls", () => {
+  const raw = signBaseAnchor(FIELDS, KEY).raw;
+  const estimate = () => ({ from: ADDR, to: ADDR, value: "0x0", data: record() });
+  const ok = (c: ChainCall) => checkedBaseSendCall(BASE, ADDR, c);
+
+  it("cannot send a transfer or another signer's record through the port itself (S3)", async () => {
+    const account = privateKeyToAccount(KEY_HEX);
+    const base = {
+      type: "eip1559",
+      chainId: 8453,
+      nonce: 7,
+      maxPriorityFeePerGas: 1_000_000n,
+      maxFeePerGas: 50_000_000n,
+      gas: 30_000n,
+    } as const;
+    const transfer = await account.signTransaction({
+      ...base,
+      to: `0x${"cd".repeat(20)}`,
+      value: 1n,
+    });
+    const selfValue = await account.signTransaction({
+      ...base,
+      to: ADDR as Hex,
+      value: 1n,
+      data: record() as Hex,
+    });
+    const other = signBaseAnchor(FIELDS, OTHER_KEY).raw;
+    for (const r of [transfer, selfValue, other])
+      expect(ok(call("eth_sendRawTransaction", r))).toBeNull();
+    expect(ok(call("eth_sendRawTransaction", raw))).not.toBeNull();
+  });
+
+  it("refuses an anchor address that is not a string, and a missing call (S2, nit)", () => {
+    const sneaky = { toString: () => ADDR, toJSON: () => `0x${"cd".repeat(20)}` };
+    const addr = sneaky as unknown as string;
+    expect(checkedBaseSendCall(BASE, addr, call("eth_getBalance", sneaky, "latest"))).toBeNull();
+    expect(checkedBaseSendCall(BASE, addr, call("eth_chainId"))).toBeNull();
+    expect(checkedBaseSendCall(BASE, ADDR, null as unknown as ChainCall)).toBeNull();
+    expect(checkedBaseSendCall(BASE, ADDR.toUpperCase(), call("eth_chainId"))).toBeNull();
+  });
+
+  it("refuses an extra parameter on every method", () => {
+    for (const c of [
+      call("eth_chainId", "x"),
+      call("eth_getTransactionCount", ADDR, "finalized", "x"),
+      call("eth_getBalance", ADDR, "latest", "x"),
+      call("eth_feeHistory", "0x5", "latest", [25, 50], "x"),
+      call("eth_estimateGas", estimate(), "latest"),
+      call("eth_sendRawTransaction", raw, "x"),
+    ])
+      expect(ok(c), c.method).toBeNull();
+  });
+
+  it("refuses an estimate from another address, and percentiles that are negative or not ascending", () => {
+    expect(ok(call("eth_estimateGas", { ...estimate(), from: `0x${"cd".repeat(20)}` }))).toBeNull();
+    expect(ok(call("eth_feeHistory", "0x5", "latest", [-1, 50]))).toBeNull();
+    expect(ok(call("eth_feeHistory", "0x5", "latest", [90, 10]))).toBeNull();
+    expect(ok(call("eth_feeHistory", "0x5", "latest", [10, 10, 90]))).not.toBeNull();
+  });
+
+  it("refuses an estimate object with another prototype or a getter, and params that are an array subclass", () => {
+    const proto = Object.assign(Object.create({ inherited: 1 }) as object, estimate());
+    expect(ok(call("eth_estimateGas", proto))).toBeNull();
+    const getter = { ...estimate() };
+    Object.defineProperty(getter, "data", { get: () => record(), enumerable: true });
+    expect(ok(call("eth_estimateGas", getter))).toBeNull();
+    class Params extends Array<unknown> {}
+    const sub = Params.from([ADDR, "latest"]);
+    expect(ok({ method: "eth_getBalance", params: sub })).toBeNull();
+  });
+
+  it("returns frozen calls: the call, its params, the percentiles and the estimate", () => {
+    const fee = ok(call("eth_feeHistory", "0x5", "latest", [25, 50]));
+    expect(Object.isFrozen(fee)).toBe(true);
+    expect(Object.isFrozen(fee?.params)).toBe(true);
+    expect(Object.isFrozen(fee?.params[2])).toBe(true);
+    const est = ok(call("eth_estimateGas", estimate()));
+    expect(Object.isFrozen(est?.params[0])).toBe(true);
+  });
+});

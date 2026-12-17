@@ -11,6 +11,10 @@ export interface ProblemExtra {
   limit?: "per_payment" | "per_day" | "per_month";
   /** Of a `wallet_limit_exceeded` for a day or month: what pending proposals hold, atomic units. */
   held?: string;
+  /** Of an `export_too_large` only (ADR-027 §2.7). */
+  rows?: number;
+  /** Of an `insufficient_role` only (ADR-017 §2.2). */
+  required_role?: "viewer" | "approver" | "admin" | "owner";
 }
 
 /** RFC 9457 response. Never carries a stack trace or an internal message. */

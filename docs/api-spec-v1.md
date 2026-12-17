@@ -267,6 +267,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/budget`                                | any     | `actions:read`      | `implemented` | C3 · ADR-007 §2.7 (§4.4)             |
 | `GET /v1/policy`                                | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5)                  |
 | `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)             |
+| `PUT /v1/policy`                                | human   | `policies:write`    | `planned`     | C1 · ADR-026 §2.5 (§4.5b)            |
 | `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
 | `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
 | `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)              |
@@ -275,6 +276,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/onboarding`                            | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
+| `GET /v1/report/export`                         | session | CSRF                | `planned`     | C2 · ADR-027 §2.7 (§4.12b)           |
 | `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -508,7 +510,9 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     yet: the check `title` (the created page, product or article does not have the approved title)
     is added to the `failed` list, and the errors `reported_missing` (the agent reported no id of
     the page it created) and `scope_missing` (the account's read-only key lacks the scope the type
-    needs, F1c §5) are added to the closed list): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    needs, F1c §5) are added to the closed list; ADR-029 adds the provider `discord` and the error
+    `credential_can_write`, a read that was not made because the verifier bot holds a write
+    permission in the channel, which `POST /v1/actions` does **not** accept yet either): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
@@ -879,6 +883,72 @@ number the active policy did, so it may be negative. The replay evaluates each a
 `created_at`; a difference of a few milliseconds at the edge of a time window is possible and is
 stated on the screen.
 
+### 4.5b Policy templates and `PUT /v1/policy` (ADR-026)
+
+**The catalog.** A template is a pure function in the contract package
+(`packages/contracts/src/api/policy-templates.ts`, `@levyrail/contracts/api`) that renders an
+ordinary `levyrail.policy.v1` document from a closed set of typed parameters. There is no route
+that lists or renders templates, no table and no org-made template. `renderPolicyTemplate(id,
+params)` returns `{ "ok": true, "document" }` or `{ "ok": false, "errors": [{ "param", "reason" }] }`,
+with `reason` one of `missing`, `unknown_key`, `out_of_bounds`, `invalid_host` and `duplicate`; it
+refuses, never clamps. An id is `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$`; a published id never changes, and
+a superseded one still renders but is not offered (`current: false`).
+
+Parameters (ADR-026 §2.2):
+
+- `hosts`: 1 to 20 exact hosts, each once, each passing the host rule of §4.5, never a `*.`
+  pattern, and never a host that parsers read differently (ADR-025 §2.2: a last label of digits or
+  starting with `0x`, a label with `--` in its third and fourth places, a label outside lower-case
+  letters, digits and hyphens): `invalid_host`.
+- `cost_cap`: `{ "currency", "lte_micros" }`, the currency three upper-case letters and the amount
+  a canonical integer micro-unit string from `"1"` to `"5000000"` of that currency, with no
+  conversion between currencies.
+
+The catalog of v1, `H` the hosts as typed and in that order, `C` the cost cap:
+
+- `ask-first.v1`, "Ask before every action", no parameter:
+  `{ "schema": "levyrail.policy.v1", "default": "REQUIRE_APPROVAL", "rules": [] }`. It is the
+  policy every org starts with; it publishes a version, so the org then has a policy.
+- `wordpress-ask-first.v1`, "For WordPress posts", `hosts`: `default` `DENY` and one rule
+  `{ "id": "tpl-wp-ask", "effect": "REQUIRE_APPROVAL", "when": { "action_type": ["cms.*"],
+"target": { "hosts": H } } }`. A `cms.*` action on one of the hosts, or with no readable target,
+  waits for a person; **every other action is denied**, a `cms.*` action on another host included.
+- `own-api-calls.v1`, "For calls to your own APIs", `hosts` and `cost_cap`: `default`
+  `REQUIRE_APPROVAL` and one rule `{ "id": "tpl-api-allow", "effect": "ALLOW", "when": {
+"action_type": ["http.request"], "target": { "hosts": H }, "estimated_cost": { "currency":
+C.currency, "lte_micros": C.lte_micros } } }`. It allows **any HTTP method**, a `POST` or `DELETE`
+  included, on **any port and both `http` and `https`** of those hosts. The cost condition reads
+  the **estimate the customer declared**: it is not a spending limit, which only a budget sets
+  (§4.4).
+
+No template has a `default` of `ALLOW`, an `ALLOW` rule without one exact `action_type` and a
+`hosts` target, or an `ALLOW` rule for `cms.*`, `x402.*` or another money-moving type. Rule ids
+start with `tpl-`; that is a hint for a reader, **not proof** that a rule came from a template,
+since anyone may write such an id. No field records which template a version came from.
+
+**`PUT /v1/policy`** (`planned`): a person publishes a version only if the org is still at the
+version they saw. A human key with `policies:write` or a session with the CSRF header (§6.1),
+minimum role `admin` (ADR-017 §2.2). Body, closed, both members required:
+`{ "if_version": integer ≥ 1 | null, "document": PolicyDocument }`, `null` meaning "the org has no
+policy". No `Idempotency-Key` (§1.6). `201` with the body of `POST /v1/policy/versions`
+(`version`, `document_hash`, `created_at`); the version is stored exactly as that route stores
+one.
+
+- `409 policy_version_conflict` (not retryable), nothing written and no version number used, when
+  `if_version` is a number that is not the active version, a number for an org with no policy, or
+  `null` for an org that has one. The problem names no value of the stored policy: read
+  `GET /v1/policy` and let the person decide again. The server never merges two saves.
+- The check holds under concurrency: of two saves made from one version exactly one succeeds. A
+  serialization failure of the database is the generic error, never this `409`.
+- Order of refusals: credential, scope (`403 wrong_principal_kind` for an agent key holding
+  `actions:read`, otherwise `403 forbidden_scope`), role (`403 insufficient_role`), CSRF for a
+  session (`403 csrf_failed`), body shape (`400 validation_failed`), document
+  (`422 invalid_policy`), version (`409 policy_version_conflict`).
+- A lost answer is never resent by itself (§1.8). The save applied if `GET /v1/policy` shows the
+  version sent plus one (`1` after `null`) with the `document_hash` of the document sent.
+
+`POST /v1/policy/versions` is unchanged (frozen, §1.9) and keeps having no precondition.
+
 ### 4.6 Kill switch
 
 Three scopes: `global` (operator only, no public route), `org` and `api_key` (a user of that
@@ -1093,6 +1163,7 @@ Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All 
 | `execution_mode_not_allowed`     | 403    | no        | A customer key asked for `managed`.                                                                                    |
 | `kill_switch_active` ◇           | 403    | no        | A kill switch applies; the problem has a `scope` member.                                                               |
 | `policy_changed`                 | 409    | yes       | The org's policy changed while the action was being proposed; send the request again (LEV-012, A6.2).                  |
+| `policy_version_conflict`        | 409    | no        | `PUT /v1/policy`: the active version is not `if_version`; nothing was written (ADR-026 §2.5, §4.5b).                   |
 | `kill_switch_busy`               | 503    | yes       | The kill switch was **not** changed (its lock did not come in time); send the request again. `Retry-After` when known. |
 | `token_already_issued` ◇         | 409    | no        | The action already has its one token.                                                                                  |
 | `result_already_reported` ◇      | 409    | no        | The action's one report exists.                                                                                        |
@@ -1204,6 +1275,44 @@ client org**, the session's client (§6.3a). The body never names an org or a cl
 `ReportBranding` holds those four fields as stored (normalised) and `updated_at`. The logo is never
 fetched by the server: the page shows it in one `<img>` (F3 §5). The row is **not** erased with an
 action's content (LEV-010): it is the org's own setting.
+
+### 4.12b `GET /v1/report/export` — the month as a CSV file (ADR-027, `planned`)
+
+`GET /v1/report/export?month=YYYY-MM` returns the month's actions of the session's client (§6.3a,
+never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
+
+- **Who.** A **session** of a person of the org with the role **`admin` or above**: a key is
+  `403 session_required`; a `viewer` or an `approver` is `403 insufficient_role` (§6.3b names this
+  read as the exception). It asks for `X-CSRF-Token`, a read with a record (§6.1): missing or wrong
+  is `403 csrf_failed` before anything is read or recorded.
+- **The query** is closed: `month` only, `YYYY-MM`; anything else is `400 validation_failed`. A
+  month with no action gives the header row only.
+- **The rows** are all of §4.12's `rows` for the month (not 500), newest first, from one database
+  snapshot, with the columns `action_id`, `created_at`, `type`, `target`, `agent_name`,
+  `policy_decision`, `approval`, `outcome`, `evidence_level`, `settled_by_customer`, `cost_state`,
+  `cost_amount_micros`, `cost_self_reported_micros`, `cost_currency`, `policy_version` and
+  `matched_rules` (rule ids joined by a space). Amounts are the integer micro-unit strings of the
+  API (hard rule 1); an unknown cost is an empty amount with `cost_state` `pending`, never `0`
+  (hard rule 7); `cost_currency` is empty exactly when the amount is; `null` is an empty field;
+  times are RFC 3339 in UTC with milliseconds. The settle note is not exported.
+- **The file.** RFC 4180, every field quoted, `CRLF` between rows, a header row, UTF-8 with a byte
+  order mark. Control, bidirectional, separator and tag characters become `U+FFFD` first; then a
+  field whose first character that is not a space or tab is `=`, `+`, `-`, `@` (or their
+  full-width forms), or that starts with a tab, gets a leading `'`, so no formula runs (ADR-027
+  §2.8). No amount, count or time is changed by this.
+- **Bounded.** More than 50 000 rows or 32 MiB is `422 export_too_large` with the member `rows`
+  (the month's number of rows); nothing is sent and nothing recorded. At most 10 requests per org
+  per hour that pass CSRF, role and query (a `422` counts), then `429 rate_limited` with
+  `Retry-After`; a limiter store that cannot be read is `503`, with nothing recorded or sent.
+- **Recorded before it is sent.** Each export writes one append-only `report_export_events` row
+  (the user, the month, the number of rows) and commits it before the first byte; if that fails the
+  answer is the generic `500` and no data leaves. The file is not stored. No route reads the record
+  in v1.
+- **Headers.** `200` with `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment;
+filename="levyrail-actions-YYYY-MM.csv"` (no text from the org), `Cache-Control: no-store` and
+  `X-Content-Type-Options: nosniff`.
+
+The file is not a receipt, an invoice or a signed record.
 
 ### 4.13 VAT information (`vat`, ADR-012, F7)
 
@@ -1539,8 +1648,10 @@ person of the org) → `200 NotificationSettings`.
 
 - `NotificationSettings` has `chat_enabled` (a boolean), `chat_ceiling` (`amount_micros` and
   `currency`, or `null`) and `destinations`: each has `id`, `channel` (`telegram`, `slack` or
-  `email`), `destination`, `events` (of `anomaly_alert`, `kill_switch_on`, `verification_mismatch`)
-  and `enabled` (a boolean).
+  `email`), `destination`, `events` (of `anomaly_alert`, `kill_switch_on`, `verification_mismatch`
+  and, on an `email` destination only, `weekly_report`) and `enabled` (a boolean).
+  `weekly_report` (ADR-027 §2.1, `planned`) is the weekly e-mail of the org's activity; it is off
+  until a person adds it, and on a `telegram` or `slack` destination it is `400 validation_failed`.
   Chat delivery is **off** by default; `chat_ceiling` `null` means no ceiling (D1). The ceiling bounds
   the declared estimate only, and only in its own currency: an estimate in another currency is
   treated as above the ceiling (the prompt is not sent to chat; amounts of two currencies are never
@@ -1953,7 +2064,9 @@ is `409 client_limit_reached`, and nothing is written.
 
 Each user of a client org has one **role**: `viewer`, `approver`, `admin` or `owner`, from least to
 most (ADR-017 §2.1). A role is per client org, so a person can be `owner` in one client and `viewer`
-in another. Every member reads everything of the org; a role limits what the member may **change**.
+in another. Every member reads everything of the org, with one exception: the audit export
+`GET /v1/report/export` (§4.12b) is a bulk copy and needs `admin`. Otherwise a role limits what the
+member may **change**.
 The minimum role of each route is the table of ADR-017 §2.2, which is the one source: this file
 does not copy it. A session or person-key route that the table does not list needs `owner`.
 

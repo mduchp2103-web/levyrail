@@ -17,6 +17,7 @@ const GLOBAL = [
   "price_tiers",
   "model_limits",
   "receipt_signing_keys",
+  "receipt_anchor_batches",
 ];
 
 describePg("global tables are read-only for the tenant role (0041, real Postgres)", () => {
