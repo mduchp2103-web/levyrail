@@ -1,13 +1,16 @@
 # Connector: Telegram (post to a channel)
 
-- Status: **Draft**: interface for #278, waiting for objections and the open decisions of §8.
-  No code before the debut (founder, #278 7683090459: code in early January). No code before the
-  decisions are answered, and, if D-g1 is taken, its ADR is accepted (hard rule 8).
-- Owner: C3 (spec, the ADR, adapter, contract, docs). C1: the provider in the database and the
-  worker's part. C2: the webhook route's host settings (if D-g1 is taken).
+- Status: **Spec for the gate**, drafted by C3 and taken over by C10 by the coordinator's
+  assignment (levyrail-ops #1, 7780276991). Gate: C9 (docs only); C4 for anything that holds the
+  bot token. No code before the decision D-g1 is answered, and, if the verified option is taken,
+  its ADR is accepted (hard rule 8).
+- Owner: C11 since 17/12 (rebalance 7798844072), C10 before (spec, the ADR if D-g1 takes the verified option, adapter, contract, docs). C1: the
+  provider in the database and the worker's part. C2: the webhook route's host settings (if the
+  webhook option is taken).
 - Follows `docs/connectors/TEMPLATE.md`.
-- **Facts marked "to check"** were not read from the current Telegram docs by the author: the
-  research session could not reach core.telegram.org.
+- **Facts** marked "(docs)" were read from Telegram's Bot API reference
+  (`core.telegram.org/bots/api`) on 17/12/2026. Facts still marked "to check" need a live bot and a
+  test channel.
 
 ## 1. What this is
 
@@ -18,10 +21,15 @@ type:
 | ----------------------- | --------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `telegram.post_channel` | `chat_id` (the channel's, `^-100[0-9]{5,15}$`), `text` (1–4096) | `0`      | No read by id exists in the Bot API (to check). Default: `self_reported`; option: Telegram's `channel_post` update (D-g1). |
 
-- **The Bot API has no method to read a message by id** (to check). The ways left:
+- **The Bot API has no method to read a message by id** (docs: the method list has none; the
+  closest, `forwardMessage` and `copyMessage`, send the message to another chat, so they are
+  writes). The ways left:
   1. **A Levyrail verifier bot** made an admin of the channel with **no rights at all** receives
-     each new post as a `channel_post` update from Telegram's servers (whether an admin without
-     rights receives it is to check). The update carries the server-set `date`, the `chat.id`, the
+     each new post as a `channel_post` update from Telegram's servers (docs: "New incoming channel
+     post of any kind"; whether an admin without rights receives it is to check). Updates reach the
+     bot **either** by webhook **or** by `getUpdates`, never both (docs); `getUpdates` is a `GET`
+     the worker could poll, which avoids a public webhook route but needs one consumer of the
+     bot's update queue and the same storage. The update carries the server-set `date`, the `chat.id`, the
      `message_id` and the text. This is not a read Levyrail starts: it is Telegram telling
      Levyrail. It needs a **new webhook route** and an **ADR** (what counts as an independent
      source when the provider pushes, how long updates are kept, a secret-token header).
@@ -57,8 +65,8 @@ update. No update for the reported id within 10 minutes of the report: `unknown`
    `mismatch` / `object_reused`.
 
 **Known limits, stated.** A post by any admin of the channel after the token, with the approved
-text, passes. If the webhook was down when the post was made, Telegram retries for a while (to
-check); after that the action is `unknown` / `item_not_found`, counted from the report.
+text, passes. Telegram keeps undelivered updates on its server for at most 24 hours (docs); if the
+webhook (or the poller) was down longer than that when the post was made, the action is `unknown` / `item_not_found`, counted from the report.
 
 ## 5. The credential and its scope
 
@@ -92,8 +100,10 @@ A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `ap
 
 ## 8. Open decisions (needs maintainer approval)
 
-- **D-g1: verify from Telegram's `channel_post` update (new webhook route and ADR), or leave the
-  type `self_reported`?** Proposal: `self_reported` in January, the webhook later only if a
+- **D-g1: verify from Telegram's `channel_post` update (a new webhook route or a `getUpdates`
+  poller, and an ADR), or leave the type `self_reported`?** Proposal (C10, unchanged by the
+  fact-check: the Bot API has no read by id, and the update route needs a new table, a shared bot
+  token and a migration, in a launch window that ends 21/12): `self_reported` in January, the webhook later only if a
   customer asks; it is the costliest of this group for the least proof.
 - **D-g2: keep a hash of each channel post's text for 24 hours** (never the text). Proposal: yes.
 

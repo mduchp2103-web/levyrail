@@ -1,5 +1,5 @@
 {
-  "id": "d747224f-0b4a-47fe-a836-5c0e44356db5",
+  "id": "93543b39-e099-4749-b222-60d5365d363f",
   "prevId": "269739c2-1b5f-40de-8e9f-444f5347b115",
   "version": "7",
   "dialect": "postgresql",
@@ -2878,7 +2878,7 @@
       "checkConstraints": {
         "chat_deliveries_kind_known": {
           "name": "chat_deliveries_kind_known",
-          "value": "\"chat_deliveries\".\"kind\" IN ('approval_pending', 'anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'chat_linked')"
+          "value": "\"chat_deliveries\".\"kind\" IN ('approval_pending', 'anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'chat_linked', 'weekly_report')"
         },
         "chat_deliveries_channel_known": {
           "name": "chat_deliveries_channel_known",
@@ -7694,7 +7694,7 @@
         },
         "notification_destinations_shape": {
           "name": "notification_destinations_shape",
-          "value": "\"notification_destinations\".\"destination\" ~ '^[!-~]{1,254}$' AND cardinality(\"notification_destinations\".\"events\") BETWEEN 1 AND 3 AND \"notification_destinations\".\"events\" <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch']::text[]"
+          "value": "\"notification_destinations\".\"destination\" ~ '^[!-~]{1,254}$' AND cardinality(\"notification_destinations\".\"events\") BETWEEN 1 AND 4 AND \"notification_destinations\".\"events\" <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'weekly_report']::text[] AND (\"notification_destinations\".\"channel\" = 'email' OR NOT 'weekly_report' = ANY (\"notification_destinations\".\"events\"))"
         }
       },
       "isRLSEnabled": false
