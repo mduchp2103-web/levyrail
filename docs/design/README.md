@@ -7,19 +7,19 @@ PR gets a visual review by C12 and carries screenshots at 390px and 1280px, befo
 
 Source: `apps/web/src/design/tokens.css`, loaded before `styles.css`. All names start with `--lr-`.
 
-| Group  | Tokens                                                                                              | Use                                               |
-| ------ | --------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Colour | `--lr-color-{bg,surface,surface-sunken,surface-hover,overlay,border,border-strong}`                 | grounds and lines                                 |
-|        | `--lr-color-text{,-muted,-subtle,-inverse}`                                                         | text; `subtle` is the faintest allowed            |
-|        | `--lr-color-accent{,-hover,-pressed,-soft,-border}`, `on-accent`, `focus`                           | one accent: primary action, current item, focus   |
-|        | `--lr-color-{success,warning,info,danger,neutral}{,-soft,-border}`                                  | status; always with its word, never colour alone  |
-| Type   | `--lr-font-{sans,mono}`, `--lr-text-{xs…5xl}`, `--lr-leading-*`, `--lr-weight-*`, `--lr-tracking-*` | system fonts only, sizes in px                    |
-| Space  | `--lr-space-{0…24}`                                                                                 | 4px grid                                          |
-| Radius | `--lr-radius-{xs,sm,md,lg,xl,full}`                                                                 | md: controls, lg: cards, xl: sheets, full: badges |
-| Shadow | `--lr-shadow-{xs,sm,md,lg}`, `--lr-ring`                                                            | xs at rest, md/lg for floating layers             |
-| Motion | `--lr-duration-*`, `--lr-ease-{standard,enter,exit}`                                                | 0ms under `prefers-reduced-motion`                |
-| Layers | `--lr-z-{sticky,drawer,overlay,sheet,toast}`                                                        |                                                   |
-| Layout | `--lr-sidebar-width`, `--lr-topbar-height`, `--lr-content-max`, `--lr-tap-target`                   | breakpoints 640 / 960 / 1280px                    |
+| Group  | Tokens                                                                                              | Use                                                                                             |
+| ------ | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Colour | `--lr-color-{bg,surface,surface-sunken,surface-hover,overlay,border,border-strong}`                 | grounds and lines; `border` is decorative only (under 3:1), a control's edge is `border-strong` |
+|        | `--lr-color-text{,-muted,-subtle,-inverse}`                                                         | text; `subtle` is the faintest allowed                                                          |
+|        | `--lr-color-accent{,-hover,-pressed,-soft,-border}`, `on-accent`, `focus`                           | one accent: primary action, current item, focus                                                 |
+|        | `--lr-color-{success,warning,info,danger,neutral}{,-soft,-border}`                                  | status; always with its word, never colour alone                                                |
+| Type   | `--lr-font-{sans,mono}`, `--lr-text-{xs…5xl}`, `--lr-leading-*`, `--lr-weight-*`, `--lr-tracking-*` | system fonts only, sizes in px                                                                  |
+| Space  | `--lr-space-{0…24}`                                                                                 | 4px grid                                                                                        |
+| Radius | `--lr-radius-{xs,sm,md,lg,xl,full}`                                                                 | md: controls, lg: cards, xl: sheets, full: badges                                               |
+| Shadow | `--lr-shadow-{xs,sm,md,lg}`, `--lr-ring`                                                            | xs at rest, md/lg for floating layers                                                           |
+| Motion | `--lr-duration-*`, `--lr-ease-{standard,enter,exit}`                                                | 0ms under `prefers-reduced-motion`                                                              |
+| Layers | `--lr-z-{sticky,drawer,overlay,sheet,toast}`                                                        |                                                                                                 |
+| Layout | `--lr-sidebar-width`, `--lr-topbar-height`, `--lr-content-max`, `--lr-tap-target`                   | breakpoints 640 / 960 / 1280px                                                                  |
 
 A dark surface sets `class="lr-dark"`: the same semantic names, dark values. It sets its own
 `color: var(--lr-color-text)` and `background: var(--lr-color-bg)`; the class changes no property

@@ -223,7 +223,8 @@
   color-scheme: dark;
 }
 
-/* No motion asked: every transition that reads a duration token is instant. */
+/* No motion asked: every transition that reads a duration token is instant. Durations are
+   declared on :root only; a theme (.lr-dark) that declared its own would escape this reset. */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --lr-duration-instant: 0ms;

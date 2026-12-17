@@ -1,0 +1,150 @@
+/* Levyrail core components (C12). Read only semantic tokens (design/tokens.css). Each rule has
+   two classes where styles.css has a global rule for the same element (button, table), so a
+   component wins over `button[type="submit"]:hover:not(:disabled)` (0,3,1) without !important. */
+
+/* Button. */
+.lr-btn.lr-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lr-space-2);
+  min-height: var(--lr-tap-target);
+  padding: 0 var(--lr-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--lr-radius-md);
+  font: var(--lr-weight-semibold) var(--lr-text-sm) / 1.2 var(--lr-font-sans);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--lr-duration-instant) var(--lr-ease-standard);
+}
+.lr-btn.lr-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.lr-btn.lr-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.lr-btn.lr-btn[aria-busy="true"] {
+  opacity: 1; /* busy is not unavailable: full colour, a spinner */
+  cursor: progress;
+}
+.lr-btn.lr-btn--primary {
+  background: var(--lr-color-accent);
+  color: var(--lr-color-on-accent);
+  box-shadow: var(--lr-shadow-xs);
+}
+.lr-btn.lr-btn--secondary {
+  background: var(--lr-color-surface);
+  border-color: var(--lr-color-border-strong);
+  color: var(--lr-color-text);
+  box-shadow: var(--lr-shadow-xs);
+}
+.lr-btn.lr-btn--ghost {
+  background: transparent;
+  color: var(--lr-color-text);
+}
+.lr-btn.lr-btn--danger {
+  background: var(--lr-color-surface);
+  border-color: var(--lr-color-danger);
+  color: var(--lr-color-danger);
+}
+@media (hover: hover) {
+  .lr-btn.lr-btn--primary:hover:not(:disabled) {
+    background: var(--lr-color-accent-hover);
+    color: var(--lr-color-on-accent);
+  }
+  .lr-btn.lr-btn--secondary:hover:not(:disabled),
+  .lr-btn.lr-btn--ghost:hover:not(:disabled) {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+  .lr-btn.lr-btn--danger:hover:not(:disabled) {
+    background: var(--lr-color-danger-soft);
+    color: var(--lr-color-danger);
+  }
+}
+@media (min-width: 641px) {
+  .lr-btn.lr-btn--sm {
+    min-height: 36px;
+    padding: 0 var(--lr-space-3);
+  }
+}
+.lr-btn-icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+}
+.lr-btn.lr-btn[aria-busy="true"] > :not(.lr-btn-spinner) {
+  opacity: 0; /* the label keeps its width, so the button does not resize */
+}
+.lr-btn-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: var(--lr-radius-full);
+  animation: lr-spin 700ms linear infinite;
+}
+@keyframes lr-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Badge. */
+.lr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 2px 8px;
+  border: 1px solid var(--lr-badge-border);
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-badge-soft);
+  color: var(--lr-badge-ink);
+  font-size: var(--lr-text-xs);
+  font-weight: var(--lr-weight-semibold);
+  line-height: 18px;
+  white-space: nowrap;
+}
+.lr-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--lr-radius-full);
+  background: currentColor;
+}
+.lr-badge--success {
+  --lr-badge-ink: var(--lr-color-success);
+  --lr-badge-soft: var(--lr-color-success-soft);
+  --lr-badge-border: var(--lr-color-success-border);
+}
+.lr-badge--warning {
+  --lr-badge-ink: var(--lr-color-warning);
+  --lr-badge-soft: var(--lr-color-warning-soft);
+  --lr-badge-border: var(--lr-color-warning-border);
+}
+.lr-badge--info {
+  --lr-badge-ink: var(--lr-color-info);
+  --lr-badge-soft: var(--lr-color-info-soft);
+  --lr-badge-border: var(--lr-color-info-border);
+}
+.lr-badge--danger {
+  --lr-badge-ink: var(--lr-color-danger);
+  --lr-badge-soft: var(--lr-color-danger-soft);
+  --lr-badge-border: var(--lr-color-danger-border);
+}
+.lr-badge--neutral {
+  --lr-badge-ink: var(--lr-color-neutral);
+  --lr-badge-soft: var(--lr-color-neutral-soft);
+  --lr-badge-border: var(--lr-color-neutral-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lr-btn-spinner {
+    animation: none;
+  }
+}
