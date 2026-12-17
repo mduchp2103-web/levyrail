@@ -643,3 +643,44 @@ must hash that form: read the message back from its own post and hash what Graph
 `body.contentType` it returns. Teams may rewrite HTML, and a message with a mention is always HTML.
 A short or guessable text can be recovered from its hash; do not rely on the hash as a secret.
 Cards, attachments and reactions are not checked, and a message with no text cannot be planned.
+
+## `bluesky.publish_post` (planned)
+
+**Planned: `POST /v1/actions` does not accept this type yet, and no Bluesky account can be connected
+yet.** The payload below is the contract the adapter checks; the spec is
+[`docs/connectors/bluesky.md`](../connectors/bluesky.md).
+
+```json
+{
+  "type": "bluesky.publish_post",
+  "payload": {
+    "did": "did:plc:abcdefghijklmnopqrstuvwx",
+    "text_sha256": "<sha-256 of record.text as the PDS returns it>",
+    "summary": "Weekly report announced"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-18T00:00:00Z"
+}
+```
+
+| Field         | Rule                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `did`         | The connected account's DID: `did:plc:` and 24 base32 characters, or a hostname `did:web`. |
+| `text_sha256` | 64 lower-case hex characters: the hash of the post text, which Levyrail never receives.    |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                                  |
+| `account`     | Optional with one connected account, required with two or more (UUID).                     |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_did`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The hash of the empty text
+is refused. The estimate is `0`.
+
+Your agent posts with its own credential and reports the post's AT URI
+(`at://{did}/app.bsky.feed.post/{rkey}`). Levyrail holds no Bluesky credential: it would read the
+record from the account's own server and Bluesky's index (both public), and show `verified` only if
+both return the same post of that DID, first indexed after your token, with the hash of your text.
+The time is Bluesky's `indexedAt`, never the post's own `createdAt`. The evidence holds the AT URI
+and the time, never the text. A post cannot be edited, so a changed text is a new post.
+
+**Which text is hashed.** The read hashes `record.text` exactly as the account's server returns it
+(UTF-8, no normalisation). A short or guessable text can be recovered from its hash; do not rely on
+the hash as a secret. A post with images or links is verified on its text only.
