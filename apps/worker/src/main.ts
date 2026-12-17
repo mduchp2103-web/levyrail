@@ -35,6 +35,7 @@ import {
 import { queueWeeklyReports } from "./weekly-report.js";
 import { sendWebhooks, webhookPoster } from "./webhook-send.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
+import { DiscordReadConfigError, discordReaderFromEnv } from "./verify/discord-read.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
 import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
@@ -52,7 +53,8 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof RoleGuardError ||
     // Its messages name the variable and the rule, never a value (connector-seal.ts).
     e instanceof ConnectorKeyError ||
-    e instanceof GoogleConnectClientError
+    e instanceof GoogleConnectClientError ||
+    e instanceof DiscordReadConfigError
   )
     return `${e.name}: ${e.message}`;
   return "worker stopped: unexpected error (details withheld)";
@@ -157,7 +159,13 @@ export async function main(
         publicCheck: publicCheckSettings(config, env),
         // Absent key: nothing is decrypted and a connector check ends `no_credential`.
         // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).
-        connector: { key: connectorKey, google: googleConnectClientFromEnv(env) },
+        // Absent Discord pair: a Discord read ends `no_credential` (ADR-029 §2.1). One reader for
+        // the process, so that its per-org budget is the process's; never a development port.
+        connector: {
+          key: connectorKey,
+          google: googleConnectClientFromEnv(env),
+          discord: discordReaderFromEnv(env, publicCheckSettings(config, env)),
+        },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
         // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
