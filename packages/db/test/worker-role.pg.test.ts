@@ -343,8 +343,26 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
           ) x where grantee = 'levyrail_worker'::regrole order by 1, 2`,
     );
     expect(own).toEqual([
+      { what: "anchor_batch_input(uuid,uuid)", privilege: "EXECUTE" },
+      { what: "anchor_next_nonce(uuid,uuid,text,bigint)", privilege: "EXECUTE" },
+      { what: "claim_anchor_jobs(integer,integer,text[])", privilege: "EXECUTE" },
+      { what: "defer_anchor_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
       { what: "defer_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
+      { what: "finish_anchor_job(uuid,uuid)", privilege: "EXECUTE" },
+      { what: "queue_anchor_build()", privilege: "EXECUTE" },
       { what: "receipt_sign_input(uuid,uuid)", privilege: "EXECUTE" },
+      {
+        what: "record_anchor_attempt(uuid,uuid,text,bytea,text,bigint,bigint,text,bigint)",
+        privilege: "EXECUTE",
+      },
+      {
+        what: "record_anchor_batch(uuid,uuid,timestamp with time zone,integer,bytea,jsonb,text[])",
+        privilege: "EXECUTE",
+      },
+      {
+        what: "record_anchor_state(uuid,uuid,text,text,uuid,text,boolean,jsonb,bigint)",
+        privilege: "EXECUTE",
+      },
       {
         what: "record_receipt_signature(uuid,uuid,bytea,bytea,text,bytea,timestamp with time zone)",
         privilege: "EXECUTE",
