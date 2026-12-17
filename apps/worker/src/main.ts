@@ -41,6 +41,7 @@ import { sendWebhooks, webhookPoster } from "./webhook-send.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
 import { DiscordReadConfigError, discordReaderFromEnv } from "./verify/discord-read.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
+import { TeamsReadConfigError, teamsReaderFromEnv } from "./verify/teams-read.js";
 import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
 
@@ -58,7 +59,8 @@ export function startupDiagnostic(e: unknown): string {
     // Its messages name the variable and the rule, never a value (connector-seal.ts).
     e instanceof ConnectorKeyError ||
     e instanceof GoogleConnectClientError ||
-    e instanceof DiscordReadConfigError
+    e instanceof DiscordReadConfigError ||
+    e instanceof TeamsReadConfigError
   )
     return `${e.name}: ${e.message}`;
   return "worker stopped: unexpected error (details withheld)";
@@ -169,6 +171,8 @@ export async function main(
           key: connectorKey,
           google: googleConnectClientFromEnv(env),
           discord: discordReaderFromEnv(env, publicCheckSettings(config, env)),
+          // Absent Teams pair: a Teams read ends `no_credential` (ADR-030 §2.1).
+          teams: teamsReaderFromEnv(env, publicCheckSettings(config, env)),
         },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
