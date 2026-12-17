@@ -67,6 +67,80 @@ describe("Sidebar", () => {
   });
 });
 
+describe("Sidebar, spec v1", () => {
+  it("the workspace switcher sits at the top of the column, before the sections", () => {
+    render(
+      <Sidebar
+        brand="Levyrail"
+        workspace={<button type="button">Workspace: Acme</button>}
+        sections={SECTIONS}
+      />,
+    );
+    const ws = screen.getByRole("button", { name: "Workspace: Acme" });
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    expect(ws.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nav.contains(ws)).toBe(false);
+  });
+
+  it("an item's count is shown and is part of the link's name, with what it counts", () => {
+    render(
+      <Sidebar
+        brand="Levyrail"
+        sections={[
+          {
+            id: "activity",
+            label: "Activity",
+            items: [{ href: "/", label: "Activity", count: { n: 3, label: "waiting" } }],
+          },
+        ]}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "Activity, 3 waiting" });
+    expect(link.querySelector(".lr-nav-count")?.textContent).toBe("3");
+  });
+
+  it("a count of 0 is not shown", () => {
+    render(
+      <Sidebar
+        brand="Levyrail"
+        sections={[
+          {
+            id: "activity",
+            label: "Activity",
+            items: [{ href: "/", label: "Activity", count: { n: 0, label: "waiting" } }],
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: "Activity" }).querySelector(".lr-nav-count"),
+    ).toBeNull();
+  });
+
+  it("each label is its own element, so the rail can show it as a tooltip and keep the name", () => {
+    render(<Sidebar brand="Levyrail" sections={SECTIONS} />);
+    const link = screen.getByRole("link", { name: "Report" });
+    expect(link.querySelector(".lr-nav-label")?.textContent).toBe("Report");
+  });
+
+  it("shell.css: 240 px column from 1100 px, an icon rail from 960 to 1099 px, a white column", () => {
+    const css = read("shell.css");
+    const tokens = readFileSync(
+      join(import.meta.dirname, "..", "src", "design", "tokens.css"),
+      "utf8",
+    );
+    expect(tokens).toMatch(/--lr-sidebar-width:\s*240px/);
+    expect(tokens).toMatch(/--lr-sidebar-rail:\s*\d+px/);
+    const rail = css.slice(css.indexOf("@media (min-width: 960px) and (max-width: 1099px)"));
+    expect(css).toContain("@media (min-width: 960px) and (max-width: 1099px)");
+    expect(rail).toMatch(/grid-template-columns:\s*var\(--lr-sidebar-rail\)/);
+    // In the rail the label becomes a tooltip: out of the flow, shown on hover and focus.
+    expect(rail).toMatch(/\.lr-app-side[^{]*\.lr-nav-label\s*\{[^}]*position:\s*absolute/);
+    expect(rail).toMatch(/\.lr-app-side[^{]*:(hover|focus-visible)[^{]*\.lr-nav-label/);
+    expect(css).toMatch(/\.lr-sidebar\s*\{[^}]*background:\s*var\(--lr-color-surface\)/);
+  });
+});
+
 describe("TopBar", () => {
   it("the menu button says whether the drawer is open and which nav it controls", () => {
     let toggled = 0;

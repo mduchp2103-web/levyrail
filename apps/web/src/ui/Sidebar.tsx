@@ -7,16 +7,25 @@ export interface NavItem {
   /** A 16px glyph, decoration only. */
   icon?: ReactNode;
   current?: boolean;
+  /** A number beside the label (pending approvals), part of the link's name: "Activity, 3 waiting". */
+  count?: { n: number; label: string };
 }
 export interface NavSection {
   id: string;
-  label: string;
+  /** The group's name, shown as a section header (not a link). None for an ungrouped list. */
+  label?: string;
   items: readonly NavItem[];
 }
+
+const shown = (item: NavItem) => item.count !== undefined && item.count.n > 0;
+const countText = (item: NavItem) =>
+  item.count === undefined ? "" : `${String(item.count.n)} ${item.count.label}`;
 
 export interface SidebarProps {
   /** The logo and name, a link home. */
   brand: ReactNode;
+  /** The workspace switcher, at the top of the column under the brand. */
+  workspace?: ReactNode;
   sections: readonly NavSection[];
   /** One item kept at the foot of the column, in view on a short screen (the kill switch). */
   pinned?: NavItem;
@@ -29,11 +38,20 @@ export interface SidebarProps {
 }
 
 /**
- * The dashboard's column of sections. From 960px it stands on the left of the page; on a phone the
- * same component goes inside a Sheet with side="start". Links are real links (open in a new tab
- * works), the current one has aria-current="page".
+ * The dashboard's column of sections. From 1100px it stands on the left of the page, 240px wide;
+ * from 960px to 1099px it is a rail of icons whose labels show as tooltips (and stay the links'
+ * names); on a phone the same component goes inside a Sheet with side="start". Links are real
+ * links (open in a new tab works), the current one has aria-current="page".
  */
-export function Sidebar({ brand, sections, pinned, footer, onNavigate, id }: SidebarProps) {
+export function Sidebar({
+  brand,
+  workspace,
+  sections,
+  pinned,
+  footer,
+  onNavigate,
+  id,
+}: SidebarProps) {
   const link = (item: NavItem) => (
     <a
       href={item.href}
@@ -50,19 +68,30 @@ export function Sidebar({ brand, sections, pinned, footer, onNavigate, id }: Sid
           {item.icon}
         </span>
       )}
-      <span>{item.label}</span>
+      <span className="lr-nav-label">
+        {item.label}
+        {shown(item) && <span className="lr-visually-hidden">{`, ${countText(item)}`}</span>}
+      </span>
+      {shown(item) && (
+        <span className="lr-nav-count" aria-hidden="true">
+          {item.count?.n}
+        </span>
+      )}
     </a>
   );
   return (
     <div className="lr-sidebar">
       <div className="lr-sidebar-brand">{brand}</div>
+      {workspace !== undefined && <div className="lr-sidebar-workspace">{workspace}</div>}
       <nav id={id} className="lr-sidebar-nav" aria-label="Sections">
         {sections.map((s) => (
           <div key={s.id} className="lr-nav-group">
-            <p className="lr-nav-group-label" id={`lr-nav-${s.id}`}>
-              {s.label}
-            </p>
-            <ul aria-labelledby={`lr-nav-${s.id}`}>
+            {s.label !== undefined && (
+              <p className="lr-nav-group-label" id={`lr-nav-${s.id}`}>
+                {s.label}
+              </p>
+            )}
+            <ul aria-labelledby={s.label === undefined ? undefined : `lr-nav-${s.id}`}>
               {s.items.map((item) => (
                 <li key={item.href}>{link(item)}</li>
               ))}

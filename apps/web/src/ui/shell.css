@@ -9,8 +9,27 @@
   height: 100%;
   min-height: 0;
   padding: var(--lr-space-4) var(--lr-space-3);
-  background: var(--lr-color-surface-hover);
+  background: var(--lr-color-surface);
   color: var(--lr-color-text);
+}
+/* The brand: a mark and the name (the name hides in the rail). The app passes its own logo. */
+.lr-brand.lr-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  min-height: var(--lr-tap-target);
+  color: var(--lr-color-text);
+  text-decoration: none;
+}
+.lr-brand-mark {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-text);
+}
+.lr-sidebar-workspace {
+  min-width: 0;
 }
 .lr-sidebar-brand {
   display: flex;
@@ -68,17 +87,35 @@
 }
 @media (hover: hover) {
   .lr-nav-link.lr-nav-link:hover {
-    background: var(--lr-color-surface-sunken);
+    background: var(--lr-color-surface-hover);
     color: var(--lr-color-text);
   }
 }
 .lr-nav-link.lr-nav-link[aria-current="page"] {
-  background: var(--lr-color-surface);
+  background: var(--lr-color-surface-sunken);
   color: var(--lr-color-text);
   font-weight: var(--lr-weight-semibold);
-  box-shadow:
-    var(--lr-shadow-xs),
-    inset 0 0 0 1px var(--lr-color-border);
+}
+.lr-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A count (pending approvals): the link's name already says it; this is the figure to see. */
+.lr-nav-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--lr-space-1);
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-accent);
+  color: var(--lr-color-on-accent);
+  font-size: var(--lr-text-xs);
+  font-weight: var(--lr-weight-semibold);
+  font-variant-numeric: tabular-nums;
 }
 .lr-nav-link.lr-nav-link:focus-visible {
   outline: 2px solid transparent;
@@ -100,7 +137,7 @@
   margin: auto 0 0;
   padding-top: var(--lr-space-3);
   border-top: 1px solid var(--lr-color-border);
-  background: var(--lr-color-surface-hover);
+  background: var(--lr-color-surface);
 }
 .lr-sidebar-foot {
   padding-top: var(--lr-space-3);
@@ -198,6 +235,71 @@
 }
 @media (min-width: 960px) {
   .lr-app-content {
-    padding: var(--lr-space-8) var(--lr-space-10) var(--lr-space-16);
+    padding: var(--lr-space-8) var(--lr-space-8) var(--lr-space-16);
+  }
+}
+
+/* The icon rail, 960 to 1099px: the column in the page (not the phone's drawer) shows icons only.
+   Each label leaves the flow and shows as a tooltip on hover and focus; it stays the link's name.
+   Group names are hidden from sight only, so each list keeps its name. */
+@media (min-width: 960px) and (max-width: 1099px) {
+  .lr-app {
+    grid-template-columns: var(--lr-sidebar-rail) minmax(0, 1fr);
+  }
+  .lr-app-side .lr-sidebar {
+    padding-inline: var(--lr-space-2);
+  }
+  .lr-app-side .lr-sidebar-nav {
+    overflow: visible; /* the tooltips reach past the rail */
+  }
+  .lr-app-side .lr-nav-group-label.lr-nav-group-label,
+  .lr-app-side .lr-brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lr-app-side .lr-sidebar-brand {
+    justify-content: center;
+    padding: 0;
+  }
+  .lr-app-side .lr-nav-link.lr-nav-link {
+    position: relative;
+    justify-content: center;
+    padding: 0;
+  }
+  .lr-app-side .lr-nav-label {
+    position: absolute;
+    left: calc(100% + var(--lr-space-2));
+    top: 50%;
+    z-index: var(--lr-z-popover);
+    flex: none;
+    padding: var(--lr-space-1) var(--lr-space-2);
+    border-radius: var(--lr-radius-sm);
+    background: var(--lr-color-text);
+    color: var(--lr-color-text-inverse);
+    font-size: var(--lr-text-xs);
+    font-weight: var(--lr-weight-medium);
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-4px, -50%);
+    transition:
+      opacity var(--lr-duration-fast) var(--lr-ease-standard),
+      transform var(--lr-duration-fast) var(--lr-ease-standard);
+  }
+  .lr-app-side .lr-nav-link:hover .lr-nav-label,
+  .lr-app-side .lr-nav-link:focus-visible .lr-nav-label {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+  .lr-app-side .lr-nav-count {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 var(--lr-space-1);
   }
 }
