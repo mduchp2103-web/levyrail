@@ -21,6 +21,8 @@ const REPLACEMENT = "\uFFFD";
 
 // U+0000-U+0008, U+000A-U+001F (tab U+0009 stays), U+007F-U+009F, U+061C, U+200E, U+200F,
 // U+2028, U+2029, U+202A-U+202E, U+2066-U+2069 and the tag characters U+E0000-U+E007F.
+// The control characters are the point of this expression (ADR-027 §2.8), so the rule is off for it.
+// eslint-disable-next-line no-control-regex
 const HIDDEN =
   /[\u0000-\u0008\u000A-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/gu;
 /** Characters some importers trim before they look at a field: skipped when looking for a formula. */
