@@ -840,7 +840,7 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   | send  | `failed`, `nonce_consumed` (Base)                     | its `from_address`, no live attempt on the (batch, chain)                                                                             | –                 | send again in 1 h (`LRA03` until cleared) |
   | check | `anchored`                                            | a non-final attempt (any, after a replacement), `evidence` of the two reads (below), `fee_paid`                                       | `fee_paid`        | check done                                |
   | check | `expired` (Solana)                                    | the latest non-final attempt; `evidence.finalized_block_height` above its `last_valid_block_height`, `evidence.signature_found` false | –                 | check done; a send queued now             |
-  | check | `failed`, no reason (Base, reverted)                  | a non-final attempt (any, after a replacement); `evidence.receipt_status` 0 from both sources, `fee_paid`                             | `fee_paid`        | check done; a send queued now             |
+  | check | `failed`, no reason (Base, reverted)                  | a non-final attempt (any, after a replacement); the reads of `anchored` (below) and `evidence.receipt_status` 0 from both, `fee_paid` | `fee_paid`        | check done; a send queued now             |
   | check | `failed`, `nonce_consumed` (Base)                     | the latest non-final attempt; the event takes its address                                                                             | –                 | check done; no send (waits for a person)  |
   | check | `unknown` (Base), none/`not_found`/`sources_disagree` | the latest non-final attempt, recorded 24 h or more ago                                                                               | –                 | check again in 1 h                        |
   - `sent` false is a send job reclaimed after a crash: its outcome is unknown, so it is never sent
@@ -853,7 +853,12 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
     (rule 7).
   - `anchored` stores the two reads (§6, rule 6): `evidence.block` (an integer: the block number, or
     the slot), `evidence.block_time` and `evidence.read_at` (UTC timestamps), `evidence.sources`
-    (two distinct labels, never a URL), and on Base `evidence.block_hash` (absent on Solana).
+    (two distinct labels, never a URL), and on Base `evidence.block_hash` (absent on Solana). A
+    reverted `failed` stores the same reads, so one wrong read can never queue a second send.
+  - With `anchored` and a reverted `failed`, `evidence.tx_id` is the named attempt's own `tx_id`:
+    the reads are of that transaction, never of another one on the same nonce, and so is its fee.
+  - `block_time` is stored as the reads gave it (0 to 6 fractional digits); the receipt's
+    `anchors[]` reader normalises it to an ADR-018 §2 instant (#1504).
   - After a person's replacement, either transaction on the nonce may be the one included, so
     `anchored` and a reverted `failed` may name either. Once one is included the other is final
     (0124), and only then is a new send queued.

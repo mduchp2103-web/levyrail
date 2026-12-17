@@ -28,8 +28,11 @@
 --   - expired (Solana): evidence.finalized_block_height, an integer read with getBlockHeight,
 --     above the attempt's last_valid_block_height, and evidence.signature_found false
 --     (getSignatureStatuses with searchTransactionHistory found nothing);
---   - failed with no reason (Base, reverted): evidence.receipt_status 0, the included
---     transaction's status read from both sources, and fee_paid.
+--   - failed with no reason (Base, reverted): the same reads as anchored, and
+--     evidence.receipt_status 0, the included transaction's status read from both sources, and
+--     fee_paid.
+--   With anchored and a reverted failed, evidence.tx_id is the named attempt's tx_id: the reads
+--   are of that transaction, never of another one on the same nonce.
 --   So the events' evidence check (0121) widens: evidence is stored with anchored, expired and a
 --   failed that has no reason, and only with those.
 -- * fee_paid is an integer of at least 1 in the chain's smallest unit (wei, lamports): no included
@@ -156,7 +159,9 @@ BEGIN
         USING ERRCODE = 'check_violation';
     END IF;
   END IF;
-  IF p_state = 'anchored' THEN
+  IF p_state = 'anchored' OR (p_state = 'failed' AND p_reason IS NULL) THEN
+    -- One check of the reads for both outcomes that name an included transaction (C4 B1 on
+    -- #1537): a reverted failed queues a new send, so it needs the same two reads as anchored.
     -- A missing key makes a regex test null: the whole test must be false to pass.
     IF (pg_catalog.jsonb_typeof(p_evidence -> 'block') IS DISTINCT FROM 'number'
        OR (p_evidence ->> 'block') !~ '^[0-9]{1,18}$'
@@ -173,7 +178,20 @@ BEGIN
        OR (CASE WHEN base THEN (p_evidence ->> 'block_hash') !~ '^0x[0-9a-f]{64}$'
                      OR pg_catalog.jsonb_typeof(p_evidence -> 'block_hash') IS DISTINCT FROM 'string'
                 ELSE p_evidence ? 'block_hash' END)) IS NOT FALSE THEN
-      RAISE EXCEPTION 'record_anchor_state: anchored needs the reads: block, block_time, read_at, two sources, and the block hash on Base only'
+      RAISE EXCEPTION 'record_anchor_state: % needs the reads: block, block_time, read_at, two sources, and the block hash on Base only', p_state
+        USING ERRCODE = 'check_violation';
+    END IF;
+    -- The reads are of the named attempt's own transaction (C4 S1 on #1537): after a person's
+    -- replacement two transactions share a nonce, and the outcome and its fee belong to one.
+    IF pg_catalog.jsonb_typeof(p_evidence -> 'tx_id') IS DISTINCT FROM 'string'
+       OR (p_evidence ->> 'tx_id') IS DISTINCT FROM a.tx_id THEN
+      RAISE EXCEPTION 'record_anchor_state: the reads are of another transaction than the attempt''s'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    -- A reverted failed: the included transaction's status 0, as both sources read it (a
+    -- disagreement is unknown / sources_disagree, never failed).
+    IF p_state = 'failed' AND (p_evidence -> 'receipt_status') IS DISTINCT FROM '0'::jsonb THEN
+      RAISE EXCEPTION 'record_anchor_state: a reverted failed needs the included transaction''s status 0'
         USING ERRCODE = 'check_violation';
     END IF;
   ELSIF p_state = 'expired' THEN
@@ -183,11 +201,6 @@ BEGIN
                 ELSE true END)
        OR (p_evidence -> 'signature_found') IS DISTINCT FROM 'false'::jsonb THEN
       RAISE EXCEPTION 'record_anchor_state: expired needs a finalized block height above the attempt''s last valid one and its signature not found'
-        USING ERRCODE = 'check_violation';
-    END IF;
-  ELSIF p_state = 'failed' AND p_reason IS NULL THEN
-    IF (p_evidence -> 'receipt_status') IS DISTINCT FROM '0'::jsonb THEN
-      RAISE EXCEPTION 'record_anchor_state: a reverted failed needs the included transaction''s status 0'
         USING ERRCODE = 'check_violation';
     END IF;
   ELSIF p_state = 'unknown' AND a.recorded_at > pg_catalog.clock_timestamp() - interval '24 hours' THEN
