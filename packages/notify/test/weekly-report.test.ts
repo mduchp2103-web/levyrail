@@ -86,10 +86,10 @@ describe("buildWeeklyReportEmail", () => {
   it("a pending cost is a count with the word pending, never an amount of 0 (AC-W5)", () => {
     const t = buildWeeklyReportEmail(base).text;
     expect(t).toContain("Actions with cost pending: 3");
-    expect(t).toContain("Metered: 1.50 USD");
+    expect(t).toContain("Metered, not yet checked against a bill: 1.50 USD");
     expect(t).toContain("Of which self-reported: 0.50 USD");
-    // an unreconciled figure is "none yet", not an amount that reads as a bill of nothing
-    expect(t).toContain("Reconciled with the provider's bill: none yet");
+    // the reconciled figure is an amount as the report page shows it; the pending actions are only counted
+    expect(t).toContain("Reconciled with the provider's bill: 0.00 USD");
     expect(t).not.toMatch(/pending[^\n]*0\.00/);
   });
 
@@ -107,7 +107,7 @@ describe("buildWeeklyReportEmail", () => {
         },
       ],
     }).text;
-    expect(t).toContain("Metered: 123456789012345678.901234 EUR");
+    expect(t).toContain("Metered, not yet checked against a bill: 123456789012345678.901234 EUR");
     expect(t).toContain("Of which self-reported: 0.000001 EUR");
     expect(t).toContain("provider's bill: 999999999999999999.999999 EUR");
   });
@@ -170,6 +170,61 @@ describe("buildWeeklyReportEmail", () => {
       expect(() => buildWeeklyReportEmail({ ...base, weekStart: bad }), bad).toThrow(RangeError);
   });
 
+  it("every figure is checked even when the week has no action, and an empty week holds no cost or x402", () => {
+    for (const bad of [-5, 1.5, Number.NaN, -0])
+      expect(() => buildWeeklyReportEmail({ ...empty, x402Payments: bad }), String(bad)).toThrow(
+        RangeError,
+      );
+    expect(() => buildWeeklyReportEmail({ ...empty, x402Payments: 1 })).toThrow(RangeError);
+    expect(() => buildWeeklyReportEmail({ ...empty, cost: base.cost })).toThrow(RangeError);
+    expect(() =>
+      buildWeeklyReportEmail({ ...empty, totals: { ...empty.totals, failed: -1 } }),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildWeeklyReportEmail({
+        ...base,
+        cost: [{ ...(base.cost[0] as object), pendingActions: -1 } as (typeof base.cost)[0]],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildWeeklyReportEmail({
+        ...base,
+        totals: {
+          ...base.totals,
+          succeededByEvidence: { verified: -1, observed: 0, selfReported: 0 },
+        },
+      }),
+    ).toThrow(RangeError);
+  });
+
+  it("a currency whose actions are all pending shows its zero amounts and the pending count (rule 7)", () => {
+    const t = buildWeeklyReportEmail({
+      ...base,
+      cost: [
+        {
+          currency: "USD",
+          meteredMicros: "0",
+          selfReportedMicros: "0",
+          reconciledMicros: "0",
+          pendingActions: 4,
+        },
+      ],
+    }).text;
+    expect(t).toContain("Actions with cost pending: 4");
+    expect(t).toContain("Reconciled with the provider's bill: 0.00 USD");
+  });
+
+  it("with no cost at all it says so", () => {
+    expect(buildWeeklyReportEmail({ ...base, cost: [] }).text).toContain("No cost recorded.");
+  });
+
+  it("the org name is the one piece of tenant text: it can carry text of its own, and only on its line", () => {
+    const t = buildWeeklyReportEmail({ ...base, orgName: "https://evil.example/x" }).text;
+    expect(t.split("\n").filter((l) => l.includes("evil.example"))).toEqual([
+      "Workspace: https://evil.example/x",
+    ]);
+  });
+
   it("the origin is https (or http://localhost), without a path, userinfo or query", () => {
     for (const ok of [
       "https://app.levyrail.com",
@@ -185,6 +240,8 @@ describe("buildWeeklyReportEmail", () => {
       "https://user@app.example.test",
       "https://app.example.test?x=1",
       "https://app",
+      "https://app.example.test:99999",
+      "https://app.example.test:0",
       "javascript:alert(1)",
       "",
     ])
@@ -207,6 +264,24 @@ describe("cleanOrgName (AC-W10)", () => {
     expect(cleanOrgName("Acme\nClient\r\nLtd")).toBe("Acme Client Ltd");
     expect(cleanOrgName("  spaced   out  ")).toBe("spaced out");
     expect(cleanOrgName("Zażółć 日本語 💥")).toBe("Zażółć 日本語 💥");
+  });
+
+  it("keeps a zero-width joiner and non-joiner, as the report page does", () => {
+    expect(cleanOrgName("👨\u200D👩\u200D👧")).toBe("👨\u200D👩\u200D👧");
+    expect(cleanOrgName("fa\u200Cb")).toBe("fa\u200Cb");
+  });
+
+  it("removes every character of the ADR-027 §2.8 set, one by one, and nothing else", () => {
+    const hidden = [
+      0x0000, 0x001f, 0x007f, 0x0085, 0x009f, 0x061c, 0x200e, 0x200f, 0x2028, 0x2029, 0x202a,
+      0x202e, 0x2066, 0x2069, 0xe0000, 0xe0041, 0xe007f,
+    ];
+    for (const cp of hidden)
+      expect(cleanOrgName(`a${String.fromCodePoint(cp)}b`), cp.toString(16)).toBe("a b");
+  });
+
+  it("a lone surrogate becomes U+FFFD, never a broken string", () => {
+    expect(cleanOrgName("a\ud800b")).toBe("a\ufffdb");
   });
 
   it("is cut to 80 characters, by code point, never in the middle of one", () => {

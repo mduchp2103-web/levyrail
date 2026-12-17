@@ -56,14 +56,22 @@ export interface WeeklyReportEmail {
   readonly text: string;
 }
 
-/** The name of the org in the body: at most 80 code points, no control, bidirectional or tag character. */
+/**
+ * The name of the org in the body: at most 80 code points, no control, bidirectional or tag character
+ * (the set of ADR-027 §2.8; a zero-width joiner or non-joiner stays, as the report page keeps it).
+ * Each such character becomes a space, so two words never join into one; runs of spaces collapse.
+ */
 const NAME_MAX = 80;
 const NAME_HIDDEN =
   // eslint-disable-next-line no-control-regex
-  /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/gu;
+  /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/gu;
 
 export function cleanOrgName(name: string): string {
-  const one = name.replace(NAME_HIDDEN, " ").replace(/\s+/g, " ").trim();
+  const one = name
+    .replace(/\p{Cs}/gu, "\uFFFD")
+    .replace(NAME_HIDDEN, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   const cut = Array.from(one).slice(0, NAME_MAX).join("").trim();
   return cut === "" ? "(no name)" : cut;
 }
@@ -85,7 +93,8 @@ function weekDates(weekStart: string): [string, string] {
 }
 
 const count = (n: number, what: string): string => {
-  if (!Number.isInteger(n) || !COUNT.test(String(n))) throw new RangeError(`${what} is a count`);
+  if (!Number.isInteger(n) || Object.is(n, -0) || !COUNT.test(String(n)))
+    throw new RangeError(`${what} is a count`);
   return String(n);
 };
 
@@ -100,7 +109,35 @@ export function buildWeeklyReportEmail(input: WeeklyReportInput): WeeklyReportEm
   const [from, to] = weekDates(input.weekStart);
   if (!ORIGIN.test(input.dashboardOrigin))
     throw new RangeError("dashboardOrigin is an https origin, or http://localhost in development");
+  const port = /:([0-9]+)$/.exec(input.dashboardOrigin)?.[1];
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535))
+    throw new RangeError("dashboardOrigin has a port from 1 to 65535");
   const t = input.totals;
+  // Every input is checked before anything is written, whatever the week holds: a bad figure is never
+  // left out silently (an empty week with a cost or an x402 payment is an inconsistent input).
+  const n = {
+    proposed: count(t.proposed, "proposed"),
+    approved: count(t.approvedByPerson, "approved"),
+    refusedPerson: count(t.refusedByPerson, "refused by a person"),
+    refusedPolicy: count(t.refusedByPolicy, "refused by policy"),
+    succeeded: count(t.succeeded, "succeeded"),
+    verified: count(t.succeededByEvidence.verified, "verified"),
+    observed: count(t.succeededByEvidence.observed, "observed"),
+    selfReported: count(t.succeededByEvidence.selfReported, "self-reported"),
+    failed: count(t.failed, "failed"),
+    unknown: count(t.unknown, "unknown"),
+    inProgress: count(t.inProgress, "in progress"),
+    x402: count(input.x402Payments, "x402 payments"),
+  };
+  const costLines = input.cost.map((c) => ({
+    currency: c.currency,
+    metered: money(c.meteredMicros, c.currency),
+    selfReported: money(c.selfReportedMicros, c.currency),
+    reconciled: money(c.reconciledMicros, c.currency),
+    pending: count(c.pendingActions, "pending"),
+  }));
+  if (n.proposed === "0" && (costLines.length > 0 || n.x402 !== "0"))
+    throw new RangeError("a week with no action holds no cost and no x402 payment");
   const period = `${from} to ${to} (UTC)`;
   // The subject never holds the org's name or anything else of the tenant (AC-W10).
   const subject = `Levyrail weekly report, ${period}`;
@@ -113,37 +150,38 @@ export function buildWeeklyReportEmail(input: WeeklyReportInput): WeeklyReportEm
     "",
   ];
 
-  if (t.proposed === 0) {
+  if (n.proposed === "0") {
     // A week with no action still gets the e-mail: a missing e-mail must never read as a quiet week.
     lines.push("No actions this week.");
   } else {
     lines.push(
       "Actions",
-      `  Proposed: ${count(t.proposed, "proposed")}`,
-      `  Approved by a person: ${count(t.approvedByPerson, "approved")}`,
-      `  Refused by a person: ${count(t.refusedByPerson, "refused by a person")}`,
-      `  Refused by policy: ${count(t.refusedByPolicy, "refused by policy")}`,
-      `  Ended SUCCEEDED: ${count(t.succeeded, "succeeded")} (verified ${count(t.succeededByEvidence.verified, "verified")}, observed ${count(t.succeededByEvidence.observed, "observed")}, self-reported ${count(t.succeededByEvidence.selfReported, "self-reported")})`,
-      `  Ended FAILED: ${count(t.failed, "failed")}`,
-      `  Ended UNKNOWN: ${count(t.unknown, "unknown")}`,
-      `  Still in progress: ${count(t.inProgress, "in progress")}`,
+      `  Proposed: ${n.proposed}`,
+      `  Approved by a person: ${n.approved}`,
+      `  Refused by a person: ${n.refusedPerson}`,
+      `  Refused by policy: ${n.refusedPolicy}`,
+      `  Ended SUCCEEDED: ${n.succeeded} (verified ${n.verified}, observed ${n.observed}, self-reported ${n.selfReported})`,
+      `  Ended FAILED: ${n.failed}`,
+      `  Ended UNKNOWN: ${n.unknown}`,
+      `  Still in progress: ${n.inProgress}`,
     );
     lines.push("", "Cost");
-    if (input.cost.length === 0) lines.push("  No cost recorded.");
-    for (const c of input.cost) {
+    if (costLines.length === 0) lines.push("  No cost recorded.");
+    for (const c of costLines) {
+      // The three amounts are disjoint parts of the cost, as the report page shows them; an action whose
+      // cost is still pending is in none of them and is only counted (rule 7).
       lines.push(
         `  ${c.currency}`,
-        `    Metered: ${money(c.meteredMicros, c.currency)}`,
-        `    Of which self-reported: ${money(c.selfReportedMicros, c.currency)}`,
-        // "0" here means no provider bill has been matched yet, which is not a bill of nothing.
-        `    Reconciled with the provider's bill: ${c.reconciledMicros === "0" ? "none yet" : money(c.reconciledMicros, c.currency)}`,
-        `    Actions with cost pending: ${count(c.pendingActions, "pending")}`,
+        `    Metered, not yet checked against a bill: ${c.metered}`,
+        `    Of which self-reported: ${c.selfReported}`,
+        `    Reconciled with the provider's bill: ${c.reconciled}`,
+        `    Actions with cost pending: ${c.pending}`,
       );
     }
-    if (input.x402Payments > 0)
+    if (n.x402 !== "0")
       lines.push(
         "",
-        `x402 payments reported by agents: ${count(input.x402Payments, "x402 payments")}. They are self-reported, in the asset's own units, and are not in the amounts above.`,
+        `x402 payments reported by agents: ${n.x402}. They are self-reported, in the asset's own units, and are not in the amounts above.`,
       );
   }
 
