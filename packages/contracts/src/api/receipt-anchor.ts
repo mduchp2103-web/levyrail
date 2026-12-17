@@ -48,9 +48,7 @@ export const MAX_ANCHOR_TREE_SIZE = 2 ** 20;
 export const MIN_ANCHOR_TREE_SIZE = 16;
 
 /** RFC 3339 UTC with exactly three fractional digits and `Z`, as every receipt time (ADR-018 §2). */
-const ReceiptTime = OutRfc3339.regex(
-  /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/,
-);
+const ReceiptTime = z.iso.datetime({ precision: 3 });
 
 /**
  * One chain's record of a batch (ADR-023 §4.1). `tx`, `block` and `block_time` are set exactly when
