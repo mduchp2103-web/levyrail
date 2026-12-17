@@ -15,6 +15,7 @@ import {
   type ConnectorReadRequest,
   type DiscordReadRequest,
   type NotionPropertyValue,
+  type TeamsReadRequest,
   canonicalFeedpath,
   canonicalSearchConsoleSite,
   microsToMinor,
@@ -24,6 +25,8 @@ import {
   type ConnectorProvider,
   type Db,
   connectorAccountFor,
+  connectorAccountObjects,
+  connectorAccounts,
   connectorSecretFor,
   executionReports,
   executionTokens,
@@ -31,10 +34,11 @@ import {
   openConnectorSecret,
   withOrg,
 } from "@levyrail/db";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { type BoundedGetOptions, boundedGet, boundedPostForm } from "@levyrail/bounded-http";
 import type { discordReader } from "./discord-read.js";
 import type { GoogleConnectClient } from "./google-client.js";
+import type { teamsReader } from "./teams-read.js";
 
 export const CONNECTOR_READ_MAX_BYTES = 1024 * 1024;
 const FIXED_HOST = {
@@ -68,6 +72,11 @@ export interface ConnectorReadDeps {
    * budget is the process's. Absent: a Discord read ends `no_credential`.
    */
   readonly discord?: ReturnType<typeof discordReader> | null;
+  /**
+   * The shared Teams verifier app (ADR-030 §2.1), one reader per worker process so that its tokens
+   * and budget are the process's. Absent: a Teams read ends `no_credential`.
+   */
+  readonly teams?: ReturnType<typeof teamsReader> | null;
   /** One outcome code per line, never a value (ADR-011b §2.3). Default: the worker's log. */
   readonly log?: (code: string) => void;
   /** The time of the read (F1c §4.5: a publication later than it is not live yet). */
@@ -182,12 +191,54 @@ async function readDiscord(
   });
 }
 
+/**
+ * The Teams read (ADR-030 §2.2, §2.4): no secret of the org's is involved, the app is Levyrail's
+ * own. The tenant and the team come only from the org's live binding: the live, unreleased team
+ * row of this org, joined to its live account whose `host` is the tenant id, read under `withOrg`
+ * for the job's org and never from the plan. A team that is not this org's finds no row, so the
+ * reader ends `no_credential` with no request, and no answer tells another org's team from none.
+ */
+async function readTeams(
+  deps: ConnectorReadDeps,
+  orgId: string,
+  req: TeamsReadRequest,
+): Promise<ConnectorRead<unknown>> {
+  const found = await withOrg(deps.db, orgId, async (tx) => {
+    const [bound] = await tx
+      .select({ tenant: connectorAccountObjects.host })
+      .from(connectorAccountObjects)
+      .innerJoin(connectorAccounts, eq(connectorAccounts.id, connectorAccountObjects.accountId))
+      .where(
+        and(
+          eq(connectorAccountObjects.orgId, orgId),
+          eq(connectorAccountObjects.provider, "teams"),
+          eq(connectorAccountObjects.objectId, req.params.team_id),
+          isNull(connectorAccountObjects.releasedAt),
+          eq(connectorAccounts.orgId, orgId),
+          isNull(connectorAccounts.revokedAt),
+        ),
+      );
+    return { ...(await actionFacts(tx, orgId, req.action_id)), tenant: bound?.tenant ?? null };
+  });
+  // No token: the action is not one of this org that an agent was allowed to run.
+  if (found.token === undefined) throw new Unavailable("read_failed");
+  if (deps.teams === undefined || deps.teams === null) throw new Unavailable("no_credential");
+  return deps.teams.read(req, {
+    orgId,
+    account:
+      found.tenant === null ? null : { tenantId: found.tenant, teamIds: [req.params.team_id] },
+    tokenIssuedAt: found.token.issuedAt.toISOString(),
+    reported: found.reported,
+  });
+}
+
 async function read(
   deps: ConnectorReadDeps,
   orgId: string,
   req: ConnectorReadRequest,
 ): Promise<ConnectorRead<unknown>> {
   if (req.provider === "discord") return readDiscord(deps, orgId, req);
+  if (req.provider === "teams") return readTeams(deps, orgId, req);
   const provider: ConnectorProvider = req.provider;
   // An org has one account per Search Console site. The plan's site must be the canonical form
   // already (ADR-011b §2.1a): another spelling is refused here, before anything is looked up.
