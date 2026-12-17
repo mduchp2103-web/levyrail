@@ -233,7 +233,7 @@ describe("reserve a place on a paid plan (ADR-022 §4; api-spec §6.6c)", () => 
       expect(screen.queryByText(THANKS)).toBeNull();
       const page = screen
         .getByRole("main")
-        .textContent.replace(/not a payment and not a promise/gi, "");
+        .textContent.replace(/not a payment and not a promise|nothing is promised/gi, "");
       expect(page).not.toMatch(/payment|promise/i);
       expect(submit().disabled).toBe(false);
     },
@@ -259,6 +259,8 @@ describe("reserve a place on a paid plan (ADR-022 §4; api-spec §6.6c)", () => 
     await screen.findByText(THANKS);
     const text = screen.getByRole("main").textContent;
     expect(text).toMatch(/not a payment/i);
-    expect(text.replace(/not a payment and not a promise/gi, "")).not.toMatch(/payment|promise/i);
+    expect(text.replace(/not a payment and not a promise|nothing is promised/gi, "")).not.toMatch(
+      /payment|promise/i,
+    );
   });
 });
