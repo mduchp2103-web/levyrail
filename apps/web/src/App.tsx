@@ -319,8 +319,10 @@ export function App({ client, humanCheck }: AppProps) {
       await planned.deleteSession();
     } catch (err) {
       if (!(err instanceof ApiProblem && err.problem.status === 401)) {
-        // Not confirmed by the server: the session may still be live, so do not pretend.
+        // Not confirmed by the server: the session may still be live, so do not pretend. On a
+        // phone the drawer closes, so the alert in the header is not under it.
         setSignOutFailed(true);
+        if (menu.open) menu.dismiss();
         return;
       }
     }
@@ -333,7 +335,10 @@ export function App({ client, humanCheck }: AppProps) {
   // The page itself does not depend on the ☰ menu: kept as the same element while the menu opens
   // and closes, React leaves the page as it is instead of rendering it again.
   const page = useMemo(
-    () => (state.kind === "signed-in" ? route(path, screens, state.session) : null),
+    () =>
+      state.kind === "signed-in" && path !== CLIENT_REPORT_PATH
+        ? route(path, screens, state.session)
+        : null,
     [path, screens, state],
   );
 

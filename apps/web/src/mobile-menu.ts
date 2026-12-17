@@ -56,9 +56,11 @@ export function useMobileMenu(path: string) {
       if (e.key !== "Tab") return;
       const stops = ring();
       const at = stops.indexOf(document.activeElement as HTMLElement);
-      if (at === -1) return;
       e.preventDefault();
-      stops[(at + (e.shiftKey ? stops.length - 1 : 1)) % stops.length]?.focus();
+      // From outside the ring (a tap on a group's name leaves the focus on the page's body), Tab
+      // comes back in at the start and Shift+Tab at the end.
+      if (at === -1) stops.at(e.shiftKey ? -1 : 0)?.focus();
+      else stops[(at + (e.shiftKey ? stops.length - 1 : 1)) % stops.length]?.focus();
     };
     const onPress = (e: PointerEvent) => {
       const at = e.target instanceof Node ? e.target : null;
@@ -66,6 +68,8 @@ export function useMobileMenu(path: string) {
         return;
       // The backdrop closes the drawer on its own click, so the tap does not reach the page.
       if (at instanceof Element && at.closest(".menu-scrim") !== null) return;
+      // Who is signed in sits at the drawer's foot on a phone: a press on it is inside.
+      if (at instanceof Element && at.closest(".account > span") !== null) return;
       setOpen(false);
     };
     const wide = typeof window.matchMedia === "function" ? window.matchMedia(PHONE) : null;
@@ -87,7 +91,7 @@ export function useMobileMenu(path: string) {
     button,
     nav,
     after,
-    /** The backdrop's click: closes the drawer; the focus goes back to ☰. */
+    /** Closes the drawer; the focus goes back to ☰ (the backdrop's click, a failed sign-out). */
     dismiss: () => {
       close(true);
     },

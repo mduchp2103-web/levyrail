@@ -208,6 +208,10 @@ header nav .nav-pinned {
 .current-client {
   display: none;
 }
+/* The Clients sheet's own Close: a phone only, where the sheet is fixed at the bottom. */
+.sheet-close {
+  display: none;
+}
 /* The ☰ button of a phone (mobile-menu.ts); a wider screen shows the sections themselves. */
 .menu-toggle {
   display: none;
@@ -295,6 +299,29 @@ header > [role="alert"] {
     inset: 0;
     z-index: 25;
     background: rgb(0 0 0 / 40%);
+    touch-action: none;
+  }
+  /* Opaque strips at the drawer's top (under ✕) and foot (under who is signed in and Sign out):
+     the sections scroll under them instead of showing through. */
+  header nav[data-open]::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    width: var(--drawer);
+    height: calc(64px + env(safe-area-inset-top));
+    background: var(--card);
+  }
+  header nav[data-open]::after {
+    content: "";
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
+    width: var(--drawer);
+    height: calc(136px + env(safe-area-inset-bottom));
+    background: var(--card);
   }
   .menu-toggle[aria-expanded="true"] {
     position: relative;
@@ -346,6 +373,7 @@ header > [role="alert"] {
     box-sizing: border-box;
     padding: 12px 24px 0;
     border-top: 1px solid var(--line);
+    background: var(--card);
   }
   header nav[data-open] ~ .account > .sign-out {
     position: fixed;
@@ -368,8 +396,8 @@ header > [role="alert"] {
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  /* ☰, the logo, Clients and Sign out on one row down to 360px (#278 7667927629): with the
-     wider gaps and buttons they needed about 416px, so Sign out went to a second row. */
+  /* ☰, the logo, the client's name and Clients on one row down to 360px: tight gaps and buttons
+     (#278 7667927629; Sign out moved into the drawer, 7787472954). */
   header {
     column-gap: 8px;
     padding: 8px 12px;
@@ -403,6 +431,10 @@ header > [role="alert"] {
     border-radius: 16px 16px 0 0;
     box-shadow: 0 -12px 24px rgb(0 0 0 / 16%);
     animation: sheet-in 0.18s ease-out;
+  }
+  header .sheet-close {
+    display: inline-flex;
+    align-self: flex-end;
   }
   header .client-sheet label,
   header .client-sheet select,

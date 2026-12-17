@@ -31,6 +31,17 @@ function client(body: unknown) {
     () => "__Host-levyrail_csrf=csrf",
   );
 }
+/** As `client`, but the sign-out (DELETE /v1/session) gets no answer. */
+function clientSignOutFails(body: unknown) {
+  return createApiClient(
+    (url: RequestInfo | URL, init?: RequestInit) =>
+      (url instanceof Request ? url.url : url.toString()).endsWith("/v1/session") &&
+      (init?.method ?? "GET") === "GET"
+        ? Promise.resolve(json(200, body))
+        : Promise.reject(new TypeError("network")),
+    () => "__Host-levyrail_csrf=csrf",
+  );
+}
 const noHumanCheck = () => Promise.reject(new Error("not used"));
 
 async function opened(org: string) {
@@ -89,6 +100,48 @@ describe.each(["a", "b"])("the phone drawer (workspace %s)", (org) => {
     expect(screen.getByRole("navigation").hasAttribute("data-open")).toBe(false);
   });
 
+  it("a press on who is signed in, at the drawer's foot, does not close the drawer", async () => {
+    const { nav } = await opened(org);
+    const line = screen.getByText(`Signed in as user@${org}.example · Client ${org.toUpperCase()}`);
+    fireEvent.pointerDown(line);
+    expect(nav.hasAttribute("data-open")).toBe(true);
+  });
+
+  it("a sign-out the server did not confirm closes the drawer, so its alert is seen", async () => {
+    render(<App client={clientSignOutFails(session(org))} humanCheck={noHumanCheck} />);
+    const signOut = await screen.findByRole("button", { name: "Sign out" });
+    const nav = screen.getByRole("navigation");
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    await act(async () => {
+      fireEvent.click(signOut);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await screen.findByText("Could not sign out. You are still signed in.");
+    expect(nav.hasAttribute("data-open")).toBe(false);
+  });
+
+  it("Tab from outside the ring (a tap on a label) goes back into the drawer", async () => {
+    const { toggle } = await opened(org);
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(document.activeElement).toBe(toggle);
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Sign out" }));
+  });
+
+  it("the Clients sheet has its own Close, for a phone where the toggle scrolled away", async () => {
+    render(<App client={client(session(org))} humanCheck={noHumanCheck} />);
+    await screen.findByRole("button", { name: "Sign out" });
+    const clients = screen.getByRole("button", { name: "Clients" });
+    fireEvent.click(clients);
+    expect(clients.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    expect(clients.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(clients);
+  });
+
   it("the button shows a close mark while open, and keeps its name", async () => {
     const { toggle } = await opened(org);
     expect(toggle.getAttribute("aria-label")).toBe("Menu");
@@ -131,6 +184,23 @@ describe("the phone drawer's rules", () => {
       /header \.current-client \{[^}]*display: block;[^}]*text-overflow: ellipsis/,
     );
     expect(phone).not.toMatch(/header \.current-client \{[^}]*display: none/);
+  });
+
+  it("the drawer's top and foot are opaque, so what scrolls under them does not show through", () => {
+    expect(phone).toMatch(
+      /header nav\[data-open\]::before \{[^}]*position: fixed;[^}]*top: 0;[^}]*background: var\(--card\)/,
+    );
+    expect(phone).toMatch(
+      /header nav\[data-open\]::after \{[^}]*position: fixed;[^}]*bottom: 0;[^}]*background: var\(--card\)/,
+    );
+    expect(phone).toMatch(
+      /header nav\[data-open\] ~ \.account > span \{[^}]*background: var\(--card\)/,
+    );
+  });
+
+  it("the Clients sheet's Close shows on a phone only", () => {
+    expect(css).toMatch(/\n\.sheet-close \{\s*display: none;\s*\}/);
+    expect(phone).toMatch(/header \.sheet-close \{[^}]*display: inline-flex/);
   });
 
   it("the Clients sheet's buttons share one row, each a 44px target", () => {

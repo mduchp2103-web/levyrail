@@ -192,6 +192,12 @@ export function ClientPicker({
     toggleButton.current?.focus();
   };
 
+  const closeSheet = () => {
+    setOpen(false);
+    setMessage(null);
+    toggleButton.current?.focus();
+  };
+
   const toggle = (
     <button
       ref={toggleButton}
@@ -213,6 +219,12 @@ export function ClientPicker({
       <div className="client-picker" onKeyDown={closeOnEscape}>
         {toggle}
         <div className="client-sheet">
+          {/* On a phone the sheet may outlive the Clients button's place on screen: it closes here too
+            (styles.css shows this on a phone only). */}
+          <button type="button" className="sheet-close" disabled={busy} onClick={closeSheet}>
+            Close
+          </button>
+
           {failed ? (
             <LoadFailed onRetry={read}>Could not load the clients.</LoadFailed>
           ) : (
@@ -226,6 +238,12 @@ export function ClientPicker({
       {toggle}
       {/* On a phone, a sheet from the bottom of the screen (styles.css). */}
       <div className="client-sheet">
+        {/* On a phone the sheet may outlive the Clients button's place on screen: it closes here too
+            (styles.css shows this on a phone only). */}
+        <button type="button" className="sheet-close" disabled={busy} onClick={closeSheet}>
+          Close
+        </button>
+
         {clients.length > 1 && (
           <label>
             Client
