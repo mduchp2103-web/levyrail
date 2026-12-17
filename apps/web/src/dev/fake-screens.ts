@@ -82,7 +82,7 @@ function bodyOf(body: unknown, keys: readonly string[]): Body {
 }
 
 const amount = (v: unknown) => v === null || (typeof v === "string" && ATOMIC.test(v));
-const EVENTS = ["anomaly_alert", "kill_switch_on", "verification_mismatch"];
+const EVENTS = ["anomaly_alert", "kill_switch_on", "verification_mismatch", "weekly_report"];
 const MICROS = /^(0|[1-9][0-9]{0,29})$/;
 const CURRENCY = /^[A-Z]{3}$/;
 /** zod's `z.email()` pattern, the contract's check of an address (CreateEmailCheckRequest). */
@@ -130,7 +130,10 @@ function settingsIssues(b: Body): Issue[] {
         !ev.every((e) => typeof e === "string" && EVENTS.includes(e)) ||
         new Set(ev).size !== ev.length
       )
-        bad(`${at}.events`, "1 to 3 events, each once");
+        bad(`${at}.events`, "1 to 4 events, each once");
+      // As the contract (ADR-027 §2.4): the weekly report goes by e-mail only.
+      else if (d["channel"] !== "email" && ev.includes("weekly_report"))
+        bad(`${at}.events`, "weekly_report is for an email destination");
     });
   return out;
 }

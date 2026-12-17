@@ -1,5 +1,5 @@
 // The read port of the on-chain check, `chain_read` (ADR-019 §2.6 and §2.7, ADR-019a §3.2, §3a.3,
-// §3a.8 and §4(c); ADR-023 §5.3 adds the anchor check's two Solana reads). This package has no network code: it states what the worker's port may send,
+// §3a.8 and §4(c); ADR-023 §5.3 adds the anchor check's three Solana reads). This package has no network code: it states what the worker's port may send,
 // checks every call against that list before it leaves, and loads the sources from the worker's
 // environment with each URL kept out of every log, error, job payload and evidence. The worker
 // supplies the transport (POST, the configured origin only, no redirect, the `bounded-http` time
@@ -20,9 +20,15 @@ export const CHAIN_METHODS = {
     // Builder Code data, information only (ADR-019a §4(c))
     "eth_getTransactionByHash",
   ],
-  // the anchor check (ADR-023 §5.3): a recorded signature's status, and the finalized height that
-  // shows a blockhash expired
-  solana: ["getTransaction", "getGenesisHash", "getSignatureStatuses", "getBlockHeight"],
+  // the anchor check (ADR-023 §5.3): a recorded signature's status, and the finalized bank's slot
+  // and height that show a blockhash expired
+  solana: [
+    "getTransaction",
+    "getGenesisHash",
+    "getSignatureStatuses",
+    "getBlockHeight",
+    "getEpochInfo",
+  ],
 } as const satisfies Record<ChainFamily, readonly string[]>;
 
 export type EvmMethod = (typeof CHAIN_METHODS.evm)[number];
@@ -118,6 +124,7 @@ const rebuilt = (family: ChainFamily, given: ChainCall): ChainCall | null => {
         : null;
     }
     case "getBlockHeight":
+    case "getEpochInfo":
       return params.length === 1 && onlyKey(first, "commitment") === "finalized"
         ? call(method, [Object.freeze({ commitment: "finalized" })])
         : null;
