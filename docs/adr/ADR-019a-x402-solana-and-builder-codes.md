@@ -442,7 +442,7 @@ Its parts:
   - each source's reading digest (§3a.6).
 - **Port:** the port keeps one method list per network family. An EVM origin is sent only the EVM
   methods; a Solana origin only `getTransaction`, in the two encodings of §3a.3, and
-  `getGenesisHash`. Anything else is refused. ADR-023 §5.3 adds two Solana reads for the anchor
+  `getGenesisHash`. Anything else is refused. ADR-023 §5.3 adds three Solana reads for the anchor
   check, each with exactly one parameter shape: `getSignatureStatuses`, `getBlockHeight` and
   `getEpochInfo`.
 - **A source refused at load** (C4 on #1437, S2): "the second is `source_unusable`" in ADR-019

@@ -1,6 +1,6 @@
-// The two Solana reads the anchor check adds to `chain_read` (ADR-023 §5.3): a recorded
-// signature's status, always with the whole history, and the `finalized` block height that shows a
-// blockhash expired. Each is allowed with exactly these parameters, and the port sends the call it
+// The three Solana reads the anchor check adds to `chain_read` (ADR-023 §5.3): a recorded
+// signature's status, always with the whole history, and the `finalized` block height and the
+// finalized bank's slot and height (`getEpochInfo`) that show a blockhash expired. Each is allowed with exactly these parameters, and the port sends the call it
 // rebuilt, never the one it was given.
 import { describe, expect, it } from "vitest";
 import { type ChainCall, callAllowed, checkedCall } from "../src/chain/port.js";
@@ -179,6 +179,8 @@ describe("a call whose reading throws", () => {
     for (const given of [
       call("getBlockHeight", proxy),
       call("getBlockHeight", trap),
+      call("getEpochInfo", proxy),
+      call("getEpochInfo", trap),
       call("getSignatureStatuses", sigs, HISTORY),
       { method: "getTransaction", params: proxy as unknown[] },
       throwing,

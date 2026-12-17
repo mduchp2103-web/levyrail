@@ -1,5 +1,5 @@
 // The read port of the on-chain check, `chain_read` (ADR-019 §2.6 and §2.7, ADR-019a §3.2, §3a.3,
-// §3a.8 and §4(c); ADR-023 §5.3 adds the anchor check's two Solana reads). This package has no network code: it states what the worker's port may send,
+// §3a.8 and §4(c); ADR-023 §5.3 adds the anchor check's three Solana reads). This package has no network code: it states what the worker's port may send,
 // checks every call against that list before it leaves, and loads the sources from the worker's
 // environment with each URL kept out of every log, error, job payload and evidence. The worker
 // supplies the transport (POST, the configured origin only, no redirect, the `bounded-http` time
