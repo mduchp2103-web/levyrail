@@ -35,7 +35,7 @@ describe("Toast", () => {
   it("the live region is in the page before any toast, so the first one is heard", () => {
     const region = setup();
     expect(region.querySelector('[aria-live="polite"]')).not.toBeNull();
-    expect(region.children).toHaveLength(0);
+    expect(region.textContent).toBe("");
   });
 
   it("a confirmation shows, then goes after TOAST_MS", () => {
