@@ -91,6 +91,13 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
       );
       await fail(org, `connect ECONNREFUSED ${k.toLowerCase()}.example`);
     }
+    // From here on the table is as 0123 leaves it: the CHECK back, NOT VALID over the rows above.
+    await pgx.admin.execute(
+      sql`alter table outbox_deliveries add constraint outbox_deliveries_error_known
+            check (error is null or error in ('blocked_host', 'blocked_address', 'dns', 'connect',
+                   'tls', 'timeout', 'too_large', 'redirect', 'http', 'lease_lost',
+                   'endpoint_inactive', 'erased')) not valid`,
+    );
     // The erasure of A.
     const c = await pgx.adminPool.connect();
     try {
