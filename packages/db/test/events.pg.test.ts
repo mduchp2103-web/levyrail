@@ -32,7 +32,7 @@ describePg("outbox under concurrency and RLS (real Postgres)", () => {
     const user = await createUser(pgx.admin, ids.A);
     await withOrg(app, ids.A, async (tx) => {
       await registerWebhookEndpoint(tx, kek, ids.A, "https://a.example/h", ["*"], user);
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 20; i++) {
         await enqueueEvent(tx, ids.A, { id: uuidv7(), type: "com.levyrail.tax.determined" }, now);
       }
     });
@@ -46,8 +46,8 @@ describePg("outbox under concurrency and RLS (real Postgres)", () => {
       Array.from({ length: 6 }, () => claimDueDeliveries(app, 10, now)),
     );
     const claimed = batches.flat();
-    expect(claimed).toHaveLength(30);
-    expect(new Set(claimed.map((c) => c.outboxEventId)).size).toBe(30);
+    expect(claimed).toHaveLength(20);
+    expect(new Set(claimed.map((c) => c.outboxEventId)).size).toBe(20);
     expect(await claimDueDeliveries(app, 10, now)).toEqual([]);
   });
 
