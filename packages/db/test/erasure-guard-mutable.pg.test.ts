@@ -17,7 +17,7 @@ import {
   withOrg,
 } from "../src/index.js";
 import { hex } from "./action-fixtures.js";
-import { createOrg } from "./fixtures.js";
+import { createOrg, createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 const kek = kekFromBytes(randomBytes(32));
@@ -30,6 +30,7 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
   let A: string;
   let B: string;
   const endpoint = {} as Record<"A" | "B", string>;
+  const user = {} as Record<"A" | "B", string>;
 
   const begin = (org: string, key: string) =>
     withOrg(app, org, (tx) => beginIdempotent(tx, org, key, "POST", "/v1/x", hex(key), NOW));
@@ -59,14 +60,35 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
+    // The free-text errors below are rows of before 0124 (ADR-028 §2.5): its closed-code CHECK is
+    // NOT VALID, so such rows stay in the table. This file writes them as they were then.
+    // 0124's own text, so the re-added CHECK cannot drift from the migration.
+    const [errorCheck] = await queryRows<{ def: string }>(
+      pgx.admin,
+      sql`select pg_get_constraintdef(oid) as def from pg_constraint
+          where conname = 'outbox_deliveries_error_known'`,
+    );
+    const errorCheckDef = (errorCheck?.def ?? "").replace(/ NOT VALID$/, "");
+    if (!errorCheckDef.startsWith("CHECK")) throw new Error("0124's CHECK is missing");
+    await pgx.admin.execute(
+      sql`alter table outbox_deliveries drop constraint outbox_deliveries_error_known`,
+    );
     A = await createOrg(pgx.admin, "A");
     B = await createOrg(pgx.admin, "B");
     for (const [k, org] of [
       ["A", A],
       ["B", B],
     ] as const) {
+      user[k] = await createUser(pgx.admin, org);
       const e = await withOrg(app, org, (tx) =>
-        registerWebhookEndpoint(tx, kek, org, `https://${k.toLowerCase()}.example/h`, ["*"]),
+        registerWebhookEndpoint(
+          tx,
+          kek,
+          org,
+          `https://${k.toLowerCase()}.example/h`,
+          ["*"],
+          user[k],
+        ),
       );
       endpoint[k] = e.id;
       await begin(org, "before");
@@ -77,6 +99,12 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
       );
       await fail(org, `connect ECONNREFUSED ${k.toLowerCase()}.example`);
     }
+    // From here on the table is as 0124 leaves it: the CHECK back, NOT VALID over the rows above.
+    await pgx.admin.execute(
+      sql.raw(
+        `alter table outbox_deliveries add constraint outbox_deliveries_error_known ${errorCheckDef} not valid`,
+      ),
+    );
     // The erasure of A.
     const c = await pgx.adminPool.connect();
     try {
@@ -197,7 +225,7 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
 
   it("a delivery error recorded after the erasure is the tombstone; a row without an error stays without", async () => {
     await fail(A, "connect ECONNREFUSED a.example (late)");
-    await fail(B, "connect ECONNREFUSED b.example (late)");
+    await fail(B, "connect");
     const errors = (org: string) =>
       queryRows<{ error: string | null }>(
         pgx.admin,
@@ -205,10 +233,7 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
             order by recorded_at, seq`,
       ).then((r) => r.map((x) => x.error));
     expect(await errors(A)).toEqual(["connect ECONNREFUSED a.example", "erased"]);
-    expect(await errors(B)).toEqual([
-      "connect ECONNREFUSED b.example",
-      "connect ECONNREFUSED b.example (late)",
-    ]);
+    expect(await errors(B)).toEqual(["connect ECONNREFUSED b.example", "connect"]);
     const pendingRows = await queryRows<{ n: string }>(
       pgx.admin,
       sql`select count(*) as n from outbox_deliveries
@@ -220,11 +245,13 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
 
   it("a new webhook endpoint is refused after the erasure; tenant B registers one", async () => {
     await expectDbError(
-      withOrg(app, A, (tx) => registerWebhookEndpoint(tx, kek, A, "https://a2.example/h", ["*"])),
+      withOrg(app, A, (tx) =>
+        registerWebhookEndpoint(tx, kek, A, "https://a2.example/h", ["*"], user.A),
+      ),
       /content_erased/,
     );
     const e = await withOrg(app, B, (tx) =>
-      registerWebhookEndpoint(tx, kek, B, "https://b2.example/h", ["*"]),
+      registerWebhookEndpoint(tx, kek, B, "https://b2.example/h", ["*"], user.B),
     );
     expect(e.id).not.toBe(endpoint.B);
   });

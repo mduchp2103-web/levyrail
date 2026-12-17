@@ -12,7 +12,7 @@ import {
   uuidv7,
   withOrg,
 } from "../src/index.js";
-import { createOrg } from "./fixtures.js";
+import { createOrg, createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
 import { sha } from "./pglite.js";
 
@@ -29,8 +29,9 @@ describePg("outbox under concurrency and RLS (real Postgres)", () => {
     app = pgx.app;
     ids.A = await createOrg(pgx.admin, "A");
     ids.B = await createOrg(pgx.admin, "B");
+    const user = await createUser(pgx.admin, ids.A);
     await withOrg(app, ids.A, async (tx) => {
-      await registerWebhookEndpoint(tx, kek, ids.A, "https://a.example/h", ["*"]);
+      await registerWebhookEndpoint(tx, kek, ids.A, "https://a.example/h", ["*"], user);
       for (let i = 0; i < 30; i++) {
         await enqueueEvent(tx, ids.A, { id: uuidv7(), type: "com.levyrail.tax.determined" }, now);
       }
