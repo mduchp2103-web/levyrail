@@ -275,6 +275,26 @@ export const PROBLEMS = {
     title: "The month has too many actions for one export file",
     retryable: false,
   },
+  // ADR-028 §2.6 (spec §4.19): outbound webhook endpoints. Nothing is written by any of them, and
+  // none is retryable: the same request fails the same way until a person changes something.
+  // a sixth active endpoint (created or switched on) or a 51st row of the org
+  too_many_endpoints: {
+    status: 409,
+    title: "The organization has the most webhook endpoints it may have",
+    retryable: false,
+  },
+  // a resend of a delivery whose current state is not `unknown` or `failed`
+  delivery_not_resendable: {
+    status: 409,
+    title: "This delivery can only be sent again once it has failed or its outcome is unknown",
+    retryable: false,
+  },
+  // a test of an endpoint that is switched off
+  endpoint_inactive: {
+    status: 409,
+    title: "The webhook endpoint is switched off",
+    retryable: false,
+  },
   // Sandbox keys (ADR-014 §2.4, §2.6; docs/api-spec-v1.md §4.16): nothing is written.
   sandbox_type_unsupported: {
     status: 422,
