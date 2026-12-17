@@ -60,7 +60,7 @@ describePg("connector_read port, Discord (real Postgres)", () => {
   });
   const port = (t: DelegatedTenant, discord: typeof reader | null = reader) =>
     connectorReadPort(
-      { db: pgx.app, key: null, read: { devPrivateHosts: new Set() }, discord },
+      { db: pgx.worker, key: null, read: { devPrivateHosts: new Set() }, discord },
       t.org,
     ) as (r: DiscordReadRequest) => Promise<ConnectorRead<unknown>>;
   const req = (s: StartedAction, guild: string, channel: string): DiscordReadRequest => ({
