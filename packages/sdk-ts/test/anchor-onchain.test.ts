@@ -147,6 +147,10 @@ describe("checkAnchorOnChain on Base", () => {
       "wrong_sender",
     ],
     ["to another address", { tx: { to: `0x${"aa".repeat(20)}` } }, "wrong_data"],
+    ["to null, a contract creation", { tx: { to: null } }, "wrong_data"],
+    ["to absent", { tx: { to: undefined } }, "source_error"],
+    ["to a number", { tx: { to: 5 } }, "source_error"],
+    ["a value past 256 bits", { tx: { value: `0x1${"0".repeat(64)}` } }, "source_error"],
     ["with value", { tx: { value: "0x1" } }, "wrong_data"],
     ["another root", { tx: { input: `${evmAnchorData(ENTRY).slice(0, -2)}00` } }, "wrong_data"],
     ["another tag", { tx: { input: `0x4c524132${evmAnchorData(ENTRY).slice(10)}` } }, "wrong_data"],
@@ -170,6 +174,29 @@ describe("checkAnchorOnChain on Base", () => {
     const o: Record<string, unknown> = { ...over };
     if (o["eth_getBlockByNumber"] === undefined) delete o["eth_getBlockByNumber"];
     expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(o)))).result).toBe(want);
+  });
+
+  it("is source_error for a block number past 256 bits, even where every answer agrees", async () => {
+    const big = `0x1${"0".repeat(64)}`;
+    const inner = base({ tx: { blockNumber: big } });
+    const handler: Handler = (method, params) =>
+      method === "eth_getBlockByNumber"
+        ? params[0] === "finalized"
+          ? { number: big, hash: `0x${"11".repeat(32)}`, timestamp: "0x1" }
+          : { number: big, hash: BLOCK_HASH, timestamp: `0x${TIME.toString(16)}` }
+        : inner(method, params);
+    expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(handler))).result).toBe(
+      "source_error",
+    );
+    // the largest 256-bit number is still a number
+    const max = `0x${"f".repeat(64)}`;
+    const atMax: Handler = (method, params) =>
+      method === "eth_getBlockByNumber"
+        ? params[0] === "finalized"
+          ? { number: max, hash: `0x${"11".repeat(32)}`, timestamp: "0x1" }
+          : { number: max, hash: BLOCK_HASH, timestamp: `0x${TIME.toString(16)}` }
+        : base({ tx: { blockNumber: max } })(method, params);
+    expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(atMax))).result).toBe("anchored");
   });
 
   it("is wrong_sender for the right address outside its window", async () => {

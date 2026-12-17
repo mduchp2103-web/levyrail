@@ -39,7 +39,8 @@ export const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const QUANTITY = /^0x(0|[1-9a-f][0-9a-f]*)$/;
+// at most 256 bits, as every quantity of the EVM: a longer one is out of shape
+const QUANTITY = /^0x(0|[1-9a-f][0-9a-f]{0,63})$/;
 const HASH = /^0x[0-9a-f]{64}$/;
 const MAX_BODY = 4 * 1024 * 1024;
 const MAX_TIME_MS = 253_402_300_799_999;
@@ -247,8 +248,10 @@ const checkEvm = async (
   // an answer out of shape is the source's fault, never a fact about the anchor
   const from = lower(o["from"]);
   if (from === null || !EVM_ADDRESS.test(from)) throw new SourceError("not a sender");
+  // null is a contract creation (wrong_data below); absent or not a string is out of shape
   const to = o["to"] === null ? null : lower(o["to"]);
-  if (to !== null && !EVM_ADDRESS.test(to)) throw new SourceError("not a recipient");
+  if (o["to"] !== null && (to === null || !EVM_ADDRESS.test(to)))
+    throw new SourceError("not a recipient");
   const input = lower(o["input"]);
   if (input === null || !/^0x([0-9a-f]{2})*$/.test(input)) throw new SourceError("not data");
   const value = quantity(o["value"]);
