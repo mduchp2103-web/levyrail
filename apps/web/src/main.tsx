@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { ApiClient } from "./api.js";
 import { Root } from "./Root.js";
+import "./design/tokens.css";
 import "./styles.css";
 
 /**

@@ -13,139 +13,23 @@ import {
   type LevyrailClient,
   type ListActionsQuery,
 } from "@levyrail/sdk";
-import { z } from "zod";
+import { toolInput } from "./tool-inputs.js";
 
 export interface ServerOptions {
   /** The key the client sends: taken out of every text the server gives back. */
   readonly apiKey: string;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The filters of `GET /v1/actions` (spec §4.8); stated with the inputs in `@levyrail/sdk`. */
+export { LIST_FILTERS } from "@levyrail/sdk";
 
-const proposeInput = z.strictObject({
-  type: z.string().describe("The action type, e.g. http.request (spec §4.1)."),
-  execution_mode: z.enum(["managed", "delegated"]).optional(),
-  // zod leaves an own `__proto__` key out of a record without a word: refused here, before that
-  payload: z
-    .preprocess(
-      (v, ctx) => {
-        if (typeof v === "object" && v !== null && Object.hasOwn(v, "__proto__"))
-          ctx.addIssue({ code: "custom", message: "__proto__ is not a payload field" });
-        return v;
-      },
-      z.record(z.string(), z.unknown()),
-    )
-    .describe("The action's payload, as the type defines."),
-  estimate: z
-    .strictObject({
-      amount_micros: z
-        .string()
-        .regex(/^(0|[1-9][0-9]{0,29})$/)
-        .describe("Whole micro-units (1e-6) as a decimal string, never a number."),
-      currency: z.string().regex(/^[A-Z]{3}$/),
-    })
-    .describe("What the action is expected to cost."),
-  expires_at: z.string().describe("RFC 3339 date-time, at most 7 days ahead."),
-  idempotency_key: z
-    .string()
-    .regex(/^[\x20-\x7E]{1,255}$/)
-    .optional()
-    .describe(
-      "Give it only to repeat a call whose outcome was unknown, with the key that error reported.",
-    ),
-});
-const budgetInput = z.strictObject({
-  currency: z
-    .string()
-    .regex(/^[A-Z]{3}$/)
-    .optional(),
-});
-const receiptInput = z.strictObject({
-  action_id: z.string().regex(UUID).describe("The action_id propose_action returned."),
-});
-
-const actionInput = z.strictObject({
-  action_id: z.string().regex(UUID).describe("The action_id propose_action returned."),
-});
-/** The filters of `GET /v1/actions` (spec §4.8), as `apps/api/openapi.json` lists them. */
-export const LIST_FILTERS = {
-  authorization_status: [
-    "PENDING",
-    "AUTHORIZED",
-    "DENIED",
-    "REJECTED",
-    "EXPIRED",
-    "CANCELLED",
-    "INVALIDATED",
-  ],
-  execution_status: ["NOT_STARTED", "QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"],
-  verification_status: ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"],
-  execution_mode: ["managed", "delegated"],
-} as const;
-const listInput = z.strictObject({
-  // `authorization_status` of the API: no tool field may name auth (a tenant, a key, a token)
-  approval_status: z
-    .enum(LIST_FILTERS.authorization_status)
-    .optional()
-    .describe("Only actions with this authorization status (the API's authorization_status)."),
-  execution_status: z.enum(LIST_FILTERS.execution_status).optional(),
-  verification_status: z.enum(LIST_FILTERS.verification_status).optional(),
-  execution_mode: z.enum(LIST_FILTERS.execution_mode).optional(),
-  type: z
-    .string()
-    .regex(/^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/)
-    .optional()
-    .describe("Only actions of this type, e.g. http.request."),
-  limit: z.number().int().min(1).max(100).optional().describe("At most this many (default 25)."),
-  cursor: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{1,512}$/)
-    .optional()
-    .describe("The next_cursor of the previous page, to read the next one."),
-});
-
-const AMOUNT = /^(0|[1-9][0-9]{0,29})$/;
-const MAX_REQUEST_MICROS = 9223372036854775807n;
-const reportInput = z.strictObject({
-  action_id: z.string().regex(UUID).describe("The action_id propose_action returned."),
-  outcome: z
-    .enum(["succeeded", "failed", "unknown"])
-    .describe("What happened. Use unknown when you cannot tell: never guess."),
-  external_action_id: z
-    .string()
-    .regex(/^[\x21-\x7E]{1,255}$/)
-    .optional()
-    .describe("The id the other system gave the thing you did (1 to 255 printable characters)."),
-  cost: z
-    .strictObject({
-      state: z.enum(["unknown", "reported"]),
-      items: z
-        .array(
-          z.strictObject({
-            provider_id: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/),
-            provider_request_id: z.string().regex(/^[\x21-\x7E]{1,255}$/),
-            amount_micros: z
-              .string()
-              .regex(AMOUNT)
-              .describe("Whole micro-units (1e-6) as a decimal string, never a number."),
-          }),
-        )
-        .max(50)
-        .optional()
-        .describe("One item per request to a provider; only with state reported."),
-    })
-    .superRefine((c, ctx) => {
-      if ((c.state === "reported") !== (c.items !== undefined))
-        ctx.addIssue({ code: "custom", message: "items go with state reported, and only with it" });
-      for (const i of c.items ?? [])
-        if (AMOUNT.test(i.amount_micros) && BigInt(i.amount_micros) > MAX_REQUEST_MICROS)
-          ctx.addIssue({ code: "custom", message: "amount_micros is at most 9223372036854775807" });
-    })
-    .optional()
-    .describe(
-      "What the work cost. Leave it out when you do not know: it is then recorded unknown.",
-    ),
-});
+// each input is stated once in `@levyrail/sdk` (ADR-024 §2.2) and built here in zod 4
+const proposeInput = toolInput("propose_action");
+const budgetInput = toolInput("check_budget");
+const receiptInput = toolInput("get_receipt");
+const actionInput = toolInput("get_action");
+const listInput = toolInput("list_actions");
+const reportInput = toolInput("report_result");
 
 const DECISION_NOTE: Readonly<Record<string, string>> = {
   ALLOW: "ALLOW: policy allows this action. Nothing has been executed.",

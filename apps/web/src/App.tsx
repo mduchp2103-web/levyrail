@@ -57,6 +57,15 @@ import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
 import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
+import { WebhookEndpoints } from "./WebhookEndpoints.js";
+import {
+  createWebhookDeliveriesApi,
+  createWebhooksApi,
+  type WebhookDeliveriesApi,
+  type WebhooksApi,
+  WEBHOOKS_PATH,
+  webhooksOn,
+} from "./webhooks.js";
 import { VerifiedRate } from "./VerifiedRate.js";
 import {
   createVerifiedRateApi,
@@ -185,6 +194,8 @@ export function App({ client, humanCheck }: AppProps) {
       ...createClientsApi(api),
       ...createOnboardingApi(api),
       ...createMembersApi(api),
+      ...createWebhooksApi(api),
+      ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
     }),
     [api, planned],
@@ -507,6 +518,11 @@ export function App({ client, humanCheck }: AppProps) {
                   <Link to={MEMBERS_PATH}>Members</Link>
                 </li>
               )}
+              {webhooksOn() && (
+                <li>
+                  <Link to={WEBHOOKS_PATH}>Webhooks</Link>
+                </li>
+              )}
             </NavGroup>
             {/* One click from every page: the switch itself keeps its own confirmation. */}
             <p className="nav-pinned">
@@ -574,6 +590,8 @@ function route(
     WalletsApi &
     AnomalyApi &
     MembersApi &
+    WebhooksApi &
+    WebhookDeliveriesApi &
     VerifiedRateApi,
   session: SignedIn,
 ): ReactNode {
@@ -598,6 +616,8 @@ function route(
   if (path === REPORT_PATH) return <Report api={api} branding={api} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
   if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
+  if (path === WEBHOOKS_PATH && webhooksOn())
+    return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
   if (path === NOTIFICATIONS_PATH)
     return (
