@@ -45,7 +45,12 @@ were read from WooCommerce's REST API reference on 17/12/2026 (`woocommerce.gith
    provider-signed callbacks. It is therefore defended by: a single-use state that Levyrail issued
    (32 random bytes, stored hashed, 10-minute expiry), consumed atomically **before** any outbound
    call; a 4 KiB body cap; a per-IP limit; a closed JSON shape; and **no tenant data taken from the
-   body** (hard rule 2): the org, user and host come from the flow row the state names. The key
+   body** (hard rule 2): the org, user and host come from the flow row the state names.
+   **The state travels to the store and back as `user_id`**, so it sits in the store's authorize
+   URL, the person's browser history and the store's access logs. This is accepted: it is
+   single-use with a 10-minute expiry; a forged callback still needs a key that authenticates on
+   that host (item 5 (i)); and the return is bound to the person's browser by the cookie. A race on
+   the state can only burn the flow (a `400` to the real store); it cannot bind a key. The key
    is sealed (F1 §5a.2) into the flow row as **pending** and becomes an account only on the return
    route, bound to the person's browser by the cookie of ADR-011 §2.1 and to a live session, an
    unlocked org and an owner or admin.
@@ -64,15 +69,28 @@ were read from WooCommerce's REST API reference on 17/12/2026 (`woocommerce.gith
    that later resolves to a private address ends `unknown` / `read_failed` and the key is not sent.
 5. **Proving the key cannot write (D-w1).** Proposed: **(b) one refused-write probe at connect**:
    before the key is stored, `DELETE /wp-json/wc/v3/products/0`. A key without write permission is
-   refused by WooCommerce's authentication before routing; only that answer stores the key. Any
-   other answer stores nothing (`key_can_write`). Product id `0` never exists, so even a write key
+   refused by WooCommerce's authentication before routing, with `401` and the code
+   `woocommerce_rest_authentication_error`. **The proof is a pair**, because that same `401` is also
+   what a key that does not authenticate at all gets: (i) the key check
+   `GET /wp-json/wc/v3/products?per_page=1&_fields=id` answered `200` on the same pinned address,
+   in the same return call, immediately before; and (ii) the `DELETE` answers exactly `401` with
+   that code. Only that pair stores the key. Every other answer stores nothing: a `404`/`400`
+   (the key can write, `key_can_write`), a `403`, another code, a body that is not JSON, a timeout
+   (`key_check_failed`). The code is matched, never the message (WooCommerce messages are
+   translated). A key shown to write is deleted from the flow at once, in the same call, never
+   probed again, and no part of it is logged. Product id `0` never exists, so even a write key
    changes nothing. This is the **only** non-`GET` call; it lives in the connect route, never in
    the worker's read port, and a test fails if the port can send any other method. Alternative
    **(a)**: the template §2 item 1 exception with its five conditions, storing a key that may write.
-6. **Time on a store.** The judge reads only `date_created_gmt`, as UTC by the second, and a read
-   whose HTTP `Date` header is missing or more than 5 seconds from Levyrail's `fetched_at`, or whose
-   object time is later than `fetched_at`, ends `unknown` / `clock_skew` (a new code). A clock
-   running ahead cannot make an old object look new beyond that bound (a stated limit).
+6. **Time on a store.** The judge reads only `date_created_gmt`, as UTC. A read whose HTTP `Date`
+   header is missing or more than 5 seconds from Levyrail's `fetched_at` ends `unknown` /
+   `clock_skew` (a new code). Otherwise the object time is **corrected by the measured offset**
+   (`Date − fetched_at`) and compared with the token inside a **2-second window** (1 second of
+   `Date` resolution plus the object's whole second): older than the window is a mismatch, inside
+   it `unknown` / `same_second_as_token`, later passes. This differs from the merged judges, which
+   compare millisecond times from one clock. The residual for a store with a true `Date` is 2
+   seconds, not 5 (a stated limit, spec §4); an agent that acts within 2 seconds of its token gets
+   `unknown`.
 7. **Money in micros.** Refund amounts are read with `dp=6` and compared as micros with a strict
    parser in `packages/money`; no rounding anywhere (hard rule 1).
 
@@ -96,10 +114,16 @@ types ship in the debut (proposed: yes, `refund_order` first).
 - A store with no pretty permalinks, no HTTPS, or a security plugin that blocks `/wc-auth` or the
   probe cannot connect; the runbook says what to change. A local or private-address store cannot
   connect at all.
+- Until the person deletes it in WooCommerce, a key that the probe showed can write exists on their
+  store, and Levyrail asked for it; the dashboard says so and how to delete it.
 - One probe at connect is a call that is not a `GET`. The risk it takes is bounded (product id `0`
   never exists) and its place is fixed (the connect route).
 - A store can lie about its clock and about its API's answers; the receipt names the store so a
   reader knows whose server answered (spec §4, limit (c)).
+- For `create_product` the creation time is the store's own and can be set by an administrator or by
+  the agent's own write key, so an existing product can be re-dated: the receipt line says so and
+  the type is not proof that a product was made for this action (spec §4, §6). A refund has no
+  writable date.
 - A person with admin rights can create the product or refund by hand with the approved values
   (spec §4, limits (a), (b)); the receipt says what was read, not who did it.
 - `docs/audit/scope.md` lists the connector with risk **high**: a self-hosted host (SSRF, clock,
@@ -120,4 +144,7 @@ Gates follow the coordinator's routing (levyrail-ops #1, 7783121718).
    `apps/worker/src/verify/connector-read.ts` (C1's), so C1 confirms on levyrail-ops #1.
 6. The `need-migration` issue for C1 (provider, per-host rule, the flow table), then the migration:
    C4.
-7. The connect routes (C2's) and `docs/runbook/woocommerce.md`: C4.
+7. The connect routes (C2's) and `docs/runbook/woocommerce.md`: C4. **A precondition of this PR:**
+   a recorded run against a real store, in which a read key gets the `401` with
+   `woocommerce_rest_authentication_error` and a write key gets the `404` / invalid-id answer
+   (the "to check" of item 5).
