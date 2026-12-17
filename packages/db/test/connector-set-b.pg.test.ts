@@ -250,8 +250,22 @@ describePg(
         { provider: "teams", label: "erased", host: "00000000-0000-0000-0000-000000000000", acct: null, ids: null, revoked: true }, // prettier-ignore
       ]);
       expect(await rows(b.org)).toEqual([
-        { provider: "discord", label: "Bot", host: GUILD(2), acct: null, ids: null, revoked: false },
-        { provider: "hubspot", label: "Main", host: null, acct: "12345678", ids: null, revoked: false },
+        {
+          provider: "discord",
+          label: "Bot",
+          host: GUILD(2),
+          acct: null,
+          ids: null,
+          revoked: false,
+        },
+        {
+          provider: "hubspot",
+          label: "Main",
+          host: null,
+          acct: "12345678",
+          ids: null,
+          revoked: false,
+        },
       ]);
       expect(bh.providerAccountId).toBe("12345678");
       expect(bd).toBeTruthy();
