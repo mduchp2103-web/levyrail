@@ -194,50 +194,191 @@ export const retryDelaySeconds = (attempt: number): number =>
 
 export interface WebhookRequest {
   readonly url: string;
+  /** `webhook-id`, `webhook-timestamp` and `webhook-signature`, and nothing else (§2.4). */
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
 }
-export type SendWebhook = (req: WebhookRequest) => Promise<{ status: number }>;
-
-/** Real sender: POST, no redirects, 10 s timeout. */
-export const sendWebhook: SendWebhook = async (req) => {
-  const res = await fetch(req.url, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...req.headers },
-    body: req.body,
-    redirect: "manual",
-    signal: AbortSignal.timeout(10_000),
-  });
-  return { status: res.status };
-};
-
-export type DeliveryOutcome = "delivered" | "retry" | "failed" | "unknown";
 
 /**
- * Sends one claimed delivery, signed with Standard Webhooks (`webhook-id` = the event id, the
- * same on every retry, so the receiver can drop repeats), and appends the result row. Delivery
- * is at least once: a crash after the send but before the append means a resend after the lease.
+ * What the bounded sender (`boundedPostWebhook`, ADR-028 §2.5a) tells, as a structure of its own so
+ * this package does not depend on the network package: a final status, or a failure named with a
+ * closed code and the one fact that matters for rule 5, whether the request left. No URL, no
+ * address and no body of the receiver is in it.
+ */
+export type WebhookSendResult =
+  | {
+      readonly kind: "response";
+      readonly status: number;
+      /** The `Retry-After` header as the receiver sent it, or null. */
+      readonly retryAfter: string | null;
+    }
+  | {
+      readonly kind: "error";
+      readonly error: "blocked_host" | "blocked_address" | "dns" | "connect" | "tls" | "timeout";
+      /** True once the request left (the TLS handshake completed). */
+      readonly requestSent: boolean;
+    };
+export type SendWebhook = (req: WebhookRequest) => Promise<WebhookSendResult>;
+
+/** `delivered` and `failed` end a delivery; `retry` is due again; `unknown` is never sent again. */
+export type DeliveryOutcome = "delivered" | "retry" | "failed" | "unknown" | "already_closed";
+
+/** What one answer of the sender means (ADR-028 §2.5), before the 24-hour bound is applied. */
+export interface DeliveryVerdict {
+  readonly status: "delivered" | "retry" | "failed" | "unknown";
+  readonly statusCode: number | null;
+  readonly error: DeliveryError | null;
+  /** Seconds the receiver asked to wait (`Retry-After`), only with `retry`; null otherwise. */
+  readonly retryAfterSeconds: number | null;
+}
+
+/** A `Retry-After` as whole seconds (a number of seconds or an HTTP date), or null if unreadable. */
+export function parseRetryAfter(value: string | null, now: Date): number | null {
+  if (value === null) return null;
+  const v = value.trim();
+  if (/^[0-9]{1,9}$/.test(v)) return Number(v);
+  const at = Date.parse(v);
+  if (!Number.isFinite(at) || !/[A-Za-z]{3}/.test(v)) return null;
+  return Math.max(0, Math.ceil((at - now.getTime()) / 1000));
+}
+
+/**
+ * The four outcomes of ADR-028 §2.5. A `2xx` is `delivered`. A known failure (the request never
+ * left; `408`, `429`; `503` with a `Retry-After`) is `retry`. Any other `4xx` and a `3xx` are
+ * `failed` at once. Anything else after the request left (a timeout, a reset, any other `5xx`,
+ * `500`, `502` and `504` included) is `unknown`, and nothing sends it again by itself (rule 5).
+ */
+export function classifyDelivery(r: WebhookSendResult, now: Date): DeliveryVerdict {
+  if (r.kind === "error") {
+    if (!r.requestSent)
+      return { status: "retry", statusCode: null, error: r.error, retryAfterSeconds: null };
+    return { status: "unknown", statusCode: null, error: r.error, retryAfterSeconds: null };
+  }
+  const s = r.status;
+  if (s >= 200 && s < 300)
+    return { status: "delivered", statusCode: s, error: null, retryAfterSeconds: null };
+  if (s === 408 || s === 429 || (s === 503 && r.retryAfter !== null))
+    return {
+      status: "retry",
+      statusCode: s,
+      error: "http",
+      retryAfterSeconds: parseRetryAfter(r.retryAfter, now),
+    };
+  if (s >= 300 && s < 400)
+    return { status: "failed", statusCode: s, error: "redirect", retryAfterSeconds: null };
+  if (s >= 400 && s < 500)
+    return { status: "failed", statusCode: s, error: "http", retryAfterSeconds: null };
+  return { status: "unknown", statusCode: s, error: "http", retryAfterSeconds: null };
+}
+
+const codeOf = (e: unknown): string | undefined => {
+  for (let x: unknown = e; x instanceof Error; x = x.cause) {
+    const c = (x as { code?: unknown }).code;
+    if (typeof c === "string") return c;
+  }
+  return undefined;
+};
+
+/** A `Retry-After` is honoured only up to the next step's delay (§2.5), and at least one second. */
+const retryAt = (now: Date, attempt: number, retryAfterSeconds: number | null): Date => {
+  const step = retryDelaySeconds(attempt);
+  const wait = retryAfterSeconds === null ? step : Math.min(step, Math.max(1, retryAfterSeconds));
+  return new Date(now.getTime() + wait * 1000);
+};
+
+/**
+ * Sends one claimed delivery (the `claimed` row is already committed, rule 5), signed with Standard
+ * Webhooks (`webhook-id` = the event id, the same on every try, so the receiver can drop repeats),
+ * and appends the result at the next `seq`. Before it sends, it reads the event, the endpoint and
+ * the secret; an endpoint that is no longer active (or an event erased since) closes the delivery
+ * `failed` / `endpoint_inactive` with no request, and a failure before the sender is called closes
+ * it `retry`. If the lease ended meanwhile, the claim function closed the row first: the insert
+ * then hits the unique `(event, endpoint, seq)` key and the outcome is dropped (`already_closed`),
+ * with no crash and no retry.
  */
 export async function deliver(
   db: Db,
   kek: Kek,
   claim: ClaimedDelivery,
-  send: SendWebhook = sendWebhook,
+  send: SendWebhook,
   now: Date = new Date(),
 ): Promise<DeliveryOutcome> {
-  const prepared = await withOrg(db, claim.orgId, async (tx) => {
-    const [ev] = await tx
-      .select()
-      .from(outboxEvents)
-      .where(eq(outboxEvents.id, claim.outboxEventId));
-    const [ep] = await tx
-      .select()
-      .from(webhookEndpoints)
-      .where(eq(webhookEndpoints.id, claim.endpointId));
-    if (ev === undefined || ep === undefined) throw new Error("claimed delivery lost its parents");
-    return { ev, ep, secret: await readPii(tx, kek, claim.orgId, ep.secretPiiId) };
-  });
+  const append = async (
+    createdAt: Date | null,
+    v: Omit<DeliveryVerdict, "retryAfterSeconds"> & { retryAfterSeconds?: number | null },
+  ): Promise<DeliveryOutcome> => {
+    let status = v.status;
+    let nextAttemptAt: Date | null = null;
+    if (status === "retry") {
+      const next = retryAt(now, claim.attempt, v.retryAfterSeconds ?? null);
+      // A retry that would fall more than 24 hours after the event is the last one.
+      if (createdAt === null || next.getTime() > createdAt.getTime() + RETRY_WINDOW_MS)
+        status = "failed";
+      else nextAttemptAt = next;
+    }
+    try {
+      await withOrg(db, claim.orgId, (tx) =>
+        tx.insert(outboxDeliveries).values({
+          orgId: claim.orgId,
+          outboxEventId: claim.outboxEventId,
+          endpointId: claim.endpointId,
+          seq: claim.seq + 1,
+          attempt: claim.attempt,
+          status,
+          statusCode: v.statusCode,
+          error: v.error,
+          deliveredAt: status === "delivered" ? now : null,
+          nextAttemptAt,
+          recordedAt: now,
+        }),
+      );
+    } catch (e) {
+      // The first commit wins: the lease ended and the claim function closed this row.
+      if (codeOf(e) === "23505") return "already_closed";
+      throw e;
+    }
+    return status;
+  };
+
+  let prepared:
+    | {
+        ev: typeof outboxEvents.$inferSelect;
+        ep: typeof webhookEndpoints.$inferSelect;
+        secret: string;
+      }
+    | undefined;
+  try {
+    prepared = await withOrg(db, claim.orgId, async (tx) => {
+      const [ev] = await tx
+        .select()
+        .from(outboxEvents)
+        .where(eq(outboxEvents.id, claim.outboxEventId));
+      const [ep] = await tx
+        .select()
+        .from(webhookEndpoints)
+        .where(eq(webhookEndpoints.id, claim.endpointId));
+      if (ev === undefined || ep === undefined)
+        throw new Error("claimed delivery lost its parents");
+      return { ev, ep, secret: await readPii(tx, kek, claim.orgId, ep.secretPiiId) };
+    });
+  } catch {
+    // Nothing was sent: a known failure, so the row closes `retry` (§2.5), never `lease_lost`.
+    const [ev] = await withOrg(db, claim.orgId, (tx) =>
+      tx.select().from(outboxEvents).where(eq(outboxEvents.id, claim.outboxEventId)),
+    ).catch(() => []);
+    return append(ev?.createdAt ?? null, {
+      status: "retry",
+      statusCode: null,
+      error: null,
+    });
+  }
   const event = prepared.ev.event as OutboxEvent;
+  if (!prepared.ep.active || event.erased !== undefined)
+    return append(prepared.ev.createdAt, {
+      status: "failed",
+      statusCode: null,
+      error: "endpoint_inactive",
+    });
   const body = JSON.stringify(event);
   const headers = signWebhook({
     id: event.id,
@@ -245,46 +386,12 @@ export async function deliver(
     payload: body,
     secrets: [prepared.secret],
   });
-  let statusCode: number | null = null;
-  // A closed code only (ADR-028 §2.5; the CHECK of 0124), never the receiver's or the
-  // transport's text. The classification of §2.5 comes with the bounded sender (step 4).
-  let error: DeliveryError | null = null;
-  let thrown = false;
+  let verdict: DeliveryVerdict;
   try {
-    statusCode = (await send({ url: prepared.ep.url, headers, body })).status;
-    if (statusCode < 200 || statusCode >= 300) error = "http";
+    verdict = classifyDelivery(await send({ url: prepared.ep.url, headers, body }), now);
   } catch {
-    // Whether the request left is not known here (rule 5): `unknown`, never sent again by the
-    // worker. The bounded sender of step 4 tells a known failure apart with its closed code.
-    thrown = true;
+    // Whether the request left is not known here (rule 5): `unknown`, never sent again by itself.
+    verdict = { status: "unknown", statusCode: null, error: null, retryAfterSeconds: null };
   }
-  let status: DeliveryOutcome = "delivered";
-  let nextAttemptAt: Date | null = null;
-  if (thrown) {
-    status = "unknown";
-  } else if (error !== null) {
-    const next = new Date(now.getTime() + retryDelaySeconds(claim.attempt) * 1000);
-    if (next.getTime() > prepared.ev.createdAt.getTime() + RETRY_WINDOW_MS) {
-      status = "failed";
-    } else {
-      status = "retry";
-      nextAttemptAt = next;
-    }
-  }
-  await withOrg(db, claim.orgId, (tx) =>
-    tx.insert(outboxDeliveries).values({
-      orgId: claim.orgId,
-      outboxEventId: claim.outboxEventId,
-      endpointId: claim.endpointId,
-      seq: claim.seq + 1,
-      attempt: claim.attempt,
-      status,
-      statusCode,
-      error,
-      deliveredAt: status === "delivered" ? now : null,
-      nextAttemptAt,
-      recordedAt: now,
-    }),
-  );
-  return status;
+  return append(prepared.ev.createdAt, verdict);
 }
