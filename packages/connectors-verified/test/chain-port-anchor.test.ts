@@ -1,6 +1,6 @@
-// The two Solana reads the anchor check adds to `chain_read` (ADR-023 §5.3): a recorded
-// signature's status, always with the whole history, and the `finalized` block height that shows a
-// blockhash expired. Each is allowed with exactly these parameters, and the port sends the call it
+// The three Solana reads the anchor check adds to `chain_read` (ADR-023 §5.3): a recorded
+// signature's status, always with the whole history, and the `finalized` block height and the
+// finalized bank's slot and height (`getEpochInfo`) that show a blockhash expired. Each is allowed with exactly these parameters, and the port sends the call it
 // rebuilt, never the one it was given.
 import { describe, expect, it } from "vitest";
 import { type ChainCall, callAllowed, checkedCall } from "../src/chain/port.js";
@@ -110,6 +110,49 @@ describe("getBlockHeight", () => {
   });
 });
 
+describe("getEpochInfo", () => {
+  it("is allowed at finalized only, and sent as rebuilt", () => {
+    const given = call("getEpochInfo", FINALIZED);
+    const sent = checkedCall("solana", given);
+    expect(sent).toEqual({ method: "getEpochInfo", params: [FINALIZED] });
+    expect(sent?.params[0]).not.toBe(given.params[0]);
+    expect(Object.isFrozen(sent?.params)).toBe(true);
+    expect(Object.isFrozen(sent?.params[0])).toBe(true);
+  });
+
+  it.each([
+    ["no parameter", []],
+    ["confirmed", [{ commitment: "confirmed" }]],
+    ["processed", [{ commitment: "processed" }]],
+    ["another key beside it", [{ ...FINALIZED, minContextSlot: 1 }]],
+    ["two parameters", [FINALIZED, FINALIZED]],
+    ["a string", ["finalized"]],
+  ])("is refused with %s", (_name, params) => {
+    expect(callAllowed("solana", call("getEpochInfo", ...params))).toBe(false);
+  });
+
+  it("refuses a getter, a symbol key, an inherited key and a class instance", () => {
+    const getter = Object.defineProperty({}, "commitment", {
+      get: () => "finalized",
+      enumerable: true,
+    });
+    class Config {
+      commitment = "finalized";
+    }
+    for (const config of [
+      getter,
+      { ...FINALIZED, [Symbol("x")]: 1 },
+      Object.create(FINALIZED) as object,
+      new Config(),
+    ])
+      expect(callAllowed("solana", call("getEpochInfo", config))).toBe(false);
+  });
+
+  it("is a Solana read only", () => {
+    expect(callAllowed("evm", call("getEpochInfo", FINALIZED))).toBe(false);
+  });
+});
+
 describe("a call whose reading throws", () => {
   it("is refused, never thrown", () => {
     const { proxy, revoke } = Proxy.revocable({}, {});
@@ -136,6 +179,8 @@ describe("a call whose reading throws", () => {
     for (const given of [
       call("getBlockHeight", proxy),
       call("getBlockHeight", trap),
+      call("getEpochInfo", proxy),
+      call("getEpochInfo", trap),
       call("getSignatureStatuses", sigs, HISTORY),
       { method: "getTransaction", params: proxy as unknown[] },
       throwing,
