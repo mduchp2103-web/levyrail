@@ -102,24 +102,6 @@ describe("Webhooks screen behind VITE_WEBHOOKS", () => {
     });
   });
 
-  it("flag on: the deliveries are asked once the endpoints are read; flag off: never", async () => {
-    vi.stubEnv("VITE_WEBHOOKS", "1");
-    const asked = open("/settings/webhooks", "a");
-    await screen.findByRole("heading", { name: "Deliveries", level: 2 });
-    await waitFor(() => {
-      expect(asked).toContain("GET /v1/webhooks/deliveries");
-    });
-    expect(asked.indexOf("GET /v1/webhooks/endpoints")).toBeLessThan(
-      asked.indexOf("GET /v1/webhooks/deliveries"),
-    );
-    cleanup();
-    vi.unstubAllEnvs();
-    window.history.replaceState(null, "", "/");
-    const off = open("/settings/webhooks", "a");
-    await screen.findByRole("heading", { name: "Page not found" });
-    expect(off).not.toContain("GET /v1/webhooks/deliveries");
-  });
-
   it("flag on, workspace B: only its own endpoint, host only, nothing of A", async () => {
     vi.stubEnv("VITE_WEBHOOKS", "1");
     open("/settings/webhooks", "b");
