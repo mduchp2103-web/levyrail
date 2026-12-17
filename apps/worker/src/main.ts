@@ -25,8 +25,11 @@ import {
 } from "./credentials.js";
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
+import { anchorSetup } from "./anchor-config.js";
+import { ANCHOR_PASS_EVERY_MS, anchorPassDeps, runAnchorPass } from "./anchor-pass.js";
 import { resendMailSender } from "./resend-mail.js";
 import {
+  type AnchorLoopSettings,
   type ChatSendSettings,
   type WeeklyQueueSettings,
   type WebhookSendSettings,
@@ -194,6 +197,7 @@ export async function main(
         ...optional("webhooks", webhookSendSettings(config, env)),
         // ...and the weekly report is queued (ADR-027 §2.3) only when its e-mail can be sent.
         ...optional("weekly", weeklyQueueSettings(config)),
+        ...anchorLoopSettings(env),
       },
       stop.signal,
     );
@@ -202,6 +206,29 @@ export async function main(
     process.off("SIGINT", onSignal);
     await pool.end();
   }
+}
+
+/**
+ * Anchoring (ADR-023), from the environment only. Its notes go to the log at start (never a key,
+ * an address or a URL); with no chain configured the loop runs no anchor pass. The transport gets
+ * no `ca`: production keeps the system's trust store (C4 on #1571).
+ */
+export function anchorLoopSettings(
+  env: Record<string, string | undefined>,
+  log: (line: string) => void = (l) => {
+    console.error(l);
+  },
+): { anchor?: AnchorLoopSettings } {
+  const setup = anchorSetup(env);
+  for (const note of setup.notes) log(note);
+  const deps = anchorPassDeps(setup, log);
+  if (deps === null) return {};
+  return {
+    anchor: {
+      run: (db, stopped) => runAnchorPass(db, deps, stopped),
+      everyMs: ANCHOR_PASS_EVERY_MS,
+    },
+  };
 }
 
 /**
