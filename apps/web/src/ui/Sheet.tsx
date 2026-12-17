@@ -14,17 +14,28 @@ export interface SheetProps {
   onClose: () => void;
   title: ReactNode;
   description?: ReactNode;
+  /** "end": from the right (from the bottom on a phone). "start": a drawer from the left. */
+  side?: "end" | "start";
   /** Actions at the foot (Save, Cancel), kept in view while the body scrolls. */
   footer?: ReactNode;
   children?: ReactNode;
 }
 
 /**
- * A panel over the page: from the right from 641px up, from the bottom on a phone. A native modal
+ * A panel over the page: from the right from 641px up, from the bottom on a phone; or, with
+ * side="start", a drawer from the left (the sections of the dashboard on a phone). A native modal
  * <dialog>, so the browser keeps the focus inside, makes the page behind it inert, closes it on
  * Escape and gives the focus back to the control that opened it. The caller owns `open`.
  */
-export function Sheet({ open, onClose, title, description, footer, children }: SheetProps) {
+export function Sheet({
+  open,
+  onClose,
+  title,
+  description,
+  side = "end",
+  footer,
+  children,
+}: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descId = useId();
@@ -44,7 +55,7 @@ export function Sheet({ open, onClose, title, description, footer, children }: S
   return (
     <dialog
       ref={ref}
-      className="lr-sheet"
+      className={`lr-sheet${side === "start" ? " lr-sheet--start" : ""}`}
       aria-labelledby={titleId}
       aria-describedby={description === undefined ? undefined : descId}
       onCancel={cancel}

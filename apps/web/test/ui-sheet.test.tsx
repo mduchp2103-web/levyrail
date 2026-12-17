@@ -83,6 +83,15 @@ describe("Sheet", () => {
     expect(dialog.open).toBe(false);
   });
 
+  it("side=start is a drawer from the left; the default is from the right (or the bottom)", () => {
+    const { rerender } = render(
+      <Sheet open={false} onClose={() => undefined} title="Sections" side="start" />,
+    );
+    expect(document.querySelector("dialog")?.classList.contains("lr-sheet--start")).toBe(true);
+    rerender(<Sheet open={false} onClose={() => undefined} title="Sections" />);
+    expect(document.querySelector("dialog")?.classList.contains("lr-sheet--start")).toBe(false);
+  });
+
   it("the close button is named and closes it", () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Edit policy" }));
@@ -101,7 +110,9 @@ describe("sheet.css", () => {
       for (const p of (m[1] ?? "").matchAll(/([a-z-]+)\s*:/g))
         expect(p[1]).toMatch(/^(transform|opacity)$/);
     const reduced = css.slice(css.indexOf("prefers-reduced-motion"));
-    expect(reduced).toMatch(/\.lr-sheet\[open\],\s*\.lr-sheet::backdrop\s*\{\s*animation:\s*none/);
+    expect(reduced).toMatch(
+      /\.lr-sheet\[open\],\s*\.lr-sheet--start\[open\]\.lr-sheet--start,\s*\.lr-sheet::backdrop\s*\{\s*animation:\s*none/,
+    );
   });
 
   it("the close button is a 44px target and outranks the global button rules", () => {
