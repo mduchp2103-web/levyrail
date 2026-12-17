@@ -3,14 +3,19 @@ import pg from "pg";
 import {
   ConnectorKeyError,
   type Db,
+  type Kek,
   RoleGuardError,
+  type SendWebhook,
   connectorKeyFromEnv,
   createPinnedPool,
+  kekFromEnv,
+  stopFailingEndpoint,
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { type RuntimeEnv, RuntimeEnvError } from "@levyrail/contracts";
 import { RATES } from "@levyrail/vat-info";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
+import { SigningGate, readSigningConfig } from "./receipt-signing.js";
 import {
   type CmsFactory,
   CredentialError,
@@ -21,9 +26,22 @@ import {
 } from "./credentials.js";
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
-import { type ChatSendSettings, runLoop } from "./loop.js";
+import { anchorSetup } from "./anchor-config.js";
+import { ANCHOR_PASS_EVERY_MS, anchorPassDeps, runAnchorPass } from "./anchor-pass.js";
+import { resendMailSender } from "./resend-mail.js";
+import {
+  type AnchorLoopSettings,
+  type ChatSendSettings,
+  type WeeklyQueueSettings,
+  type WebhookSendSettings,
+  runLoop,
+} from "./loop.js";
+import { queueWeeklyReports } from "./weekly-report.js";
+import { sendWebhooks, webhookPoster } from "./webhook-send.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
+import { DiscordReadConfigError, discordReaderFromEnv } from "./verify/discord-read.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
+import { TeamsReadConfigError, teamsReaderFromEnv } from "./verify/teams-read.js";
 import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
 
@@ -40,7 +58,9 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof RoleGuardError ||
     // Its messages name the variable and the rule, never a value (connector-seal.ts).
     e instanceof ConnectorKeyError ||
-    e instanceof GoogleConnectClientError
+    e instanceof GoogleConnectClientError ||
+    e instanceof DiscordReadConfigError ||
+    e instanceof TeamsReadConfigError
   )
     return `${e.name}: ${e.message}`;
   return "worker stopped: unexpected error (details withheld)";
@@ -145,16 +165,45 @@ export async function main(
         publicCheck: publicCheckSettings(config, env),
         // Absent key: nothing is decrypted and a connector check ends `no_credential`.
         // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).
-        connector: { key: connectorKey, google: googleConnectClientFromEnv(env) },
+        // Absent Discord pair: a Discord read ends `no_credential` (ADR-029 §2.1). One reader for
+        // the process, so that its per-org budget is the process's; never a development port.
+        connector: {
+          key: connectorKey,
+          google: googleConnectClientFromEnv(env),
+          discord: discordReaderFromEnv(env, publicCheckSettings(config, env)),
+          // Absent Teams pair: a Teams read ends `no_credential` (ADR-030 §2.1).
+          teams: teamsReaderFromEnv(env, publicCheckSettings(config, env)),
+        },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
         // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
         vat: { vies: boundedViesClient({ env }), rates: RATES },
+        // Receipt signing (ADR-018a §2.2): off until the key's row checks out; only the kid and
+        // a reason code are ever logged.
+        signing: {
+          gate: new SigningGate(readSigningConfig(env, config.env), (l) => {
+            console.error(l);
+          }),
+          log: (l) => {
+            console.error(l);
+          },
+        },
       },
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
       // and so are the anomaly rules, once a minute (LEV-019 spec §6).
       // and the chat deliveries are sent by it (F2 spec §5).
-      { ...config, housekeeping: {}, anomaly: {}, chat: chatSendSettings(config) },
+      {
+        ...config,
+        housekeeping: {},
+        anomaly: {},
+        chat: chatSendSettings(config),
+        // ...and so are the outbound webhooks (ADR-028 §2.5), once the process has the key that
+        // opens the endpoints' signing secrets.
+        ...optional("webhooks", webhookSendSettings(config, env)),
+        // ...and the weekly report is queued (ADR-027 §2.3) only when its e-mail can be sent.
+        ...optional("weekly", weeklyQueueSettings(config)),
+        ...anchorLoopSettings(env),
+      },
       stop.signal,
     );
   } finally {
@@ -165,16 +214,49 @@ export async function main(
 }
 
 /**
+ * Anchoring (ADR-023), from the environment only. Its notes go to the log at start (never a key,
+ * an address or a URL); with no chain configured the loop runs no anchor pass. The transport gets
+ * no `ca`: production keeps the system's trust store (C4 on #1571).
+ */
+export function anchorLoopSettings(
+  env: Record<string, string | undefined>,
+  log: (line: string) => void = (l) => {
+    console.error(l);
+  },
+): { anchor?: AnchorLoopSettings } {
+  const setup = anchorSetup(env);
+  for (const note of setup.notes) log(note);
+  const deps = anchorPassDeps(setup, log);
+  if (deps === null) return {};
+  return {
+    anchor: {
+      run: (db, stopped) => runAnchorPass(db, deps, stopped),
+      everyMs: ANCHOR_PASS_EVERY_MS,
+    },
+  };
+}
+
+/**
  * The chat sender of this process. With no bot token it still runs: an approval prompt for a
  * Telegram chat then ends `channel_not_available` instead of waiting for a token that may be set
  * days later, when the action it asks about is long decided. The same holds for the edit of a
  * prompt whose action is decided (0103): it ends `channel_not_available`.
  */
 export function chatSendSettings(
-  config: Pick<WorkerConfig, "chatSender">,
+  config: Pick<WorkerConfig, "chatSender"> & Partial<Pick<WorkerConfig, "emailSender">>,
   fetchFn?: typeof fetch,
 ): ChatSendSettings {
   const c = config.chatSender;
+  const m = config.emailSender ?? null;
+  // Weekly report e-mails (ADR-027 §2.5): without a provider the row ends `channel_not_available`.
+  const email =
+    m === null
+      ? undefined
+      : resendMailSender({
+          apiKey: m.apiKey,
+          from: m.from,
+          ...(fetchFn === undefined ? {} : { fetch: fetchFn }),
+        });
   const telegram =
     c === null
       ? undefined
@@ -183,18 +265,69 @@ export function chatSendSettings(
     c === null
       ? undefined
       : telegramEditor(c.telegramBotToken, fetchFn === undefined ? {} : { fetch: fetchFn });
-  const dashboardOrigin = c?.appOrigin ?? "";
+  // Both come from LEVYRAIL_APP_ORIGIN (a config of the chat or the e-mail sender requires it).
+  const dashboardOrigin = c?.appOrigin ?? m?.appOrigin ?? "";
   // The edits of decided prompts (0103) ride in the same single-flight pass, after the sends:
   // they never fail the pass and log their own counts.
   return {
     run: async (db) => {
       try {
-        return await sendChatDeliveries({ db, telegram, dashboardOrigin });
+        return await sendChatDeliveries({ db, telegram, email, dashboardOrigin });
       } finally {
         await editPassLogged({ db, telegram: editor });
       }
     },
   };
+}
+
+/**
+ * The queueing of the weekly report e-mails (ADR-027 §2.3). A row queued with no way to send it
+ * would end `failed/channel_not_available` days later, so without an e-mail sender nothing is
+ * queued (said once); a destination then keeps waiting for the next Monday after a sender is set.
+ */
+export function weeklyQueueSettings(
+  config: Partial<Pick<WorkerConfig, "emailSender">>,
+): WeeklyQueueSettings | undefined {
+  if (config.emailSender === undefined || config.emailSender === null) {
+    console.error("worker weekly report: off (no e-mail sender is configured)");
+    return undefined;
+  }
+  return { run: (db) => queueWeeklyReports(db) };
+}
+
+/** `{ key: value }`, or nothing when the value is absent (exactOptionalPropertyTypes). */
+function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
+  return value === undefined ? {} : ({ [key]: value } as { [P in K]?: V });
+}
+
+/**
+ * The webhook sender of this process (ADR-028 §2.5). It needs LEVYRAIL_PII_KEK, which opens the
+ * signing secret of an endpoint; without a usable key the sender is off, said once, and deliveries
+ * wait (nothing is sent without a signature, and nothing is closed for a key that may be set later).
+ */
+export function webhookSendSettings(
+  config: Pick<WorkerConfig, "devPrivateHosts">,
+  env: Readonly<Record<string, string | undefined>>,
+  post?: SendWebhook,
+): WebhookSendSettings | undefined {
+  let kek: Kek;
+  try {
+    kek = kekFromEnv(env);
+  } catch {
+    console.error("worker webhook send: off (LEVYRAIL_PII_KEK is not set or not usable)");
+    return undefined;
+  }
+  const send = post ?? webhookPoster({ devPrivateHosts: new Set(config.devPrivateHosts), env });
+  const stop = async (db: Db, endpointId: string): Promise<boolean> => {
+    const off = await stopFailingEndpoint(db, endpointId);
+    // Counts and a fixed line only: no endpoint id, no URL.
+    if (off)
+      console.error(
+        "worker webhook send: an endpoint's last 50 deliveries ended failed or unknown and it was switched off",
+      );
+    return off;
+  };
+  return { run: (db) => sendWebhooks({ db, kek, send, stop }) };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */

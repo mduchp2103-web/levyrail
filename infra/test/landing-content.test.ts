@@ -111,7 +111,7 @@ describe("landing content pages", () => {
     expect(t).toMatch(/The agent asks Levyrail before it pays\./);
     expect(t).toContain("Each x402 payment the agent proposes is checked against them.");
     expect(t).toContain(
-      "Levyrail holds no keys and no funds, signs nothing and never sends a payment.",
+      "Levyrail holds no wallet keys and no funds, signs no payment and never sends a payment.",
     );
     expect(t).toMatch(/A payment is always self-reported, never verified\./);
     expect(t).toMatch(/A limit binds an agent that asks first\./);

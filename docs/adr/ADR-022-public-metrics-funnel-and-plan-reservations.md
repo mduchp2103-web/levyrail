@@ -257,8 +257,12 @@ Not a payment. Nothing is charged and nothing is promised.
   does not depend on the address and counts repeats too, so it answers the same for a new and a
   known one (counting only new rows would let an attacker fill the day to the edge and learn from
   the next answer whether a target address was already there). Every attempt counts, not only
-  new rows, so a limit never reveals an existing row. Bucket keys are `ip:<hmac>` and
-  `email:<hmac>`, the keyed hash of `LEVYRAIL_IP_HASH_KEY`, never the raw address; a bucket expires
+  new rows, so no limit answers differently for a new and a known address (the per-address `429`
+  shows only that the day's three attempts are used, whether or not a row exists). The ceiling is
+  counted before the per-address limit, so repeats of one known address reach it too. Bucket keys
+  are `plan_ip:<hmac>`, `plan_email:<hmac>` and `plan_global:<hmac>` (the class names keep these
+  counters apart from the `/v1` and sign-in ones), the keyed hash of `LEVYRAIL_IP_HASH_KEY`,
+  never the raw address; a bucket expires
   with its window (at most one day) and `erase-reservation.sh` need not touch it. Anyone can use
   up a victim's 3 attempts per day; that is accepted.
 - **Table `plan_reservations`** (global, not tenant data; §2.7): `id`, `email` (lower-cased only, the
@@ -280,7 +284,12 @@ Not a payment. Nothing is charged and nothing is promised.
   until C6 and the founder approve it (§7): "Levyrail stores my e-mail and chosen plan for up to 12
   months so it can e-mail me to confirm the address and then tell me once about this plan. Nothing
   is charged." (It covers the confirmation mail of the later double opt-in, so old rows can be
-  mailed then.) The privacy text makes no compliance claim, for example not "GDPR compliant".
+  mailed then.) That placeholder is id `plan-reservation-v0`. The approved wording (maintainer
+  decision of 17/12, §7) is id `plan-reservation-v1`: the consent sentence "Levyrail may keep my
+  email address, the plan I chose and my number of clients for up to 12 months, to ask me to
+  confirm the address and then to write to me once about this plan. Nothing is charged and nothing
+  is promised." and the section "Reserving a place on a paid plan" of the landing's privacy page
+  (`infra/landing/privacy.html`, C6). `v0` stays in the list only until the form sends `v1`. The privacy text makes no compliance claim, for example not "GDPR compliant".
 - **Response:** `202` with an empty object, the same for a new and for a repeated address (no way to
   learn who reserved).
 - **No e-mail is sent in v1.** Sending to an address nobody has confirmed would turn the form into
@@ -342,7 +351,7 @@ Not a payment. Nothing is charged and nothing is promised.
 10. Route tests (C2): the exact key set of the metrics body (a new key fails the test); `null`
     fields; `405` on POST; `503` on a database error and with no snapshot, never a stale number
     labelled as new; the reservation route answers the same `202` for a new and a repeated
-    address; a missing human check, a bad plan and a missing consent are `400`/`403` problems with
+    address; a missing human check, a bad plan and a missing consent are `400` problems with
     no stack and no echo of the address; the three limits fire (the global ceiling can be reached by
     repeats of one known address), and no bucket key holds an `@`.
 11. Scripts (CI Postgres job): `erase-reservation.sh` is a dry run by default, `--execute` deletes
@@ -376,8 +385,8 @@ needs another opens after that one has merged.
 
 - The plan names and tiers for the form.
 - Visit analytics: the v1 answer is none (§3); the founder may overrule it.
-- The wording of the consent sentence and the privacy text (C6 writes, the founder approves); the
-  ids of §4 follow.
+- ~~The wording of the consent sentence and the privacy text~~: approved 17/12 as
+  `plan-reservation-v1` (§4). The backup expiry in days in the privacy text is still open.
 - Whether `reservations` may ever be public (§2.2): only with the threshold and label named there.
 - The snapshot job's home: the worker (C1 agrees: single flight like the sign-in sweep in
   `apps/worker/src/loop.ts`, result logged with the heartbeat; a second run is harmless because of

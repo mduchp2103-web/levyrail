@@ -13,6 +13,9 @@ export const CONNECTOR_READ_ERRORS = [
   // F1c §5 (D-c1): the account was not granted the scope this type needs (Shopify
   // `read_products` or `read_content`), so the port does not read; never a pass
   "scope_missing",
+  // docs/connectors/discord.md §5: the shared verifier bot holds a write permission in the channel,
+  // so the port does not read with it; never a pass
+  "credential_can_write",
 ] as const;
 export type ConnectorReadError = (typeof CONNECTOR_READ_ERRORS)[number];
 
@@ -167,6 +170,112 @@ export interface SlackReadParams {
 }
 
 /**
+ * A Discord message as the port normalises it from `GET /channels/{channel}/messages/{id}` and
+ * `GET /channels/{channel}` (docs/connectors/discord.md §4): ids, the SHA-256 of its content and
+ * whether it was edited. The text is hashed in the port and discarded there. The time is not given:
+ * the judge reads it from the snowflake `id`, which Discord makes, never from a `timestamp` string.
+ */
+export interface DiscordMessageObject {
+  /** The message's snowflake, a decimal string. */
+  readonly id: string;
+  readonly channel_id: string;
+  /** The guild of the channel, from the channel read (not from the message). */
+  readonly guild_id: string;
+  /** The channel's `type` (0 text, 5 announcement): a thread or a voice channel is not read. */
+  readonly channel_type: number;
+  /** 64 lower-case hex characters of the UTF-8 content, as Discord returns it. */
+  readonly content_sha256: string;
+  /** `edited_timestamp` is not null. */
+  readonly edited: boolean;
+}
+
+/**
+ * A Bluesky post as the port normalises it from two public reads (docs/connectors/bluesky.md §1, §4):
+ * the record from the author's PDS (`com.atproto.repo.getRecord`) and the AppView's view of the same
+ * post (`app.bsky.feed.getPosts`). No text leaves the port: only the SHA-256 of `record.text`.
+ * `appview_cid` and `indexed_at` are null when the AppView has not indexed the post.
+ */
+export interface BlueskyPostObject {
+  /** `at://{did}/app.bsky.feed.post/{rkey}`. */
+  readonly uri: string;
+  /** The `cid` the PDS returned for the record. */
+  readonly pds_cid: string;
+  /** The `cid` the AppView returned for the same `uri`, or null when it does not know the post. */
+  readonly appview_cid: string | null;
+  /** 64 lower-case hex characters of the UTF-8 `record.text`, as the PDS returns it. */
+  readonly text_sha256: string;
+  /** The AppView's `indexedAt` (RFC 3339), the time Bluesky first recorded the post; else null. */
+  readonly indexed_at: string | null;
+}
+
+export interface BlueskyReadParams {
+  readonly provider: "bluesky";
+  /** The connected account's DID. */
+  readonly did: string;
+  /** The hash of the text the proposal says was posted. */
+  readonly text_sha256: string;
+}
+
+/** Public `GET`s only; no credential exists for this provider (spec §5). */
+export interface BlueskyReadRequest {
+  readonly provider: "bluesky";
+  readonly operation: "post";
+  readonly params: BlueskyReadParams;
+  readonly action_id: string;
+}
+
+/**
+ * A Teams channel message as the port normalises it from
+ * `GET /teams/{team}/channels/{channel}/messages/{id}` (docs/connectors/teams-post-message.md §4).
+ * No text leaves the port: only the SHA-256 of `body.content`. `from_id` is `from.user.id` or
+ * `from.application.id` (lower-case), else null.
+ */
+export interface TeamsMessageObject {
+  readonly id: string;
+  readonly team_id: string;
+  readonly channel_id: string;
+  readonly message_type: string;
+  readonly reply_to_id: string | null;
+  /** `createdDateTime` (RFC 3339). */
+  readonly created_at: string;
+  /** `lastEditedDateTime`, null until the message is edited. */
+  readonly last_edited_at: string | null;
+  /** `deletedDateTime`, null when not deleted. */
+  readonly deleted_at: string | null;
+  readonly from_id: string | null;
+  /** `body.contentType`: `text` or `html`. */
+  readonly body_type: string;
+  /** 64 lower-case hex characters of the UTF-8 `body.content`, as Graph returns it. */
+  readonly content_sha256: string;
+}
+
+export interface TeamsReadParams {
+  readonly provider: "teams";
+  readonly team_id: string;
+  readonly channel_id: string;
+  readonly body_type: "text" | "html";
+  /** The hash of the content the proposal says was posted. */
+  readonly text_sha256: string;
+  /** The Entra object id or app id of the approved sender. */
+  readonly sender_id: string;
+}
+
+export interface TeamsReadRequest {
+  readonly provider: "teams";
+  readonly operation: "channel_message";
+  readonly params: TeamsReadParams;
+  readonly action_id: string;
+}
+
+export interface DiscordReadParams {
+  readonly provider: "discord";
+  readonly guild_id: string;
+  readonly channel_id: string;
+  /** The hash of the content the proposal says was posted. */
+  readonly text_sha256: string;
+}
+
+/**
  * A Webflow CMS item as the port normalises it from the **live** read of the payload's collection
  * and item (F1b §3.1): only the fields the plan named, as plain kinds and strings, never another
  * field of the item. `last_published` is null when the item was never published.
@@ -252,6 +361,16 @@ export interface SlackReadRequest {
   readonly action_id: string;
 }
 /**
+ * `GET /channels/{channel}/messages/{reported id}` of `discord.com` (API v10) after the permission
+ * guard of docs/connectors/discord.md §5: one message, or none on a `404`. No reported id, no call.
+ */
+export interface DiscordReadRequest {
+  readonly provider: "discord";
+  readonly operation: "channel_message";
+  readonly params: DiscordReadParams;
+  readonly action_id: string;
+}
+/**
  * `GET /v2/collections/{collection}/items/{item}/live` of `api.webflow.com` (F1b §2): one item, or
  * none when Webflow answers `404` (the item is not live in that collection).
  */
@@ -273,6 +392,8 @@ export interface SearchConsoleReadRequest {
   readonly params: SearchConsoleSitemapReadParams;
   readonly action_id: string;
 }
+// `BlueskyReadRequest` joins this union in the PR that gives the worker its read: until then the
+// worker's exhaustive switch over the providers has no case for it.
 export type ConnectorReadRequest =
   | StripeReadRequest
   | ShopifyReadRequest
@@ -280,6 +401,8 @@ export type ConnectorReadRequest =
   | NotionReadRequest
   | NotionCreatedPageReadRequest
   | SlackReadRequest
+  | DiscordReadRequest
+  | TeamsReadRequest
   | WebflowReadRequest
   | SearchConsoleReadRequest;
 
@@ -311,6 +434,9 @@ export interface ConnectorPort {
   (req: NotionCreatedPageReadRequest): Promise<ConnectorRead<NotionCreatedPageObject>>;
   (req: ShopifyContentReadRequest): Promise<ConnectorRead<ShopifyContentObject>>;
   (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
+  (req: DiscordReadRequest): Promise<ConnectorRead<DiscordMessageObject>>;
+  (req: BlueskyReadRequest): Promise<ConnectorRead<BlueskyPostObject>>;
+  (req: TeamsReadRequest): Promise<ConnectorRead<TeamsMessageObject>>;
   (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
   (req: SearchConsoleReadRequest): Promise<ConnectorRead<SearchConsoleSitemapObject>>;
 }

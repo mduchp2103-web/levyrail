@@ -18,7 +18,9 @@
     while an older version is: `unsigned_reason` (§4), the two compare paths and the verdict
     `older_version_signed` (§6, §7);
   - by #1404 (spec §6.6d): the keys route answers `503 service_unavailable` when it cannot serve a
-    conforming key set; its problem answers are `no-store` (§5).
+    conforming key set; its problem answers are `no-store` (§5);
+  - by #1477 (16/12/2026): a generic action's shown host is not compared, `undoes` is compared,
+    and the verdict reports `earlier_revoked` (§6, §7).
 - Owner of the code that follows: the spec, the contract, the canonicalizer, the payload schema, the
   shared test vectors and both verifier libraries are C3's; the database, `receipt_sign_input` and
   the worker's signer are C1's (ADR-018a §5); the JWKS route, `render.yaml`, the ops script and the
@@ -198,7 +200,15 @@ amended #1404). Reads only
   list of fields that differ. Times are compared as instants at millisecond precision (the receipt's
   may carry more digits), never as strings. Mapping per receipt shape:
   - both shapes: `action_id`, `type`, `snapshot.hash`, `target.host` (both absent counts as equal;
-    present on one side only is a mismatch);
+    present on one side only is a mismatch), `undoes` (amended, #1477: ADR-020 §3.6, a v2 payload
+    only; read from the receipt's top-level `undoes`, where `null` counts as absent; both absent is
+    equal, present on one side only is a mismatch). Amended, #1477, 16/12/2026: a `target.host`
+    shown on a receipt whose signed payload has no `target` and whose type is not
+    `cms.publish_post` is not compared (it is unsigned, as ADR-018a §2.5 and spec §6.6 describe for
+    generic actions); every other present-on-one-side-only stays a mismatch. This is decided from
+    the verified payload only, never from the receipt. The receipt contract adds `undoes` together
+    with the v2 signer, as a follow-up; until then a v2 payload with `undoes` against a receipt
+    without it is `payload_mismatch` (fails closed);
   - the private receipt: `execution.status` and `closed_at` from its execution axis,
     `verification.status` from its verification axis, `evidence_level`, `receipt_version` when it
     shows one, and `verification.results[]` as the checks (`check`, `result`, `checked_at`) as an
@@ -223,9 +233,11 @@ amended #1404). Reads only
        3 result stands.
      - **`unsigned_reason` is any other value** (an unknown value too; it is an open set): the
        current content is not the signed one. Only what no later version can change is compared:
-       `action_id`, `type`, `snapshot.hash` and `target.host` (fixed when the action is created or
-       approved, ADR-018a §2.5; signing happens after execution closes, so rule 4's invalidation
-       before dispatch cannot change them between signed versions). When the signed payload's
+       `action_id`, `type`, `snapshot.hash`, `target.host` (with the generic exception above) and
+       `undoes` (fixed when the action is created or approved, ADR-018a §2.5; `undoes` is set at
+       insert and never changed, ADR-020 §2.1, amended #1477; signing happens after execution
+       closes, so rule 4's invalidation before dispatch cannot change them between signed
+       versions). When the signed payload's
        `execution.status` is `SUCCEEDED` or `FAILED`, which are final (only `UNKNOWN` may still
        change, migrations 0013, 0014, 0053), its `execution.status` and `closed_at` are compared too
        where the receipt shows them. A mismatch gives `payload_mismatch`. Otherwise the verdict is
@@ -263,7 +275,10 @@ amended #1404). Reads only
   `older_version_signed` (version 2); the newest entry `invalid_signature` → `invalid_signature`;
   a revoked key → `key_revoked`; a different `type`, `snapshot.hash` or `target.host`, `target`
   present on one side only, and a v1 payload with `FAILED` under a receipt showing `SUCCEEDED` →
-  `payload_mismatch`. Keys in the vectors are test keys made for them
+  `payload_mismatch`. Amended, #1477: a generic action's payload without `target` under a receipt
+  showing a host → `valid` (not compared); a `cms.publish_post` payload without `target` under a
+  receipt showing a host → `payload_mismatch`; a different `undoes`, or `undoes` on one side only
+  → `payload_mismatch`. Keys in the vectors are test keys made for them
   and marked so.
 
 ## 7. What a person sees
@@ -285,6 +300,8 @@ amended #1404). Reads only
   and the verifier says `unsigned`, not `invalid`. No old receipt is signed afterwards in v1 unless
   it changes (§3). The API tells the UI which `[]` case applies; the cases are listed in the spec PR.
   The same field says why the shown version is not signed when an older one is (§4, amended).
+- The row "an older version, only `key_revoked`, newer one valid" (amended, #1477, 16/12/2026):
+  the verifier reports it as `earlier_revoked`, on `valid` and `valid_key_retired` only.
 - "Signed by Levyrail" means Levyrail recorded this receipt as shown. It never says "verified" for a
   state that is not `VERIFIED` (rule 6), and nothing reads as a compliance, tax or legal claim (rule
   10). Public pages and marketing say "signed" only once signing runs on production (founder,

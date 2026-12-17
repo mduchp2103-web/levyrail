@@ -47,7 +47,7 @@ export function tokenHash(token: unknown): string | null {
  * (`LEVYRAIL_IP_HASH_KEY`) prevents that. The purpose is part of the input, so the same value
  * hashed as an IP and as an e-mail never collides.
  */
-export function keyedHash(key: string, purpose: "ip" | "email", value: string): string {
+export function keyedHash(key: string, purpose: "ip" | "email" | "global", value: string): string {
   // With a short or empty key the hash of an IPv4 address can be reversed by trying them all.
   if (Buffer.byteLength(key, "utf8") < 32) throw new RangeError("the hash key is too short");
   return createHmac("sha256", key).update(`${purpose}\n${value}`, "utf8").digest("hex");

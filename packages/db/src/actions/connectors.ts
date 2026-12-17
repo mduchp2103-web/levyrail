@@ -76,6 +76,10 @@ export interface ConnectorAccount {
    * not read any more; the person revokes it and connects again.
    */
   readonly needsReconnectAt: Date | null;
+  /** HubSpot and Mailchimp only (set B): the provider's own account id, as proved at connect. */
+  readonly providerAccountId: string | null;
+  /** Airtable and Mailchimp only (set B): the bases or audiences allowed at connect. */
+  readonly allowedObjectIds: readonly string[] | null;
 }
 
 type AccountRow = {
@@ -90,6 +94,8 @@ type AccountRow = {
   readonly revoked_at: string | Date | null;
   readonly read_scopes: string[] | null;
   readonly needs_reconnect_at: string | Date | null;
+  readonly provider_account_id: string | null;
+  readonly allowed_object_ids: string[] | null;
 };
 const accountOf = (r: AccountRow): ConnectorAccount => ({
   id: r.id,
@@ -103,6 +109,8 @@ const accountOf = (r: AccountRow): ConnectorAccount => ({
   revokedAt: r.revoked_at === null ? null : date(r.revoked_at),
   readScopes: r.read_scopes as ShopifyReadScope[] | null,
   needsReconnectAt: r.needs_reconnect_at === null ? null : date(r.needs_reconnect_at),
+  providerAccountId: r.provider_account_id,
+  allowedObjectIds: r.allowed_object_ids,
 });
 
 const mapped = (e: unknown): unknown => {
@@ -138,6 +146,10 @@ export async function connectConnectorAccount(
     readonly sealed: SealedSecret;
     /** Shopify only: the granted read handles. Omitted or null stores none. */
     readonly readScopes?: readonly ShopifyReadScope[] | null;
+    /** HubSpot and Mailchimp only: the provider's account id the API proved. */
+    readonly providerAccountId?: string | null;
+    /** Airtable and Mailchimp only: the bases or audiences the person allowed. */
+    readonly allowedObjectIds?: readonly string[] | null;
   },
 ): Promise<ConnectorAccount> {
   try {
@@ -147,10 +159,51 @@ export async function connectConnectorAccount(
         sql`select * from connect_connector_account(${input.id}::uuid, ${input.userId}::uuid,
               ${input.provider}, ${input.label}, ${input.host}, ${input.sealed.keyId},
               ${bytes(input.sealed.nonce)}::bytea, ${bytes(input.sealed.ciphertext)}::bytea,
-              ${scopesParam(input.readScopes)}::text[])`,
+              ${scopesParam(input.readScopes)}::text[], ${input.providerAccountId ?? null},
+              ${scopesParam(input.allowedObjectIds)}::text[])`,
       );
       if (r === undefined) throw new Error("connect_connector_account returned no row");
       return accountOf(r);
+    });
+  } catch (e) {
+    throw mapped(e);
+  }
+}
+
+/**
+ * Binds a Discord guild or a Teams tenant and its teams to `orgId` as `userId` (own transaction;
+ * issue #1570, ADR-029 §2.4, ADR-030 §2.4). No secret is stored: the verifier's credential is the
+ * deploy's own. A guild or a team live under another org's account is moved here (ADR-029 D-d4,
+ * ADR-030 D-t5): the guild's old account, or the team's old row, is revoked or released `moved`,
+ * that org gets one `connector.moved` event, and a Teams account with no team left is revoked
+ * `moved`. A bind runs only in READ COMMITTED (`withOrg`'s). `null` is kept for a conflict the
+ * function's locks leave out (none is expected): nothing was written, and the route answers the
+ * generic `oauth_failed`. The org's own live account of
+ * this guild or tenant is `ConnectorAccountExists`, a bad input `ConnectorAccountInvalid`.
+ */
+export async function connectConnectorBinding(
+  db: Db,
+  orgId: string,
+  input: {
+    readonly id: string;
+    readonly userId: string;
+    readonly provider: "discord" | "teams";
+    readonly label: string;
+    /** The guild id (Discord) or the tenant id (Teams). */
+    readonly host: string;
+    /** Teams only: 1 to 50 team ids the API proved the person owns. Discord: null. */
+    readonly objectIds: readonly string[] | null;
+  },
+): Promise<ConnectorAccount | null> {
+  try {
+    return await withOrg(db, orgId, async (tx) => {
+      const [r] = await rowsOf<AccountRow>(
+        tx,
+        sql`select * from connect_connector_binding(${input.id}::uuid, ${input.userId}::uuid,
+              ${input.provider}, ${input.label}, ${input.host}, ${scopesParam(input.objectIds)}::text[])`,
+      );
+      if (r === undefined) throw new Error("connect_connector_binding returned no row");
+      return (r.id as string | null) === null ? null : accountOf(r);
     });
   } catch (e) {
     throw mapped(e);
@@ -192,12 +245,18 @@ const accountColumns = {
   revoked_at: connectorAccounts.revokedAt,
   read_scopes: connectorAccounts.readScopes,
   needs_reconnect_at: connectorAccounts.needsReconnectAt,
+  provider_account_id: connectorAccounts.providerAccountId,
+  allowed_object_ids: connectorAccounts.allowedObjectIds,
 };
+
+/** The providers of which an org holds one live account per host: a site, a guild, a tenant. */
+const PER_HOST: readonly ConnectorProvider[] = ["search_console", "discord", "teams"];
 
 /**
  * The live account of `orgId` at `provider`, or null. `tx` is inside `withOrg(orgId)`. For
- * `search_console` an org has one account per site: `host` (the canonical site URL) selects it,
- * and without it the answer is null. Every other provider ignores `host`.
+ * `search_console` an org has one account per site, and for `discord` and `teams` one per guild
+ * or tenant: `host` (the canonical site URL, the guild id, the tenant id) selects it, and without
+ * it the answer is null. Every other provider ignores `host`.
  */
 export async function connectorAccountFor(
   tx: Db,
@@ -205,7 +264,8 @@ export async function connectorAccountFor(
   provider: ConnectorProvider,
   host: string | null = null,
 ): Promise<ConnectorAccount | null> {
-  if (provider === "search_console" && host === null) return null;
+  const perHost = PER_HOST.includes(provider);
+  if (perHost && host === null) return null;
   const [r] = await tx
     .select(accountColumns)
     .from(connectorAccounts)
@@ -214,9 +274,7 @@ export async function connectorAccountFor(
         eq(connectorAccounts.orgId, orgId),
         eq(connectorAccounts.provider, provider),
         isNull(connectorAccounts.revokedAt),
-        provider === "search_console" && host !== null
-          ? eq(connectorAccounts.host, host)
-          : undefined,
+        perHost && host !== null ? eq(connectorAccounts.host, host) : undefined,
       ),
     );
   return r === undefined ? null : accountOf(r);
@@ -271,6 +329,10 @@ export interface ConnectorSecretRead {
   readonly sealed: SealedSecret;
   /** Shopify only: the read handles granted at connect; null or empty means no scope. */
   readonly readScopes: readonly ShopifyReadScope[] | null;
+  /** HubSpot and Mailchimp only: the provider's account id stored at connect. */
+  readonly providerAccountId: string | null;
+  /** Airtable and Mailchimp only: a read must name one of these, else `account_mismatch`. */
+  readonly allowedObjectIds: readonly string[] | null;
 }
 
 /**
@@ -294,6 +356,8 @@ export async function connectorSecretFor(
     nonce: Uint8Array;
     ciphertext: Uint8Array;
     read_scopes: string[] | null;
+    provider_account_id: string | null;
+    allowed_object_ids: string[] | null;
   }>(tx, sql`select * from connector_secret_for(${provider}, ${host})`);
   if (r === undefined) return null;
   return {
@@ -303,6 +367,8 @@ export async function connectorSecretFor(
     host: r.host,
     sealed: { keyId: r.key_id, nonce: r.nonce, ciphertext: r.ciphertext },
     readScopes: r.read_scopes as ShopifyReadScope[] | null,
+    providerAccountId: r.provider_account_id,
+    allowedObjectIds: r.allowed_object_ids,
   };
 }
 

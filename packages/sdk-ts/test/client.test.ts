@@ -54,6 +54,7 @@ async function callAll(client: LevyrailClient) {
   await client.budget.get({ currency: "USD" });
   await client.policy.get();
   await client.policy.publish({ document: {} } as never);
+  await client.policy.put({ if_version: null, document: {} } as never);
   await client.killSwitch.get();
   await client.killSwitch.set({ scope: "org", state: "on" } as never);
   await client.usage.get();
@@ -80,6 +81,7 @@ describe("routes", () => {
       "GET /v1/budget?currency=USD",
       "GET /v1/policy",
       "POST /v1/policy/versions",
+      "PUT /v1/policy",
       "GET /v1/kill-switch",
       "POST /v1/kill-switch",
       "GET /v1/usage",
@@ -192,6 +194,7 @@ describe("the routes are those of the OpenAPI document", () => {
           op["x-levyrail-audience"] !== "dashboard" &&
           op.operationId !== "getPublicReceipt" &&
           op.operationId !== "getReceiptKeys" &&
+          op.operationId !== "getAnchorAddresses" &&
           op.operationId !== "health",
       )
       .map(([method, op]) => ({

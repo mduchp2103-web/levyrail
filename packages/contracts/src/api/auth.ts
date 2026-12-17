@@ -4,6 +4,7 @@ import { PublicCostV1 } from "./cost.js";
 import { ActionTypeName } from "./delegated.js";
 import { MemberRole } from "./members.js";
 import { PublicUnsignedReason, ReceiptSignatures, checkSigningFields } from "./signed-receipt.js";
+import { ReceiptAnchors, checkAnchorFields } from "./receipt-anchor.js";
 
 /**
  * The public shapes of ADR-005 (docs/api-spec-v1.md §6): magic link, session, API keys, usage,
@@ -447,6 +448,12 @@ export const PublicReceiptV1 = z
      */
     signatures: ReceiptSignatures.optional(),
     unsigned_reason: PublicUnsignedReason.nullable().optional(),
+    /**
+     * Where each signature sits in a day's Merkle tree and that tree's record on chain (ADR-023
+     * §4.1; spec §6.6e). `planned`: absent until production anchors on mainnet; only with
+     * `signatures`.
+     */
+    anchors: ReceiptAnchors.optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -455,6 +462,7 @@ export const PublicReceiptV1 = z
       ctx.addIssue({ code: "custom", message, path });
     };
     checkSigningFields(r, fail);
+    checkAnchorFields(r, fail);
     for (const f of CMS_FIELDS)
       if ((r[f] !== undefined) !== cms)
         fail([f], cms ? `a ${CMS} receipt has ${f}` : `only a ${CMS} receipt has ${f}`);

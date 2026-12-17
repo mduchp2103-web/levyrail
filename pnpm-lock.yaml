@@ -127,6 +127,9 @@ importers:
       '@levyrail/money':
         specifier: workspace:*
         version: link:../../packages/money
+      '@levyrail/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk-ts
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -182,6 +185,9 @@ importers:
       '@levyrail/notify':
         specifier: workspace:*
         version: link:../../packages/notify
+      '@levyrail/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk-ts
       '@levyrail/taxid':
         specifier: workspace:*
         version: link:../../packages/taxid
@@ -315,6 +321,12 @@ importers:
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@noble/curves':
+        specifier: 1.9.7
+        version: 1.9.7
+      '@noble/hashes':
+        specifier: 1.8.0
+        version: 1.8.0
     devDependencies:
       '@solana/kit':
         specifier: 8.6.0
@@ -322,6 +334,9 @@ importers:
       '@x402/svm':
         specifier: 2.34.0
         version: 2.34.0(@solana/kit@8.6.0(typescript@6.0.3))(@solana/sysvars@8.6.0(typescript@6.0.3))(typescript@6.0.3)
+      viem:
+        specifier: 2.58.0
+        version: 2.58.0(typescript@6.0.3)(zod@4.6.7)
 
   packages/contracts:
     dependencies:

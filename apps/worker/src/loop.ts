@@ -9,6 +9,8 @@ import {
 } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import type { ChatSendReport } from "./chat-send.js";
+import type { WeeklyQueueReport } from "./weekly-report.js";
+import type { WebhookSendReport } from "./webhook-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 
@@ -77,6 +79,41 @@ export interface ChatSendSettings {
   readonly stopWaitMs?: number;
 }
 
+/** The weekly report is queued at start-up and then at most once per this interval, single flight. */
+export const WEEKLY_QUEUE_EVERY_MS = 600_000;
+
+/** The queueing of the weekly report e-mails (ADR-027 §2.3): idempotent, one transaction per org. */
+export interface WeeklyQueueSettings {
+  /** One pass over the orgs (`queueWeeklyReports`). */
+  readonly run: (db: Db) => Promise<WeeklyQueueReport>;
+}
+
+/** Webhook deliveries are sent at start-up and then at most once per this interval, single flight. */
+export const WEBHOOK_SEND_EVERY_MS = 2_000;
+/** On stop, the loop waits this long for a pass in flight (a request has a 10-second deadline). */
+export const WEBHOOK_SEND_STOP_WAIT_MS = 15_000;
+
+/** The sender of outbound webhooks (ADR-028 §2.5). */
+export interface WebhookSendSettings {
+  /** One pass over the due deliveries (`sendWebhooks` with the process's key and poster). */
+  readonly run: (db: Db) => Promise<WebhookSendReport>;
+  /** Replaced only in tests; default `WEBHOOK_SEND_STOP_WAIT_MS`. */
+  readonly stopWaitMs?: number;
+}
+
+/** On stop, the loop waits this long for an anchor pass in flight (ADR-023 §5.3). */
+export const ANCHOR_STOP_WAIT_MS = 15_000;
+
+/** The anchoring queue (ADR-023): one pass claims and runs due anchor jobs. */
+export interface AnchorLoopSettings {
+  /** `stopped()` turns true once the loop is told to stop: the pass then starts no further job. */
+  readonly run: (db: Db, stopped: () => boolean) => Promise<number>;
+  /** Default `ANCHOR_PASS_EVERY_MS` of anchor-pass.ts; replaced only in tests. */
+  readonly everyMs: number;
+  /** Replaced only in tests; default `ANCHOR_STOP_WAIT_MS`. */
+  readonly stopWaitMs?: number;
+}
+
 export interface LoopSettings {
   readonly leaseSeconds: number;
   readonly pollMs: number;
@@ -101,6 +138,21 @@ export interface LoopSettings {
    * `CHAT_SEND_EVERY_MS` and never while one is running. The loop does not wait for it.
    */
   readonly chat?: ChatSendSettings;
+  /**
+   * When set, the loop starts a queueing pass of the weekly report before a claim, at most once per
+   * `WEEKLY_QUEUE_EVERY_MS` and never while one is running. The loop does not wait for it.
+   */
+  readonly weekly?: WeeklyQueueSettings;
+  /**
+   * When set, the loop starts an anchor pass before a claim, at most once per `everyMs` and never
+   * while one is running. The loop does not wait for it.
+   */
+  readonly anchor?: AnchorLoopSettings;
+  /**
+   * When set, the loop starts a pass of the webhook sender before a claim, at most once per
+   * `WEBHOOK_SEND_EVERY_MS` and never while one is running. The loop does not wait for it.
+   */
+  readonly webhooks?: WebhookSendSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -122,7 +174,16 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
 function report(
-  what: "claim" | "job" | "housekeeping" | "anomaly scan" | "chat send",
+  what:
+    | "claim"
+    | "job"
+    | "housekeeping"
+    | "anomaly scan"
+    | "chat send"
+    | "webhook send"
+    | "weekly queue"
+    | "signing"
+    | "anchor",
   e: unknown,
   kind?: string,
 ): void {
@@ -169,7 +230,56 @@ export async function runLoop(
   // The pass in flight, if any: single flight, so a slow provider costs one pass, never one per
   // poll, and two passes never hold claims of the same queue at once.
   let sending: Promise<void> | undefined;
+  let lastQueued: number | undefined;
+  // The queueing pass in flight, if any: single flight, as for the chat sender.
+  let queueing: Promise<void> | undefined;
+  // The same for the webhook pass: a slow receiver costs one pass, never one per poll, and two
+  // passes never hold the claims of the same deliveries at once.
+  let sendingHooks: Promise<void> | undefined;
+  let lastHooks: number | undefined;
+  let lastAnchor: number | undefined;
+  // The anchor pass in flight, if any: single flight, so two passes never hold anchor claims at once.
+  let anchoring: Promise<void> | undefined;
   while (!stopped()) {
+    const anc = settings.anchor;
+    if (anc !== undefined && anchoring === undefined) {
+      const at = deps.now().getTime();
+      if (lastAnchor === undefined || at - lastAnchor >= anc.everyMs || at < lastAnchor) {
+        lastAnchor = at;
+        // Never a gate for the other jobs; a failure is said once, by class.
+        anchoring = anc
+          .run(deps.db, stopped)
+          .then(() => undefined)
+          .catch((e: unknown) => {
+            report("anchor", e);
+          })
+          .finally(() => {
+            anchoring = undefined;
+          });
+      }
+    }
+    const wh = settings.webhooks;
+    if (wh !== undefined && sendingHooks === undefined) {
+      const at = deps.now().getTime();
+      if (lastHooks === undefined || at - lastHooks >= WEBHOOK_SEND_EVERY_MS || at < lastHooks) {
+        lastHooks = at;
+        // Counts only: never a URL, a secret or an event's content.
+        sendingHooks = wh
+          .run(deps.db)
+          .then((r) => {
+            if (r.delivered + r.retry + r.failed + r.unknown + r.alreadyClosed + r.unrecorded > 0)
+              console.log(
+                `worker webhook send: delivered=${String(r.delivered)} retry=${String(r.retry)} failed=${String(r.failed)} unknown=${String(r.unknown)} already_closed=${String(r.alreadyClosed)} unrecorded=${String(r.unrecorded)}`,
+              );
+          })
+          .catch((e: unknown) => {
+            report("webhook send", e);
+          })
+          .finally(() => {
+            sendingHooks = undefined;
+          });
+      }
+    }
     const ch = settings.chat;
     if (ch !== undefined && sending === undefined) {
       const at = deps.now().getTime();
@@ -191,6 +301,31 @@ export async function runLoop(
           })
           .finally(() => {
             sending = undefined;
+          });
+      }
+    }
+    const wk = settings.weekly;
+    if (wk !== undefined && queueing === undefined) {
+      const at = deps.now().getTime();
+      // One attempt per interval; a clock that stepped backwards queues again at once.
+      if (lastQueued === undefined || at - lastQueued >= WEEKLY_QUEUE_EVERY_MS || at < lastQueued) {
+        lastQueued = at;
+        // Never a gate for the jobs. The line holds counts only (never an address or an org) and
+        // is written only when a row was queued or an org failed; a failure is said once, by class,
+        // and the next interval tries again (queueing a week twice inserts nothing).
+        queueing = wk
+          .run(deps.db)
+          .then((r) => {
+            if (r.queued > 0 || r.failedOrgs > 0)
+              console.log(
+                `worker weekly report queue: orgs=${String(r.orgs)} queued=${String(r.queued)} failed_orgs=${String(r.failedOrgs)}`,
+              );
+          })
+          .catch((e: unknown) => {
+            report("weekly queue", e);
+          })
+          .finally(() => {
+            queueing = undefined;
           });
       }
     }
@@ -290,6 +425,15 @@ export async function runLoop(
         if (stopped()) break;
       }
     }
+    // ADR-018a §2.2: the signing key's row is read at start and at most every 10 minutes while
+    // signing is off; kindsFor claims signing jobs only while it is on.
+    if (deps.signing !== undefined) {
+      try {
+        await deps.signing.gate.refresh(deps.db, deps.now());
+      } catch (e) {
+        report("signing", e);
+      }
+    }
     // Taken after the heartbeat, so the lease of this claim starts now.
     const claimedAt = deps.now();
     let claimed: Awaited<ReturnType<typeof claimJobs>>;
@@ -329,18 +473,20 @@ export async function runLoop(
     }
     if (claimed.length === 0) await wait(settings.pollMs, signal);
   }
-  // A pass in flight has claimed rows (recorded as `unknown`, hard rule 5) and may be between a
-  // provider's answer and its verdict. Give it a bounded time to write what it knows before the
-  // caller closes the pool; what it does not write stays `unknown` and is never sent again.
-  const inFlight = sending;
-  if (inFlight !== undefined) {
-    // Aborted once the race is over, so the timer does not keep the process alive.
-    const over = new AbortController();
-    await Promise.race([
-      inFlight,
-      pause(settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS, over.signal),
-    ]);
-    over.abort();
-  }
+  // An anchor pass in flight may be between recording an attempt and sending it; the chat pass
+  // and the webhook pass have claimed rows (recorded as `unknown`, hard rule 5) and may be between
+  // a provider's answer and its verdict. Each gets its own bounded time, all at once: one after
+  // the other they could outlast the platform's shutdown delay. A send cut off after its record
+  // stays unknown and is never sent again; what a pass does not write stays `unknown`.
+  const over = new AbortController();
+  const bounded = (p: Promise<void> | undefined, ms: number) =>
+    p === undefined ? Promise.resolve() : Promise.race([p, pause(ms, over.signal)]);
+  await Promise.all([
+    bounded(anchoring, settings.anchor?.stopWaitMs ?? ANCHOR_STOP_WAIT_MS),
+    bounded(sending, settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
+    bounded(sendingHooks, settings.webhooks?.stopWaitMs ?? WEBHOOK_SEND_STOP_WAIT_MS),
+  ]);
+  // Aborted once all are over, so no timer keeps the process alive.
+  over.abort();
   return { jobs };
 }

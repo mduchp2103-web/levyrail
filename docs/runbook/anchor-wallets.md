@@ -17,13 +17,16 @@ chat, a pull request, an issue, a log or a test fixture.
 
 ## 1. What is configured
 
-| Variable                              | Secret | Service     | Meaning (ADR-023)                                                                                       |
-| ------------------------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------- |
-| `LEVYRAIL_ANCHOR_CHAINS`              | no     | worker      | Comma-separated CAIP-2 ids to anchor on (§5.1).                                                         |
-| `LEVYRAIL_ANCHOR_KEY_BASE`            | yes    | worker only | The anchor key of the Base wallet (§5.4). `sync: false`.                                                |
-| `LEVYRAIL_ANCHOR_KEY_SOLANA`          | yes    | worker only | The anchor key of the Solana wallet (§5.4). `sync: false`.                                              |
-| `LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>` | no     | worker      | The balance floor of one chain, in its smallest unit (wei, lamports), parsed as `bigint` (§5.3 item 5). |
-| fee caps (names open, §8)             | no     | worker      | Base: max fee per gas. Solana: compute-unit price and limit (§5.3 item 6).                              |
+| Variable                               | Secret | Service     | Meaning (ADR-023)                                                                                             |
+| -------------------------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| `LEVYRAIL_ANCHOR_CHAINS`               | no     | worker only | Comma-separated CAIP-2 ids to anchor on (§5.1).                                                               |
+| `LEVYRAIL_ANCHOR_KEY_BASE`             | yes    | worker only | The anchor key of the Base wallet (§5.4). `sync: false`.                                                      |
+| `LEVYRAIL_ANCHOR_KEY_SOLANA`           | yes    | worker only | The anchor key of the Solana wallet (§5.4). `sync: false`.                                                    |
+| `LEVYRAIL_ANCHOR_MIN_BALANCE_BASE`     | no     | worker only | The balance floor of the Base wallet, in wei, a `bigint` (`^[0-9]{1,30}$`; `0` allowed) (§5.3 item 5).        |
+| `LEVYRAIL_ANCHOR_MIN_BALANCE_SOLANA`   | no     | worker only | The balance floor of the Solana wallet, in lamports (same rule).                                              |
+| `LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE` | no     | worker only | Base fee cap, wei per gas, at least 1: a send whose `maxFeePerGas` would be above it is not made (`fee_cap`). |
+| `LEVYRAIL_ANCHOR_CU_PRICE_SOLANA`      | no     | worker only | Solana compute-unit price, micro-lamports per compute unit, 1 to 1,000,000.                                   |
+| `LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA`      | no     | worker only | Solana compute-unit limit, 1 to 100,000.                                                                      |
 
 `LEVYRAIL_ENV` must be exactly `production`, `staging` or `development` (docs/review-checklist.md §7); an unset or unknown value
 turns anchoring off. Only `production` may
@@ -34,10 +37,20 @@ anchor on a mainnet, and it may anchor only there; every other environment refus
 | production  | `eip155:8453,solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`                                |
 | staging     | `eip155:84532,solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (Base Sepolia, Solana devnet) |
 
-A refused configuration (a test network in production, a mainnet elsewhere) turns anchoring off, and a floor or fee cap that does
-not parse turns off that chain only (ADR-023 §5.3 items 5 and 6). Either way there is a log line and a `/ready` detail, and
+A refused configuration (a test network in production, a mainnet elsewhere) turns anchoring off, and a floor or fee cap that is unset,
+does not parse or is out of range turns off that chain only (ADR-023 §5.3 items 5 and 6). Either way there is a log line and a `/ready` detail, and
 nothing falls back to another network. The keys and the floors are on the **worker only**: no other service (API, MCP, migrate,
 probe, backup) gets them (rule 16).
+
+The two compute-unit bounds are those of the signer (`MAX_ANCHOR_COMPUTE_UNITS` 100,000 and `MAX_ANCHOR_UNIT_PRICE` 1,000,000): a value
+above them turns Solana off with `anchor_chain_off` and `reason=cu_limit_solana` or `reason=cu_price_solana`.
+
+**Provider checklist for the Base sources** (applies once the worker's anchor wiring is released; until then the worker ignores them). Each
+source must answer `eth_getTransactionReceipt` with the OP-stack field `l1Fee`. A source without it makes every anchor read unusable, so
+nothing is ever recorded as anchored and the attempt goes `unknown` after 24 hours. That fails closed (the fee is stored with the anchor,
+ADR-023 §5.3 item 8), but check it when you choose a provider. The sender also needs `eth_chainId`, `eth_getBalance`,
+`eth_feeHistory`, `eth_estimateGas`, `eth_sendRawTransaction`, and `eth_getTransactionCount` for the nonce at `finalized` (never `pending`);
+the reads use `eth_getTransactionReceipt` and `eth_getBlockByNumber` at `finalized`.
 
 Chain reads use the same sources as the x402 check (`LEVYRAIL_CHAIN_RPC_*`, docs/runbook/x402-chain-sources.md). **No new
 variable holds a URL.** `anchored` needs two independent sources to agree; with one usable source an anchor is at best `pending`.
@@ -63,7 +76,7 @@ ADR-023 asks this runbook for "target and cap". Proposed defaults, to be confirm
    read before go-live, never taken from the ADR or from a provider's page. **A test network does not predict mainnet cost** (gas
    price and, on Base, the L1 data fee differ): use the staging numbers only for the number of sends per day, price them with
    current mainnet fee data, start production with a conservative float, and re-measure in the first production week.
-2. **Floor** (`LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>`): about 7 days of measured cost, plus the fee cap of one send. Below it the job
+2. **Floor** (`LEVYRAIL_ANCHOR_MIN_BALANCE_BASE` and `_SOLANA`): about 7 days of measured cost, plus the fee cap of one send. Below it the job
    does not send (§4).
 3. **Target after a top-up:** about 30 days of measured cost.
 4. **Cap:** about 60 days of measured cost. Do not hold more in an online wallet than the cap; the wallet is an operating float, not
@@ -87,6 +100,10 @@ attempt follows once the balance is back above the floor. Solana is not affected
 
 If the alert repeats within a day of a top-up, the balance is falling faster than the float of §3 assumed: read the fees paid
 since the last top-up before topping up again, and look for the key alert of §5 first.
+
+**Log lines of the worker's anchor wiring** (they exist once that wiring is released; the alerts themselves are the `anchor_alert reason=…` lines): `anchor_off reason=no_chains|levyrail_env|chains_malformed|test_network_in_production|mainnet_outside_production`;
+`anchor_chain_off chain=… reason=…` (one chain off; the reasons include `two_sources_needed`, `cu_limit_solana` and `cu_price_solana`); `anchor_source_refused chain=… variable=… label=… problem=malformed|not_https|same_label|same_host`
+(a read source that is refused, so a chain may have fewer than two); `anchor_chain_on chain=…`; `anchor_job_error kind=… error=<class> [SQLSTATE]`.
 
 ## 5. Base anchor `unknown`, or the key alert `nonce_consumed`
 
@@ -161,7 +178,7 @@ To move to a new address (a leaked key, or a planned change):
 
 ## 7. Go-live (production)
 
-- [ ] `LEVYRAIL_ENV=production`, the floors and the fee caps are set on the production worker, and the `render.yaml` entries (§8) are merged.
+- [ ] `LEVYRAIL_ENV=production`, the floors and the fee caps are set on the production worker, and the worker PR that reads them (ADR-023 §10 PR 4) is deployed. The `render.yaml` entries exist (all `sync: false`, worker only), but the worker does not read them until that PR is merged.
 - [ ] Two independent chain read sources per network are configured and healthy (docs/runbook/x402-chain-sources.md).
 - [ ] Staging has anchored on Base Sepolia and Solana devnet for **a week without an `unknown`** (ADR-023 §10).
 - [ ] The cost per day is measured and the three numbers of §3 are written down and approved by the maintainer.
@@ -172,12 +189,9 @@ To move to a new address (a leaked key, or a planned change):
 
 ## 8. Not fixed yet (to be defined; this page is updated in the same PR)
 
-- Names of the fee-cap variables and their parse rules (C1, worker PR, ADR-023 §5.3 item 6).
+- Where the addresses document is stored and how a rotation is entered (C2's route PR, once C3's contract is merged).
 - The format of `LEVYRAIL_ANCHOR_KEY_*` and the key-generation commands (C1).
 - The ops role and script that call `record_anchor_manual` (actions `clear_key_alert`, rebroadcast, replacement), and the exact read
   of `receipt_anchor_attempts` (C1, ADR-023 §6).
-- The suffix `<CHAIN>` of `LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>` (C1).
-- Where the addresses document is stored and how a rotation is entered (C2's route PR, once C3's contract is merged).
 - How the maintainer sweeps or moves a float safely (§5.2), and the backup retention window that ADR-023 §6 leaves to this
   runbook for erased salts (C1 states the backup facts; C2 writes them here).
-- The `render.yaml` entries (`sync: false`, worker only) and their test (C2, ADR-023 §10 PR 5).

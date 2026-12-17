@@ -362,7 +362,13 @@ describe("landing pages: what the page may and may not say", () => {
     for (const page of pages) {
       const t = text(read(page));
       // /about names the tester's provider, as the founder approved (#278 7554223211)
-      const named = page === "about.html" ? t.replace(/OpenAI Codex/g, "") : t;
+      // connect-*.html name the agent each page explains, as plain text (ops #1 7750312832)
+      const named =
+        page === "about.html"
+          ? t.replace(/OpenAI Codex/g, "")
+          : /^connect-[a-z0-9-]+\.html$/.test(page)
+            ? t.replace(/\b(Claude|Codex|ChatGPT|Copilot)\b/gi, "")
+            : t;
       expect(named, page).not.toMatch(
         /\b(Claude|Codex|ChatGPT|Copilot|AI-written|written by AI)\b/i,
       );

@@ -43,8 +43,12 @@ import { registerNotificationSettingsRoutes } from "./routes/notification-settin
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
 import { registerOnboardingRoutes } from "./routes/onboarding.js";
 import { registerReportBrandingRoutes } from "./routes/report-branding.js";
+import { registerWebhookDeliveryRoutes } from "./routes/webhook-deliveries.js";
+import { registerWebhookRoutes } from "./routes/webhooks.js";
+import { registerReportExportRoutes } from "./routes/report-export.js";
 import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
+import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
@@ -158,6 +162,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
             ? {}
             : { verifyIpPerHour: verify.verifyIpPerHour }),
           signupsPerIpDay: verify.signupsPerIpDay,
+          ...(verify.signupsOpen === undefined ? {} : { signupsOpen: verify.signupsOpen }),
           freeBudgetMicros: verify.freeBudgetMicros,
           ...(deps.auth.hitTimeoutMs === undefined ? {} : { hitTimeoutMs: deps.auth.hitTimeoutMs }),
           ...(deps.auth.logger === undefined ? {} : { logger: deps.auth.logger }),
@@ -178,6 +183,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     registerOAuthLoginStart(app as unknown as Hono, signIn.auth, deps.oauthLogin, signIn.secret);
     registerOAuthLoginCallback(app as unknown as Hono, signIn.auth, deps.oauthLogin, signIn.secret);
   }
+  // ADR-022 §4: one route, own gate (the human check); it answers 503 until that check is configured.
+  if (deps.planReservations !== undefined)
+    registerPlanReservationRoute(app as unknown as Hono, deps.planReservations);
   if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
   // The same secret and the same gate as the outbox; it also needs the per-IP settings it reports on.
   if (deps.e2eOutbox !== undefined && deps.rateLimit !== undefined)
@@ -252,6 +260,12 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerPublicReceiptRoute(app, deps);
   registerReceiptKeysRoute(app, deps);
   if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
+  // The audit export reads and records through its store only (ADR-027 §2.7).
+  if (deps.reportExport !== undefined) registerReportExportRoutes(app, deps, deps.reportExport);
+  // The webhook endpoints (ADR-028 §2.6): only with their store, which needs the vault key.
+  if (deps.webhooks !== undefined) registerWebhookRoutes(app, deps, deps.webhooks);
+  if (deps.webhooks !== undefined && deps.webhookDeliveries !== undefined)
+    registerWebhookDeliveryRoutes(app, deps, deps.webhooks, deps.webhookDeliveries);
   // The clients of an account (ADR-005 §12): only with their store, as the branding.
   if (deps.clients !== undefined) registerClientRoutes(app, deps, deps.clients);
   // E-mail checks send mail: they exist only with a sender and the dashboard origin (§4.15).
