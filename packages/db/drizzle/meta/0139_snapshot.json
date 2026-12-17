@@ -1,6 +1,6 @@
 {
-  "id": "a39962d2-e1da-4e90-95dc-4db5cebf7e3b",
-  "prevId": "83996e1d-d3c7-416b-93ae-9ad2b2e5e87d",
+  "id": "0ed524f6-bc5a-47f3-a669-f0d91101ac4a",
+  "prevId": "d36e7a4b-a14f-4574-8637-b60a1109f697",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3885,15 +3885,11 @@
       "checkConstraints": {
         "connector_account_events_kind_known": {
           "name": "connector_account_events_kind_known",
-          "value": "\"connector_account_events\".\"kind\" IN ('connector.needs_reconnect', 'connector.moved')"
+          "value": "\"connector_account_events\".\"kind\" IN ('connector.needs_reconnect')"
         },
         "connector_account_events_reason_known": {
           "name": "connector_account_events_reason_known",
-          "value": "\"connector_account_events\".\"reason\" IN ('invalid_grant', 'owner_connect')"
-        },
-        "connector_account_events_kind_reason": {
-          "name": "connector_account_events_kind_reason",
-          "value": "(\"connector_account_events\".\"kind\" = 'connector.moved') = (\"connector_account_events\".\"reason\" = 'owner_connect')"
+          "value": "\"connector_account_events\".\"reason\" IN ('invalid_grant')"
         }
       },
       "isRLSEnabled": false
@@ -3942,12 +3938,6 @@
         "released_at": {
           "name": "released_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "released_reason": {
-          "name": "released_reason",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -4054,10 +4044,6 @@
         "connector_account_objects_released": {
           "name": "connector_account_objects_released",
           "value": "\"connector_account_objects\".\"released_at\" IS NULL OR \"connector_account_objects\".\"released_at\" >= \"connector_account_objects\".\"created_at\""
-        },
-        "connector_account_objects_released_reason": {
-          "name": "connector_account_objects_released_reason",
-          "value": "(\"connector_account_objects\".\"released_at\" IS NULL AND \"connector_account_objects\".\"released_reason\" IS NULL)\n        OR (\"connector_account_objects\".\"released_at\" IS NOT NULL AND \"connector_account_objects\".\"released_reason\" IN ('revoked', 'moved'))"
         }
       },
       "isRLSEnabled": false
@@ -4148,12 +4134,6 @@
         "allowed_object_ids": {
           "name": "allowed_object_ids",
           "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "revoked_reason": {
-          "name": "revoked_reason",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -4329,7 +4309,7 @@
         },
         "connector_accounts_revoked": {
           "name": "connector_accounts_revoked",
-          "value": "(\"connector_accounts\".\"revoked_at\" IS NULL AND \"connector_accounts\".\"revoked_by_user_id\" IS NULL AND \"connector_accounts\".\"revoked_reason\" IS NULL)\n        OR (\"connector_accounts\".\"revoked_at\" IS NOT NULL AND \"connector_accounts\".\"revoked_by_user_id\" IS NOT NULL AND \"connector_accounts\".\"revoked_reason\" IS NULL)\n        OR (\"connector_accounts\".\"revoked_at\" IS NOT NULL AND \"connector_accounts\".\"revoked_by_user_id\" IS NULL AND \"connector_accounts\".\"revoked_reason\" = 'moved' AND \"connector_accounts\".\"provider\" IN ('teams', 'discord'))"
+          "value": "(\"connector_accounts\".\"revoked_at\" IS NULL) = (\"connector_accounts\".\"revoked_by_user_id\" IS NULL)"
         }
       },
       "isRLSEnabled": false

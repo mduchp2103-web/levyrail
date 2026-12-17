@@ -91,6 +91,116 @@ export async function setWebhookEndpointActive(
 }
 
 /**
+ * "Send a test" (ADR-028 §2.6) for `userId`, an admin or owner of the endpoint's org: one
+ * `webhook.ping` event and exactly one pending delivery, to this endpoint only. Returns the event
+ * id (`ping:<uuid>`). A switched-off endpoint raises P0001 `endpoint_inactive`; another org's or an
+ * unknown endpoint P0002; a lower role 42501. Run it in a READ COMMITTED transaction.
+ */
+export async function sendWebhookPing(db: Db, endpointId: string, userId: string): Promise<string> {
+  const result: unknown = await db.execute(
+    sql`select send_webhook_ping(${endpointId}::uuid, ${userId}::uuid) as id`,
+  );
+  const id = (result as { rows: { id: string }[] }).rows[0]?.id;
+  if (id === undefined) throw new Error("send_webhook_ping returned no row");
+  return id;
+}
+
+/**
+ * A person's resend (ADR-028 §2.5): one new `pending` row for the pair when its current state is
+ * `failed` or `unknown` (`resent`), else `not_resendable`; of two concurrent presses one resends.
+ * A pair with no delivery row, or of another org, raises P0002. Run it in a READ COMMITTED
+ * transaction.
+ */
+export async function resendWebhookDelivery(
+  db: Db,
+  eventId: string,
+  endpointId: string,
+  userId: string,
+): Promise<"resent" | "not_resendable"> {
+  const result: unknown = await db.execute(
+    sql`select resend_webhook_delivery(${eventId}, ${endpointId}::uuid, ${userId}::uuid) as r`,
+  );
+  const r = (result as { rows: { r: string }[] }).rows[0]?.r;
+  if (r !== "resent" && r !== "not_resendable")
+    throw new Error("resend_webhook_delivery: no answer");
+  return r;
+}
+
+/** The current state of one (event, endpoint) pair, as the deliveries list shows it (§2.6). */
+export interface WebhookDeliveryState {
+  readonly eventId: string;
+  readonly eventType: string;
+  readonly endpointId: string;
+  readonly state: string;
+  readonly attempt: number;
+  readonly lastStatus: number | null;
+  /** Closed; `blocked_host`, `blocked_address` and `dns` come back as `destination_refused`. */
+  readonly error: string | null;
+  /** For display (milliseconds). Page with `cursor`, never with this. */
+  readonly occurredAt: Date;
+  readonly nextAttemptAt: Date | null;
+  /** This row as the cursor of the next page, its time at the database's full precision. */
+  readonly cursor: WebhookDeliveryCursor;
+}
+
+/**
+ * The cursor of the next page: the last row's time, event id and endpoint id. `at` is the
+ * stored time as text in microseconds (a `Date` would floor it to the millisecond and skip a row
+ * stored less than a millisecond before the last one); pass it back unchanged.
+ */
+export interface WebhookDeliveryCursor {
+  readonly at: string;
+  readonly eventId: string;
+  readonly endpointId: string;
+}
+
+/**
+ * The deliveries list of the session's org (call inside `withOrg`): the current row of each pair,
+ * newest first, filtered by endpoint and state, `limit` (1 to 100) rows after `after`.
+ */
+export async function webhookDeliveryStates(
+  db: Db,
+  q: {
+    readonly endpointId?: string | null;
+    readonly state?: string | null;
+    readonly limit: number;
+    readonly after?: WebhookDeliveryCursor | null;
+  },
+): Promise<WebhookDeliveryState[]> {
+  const a = q.after ?? null;
+  const result: unknown = await db.execute(
+    sql`select s.*, to_char(s.occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+          from webhook_delivery_states(${q.endpointId ?? null}::uuid, ${q.state ?? null},
+          ${q.limit}::int, ${a?.at ?? null}::timestamptz, ${a?.eventId ?? null},
+          ${a?.endpointId ?? null}::uuid) s`,
+  );
+  type Row = {
+    event_id: string;
+    event_type: string;
+    endpoint_id: string;
+    state: string;
+    attempt: number;
+    last_status: number | null;
+    error: string | null;
+    occurred_at: Date | string;
+    next_attempt_at: Date | string | null;
+    at: string;
+  };
+  return (result as { rows: Row[] }).rows.map((r) => ({
+    eventId: r.event_id,
+    eventType: r.event_type,
+    endpointId: r.endpoint_id,
+    state: r.state,
+    attempt: r.attempt,
+    lastStatus: r.last_status,
+    error: r.error,
+    occurredAt: new Date(r.occurred_at),
+    nextAttemptAt: r.next_attempt_at === null ? null : new Date(r.next_attempt_at),
+    cursor: { at: r.at, eventId: r.event_id, endpointId: r.endpoint_id },
+  }));
+}
+
+/**
  * Outbox: stores the event and one pending delivery per matching active endpoint. Call inside
  * the transaction that made the change, so the event exists if and only if the change does.
  * The same event id again is `duplicate`.

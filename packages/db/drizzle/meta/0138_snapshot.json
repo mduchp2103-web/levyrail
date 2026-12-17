@@ -1,6 +1,6 @@
 {
-  "id": "83996e1d-d3c7-416b-93ae-9ad2b2e5e87d",
-  "prevId": "68564fe7-27e1-4732-9d03-88c1ee917513",
+  "id": "d36e7a4b-a14f-4574-8637-b60a1109f697",
+  "prevId": "a075992a-d4a4-47a3-9902-3cfa0dc4e9ed",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3894,160 +3894,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.connector_account_objects": {
-      "name": "connector_account_objects",
-      "schema": "",
-      "columns": {
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "host": {
-          "name": "host",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "object_id": {
-          "name": "object_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "released_at": {
-          "name": "released_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "connector_account_objects_live_unique": {
-          "name": "connector_account_objects_live_unique",
-          "columns": [
-            {
-              "expression": "provider",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "host",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "object_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"connector_account_objects\".\"released_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "connector_account_objects_org_idx": {
-          "name": "connector_account_objects_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "connector_account_objects_org_id_organizations_id_fk": {
-          "name": "connector_account_objects_org_id_organizations_id_fk",
-          "tableFrom": "connector_account_objects",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "connector_account_objects_account_fk": {
-          "name": "connector_account_objects_account_fk",
-          "tableFrom": "connector_account_objects",
-          "tableTo": "connector_accounts",
-          "columnsFrom": [
-            "account_id",
-            "org_id",
-            "provider",
-            "host"
-          ],
-          "columnsTo": [
-            "id",
-            "org_id",
-            "provider",
-            "host"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "connector_account_objects_pk": {
-          "name": "connector_account_objects_pk",
-          "columns": [
-            "account_id",
-            "object_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "connector_account_objects_provider": {
-          "name": "connector_account_objects_provider",
-          "value": "\"connector_account_objects\".\"provider\" = 'teams'"
-        },
-        "connector_account_objects_object": {
-          "name": "connector_account_objects_object",
-          "value": "\"connector_account_objects\".\"object_id\" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
-        },
-        "connector_account_objects_released": {
-          "name": "connector_account_objects_released",
-          "value": "\"connector_account_objects\".\"released_at\" IS NULL OR \"connector_account_objects\".\"released_at\" >= \"connector_account_objects\".\"created_at\""
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.connector_accounts": {
       "name": "connector_accounts",
       "schema": "",
@@ -4260,16 +4106,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "credential_ref"
-          ]
-        },
-        "connector_accounts_id_org_provider_host": {
-          "name": "connector_accounts_id_org_provider_host",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "org_id",
-            "provider",
-            "host"
           ]
         }
       },

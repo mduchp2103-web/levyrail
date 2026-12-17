@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0137, connector set B (levyrail-ops #1 7790102240; issue #1570 part A),
+// REAL POSTGRES: migration 0138, connector set B (levyrail-ops #1 7790102240; issue #1570 part A),
 // under role levyrail_app. Every case makes its own two tenants (A, B), each with its own site,
 // agent, user and session.
 import { sql } from "drizzle-orm";
@@ -22,7 +22,7 @@ const GUILD = (k: number) => `1${String(k).padStart(17, "0")}`;
 const TENANT = (k: number) => `0000000${k}-0000-4000-8000-000000000000`;
 
 describePg(
-  "connector set B: HubSpot, Airtable, Mailchimp, Discord, Teams (0137, real Postgres)",
+  "connector set B: HubSpot, Airtable, Mailchimp, Discord, Teams (0138, real Postgres)",
   () => {
     let pgx: FreshPostgres;
     let app: Db;
