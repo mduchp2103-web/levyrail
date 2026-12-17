@@ -221,6 +221,7 @@ export interface BlueskyReadRequest {
   readonly provider: "bluesky";
   readonly operation: "post";
   readonly params: BlueskyReadParams;
+  readonly action_id: string;
 }
 
 /**
