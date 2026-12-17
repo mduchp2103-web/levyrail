@@ -109,11 +109,17 @@ A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `ap
 Template §5 items 1–10 (item 4 and item 9 read as "no credential exists"), and:
 
 1. A PDS `cid` different from the AppView's is `ambiguous`.
-2. A `createdAt` before the token with an `indexedAt` after it passes; a `createdAt` after with an
-   `indexedAt` before it fails `object_older_than_token`.
+2. A `createdAt` in an earlier second than the token with an `indexedAt` after it passes; a
+   `createdAt` after it with an `indexedAt` in an earlier second than the token fails
+   `object_older_than_token`; a post at the token's own millisecond passes.
 3. A DID document pointing at a private address or redirecting is refused before any read.
 4. The connect code is read once, expires after 30 minutes, and another DID's profile with the
    same code does not connect.
+5. A SHA-256 of the post text that differs from the plan's `text_sha256` is `mismatch` on `text`.
+6. A `did:web` with a path (`did:web:host:path`) is `422 invalid_payload`.
+7. A record key of `.` or `..` is `invalid_plan`.
+8. A truncated list, an unreadable token time, no plan, an item not found and an item not seen
+   each end `unknown` with their own reason.
 
 ## 10. Runbook for the maintainer
 

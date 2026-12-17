@@ -148,6 +148,29 @@ describe("notification settings", () => {
     expect(events(["approval_pending"])).toBe(false);
   });
 
+  it("takes weekly_report on an email destination only (ADR-027 §2.4 item 1)", () => {
+    const email = { channel: "email", destination: "ops@example.com", enabled: true };
+    const on = (d: object, events: unknown) => put({ ...body, destinations: [{ ...d, events }] });
+    expect(on(email, ["weekly_report"])).toBe(true);
+    expect(
+      on(email, ["anomaly_alert", "kill_switch_on", "verification_mismatch", "weekly_report"]),
+    ).toBe(true);
+    expect(on(email, ["weekly_report", "weekly_report"])).toBe(false);
+    expect(on(dest, ["weekly_report"])).toBe(false);
+    expect(on(dest, ["anomaly_alert", "weekly_report"])).toBe(false);
+    expect(on({ ...dest, channel: "slack", destination: "C0123ABCD" }, ["weekly_report"])).toBe(
+      false,
+    );
+    const answer = (channel: string, destination: string) =>
+      NotificationSettings.safeParse({
+        chat_enabled: true,
+        chat_ceiling: null,
+        destinations: [{ id: ID, channel, destination, events: ["weekly_report"], enabled: true }],
+      }).success;
+    expect(answer("email", "ops@example.com")).toBe(true);
+    expect(answer("telegram", "-1001234567890")).toBe(false);
+  });
+
   it("allows at most 20 destinations", () => {
     expect(put({ ...body, destinations: Array.from({ length: 20 }, () => dest) })).toBe(true);
     expect(put({ ...body, destinations: Array.from({ length: 21 }, () => dest) })).toBe(false);
