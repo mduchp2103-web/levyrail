@@ -307,21 +307,21 @@ rule 10).
 
 ## Gate summary
 
-| Sentence | Gate (on production)                                                                  | Status today                                                 |
-| -------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| V1       | `verify` job live with `rest_readback`, `public_url`, `http_check`                    | Code merged; LEV-013 open; not on production                 |
-| V2       | V1 + receipt showing stored check results                                             | Code merged; LEV-013 open; not on production                 |
-| V3       | V1 + evidence level and UNKNOWN review path in the dashboard                          | Code merged; LEV-013 open; not on production                 |
-| S1       | `receipt_sign` job signing every eligible receipt; `signatures[]` served (§6.6d)      | Signer wired behind its gate (#1487); off on production      |
-| S2       | S1 + `GET /.well-known/levyrail-receipt-keys.json` live + verifiers on npm and PyPI   | TS and Python verifiers, JWKS route merged; none published   |
-| S3       | As S1                                                                                 | Specified; payload schema merged; nothing signed             |
-| A1       | Daily batch and `anchor_send` on Base and Solana mainnet; anchor addresses published  | Migrations 0121–0123 merged; jobs planned for 22/12          |
-| A2       | A1 + `checkAnchorOnChain` published                                                   | Specified only                                               |
-| A3       | A2 + `untrusted_from` in the JWKS and `key_revoked_anchored_before` in both libraries | Specified only                                               |
-| R1       | Receipt standard §9: signed payload and verifiers live                                | Specified only (#1375)                                       |
-| R2       | Verifiers released on npm and PyPI under Apache-2.0                                   | Licence #1365; TS #1395 and Python #1488, #1493; unpublished |
-| R3       | Shared test vectors merged and licensed                                               | Partly merged (receipt vectors; anchor vectors planned)      |
-| X1       | Worker runs `chain_payment` on Base mainnet; receipt `x402` block live                | Readers and judges merged; not wired; not on production      |
-| X2       | X1 + Solana mainnet check + Solana USDC on the asset list                             | Solana reader merged (#1467); asset not listed; not wired    |
-| W1       | Report, branding and printable page live per client                                   | Routes and web pages merged; not on production               |
-| E1       | ADR-012 accepted; `vat` block filled on production receipts                           | Code merged; ADR Proposed; not on production                 |
+| Sentence | Gate (on production)                                                                  | Status today                                                    |
+| -------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| V1       | `verify` job live with `rest_readback`, `public_url`, `http_check`                    | Code merged; LEV-013 open; not on production                    |
+| V2       | V1 + receipt showing stored check results                                             | Code merged; LEV-013 open; not on production                    |
+| V3       | V1 + evidence level and UNKNOWN review path in the dashboard                          | Code merged; LEV-013 open; not on production                    |
+| S1       | `receipt_sign` job signing every eligible receipt; `signatures[]` served (§6.6d)      | Signer wired behind its gate (#1487); none signed on production |
+| S2       | S1 + `GET /.well-known/levyrail-receipt-keys.json` live + verifiers on npm and PyPI   | TS and Python verifiers, JWKS route merged; none published      |
+| S3       | As S1                                                                                 | Specified; payload schema merged; nothing signed                |
+| A1       | Daily batch and `anchor_send` on Base and Solana mainnet; anchor addresses published  | Migrations 0121–0123 merged; jobs planned for 22/12             |
+| A2       | A1 + `checkAnchorOnChain` published                                                   | Specified only                                                  |
+| A3       | A2 + `untrusted_from` in the JWKS and `key_revoked_anchored_before` in both libraries | Specified only                                                  |
+| R1       | Receipt standard §9: signed payload and verifiers live                                | Specified only (#1375)                                          |
+| R2       | Verifiers released on npm and PyPI under Apache-2.0                                   | Licence #1365; TS #1395 and Python #1488, #1493; unpublished    |
+| R3       | Shared test vectors merged and licensed                                               | Partly merged (receipt vectors; anchor vectors planned)         |
+| X1       | Worker runs `chain_payment` on Base mainnet; receipt `x402` block live                | Readers and judges merged; not wired; not on production         |
+| X2       | X1 + Solana mainnet check + Solana USDC on the asset list                             | Solana reader merged (#1467); asset not listed; not wired       |
+| W1       | Report, branding and printable page live per client                                   | Routes and web pages merged; not on production                  |
+| E1       | ADR-012 accepted; `vat` block filled on production receipts                           | Code merged; ADR Proposed; not on production                    |
