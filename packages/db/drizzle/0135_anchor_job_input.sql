@@ -9,7 +9,8 @@
 --   chain come from the job, never from a parameter.
 -- * It returns the batch's record fields (period, tree_size, root: what the record of §5.1 holds)
 --   and the (batch, chain)'s attempts that are not final (anchor_attempt_final, 0125), oldest
---   first, one row each. With none, one row with the batch fields and the attempt columns null.
+--   first, one row each, with last_state: the state of the latest event about that attempt (null
+--   when there is none yet). With none, one row with the batch fields and the attempt columns null.
 --   anchored is true when the (batch, chain) already has an anchored event: there is then nothing
 --   to send or read, and no attempt row follows (anchor_attempt_final is true for every attempt of
 --   an anchored (batch, chain)).
@@ -18,13 +19,14 @@
 --   sends again (rule 5). If that sent is refused (23514: the attempt has an event already), the
 --   job only finishes; it still never sends. The
 --   check job reads the attempts' transaction ids, and on Base the nonce and the record time (the
---   24-hour clock of unknown), on Solana the last valid block height.
+--   24-hour clock of unknown), on Solana the last valid block height. last_state tells it an
+--   attempt is unknown already, so it writes unknown once and goes on reading (§5.3 item 4).
 -- * raw_tx is not returned: no job sends recorded bytes again (a rebroadcast is a person's step,
 --   §5.3 item 4).
 CREATE FUNCTION anchor_job_input(p_job uuid, p_claim uuid)
 RETURNS TABLE (chain text, period date, tree_size integer, root bytea, anchored boolean,
   attempt_id uuid, attempt integer, from_address text, tx_id text, nonce bigint,
-  last_valid_block_height bigint, recorded_at timestamptz, sent_at timestamptz)
+  last_valid_block_height bigint, recorded_at timestamptz, sent_at timestamptz, last_state text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   j public.receipt_anchor_jobs%ROWTYPE;
@@ -42,13 +44,16 @@ BEGIN
     ), o AS (
       SELECT a.id AS o_id, a.attempt AS o_attempt, a.from_address AS o_from, a.tx_id AS o_tx,
              a.nonce AS o_nonce, a.last_valid_block_height AS o_height, a.recorded_at AS o_recorded,
-             a.sent_at AS o_sent
+             a.sent_at AS o_sent,
+             (SELECT e.state FROM public.receipt_anchor_events e
+               WHERE e.batch_id = a.batch_id AND e.chain = a.chain AND e.attempt_id = a.id
+               ORDER BY e.seq DESC LIMIT 1) AS o_state
         FROM public.receipt_anchor_attempts a
        WHERE a.batch_id = j.batch_id AND a.chain = j.chain
          AND NOT public.anchor_attempt_final(a.id)
     )
     SELECT j.chain, b.b_period, b.b_size, b.b_root, b.b_done, o.o_id, o.o_attempt, o.o_from,
-           o.o_tx, o.o_nonce, o.o_height, o.o_recorded, o.o_sent
+           o.o_tx, o.o_nonce, o.o_height, o.o_recorded, o.o_sent, o.o_state
       FROM b LEFT JOIN o ON true
      ORDER BY o.o_attempt;
 END

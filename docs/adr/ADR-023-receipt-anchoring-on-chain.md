@@ -909,18 +909,21 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
     is recorded on an anchored (batch, chain). Its address is retired (§6.1, key alerts), so the
     open alert blocks nothing else.
 
-- **`anchor_job_input(job, claim)` (PR 4d, 0134): the one read of the send and check jobs.** The
+- **`anchor_job_input(job, claim)` (PR 4d, 0135): the one read of the send and check jobs.** The
   worker cannot read `receipt_anchor_attempts` (row-level security, no policy, no grant: first
   bullet), so this owner function, behind the live claim of an `anchor_send` or `anchor_check`
   job, returns the batch's record fields (`period`, `tree_size`, `root`), whether the
   `(batch, chain)` is `anchored`, and its attempts that are not final, oldest first: id, number,
-  `from_address`, `tx_id`, nonce, `last_valid_block_height`, `recorded_at`, `sent_at`. It writes
+  `from_address`, `tx_id`, nonce, `last_valid_block_height`, `recorded_at`, `sent_at`, and
+  `last_state` (the state of the latest event about the attempt, or null). It writes
   nothing, and returns no `raw_tx` (no job sends recorded bytes again). A build job is refused
   (`check_violation`). Its claim check takes the job row `FOR UPDATE`, as every claimed call does.
   - A send job that finds a non-final attempt was reclaimed after recording it: it records `sent`
     with `p_sent` false on the latest listed attempt and never sends (rule 5). If that `sent` is
     refused (the attempt has an event already), the job only finishes; it still never sends.
-  - A check job reads the listed transactions by their `tx_id`.
+  - A check job reads the listed transactions by their `tx_id`. An attempt whose `last_state` is
+    `unknown` is not recorded `unknown` again: the job goes on reading it, and a landing is still
+    `anchored` (§5.3 item 4).
 
 ## 7. Rejected
 

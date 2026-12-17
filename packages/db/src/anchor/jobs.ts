@@ -296,9 +296,11 @@ export interface AnchorOpenAttempt {
   readonly recordedAt: Date;
   /** Null when the send never marked it as gone out (a crash between recording and sending). */
   readonly sentAt: Date | null;
+  /** The state of the latest event about this attempt (`sent`, `unknown`), or null when none. */
+  readonly lastState: string | null;
 }
 
-/** What a send or check job reads first (`anchor_job_input`, 0134). */
+/** What a send or check job reads first (`anchor_job_input`, 0135). */
 export interface AnchorJobInput {
   readonly chain: string;
   /** The record's period, `YYYY-MM-DD` (ADR-023 §5.1). */
@@ -326,7 +328,7 @@ const bigintOrNull = (fn: string, v: unknown): bigint | null => {
 };
 
 /**
- * `anchor_job_input` (0134): the claimed send or check job's batch fields and its (batch, chain)'s
+ * `anchor_job_input` (0135): the claimed send or check job's batch fields and its (batch, chain)'s
  * attempts that are not final. A build job is refused (`AnchorDbError` 23514); a claim that is
  * gone is `AnchorDbError` 55P03.
  */
@@ -337,7 +339,8 @@ export async function anchorJobInput(db: Db, claim: AnchorClaim): Promise<Anchor
       sql`select chain, period::text as period, tree_size, root, anchored, attempt_id::text as attempt_id,
             attempt, from_address, tx_id, nonce::text as nonce,
             last_valid_block_height::text as last_valid_block_height,
-            to_json(recorded_at) #>> '{}' as recorded_at, to_json(sent_at) #>> '{}' as sent_at
+            to_json(recorded_at) #>> '{}' as recorded_at, to_json(sent_at) #>> '{}' as sent_at,
+            last_state
             from anchor_job_input(${claim.jobId}::uuid, ${claim.claimToken}::uuid)`,
     ),
   );
@@ -372,6 +375,7 @@ export async function anchorJobInput(db: Db, claim: AnchorClaim): Promise<Anchor
           lastValidBlockHeight: bigintOrNull(fn, x.last_valid_block_height),
           recordedAt: dateOf(fn, text(fn, x.recorded_at)),
           sentAt: sent === null ? null : dateOf(fn, sent),
+          lastState: textOrNull(fn, x.last_state),
         };
       }),
   };

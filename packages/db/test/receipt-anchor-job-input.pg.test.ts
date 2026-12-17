@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0134 (ADR-023 PR 4d, §5.3, §6.1): anchor_job_input, the read of the
+// REAL POSTGRES: migration 0135 (ADR-023 PR 4d, §5.3, §6.1): anchor_job_input, the read of the
 // send and check jobs. Only levyrail_worker calls it, with a live claim of an anchor_send or
 // anchor_check job; it returns the batch's record fields and the (batch, chain)'s attempts that
 // are not final. The anchor tables are global and hold no tenant data; the tenant case checks that
@@ -49,9 +49,10 @@ type Row = {
   last_valid_block_height: string | null;
   recorded_at: string | null;
   sent_at: string | null;
+  last_state: string | null;
 };
 
-describePg("anchor_job_input (0134, real Postgres)", () => {
+describePg("anchor_job_input (0135, real Postgres)", () => {
   let pgx: FreshPostgres;
   const orgs = {} as Record<"A" | "B", string>;
   let day = 0;
@@ -140,7 +141,7 @@ describePg("anchor_job_input (0134, real Postgres)", () => {
     expect(r?.tree_size).toBe(16);
     expect(Buffer.from(r?.root ?? []).equals(root)).toBe(true);
     expect(r?.anchored).toBe(false);
-    expect([r?.attempt_id, r?.attempt, r?.tx_id, r?.nonce, r?.sent_at]).toEqual([null, null, null, null, null]); // prettier-ignore
+    expect([r?.attempt_id, r?.attempt, r?.tx_id, r?.nonce, r?.sent_at, r?.last_state]).toEqual([null, null, null, null, null, null]); // prettier-ignore
   });
 
   it("a recorded attempt is listed to the reclaimed send job and to the check job, sent or not", async () => {
@@ -149,7 +150,7 @@ describePg("anchor_job_input (0134, real Postgres)", () => {
     const from = evm();
     const id = await attempt(send, BASE, from, 4n);
     const first = await input(send);
-    expect(first.map((r) => [r.attempt_id, r.attempt, r.from_address, r.nonce, r.sent_at])).toEqual([[id, 1, from, "4", null]]); // prettier-ignore
+    expect(first.map((r) => [r.attempt_id, r.attempt, r.from_address, r.nonce, r.sent_at, r.last_state])).toEqual([[id, 1, from, "4", null, null]]); // prettier-ignore
     expect(first[0]?.tx_id).toMatch(/^0x[0-9a-f]{64}$/);
     expect(first[0]?.recorded_at).toEqual(expect.any(String));
     await state(send, "sent", id, "true, null, null");
@@ -158,6 +159,20 @@ describePg("anchor_job_input (0134, real Postgres)", () => {
     const rows = await input(check);
     expect(rows.map((r) => r.attempt_id)).toEqual([id]);
     expect(rows[0]?.sent_at).toEqual(expect.any(String));
+    expect(rows[0]?.last_state).toBe("sent");
+    // 24 hours on (written past the guard as the owner), unknown: the attempt stays listed, unknown
+    const cl = await pgx.adminPool.connect();
+    try {
+      await cl.query("set session_replication_role = replica");
+      await cl.query("update receipt_anchor_attempts set recorded_at = recorded_at - interval '25 hours' where id = $1", [id]); // prettier-ignore
+    } finally {
+      await cl.query("set session_replication_role = origin");
+      cl.release();
+    }
+    await state(check, "unknown", id, "null, null, null");
+    await done(b, "anchor_check");
+    const later = await input(await claimed(b, BASE, "anchor_check"));
+    expect(later.map((r) => [r.attempt_id, r.last_state])).toEqual([[id, "unknown"]]);
   });
 
   it("only the job's own batch and chain: another batch's and another chain's attempts are not listed", async () => {
@@ -266,9 +281,9 @@ describePg("anchor_job_input (0134, real Postgres)", () => {
     await done(b, "anchor_check");
     const check = await claimed(b, BASE, "anchor_check");
     const rows = await input(check);
-    expect(rows.map((r) => [r.attempt_id, r.attempt, r.nonce])).toEqual([[first, 1, "0"], [replacement, 2, "0"]]); // prettier-ignore
+    expect(rows.map((r) => [r.attempt_id, r.attempt, r.nonce, r.last_state])).toEqual([[first, 1, "0", "sent"], [replacement, 2, "0", null]]); // prettier-ignore
     const typed = await anchorJobInput(pgx.worker, { jobId: check.job, claimToken: check.token });
-    expect(typed.attempts.map((a) => [a.attemptId, a.attempt])).toEqual([[first, 1], [replacement, 2]]); // prettier-ignore
+    expect(typed.attempts.map((a) => [a.attemptId, a.attempt, a.lastState])).toEqual([[first, 1, "sent"], [replacement, 2, null]]); // prettier-ignore
     expect(typed.attempts[0]?.sentAt).toBeInstanceOf(Date);
     expect(typed.attempts[1]?.sentAt).toBeNull();
   });
