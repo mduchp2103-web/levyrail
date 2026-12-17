@@ -5,6 +5,7 @@ import { LoadFailed, Loading } from "./PageState.js";
 import { ReceiptSignature } from "./ReceiptSignature.js";
 import type { SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
+import { AnchorNote } from "./AnchorNote.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
 
 /**
@@ -30,6 +31,8 @@ export interface PublicReceipt {
    */
   readonly signatures?: unknown;
   readonly unsigned_reason?: unknown;
+  /** Spec §6.6e, `planned` (ADR-023 §4.1): read as `unknown` by `anchorLines`. */
+  readonly anchors?: unknown;
 }
 
 /**
@@ -178,6 +181,7 @@ export function PublicReceiptPage({
         )}
       </dl>
       {signature !== null && <SignatureNote verdict={signature} />}
+      <AnchorNote receipt={receipt} />
       {signatureCheck !== undefined &&
         Array.isArray(receipt.signatures) &&
         receipt.signatures.length > 0 && (
