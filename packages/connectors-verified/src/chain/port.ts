@@ -20,9 +20,15 @@ export const CHAIN_METHODS = {
     // Builder Code data, information only (ADR-019a §4(c))
     "eth_getTransactionByHash",
   ],
-  // the anchor check (ADR-023 §5.3): a recorded signature's status, and the finalized height that
-  // shows a blockhash expired
-  solana: ["getTransaction", "getGenesisHash", "getSignatureStatuses", "getBlockHeight"],
+  // the anchor check (ADR-023 §5.3): a recorded signature's status, and the finalized bank's slot
+  // and height that show a blockhash expired
+  solana: [
+    "getTransaction",
+    "getGenesisHash",
+    "getSignatureStatuses",
+    "getBlockHeight",
+    "getEpochInfo",
+  ],
 } as const satisfies Record<ChainFamily, readonly string[]>;
 
 export type EvmMethod = (typeof CHAIN_METHODS.evm)[number];
@@ -118,6 +124,7 @@ const rebuilt = (family: ChainFamily, given: ChainCall): ChainCall | null => {
         : null;
     }
     case "getBlockHeight":
+    case "getEpochInfo":
       return params.length === 1 && onlyKey(first, "commitment") === "finalized"
         ? call(method, [Object.freeze({ commitment: "finalized" })])
         : null;
