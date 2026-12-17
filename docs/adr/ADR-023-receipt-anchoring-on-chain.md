@@ -909,6 +909,18 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
     is recorded on an anchored (batch, chain). Its address is retired (§6.1, key alerts), so the
     open alert blocks nothing else.
 
+- **`anchor_job_input(job, claim)` (PR 4d, 0133): the one read of the send and check jobs.** The
+  worker cannot read `receipt_anchor_attempts` (row-level security, no policy, no grant: first
+  bullet), so this owner function, behind the live claim of an `anchor_send` or `anchor_check`
+  job, returns the batch's record fields (`period`, `tree_size`, `root`), whether the
+  `(batch, chain)` is `anchored`, and its attempts that are not final, oldest first: id, number,
+  `from_address`, `tx_id`, nonce, `last_valid_block_height`, `recorded_at`, `sent_at`. It writes
+  nothing, and returns no `raw_tx` (no job sends recorded bytes again). A build job is refused
+  (`check_violation`).
+  - A send job that finds a non-final attempt was reclaimed after recording it: it records `sent`
+    with `p_sent` false and never sends (rule 5).
+  - A check job reads the listed transactions by their `tx_id`.
+
 ## 7. Rejected
 
 - **One transaction per receipt.** The cost grows with volume, and it would put one hash per
