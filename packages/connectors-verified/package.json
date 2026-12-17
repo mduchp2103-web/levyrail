@@ -4,7 +4,10 @@
   "private": true,
   "description": "Typed delegated adapters whose effect Levyrail reads back with the customer's read-only key (docs/debut/f1-connectors-spec.md). Pure: no network and no database code; the worker supplies the read port.",
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./chain": "./src/chain/index.ts"
+  },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --coverage"
