@@ -3,7 +3,7 @@
 - Status: **Spec for the gate**, scope decided by the coordinator (levyrail-ops #1, 7780276991) and
   the contract questions answered by C3 (7781667168). Gates (7783121718): C9 for this spec and
   ADR-030 (docs only); C4 for the worker read, the migration and the connect route (a sealed
-  credential). Decisions D-t1 to D-t4 of §8 need maintainer approval before the worker and connect
+  credential). Decisions D-t1 to D-t5 of §8 need maintainer approval before the worker and connect
   PRs; the adapter PR does not depend on them. No code before the spec and tests are agreed (hard
   rule 8).
 - Owner: C10 (spec, ADR-030, adapter, judge, fake, tests, worker read). The connect route is C2's.
@@ -73,17 +73,17 @@ no search by content and no list. A reply or a deleted message is not found by t
 Each check ends `pass`, `mismatch` (positive evidence) or `unknown` (no usable answer). The first
 failing check decides.
 
-| #   | Check                      | Fails as                                                                                                                                                                                                                                                                                                        |
-| --- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The team is the account's  | the payload's `team_id` is not one of the account's allowed teams (§5): `unknown` / `account_mismatch`, **before** any Graph call, so an org cannot probe teams of others (a listed team the app was removed from ends `scope_missing` at check 2)                                                              |
-| 2   | Found                      | `404` after a successful post is **never** `failed`: `unknown` / `item_not_found`; no reported id: `unknown` / `reported_missing`; `403`: `unknown` / `scope_missing`; `401`: `no_credential`; `429`, `5xx`, timeout: `unknown` / `provider_unavailable`; a body that is not JSON or not a message: `malformed` |
-| 3   | A message in this channel  | `channelIdentity.teamId` and `channelIdentity.channelId` equal the payload's, else `mismatch` / `wrong_parent`; `messageType` is `message`, else `unknown` / `invalid_plan` (an event or a typing record is not a post); `replyToId` is `null`, else `mismatch` / `wrong_parent`                                |
-| 4   | Made after the token       | `createdDateTime` against the execution token, **by the second**. Older: `mismatch` / `object_older_than_token`. The same second: `unknown` / `same_second_as_token`. A value that is not RFC 3339: `malformed`                                                                                                 |
-| 5   | Sent by the approved party | `from.user.id` or `from.application.id` equals `sender_id` (compared as lower-case GUIDs): else `mismatch` / `author`. Neither present: `unknown` / `malformed`                                                                                                                                                 |
-| 6   | Not deleted                | `deletedDateTime` is `null`; any other value: `mismatch` / `text` (the approved text is no longer there)                                                                                                                                                                                                        |
-| 7   | What was approved          | `body.contentType` equals `body_type` and the SHA-256 of `body.content` equals `text_sha256`: else `mismatch` / `text`. An empty `body.content`: `unknown` / `malformed`, never a mismatch                                                                                                                      |
-| 8   | Not edited since           | `lastEditedDateTime` is `null`. Any other value: `mismatch` / `text`. (`lastModifiedDateTime` is **not** used: a reaction moves it, docs `chatMessage`.)                                                                                                                                                        |
-| 9   | Used once                  | evidence key `(org_id, "teams", "<channel_id>/<id>")`; a second action naming the same message: `mismatch` / `object_reused`                                                                                                                                                                                    |
+| #   | Check                      | Fails as                                                                                                                                                                                                                                                                                                                                                                 |
+| --- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | The team is the account's  | the payload's `team_id` is not one of the account's allowed teams (§5): `unknown` / `account_mismatch`, **before** any Graph call, so an org cannot probe teams of others (a listed team the app was removed from ends `scope_missing` at check 2)                                                                                                                       |
+| 2   | Found                      | `404` after a successful post is **never** `failed`: `unknown` / `item_not_found`; no reported id: `unknown` / `reported_missing`; `403`: `unknown` / `scope_missing`; `401`: `no_credential`; `429`, `5xx`, timeout: `unknown` / `provider_unavailable`; a body that is not JSON or not a message: `malformed`                                                          |
+| 3   | A message in this channel  | `channelIdentity.teamId` and `channelIdentity.channelId` equal the payload's, else `mismatch` / `wrong_parent`; `messageType` is `message`, else `unknown` / `invalid_plan` (an event or a typing record is not a post); `replyToId` is `null`, else `mismatch` / `wrong_parent`                                                                                         |
+| 4   | Made after the token       | `createdDateTime` against the execution token, **by the second**. Older: `mismatch` / `object_older_than_token`. An earlier time inside the **same second** as the token: `unknown` / `same_second_as_token` (a message made after the token inside that second passes this check, as in the merged Slack and Discord judges). A value that is not RFC 3339: `malformed` |
+| 5   | Sent by the approved party | `from.user.id` or `from.application.id` equals `sender_id` (compared as lower-case GUIDs): else `mismatch` / `author`. Neither present: `unknown` / `malformed`                                                                                                                                                                                                          |
+| 6   | Not deleted                | `deletedDateTime` is `null`; any other value: `mismatch` / `text` (the approved text is no longer there)                                                                                                                                                                                                                                                                 |
+| 7   | What was approved          | `body.contentType` equals `body_type` and the SHA-256 of `body.content` equals `text_sha256`: else `mismatch` / `text`. An empty `body.content`: `unknown` / `malformed`, never a mismatch                                                                                                                                                                               |
+| 8   | Not edited since           | `lastEditedDateTime` is `null`. Any other value: `mismatch` / `text`. (`lastModifiedDateTime` is **not** used: a reaction moves it, docs `chatMessage`.)                                                                                                                                                                                                                 |
+| 9   | Used once                  | evidence key `(org_id, "teams", "<channel_id>/<id>")`; a second action naming the same message: `mismatch` / `object_reused`                                                                                                                                                                                                                                             |
 
 The judge keeps the `from` check as a closed positive test: a message with neither `from.user` nor
 `from.application` (a system message) cannot pass.
@@ -118,8 +118,17 @@ The decision is ADR-030; this is its summary for the type.
   per tenant, never in the database, never in a log, an error, an event, evidence or a receipt.
 - **Binding a tenant to an org.** The connect step records the tenant id (`host` = `tenant_id`) and
   the allowed `team_id` list of the account; a tenant belongs to one org (a global unique index on
-  live `(provider, host)`, ADR-030 §2.4). The tenant id comes from the install (an authorised flow
-  that Levyrail verifies against the token it gets for it), never from a request body.
+  live `(provider, host)`, ADR-030 §2.4). The app-only token above does **not** prove who connects
+  (Levyrail can get one for any tenant where the app is installed), so the connect step is a
+  **delegated sign-in of a user of the tenant** (authorization code, `state` bound to the session
+  and the org, ADR-030 §2.3): `tid` comes only from the validated ID token, a team enters the list
+  only if that user owns it and the app is installed there (both read by Levyrail; the calls and the
+  smallest delegated permissions are "to check", a condition of the connect PR), and the user's
+  tokens are dropped at once. A new connect by an owner of a team of the tenant moves the binding
+  (D-t5); the old org gets an event that names no person.
+- **The app registration.** It lists **no Graph application permission** and no write permission of
+  any kind; the manifest is not the only source (ADR-030 §2.1). The live check (§10) and the runbook
+  both check the registration.
 - **Allowlist.** The worker's read is one `GET` on `graph.microsoft.com/v1.0/teams/{id}/channels/{id}/messages/{id}`
   plus the token request to `login.microsoftonline.com`. A CI test is red on any other method, path
   or link that leaves it.
@@ -156,6 +165,9 @@ A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `ap
 - **D-t4: publishing the Teams app.** The app must be installed per team; sideloaded for the demo,
   published in a tenant's catalogue or the Teams store for customers (store review is outside
   Levyrail's control). Proposal: sideload for the demo; the store later.
+- **D-t5: how a tenant is released.** A new delegated connect by an owner of a team of the tenant
+  moves the binding (the old account is revoked and its org gets an event that names no person);
+  the alternative is release when the app is no longer installed in any listed team (ADR-030 §2.3).
 
 ## 9. Tests (written first)
 

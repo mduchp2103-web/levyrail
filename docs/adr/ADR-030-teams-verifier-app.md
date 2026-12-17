@@ -1,7 +1,7 @@
 # ADR-030 — Teams: one verifier app with a read-only, per-team permission
 
 - Status: **Proposed** (C10 writes; C9 gates this docs-only PR, C4 gates the worker, the migration
-  and the connect route, as they concern a credential). The decisions D-t1 to D-t4 of §4 need
+  and the connect route, as they concern a credential). The decisions D-t1 to D-t5 of §4 need
   maintainer approval before the worker and connect PRs. The adapter and the receipt contract do not
   depend on them.
 - Date: 2026-12-17
@@ -51,6 +51,13 @@ read from Microsoft's documentation on 17/12/2026 (`learn.microsoft.com`):
   verifier therefore has nothing to guard against, and there is no permission check before the read
   (contrast ADR-029 §2.2). This is a claim from documentation, so a live call on a test tenant is a
   condition of the worker PR: a send made with the app token must be refused.
+- **The Entra app registration is a second source of permissions** and must say the same. A tenant
+  administrator's consent grants whatever the registration lists in `requiredResourceAccess`,
+  whatever the manifest says. So the registration lists **no Graph application permission at all**
+  (the read rests on the resource-specific consent only) and, of delegated permissions, only the
+  sign-in ones of §2.3 and none that writes. The live check and the runbook both check the
+  registration, not only the manifest: a send made with the app token is refused, and the
+  registration shows no application permission.
 - The app's client id is `LEVYRAIL_TEAMS_CLIENT_ID` (not secret) and its secret is
   `LEVYRAIL_TEAMS_CLIENT_SECRET`, environment variables of the worker, `sync: false`, set in Render
   by the maintainer. It is never per tenant, never in the database, never in a log, an error, an
@@ -80,21 +87,43 @@ the worker PR: the form of `body.content` Graph returns for a post made with `co
 ### 2.3 The install and the team's owner
 
 - The install is a Teams app install in one team (by a team owner or an administrator), followed by
-  Levyrail's own connect step, which records the tenant and the teams (ADR-011 §2.1 to §2.5 apply:
-  state, PKCE-bound flow, generic `oauth_failed` answers). The tenant id is read from the token
-  Levyrail itself obtains for that tenant, never from a redirect query.
+  Levyrail's own **connect step, which is a delegated sign-in of a person of the tenant**. The
+  app-only token of §2.1 is **not** a proof of who connects: Levyrail can obtain one for any tenant
+  where the app is installed, so it shows that the app is there, not that the person connecting
+  belongs to that tenant or owns its teams (hard rule 2). The connect step is therefore:
+  1. the OAuth2 authorization code flow of the Microsoft identity platform for a user, with a
+     `state` bound to the session and the org (ADR-011 §2.1) and the generic `oauth_failed`
+     answers of ADR-011 §2.5. PKCE is not claimed here; the connect PR names it only if the flow it
+     builds really uses it;
+  2. the **tenant id is taken only from the validated ID token** (`tid`, with signature, issuer,
+     audience and nonce checked), never from a redirect query, a request body or the app-only
+     token;
+  3. **each team enters the account's allowed `team_id` list only if** Levyrail has read, with that
+     user's delegated token, that the user is an **owner of the team** and that the Levyrail app
+     is installed in it. The exact calls and the smallest delegated permissions that serve them are
+     "to check" and a condition of the connect PR (the live test of §2.2 covers it); a permission
+     broader than that is a change to this ADR;
+  4. the user's access and refresh tokens are **dropped at once**: never stored, never logged, as
+     for Discord (ADR-029 §2.3).
 - A tenant connects to **one org**: a second org naming a connected tenant gets the same generic
   answer as a tenant that has not installed the app, with nothing of the first org in it. An org may
   connect several tenants, and the payload's `account` is then required (template §2 item 4).
 - **Lifecycle.** If the app is removed from a team, reads there end `scope_missing` or
   `item_not_found` (Graph answers `403` or `404`), so nothing is read and nothing is learned. The
-  account row stays live until its org revokes it. There is no automatic release in this slice (a
-  stated limit).
+  account row stays live until its org revokes it.
+- **Release (D-t5).** A binding must not be squattable (the case of ADR-029 D-d4): an org connects
+  tenant T while one of its people is an owner of a team there, that person later loses the role or
+  leaves, and T's real owner, in another org, would get `oauth_failed` forever. So a new successful
+  delegated connect for T by a person who owns a team of T **moves the binding**: the old account
+  is revoked and the old org gets an event that names no person, and the new account is stored, in
+  one transaction (the unique index is on live rows, so the revoke and the insert are one
+  statement group; the migration issue of §2.4 carries it). The alternative, release when the app
+  is no longer installed in any listed team, is D-t5's other option.
 
 ### 2.4 What is stored
 
-- An account with provider `teams`, the **tenant id** as its `host`, the allowed `team_id` list,
-  and **no secret of its own** (the app secret is §2.1's). This differs from F1 §5a, where `host` is
+- An account with provider `teams`, the **tenant id** as its `host`, the allowed `team_id` list
+  (each team only as §2.3 point 3 allows), and **no secret of its own** (the app secret is §2.1's). This differs from F1 §5a, where `host` is
   null except for Shopify and one sealed secret row backs every live account.
 - **One live account per tenant across all orgs** needs a global unique index on live
   `(provider, host)`, which the tenant role cannot read. A second org's insert must fail with the
@@ -129,6 +158,9 @@ spec and `docs/integrations/connectors.md` updated.
 - **Tenant-wide `ChannelMessage.Read.All` (application).** It needs administrator consent for the
   whole tenant and reads every channel, not the one team that asked. Kept only as the fallback if
   a live test shows RSC cannot serve the read (D-t1).
+- **The tenant id from the app-only token, with no sign-in of a person.** It proves the app is
+  installed, not who connects: a second org that knows a tenant id could bind it first and lock its
+  owner out, and could ask about messages in teams it does not own (§2.3).
 - **The agent's delegated token as the reader.** It can write by definition, and Levyrail would
   hold the agent's refresh token.
 - **A per-tenant verifier app.** Each customer would register an application and paste a secret.
@@ -144,6 +176,9 @@ spec and `docs/integrations/connectors.md` updated.
   an unstable form for plain text makes the text check `unknown`, never a pass.
 - **D-t3: the `author` check and the new `failed` value.** Proposal: yes.
 - **D-t4: how the Teams app is distributed.** Proposal: sideloaded for the demo; the store later.
+- **D-t5: how a tenant is released** (§2.3). Proposal: a new delegated connect by an owner of a
+  team of that tenant moves the binding. Alternative: release when the app is no longer installed
+  in any listed team.
 
 ## 5. Consequences
 
