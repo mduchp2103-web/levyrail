@@ -72,9 +72,9 @@ describePg("sending webhooks as the worker (real Postgres)", () => {
     // Org A answers 204; org B's receiver answers 500 (the request left: unknown).
     const send: SendWebhook = async (req) => {
       seen.push({ host: new URL(req.url).host, headers: Object.keys(req.headers).sort() });
-      // All six requests must be in flight before any is answered: sent one after the other,
+      // Five requests (the pass's parallelism) must be in flight before any is answered: one after the other,
       // this never completes.
-      if (++waiting === 6) release();
+      if (++waiting === 5) release();
       await barrier;
       return { kind: "response", status: req.url.includes("//a.") ? 204 : 500, retryAfter: null };
     };

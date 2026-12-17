@@ -41,3 +41,15 @@ it("a header that is missing is passed empty, so the bounded sender refuses it b
   ).rejects.toThrow("invalid_webhook_header");
   expect(post.mock.calls[0]?.[2]).toEqual({ id: "", timestamp: "", signature: "" });
 });
+
+it("an error result keeps what the bounded sender said about whether the request left", async () => {
+  for (const requestSent of [true, false]) {
+    post.mockResolvedValue({ kind: "error", error: "timeout", requestSent });
+    const out = await webhookPoster({ devPrivateHosts: new Set() })({
+      url: "https://a.example/h",
+      headers: { "webhook-id": "e", "webhook-timestamp": "1", "webhook-signature": "v1,AA" },
+      body: "{}",
+    });
+    expect(out).toEqual({ kind: "error", error: "timeout", requestSent });
+  }
+});

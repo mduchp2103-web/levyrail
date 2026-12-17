@@ -387,24 +387,25 @@ export async function runLoop(
   // A pass in flight has claimed rows (recorded as `unknown`, hard rule 5) and may be between a
   // provider's answer and its verdict. Give it a bounded time to write what it knows before the
   // caller closes the pool; what it does not write stays `unknown` and is never sent again.
-  const inFlight = sending;
-  if (inFlight !== undefined) {
+  // The chat pass and the webhook pass in flight have claimed rows (recorded as `unknown`, hard
+  // rule 5) and may be between a provider's answer and its verdict. Give them one bounded time, in
+  // common, to write what they know before the caller closes the pool; what they do not write
+  // stays `unknown` and is never sent again.
+  const inFlight = [sending, sendingHooks].filter((p): p is Promise<void> => p !== undefined);
+  if (inFlight.length > 0) {
     // Aborted once the race is over, so the timer does not keep the process alive.
     const over = new AbortController();
     await Promise.race([
-      inFlight,
-      pause(settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS, over.signal),
-    ]);
-    over.abort();
-  }
-  // A webhook pass in flight has claimed rows too (the claim is the record of the attempt): the
-  // same bounded wait, so a request that is answered gets its verdict written.
-  const hooksInFlight = sendingHooks;
-  if (hooksInFlight !== undefined) {
-    const over = new AbortController();
-    await Promise.race([
-      hooksInFlight,
-      pause(settings.webhooks?.stopWaitMs ?? WEBHOOK_SEND_STOP_WAIT_MS, over.signal),
+      Promise.all(inFlight),
+      pause(
+        Math.max(
+          sending === undefined ? 0 : (settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
+          sendingHooks === undefined
+            ? 0
+            : (settings.webhooks?.stopWaitMs ?? WEBHOOK_SEND_STOP_WAIT_MS),
+        ),
+        over.signal,
+      ),
     ]);
     over.abort();
   }
