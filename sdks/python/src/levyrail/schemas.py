@@ -711,6 +711,25 @@ ActionReceiptV1Events = TypedDict(
     },
 )
 
+class ActionReceiptV1AnchorsChains(TypedDict):
+    chain: Literal["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]
+    tx: str | None
+    status: Literal["pending", "anchored", "unknown"]
+    block: str | None
+    block_time: str | None
+
+class ActionReceiptV1Anchors(TypedDict):
+    schema: Literal["levyrail.receipt_anchor.v1"]
+    receipt_version: int
+    kid: str
+    period: str
+    tree_size: int
+    leaf_index: int
+    salt: str
+    path: list[str]
+    root: str
+    chains: list[ActionReceiptV1AnchorsChains]
+
 class _ActionReceiptV1Required(TypedDict):
     schema: Literal["levyrail.receipt.v1"]
     receipt_id: str
@@ -734,6 +753,7 @@ class _ActionReceiptV1Optional(TypedDict, total=False):
     x402: ReceiptX402 | None
     signatures: list[ReceiptSignature]
     unsigned_reason: str | None
+    anchors: list[ActionReceiptV1Anchors]
 
 class ActionReceiptV1(_ActionReceiptV1Required, _ActionReceiptV1Optional):
     pass
@@ -835,6 +855,25 @@ PublicReceiptV1Events = TypedDict(
     },
 )
 
+class PublicReceiptV1AnchorsChains(TypedDict):
+    chain: Literal["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]
+    tx: str | None
+    status: Literal["pending", "anchored", "unknown"]
+    block: str | None
+    block_time: str | None
+
+class PublicReceiptV1Anchors(TypedDict):
+    schema: Literal["levyrail.receipt_anchor.v1"]
+    receipt_version: int
+    kid: str
+    period: str
+    tree_size: int
+    leaf_index: int
+    salt: str
+    path: list[str]
+    root: str
+    chains: list[PublicReceiptV1AnchorsChains]
+
 class _PublicReceiptV1Required(TypedDict):
     schema: Literal["levyrail.public_receipt.v1"]
     action_id: str
@@ -850,6 +889,7 @@ class _PublicReceiptV1Optional(TypedDict, total=False):
     events: list[PublicReceiptV1Events]
     signatures: list[ReceiptSignature]
     unsigned_reason: str | None
+    anchors: list[PublicReceiptV1Anchors]
 
 class PublicReceiptV1(_PublicReceiptV1Required, _PublicReceiptV1Optional):
     pass
@@ -1056,6 +1096,20 @@ class ReceiptKeysResponseKeys(TypedDict):
 class ReceiptKeysResponse(TypedDict):
     issuer: str
     keys: list[ReceiptKeysResponseKeys]
+
+AnchorAddressesResponseAddresses = TypedDict(
+    "AnchorAddressesResponseAddresses",
+    {
+        "chain": Literal["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"],
+        "address": str,
+        "from": str,
+        "until": str | None,
+    },
+)
+
+class AnchorAddressesResponse(TypedDict):
+    issuer: str
+    addresses: list[AnchorAddressesResponseAddresses]
 
 class _PolicyDocumentReadRulesWhenEstimatedCostRequired(TypedDict):
     currency: str

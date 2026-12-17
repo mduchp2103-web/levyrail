@@ -258,10 +258,17 @@ The delivery log is `outbox_deliveries`: one append-only row per state, the row 
   switched off with a `webhook_endpoint_events` row of the kind `auto_deactivated`. A ping does not
   count, and neither does a delivery closed `endpoint_inactive`. After a person switches it back
   on, the count starts at zero: one failure does not switch it off again. The dashboard shows it. A
-  notification of its own is left to a later spec. The database function that does it (called by the
-  worker role only, after each `failed` or `unknown` closing) compares the sender's clock stamps
-  with the database clock of the switch-on: a sender clock that runs a few seconds ahead can count a
-  failure that finished just before it. That edge is accepted.
+  notification of its own is left to a later spec. The database function that does it is called by the
+  worker role only, after each `failed` or `unknown` closing that the sender (`deliver`) writes (when
+  `deliver` closes `endpoint_inactive` the check runs and does nothing: the endpoint is already
+  off). The closings that the claim function writes itself, `lease_lost` and `endpoint_inactive`, do
+  not trigger the check. A `lease_lost` still counts in the 50, because what happened at the receiver
+  is unknown; it does not trigger the check because the worker failed, not the receiver, so a
+  switch-off that it would complete waits for the next `failed` or `unknown` closing that the sender
+  writes. An `endpoint_inactive` closing does not count. The function compares the stamps of the
+  rows (the sender's clock, or the database clock for the claim's own closings) with the database
+  clock of the switch-on: a sender clock that runs a few seconds ahead can count a failure that
+  finished just before it. That edge is accepted.
 - **A person's resend** appends a `pending` row with the next `seq`, `attempt` 0 and the new column
   `resent_by_user_id` (a user of the same org, checked in the database). It is allowed only for a
   pair that has a delivery row, and only when its current state is `unknown` or `failed`; two
