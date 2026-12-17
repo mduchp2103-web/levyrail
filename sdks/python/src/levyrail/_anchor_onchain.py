@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -48,7 +49,8 @@ MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
 _COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111"
 _EVM_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
 _SOLANA_ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
-_QUANTITY = re.compile(r"0x(0|[1-9a-f][0-9a-f]*)")
+# at most 256 bits, as every quantity of the EVM: a longer one is out of shape
+_QUANTITY = re.compile(r"0x(0|[1-9a-f][0-9a-f]{0,63})")
 _HASH = re.compile(r"0x[0-9a-f]{64}")
 _HEX_DATA = re.compile(r"0x(?:[0-9a-f]{2})*")
 #: plain http lets anyone on the path answer for the RPC, so only a loopback host may use it
@@ -153,8 +155,19 @@ def _urllib_post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
         url, data=body, method="POST", headers={"Content-Type": "application/json"}
     )
     opener = urllib.request.build_opener(_NoRedirect)
+    # `timeout` bounds each wait and, from the first byte of the answer on, the whole read: a
+    # source that drips its answer is cut off, so the call ends within about twice `timeout`
     with opener.open(request, timeout=timeout) as res:
-        return int(res.status), res.read(_MAX_BODY + 1)
+        deadline = time.monotonic() + timeout
+        raw = bytearray()
+        while len(raw) <= _MAX_BODY:
+            if time.monotonic() > deadline:
+                raise _SourceError("too slow")
+            chunk = res.read1(_MAX_BODY + 1 - len(raw))
+            if not chunk:
+                break
+            raw += chunk
+        return int(res.status), bytes(raw)
 
 
 class _Rpc:
@@ -168,6 +181,8 @@ class _Rpc:
             status, raw = self._post(self._url, json.dumps(call).encode(), self._timeout)
         except Exception:  # any failure of the transport is the source's (hard rule 5: read only)
             raise _SourceError("unreachable") from None
+        if type(status) is not int or not isinstance(raw, (bytes, bytearray)):
+            raise _SourceError("not an answer of the transport")
         if status != 200:
             raise _SourceError(f"HTTP {status}")
         if len(raw) > _MAX_BODY:
@@ -362,7 +377,7 @@ def _check_solana(
     if not isinstance(instructions, list) or any(_obj(i) is None for i in instructions):
         raise _SourceError("not instructions")
     version = o.get("version")
-    if version != "legacy" and not (type(version) is int and version == 0):
+    if version != "legacy" and not (_number(version) and version == 0):
         raise _SourceError("not a transaction version")
     payer = parsed[0]
     if payer.get("signer") is not True or payer.get("pubkey") != w.address:
@@ -415,7 +430,9 @@ def check_anchor_on_chain(
     `root`; and that it succeeded. A chain entry without a transaction (`pending`, `unknown`) is
     `not_found`; an entry out of form is `wrong_data`. It never uses a URL from the receipt, and
     `chains[]` alone never gives `anchored`. `post` replaces the HTTP call (urllib, no redirect
-    followed); `timeout` is in seconds and applies to each network wait."""
+    followed) and returns the HTTP status as an `int` and the body as `bytes`; `timeout` is in
+    seconds, bounds each network wait and, from the answer's first byte on, the read of the
+    answer."""
     window = _Window(
         _time_ms(from_), None if until is None else _time_ms(until), expected_anchor_address
     )

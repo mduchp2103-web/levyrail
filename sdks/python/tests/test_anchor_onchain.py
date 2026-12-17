@@ -5,6 +5,7 @@ known batch, and each result, `wrong_sender` for the right address outside its w
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -144,6 +145,11 @@ def test_base_anchored() -> None:
         ({"tx": {"blockNumber": "0x71"}}, "not_final"),
         ({"tx": {"from": "0x" + "aa" * 20, "to": "0x" + "aa" * 20}}, "wrong_sender"),
         ({"tx": {"to": "0x" + "aa" * 20}}, "wrong_data"),
+        ({"tx": {"to": None}}, "wrong_data"),  # a contract creation
+        ({"tx": {"to": _MISSING}}, "source_error"),
+        ({"tx": {"to": 5}}, "source_error"),
+        ({"tx": {"value": "0x1" + "0" * 64}}, "source_error"),  # past 256 bits
+        ({"eth_chainId": "0x" + "f" * 4000}, "source_error"),
         ({"tx": {"value": "0x1"}}, "wrong_data"),
         ({"tx": {"input": evm_anchor_data(ENTRY)[:-2] + "00"}}, "wrong_data"),
         ({"tx": {"input": "0x4c524132" + evm_anchor_data(ENTRY)[10:]}}, "wrong_data"),
@@ -167,18 +173,46 @@ def test_base_anchored() -> None:
     ],
 )
 def test_base_results(over: dict[str, Any], want: str) -> None:
-    if over.get("tx", {}).get("blockNumber") is _MISSING:
+    gone = {k for k, v in over.get("tx", {}).items() if v is _MISSING}
+    if gone:
         handler = base()
 
         def without(m: str, p: list[Any]) -> Any:
             r = handler(m, p)
             if m == "eth_getTransactionByHash":
-                r = {k: v for k, v in r.items() if k != "blockNumber"}
+                r = {k: v for k, v in r.items() if k not in gone}
             return r
 
         assert on_base(without) == want
         return
     assert on_base(base(**over)) == want
+
+
+def test_base_block_number_past_256_bits() -> None:
+    # every answer agrees on the number: still out of shape, never a crash
+    def at(number: str) -> Handler:
+        inner = base(tx={"blockNumber": number})
+
+        def handler(m: str, p: list[Any]) -> Any:
+            if m == "eth_getBlockByNumber":
+                if p[0] == "finalized":
+                    return {"number": number, "hash": "0x" + "11" * 32, "timestamp": "0x1"}
+                return {"number": number, "hash": BLOCK_HASH, "timestamp": hex(TIME)}
+            return inner(m, p)
+
+        return handler
+
+    assert on_base(at("0x1" + "0" * 64)) == "source_error"
+    assert on_base(at("0x" + "f" * 4000)) == "source_error"
+    assert on_base(at("0x" + "f" * 64)) == "anchored"  # the largest 256-bit number
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [(200, "{}"), (200, None), ("200", b"{}"), (True, b"{}"), (200, 5)],
+)
+def test_a_transport_answer_out_of_shape_is_source_error(answer: Any) -> None:
+    assert on_base(base(), post=lambda *_: answer) == "source_error"
 
 
 def test_base_window() -> None:
@@ -505,7 +539,8 @@ def test_the_default_transport_posts_once_and_follows_no_redirect() -> None:
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             seen.append(f"{self.path} {self.headers['Content-Type']} {req['method']}")
             if self.path == "/moved":
-                self.send_response(307)
+                # 302: urllib alone would follow it, as a GET
+                self.send_response(302)
                 self.send_header("Location", "/rpc")
                 self.end_headers()
                 return
@@ -513,28 +548,59 @@ def test_the_default_transport_posts_once_and_follows_no_redirect() -> None:
                 self.send_response(500)
                 self.end_headers()
                 return
+            if self.path == "/big":
+                self.send_response(200)
+                self.end_headers()
+                tail = b'{"jsonrpc":"2.0","id":1,"result":"0x2105"}'
+                self.wfile.write(b" " * (4 * 1024 * 1024) + tail)
+                return
+            if self.path == "/drip":
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    for _ in range(40):
+                        self.wfile.write(b" ")
+                        self.wfile.flush()
+                        time.sleep(0.1)
+                except OSError:
+                    pass
+                return
             answer = json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": "0x1"}).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(answer)))
             self.end_headers()
             self.wfile.write(answer)
 
+        def do_GET(self) -> None:
+            seen.append(f"GET {self.path}")
+            self.send_response(404)
+            self.end_headers()
+
         def log_message(self, *_: Any) -> None:
             pass
 
-    server = http.server.HTTPServer(("127.0.0.1", 0), Rpc)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Rpc)
+    server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         for path in ("/rpc", "/moved", "/down"):
             # eth_chainId answers 0x1, another chain than Base: the call went and was read
             assert on_base(base(), rpc_url=url + path, post=None, timeout=5) == "source_error"
+        # a valid answer past 4 MiB, by its leading spaces: never read whole
+        assert on_base(base(), rpc_url=url + "/big", post=None, timeout=5) == "source_error"
+        # an answer dripped one byte every 0.1 s for 4 s: each wait is short, the whole is cut off
+        started = time.monotonic()
+        assert on_base(base(), rpc_url=url + "/drip", post=None, timeout=0.5) == "source_error"
+        assert time.monotonic() - started < 2
     finally:
         server.shutdown()
     assert seen == [
         "/rpc application/json eth_chainId",
         "/moved application/json eth_chainId",
         "/down application/json eth_chainId",
+        "/big application/json eth_chainId",
+        "/drip application/json eth_chainId",
     ]
 
 
@@ -699,11 +765,19 @@ def _set(path: str, value: Any) -> Callable[[dict[str, Any]], None]:
         (sol_tx(_set("meta", {})), "source_error"),
         (sol_tx(_set("version", 7)), "source_error"),
         (sol_tx(_set("version", True)), "source_error"),
+        (sol_tx(_set("version", 0.0)), "anchored"),
+        (sol_tx(_set("accountKeys", [])), "source_error"),
+        (
+            sol_tx(_set("accountKeys", [{"pubkey": SOL_ADDR, "signer": 1, "writable": True}])),
+            "source_error",
+        ),
         (sol_tx(_set("v0_lookups", [{"accountKey": SOL_ADDR}])), "wrong_data"),
         (sol_tx(_set("v0_lookups", [])), "anchored"),
         (sol_tx(_set("memo_accounts", [SOL_ADDR])), "wrong_data"),
         (sol_tx(_set("inner", [{"index": 1, "instructions": []}])), "wrong_data"),
         (solana(getTransaction=None, getSignatureStatuses={"value": ["x"]}), "source_error"),
+        (solana(getTransaction=None, getSignatureStatuses={"value": [None, None]}), "source_error"),
+        (solana(getTransaction=None, getSignatureStatuses={"value": []}), "source_error"),
     ],
     ids=[
         "another first signature",
@@ -713,11 +787,16 @@ def _set(path: str, value: Any) -> Callable[[dict[str, Any]], None]:
         "meta without err",
         "version 7",
         "version True",
+        "version 0.0, as JSON may write 0",
+        "no account keys",
+        "signer not a boolean",
         "v0 with a lookup table",
         "v0 without one",
         "memo with account keys",
         "inner instruction",
         "status entry not an object",
+        "two status entries",
+        "no status entry",
     ],
 )
 def test_solana_pinned(handler: Handler, want: str) -> None:
