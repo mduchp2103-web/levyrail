@@ -86,14 +86,32 @@ describePg("record_anchor_state (0128, real Postgres)", () => {
     evidence?: Record<string, unknown> | null;
     fee?: bigint | null;
   };
-  const record = (j: Job, s: St) =>
-    queryRows<{ seq: number }>(
+  /**
+   * The reads of anchored and a reverted failed are of the named attempt's transaction: unless a
+   * case sets `tx_id` itself (to test it), the evidence carries the attempt's own.
+   */
+  const bound = async (s: St) => {
+    const e = s.evidence;
+    if (e === undefined || e === null || typeof e !== "object" || "tx_id" in e) return e;
+    if (s.attempt === undefined || s.attempt === null) return e;
+    if (!(s.state === "anchored" || (s.state === "failed" && (s.reason ?? null) === null)))
+      return e;
+    const r = await q<{ tx_id: string }>(
+      "select tx_id from receipt_anchor_attempts where id = $1",
+      [s.attempt],
+    );
+    return { ...e, tx_id: r.rows[0]?.tx_id };
+  };
+  const record = async (j: Job, s: St) => {
+    const evidence = await bound(s);
+    return queryRows<{ seq: number }>(
       pgx.worker,
       sql`select record_anchor_state(${j.job}::uuid, ${j.token}::uuid, ${s.state}, ${s.reason ?? null},
             ${s.attempt ?? null}::uuid, ${s.from ?? null}, ${s.sent ?? null}::boolean,
-            ${s.evidence === undefined || s.evidence === null ? null : JSON.stringify(s.evidence)}::jsonb,
+            ${evidence === undefined || evidence === null ? null : JSON.stringify(evidence)}::jsonb,
             ${s.fee === undefined || s.fee === null ? null : s.fee.toString()}::bigint) as seq`,
     ).then((r) => r[0]?.seq);
+  };
   /** The jobs of (batch, chain): kind, status and whole minutes until run_after. */
   const jobs = async (b: string, chain: string) =>
     (
@@ -148,7 +166,7 @@ describePg("record_anchor_state (0128, real Postgres)", () => {
   const READS = { block_time: "2026-12-17T00:16:04.000Z", read_at: "2026-12-17T00:17:00Z", sources: ["s1", "s2"] }; // prettier-ignore
   const ANCHORED = { block: 12, block_hash: `0x${"ab".repeat(32)}`, ...READS };
   const ANCHORED_SOLANA = { block: 300_000_123, ...READS };
-  const REVERTED = { receipt_status: 0, block_number: 12, sources: ["s1", "s2"] };
+  const REVERTED = { ...ANCHORED, receipt_status: 0 };
   const EXPIRED = { finalized_block_height: 1001, signature_found: false, sources: ["s1", "s2"] };
 
   beforeAll(async () => {
@@ -310,6 +328,49 @@ describePg("record_anchor_state (0128, real Postgres)", () => {
     expect(await sqlstate(record(check, { state: "anchored", attempt: c.id, evidence: ANCHORED, fee: 1n }))).toBe("23514"); // prettier-ignore
     await record(check, { state: "anchored", attempt: second, evidence: ANCHORED, fee: 30000n });
     expect((await events(c.b)).map((e) => e[2])).toEqual(["sent", "failed", "sent", "anchored"]);
+  });
+
+  it("failed, reverted, needs the same two reads as anchored; else nothing is written and no send is queued", async () => {
+    const c = await baseChecking();
+    const without = (k: string) => Object.fromEntries(Object.entries(REVERTED).filter(([x]) => x !== k)); // prettier-ignore
+    const before = { events: await events(c.b), jobs: await jobs(c.b, BASE) };
+    for (const evidence of [
+      { ...REVERTED, sources: ["s1"] },
+      { ...REVERTED, sources: ["s1", "s1"] },
+      without("block"),
+      without("block_hash"),
+      without("block_time"),
+      without("read_at"),
+      { ...REVERTED, block_hash: "0xAB" },
+    ])
+      expect(await sqlstate(record(c.check, { state: "failed", attempt: c.id, evidence, fee: 21000n }))).toBe("23514"); // prettier-ignore
+    expect({ events: await events(c.b), jobs: await jobs(c.b, BASE) }).toEqual(before);
+    expect((await attemptRow(c.id))?.fee).toBeNull();
+  });
+
+  it("the reads name the attempt's own transaction: another tx_id, or none, is refused", async () => {
+    const c = await baseChecking();
+    // A person's replacement on the same nonce: two transactions, one outcome each.
+    const replacement = (
+      await q<{ id: string; tx_id: string }>(
+        `insert into receipt_anchor_attempts (id, batch_id, chain, attempt, from_address, raw_tx, tx_id, nonce, made_by)
+           values (gen_random_uuid(), $1, $2, 2, $3, $4, $5, 0, 'an operator') returning id, tx_id`,
+        [c.b, BASE, c.from, randomBytes(100), `0x${hex(32)}`],
+      )
+    ).rows[0] ?? { id: "", tx_id: "" };
+    const before = await events(c.b);
+    for (const [state, base] of [
+      ["anchored", ANCHORED],
+      ["failed", REVERTED],
+    ] as const) {
+      for (const tx_id of [replacement.tx_id, undefined, 7, `0x${"cd".repeat(32)}`])
+        expect(await sqlstate(record(c.check, { state, attempt: c.id, evidence: { ...base, tx_id }, fee: 1n }))).toBe("23514"); // prettier-ignore
+    }
+    expect(await events(c.b)).toEqual(before);
+    expect((await attemptRow(c.id))?.fee).toBeNull();
+    // Named by its own tx_id, the replacement's outcome is recorded.
+    await record(c.check, { state: "anchored", attempt: replacement.id, evidence: { ...ANCHORED, tx_id: replacement.tx_id }, fee: 2n }); // prettier-ignore
+    expect((await attemptRow(replacement.id))?.fee).toBe("2");
   });
 
   it("failed, nonce_consumed from a check: the attempt's address, no new send, and the alert holds", async () => {
