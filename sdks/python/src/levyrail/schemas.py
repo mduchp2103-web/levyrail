@@ -582,7 +582,7 @@ class ActionReceiptV1VerificationResultsOption2(TypedDict):
 
 class _ActionReceiptV1VerificationResultsOption3EvidenceRequired(TypedDict):
     fetched_at: str
-    provider: Literal["stripe", "shopify", "notion", "slack", "webflow", "search_console"]
+    provider: Literal["stripe", "shopify", "notion", "slack", "webflow", "search_console", "discord", "bluesky"]
     verdict: Literal["pass", "mismatch", "unknown"]
     object_id: str | None
     object_status: str | None
@@ -594,7 +594,7 @@ class _ActionReceiptV1VerificationResultsOption3EvidenceRequired(TypedDict):
     properties_checked: str | None
     failed: Literal["wrong_parent", "status", "currency", "amount", "object_older_than_token", "object_reused", "text", "properties", "title", "unrecognised"] | None
     matched_by: Literal["reported", "search"] | None
-    error: Literal["no_credential", "provider_unavailable", "read_failed", "account_mismatch", "invalid_plan", "list_truncated", "read_truncated", "page_not_found", "pending", "ambiguous", "no_match", "reported_not_in_payment", "reported_not_in_channel", "same_second_as_token", "item_not_found", "not_published", "malformed", "reported_missing", "scope_missing", "unrecognised"] | None
+    error: Literal["no_credential", "provider_unavailable", "read_failed", "account_mismatch", "invalid_plan", "list_truncated", "read_truncated", "page_not_found", "pending", "ambiguous", "no_match", "reported_not_in_payment", "reported_not_in_channel", "same_second_as_token", "item_not_found", "not_published", "malformed", "reported_missing", "scope_missing", "credential_can_write", "unrecognised"] | None
 
 class _ActionReceiptV1VerificationResultsOption3EvidenceOptional(TypedDict, total=False):
     submitted_at: str | None

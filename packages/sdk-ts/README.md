@@ -109,11 +109,35 @@ and `valid_key_retired`. The stricter of a key's `status` label and its timestam
 or a missing or unknown `status`, means revoked; otherwise `retired_at` set or `status` `retired`
 means retired. A key is absent (`unknown_kid`) unless it is the only one with that `kid` and has
 `kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA` and a canonical 32-byte `x` that is not of small order. A signature says Levyrail recorded the receipt as signed; it is not
-`VERIFIED` and makes no compliance, tax or legal claim. Comparing the payload with the receipt you
-show, and the verdict for a whole receipt, come in a later version.
+`VERIFIED` and makes no compliance, tax or legal claim. `verifyReceiptSignatures(receipt, jwks)`
+gives the verdict for a whole receipt, and `compareReceipt(payload, receipt)` compares a signed
+payload with the receipt you show (ADR-018 §6).
 
 `canonicalize(value)` is the RFC 8785 canonicalizer that makes the signed bytes, and
 `checkSignedReceiptPayload(value)` checks a payload of `levyrail.signed_receipt.v1` or `v2`.
 
 Needs Web Crypto Ed25519: Node 22 or later, or a current Chrome, Firefox or Safari. Without it,
 `verifyReceipt` throws.
+
+## Checking an anchor proof (off-line)
+
+`await verifyAnchorProof(jws, anchor)` checks one entry of a receipt's `anchors[]` (ADR-023 §4.2):
+that the JWS, with the entry's secret `salt`, is a leaf of the RFC 9162 Merkle tree whose `root` the
+entry names. It returns `included` (with `root`, `period` and `tree_size`), `not_included`,
+`label_mismatch` (the entry's `kid` or `receipt_version` is not the JWS's) or `malformed`, and never
+throws for a bad input. It does not check the signature (use `verifyReceipt`) and reads no chain:
+an anchor shows only that the JWS existed by the block's time once you have also checked the
+transaction on chain, and it never turns an invalid signature into a valid one. `treeHash`,
+`inclusionPath` and `rootFromInclusionPath` are the RFC 9162 functions it uses. Receipts carry
+`anchors[]` only once anchoring runs on production.
+
+## Checking an anchor on chain
+
+`await checkAnchorOnChain(anchor, chainEntry, { rpcUrl, expectedAnchorAddress, from, until })`
+reads one entry of `anchor.chains[]` from a JSON-RPC endpoint you choose (ADR-023 §4.2) and checks,
+in order, that the transaction exists and is final, that the anchor address you trust sent it in
+a block inside that address's window (`from`, `until`: RFC 3339 times), that its data is exactly
+the record of the entry (`evmAnchorData` on Base, `solanaAnchorMemo` on Solana) and that it
+succeeded. It returns `anchored` (with `block_time` and `block`), `not_found`, `not_final`,
+`wrong_sender`, `wrong_data`, `failed_tx` or `source_error`. It only reads, never takes a URL from
+the receipt, and throws only for options out of form.
