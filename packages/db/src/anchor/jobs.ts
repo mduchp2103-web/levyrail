@@ -280,3 +280,103 @@ export async function recordAnchorBatch(
   if (typeof id !== "string") throw new Error("record_anchor_batch: no batch id returned");
   return id;
 }
+
+/** An attempt of the job's (batch, chain) that is not final (0125), as `anchor_job_input` lists it. */
+export interface AnchorOpenAttempt {
+  readonly attemptId: string;
+  readonly attempt: number;
+  readonly fromAddress: string;
+  /** The hash (Base) or signature (Solana) the attempt recorded before the send. */
+  readonly txId: string;
+  /** Base only; null on Solana. */
+  readonly nonce: bigint | null;
+  /** Solana only; null on Base. */
+  readonly lastValidBlockHeight: bigint | null;
+  /** The start of the 24-hour clock of `unknown` (§5.3 item 4). */
+  readonly recordedAt: Date;
+  /** Null when the send never marked it as gone out (a crash between recording and sending). */
+  readonly sentAt: Date | null;
+  /** The state of the latest event about this attempt (`sent`, `unknown`), or null when none. */
+  readonly lastState: string | null;
+}
+
+/** What a send or check job reads first (`anchor_job_input`, 0135). */
+export interface AnchorJobInput {
+  readonly chain: string;
+  /** The record's period, `YYYY-MM-DD` (ADR-023 §5.1). */
+  readonly period: string;
+  readonly treeSize: number;
+  /** 32 bytes. */
+  readonly root: Uint8Array;
+  /** The (batch, chain) is anchored already: nothing to send or read. */
+  readonly anchored: boolean;
+  /** Oldest first; empty when there is none. */
+  readonly attempts: readonly AnchorOpenAttempt[];
+}
+
+const dateOf = (fn: string, v: string): Date => {
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw new Error(`${fn}: unexpected column type`);
+  return d;
+};
+
+const bigintOrNull = (fn: string, v: unknown): bigint | null => {
+  const s = textOrNull(fn, v);
+  if (s === null) return null;
+  if (!/^-?[0-9]+$/.test(s)) throw new Error(`${fn}: unexpected column type`);
+  return BigInt(s);
+};
+
+/**
+ * `anchor_job_input` (0135): the claimed send or check job's batch fields and its (batch, chain)'s
+ * attempts that are not final. A build job is refused (`AnchorDbError` 23514); a claim that is
+ * gone is `AnchorDbError` 55P03.
+ */
+export async function anchorJobInput(db: Db, claim: AnchorClaim): Promise<AnchorJobInput> {
+  const fn = "anchor_job_input";
+  const r = await call(fn, () =>
+    db.execute(
+      sql`select chain, period::text as period, tree_size, root, anchored, attempt_id::text as attempt_id,
+            attempt, from_address, tx_id, nonce::text as nonce,
+            last_valid_block_height::text as last_valid_block_height,
+            to_json(recorded_at) #>> '{}' as recorded_at, to_json(sent_at) #>> '{}' as sent_at,
+            last_state
+            from anchor_job_input(${claim.jobId}::uuid, ${claim.claimToken}::uuid)`,
+    ),
+  );
+  const rows = rowsOf(r);
+  const first = rows[0];
+  if (first === undefined) throw new Error(`${fn}: no batch row`);
+  const size = first.tree_size;
+  const root = first.root;
+  if (
+    typeof size !== "number" ||
+    !(root instanceof Uint8Array) ||
+    typeof first.anchored !== "boolean"
+  )
+    throw new Error(`${fn}: unexpected column type`);
+  return {
+    chain: text(fn, first.chain),
+    period: text(fn, first.period),
+    treeSize: size,
+    root: new Uint8Array(root),
+    anchored: first.anchored,
+    attempts: rows
+      .filter((x) => x.attempt_id !== null)
+      .map((x) => {
+        const sent = textOrNull(fn, x.sent_at);
+        if (typeof x.attempt !== "number") throw new Error(`${fn}: unexpected column type`);
+        return {
+          attemptId: text(fn, x.attempt_id),
+          attempt: x.attempt,
+          fromAddress: text(fn, x.from_address),
+          txId: text(fn, x.tx_id),
+          nonce: bigintOrNull(fn, x.nonce),
+          lastValidBlockHeight: bigintOrNull(fn, x.last_valid_block_height),
+          recordedAt: dateOf(fn, text(fn, x.recorded_at)),
+          sentAt: sent === null ? null : dateOf(fn, sent),
+          lastState: textOrNull(fn, x.last_state),
+        };
+      }),
+  };
+}
