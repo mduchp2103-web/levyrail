@@ -233,3 +233,99 @@ describe("policy templates: the parsing helpers (rule 1)", () => {
     expect(hostsOf("B.example.com\n\n a.example.com ")).toEqual(["B.example.com", "a.example.com"]);
   });
 });
+
+describe("policy templates: review fixes", () => {
+  it("a currency typed or pasted as EURO is refused, never cut to EUR", () => {
+    const { render: r } = setup();
+    choose("For calls to your own APIs");
+    type(hostsBox(), "api.shop-a.example.com");
+    const currency = screen.getByRole("textbox", { name: "Currency" });
+    expect(currency.getAttribute("maxlength")).toBeNull();
+    type(currency, "EURO");
+    type(screen.getByRole("textbox", { name: "At most" }), "1");
+    fireEvent.click(reviewButton());
+    expect(r).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("three capital letters");
+  });
+
+  it("refused, corrected, reviewed: no reason or alert is left standing", () => {
+    const { reviewed } = setup();
+    choose("For WordPress posts");
+    fireEvent.click(reviewButton());
+    expect(screen.queryByRole("alert")).not.toBeNull();
+    type(hostsBox(), "blog-a.example.com");
+    fireEvent.click(reviewButton());
+    expect(reviewed).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(hostsBox().getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("an edit drops that field's reason: a cap refused in EUR is not left beside JPY", () => {
+    setup();
+    choose("For calls to your own APIs");
+    type(hostsBox(), "api.shop-a.example.com");
+    type(screen.getByRole("textbox", { name: "Currency" }), "EUR");
+    type(screen.getByRole("textbox", { name: "At most" }), "6");
+    fireEvent.click(reviewButton());
+    const amount = screen.getByRole("textbox", { name: "At most" });
+    const described = amount.getAttribute("aria-describedby");
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(described === null ? "" : document.getElementById(described)?.textContent).toContain(
+      "at most 5 EUR",
+    );
+    type(screen.getByRole("textbox", { name: "Currency" }), "JPY");
+    expect(document.body.textContent).not.toContain("at most 5 EUR");
+  });
+
+  it.each([
+    ["no reason given", { ok: false as const, errors: [] }],
+    [
+      "a reason for a field the template does not take",
+      { ok: false as const, errors: [{ param: "hosts", reason: "unknown_key" as const }] },
+    ],
+  ])("a refusal with %s is still said", (_case, answer) => {
+    const reviewed: RenderedTemplate[] = [];
+    render(
+      <PolicyTemplates
+        catalog={{ templates: TEMPLATES, render: () => answer }}
+        onReview={(r) => reviewed.push(r)}
+      />,
+    );
+    choose("Ask before every action");
+    fireEvent.click(reviewButton());
+    expect(reviewed).toHaveLength(0);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).not.toContain("correct the fields below");
+    expect(alert.textContent.length).toBeGreaterThan("Nothing can be reviewed yet: ".length);
+  });
+
+  it("back to the list: the list's heading takes the focus (AC-S9)", () => {
+    setup();
+    choose("For WordPress posts");
+    // As a keyboard user: the pressed button has the focus, and it goes away with the form.
+    const back = screen.getByRole("button", { name: "Choose another template" });
+    back.focus();
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Start from a template" }),
+    );
+  });
+
+  it("20 hosts, the bound itself, reach the review", () => {
+    const { reviewed } = setup();
+    choose("For WordPress posts");
+    type(hostsBox(), Array.from({ length: 20 }, (_, i) => `h${i}.example.com`).join("\n"));
+    fireEvent.click(reviewButton());
+    expect(reviewed[0]?.params.hosts).toHaveLength(20);
+  });
+
+  it.each([
+    ["007.5", "7500000"],
+    ["1.0000000", "1000000"],
+    ["+1", null],
+    ["１", null],
+    ["9".repeat(40), `${"9".repeat(40)}000000`],
+  ])("microsOf(%s) is %s", (typed, micros) => {
+    expect(microsOf(typed)).toBe(micros);
+  });
+});

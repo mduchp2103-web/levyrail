@@ -47,11 +47,17 @@ export function PolicyTemplates({
   const [amount, setAmount] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const formHeading = useRef<HTMLHeadingElement>(null);
+  const chooserHeading = useRef<HTMLHeadingElement>(null);
+  const wasChosen = useRef(false);
   const errorSummary = useRef<HTMLParagraphElement>(null);
   const [focusErrors, setFocusErrors] = useState(0);
   // Keyboard focus (AC-S9): a choice moves to the form it opens, a refused review to its reasons.
+  // Back to the list: the pressed button is gone, so the list's heading takes the focus (not on
+  // the first render, where nothing was chosen yet).
   useLayoutEffect(() => {
     if (chosen !== null) refocus(formHeading.current);
+    else if (wasChosen.current) refocus(chooserHeading.current);
+    wasChosen.current = chosen !== null;
   }, [chosen]);
   useLayoutEffect(() => {
     // The button pressed is still there, so focus is moved, not only restored: the reasons first.
@@ -63,7 +69,9 @@ export function PolicyTemplates({
   if (chosen === null)
     return (
       <section aria-labelledby={`${id}-choose`}>
-        <h2 id={`${id}-choose`}>Start from a template</h2>
+        <h2 id={`${id}-choose`} ref={chooserHeading} tabIndex={-1}>
+          Start from a template
+        </h2>
         <p>
           A template writes a whole new policy version. You see all of it, and what it replaces,
           before anything is saved.
@@ -105,18 +113,29 @@ export function PolicyTemplates({
     if (found.currency === undefined && found.amount === undefined) {
       const result = catalog.render(chosen.id, params);
       if (result.ok) {
+        setErrors({});
         onReview({ template: chosen, params, document: result.document });
         return;
       }
       for (const e of result.errors) {
-        const key = e.param === "hosts" || e.param === "cost_cap" ? e.param : "other";
+        // An error for a field this form does not show is said in the summary, never dropped.
+        const key =
+          (e.param === "hosts" || e.param === "cost_cap") && takes(e.param) ? e.param : "other";
         found[key] ??= errorWords(e, currency.trim());
       }
+      // A refusal that names nothing still says it refused: no silent dead button.
+      if (Object.keys(found).length === 0) found.other = "The template could not be filled in.";
     }
     setErrors(found);
     setFocusErrors((n) => n + 1);
   };
 
+  /** A change to a field drops its own reason, which may no longer be true. */
+  const edited = (...keys: (keyof Errors)[]) => {
+    setErrors((e) =>
+      Object.fromEntries(Object.entries(e).filter(([k]) => !keys.includes(k as keyof Errors))),
+    );
+  };
   const fault = (key: keyof Errors) =>
     errors[key] === undefined
       ? {}
@@ -153,8 +172,8 @@ export function PolicyTemplates({
       >
         {anyError && (
           <p role="alert" ref={errorSummary} tabIndex={-1}>
-            Nothing can be reviewed yet: correct the fields below.
-            {errors.other !== undefined && ` ${errors.other}`}
+            Nothing can be reviewed yet
+            {errors.other !== undefined ? `: ${errors.other}` : ": correct the fields below."}
           </p>
         )}
         {takes("hosts") && (
@@ -166,6 +185,7 @@ export function PolicyTemplates({
                 value={hosts}
                 onChange={(e) => {
                   setHosts(e.target.value);
+                  edited("hosts", "other");
                 }}
                 autoCapitalize="none"
                 spellCheck={false}
@@ -184,9 +204,9 @@ export function PolicyTemplates({
                 value={currency}
                 onChange={(e) => {
                   setCurrency(e.target.value);
+                  edited("currency", "cost_cap", "other");
                 }}
                 autoCapitalize="characters"
-                maxLength={3}
                 {...fault("currency")}
               />
             </label>
@@ -198,6 +218,7 @@ export function PolicyTemplates({
                 value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value);
+                  edited("amount", "cost_cap", "other");
                 }}
                 {...fault("amount")}
                 {...(errors.amount === undefined && errors.cost_cap !== undefined

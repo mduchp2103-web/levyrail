@@ -57,9 +57,9 @@ export const TEMPLATE_FACTS: Readonly<Record<string, readonly string[]>> = {
     "Every other kind of action is denied, a cms.* action on another host included.",
   ],
   "own-api-calls.v1": [
-    "It allows any HTTP method to these hosts, a POST or a DELETE included: the policy has no condition on the method.",
-    "It allows any port and both http and https: a host names the host on every port and ignores the scheme.",
-    "The cost condition reads the estimate the caller declares. It is not a spending limit and not a check of what the call costs; spending is limited by the budget.",
+    "It allows any HTTP method to those hosts, a POST or a DELETE included. The policy has no condition on the method.",
+    "It allows any port and both http and https: a host entry names the host on every port and ignores the scheme.",
+    "The cost condition reads the estimate the customer declared. It is not a spending limit and not a check of what the call costs. Spending is limited by the budget, never by a policy.",
   ],
 };
 
@@ -94,7 +94,7 @@ export function errorWords(e: RenderError, currency: string): string {
       case "out_of_bounds":
         return `Enter from 1 to ${MAX_HOSTS} hosts, at most ${MAX_HOSTS}.`;
       case "invalid_host":
-        return "Enter exact hosts in lower case, such as api.example.com: no *., no address in digits, no xn-- form.";
+        return "Enter exact hosts in lower case, such as api.example.com: no scheme, port or path, no *., no address in digits or 0x, and no -- in a label's third and fourth places.";
       case "duplicate":
         return "Enter each host once.";
       case "unknown_key":
