@@ -18521,7 +18521,8 @@
                                 "webflow",
                                 "search_console",
                                 "discord",
-                                "bluesky"
+                                "bluesky",
+                                "teams"
                               ]
                             },
                             "verdict": {
@@ -18679,6 +18680,7 @@
                                     "text",
                                     "properties",
                                     "title",
+                                    "author",
                                     "unrecognised"
                                   ]
                                 },
