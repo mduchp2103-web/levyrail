@@ -234,6 +234,8 @@ export const CONNECTOR_PROVIDERS = [
   "search_console",
   // ADR-029 (docs/connectors/discord.md)
   "discord",
+  // docs/connectors/bluesky.md (no new error or failed value: every code it uses exists)
+  "bluesky",
   // ADR-030 (docs/connectors/teams-post-message.md)
   "teams",
 ] as const;

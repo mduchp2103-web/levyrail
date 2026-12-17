@@ -14,6 +14,7 @@ export const PROVIDERS: Readonly<Record<string, string>> = {
   webflow: "Webflow",
   search_console: "Google Search Console",
   discord: "Discord",
+  bluesky: "Bluesky",
   teams: "Microsoft Teams",
 };
 

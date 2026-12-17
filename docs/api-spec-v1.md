@@ -512,8 +512,10 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     the page it created) and `scope_missing` (the account's read-only key lacks the scope the type
     needs, F1c §5) are added to the closed list; ADR-029 adds the provider `discord` and the error
     `credential_can_write`, a read that was not made because the verifier bot holds a write
-    permission in the channel, and ADR-030 adds the provider `teams` and the check
-    `author` (the sender is not the one the approval named), which `POST /v1/actions` does **not** accept yet either): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    permission in the channel, which `POST /v1/actions` does **not** accept yet either; the
+    provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
+    `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
+    one the approval named)): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
