@@ -7,8 +7,8 @@
    1. primitives (--lr-neutral-*, --lr-rust-*, …): raw values, never used by a component;
    2. semantic tokens (--lr-color-*, --lr-text-*, --lr-space-*, …): what components read.
    A dark surface (the landing hero, a dark panel) sets class "lr-dark" and gets the same semantic
-   names with dark values. test/design-tokens.test.ts checks every text/ground pair for 4.5:1 and
-   every control border and focus ring for 3:1, in both themes. */
+   names with dark values; it sets its own color and background. test/design-tokens.test.ts checks
+   text on every ground for 4.5:1 and control edges and the focus colour for 3:1, in both themes. */
 :root {
   /* Primitives: the landing's warm neutrals (cream ground, ink) and its one accent (rust). */
   --lr-neutral-0: #ffffff;
@@ -25,7 +25,7 @@
   --lr-neutral-850: #222220;
   --lr-neutral-900: #181817;
   --lr-neutral-950: #0e0e0d;
-  --lr-neutral-1000: #111111;
+  --lr-ink: #111111; /* the landing's text colour, not on the scale */
 
   --lr-rust-50: #fdf3ee;
   --lr-rust-100: #fbe3d6;
@@ -63,7 +63,7 @@
   --lr-color-border-strong: var(--lr-neutral-500);
 
   /* Text. "subtle" is the faintest text allowed: still 4.5:1 on bg and surface. */
-  --lr-color-text: var(--lr-neutral-1000);
+  --lr-color-text: var(--lr-ink);
   --lr-color-text-muted: var(--lr-neutral-700);
   --lr-color-text-subtle: var(--lr-neutral-600);
   --lr-color-text-inverse: var(--lr-neutral-50);
@@ -95,8 +95,8 @@
   --lr-color-neutral-soft: var(--lr-neutral-100);
   --lr-color-neutral-border: var(--lr-neutral-200);
 
-  /* Type: the system stack (no web font, no layout shift from a late font). Sizes in px so a
-     table's numbers line up; the root size stays the browser's for zoom. */
+  /* Type: the system stack (no web font, no layout shift from a late font). Sizes in px: they
+     scale with page zoom, not with the browser's font-size setting (accepted trade-off). */
   --lr-font-sans:
     system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --lr-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
@@ -150,10 +150,13 @@
   --lr-shadow-sm: 0 1px 3px rgb(17 17 17 / 0.08), 0 1px 2px rgb(17 17 17 / 0.04);
   --lr-shadow-md: 0 4px 12px rgb(17 17 17 / 0.08), 0 2px 4px rgb(17 17 17 / 0.04);
   --lr-shadow-lg: 0 16px 40px rgb(17 17 17 / 0.14), 0 4px 12px rgb(17 17 17 / 0.06);
-  --lr-ring: 0 0 0 3px var(--lr-color-focus);
+  /* Two layers: a gap in the surface colour, then the focus colour, so the ring also shows
+     around an accent-filled button. Declared again in .lr-dark (var() resolves where declared). */
+  --lr-ring: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-focus);
 
   /* Motion: transform and opacity only, short. With reduced motion every duration is 0ms
-     (below), so a component never needs its own media query for a transition. */
+     (below), so a transition needs no media query of its own. A looping animation (a skeleton,
+     the hero) still sets animation: none under reduced motion. */
   --lr-duration-instant: 80ms;
   --lr-duration-fast: 140ms; /* hover, press */
   --lr-duration-normal: 220ms; /* a toast, a menu */
@@ -171,7 +174,7 @@
   --lr-z-toast: 70;
 
   /* Layout. Breakpoints cannot be variables in @media; they are 640px (phone), 960px (sidebar)
-     and 1280px (wide), the ones styles.css already uses. */
+     and 1280px (wide); styles.css already uses the first two. */
   --lr-sidebar-width: 248px;
   --lr-topbar-height: 56px;
   --lr-content-max: 1200px;
@@ -189,7 +192,7 @@
   --lr-color-text: var(--lr-neutral-50);
   --lr-color-text-muted: #b4b3ad;
   --lr-color-text-subtle: #a3a29b;
-  --lr-color-text-inverse: var(--lr-neutral-1000);
+  --lr-color-text-inverse: var(--lr-ink);
   --lr-color-accent: var(--lr-rust-300);
   --lr-color-accent-hover: #ffa071;
   --lr-color-accent-pressed: #ffb48f;
@@ -216,10 +219,11 @@
   --lr-shadow-sm: 0 1px 3px rgb(0 0 0 / 0.45);
   --lr-shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);
   --lr-shadow-lg: 0 16px 40px rgb(0 0 0 / 0.6);
+  --lr-ring: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-focus);
   color-scheme: dark;
 }
 
-/* No motion asked: every transition and animation that reads a token is instant. */
+/* No motion asked: every transition that reads a duration token is instant. */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --lr-duration-instant: 0ms;

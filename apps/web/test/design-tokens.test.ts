@@ -52,7 +52,12 @@ function contrast(theme: Map<string, string>, fg: string, bg: string): number {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-const grounds = ["--lr-color-bg", "--lr-color-surface", "--lr-color-surface-sunken"];
+const grounds = [
+  "--lr-color-bg",
+  "--lr-color-surface",
+  "--lr-color-surface-sunken",
+  "--lr-color-surface-hover",
+];
 const texts = ["--lr-color-text", "--lr-color-text-muted", "--lr-color-text-subtle"];
 const statuses = ["success", "warning", "info", "danger", "neutral"];
 
@@ -90,7 +95,7 @@ describe.each([
   });
 
   it("a control's edge and the focus ring are 3:1 or more on the grounds (WCAG 1.4.11)", () => {
-    for (const bg of ["--lr-color-bg", "--lr-color-surface"]) {
+    for (const bg of grounds) {
       expect(contrast(theme, "--lr-color-border-strong", bg), bg).toBeGreaterThanOrEqual(3);
       expect(contrast(theme, "--lr-color-focus", bg), bg).toBeGreaterThanOrEqual(3);
     }
@@ -98,6 +103,27 @@ describe.each([
 });
 
 describe("design tokens, structure", () => {
+  it("a token that embeds a colour token (a ring, a shadow) is declared again in the dark theme", () => {
+    // var() inside a custom property resolves where it is declared (:root), so .lr-dark would
+    // inherit the light value unless it declares the token itself.
+    const dark = block(".lr-dark");
+    for (const [name, value] of light)
+      if (/var\(--lr-color-/.test(value) && !/^var\([^)]*\)$/.test(value))
+        expect(dark.has(name), name).toBe(true);
+  });
+
+  it("every var() inside a value names a declared token", () => {
+    for (const theme of [light, dark])
+      for (const [name, value] of theme)
+        for (const m of value.matchAll(/var\((--lr-[\w-]+)\)/g))
+          expect(theme.has(m[1] ?? ""), `${name} -> ${m[1] ?? ""}`).toBe(true);
+  });
+
+  it("each theme block is declared once", () => {
+    expect(css.match(/(^|\n)\s*\.lr-dark\s*\{/g)?.length).toBe(1);
+    expect(css.slice(0, css.indexOf("@media")).match(/(^|\n)\s*:root\s*\{/g)?.length).toBe(1);
+  });
+
   it("the dark theme only overrides tokens the light theme declares", () => {
     for (const name of block(".lr-dark").keys()) expect(light.has(name), name).toBe(true);
   });
