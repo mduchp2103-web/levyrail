@@ -335,7 +335,7 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
     expect((await row())?.fee_paid).toBe("21000000000000");
   });
 
-  it("events: built has no chain, the others one; evidence only and always with anchored; known reasons", async () => {
+  it("events: built has no chain, the others one; evidence only and always with anchored, expired and a failed with no reason; known reasons", async () => {
     const b = await batch();
     const a1 = (await attempt(b)).rows[0]?.id ?? "";
     await expectDbError(event(b, { chain: BASE }), /receipt_anchor_events_built/);
@@ -564,7 +564,11 @@ describePg("receipt anchor attempts, events and queue (0121, real Postgres)", ()
       { state: "failed" },
     ])
       await expectDbError(ev(over), /receipt_anchor_events_attempt/);
-    for (const over of [{ state: "expired" }, { state: "failed" }, { state: "unknown" }])
+    for (const over of [
+      { state: "expired", evidence: { block: 1 } },
+      { state: "failed", evidence: { block: 1 } },
+      { state: "unknown" },
+    ])
       await ev({ ...over, attempt_id: att });
     await expectDbError(
       ev({ state: "sent", attempt_id: att, from_address: `0x${hex(20)}` }),

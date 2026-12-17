@@ -901,8 +901,22 @@
     {
       "idx": 128,
       "version": "7",
-      "when": 1797492751855,
-      "tag": "0128_report_export_events",
+      "when": 1797492686179,
+      "tag": "0128_receipt_anchor_state_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1797496000915,
+      "tag": "0129_receipt_anchor_manual",
+      "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1797498742866,
+      "tag": "0130_report_export_events",
       "breakpoints": true
     }
   ]

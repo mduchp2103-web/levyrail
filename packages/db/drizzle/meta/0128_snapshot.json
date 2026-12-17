@@ -1,5 +1,5 @@
 {
-  "id": "1f21560e-c366-44db-a184-4d97bd891f57",
+  "id": "fb6f09b3-a976-4c1d-971a-9301d7164d1a",
   "prevId": "b13dec57-0927-4e41-b0de-5fbe364465f2",
   "version": "7",
   "dialect": "postgresql",
@@ -10831,7 +10831,7 @@
         },
         "receipt_anchor_events_evidence": {
           "name": "receipt_anchor_events_evidence",
-          "value": "(\"receipt_anchor_events\".\"evidence\" IS NOT NULL) = (\"receipt_anchor_events\".\"state\" = 'anchored') AND (\"receipt_anchor_events\".\"evidence\" IS NULL OR jsonb_typeof(\"receipt_anchor_events\".\"evidence\") = 'object')"
+          "value": "(\"receipt_anchor_events\".\"evidence\" IS NOT NULL) = (\"receipt_anchor_events\".\"state\" IN ('anchored', 'expired') OR (\"receipt_anchor_events\".\"state\" = 'failed' AND \"receipt_anchor_events\".\"reason\" IS NULL)) AND (\"receipt_anchor_events\".\"evidence\" IS NULL OR jsonb_typeof(\"receipt_anchor_events\".\"evidence\") = 'object')"
         },
         "receipt_anchor_events_reason_state": {
           "name": "receipt_anchor_events_reason_state",
@@ -11852,109 +11852,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.report_export_events": {
-      "name": "report_export_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "month": {
-          "name": "month",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rows": {
-          "name": "rows",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "report_export_events_org_idx": {
-          "name": "report_export_events_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "report_export_events_org_id_organizations_id_fk": {
-          "name": "report_export_events_org_id_organizations_id_fk",
-          "tableFrom": "report_export_events",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "report_export_events_user_id_users_id_fk": {
-          "name": "report_export_events_user_id_users_id_fk",
-          "tableFrom": "report_export_events",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "report_export_events_shape": {
-          "name": "report_export_events_shape",
-          "value": "\"report_export_events\".\"month\" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND \"report_export_events\".\"rows\" BETWEEN 0 AND 50000"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.rule_packs": {
