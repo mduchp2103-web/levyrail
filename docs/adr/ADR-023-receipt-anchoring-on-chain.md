@@ -689,7 +689,8 @@ checked as in ADR-018a §2.4.
 - **`anchor_next_nonce(job, claim, address, finalized_nonce)`** is a plain read: the next nonce
   after the last one Levyrail recorded for that Base address, or `finalized_nonce` when Levyrail
   has recorded none (the first send from a new address). The worker signs with it.
-- **`record_anchor_attempt(job, claim, batch, chain, raw_tx, tx_id, nonce, finalized_nonce, …)`**
+- **`record_anchor_attempt(job, claim, from_address, raw_tx, tx_id, nonce, finalized_nonce, …)`**
+  (the batch and chain from the job; as built in §6.1)
   enforces §5.3 item 7 in the database, in one insert, under an advisory lock on the anchor
   address (Base and Solana alike; the function alone enforces "one live attempt", and the schema
   backs only the worker's nonces, §6.1):
@@ -698,7 +699,7 @@ checked as in ADR-018a §2.4.
   - on Base, it refuses unless `nonce` is still the next one, so a nonce read before a concurrent
     insert is refused, and the worker reads again;
   - on Base, it refuses while an uncleared `nonce_consumed` failure exists for the address;
-  - on Base, when `finalized_nonce` is above `nonce`, it returns `anchor_key_nonce_ahead` without
+  - on Base, when `finalized_nonce` is above the next nonce, it returns `anchor_key_nonce_ahead` without
     inserting. A refusal rolls back, so the worker raises the key alert and records the
     `nonce_consumed` event through `record_anchor_state`, in its own transaction.
 - **`record_anchor_state`** and the ops function **`record_anchor_manual(batch, chain, action,
@@ -737,6 +738,34 @@ receipt field and nothing on chain.
   attempts with the same nonce from one Base address** (a partial unique index on
   `(chain, from_address, nonce)` where `made_by = 'worker'`). A person's replacement on the same
   nonce stays possible.
+- **`record_anchor_attempt` and `anchor_next_nonce` (PR 3b-ii(a)), as built.**
+  `record_anchor_attempt(job, claim, from_address, raw_tx, tx_id, nonce, finalized_nonce,
+recent_blockhash, last_valid_block_height) → attempt id` and `anchor_next_nonce(job, claim,
+address, finalized_nonce) → bigint`. The batch and chain come from the live claim of an
+  `anchor_send` job, never from a parameter, and `made_by` is always `worker`. It takes the
+  address lock, then the batch lock. Refusals have their own SQLSTATE:
+
+  | Code    | Name                     | When                                                                                     |
+  | ------- | ------------------------ | ---------------------------------------------------------------------------------------- |
+  | `LRA01` | `anchor_attempt_live`    | the `(batch, chain)` has an attempt that is not final, or is `anchored`                  |
+  | `LRA02` | `anchor_address_busy`    | Base: an attempt from the address, on any batch, is not final                            |
+  | `LRA03` | `anchor_key_alert`       | Base: a `nonce_consumed` of the address has no `key_alert_cleared` after it              |
+  | `LRA05` | `anchor_nonce_stale`     | Base: `nonce` is not the next one (checked first, so a stale read never raises an alert) |
+  | `LRA04` | `anchor_key_nonce_ahead` | Base: `finalized_nonce` is above the next one; nothing is inserted (§5.3 item 7)         |
+  - **An attempt is final** once an event about it is `anchored` or `failed`, or `expired` on
+    Solana only (a Base transaction has no expiry a read can prove, §5.3 item 4); or its
+    `(batch, chain)` is `anchored`; or, on Base, another attempt on its nonce (chain, address,
+    nonce) is `anchored` or `failed`, since the nonce is used and this one can never land. A
+    `key_alert_cleared` is a person's acknowledgement, never an outcome, whatever attempt it names.
+  - **A key alert does not move the nonce.** The next nonce is always one above the highest
+    Levyrail recorded for the address (the finalized one for a new address). A person's clear
+    lifts `LRA03`, so a false alarm (the finalized nonce back at the next one) sends again. A real
+    gap keeps `LRA04`: the key was used outside Levyrail, and recovery is a new key and address
+    (§5.4), never a skipped nonce. This makes precise "nothing is sent until a person has cleared
+    it" of §5.3 item 7: the clear is needed, and for a used key it is not enough.
+  - A `nonce_consumed` and its clear are ordered by `recorded_at`; both are written under the
+    address lock (`record_anchor_state`, `record_anchor_manual`).
+
 - **An event names what it is about.** `receipt_anchor_events` gains:
   - `from_address`, required for `nonce_consumed` and `key_alert_cleared`. The key alert is per
     anchor address, and the refusal `anchor_key_nonce_ahead` stores no attempt that could name it;
