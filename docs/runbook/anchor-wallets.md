@@ -17,13 +17,16 @@ chat, a pull request, an issue, a log or a test fixture.
 
 ## 1. What is configured
 
-| Variable                              | Secret | Service     | Meaning (ADR-023)                                                                                       |
-| ------------------------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------- |
-| `LEVYRAIL_ANCHOR_CHAINS`              | no     | worker      | Comma-separated CAIP-2 ids to anchor on (§5.1).                                                         |
-| `LEVYRAIL_ANCHOR_KEY_BASE`            | yes    | worker only | The anchor key of the Base wallet (§5.4). `sync: false`.                                                |
-| `LEVYRAIL_ANCHOR_KEY_SOLANA`          | yes    | worker only | The anchor key of the Solana wallet (§5.4). `sync: false`.                                              |
-| `LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>` | no     | worker      | The balance floor of one chain, in its smallest unit (wei, lamports), parsed as `bigint` (§5.3 item 5). |
-| fee caps (names open, §8)             | no     | worker      | Base: max fee per gas. Solana: compute-unit price and limit (§5.3 item 6).                              |
+| Variable                               | Secret | Service     | Meaning (ADR-023)                                                                                             |
+| -------------------------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| `LEVYRAIL_ANCHOR_CHAINS`               | no     | worker      | Comma-separated CAIP-2 ids to anchor on (§5.1).                                                               |
+| `LEVYRAIL_ANCHOR_KEY_BASE`             | yes    | worker only | The anchor key of the Base wallet (§5.4). `sync: false`.                                                      |
+| `LEVYRAIL_ANCHOR_KEY_SOLANA`           | yes    | worker only | The anchor key of the Solana wallet (§5.4). `sync: false`.                                                    |
+| `LEVYRAIL_ANCHOR_MIN_BALANCE_BASE`     | no     | worker      | The balance floor of the Base wallet, in wei, a `bigint` (`^[0-9]{1,30}$`; `0` allowed) (§5.3 item 5).        |
+| `LEVYRAIL_ANCHOR_MIN_BALANCE_SOLANA`   | no     | worker      | The balance floor of the Solana wallet, in lamports (same rule).                                              |
+| `LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE` | no     | worker      | Base fee cap, wei per gas, at least 1: a send whose `maxFeePerGas` would be above it is not made (`fee_cap`). |
+| `LEVYRAIL_ANCHOR_CU_PRICE_SOLANA`      | no     | worker      | Solana compute-unit price, micro-lamports per compute unit, at least 1.                                       |
+| `LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA`      | no     | worker      | Solana compute-unit limit, 1 to 1 400 000.                                                                    |
 
 `LEVYRAIL_ENV` must be exactly `production`, `staging` or `development` (docs/review-checklist.md §7); an unset or unknown value
 turns anchoring off. Only `production` may
@@ -63,7 +66,7 @@ ADR-023 asks this runbook for "target and cap". Proposed defaults, to be confirm
    read before go-live, never taken from the ADR or from a provider's page. **A test network does not predict mainnet cost** (gas
    price and, on Base, the L1 data fee differ): use the staging numbers only for the number of sends per day, price them with
    current mainnet fee data, start production with a conservative float, and re-measure in the first production week.
-2. **Floor** (`LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>`): about 7 days of measured cost, plus the fee cap of one send. Below it the job
+2. **Floor** (`LEVYRAIL_ANCHOR_MIN_BALANCE_BASE` and `_SOLANA`): about 7 days of measured cost, plus the fee cap of one send. Below it the job
    does not send (§4).
 3. **Target after a top-up:** about 30 days of measured cost.
 4. **Cap:** about 60 days of measured cost. Do not hold more in an online wallet than the cap; the wallet is an operating float, not
@@ -161,7 +164,7 @@ To move to a new address (a leaked key, or a planned change):
 
 ## 7. Go-live (production)
 
-- [ ] `LEVYRAIL_ENV=production`, the floors and the fee caps are set on the production worker, and the `render.yaml` entries (§8) are merged.
+- [ ] `LEVYRAIL_ENV=production`, the floors and the fee caps are set on the production worker, and the worker PR that reads them (ADR-023 §10 PR 4) is deployed. The `render.yaml` entries exist (all `sync: false`, worker only), but the worker does not read them until that PR is merged.
 - [ ] Two independent chain read sources per network are configured and healthy (docs/runbook/x402-chain-sources.md).
 - [ ] Staging has anchored on Base Sepolia and Solana devnet for **a week without an `unknown`** (ADR-023 §10).
 - [ ] The cost per day is measured and the three numbers of §3 are written down and approved by the maintainer.
@@ -172,12 +175,8 @@ To move to a new address (a leaked key, or a planned change):
 
 ## 8. Not fixed yet (to be defined; this page is updated in the same PR)
 
-- Names of the fee-cap variables and their parse rules (C1, worker PR, ADR-023 §5.3 item 6).
 - The format of `LEVYRAIL_ANCHOR_KEY_*` and the key-generation commands (C1).
 - The ops role and script that call `record_anchor_manual` (actions `clear_key_alert`, rebroadcast, replacement), and the exact read
   of `receipt_anchor_attempts` (C1, ADR-023 §6).
-- The suffix `<CHAIN>` of `LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>` (C1).
-- Where the addresses document is stored and how a rotation is entered (C2's route PR, once C3's contract is merged).
 - How the maintainer sweeps or moves a float safely (§5.2), and the backup retention window that ADR-023 §6 leaves to this
   runbook for erased salts (C1 states the backup facts; C2 writes them here).
-- The `render.yaml` entries (`sync: false`, worker only) and their test (C2, ADR-023 §10 PR 5).
