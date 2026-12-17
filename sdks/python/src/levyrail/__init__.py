@@ -10,6 +10,15 @@ from levyrail._receipt_payload import (
     PayloadCheck,
     check_signed_receipt_payload,
 )
+from levyrail._receipt_verdict import (
+    ComparedField,
+    Comparison,
+    ReceiptResult,
+    ReceiptVerdict,
+    compare_receipt,
+    instant_ms,
+    verify_receipt_signatures,
+)
 from levyrail._retry import (
     Failure,
     HttpFailure,
@@ -34,6 +43,8 @@ __all__ = [
     "SIGNED_RECEIPT_V2",
     "CanonicalizeError",
     "Client",
+    "ComparedField",
+    "Comparison",
     "Failure",
     "FieldError",
     "HttpFailure",
@@ -42,6 +53,8 @@ __all__ = [
     "NetworkFailure",
     "PayloadCheck",
     "ProblemFailure",
+    "ReceiptResult",
+    "ReceiptVerdict",
     "RetryAfter",
     "RetryDecision",
     "SignatureResult",
@@ -49,10 +62,13 @@ __all__ = [
     "canonical_bytes",
     "canonicalize",
     "check_signed_receipt_payload",
+    "compare_receipt",
     "decide_retry",
     "get_public_receipt",
+    "instant_ms",
     "parse_retry_after",
     "schemas",
     "tools",
     "verify_receipt",
+    "verify_receipt_signatures",
 ]

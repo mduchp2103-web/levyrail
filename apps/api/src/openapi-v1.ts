@@ -364,6 +364,12 @@ const PROBLEM: Json = {
       description:
         "Of a `wallet_limit_exceeded`: which limit the payment broke, `per_payment`, `per_day` or `per_month`.",
     },
+    rows: {
+      type: "integer",
+      minimum: 0,
+      description:
+        "Of an `export_too_large`: the number of rows of the month asked for (ADR-027 §2.7; spec §4.12b).",
+    },
     held: {
       type: "string",
       description:
@@ -933,6 +939,47 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     query: "ReportQuery",
     ok: [["200", "The report", "MonthlyReport"]],
+  },
+  // ADR-027 §2.7: the month as a CSV file. Session only, `admin` or above, CSRF on the read (a read
+  // with a record, as §6.1). `planned` until C2's route serves it.
+  {
+    method: "get",
+    path: "/v1/report/export",
+    id: "exportMonthlyReport",
+    status: "planned",
+    summary:
+      "The month's actions of the session's client as one CSV file, recorded before it is sent (session, admin; spec §4.12b)",
+    credential: "session",
+    audience: "dashboard",
+    query: "ReportQuery",
+    csrfOnRead: true,
+    forbiddenCodes:
+      "csrf_failed, session_required (a key), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked",
+    ok: [
+      [
+        "200",
+        "The file, in the body as `text/csv; charset=utf-8`: RFC 4180, UTF-8 with a byte order mark, every field quoted (spec §4.12b)",
+        undefined,
+        {
+          "Content-Type": { schema: { type: "string", const: "text/csv; charset=utf-8" } },
+          "Content-Disposition": {
+            description: "A fixed name with no text from the org.",
+            schema: {
+              type: "string",
+              pattern: '^attachment; filename="levyrail-actions-[0-9]{4}-(0[1-9]|1[0-2])\\.csv"$',
+            },
+          },
+          "Cache-Control": { schema: { type: "string", const: "no-store" } },
+          "X-Content-Type-Options": { schema: { type: "string", const: "nosniff" } },
+        },
+      ],
+    ],
+    errors: {
+      "422":
+        "export_too_large (more than 50 000 rows or 32 MiB; the problem has `rows`; nothing sent or recorded)",
+      "429": "rate_limited (10 per org per hour), with `Retry-After`",
+      "503": "service_unavailable (the rate limiter cannot be read; nothing recorded or sent)",
+    },
   },
   {
     method: "get",

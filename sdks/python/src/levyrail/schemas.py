@@ -52,6 +52,7 @@ class _ProblemOptional(TypedDict, total=False):
     scope: str
     required_role: str
     limit: str
+    rows: int
     held: str
 
 class Problem(_ProblemRequired, _ProblemOptional):

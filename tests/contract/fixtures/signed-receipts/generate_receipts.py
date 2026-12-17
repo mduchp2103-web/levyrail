@@ -376,6 +376,20 @@ case("v1 by a revoked key, v2 by a retired key",
 case("v1 by a revoked and an active key, v2 valid",
      shown(V2, signatures=[entry(REVOKED, V1), GOOD, entry(ACTIVE, V2)]), "valid", 2)
 
+# A signed evidence_level of null (ADR-018 §2) is equal to a shown null, and only to it
+NO_LEVEL = payload(1, verification__evidence_level=None)
+NO_LEVEL_GOOD = entry(ACTIVE, NO_LEVEL)
+case("a signed evidence_level of null shown as null", shown(NO_LEVEL, signatures=[NO_LEVEL_GOOD]),
+     "valid", 1)
+case("a signed evidence_level of null shown as observed",
+     shown(NO_LEVEL, signatures=[NO_LEVEL_GOOD], evidence_level="observed"), "payload_mismatch", 1,
+     "valid", ["verification.evidence_level"])
+
+# A second action on a second site, on the public receipt
+SITE_B = payload(1, action_id=OTHER_ACTION, target__host="shop-b.example.com")
+case("a second action and site on the public receipt",
+     public(SITE_B, signatures=[entry(ACTIVE, SITE_B)]), "valid", 1)
+
 doc = {
     "_about": "The receipt-level verdict (ADR-018 §6, amended by #1388): each case gives a receipt "
     "as shown (only the fields the verdict reads, with signatures[] and unsigned_reason), the JWKS to "

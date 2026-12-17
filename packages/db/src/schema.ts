@@ -1308,8 +1308,39 @@ export const idempotencyKeys = pgTable(
 // ---------- Round 2 (brief 15): inbox / outbox / outgoing webhooks ----------
 
 export const INBOX_RESULTS = ["created", "observed", "duplicate", "conflict", "invalid"] as const;
-export const DELIVERY_STATUSES = ["pending", "claimed", "delivered", "retry", "failed"] as const;
-export const WEBHOOK_ENDPOINT_EVENT_KINDS = ["activated", "deactivated"] as const;
+export const DELIVERY_STATUSES = [
+  "pending",
+  "claimed",
+  "delivered",
+  "retry",
+  "failed",
+  "unknown",
+] as const;
+/**
+ * The closed error codes of a delivery row (ADR-028 §2.5). `erased` is the tombstone of account
+ * erasure (0067). Rows written before the CHECK keep their free text (it is `NOT VALID`).
+ */
+export const DELIVERY_ERRORS = [
+  "blocked_host",
+  "blocked_address",
+  "dns",
+  "connect",
+  "tls",
+  "timeout",
+  "too_large",
+  "redirect",
+  "http",
+  "lease_lost",
+  "endpoint_inactive",
+  "erased",
+] as const;
+export type DeliveryError = (typeof DELIVERY_ERRORS)[number];
+export const WEBHOOK_ENDPOINT_EVENT_KINDS = [
+  "created",
+  "activated",
+  "deactivated",
+  "auto_deactivated",
+] as const;
 
 /** Every event received, before processing. A repeat of (org, source, event_id) is a duplicate. */
 export const inboxEvents = pgTable(
@@ -1370,7 +1401,7 @@ export const webhookEndpoints = pgTable(
     secretPiiId: uuid("secret_pii_id")
       .notNull()
       .references(() => piiValues.id),
-    /** Event types to send; `*` = all. */
+    /** Event types to send; `*` = all (refused for new rows from ADR-028 PR B). */
     eventTypes: text("event_types").array().notNull(),
     active: boolean("active").notNull().default(true),
     createdAt: createdAt(),
@@ -1379,6 +1410,8 @@ export const webhookEndpoints = pgTable(
     check("webhook_endpoints_url_https", sql`${t.url} ~ '^https://[^\\s]+$'`),
     check("webhook_endpoints_event_types_nonempty", sql`cardinality(${t.eventTypes}) > 0`),
     index("webhook_endpoints_org_idx").on(t.orgId),
+    // Two endpoints never share a secret (ADR-028 §2.4).
+    unique("webhook_endpoints_secret_pii_id_key").on(t.secretPiiId),
   ],
 );
 
@@ -1395,6 +1428,11 @@ export const webhookEndpointEvents = pgTable(
     kind: text("kind").notNull(),
     occurredAt: tstz("occurred_at").notNull(),
     recordedAt: recordedAt(),
+    /**
+     * The person who created or switched the endpoint, a user of the same org (ADR-028 §2.5);
+     * null for `auto_deactivated` (the system). Rows written before 0124 have none.
+     */
+    userId: uuid("user_id").references(() => users.id),
   },
   (t) => [oneOf("webhook_endpoint_events", t.kind, "kind", WEBHOOK_ENDPOINT_EVENT_KINDS)],
 );
@@ -1434,6 +1472,8 @@ export const outboxDeliveries = pgTable(
     deliveredAt: tstz("delivered_at"),
     nextAttemptAt: tstz("next_attempt_at"),
     recordedAt: recordedAt(),
+    /** A person's resend (ADR-028 §2.5): a user of the same org, on a `pending` row only. */
+    resentByUserId: uuid("resent_by_user_id").references(() => users.id),
   },
   (t) => [
     unique("outbox_deliveries_event_endpoint_seq_key").on(t.outboxEventId, t.endpointId, t.seq),
@@ -4568,6 +4608,79 @@ export const ANCHOR_JOB_KINDS = ["anchor_build", "anchor_send", "anchor_check"] 
 const anchorChainCheck = (table: string, col: AnyPgColumn) =>
   oneOf(table, col, "chain", ANCHOR_CHAINS);
 
+/** One batch per UTC day (ADR-023 §2.3). Global: hashes and a count only. Append-only. */
+export const receiptAnchorBatches = pgTable(
+  "receipt_anchor_batches",
+  {
+    id: pk(),
+    /** The UTC date of the day before `cut_at`. */
+    period: date("period", { mode: "string" })
+      .notNull()
+      .unique("receipt_anchor_batches_period_key"),
+    /** Midnight UTC by the database clock. */
+    cutAt: tstz("cut_at").notNull(),
+    treeSize: integer("tree_size").notNull(),
+    root: bytea("root").notNull(),
+    builtAt: tstz("built_at").notNull().defaultNow(),
+    buildJobId: uuid("build_job_id")
+      .notNull()
+      .references((): AnyPgColumn => receiptAnchorJobs.id),
+  },
+  (t) => [
+    check(
+      "receipt_anchor_batches_tree_size",
+      sql`${t.treeSize} BETWEEN 16 AND 1048576 AND (${t.treeSize} & (${t.treeSize} - 1)) = 0`,
+    ),
+    check("receipt_anchor_batches_root_length", sql`octet_length(${t.root}) = 32`),
+    check(
+      "receipt_anchor_batches_cut",
+      sql`(${t.cutAt} AT TIME ZONE 'UTC') = date_trunc('day', ${t.cutAt} AT TIME ZONE 'UTC') AND ${t.period} = (${t.cutAt} AT TIME ZONE 'UTC')::date - 1`,
+    ),
+  ],
+);
+
+/**
+ * One leaf per stored signature (ADR-023 §2.1): its place in its batch's tree, its secret salt and
+ * its inclusion path. Tenant rows (RLS). Append-only; deleted only by erasure, before the signature.
+ */
+export const receiptAnchorLeaves = pgTable(
+  "receipt_anchor_leaves",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /**
+     * The signature (checked by a trigger, not a foreign key: one into `receipt_signatures` would
+     * change how PostgreSQL refuses a TRUNCATE of that append-only table; see migration 0122).
+     */
+    signatureId: uuid("signature_id").notNull().unique("receipt_anchor_leaves_signature_key"),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    leafIndex: integer("leaf_index").notNull(),
+    leafHash: bytea("leaf_hash").notNull(),
+    salt: bytea("salt").notNull(),
+    /** The sibling hashes from the leaf up, 32 bytes each: 32 × log2(tree_size) bytes. */
+    path: bytea("path").notNull(),
+  },
+  (t) => [
+    unique("receipt_anchor_leaves_batch_index_key").on(t.batchId, t.leafIndex),
+    check("receipt_anchor_leaves_leaf_index", sql`${t.leafIndex} >= 0`),
+    check("receipt_anchor_leaves_leaf_hash_length", sql`octet_length(${t.leafHash}) = 32`),
+    check("receipt_anchor_leaves_salt_length", sql`octet_length(${t.salt}) = 32`),
+    check(
+      "receipt_anchor_leaves_path_length",
+      sql`octet_length(${t.path}) BETWEEN 128 AND 640 AND octet_length(${t.path}) % 32 = 0`,
+    ),
+    index("receipt_anchor_leaves_org_idx").on(t.orgId),
+    index("receipt_anchor_leaves_action_idx").on(t.actionId),
+  ],
+);
+
 /**
  * One anchor transaction per attempt per chain (ADR-023 §5.3, §6), recorded before it is sent.
  * Global. Append-only, except `sent_at` and `fee_paid`, each set once from null.
@@ -4576,8 +4689,9 @@ export const receiptAnchorAttempts = pgTable(
   "receipt_anchor_attempts",
   {
     id: pk(),
-    /** The batch (its foreign key comes with receipt_anchor_batches, migration 0122). */
-    batchId: uuid("batch_id").notNull(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
     chain: text("chain").notNull(),
     attempt: integer("attempt").notNull(),
     fromAddress: text("from_address").notNull(),
@@ -4629,8 +4743,9 @@ export const receiptAnchorEvents = pgTable(
   "receipt_anchor_events",
   {
     id: pk(),
-    /** The batch (its foreign key comes with receipt_anchor_batches, migration 0122). */
-    batchId: uuid("batch_id").notNull(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
     chain: text("chain"),
     /** 1, 2, … per batch, across its chains. */
     seq: integer("seq").notNull(),
@@ -4697,8 +4812,7 @@ export const receiptAnchorJobs = pgTable(
   {
     id: pk(),
     kind: text("kind").notNull(),
-    /** The batch (its foreign key comes with receipt_anchor_batches, migration 0122). */
-    batchId: uuid("batch_id"),
+    batchId: uuid("batch_id").references((): AnyPgColumn => receiptAnchorBatches.id),
     chain: text("chain"),
     status: text("status").notNull().default("queued"),
     runAfter: tstz("run_after").notNull(),
