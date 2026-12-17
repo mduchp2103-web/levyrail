@@ -7,7 +7,25 @@ import {
   type SignatureCheck,
   type SignatureLine,
 } from "./receipt-verdict.js";
+import { AnchorNote, anchorsBelong } from "./AnchorNote.js";
 import { SignatureNote } from "./SignatureNote.js";
+
+/**
+ * How long the verifier may take once the keys are here. A verifier that never settles would
+ * leave "Checking the signature…" forever; after this the line says it could not be checked,
+ * which claims nothing either way. (The keys request has the API client's own limit.)
+ */
+export const VERIFY_TIMEOUT_MS = 10_000;
+
+/** A delay `setTimeout` keeps as given: a positive number of milliseconds up to 2^31 − 1. */
+const usableDelay = (ms: number) => Number.isFinite(ms) && ms > 0 && ms <= 2 ** 31 - 1;
+
+/** The keys file's shape at its outermost: an object with a `keys` list (RFC 7517 §5). */
+const isKeySet = (x: unknown) =>
+  typeof x === "object" &&
+  x !== null &&
+  !Array.isArray(x) &&
+  Array.isArray((x as { keys?: unknown }).keys);
 
 type State =
   | { readonly kind: "checking" }
@@ -38,11 +56,19 @@ export function ReceiptSignature({
   client,
   receipt,
   check,
+  timeoutMs = VERIFY_TIMEOUT_MS,
+  anchors,
 }: {
   client: ApiClient;
   /** The receipt exactly as the API answered: the verifier checks this object. */
   receipt: unknown;
   check: SignatureCheck;
+  timeoutMs?: number;
+  /**
+   * The receipt's `anchors[]` (ADR-023 §4.1), read as `unknown`: shown under the line only once the
+   * check has ended in a signature it may stand under (`anchorsBelong`).
+   */
+  anchors?: unknown;
 }) {
   const [state, setState] = useState<State>({ kind: "checking" });
   const [attempt, setAttempt] = useState(0);
@@ -60,59 +86,77 @@ export function ReceiptSignature({
     latest.current = check;
   });
   const region = useRef<HTMLDivElement>(null);
+  const limit = usableDelay(timeoutMs) ? timeoutMs : VERIFY_TIMEOUT_MS;
   useEffect(() => {
     let current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setState({ kind: "checking" });
     client
       .request<unknown>("GET", RECEIPT_KEYS_PATH)
       .then((jwks) => {
+        // Unmounted, or another receipt or attempt: nothing of this check is needed any more.
+        if (!current) throw new Error("check abandoned");
+        // A 200 that is not a key set (an empty body, `{}`) is keys not served, not a bad signature.
+        if (!isKeySet(jwks)) throw new Error("not a key set");
         const { verifier, expectedIssuer } = latest.current;
-        return verifier(receipt, jwks, { expectedIssuer }).then((verdict) => ({
-          verdict,
-          expectedIssuer,
-        }));
+        // A synchronous throw lands here as a rejection too (inside `then`).
+        const verdict = verifier(receipt, jwks, { expectedIssuer });
+        const late = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error("verifier timeout"));
+          }, limit);
+        });
+        return Promise.race([verdict, late])
+          .finally(() => {
+            clearTimeout(timer);
+          })
+          .then((v) => signatureLine(v, receipt, expectedIssuer));
       })
       .then(
-        ({ verdict, expectedIssuer }) => {
-          if (current)
-            setState({ kind: "done", line: signatureLine(verdict, receipt, expectedIssuer) });
+        (line) => {
+          if (current) setState({ kind: "done", line });
         },
-        // No keys, or a verifier that threw: no verdict, so nothing is claimed either way.
+        // No keys, a verifier that threw or ran out of time, or a verdict that could not be read
+        // into a line: nothing is claimed either way.
         () => {
           if (current) setState({ kind: "failed" });
         },
       );
     return () => {
       current = false;
+      clearTimeout(timer);
     };
-  }, [client, receipt, attempt]);
+  }, [client, receipt, attempt, limit]);
 
   return (
-    // The region takes the focus from "Try again", whose button goes away while checking.
-    <div aria-live="polite" data-region="signature" tabIndex={-1} ref={region}>
-      {state.kind === "checking" && <Frame warning={false}>Checking the signature…</Frame>}
-      {state.kind === "failed" && (
-        <Frame warning={false}>
-          The signature could not be checked right now.{" "}
-          <button
-            type="button"
-            onClick={() => {
-              region.current?.focus();
-              setAttempt((n) => n + 1);
-            }}
-          >
-            Try again
-          </button>
-        </Frame>
-      )}
-      {state.kind === "done" &&
-        (state.line.note === "standard" ? (
-          <SignatureNote verdict={state.line.verdict} />
-        ) : (
-          <Frame warning={extraWords(state.line.line).warning}>
-            {extraWords(state.line.line).text}
+    <>
+      {/* The region takes the focus from "Try again", whose button goes away while checking. */}
+      <div aria-live="polite" data-region="signature" tabIndex={-1} ref={region}>
+        {state.kind === "checking" && <Frame warning={false}>Checking the signature…</Frame>}
+        {state.kind === "failed" && (
+          <Frame warning={false}>
+            The signature could not be checked right now.{" "}
+            <button
+              type="button"
+              onClick={() => {
+                region.current?.focus();
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </button>
           </Frame>
-        ))}
-    </div>
+        )}
+        {state.kind === "done" &&
+          (state.line.note === "standard" ? (
+            <SignatureNote verdict={state.line.verdict} />
+          ) : (
+            <Frame warning={extraWords(state.line.line).warning}>
+              {extraWords(state.line.line).text}
+            </Frame>
+          ))}
+      </div>
+      {state.kind === "done" && anchorsBelong(state.line) && <AnchorNote anchors={anchors} />}
+    </>
   );
 }

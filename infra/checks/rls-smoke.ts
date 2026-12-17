@@ -144,6 +144,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea, text[])",
   "connector_secret_for(text)",
   "connector_secret_for(text, text)",
+  "create_webhook_endpoint(uuid, uuid, uuid, text, text[], uuid)",
   "ensure_sandbox_budget(text, numeric)",
   "expire_action(uuid)",
   "expire_execution_token(uuid)",
@@ -196,7 +197,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "set_receipt_publication(uuid, uuid, boolean, text)",
   "set_report_branding(uuid, text, text, text, text)",
   "set_wallet_limit(uuid, text, text, text, numeric, numeric, numeric, text[], integer)",
-  "set_webhook_endpoint_active(uuid, boolean, timestamp with time zone)",
+  "set_webhook_endpoint_active(uuid, uuid, boolean)",
   "shred_pii_subject(uuid, text, text, timestamp with time zone)",
   "slack_begin_install(uuid, uuid, text, interval)",
   "slack_complete_install(text, uuid, uuid, text, text, bytea, bytea)",
@@ -254,6 +255,18 @@ export const RESTRICTIVE_REVIEWED: readonly {
     qual: "((scope = 'global'::text) OR (actor_kind = 'user'::text))",
     check: null,
   },
+];
+
+/**
+ * Read policies `USING (true)` on global tables that have row-level security on and no `org_id`
+ * (ADR-023 §6: the anchor batches hold only hashes and a count). Reviewed by table and policy name;
+ * the policy must be `FOR SELECT TO levyrail_app USING (true)` with no check, and the table must have
+ * no `org_id`. A `true` policy anywhere else, a `FOR ALL` one (its USING would cover writes too) or
+ * one on a table that has an `org_id`, is a finding. "No tenant column" is judged by the column name
+ * `org_id` alone, as for every other table in this file.
+ */
+export const GLOBAL_READ_REVIEWED: readonly { readonly tbl: string; readonly name: string }[] = [
+  { tbl: "receipt_anchor_batches", name: "receipt_anchor_batches_read" },
 ];
 
 const ident = (s: string) => `"${s.replaceAll('"', '""')}"`;
@@ -626,10 +639,13 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   const policies = await c.query<{
     tbl: string;
     name: string;
+    cmd: string;
+    roles: string;
     qual: string | null;
     check: string | null;
   }>(
-    `select tablename::text as tbl, policyname::text as name, qual, with_check as check
+    `select tablename::text as tbl, policyname::text as name, cmd::text as cmd, roles::text as roles,
+            qual, with_check as check
        from pg_policies where schemaname = 'public' and permissive = 'PERMISSIVE' order by 1, 2`,
   );
   const norm = (t: string | null) => (t === null ? null : t.replaceAll(/\s+/g, " ").trim());
@@ -648,11 +664,18 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   let policyCount = 0;
   for (const p of policies.rows) {
     policyCount += 1;
-    if (!reviewed(p.tbl, norm(p.qual), norm(p.check)))
+    const globalRead =
+      GLOBAL_READ_REVIEWED.some((g) => g.tbl === p.tbl && g.name === p.name) &&
+      p.cmd === "SELECT" &&
+      p.roles === "{levyrail_app}" &&
+      norm(p.qual) === "true" &&
+      p.check === null &&
+      tables.rows.some((t) => t.name === p.tbl && t.rls && !t.has_org);
+    if (!globalRead && !reviewed(p.tbl, norm(p.qual), norm(p.check)))
       add(
         false,
         `policy ${p.tbl}`,
-        `policy ${p.name} on ${p.tbl} has a shape that was not reviewed (reviewed: app_org_visible(org_id), an insert check of org_id = app_current_org_id(), a parent EXISTS of a table with row-level security, organizations)`,
+        `policy ${p.name} on ${p.tbl} has a shape that was not reviewed (reviewed: app_org_visible(org_id), an insert check of org_id = app_current_org_id(), a parent EXISTS of a table with row-level security, organizations, a reviewed global read of \`true\`)`,
       );
   }
   add(

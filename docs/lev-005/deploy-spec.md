@@ -104,6 +104,7 @@ never gets the worker login (`docs/runbook/worker-db-login.md`).
 `LEVYRAIL_EMAIL_PROVIDER=console|fake|outbox`, `LEVYRAIL_E2E_SECRET`.
 
 **Sign-up, as the code is on `main` (issue #330; ADR-005 §2.13, §7 item 12, §8).**
+`LEVYRAIL_SIGNUPS_ENABLED` has three values (ADR-005 §14): `true`, `false` (no sign-in at all, as described next) and `existing` (sign-in fully configured as for `true`, but an address with no account gets none: the verify route answers `503`).
 `render.yaml` sets `LEVYRAIL_SIGNUPS_ENABLED=false`: the API then needs no e-mail provider, human
 check, origin or auth pool, and `DATABASE_URL_AUTH` is not read. What each stack needs to switch it
 on (`DATABASE_URL_AUTH`, `LEVYRAIL_APP_ORIGIN`, `LEVYRAIL_TURNSTILE_SECRET`,

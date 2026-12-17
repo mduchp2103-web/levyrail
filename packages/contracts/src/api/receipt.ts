@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PublicHost } from "./auth.js";
 import { ReceiptSignatures, UnsignedReason, checkSigningFields } from "./signed-receipt.js";
 import { PublicUrlEvidence, RestReadbackEvidence } from "../action-api.js";
 import { AsciiId, Hash, OutRfc3339, Uuid, freeText } from "./common.js";
@@ -231,6 +232,8 @@ export const CONNECTOR_PROVIDERS = [
   "slack",
   "webflow",
   "search_console",
+  // ADR-029 (docs/connectors/discord.md)
+  "discord",
 ] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
@@ -340,6 +343,8 @@ const ConnectorReadEvidence = z
         "reported_missing",
         // F1c §5 (D-c1): the account lacks the scope the type needs
         "scope_missing",
+        // ADR-029 §2.2: the verifier bot holds a write permission in the channel, so it is not read with
+        "credential_can_write",
         "unrecognised",
       ])
       .nullable(),
@@ -483,6 +488,13 @@ const Target = z.discriminatedUnion("kind", [
       post_id: Printable,
       // (the site's own version text, e.g. a modification time: a space is allowed)
       draft_version: z.string().regex(/^[\x20-\x7e]{1,255}$/),
+      /**
+       * `planned` (ADR-018a §2.5): the public host of the site, by the one public-host rule, the
+       * same value the signed payload and the public receipt carry as `target.host`. Absent when
+       * the site's host is not public, and on a receipt served before the route adds it. Taken from
+       * the payload builder, never recomputed from the site's `base_url`.
+       */
+      host: PublicHost.optional(),
     })
     .strict(),
   z

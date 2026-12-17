@@ -21,7 +21,7 @@ import {
   uuidv7,
   webhookEndpointEvents,
 } from "../src/index.js";
-import { createOrg } from "./fixtures.js";
+import { createOrg, createUser } from "./fixtures.js";
 import { freshPglite, sha } from "./pglite.js";
 
 const kek = kekFromBytes(randomBytes(32));
@@ -29,10 +29,12 @@ const t0 = new Date("2026-11-19T10:00:00Z");
 const at = (ms: number) => new Date(t0.getTime() + ms);
 let db: Db;
 let A = "";
+let U = "";
 
 beforeEach(async () => {
   ({ db } = await freshPglite());
   A = await createOrg(db, "A");
+  U = await createUser(db, A);
 });
 
 const event = (type = "com.levyrail.payment.settled"): OutboxEvent => ({
@@ -61,14 +63,22 @@ describe("outbox and webhook delivery", () => {
   const ok: SendWebhook = () => Promise.resolve({ status: 200 });
 
   it("enqueues once per event id, only for matching active endpoints", async () => {
-    const all = await registerWebhookEndpoint(db, kek, A, "https://a.example/hook", ["*"]);
-    await registerWebhookEndpoint(db, kek, A, "https://b.example/hook", [
-      "com.levyrail.quote.issued",
-    ]);
-    const off = await registerWebhookEndpoint(db, kek, A, "https://c.example/hook", ["*"]);
-    expect(await setWebhookEndpointActive(db, off.id, false, t0)).toBe(true);
-    expect(await setWebhookEndpointActive(db, off.id, false, t0)).toBe(false);
+    const all = await registerWebhookEndpoint(db, kek, A, "https://a.example/hook", ["*"], U);
+    await registerWebhookEndpoint(
+      db,
+      kek,
+      A,
+      "https://b.example/hook",
+      ["com.levyrail.quote.issued"],
+      U,
+    );
+    const off = await registerWebhookEndpoint(db, kek, A, "https://c.example/hook", ["*"], U);
+    expect(await setWebhookEndpointActive(db, off.id, U, false)).toBe(true);
+    expect(await setWebhookEndpointActive(db, off.id, U, false)).toBe(false);
     expect((await db.select().from(webhookEndpointEvents)).map((r) => r.kind)).toEqual([
+      "created",
+      "created",
+      "created",
       "deactivated",
     ]);
     const ev = event();
@@ -80,14 +90,21 @@ describe("outbox and webhook delivery", () => {
   it("rejects personal data and non-https urls", async () => {
     const bad = { ...event(), data: { buyer: { display_name: "Fictional Person" } } };
     await expect(enqueueEvent(db, A, bad, t0)).rejects.toThrow(/personal data/);
-    await expect(registerWebhookEndpoint(db, kek, A, "http://x.example", ["*"])).rejects.toThrow(
+    await expect(registerWebhookEndpoint(db, kek, A, "http://x.example", ["*"], U)).rejects.toThrow(
       /https/,
     );
   });
 
   it("signs so verifyWebhook accepts it, with the same webhook-id on every try", async () => {
     const o = await createOrg(db, "Signed");
-    const ep = await registerWebhookEndpoint(db, kek, o, "https://s.example/hook", ["*"]);
+    const ep = await registerWebhookEndpoint(
+      db,
+      kek,
+      o,
+      "https://s.example/hook",
+      ["*"],
+      await createUser(db, o),
+    );
     const ev = event();
     await enqueueEvent(db, o, ev, t0);
     const seen: WebhookRequest[] = [];
@@ -121,7 +138,14 @@ describe("outbox and webhook delivery", () => {
 
   it("a server answering 500 is retried on the exponential schedule, then marked failed", async () => {
     const o = await createOrg(db, "Down");
-    await registerWebhookEndpoint(db, kek, o, "https://down.example/hook", ["*"]);
+    await registerWebhookEndpoint(
+      db,
+      kek,
+      o,
+      "https://down.example/hook",
+      ["*"],
+      await createUser(db, o),
+    );
     await enqueueEvent(db, o, event(), t0);
     const fails: SendWebhook = () => Promise.resolve({ status: 500 });
     let now = t0;
@@ -155,7 +179,14 @@ describe("outbox and webhook delivery", () => {
 
   it("an abandoned claim falls due again after its lease", async () => {
     const o = await createOrg(db, "Lease");
-    await registerWebhookEndpoint(db, kek, o, "https://l.example/hook", ["*"]);
+    await registerWebhookEndpoint(
+      db,
+      kek,
+      o,
+      "https://l.example/hook",
+      ["*"],
+      await createUser(db, o),
+    );
     await enqueueEvent(db, o, event(), t0);
     const [c1] = await claimDueDeliveries(db, 10, t0, 60);
     expect(c1?.attempt).toBe(1);
