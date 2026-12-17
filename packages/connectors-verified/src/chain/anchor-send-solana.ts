@@ -5,6 +5,11 @@
 // compute-unit limit and one compute-unit price, from the configured address is refused. Pure: no
 // network, no clock, no database; the worker supplies the transport and records the attempt
 // (with the blockhash and its `lastValidBlockHeight`) before it sends.
+// Not checked here, and the worker's matter:
+// - the cluster: a legacy transaction is bound to one only by its blockhash, so the worker ties
+//   the source it sends to with the configured network;
+// - the fees: the compute-unit limit is bounded (1 to 1,400,000, the per-transaction maximum), but
+//   not the price; the worker's spending cap of §5.3 item 6 bounds what one send may cost.
 import { ed25519 } from "@noble/curves/ed25519";
 import type { ChainCall } from "./port.js";
 import { fromBase58, isAddress, toBase58 } from "./solana-accounts.js";
@@ -25,6 +30,10 @@ const MAX_TRANSACTION_BYTES = 1232;
 const SET_COMPUTE_UNIT_LIMIT = 2;
 const SET_COMPUTE_UNIT_PRICE = 3;
 const U32_MAX = 2n ** 32n - 1n;
+/** The most compute units one transaction may use. */
+const MAX_COMPUTE_UNITS = 1_400_000n;
+/** The longest base64 of a transaction within the packet limit. */
+const MAX_BASE64_CHARS = 4 * Math.ceil(MAX_TRANSACTION_BYTES / 3);
 const U64_MAX = 2n ** 64n - 1n;
 const MEMO = /^LRA1:([0-9]{8}):([1-9][0-9]{0,9}):[0-9a-f]{64}$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -38,6 +47,12 @@ const concat = (...parts: Uint8Array[]): Uint8Array => {
     at += p.length;
   }
   return out;
+};
+/** A 32-byte seed, or a TypeError with a fixed message (never the key's characters, rule 10). */
+const seedOf = (seed: unknown): Uint8Array => {
+  if (!(seed instanceof Uint8Array) || seed.length !== 32)
+    throw new TypeError("the seed is 32 bytes");
+  return seed;
 };
 const littleEndian = (n: bigint, bytes: number): Uint8Array =>
   Uint8Array.from({ length: bytes }, (_, i) => Number((n >> BigInt(8 * i)) & 0xffn));
@@ -119,7 +134,7 @@ export interface SignedSolanaAnchor {
 
 /** The anchor address of a 32-byte ed25519 seed (the first half of a Solana secret key). */
 export const solanaAnchorAddress = (seed: Uint8Array): string =>
-  toBase58(ed25519.getPublicKey(seed));
+  toBase58(ed25519.getPublicKey(seedOf(seed)));
 
 /**
  * Builds and signs the anchor record (ADR-023 §5.1): a legacy transaction whose fee payer and only
@@ -127,6 +142,8 @@ export const solanaAnchorAddress = (seed: Uint8Array): string =>
  * with no account. Throws TypeError for fields out of form.
  */
 export const signSolanaAnchor = (f: SolanaAnchorFields, seed: Uint8Array): SignedSolanaAnchor => {
+  const key = seedOf(seed);
+  if (typeof f !== "object" || (f as unknown) === null) throw new TypeError("no fields");
   const blockhash = typeof f.blockhash === "string" ? fromBase58(f.blockhash) : null;
   if (blockhash?.length !== 32) throw new TypeError("blockhash is base58 of 32 bytes");
   if (typeof f.memo !== "string" || !isAnchorMemo(f.memo))
@@ -136,9 +153,9 @@ export const signSolanaAnchor = (f: SolanaAnchorFields, seed: Uint8Array): Signe
     if (
       typeof f.computeUnitLimit !== "bigint" ||
       f.computeUnitLimit < 1n ||
-      f.computeUnitLimit > U32_MAX
+      f.computeUnitLimit > MAX_COMPUTE_UNITS
     )
-      throw new TypeError("computeUnitLimit is a u32 above 0");
+      throw new TypeError("computeUnitLimit is 1 to 1,400,000");
     budget.push(concat(Uint8Array.of(SET_COMPUTE_UNIT_LIMIT), littleEndian(f.computeUnitLimit, 4)));
   }
   if (f.computeUnitPrice !== undefined) {
@@ -150,7 +167,7 @@ export const signSolanaAnchor = (f: SolanaAnchorFields, seed: Uint8Array): Signe
       throw new TypeError("computeUnitPrice is a u64");
     budget.push(concat(Uint8Array.of(SET_COMPUTE_UNIT_PRICE), littleEndian(f.computeUnitPrice, 8)));
   }
-  const payer = ed25519.getPublicKey(seed);
+  const payer = ed25519.getPublicKey(key);
   const programs = [...(budget.length > 0 ? [COMPUTE_BUDGET_PROGRAM] : []), MEMO_PROGRAM];
   const keys = [payer, ...programs.map((p) => fromBase58(p) as Uint8Array)];
   const instruction = (program: string, data: Uint8Array) =>
@@ -172,7 +189,7 @@ export const signSolanaAnchor = (f: SolanaAnchorFields, seed: Uint8Array): Signe
     shortVec(instructions.length),
     ...instructions,
   );
-  const signature = ed25519.sign(message, seed);
+  const signature = ed25519.sign(message, key);
   const tx = concat(shortVec(1), signature, message);
   return {
     transaction: Buffer.from(tx).toString("base64"),
@@ -181,15 +198,26 @@ export const signSolanaAnchor = (f: SolanaAnchorFields, seed: Uint8Array): Signe
   };
 };
 
+/** A compute-unit limit (u32, little-endian after the kind byte) of 1 to 1,400,000. */
+const unitsFit = (data: Uint8Array): boolean => {
+  const units = new DataView(data.buffer, data.byteOffset + 1, 4).getUint32(0, true);
+  return units >= 1 && BigInt(units) <= MAX_COMPUTE_UNITS;
+};
+
 /** The decoded transaction when it is a signed anchor record from `anchorAddress`, else `null`. */
 const anchorTransaction = (
   base64: string,
   anchorAddress: string,
 ): { signature: Uint8Array } | null => {
-  if (typeof base64 !== "string" || base64.length === 0 || !BASE64.test(base64)) return null;
+  // the length first: the pattern and the decode never run on an over-long string (4c review, B1)
+  if (typeof base64 !== "string" || base64.length === 0 || base64.length > MAX_BASE64_CHARS)
+    return null;
+  if (!BASE64.test(base64)) return null;
   if (typeof anchorAddress !== "string" || !isAddress(anchorAddress)) return null;
   const bytes = new Uint8Array(Buffer.from(base64, "base64"));
   if (bytes.length > MAX_TRANSACTION_BYTES) return null;
+  // canonical base64 only: what is checked is exactly what is recorded and sent (S3)
+  if (Buffer.from(bytes).toString("base64") !== base64) return null;
   const r = new Reader(bytes);
   if (r.shortVec() !== 1) return null;
   const signature = r.bytes(64);
@@ -233,7 +261,7 @@ const anchorTransaction = (
     // ComputeBudget: one limit (u32) and one price (u64) at most, nothing else
     const kind = data[0];
     const fits =
-      (kind === SET_COMPUTE_UNIT_LIMIT && data.length === 5) ||
+      (kind === SET_COMPUTE_UNIT_LIMIT && data.length === 5 && unitsFit(data)) ||
       (kind === SET_COMPUTE_UNIT_PRICE && data.length === 9);
     if (!fits || seen.has(kind)) return null;
     seen.add(kind);
@@ -298,10 +326,23 @@ export const checkedSolanaSendCall = (
   anchorAddress: string,
   given: ChainCall,
 ): ChainCall | null => {
-  if (!isAddress(anchorAddress)) return null;
+  // Hostile input (a throwing getter, a Proxy, no call) is refused, never thrown (4c review, B2).
+  try {
+    return checkedCall(anchorAddress, given);
+  } catch {
+    return null;
+  }
+};
+
+const checkedCall = (anchorAddress: string, given: ChainCall): ChainCall | null => {
+  if (typeof anchorAddress !== "string" || !isAddress(anchorAddress)) return null;
+  const g: unknown = given;
+  if (typeof g !== "object" || g === null) return null;
   const method: unknown = given.method;
   const raw: unknown = given.params;
+  // a plain array of at most 2 items (no call takes more), checked before it is copied
   if (!Array.isArray(raw) || Object.getPrototypeOf(raw) !== Array.prototype) return null;
+  if ((raw as unknown[]).length > 2) return null;
   const params = Array.from(raw as unknown[]);
   const [first, second] = params;
   switch (method) {

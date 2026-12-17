@@ -369,3 +369,228 @@ describe("checkedSolanaSendCall", () => {
     expect(callAllowed("solana", call("getLatestBlockhash", FIN))).toBe(false);
   });
 });
+
+// Cases from the self-review of PR 4c (fable at 2c6df0ae).
+describe("review cases: the guard", () => {
+  const good = signSolanaAnchor(FIELDS, SEED).transaction;
+  const pub = (seed: Uint8Array) => fromBase58(solanaAnchorAddress(seed)) as Uint8Array;
+  const key = (a: string) => fromBase58(a) as Uint8Array;
+  /** A legacy message as given, signed by `signer` over exactly its bytes; `sigs` signatures. */
+  const craft = (o: {
+    keys?: Uint8Array[];
+    ixs?: [number, number[], Uint8Array][];
+    sigs?: number;
+    signer?: Uint8Array;
+  }) => {
+    const keys = o.keys ?? [pub(SEED), key(MEMO_PROGRAM)];
+    const ixs = o.ixs ?? [[keys.length - 1, [], ascii(MEMO)]];
+    const message = Uint8Array.from([
+      1,
+      0,
+      keys.length - 1,
+      keys.length,
+      ...keys.flatMap((k) => Array.from(k)),
+      ...Array.from(key(BLOCKHASH)),
+      ixs.length,
+      ...ixs.flatMap(([p, a, d]) => [p, a.length, ...a, d.length, ...Array.from(d)]),
+    ]);
+    const sig = Array.from(ed25519.sign(message, o.signer ?? SEED));
+    const sigs = o.sigs ?? 1;
+    return Buffer.from([
+      sigs,
+      ...Array.from({ length: sigs }, () => sig).flat(),
+      ...message,
+    ]).toString("base64");
+  };
+  const withBudget = (data: Uint8Array) =>
+    craft({
+      keys: [pub(SEED), key(COMPUTE_BUDGET_PROGRAM), key(MEMO_PROGRAM)],
+      ixs: [
+        [1, [], data],
+        [2, [], ascii(MEMO)],
+      ],
+    });
+
+  it("refuses an over-long string at once, without throwing (B1)", () => {
+    const long = "A".repeat(4_473_908);
+    expect(() => isSolanaAnchorTransaction(long, ADDR)).not.toThrow();
+    expect(isSolanaAnchorTransaction(long, ADDR)).toBe(false);
+    expect(
+      checkedSolanaSendCall(
+        ADDR,
+        call("sendTransaction", long, { encoding: "base64", skipPreflight: false, maxRetries: 0 }),
+      ),
+    ).toBeNull();
+  });
+
+  it("refuses non-canonical base64 that decodes to the same bytes (S3)", () => {
+    expect(good.endsWith("=")).toBe(true);
+    const at = good.replace(/=+$/, "").length - 1;
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const twin = Array.from(alphabet)
+      .map((c) => good.slice(0, at) + c + good.slice(at + 1))
+      .find((t) => t !== good && Buffer.from(t, "base64").equals(Buffer.from(good, "base64")));
+    expect(twin).toBeDefined();
+    expect(isSolanaAnchorTransaction(twin ?? "", ADDR)).toBe(false);
+  });
+
+  it("bounds the compute-unit limit to 1..1,400,000 in the guard and when signing (S1)", () => {
+    const limit = (n: number) => Uint8Array.of(2, ...le(BigInt(n), 4));
+    expect(isSolanaAnchorTransaction(withBudget(limit(1_400_000)), ADDR)).toBe(true);
+    expect(isSolanaAnchorTransaction(withBudget(limit(1)), ADDR)).toBe(true);
+    expect(isSolanaAnchorTransaction(withBudget(limit(0)), ADDR)).toBe(false);
+    expect(isSolanaAnchorTransaction(withBudget(limit(1_400_001)), ADDR)).toBe(false);
+    expect(isSolanaAnchorTransaction(withBudget(limit(0xffffffff)), ADDR)).toBe(false);
+    for (const v of [0n, 1_400_001n])
+      expect(() => signSolanaAnchor({ ...FIELDS, computeUnitLimit: v }, SEED), String(v)).toThrow(
+        TypeError,
+      );
+    expect(() =>
+      signSolanaAnchor({ ...FIELDS, computeUnitLimit: 20_000 as unknown as bigint }, SEED),
+    ).toThrow(TypeError);
+  });
+
+  it("refuses a price of another length, a memo with junk after the root, a size of 2^32 and a year before 1970", () => {
+    expect(isSolanaAnchorTransaction(withBudget(Uint8Array.of(3, ...le(5n, 8))), ADDR)).toBe(true);
+    expect(isSolanaAnchorTransaction(withBudget(Uint8Array.of(3, ...le(5n, 9))), ADDR)).toBe(false);
+    expect(isSolanaAnchorTransaction(withBudget(Uint8Array.of(3, ...le(5n, 7))), ADDR)).toBe(false);
+    for (const memo of [`${MEMO}x`, `LRA1:20261205:4294967296:${ROOT}`, `LRA1:19691231:16:${ROOT}`])
+      expect(isSolanaAnchorTransaction(craft({ ixs: [[1, [], ascii(memo)]] }), ADDR), memo).toBe(
+        false,
+      );
+    expect(
+      isSolanaAnchorTransaction(
+        craft({ ixs: [[1, [], ascii(`LRA1:20261205:4294967295:${ROOT}`)]] }),
+        ADDR,
+      ),
+    ).toBe(true);
+    expect(
+      isSolanaAnchorTransaction(craft({ ixs: [[1, [], ascii(`LRA1:19700101:16:${ROOT}`)]] }), ADDR),
+    ).toBe(true);
+  });
+
+  it("refuses two signatures, and an anchor address off the curve without throwing", () => {
+    expect(isSolanaAnchorTransaction(craft({ sigs: 2 }), ADDR)).toBe(false);
+    expect(isSolanaAnchorTransaction(craft({ sigs: 0 }), ADDR)).toBe(false);
+    // a 32-byte value that is not a point: verification throws inside, and the guard refuses
+    let off = Uint8Array.from({ length: 32 }, () => 0xff);
+    for (let i = 0; i < 256; i++) {
+      off = Uint8Array.from({ length: 32 }, (_, j) => (j === 0 ? i : 0xee));
+      try {
+        ed25519.Point.fromHex(off);
+      } catch {
+        break;
+      }
+    }
+    const offAddr = toBase58(off);
+    const tx = craft({ keys: [off, key(MEMO_PROGRAM)] });
+    expect(() => isSolanaAnchorTransaction(tx, offAddr)).not.toThrow();
+    expect(isSolanaAnchorTransaction(tx, offAddr)).toBe(false);
+  });
+});
+
+describe("review cases: the signer's key", () => {
+  it("takes only a 32-byte seed, and never puts the key in its error (S2)", () => {
+    const hexKey = Buffer.from(SEED).toString("hex");
+    for (const bad of [hexKey, `${hexKey.slice(0, 62)}Zq`, new Uint8Array(64), undefined]) {
+      let msg = "";
+      try {
+        signSolanaAnchor(FIELDS, bad as unknown as Uint8Array);
+      } catch (e) {
+        expect(e).toBeInstanceOf(TypeError);
+        msg = (e as Error).message;
+      }
+      expect(msg).toBe("the seed is 32 bytes");
+      expect(() => solanaAnchorAddress(bad as unknown as Uint8Array)).toThrow(
+        "the seed is 32 bytes",
+      );
+    }
+    expect(() => signSolanaAnchor(null as unknown as typeof FIELDS, SEED)).toThrow(TypeError);
+    expect(() => signSolanaAnchor({ ...FIELDS, memo: 1 as unknown as string }, SEED)).toThrow(
+      TypeError,
+    );
+  });
+});
+
+describe("review cases: the port's calls", () => {
+  const FIN = { commitment: "finalized" };
+  const SEND = { encoding: "base64", skipPreflight: false, maxRetries: 0 };
+  const tx = signSolanaAnchor(FIELDS, SEED).transaction;
+  const ok = (c: unknown) => checkedSolanaSendCall(ADDR, c as ChainCall);
+
+  it("refuses, never throws, on no call, a throwing getter, a Proxy and a huge params array (B2)", () => {
+    for (const c of [null, undefined, 1, "x"]) {
+      expect(() => ok(c)).not.toThrow();
+      expect(ok(c)).toBeNull();
+    }
+    const getter = {};
+    Object.defineProperty(getter, "method", {
+      get: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(ok(getter)).toBeNull();
+    const config = new Proxy(
+      { ...SEND },
+      {
+        ownKeys: () => {
+          throw new Error("boom");
+        },
+      },
+    );
+    expect(ok(call("sendTransaction", tx, config))).toBeNull();
+    const t0 = Date.now();
+    expect(ok({ method: "getBlockHeight", params: new Array(50_000_000) })).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(200);
+    expect(checkedSolanaSendCall(1 as unknown as string, call("getBlockHeight", FIN))).toBeNull();
+  });
+
+  it("cannot send a transfer through the port itself", async () => {
+    const transfer: Ix = {
+      programAddress: SYSTEM_PROGRAM as Address,
+      accounts: [
+        { address: ADDR as Address, role: AccountRole.WRITABLE_SIGNER },
+        { address: solanaAnchorAddress(OTHER_SEED) as Address, role: AccountRole.WRITABLE },
+      ],
+      data: Uint8Array.of(2, 0, 0, 0, ...le(1_000_000n, 8)),
+    };
+    expect(ok(call("sendTransaction", await kitSigned([transfer]), SEND))).toBeNull();
+    expect(ok(call("sendTransaction", await kitSigned([memoIx(), transfer]), SEND))).toBeNull();
+    expect(ok(call("sendTransaction", tx, SEND))).not.toBeNull();
+  });
+
+  it("refuses an extra parameter, another commitment for the balance, and a transaction that is not a string", () => {
+    for (const c of [
+      call("getLatestBlockhash", FIN, "x"),
+      call("getBlockHeight", FIN, "x"),
+      call("getBalance", ADDR, FIN, "x"),
+      call("sendTransaction", tx, SEND, "x"),
+      call("getBalance", ADDR, { commitment: "processed" }),
+      call("sendTransaction", Buffer.from(tx, "base64"), SEND),
+    ])
+      expect(ok(c), c.method).toBeNull();
+  });
+
+  it("refuses params that are not a plain array, and a config with another prototype, a getter or an array", () => {
+    class Params extends Array<unknown> {}
+    expect(ok({ method: "getBlockHeight", params: Params.from([FIN]) })).toBeNull();
+    expect(
+      ok(call("getBlockHeight", Object.assign(Object.create({ x: 1 }) as object, FIN))),
+    ).toBeNull();
+    const getter = {};
+    Object.defineProperty(getter, "commitment", { get: () => "finalized", enumerable: true });
+    expect(ok(call("getBlockHeight", getter))).toBeNull();
+    expect(ok(call("getBlockHeight", ["finalized"]))).toBeNull();
+  });
+
+  it("returns frozen calls, a frozen config and a fresh frozen commitment each time", () => {
+    const a = ok(call("getBlockHeight", FIN));
+    const b = ok(call("getBlockHeight", FIN));
+    expect(Object.isFrozen(a)).toBe(true);
+    expect(Object.isFrozen(a?.params[0])).toBe(true);
+    expect(a?.params[0]).not.toBe(b?.params[0]);
+    const s = ok(call("sendTransaction", tx, SEND));
+    expect(Object.isFrozen(s)).toBe(true);
+    expect(Object.isFrozen(s?.params[1])).toBe(true);
+  });
+});
