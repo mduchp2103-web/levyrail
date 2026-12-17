@@ -19,7 +19,7 @@
 --   is sent. The attempt it replaces must have an event already, as for rebroadcast. The from_address and nonce are the stored attempt's, never inputs; the tx_id must be
 --   unused (its unique key). The database cannot check that tx_id is the hash of raw_tx (no
 --   keccak in PostgreSQL): the ops script checks it before calling, and the check job records
---   anchored only from the chain reads of a recorded tx_id (record_anchor_state, 0126).
+--   anchored only from the chain reads of a recorded tx_id (record_anchor_state, 0128).
 -- * replacement_sent (Base): the replacement went out. It names a person's attempt with no event
 --   yet; marks sent_at; a check runs within a minute.
 -- * Jobs: the needed job (a send for a clear, a check otherwise) replaces a queued job of the

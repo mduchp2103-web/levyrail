@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0127 (ADR-023 PR 3b-ii(c), §5.3 items 4 and 7, §6.1):
+// REAL POSTGRES: migration 0129 (ADR-023 PR 3b-ii(c), §5.3 items 4 and 7, §6.1):
 // record_anchor_manual, a person's steps run by the ops script as the tables' owner. No runtime
 // role executes it. The worker's own steps (record_anchor_attempt, record_anchor_state) set up
 // each case; the anchor tables are global and hold no tenant data.
@@ -33,7 +33,7 @@ const sqlstate = async (p: Promise<unknown>): Promise<string> => {
   throw new Error("the call succeeded");
 };
 
-describePg("record_anchor_manual (0127, real Postgres)", () => {
+describePg("record_anchor_manual (0129, real Postgres)", () => {
   let pgx: FreshPostgres;
   const orgs = {} as Record<"A" | "B", string>;
   let day = 0;
