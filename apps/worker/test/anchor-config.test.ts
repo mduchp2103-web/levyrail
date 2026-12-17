@@ -22,6 +22,7 @@ const STAGING = {
   LEVYRAIL_CHAIN_RPC_BASE_SEPOLIA_2: `b|https://b.test/${KEY_IN_URL}`,
   LEVYRAIL_CHAIN_RPC_SOLANA_DEVNET_1: `c|https://c.test/${KEY_IN_URL}`,
   LEVYRAIL_CHAIN_RPC_SOLANA_DEVNET_2: `d|https://d.test/${KEY_IN_URL}`,
+  LEVYRAIL_ANCHOR_ADDRESSES: JSON.stringify([["eip155:84532", baseAnchorAddress(Uint8Array.from(Buffer.from(BASE_KEY, "hex")))], ["solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", solanaAnchorAddress(Uint8Array.from(Buffer.from(SOL_KEY, "hex")))]].map(([chain, address]) => ({ chain, address, from: "2026-01-01T00:00:00Z", until: null }))), // prettier-ignore
 };
 const PRODUCTION = {
   ...STAGING,
@@ -31,6 +32,7 @@ const PRODUCTION = {
   LEVYRAIL_CHAIN_RPC_BASE_2: `b|https://b.test/${KEY_IN_URL}`,
   LEVYRAIL_CHAIN_RPC_SOLANA_1: `c|https://c.test/${KEY_IN_URL}`,
   LEVYRAIL_CHAIN_RPC_SOLANA_2: `d|https://d.test/${KEY_IN_URL}`,
+  LEVYRAIL_ANCHOR_ADDRESSES: JSON.stringify([["eip155:8453", baseAnchorAddress(Uint8Array.from(Buffer.from(BASE_KEY, "hex")))], ["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", solanaAnchorAddress(Uint8Array.from(Buffer.from(SOL_KEY, "hex")))]].map(([chain, address]) => ({ chain, address, from: "2026-01-01T00:00:00Z", until: null }))), // prettier-ignore
 };
 const notesHoldNoSecret = (notes: readonly string[]) => {
   const all = notes.join("\n");
