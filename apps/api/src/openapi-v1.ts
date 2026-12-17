@@ -150,6 +150,7 @@ const REQUESTS = {
   ReportResultRequest: api.ReportResultRequest,
   ResolveUnknownRequest: api.ResolveUnknownRequest,
   PublishPolicyRequest: api.PublishPolicyRequest,
+  PutPolicyRequest: api.PutPolicyRequest,
   PolicyPreviewRequest: api.PolicyPreviewRequest,
   PolicyDocument: api.PolicyDocument,
   SetKillSwitchRequest: api.SetKillSwitchRequest,
@@ -886,6 +887,27 @@ const DEFS: readonly Def[] = [
     request: "PublishPolicyRequest",
     ok: [["201", "Published", "PublishPolicyResponse"]],
     errors: { "422": "invalid_policy" },
+  },
+  // ADR-026 §2.5: the publish of a person that names the version it was made from. A new operation,
+  // because `POST /v1/policy/versions` is frozen (spec §1.9); that route stays as it is.
+  {
+    method: "put",
+    path: "/v1/policy",
+    id: "putPolicy",
+    status: "planned",
+    summary:
+      "Publish a policy version only if the org is still at `if_version`, the version it was made from (person only; spec §4.5b)",
+    credential: "human",
+    scope: "policies:write",
+    request: "PutPolicyRequest",
+    forbiddenCodes:
+      "wrong_principal_kind (an agent key holding actions:read), forbidden_scope, csrf_failed (with a cookie), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked",
+    ok: [["201", "Published", "PublishPolicyResponse"]],
+    errors: {
+      "409":
+        "policy_version_conflict (the active version is not `if_version`; nothing was written and no version number was used; not retryable)",
+      "422": "invalid_policy",
+    },
   },
   {
     method: "post",
