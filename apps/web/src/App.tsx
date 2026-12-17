@@ -41,6 +41,7 @@ import { ReceiptPage } from "./Receipt.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
+import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { type BrandingApi, createBrandingApi } from "./branding.js";
 import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
@@ -76,6 +77,15 @@ import { Loading } from "./PageState.js";
 const PolicyTemplatesPage = lazy(() => import("./PolicyTemplatesPage.js"));
 import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
+import { WebhookEndpoints } from "./WebhookEndpoints.js";
+import {
+  createWebhookDeliveriesApi,
+  createWebhooksApi,
+  type WebhookDeliveriesApi,
+  type WebhooksApi,
+  WEBHOOKS_PATH,
+  webhooksOn,
+} from "./webhooks.js";
 import { VerifiedRate } from "./VerifiedRate.js";
 import {
   createVerifiedRateApi,
@@ -205,7 +215,10 @@ export function App({ client, humanCheck }: AppProps) {
       ...createClientsApi(api),
       ...createOnboardingApi(api),
       ...createMembersApi(api),
+      ...createWebhooksApi(api),
+      ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
+      ...createReportExportApi(api),
     }),
     [api, planned],
   );
@@ -532,6 +545,11 @@ export function App({ client, humanCheck }: AppProps) {
                   <Link to={MEMBERS_PATH}>Members</Link>
                 </li>
               )}
+              {webhooksOn() && (
+                <li>
+                  <Link to={WEBHOOKS_PATH}>Webhooks</Link>
+                </li>
+              )}
             </NavGroup>
             {/* One click from every page: the switch itself keeps its own confirmation. */}
             <p className="nav-pinned">
@@ -600,7 +618,10 @@ function route(
     WalletsApi &
     AnomalyApi &
     MembersApi &
-    VerifiedRateApi,
+    WebhooksApi &
+    WebhookDeliveriesApi &
+    VerifiedRateApi &
+    ReportExportApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -627,9 +648,12 @@ function route(
       </Suspense>
     );
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
-  if (path === REPORT_PATH) return <Report api={api} branding={api} />;
+  if (path === REPORT_PATH)
+    return <Report api={api} branding={api} exporter={{ api, role: sessionRole(session) }} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
   if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
+  if (path === WEBHOOKS_PATH && webhooksOn())
+    return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
   if (path === NOTIFICATIONS_PATH)
     return (

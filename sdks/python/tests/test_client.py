@@ -167,7 +167,8 @@ PUBLIC = {
     for method, op in item.items()
     if op.get("x-levyrail-status") != "internal"
     and op.get("x-levyrail-audience") != "dashboard"
-    and op["operationId"] not in ("getPublicReceipt", "getReceiptKeys", "health")
+    and op["operationId"]
+    not in ("getPublicReceipt", "getReceiptKeys", "getAnchorAddresses", "health")
 }
 
 

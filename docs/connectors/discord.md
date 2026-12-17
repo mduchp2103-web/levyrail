@@ -3,8 +3,8 @@
 - Status: **Spec for the gate**, scope decided by the coordinator (levyrail-ops #1, 7780276991).
   Gates (7783121718): C9 for this PR (docs only), the receipt contract and the adapter, with C4's
   read of the credential and tenant parts (7781766573, fixed here); C4 for the worker read (it
-  holds the token), the migration and the connect route. Decisions D-d1 to D-d4 of §8 need maintainer approval before the connect and worker PRs;
-  the adapter PR does not depend on them. No code before the spec and tests are agreed (hard rule 8).
+  holds the token), the migration and the connect route. Decisions D-d1 to D-d4 of §8 were approved as proposed on 17/12/2026 (levyrail-ops #1,
+  7816877889); they gate the connect and worker PRs, the adapter PR did not depend on them. No code before the spec and tests are agreed (hard rule 8).
 - Owner: C10 (spec, ADR-029, adapter, judge, fake, tests, worker read). The connect route is C2's
   (OAuth connect routes). The receipt contract change allowed by ADR-029 is made in its own PR; the
   database provider value, if one is needed, goes through a `need-migration` issue for C1.
@@ -140,7 +140,7 @@ the execution token and not edited."
 
 A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `approval_required`.
 
-## 8. Open decisions (need maintainer approval)
+## 8. Decisions (approved as proposed, 17/12/2026)
 
 - **D-d1: one shared Levyrail verifier bot, with the permission check of §5.** Proposal: yes, with
   the ADR; alternative: the type stays `self_reported`.
@@ -172,8 +172,8 @@ Over a fake of Discord's server that records every request
    conversion is lost.
    4a. Content that Discord changes when it stores it (trailing whitespace, for example): hashed from the
    object Create Message returns, it passes; hashed from the sent text, it ends `mismatch` / `text`.
-   If a later `GET` returned content different from the Create Message object, the verdict would be
-   `unknown`, not `mismatch`.
+   The judge sees only the `GET`, so a content that differs from the Create Message object is
+   decided by check 5: `mismatch` / `text`.
 5. A `text_sha256` that is not 64 lower-case hex characters, or is the hash of the empty text:
    `invalid_text_hash`; a summary that is empty, longer than 200 or holds a control character:
    `invalid_summary`.

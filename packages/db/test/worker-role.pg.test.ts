@@ -344,12 +344,14 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
     );
     expect(own).toEqual([
       { what: "anchor_batch_input(uuid,uuid)", privilege: "EXECUTE" },
+      { what: "anchor_job_input(uuid,uuid)", privilege: "EXECUTE" },
       { what: "anchor_next_nonce(uuid,uuid,text,bigint)", privilege: "EXECUTE" },
       { what: "claim_anchor_jobs(integer,integer,text[])", privilege: "EXECUTE" },
       { what: "defer_anchor_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
       { what: "defer_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
       { what: "finish_anchor_job(uuid,uuid)", privilege: "EXECUTE" },
       { what: "queue_anchor_build()", privilege: "EXECUTE" },
+      { what: "queue_weekly_report(uuid)", privilege: "EXECUTE" },
       { what: "receipt_sign_input(uuid,uuid)", privilege: "EXECUTE" },
       {
         what: "record_anchor_attempt(uuid,uuid,text,bytea,text,bigint,bigint,text,bigint)",
@@ -360,6 +362,10 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         privilege: "EXECUTE",
       },
       {
+        what: "record_anchor_state(uuid,uuid,text,text,uuid,text,boolean,jsonb,bigint)",
+        privilege: "EXECUTE",
+      },
+      {
         what: "record_receipt_signature(uuid,uuid,bytea,bytea,text,bytea,timestamp with time zone)",
         privilege: "EXECUTE",
       },
@@ -367,6 +373,8 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         what: "record_verification(uuid,uuid,jsonb,timestamp with time zone)",
         privilege: "EXECUTE",
       },
+      { what: "stop_failing_webhook_endpoint(uuid)", privilege: "EXECUTE" },
+      { what: "weekly_report_orgs()", privilege: "EXECUTE" },
     ]);
     const can = await queryRows<{ role: string; run: boolean; row: boolean }>(
       pgx.admin,

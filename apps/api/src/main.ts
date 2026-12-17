@@ -6,8 +6,10 @@ import {
   type Db,
   ConnectorKeyError,
   KILL_SWITCH_WAIT_MS,
+  PiiKeyError,
   connectorKeyFromEnv,
   createPinnedPool,
+  kekFromEnv,
   sealSlackInstallationSecret,
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
@@ -27,7 +29,9 @@ import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
+import { dbReportExportStore } from "./db-report-export-store.js";
 import { dbSlackInstallStore } from "./db-slack-install-store.js";
+import { dbWebhookStore } from "./db-webhook-store.js";
 import {
   ConnectConfigError,
   boundedConnectFetch,
@@ -321,6 +325,30 @@ export function apiKeyOptions(
  * Process entry. Order: environment check and configuration, then the pool (which connects
  * lazily), then the port. Nothing is opened when the configuration is refused.
  */
+/**
+ * The webhook endpoints keep each secret in the vault, which LEVYRAIL_PII_KEK opens (ADR-028 §2.5):
+ * without a usable key the routes are not registered (404) and nothing else changes. A key that is
+ * set but not usable is said once; an unset one is silent, as for the other optional features.
+ */
+export function webhookDeps(
+  db: Db,
+  env: Record<string, string | undefined>,
+): {
+  webhooks?: ReturnType<typeof dbWebhookStore>;
+  webhookDeliveries?: ReturnType<typeof dbWebhookStore>;
+} {
+  try {
+    const store = dbWebhookStore(db, kekFromEnv(env));
+    return { webhooks: store, webhookDeliveries: store };
+  } catch (e) {
+    if (!(e instanceof PiiKeyError)) throw e;
+    if ((env.LEVYRAIL_PII_KEK ?? "") !== "") {
+      console.error("api webhook endpoints: off (LEVYRAIL_PII_KEK is not usable)");
+    }
+    return {};
+  }
+}
+
 export async function main(
   env: Env = process.env,
   // The end of the process after a late refusal of the database login (spec LEV-005 §1.3).
@@ -413,6 +441,7 @@ async function startApi(
   const mailSender = signIn === null ? null : (outbox ?? emailSender(signIn.email));
   // The sign-in pool as a Db, shared by the sign-in routes and the client routes (switch, add).
   const authDb = authPool === null ? null : (drizzle(authPool, { schema }) as unknown as Db);
+  const webhooks = webhookDeps(db, env);
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
@@ -477,6 +506,9 @@ async function startApi(
     ...(auth.clientAddressDiag === null ? {} : { clientAddressDiag: auth.clientAddressDiag }),
     // The report branding (F3 §3, api-spec §4.12a): two session routes over migration 0079.
     branding: dbBrandingStore(db),
+    // The audit export (ADR-027 §2.7, api-spec §4.12b): one month as a CSV file for an admin.
+    reportExport: dbReportExportStore(db),
+    ...webhooks,
     maxLiveKeys: auth.limits.maxLiveKeys,
     // The client routes (ADR-005 §12, migration 0089): only with the sign-in pool (they replace sessions).
     ...(authDb === null ? {} : { clients: dbClientsStore(db, authDb) }),

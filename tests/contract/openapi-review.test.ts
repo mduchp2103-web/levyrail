@@ -148,6 +148,9 @@ describe("the open sets (spec §1.9): named by where they are, not by what the p
         "ActionReceiptV1.unsigned_reason",
         "PublicReceiptV1.unsigned_reason",
         "ActionReceiptV1.verification.results[].evidence.reason",
+        "WebhookEndpoint.event_types[]",
+        "WebhookDelivery.type",
+        "WebhookDelivery.error",
       ].sort(),
     );
   });
@@ -216,7 +219,8 @@ describe("who may call (blocking 3): the Kind column of §2 as security", () => 
         path === "/v1/clients" ||
         path === "/v1/chat/slack/installation" ||
         path === "/v1/members" ||
-        path === "/v1/report/export"
+        path === "/v1/report/export" ||
+        (method === "GET" && path === "/v1/webhooks/endpoints")
       )) {
         expect(csrf, `${method} ${path} needs none`).toBeUndefined();
         continue;
@@ -555,7 +559,8 @@ describe("what a 403 and a 503 say, per operation (second review, findings 7 and
         id === "listClients" ||
         id === "getSlackInstallation" ||
         id === "listMembers" ||
-        id === "exportMonthlyReport";
+        id === "exportMonthlyReport" ||
+        id === "listWebhookEndpoints";
       expect(String(forbidden.description).includes("csrf_failed"), id).toBe(
         (writes && takesCookie) || reads,
       );

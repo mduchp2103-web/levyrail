@@ -111,6 +111,9 @@ export const organizations = pgTable("organizations", {
   parentOrgId: uuid("parent_org_id").references((): AnyPgColumn => organizations.id),
   name: text("name").notNull(),
   createdAt: createdAt(),
+  // ADR-022 §2.4: Levyrail's own demo account and staging seeds, left out of the public numbers.
+  // Set only by the table owner (guard trigger, 0131).
+  internal: boolean("internal").notNull().default(false),
 });
 
 export const jurisdictions = pgTable("jurisdictions", {
@@ -1477,6 +1480,7 @@ export const outboxDeliveries = pgTable(
   },
   (t) => [
     unique("outbox_deliveries_event_endpoint_seq_key").on(t.outboxEventId, t.endpointId, t.seq),
+    index("outbox_deliveries_endpoint_recorded_idx").on(t.endpointId, t.recordedAt.desc()),
     oneOf("outbox_deliveries", t.status, "status", DELIVERY_STATUSES),
     check(
       "outbox_deliveries_due_time",
@@ -2399,6 +2403,11 @@ export const actionEvents = pgTable(
     index("action_events_bad_end_idx")
       .on(t.recordedAt, t.orgId)
       .where(sql`${t.axis} = 'execution' AND ${t.toStatus} IN ('FAILED', 'UNKNOWN')`),
+    // The receipt builder reads an action's latest verification event (0116). This index pins that
+    // read to that one event, whatever the statistics say (0130).
+    index("action_events_verification_by_action")
+      .on(t.actionId, t.seq)
+      .where(sql`${t.axis} = 'verification'`),
     check("action_events_actor", sql`(${t.actorKind} = 'system') = (${t.actorId} IS NULL)`),
   ],
 );
@@ -3323,6 +3332,11 @@ export const CONNECTOR_PROVIDERS = [
   "slack",
   "webflow",
   "search_console",
+  "hubspot",
+  "airtable",
+  "mailchimp",
+  "discord",
+  "teams",
 ] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 
@@ -3365,16 +3379,44 @@ export const connectorAccounts = pgTable(
      * and connects anew.
      */
     needsReconnectAt: tstz("needs_reconnect_at"),
+    /**
+     * HubSpot and Mailchimp only (connector set B): the provider's own account id (the HubSpot
+     * portal, the Mailchimp account), as the API proved it at connect. Null for every other provider.
+     */
+    providerAccountId: text("provider_account_id"),
+    /**
+     * Airtable and Mailchimp only (connector set B): the objects the person allowed at connect (Airtable
+     * bases, Mailchimp audiences). A read names one of these or is `account_mismatch`. Set only at
+     * connect; to change it the person revokes and connects anew. Null for every other provider.
+     */
+    allowedObjectIds: text("allowed_object_ids").array(),
+    /**
+     * Teams and Discord only (ADR-030 D-t5, ADR-029 D-d4): `moved` when the account's last team, or
+     * its guild, was moved to another org by that org's connect; it is then revoked by no person.
+     * Null otherwise.
+     */
+    revokedReason: text("revoked_reason"),
   },
   (t) => [
-    // One live account per org and provider; for Search Console one per site (ADR-011b §2.5).
+    // One live account per org and provider. Search Console: one per site (ADR-011b §2.5); Discord
+    // and Teams: one per guild or tenant (ADR-029 §2.4, ADR-030 §2.4).
     uniqueIndex("connector_accounts_live_unique")
       .on(t.orgId, t.provider)
-      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} <> 'search_console'`),
+      .where(
+        sql`${t.revokedAt} IS NULL AND ${t.provider} NOT IN ('search_console', 'discord', 'teams')`,
+      ),
     uniqueIndex("connector_accounts_live_site_unique")
       .on(t.orgId, t.provider, t.host)
-      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} = 'search_console'`),
+      .where(
+        sql`${t.revokedAt} IS NULL AND ${t.provider} IN ('search_console', 'discord', 'teams')`,
+      ),
+    // A Discord guild is bound to one org at a time, across orgs (ADR-029 §2.3).
+    uniqueIndex("connector_accounts_discord_guild_unique")
+      .on(t.provider, t.host)
+      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} = 'discord'`),
     unique("connector_accounts_credential_ref_unique").on(t.credentialRef),
+    // the target of connector_account_objects' same-tenant key (issue #1570 C)
+    unique("connector_accounts_id_org_provider_host").on(t.id, t.orgId, t.provider, t.host),
     oneOf("connector_accounts", t.provider, "provider", CONNECTOR_PROVIDERS),
     check(
       "connector_accounts_label",
@@ -3386,7 +3428,29 @@ export const connectorAccounts = pgTable(
         THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$'
         WHEN 'search_console'
         THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$'
+        WHEN 'mailchimp'
+        THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z]{2,3}[0-9]{1,2}\\.api\\.mailchimp\\.com$'
+        WHEN 'discord'
+        THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[0-9]{17,20}$'
+        WHEN 'teams'
+        THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         ELSE ${t.host} IS NULL END`,
+    ),
+    check(
+      "connector_accounts_provider_account_id",
+      sql`CASE ${t.provider} WHEN 'hubspot'
+        THEN ${t.providerAccountId} IS NOT NULL AND ${t.providerAccountId} ~ '^[0-9]{1,20}$'
+        WHEN 'mailchimp'
+        THEN ${t.providerAccountId} IS NOT NULL AND ${t.providerAccountId} ~ '^[0-9a-z]{1,64}$'
+        ELSE ${t.providerAccountId} IS NULL END`,
+    ),
+    check(
+      "connector_accounts_allowed_object_ids",
+      sql`CASE ${t.provider} WHEN 'airtable'
+        THEN connector_ids_ok(${t.allowedObjectIds}, '^app[A-Za-z0-9]{14}$', 50)
+        WHEN 'mailchimp'
+        THEN connector_ids_ok(${t.allowedObjectIds}, '^[0-9a-z]{1,20}$', 20)
+        ELSE ${t.allowedObjectIds} IS NULL END`,
     ),
     check("connector_accounts_ref", sql`${t.credentialRef} = 'connector/' || ${t.id}::text`),
     check(
@@ -3397,9 +3461,12 @@ export const connectorAccounts = pgTable(
       "connector_accounts_read_scopes",
       sql`${t.readScopes} IS NULL OR (${t.provider} = 'shopify' AND ${t.readScopes} <@ ARRAY['read_orders', 'read_products', 'read_content']::text[] AND cardinality(${t.readScopes}) <= 3)`,
     ),
+    // live: neither; revoked: by a person, or (Teams, Discord) moved away with no person (D-t5, D-d4)
     check(
       "connector_accounts_revoked",
-      sql`(${t.revokedAt} IS NULL) = (${t.revokedByUserId} IS NULL)`,
+      sql`(${t.revokedAt} IS NULL AND ${t.revokedByUserId} IS NULL AND ${t.revokedReason} IS NULL)
+        OR (${t.revokedAt} IS NOT NULL AND ${t.revokedByUserId} IS NOT NULL AND ${t.revokedReason} IS NULL)
+        OR (${t.revokedAt} IS NOT NULL AND ${t.revokedByUserId} IS NULL AND ${t.revokedReason} = 'moved' AND ${t.provider} IN ('teams', 'discord'))`,
     ),
   ],
 );
@@ -3427,6 +3494,61 @@ export const connectorSecrets = pgTable(
     check(
       "connector_secrets_sizes",
       sql`octet_length(${t.nonce}) = 12 AND octet_length(${t.ciphertext}) BETWEEN 17 AND 4112`,
+    ),
+  ],
+);
+
+/**
+ * Teams only (ADR-030 §2.4; issue #1570): the teams a Teams account is bound to, each live under one
+ * org at a time across orgs. Written only by `connect_connector_binding()`; a row is released, never
+ * deleted, when its account is revoked (an erasure deletes it). The tenant role reads its own rows.
+ */
+export const connectorAccountObjects = pgTable(
+  "connector_account_objects",
+  {
+    accountId: uuid("account_id").notNull(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    provider: text("provider").notNull(),
+    host: text("host").notNull(),
+    /** The team id, a lower-case GUID, as the API proved the connecting person owns it. */
+    objectId: text("object_id").notNull(),
+    createdAt: createdAt(),
+    releasedAt: tstz("released_at"),
+    /** `revoked`: its account was revoked; `moved`: its owner connected it in another org (D-t5). */
+    releasedReason: text("released_reason"),
+  },
+  (t) => [
+    primaryKey({ name: "connector_account_objects_pk", columns: [t.accountId, t.objectId] }),
+    foreignKey({
+      name: "connector_account_objects_account_fk",
+      columns: [t.accountId, t.orgId, t.provider, t.host],
+      foreignColumns: [
+        connectorAccounts.id,
+        connectorAccounts.orgId,
+        connectorAccounts.provider,
+        connectorAccounts.host,
+      ],
+    }),
+    // one live binding of a team, across orgs (ADR-030 §2.3)
+    uniqueIndex("connector_account_objects_live_unique")
+      .on(t.provider, t.host, t.objectId)
+      .where(sql`${t.releasedAt} IS NULL`),
+    index("connector_account_objects_org_idx").on(t.orgId),
+    check("connector_account_objects_provider", sql`${t.provider} = 'teams'`),
+    check(
+      "connector_account_objects_object",
+      sql`${t.objectId} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
+    ),
+    check(
+      "connector_account_objects_released",
+      sql`${t.releasedAt} IS NULL OR ${t.releasedAt} >= ${t.createdAt}`,
+    ),
+    check(
+      "connector_account_objects_released_reason",
+      sql`(${t.releasedAt} IS NULL AND ${t.releasedReason} IS NULL)
+        OR (${t.releasedAt} IS NOT NULL AND ${t.releasedReason} IN ('revoked', 'moved'))`,
     ),
   ],
 );
@@ -3985,7 +4107,16 @@ export const chatLinkThrottle = pgTable(
 export const NOTIFICATION_CHANNELS = ["telegram", "slack", "email"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 /** Events a destination can receive. `approval_pending` is not one: prompts go to identities. */
-export const ALERT_EVENTS = ["anomaly_alert", "kill_switch_on", "verification_mismatch"] as const;
+/**
+ * The events a destination can list. `weekly_report` (ADR-027 §2.4) is for an `email` destination
+ * only: the summary of the previous week, every Monday.
+ */
+export const ALERT_EVENTS = [
+  "anomaly_alert",
+  "kill_switch_on",
+  "verification_mismatch",
+  "weekly_report",
+] as const;
 export type AlertEvent = (typeof ALERT_EVENTS)[number];
 
 /**
@@ -4040,7 +4171,7 @@ export const notificationDestinations = pgTable(
     oneOf("notification_destinations", t.channel, "channel", NOTIFICATION_CHANNELS),
     check(
       "notification_destinations_shape",
-      sql`${t.destination} ~ '^[\x21-\x7e]{1,254}$' AND cardinality(${t.events}) BETWEEN 1 AND 3 AND ${t.events} <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch']::text[]`,
+      sql`${t.destination} ~ '^[\x21-\x7e]{1,254}$' AND cardinality(${t.events}) BETWEEN 1 AND 4 AND ${t.events} <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'weekly_report']::text[] AND (${t.channel} = 'email' OR NOT 'weekly_report' = ANY (${t.events}))`,
     ),
   ],
 );
@@ -4071,6 +4202,36 @@ export const notificationSettingsEvents = pgTable(
     check(
       "notification_settings_events_objects",
       sql`jsonb_typeof(${t.before}) = 'object' AND jsonb_typeof(${t.after}) = 'object'`,
+    ),
+  ],
+);
+
+/**
+ * One row per audit export of a month's actions (ADR-027 §2.7), committed before the first byte of
+ * the file is sent: who (a person of exactly `org_id` with the role `admin` or `owner`), which
+ * month, how many rows the file held, and when. Append-only; written only by
+ * `record_report_export()`; no runtime role reads it in v1. The erasure of the account deletes the
+ * org's rows.
+ */
+export const reportExportEvents = pgTable(
+  "report_export_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    month: text("month").notNull(),
+    rows: integer("rows").notNull(),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    index("report_export_events_org_idx").on(t.orgId, t.createdAt),
+    check(
+      "report_export_events_shape",
+      sql`${t.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND ${t.rows} BETWEEN 0 AND 50000`,
     ),
   ],
 );
@@ -4118,8 +4279,16 @@ export const reportBranding = pgTable(
 );
 
 /** What can happen to a connector account besides connect and revoke, and why. */
-export const CONNECTOR_ACCOUNT_EVENT_KINDS = ["connector.needs_reconnect"] as const;
+export const CONNECTOR_ACCOUNT_EVENT_KINDS = [
+  "connector.needs_reconnect",
+  // ADR-030 §2.3 (D-t5): a team of this account was moved by its owner's connect in another org
+  "connector.moved",
+] as const;
 export const CONNECTOR_RECONNECT_REASONS = ["invalid_grant"] as const;
+export const CONNECTOR_ACCOUNT_EVENT_REASONS = [
+  ...CONNECTOR_RECONNECT_REASONS,
+  "owner_connect",
+] as const;
 export type ConnectorReconnectReason = (typeof CONNECTOR_RECONNECT_REASONS)[number];
 
 /**
@@ -4144,7 +4313,11 @@ export const connectorAccountEvents = pgTable(
   (t) => [
     index("connector_account_events_org_idx").on(t.orgId, t.occurredAt),
     oneOf("connector_account_events", t.kind, "kind", CONNECTOR_ACCOUNT_EVENT_KINDS),
-    oneOf("connector_account_events", t.reason, "reason", CONNECTOR_RECONNECT_REASONS),
+    oneOf("connector_account_events", t.reason, "reason", CONNECTOR_ACCOUNT_EVENT_REASONS),
+    check(
+      "connector_account_events_kind_reason",
+      sql`(${t.kind} = 'connector.moved') = (${t.reason} = 'owner_connect')`,
+    ),
   ],
 );
 
@@ -4336,6 +4509,7 @@ export const CHAT_DELIVERY_KINDS = [
   "kill_switch_on",
   "verification_mismatch",
   "chat_linked",
+  "weekly_report",
 ] as const;
 export type ChatDeliveryKind = (typeof CHAT_DELIVERY_KINDS)[number];
 export const CHAT_DELIVERY_STATUSES = ["pending", "sent", "retry", "failed", "unknown"] as const;
@@ -4784,7 +4958,7 @@ export const receiptAnchorEvents = pgTable(
     ),
     check(
       "receipt_anchor_events_evidence",
-      sql`(${t.evidence} IS NOT NULL) = (${t.state} = 'anchored') AND (${t.evidence} IS NULL OR jsonb_typeof(${t.evidence}) = 'object')`,
+      sql`(${t.evidence} IS NOT NULL) = (${t.state} IN ('anchored', 'expired') OR (${t.state} = 'failed' AND ${t.reason} IS NULL)) AND (${t.evidence} IS NULL OR jsonb_typeof(${t.evidence}) = 'object')`,
     ),
     check(
       "receipt_anchor_events_reason_state",

@@ -1,0 +1,146 @@
+/* Sheet (Sheet.tsx): a native modal dialog. From 641px it slides in from the right; on a phone
+   it rises from the bottom, clear of the home bar. Transform and opacity only; still under
+   reduced motion (the duration tokens are 0ms). The page behind does not scroll while it is open. */
+:root:has(.lr-sheet[open]) {
+  overflow: hidden;
+}
+.lr-sheet.lr-sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 88dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--lr-radius-xl) var(--lr-radius-xl) 0 0;
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+  box-shadow: var(--lr-shadow-lg);
+  z-index: var(--lr-z-sheet);
+}
+.lr-sheet[open] {
+  animation: lr-sheet-from-bottom var(--lr-duration-slow) var(--lr-ease-enter);
+}
+.lr-sheet::backdrop {
+  background: var(--lr-color-overlay);
+  animation: lr-sheet-fade var(--lr-duration-slow) var(--lr-ease-enter);
+}
+@keyframes lr-sheet-from-bottom {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes lr-sheet-from-end {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes lr-sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (min-width: 641px) {
+  .lr-sheet.lr-sheet {
+    inset: 0 0 0 auto;
+    width: min(440px, 100vw);
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border-left: 1px solid var(--lr-color-border);
+  }
+  .lr-sheet[open] {
+    animation-name: lr-sheet-from-end;
+  }
+}
+/* A drawer from the left, at every width. After the wide-screen rule, with more weight. */
+.lr-sheet.lr-sheet.lr-sheet--start {
+  inset: 0 auto 0 0;
+  width: min(320px, 88vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 1px solid var(--lr-color-border);
+}
+.lr-sheet--start[open].lr-sheet--start {
+  animation-name: lr-sheet-from-start;
+}
+@keyframes lr-sheet-from-start {
+  from {
+    transform: translateX(-100%);
+  }
+}
+.lr-sheet-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+  height: 100%;
+}
+.lr-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-5) var(--lr-space-3) var(--lr-space-3) var(--lr-space-5);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.lr-sheet-title.lr-sheet-title {
+  margin: 0;
+  font-size: var(--lr-text-lg);
+  font-weight: var(--lr-weight-semibold);
+  line-height: var(--lr-leading-snug);
+}
+.lr-sheet-desc {
+  margin: var(--lr-space-1) 0 0;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--lr-space-5);
+}
+.lr-sheet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--lr-space-2);
+  padding: var(--lr-space-3) var(--lr-space-5) calc(var(--lr-space-3) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--lr-color-border);
+}
+/* Two classes: outranks styles.css's global button rules. */
+.lr-sheet-close.lr-sheet-close {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--lr-tap-target);
+  min-height: var(--lr-tap-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--lr-radius-md);
+  background: transparent;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-2xl);
+  line-height: 1;
+}
+.lr-sheet-close.lr-sheet-close:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--lr-ring);
+}
+@media (hover: hover) {
+  .lr-sheet-close.lr-sheet-close:hover {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lr-sheet[open],
+  .lr-sheet--start[open].lr-sheet--start,
+  .lr-sheet::backdrop {
+    animation: none;
+  }
+}
