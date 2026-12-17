@@ -1,8 +1,9 @@
 # ADR-029 — Discord: one shared verifier bot, a permission guard before each read, and the `bot` install
 
-- Status: **Proposed** (C10 writes; C4 gates, as it concerns a credential; C3 agreed the contract
-  scope on levyrail-ops #1). The four decisions D-d1 to D-d4 of §4 need maintainer approval before
-  the connect and worker PRs. The adapter and the receipt contract do not depend on them.
+- Status: **Accepted** on 17/12/2026: the decisions D-d1 to D-d4 of §4 were approved as proposed
+  (levyrail-ops #1, 7816877889). C9 gates the docs, the receipt contract and the adapter (merged),
+  C4 the worker and the connect route, as they concern a credential. D-d1 to D-d4 gate the worker
+  and connect PRs only; the adapter and the receipt contract did not depend on them.
 - Date: 2026-12-16
 - Ticket: connector set B, Discord. Spec: `docs/connectors/discord.md`.
 - Amends: `docs/connectors/TEMPLATE.md` §2 item 1 (the exception for a provider whose credential
@@ -198,14 +199,14 @@ PR, with the OpenAPI, the TypeScript and the Python outputs regenerated and the 
 - **A webhook or an interaction as the proof.** Discord does not tell Levyrail about a post made by
   another bot; only a read of the message can.
 
-## 4. Decisions for the maintainer (need maintainer approval)
+## 4. Decisions for the maintainer (approved 17/12/2026)
 
-- **D-d1: one shared verifier bot with the guard of §2.2.** Proposal: yes. Alternative: `discord.post_message`
+- **D-d1: one shared verifier bot with the guard of §2.2.** Approved as proposed. Alternative: `discord.post_message`
   stays `self_reported` and the receipt says so.
-- **D-d2: an edited message fails** (`mismatch` / `text`). Proposal: yes.
+- **D-d2: an edited message fails** (`mismatch` / `text`). Approved as proposed.
 - **D-d3: at most 75 guilds until Discord verifies the bot** (an identity check), **and a per-org
-  cap** set in the connect PR. Proposal: accept.
-- **D-d4: how a guild is released** (§2.3). Proposal: a new successful install moves the binding.
+  cap** set in the connect PR. Approved as proposed.
+- **D-d4: how a guild is released** (§2.3). Approved as proposed: a new successful install moves the binding.
 
 ## 5. Consequences
 
