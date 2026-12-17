@@ -20,7 +20,9 @@ export const CHAIN_METHODS = {
     // Builder Code data, information only (ADR-019a §4(c))
     "eth_getTransactionByHash",
   ],
-  solana: ["getTransaction", "getGenesisHash"],
+  // the anchor check (ADR-023 §5.3): a recorded signature's status, and the finalized height that
+  // shows a blockhash expired
+  solana: ["getTransaction", "getGenesisHash", "getSignatureStatuses", "getBlockHeight"],
 } as const satisfies Record<ChainFamily, readonly string[]>;
 
 export type EvmMethod = (typeof CHAIN_METHODS.evm)[number];
@@ -38,6 +40,18 @@ const SOLANA_ENCODINGS: readonly string[] = ["json", "jsonParsed"];
 
 const call = (method: string, params: unknown[]): ChainCall =>
   Object.freeze({ method, params: Object.freeze(params) });
+
+const NONE = Symbol("none");
+/** The value of a plain object's one own key `key`, or `NONE` for any other shape. */
+const onlyKey = (value: unknown, key: string): unknown => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return NONE;
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return NONE;
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== 1 || keys[0] !== key) return NONE;
+  const d = Object.getOwnPropertyDescriptor(value, key);
+  return d !== undefined && "value" in d ? (d.value as unknown) : NONE;
+};
 
 /**
  * The call this family's origin may be sent, rebuilt from the primitives that were checked, or
@@ -79,6 +93,25 @@ export const checkedCall = (family: ChainFamily, given: ChainCall): ChainCall | 
   switch (method) {
     case "getGenesisHash":
       return params.length === 0 ? call(method, []) : null;
+    case "getSignatureStatuses": {
+      // one signature, with the whole history: an old landed transaction is never read as missing
+      if (params.length !== 2 || !Array.isArray(first)) return null;
+      if (Object.getPrototypeOf(first) !== Array.prototype) return null;
+      const signatures = Array.from(first as unknown[]);
+      const [signature] = signatures;
+      if (signatures.length !== 1 || typeof signature !== "string") return null;
+      if (transactionIdOf("solana:", signature) === null) return null;
+      return onlyKey(second, "searchTransactionHistory") === true
+        ? call(method, [
+            Object.freeze([signature]),
+            Object.freeze({ searchTransactionHistory: true }),
+          ])
+        : null;
+    }
+    case "getBlockHeight":
+      return params.length === 1 && onlyKey(first, "commitment") === "finalized"
+        ? call(method, [Object.freeze({ commitment: "finalized" })])
+        : null;
     case "getTransaction": {
       // the two reads of §3a.3: finalized, versioned transactions up to version 0
       if (params.length !== 2 || typeof first !== "string") return null;
