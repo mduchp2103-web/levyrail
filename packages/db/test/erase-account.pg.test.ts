@@ -66,6 +66,7 @@ const HANDLED = [
   "idempotency_keys",
   "receipt_anchor_leaves",
   "receipt_signatures",
+  "report_export_events",
   "slack_installation_secrets",
   "slack_installations",
   "wallet_limits",
