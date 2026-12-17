@@ -10,6 +10,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { ChatSendReport } from "./chat-send.js";
 import type { WeeklyQueueReport } from "./weekly-report.js";
+import type { WebhookSendReport } from "./webhook-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 
@@ -87,6 +88,19 @@ export interface WeeklyQueueSettings {
   readonly run: (db: Db) => Promise<WeeklyQueueReport>;
 }
 
+/** Webhook deliveries are sent at start-up and then at most once per this interval, single flight. */
+export const WEBHOOK_SEND_EVERY_MS = 2_000;
+/** On stop, the loop waits this long for a pass in flight (a request has a 10-second deadline). */
+export const WEBHOOK_SEND_STOP_WAIT_MS = 15_000;
+
+/** The sender of outbound webhooks (ADR-028 §2.5). */
+export interface WebhookSendSettings {
+  /** One pass over the due deliveries (`sendWebhooks` with the process's key and poster). */
+  readonly run: (db: Db) => Promise<WebhookSendReport>;
+  /** Replaced only in tests; default `WEBHOOK_SEND_STOP_WAIT_MS`. */
+  readonly stopWaitMs?: number;
+}
+
 export interface LoopSettings {
   readonly leaseSeconds: number;
   readonly pollMs: number;
@@ -116,6 +130,11 @@ export interface LoopSettings {
    * `WEEKLY_QUEUE_EVERY_MS` and never while one is running. The loop does not wait for it.
    */
   readonly weekly?: WeeklyQueueSettings;
+  /**
+   * When set, the loop starts a pass of the webhook sender before a claim, at most once per
+   * `WEBHOOK_SEND_EVERY_MS` and never while one is running. The loop does not wait for it.
+   */
+  readonly webhooks?: WebhookSendSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -138,7 +157,14 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 /** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
 function report(
   what:
-    "claim" | "job" | "housekeeping" | "anomaly scan" | "chat send" | "weekly queue" | "signing",
+    | "claim"
+    | "job"
+    | "housekeeping"
+    | "anomaly scan"
+    | "chat send"
+    | "webhook send"
+    | "weekly queue"
+    | "signing",
   e: unknown,
   kind?: string,
 ): void {
@@ -188,7 +214,33 @@ export async function runLoop(
   let lastQueued: number | undefined;
   // The queueing pass in flight, if any: single flight, as for the chat sender.
   let queueing: Promise<void> | undefined;
+  // The same for the webhook pass: a slow receiver costs one pass, never one per poll, and two
+  // passes never hold the claims of the same deliveries at once.
+  let sendingHooks: Promise<void> | undefined;
+  let lastHooks: number | undefined;
   while (!stopped()) {
+    const wh = settings.webhooks;
+    if (wh !== undefined && sendingHooks === undefined) {
+      const at = deps.now().getTime();
+      if (lastHooks === undefined || at - lastHooks >= WEBHOOK_SEND_EVERY_MS || at < lastHooks) {
+        lastHooks = at;
+        // Counts only: never a URL, a secret or an event's content.
+        sendingHooks = wh
+          .run(deps.db)
+          .then((r) => {
+            if (r.delivered + r.retry + r.failed + r.unknown + r.alreadyClosed + r.unrecorded > 0)
+              console.log(
+                `worker webhook send: delivered=${String(r.delivered)} retry=${String(r.retry)} failed=${String(r.failed)} unknown=${String(r.unknown)} already_closed=${String(r.alreadyClosed)} unrecorded=${String(r.unrecorded)}`,
+              );
+          })
+          .catch((e: unknown) => {
+            report("webhook send", e);
+          })
+          .finally(() => {
+            sendingHooks = undefined;
+          });
+      }
+    }
     const ch = settings.chat;
     if (ch !== undefined && sending === undefined) {
       const at = deps.now().getTime();
@@ -385,13 +437,25 @@ export async function runLoop(
   // A pass in flight has claimed rows (recorded as `unknown`, hard rule 5) and may be between a
   // provider's answer and its verdict. Give it a bounded time to write what it knows before the
   // caller closes the pool; what it does not write stays `unknown` and is never sent again.
-  const inFlight = sending;
-  if (inFlight !== undefined) {
+  // The chat pass and the webhook pass in flight have claimed rows (recorded as `unknown`, hard
+  // rule 5) and may be between a provider's answer and its verdict. Give them one bounded time, in
+  // common, to write what they know before the caller closes the pool; what they do not write
+  // stays `unknown` and is never sent again.
+  const inFlight = [sending, sendingHooks].filter((p): p is Promise<void> => p !== undefined);
+  if (inFlight.length > 0) {
     // Aborted once the race is over, so the timer does not keep the process alive.
     const over = new AbortController();
     await Promise.race([
-      inFlight,
-      pause(settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS, over.signal),
+      Promise.all(inFlight),
+      pause(
+        Math.max(
+          sending === undefined ? 0 : (settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
+          sendingHooks === undefined
+            ? 0
+            : (settings.webhooks?.stopWaitMs ?? WEBHOOK_SEND_STOP_WAIT_MS),
+        ),
+        over.signal,
+      ),
     ]);
     over.abort();
   }

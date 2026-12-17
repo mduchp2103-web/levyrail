@@ -234,6 +234,10 @@ export const CONNECTOR_PROVIDERS = [
   "search_console",
   // ADR-029 (docs/connectors/discord.md)
   "discord",
+  // docs/connectors/bluesky.md (no new error or failed value: every code it uses exists)
+  "bluesky",
+  // ADR-030 (docs/connectors/teams-post-message.md)
+  "teams",
 ] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
@@ -315,6 +319,8 @@ const ConnectorReadEvidence = z
         "properties",
         // F1c: the title of a created page, product or article
         "title",
+        // ADR-030 §2.5: the sender of a message is not the one the approval named
+        "author",
         "unrecognised",
       ])
       .nullable(),
