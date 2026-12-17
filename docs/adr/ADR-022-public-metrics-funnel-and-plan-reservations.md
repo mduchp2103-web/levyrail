@@ -284,7 +284,12 @@ Not a payment. Nothing is charged and nothing is promised.
   until C6 and the founder approve it (§7): "Levyrail stores my e-mail and chosen plan for up to 12
   months so it can e-mail me to confirm the address and then tell me once about this plan. Nothing
   is charged." (It covers the confirmation mail of the later double opt-in, so old rows can be
-  mailed then.) The privacy text makes no compliance claim, for example not "GDPR compliant".
+  mailed then.) That placeholder is id `plan-reservation-v0`. The approved wording (maintainer
+  decision of 17/12, §7) is id `plan-reservation-v1`: the consent sentence "Levyrail may keep my
+  email address, the plan I chose and my number of clients for up to 12 months, to ask me to
+  confirm the address and then to write to me once about this plan. Nothing is charged and nothing
+  is promised." and the section "Reserving a place on a paid plan" of the landing's privacy page
+  (`infra/landing/privacy.html`, C6). `v0` stays in the list only until the form sends `v1`. The privacy text makes no compliance claim, for example not "GDPR compliant".
 - **Response:** `202` with an empty object, the same for a new and for a repeated address (no way to
   learn who reserved).
 - **No e-mail is sent in v1.** Sending to an address nobody has confirmed would turn the form into
@@ -380,8 +385,8 @@ needs another opens after that one has merged.
 
 - The plan names and tiers for the form.
 - Visit analytics: the v1 answer is none (§3); the founder may overrule it.
-- The wording of the consent sentence and the privacy text (C6 writes, the founder approves); the
-  ids of §4 follow.
+- ~~The wording of the consent sentence and the privacy text~~: approved 17/12 as
+  `plan-reservation-v1` (§4). The backup expiry in days in the privacy text is still open.
 - Whether `reservations` may ever be public (§2.2): only with the threshold and label named there.
 - The snapshot job's home: the worker (C1 agrees: single flight like the sign-in sweep in
   `apps/worker/src/loop.ts`, result logged with the heartbeat; a second run is harmless because of
