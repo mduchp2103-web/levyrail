@@ -23,8 +23,9 @@ function enumsWith(node: unknown, member: string, found: string[][] = []): strin
 }
 
 describe("Discord in the receipt contract (ADR-029 §2.5)", () => {
-  it("the provider list gains discord and keeps the others in order", () => {
-    expect([...CONNECTOR_PROVIDERS]).toEqual([
+  it("the provider list gains discord after the six it had, in order", () => {
+    // A prefix, not the whole list: a later provider is appended after `discord` without editing this test.
+    expect([...CONNECTOR_PROVIDERS].slice(0, 7)).toEqual([
       "stripe",
       "shopify",
       "notion",
