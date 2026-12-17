@@ -904,6 +904,13 @@
       "when": 1797492686179,
       "tag": "0128_receipt_anchor_state_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1797498102184,
+      "tag": "0129_receipt_reads_plan_pin",
+      "breakpoints": true
     }
   ]
 }
