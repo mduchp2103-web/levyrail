@@ -83,3 +83,33 @@ it("429 carries the wait; a 422 is a refusal; a 500 and an answer that is not JS
   expect(classifyDelivery(html).result).toBe("unknown");
   for (const a of [limited, html]) expect(JSON.stringify(a)).not.toContain("SECRET");
 });
+
+it("a 200 whose body is longer than 16 KiB is not read to the end and is unknown", async () => {
+  let pulled = 0;
+  const big = new ReadableStream<Uint8Array>({
+    pull(c) {
+      pulled += 1;
+      c.enqueue(new Uint8Array(8192).fill(65));
+    },
+  });
+  const a = await sender(() => Promise.resolve(new Response(big, { status: 200 })))(mail);
+  expect(a).toMatchObject({ outcome: "response", status: 200, body: null });
+  expect(classifyDelivery(a).result).toBe("unknown");
+  expect(pulled).toBeLessThan(10);
+});
+
+it("the deadline reaches fetch as a signal, and a real timeout is unknown", async () => {
+  const f = ((_u: string, init: RequestInit) =>
+    new Promise((_res, rej) => {
+      init.signal?.addEventListener("abort", () => {
+        rej(new Error("aborted", { cause: init.signal?.reason }));
+      });
+    })) as unknown as typeof fetch;
+  const a = await resendMailSender({
+    apiKey: "re_SECRET_KEY_123456",
+    from: "Levyrail <login@mail.example.com>",
+    fetch: f,
+    timeoutMs: 20,
+  })(mail);
+  expect(a).toEqual({ provider: "email", outcome: "network_error", stage: "after_connect" });
+});

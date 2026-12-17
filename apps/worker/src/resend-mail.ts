@@ -70,8 +70,8 @@ export function resendMailSender(options: ResendMailOptions): EmailSend {
     let body: unknown;
     try {
       // Read once and bounded: an answer is a few hundred bytes. Not JSON, or cut: null.
-      const text = await res.text();
-      body = text.length <= 16_384 ? (JSON.parse(text) as unknown) : null;
+      const text = await readCapped(res, 16_384);
+      body = text === null ? null : (JSON.parse(text) as unknown);
     } catch {
       body = null;
     }
@@ -84,4 +84,23 @@ export function resendMailSender(options: ResendMailOptions): EmailSend {
       ...(wait === undefined ? {} : { retryAfterSeconds: wait }),
     };
   };
+}
+
+/** The body as text, or null when it is longer than `cap` bytes (the rest is not read). */
+async function readCapped(res: Response, cap: number): Promise<string | null> {
+  if (res.body === null) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > cap) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }

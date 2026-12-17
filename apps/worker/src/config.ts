@@ -68,15 +68,28 @@ const ADDRESS = "[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,200}\\.[A-Za-z]{2,24}";
 const EMAIL_FROM = new RegExp(`^(?:${ADDRESS}|[A-Za-z0-9][A-Za-z0-9 ._-]{0,62} <${ADDRESS}>)$`);
 
 /**
- * - `LEVYRAIL_EMAIL_PROVIDER` other than `resend` (unset, `outbox`, `fake`): no sender, nothing else is
- *   read (the sign-in sender of the API has its own modes).
+ * - `LEVYRAIL_EMAIL_PROVIDER` unset, `outbox`, `fake` or `console`: no sender. Another value, or a
+ *   `LEVYRAIL_RESEND_API_KEY` or `LEVYRAIL_EMAIL_FROM` set without `resend`, refuses start-up (the
+ *   sign-in sender of the API has its own modes; the names, never the values, are in the message).
  * - `resend`: `LEVYRAIL_RESEND_API_KEY` (16 to 256 visible ASCII characters, no spaces),
  *   `LEVYRAIL_EMAIL_FROM` and `LEVYRAIL_APP_ORIGIN` (the dashboard the message links to) are all
  *   required, and a missing or wrong one refuses start-up: a mail whose link or sender is wrong is
  *   worse than none. No message here holds the key's value.
  */
 function emailSender(env: Record<string, string | undefined>): WorkerConfig["emailSender"] {
-  if ((env.LEVYRAIL_EMAIL_PROVIDER ?? "") !== "resend") return null;
+  const provider = env.LEVYRAIL_EMAIL_PROVIDER ?? "";
+  if (provider !== "resend") {
+    // The API process refuses an unknown provider; so does the worker, and a key or sender that is
+    // set while the provider is not `resend` is a setup that would silently send nothing.
+    if (!["", "outbox", "fake", "console"].includes(provider))
+      throw new ConfigError(
+        "LEVYRAIL_EMAIL_PROVIDER must be unset, outbox, fake, console or resend",
+      );
+    for (const name of ["LEVYRAIL_RESEND_API_KEY", "LEVYRAIL_EMAIL_FROM"])
+      if ((env[name] ?? "") !== "")
+        throw new ConfigError(`${name} is set but LEVYRAIL_EMAIL_PROVIDER is not resend`);
+    return null;
+  }
   const apiKey = env.LEVYRAIL_RESEND_API_KEY ?? "";
   if (!/^[\x21-\x7e]{16,256}$/.test(apiKey))
     throw new ConfigError(

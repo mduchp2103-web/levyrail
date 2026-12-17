@@ -205,6 +205,7 @@ export function chatSendSettings(
     c === null
       ? undefined
       : telegramEditor(c.telegramBotToken, fetchFn === undefined ? {} : { fetch: fetchFn });
+  // Both come from LEVYRAIL_APP_ORIGIN (a config of the chat or the e-mail sender requires it).
   const dashboardOrigin = c?.appOrigin ?? m?.appOrigin ?? "";
   // The edits of decided prompts (0103) ride in the same single-flight pass, after the sends:
   // they never fail the pass and log their own counts.

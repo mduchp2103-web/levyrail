@@ -305,5 +305,9 @@ describePg("the weekly report e-mail as the worker (real Postgres)", () => {
     );
     expect(off.failed).toBe(2);
     expect(bodies).toHaveLength(0);
+    expect((await rows()).map((r) => r.reason)).toEqual([
+      "channel_not_available",
+      "channel_not_available",
+    ]);
   });
 });

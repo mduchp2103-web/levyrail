@@ -21,13 +21,22 @@ const thrown = (env: Record<string, string>) => {
 
 describe("config: the weekly e-mail sender", () => {
   it("is off unless the provider is resend, and then reads nothing else", () => {
-    for (const p of [undefined, "", "outbox", "fake"])
+    for (const p of [undefined, "", "outbox", "fake", "console"])
       expect(
-        loadConfig({
-          ...(p === undefined ? {} : { LEVYRAIL_EMAIL_PROVIDER: p }),
-          LEVYRAIL_RESEND_API_KEY: "bad key",
-        }).emailSender,
+        loadConfig({ ...(p === undefined ? {} : { LEVYRAIL_EMAIL_PROVIDER: p }) }).emailSender,
       ).toBeNull();
+  });
+  it("refuses an unknown provider and a key or sender set without resend, naming the variable only", () => {
+    for (const env of [
+      { LEVYRAIL_EMAIL_PROVIDER: "Resend" },
+      { LEVYRAIL_EMAIL_PROVIDER: "resend " },
+      { LEVYRAIL_RESEND_API_KEY: KEY },
+      { LEVYRAIL_EMAIL_PROVIDER: "fake", LEVYRAIL_EMAIL_FROM: "login@mail.example.com" },
+    ]) {
+      const e = thrown(env);
+      expect(e).toBeInstanceOf(ConfigError);
+      expect((e as Error).message).not.toContain(KEY);
+    }
   });
   it("with resend, takes the key, the sender and the dashboard origin", () => {
     expect(loadConfig(ok).emailSender).toEqual({
