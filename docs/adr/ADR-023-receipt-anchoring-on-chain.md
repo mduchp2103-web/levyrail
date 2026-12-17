@@ -819,9 +819,10 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   `pending` event and one queued `anchor_send`, so every chain has a state from the start (§4).
   It does not finish the build job.
 - **When the build job ends (PR 4).** The worker keeps the claim across missed days, one
-  `record_anchor_batch` per day. When `anchor_batch_input` returns nothing, it finishes the job if a
-  batch cut at today's UTC midnight exists, and otherwise defers it to the next 00:15 UTC (a day
-  with nothing to build), so that `queue_anchor_build` never makes a new build due at once.
+  `record_anchor_batch` per day. When `anchor_batch_input` returns nothing, it defers the job to
+  the next 00:15 UTC, whether or not a batch was cut at today's UTC midnight. That is the build
+  `queue_anchor_build` would queue after a finish, so the outcome is the same, and a day with
+  nothing to build never gets a new build due at once.
 - **An erasure in flight** makes `record_anchor_batch` wait on the erasure gate and then fail with
   `LRE01` instead of `anchor_batch_mismatch`. Nothing is stored either way; the worker treats both
   the same (§3: one fresh read, then an alert and a 1-hour deferral).
