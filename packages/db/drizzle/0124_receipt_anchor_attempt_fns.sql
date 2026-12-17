@@ -11,16 +11,27 @@
 --                                 final (§5.3 item 7, second bullet);
 --   LRA03 anchor_key_alert        Base: a nonce_consumed failure of the address has not been
 --                                 cleared by a person (key_alert_cleared recorded after it);
---   LRA04 anchor_key_nonce_ahead  Base: the nonce read at finalized is above the one passed:
---                                 something else used the key. Nothing is inserted; the worker
---                                 records nonce_consumed in its own transaction (PR 3b-ii(b));
---   LRA05 anchor_nonce_stale      Base: the nonce is no longer the next one (a concurrent insert);
---                                 the worker reads it again.
+--   LRA04 anchor_key_nonce_ahead  Base: the nonce read at finalized is above the next one Levyrail
+--                                 would use: something else used the key. Nothing is inserted; the
+--                                 worker records nonce_consumed in its own transaction (PR 3b-ii(b));
+--   LRA05 anchor_nonce_stale      Base: the nonce passed is not the next one (a concurrent insert,
+--                                 or a stale read); the worker reads it again. Checked before LRA04,
+--                                 so a stale nonce never raises a false key alert.
 --   Bad input is check_violation; a claim that is not live is 55P03 (anchor_job_claim, 0123).
--- * An attempt is final once an event about it is anchored, expired or failed, or once its (batch,
---   chain) is anchored by any attempt. A replaced attempt (§5.3 item 4) stays live until one of the
---   attempts on its nonce lands or the nonce is consumed; the one that did not land is then final
---   and holds no address (LRA02).
+-- * An attempt is final once
+--   - an event about it is anchored, expired or failed (a person's key_alert_cleared is an
+--     acknowledgement, never an outcome, whatever it names); or
+--   - its (batch, chain) is anchored by any attempt; or
+--   - on Base, another attempt on its nonce (chain, address, nonce) is anchored or failed: the
+--     nonce was used, so this one can never land (a person's replacement, §5.3 item 4).
+-- * A key alert does not move the nonce. A nonce read at finalized above the next one means the key
+--   was used outside Levyrail: the database never skips the gap. A person's clear acknowledges the
+--   alert (LRA03 lifts); the address sends again only if the chain's finalized nonce is back at the
+--   next one (a false alarm). Otherwise LRA04 stays, and recovery is a new key and address (§5.4,
+--   key rotation), whose first nonce is the one read at finalized.
+-- * The order of a nonce_consumed and its clear is their recorded_at (statement time). PR 3b-ii(b)
+--   and the ops function write both under this address's lock, and a clear is refused while the
+--   alert it clears is not the address's latest.
 -- * The next Base nonce is one above the highest nonce Levyrail recorded for the (chain, address),
 --   a person's replacement included (it reuses a nonce, so it never raises the highest); with none
 --   recorded, the nonce the worker read at finalized.
@@ -52,12 +63,22 @@ REVOKE ALL ON FUNCTION anchor_send_claim(uuid, uuid) FROM PUBLIC;
 --> statement-breakpoint
 CREATE FUNCTION anchor_attempt_final(p_attempt uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM public.receipt_anchor_events e
-                  WHERE e.attempt_id = p_attempt AND e.state IN ('anchored', 'expired', 'failed'))
+  -- Events are read by (batch, chain) first, the index of 0121, never by attempt alone.
+  SELECT EXISTS (SELECT 1 FROM public.receipt_anchor_attempts a
+                   JOIN public.receipt_anchor_events e ON e.batch_id = a.batch_id AND e.chain = a.chain
+                  WHERE a.id = p_attempt
+                    AND (e.state = 'anchored'
+                         OR (e.attempt_id = a.id AND e.state IN ('expired', 'failed')
+                             AND e.reason IS DISTINCT FROM 'key_alert_cleared')))
       OR EXISTS (SELECT 1 FROM public.receipt_anchor_attempts a
+                   JOIN public.receipt_anchor_attempts o
+                     ON o.chain = a.chain AND o.from_address = a.from_address AND o.nonce = a.nonce
+                    AND o.id <> a.id
                    JOIN public.receipt_anchor_events e
-                     ON e.batch_id = a.batch_id AND e.chain = a.chain AND e.state = 'anchored'
-                  WHERE a.id = p_attempt)
+                     ON e.batch_id = o.batch_id AND e.chain = o.chain AND e.attempt_id = o.id
+                  WHERE a.id = p_attempt AND a.nonce IS NOT NULL
+                    AND e.state IN ('anchored', 'failed')
+                    AND e.reason IS DISTINCT FROM 'key_alert_cleared')
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION anchor_attempt_final(uuid) FROM PUBLIC;
@@ -142,12 +163,12 @@ BEGIN
                   AND NOT public.anchor_attempt_final(a.id)) THEN
       RAISE EXCEPTION 'anchor_address_busy' USING ERRCODE = 'LRA02';
     END IF;
-    IF p_finalized_nonce > p_nonce THEN
-      RAISE EXCEPTION 'anchor_key_nonce_ahead' USING ERRCODE = 'LRA04';
-    END IF;
     next_nonce := coalesce(public.anchor_nonce_after(j.chain, p_from_address), p_finalized_nonce);
     IF p_nonce <> next_nonce THEN
       RAISE EXCEPTION 'anchor_nonce_stale' USING ERRCODE = 'LRA05';
+    END IF;
+    IF p_finalized_nonce > next_nonce THEN
+      RAISE EXCEPTION 'anchor_key_nonce_ahead' USING ERRCODE = 'LRA04';
     END IF;
   ELSIF p_nonce IS NOT NULL OR p_finalized_nonce IS NOT NULL THEN
     RAISE EXCEPTION 'record_anchor_attempt: a Solana attempt has no nonce' USING ERRCODE = 'check_violation';

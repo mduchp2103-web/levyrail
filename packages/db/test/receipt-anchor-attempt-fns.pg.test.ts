@@ -199,7 +199,6 @@ describePg("receipt anchor nonce and attempt functions (0124, real Postgres)", (
     const j = await claimed(await batch(), BASE);
     expect(await nextNonce(j, from, 7n)).toBe(7n);
     const first = await attempt(j, BASE, { from, nonce: 7n, finalized: 7n });
-    // A big nonce stays exact (bigint, never a JS number).
     expect(await nextNonce(j, from, 0n)).toBe(8n);
     await event((await row(first))?.batch_id as string, BASE, "failed", { attempt_id: first });
     // A person's replacement on nonce 7 does not raise the next one.
@@ -213,6 +212,7 @@ describePg("receipt anchor nonce and attempt functions (0124, real Postgres)", (
     expect(await nextNonce(j, evm(), 3n)).toBe(3n);
     const sepolia = await claimed(await batch(), SEPOLIA);
     expect(await nextNonce(sepolia, from, 0n)).toBe(0n);
+    // A big nonce stays exact (bigint, never a JS number).
     expect(await nextNonce(j, from, 9_007_199_254_740_993n)).toBe(8n);
     // Refused: a Solana job, an upper-case or missing address, a negative or missing nonce.
     const sol = await claimed(await batch(), SOLANA);
@@ -331,10 +331,11 @@ describePg("receipt anchor nonce and attempt functions (0124, real Postgres)", (
     expect(await sqlstate(attempt(m, BASE, { from, nonce: 4n, finalized: 4n }))).toBe("LRA03");
   });
 
-  it("LRA04 and LRA05: the nonce read at finalized above the one passed is a key alert; any other than the next is stale; nothing is inserted", async () => {
+  it("LRA04 and LRA05: any nonce other than the next is stale; the nonce read at finalized above the next is a key alert; nothing is inserted", async () => {
     const from = evm();
     const j = await claimed(await batch(), BASE);
-    expect(await sqlstate(attempt(j, BASE, { from, nonce: 2n, finalized: 3n }))).toBe("LRA04");
+    // Nothing recorded: the next is the nonce read at finalized, so a nonce below or above it is stale.
+    expect(await sqlstate(attempt(j, BASE, { from, nonce: 2n, finalized: 3n }))).toBe("LRA05");
     expect(await sqlstate(attempt(j, BASE, { from, nonce: 3n, finalized: 2n }))).toBe("LRA05");
     expect(await count(BASE, from)).toBe(0);
     const b = (await row(await attempt(j, BASE, { from, nonce: 2n, finalized: 2n })))?.batch_id as string; // prettier-ignore
@@ -344,9 +345,139 @@ describePg("receipt anchor nonce and attempt functions (0124, real Postgres)", (
     expect(await sqlstate(attempt(k, BASE, { from, nonce: 2n, finalized: 2n }))).toBe("LRA05");
     expect(await sqlstate(attempt(k, BASE, { from, nonce: 4n, finalized: 3n }))).toBe("LRA05");
     expect(await sqlstate(attempt(k, BASE, { from, nonce: 3n, finalized: 4n }))).toBe("LRA04");
+    // A stale nonce with a fresher finalized read is stale, never a key alert.
+    expect(await sqlstate(attempt(k, BASE, { from, nonce: 2n, finalized: 4n }))).toBe("LRA05");
     expect(await count(BASE, from)).toBe(1);
     await attempt(k, BASE, { from, nonce: 3n, finalized: 3n });
     expect(await count(BASE, from)).toBe(2);
+  });
+
+  it("final: a person's key_alert_cleared naming an attempt is not an outcome; the attempt stays live", async () => {
+    const from = evm();
+    const b = await batch();
+    const j = await claimed(b, BASE);
+    const a1 = await attempt(j, BASE, { from, nonce: 0n, finalized: 0n });
+    await event(b, BASE, "sent", { attempt_id: a1 });
+    await event(b, BASE, "failed", { reason: "key_alert_cleared", from_address: from, attempt_id: a1, made_by: "operator one" }); // prettier-ignore
+    expect(await sqlstate(attempt(j, BASE, { from, nonce: 1n, finalized: 0n }))).toBe("LRA01");
+    const other = await claimed(await batch(), BASE);
+    expect(await sqlstate(attempt(other, BASE, { from, nonce: 1n, finalized: 0n }))).toBe("LRA02");
+    expect(await count(BASE, from)).toBe(1);
+  });
+
+  it("final: when a person's replacement on the nonce is included (reverted), the worker's attempt on that nonce is final too", async () => {
+    const from = evm();
+    const b = await batch();
+    const j = await claimed(b, BASE);
+    const a1 = await attempt(j, BASE, { from, nonce: 5n, finalized: 5n });
+    await event(b, BASE, "sent", { attempt_id: a1 });
+    const r = await q<{ id: string }>(
+      `insert into receipt_anchor_attempts (id, batch_id, chain, attempt, from_address, raw_tx, tx_id, nonce, made_by)
+       values (gen_random_uuid(), $1, $2, 2, $3, $4, $5, 5, 'an operator') returning id`,
+      [b, BASE, from, randomBytes(100), `0x${hex(32)}`],
+    );
+    await event(b, BASE, "failed", { attempt_id: r.rows[0]?.id });
+    // Nonce 5 is used: the batch may send again on 6, and the address is free.
+    const next = await attempt(j, BASE, { from, nonce: 6n, finalized: 6n });
+    expect((await row(next))?.attempt).toBe(3);
+    // Another address's attempt on the same nonce number decides nothing for this one.
+    const other = evm();
+    const b2 = await batch();
+    const o1 = await attempt(await claimed(b2, BASE), BASE, { from: other, nonce: 6n, finalized: 6n }); // prettier-ignore
+    const b3 = await batch();
+    const t1 = await attempt(await claimed(b3, SEPOLIA), SEPOLIA, { from: other, nonce: 6n, finalized: 6n }); // prettier-ignore
+    await event(b3, SEPOLIA, "failed", { attempt_id: t1 });
+    expect(await sqlstate(attempt(await claimed(b2, BASE), BASE, { from: other, nonce: 7n, finalized: 6n }))).toBe("LRA01"); // prettier-ignore
+    expect(o1).not.toBe("");
+  });
+
+  it("a key alert does not move the nonce: after a person's clear, a gap still refuses (LRA04); a false alarm sends again; a new address starts at its finalized nonce", async () => {
+    const from = evm();
+    const b = await batch();
+    const j = await claimed(b, BASE);
+    const a1 = await attempt(j, BASE, { from, nonce: 2n, finalized: 2n });
+    await event(b, BASE, "anchored", { attempt_id: a1 });
+    const k = await claimed(await batch(), BASE);
+    expect(await sqlstate(attempt(k, BASE, { from, nonce: 3n, finalized: 4n }))).toBe("LRA04");
+    const alert = await batch();
+    await event(alert, BASE, "failed", { reason: "nonce_consumed", from_address: from });
+    expect(await sqlstate(attempt(k, BASE, { from, nonce: 3n, finalized: 3n }))).toBe("LRA03");
+    await event(alert, BASE, "failed", { reason: "key_alert_cleared", from_address: from, made_by: "operator one" }); // prettier-ignore
+    expect(await sqlstate(attempt(k, BASE, { from, nonce: 3n, finalized: 4n }))).toBe("LRA04");
+    expect(await sqlstate(attempt(k, BASE, { from, nonce: 4n, finalized: 4n }))).toBe("LRA05");
+    expect(await nextNonce(k, from, 4n)).toBe(3n);
+    // A false alarm: the chain's finalized nonce is back at the next one.
+    expect((await row(await attempt(k, BASE, { from, nonce: 3n, finalized: 3n })))?.nonce).toBe("3"); // prettier-ignore
+    // Recovery from a real gap is a new key: its first nonce is the one read at finalized.
+    const fresh = evm();
+    const m = await claimed(await batch(), BASE);
+    expect(await nextNonce(m, fresh, 4n)).toBe(4n);
+    expect((await row(await attempt(m, BASE, { from: fresh, nonce: 4n, finalized: 4n })))?.nonce).toBe("4"); // prettier-ignore
+  });
+
+  it("one batch on two chains: Solana anchored leaves the Base attempt live; Base numbers its attempts from 1", async () => {
+    const b = await batch();
+    const s1 = await attempt(await claimed(b, SOLANA), SOLANA, { from: b58(44) });
+    const from = evm();
+    const j = await claimed(b, BASE);
+    const a1 = await attempt(j, BASE, { from, nonce: 0n, finalized: 0n });
+    expect((await row(a1))?.attempt).toBe(1);
+    await event(b, SOLANA, "anchored", { attempt_id: s1 });
+    expect(await sqlstate(attempt(j, BASE, { from: evm(), nonce: 0n, finalized: 0n }))).toBe(
+      "LRA01",
+    );
+    expect(await sqlstate(attempt(await claimed(await batch(), BASE), BASE, { from, nonce: 1n, finalized: 1n }))).toBe("LRA02"); // prettier-ignore
+    // Base reverted: Base sends again, although the batch is anchored on Solana.
+    await event(b, BASE, "failed", { attempt_id: a1 });
+    expect((await row(await attempt(j, BASE, { from, nonce: 1n, finalized: 1n })))?.attempt).toBe(2); // prettier-ignore
+  });
+
+  it("LRA03: a clear for another address, or for the same address on another chain, leaves the alert open", async () => {
+    const from = evm();
+    const b = await batch();
+    await event(b, BASE, "failed", { reason: "nonce_consumed", from_address: from });
+    await event(b, BASE, "failed", { reason: "key_alert_cleared", from_address: evm(), made_by: "operator one" }); // prettier-ignore
+    await event(await batch(), SEPOLIA, "failed", { reason: "key_alert_cleared", from_address: from, made_by: "operator one" }); // prettier-ignore
+    const j = await claimed(await batch(), BASE);
+    expect(await sqlstate(attempt(j, BASE, { from, nonce: 0n, finalized: 0n }))).toBe("LRA03");
+  });
+
+  it("two workers racing on one (batch, chain) from two addresses: the second waits on the batch lock, then is refused (LRA01)", async () => {
+    const b = await batch();
+    const j1 = await claimed(b, BASE);
+    const j2 = await claimed(b, BASE);
+    const call = (c: pg.PoolClient, j: { job: string; token: string }) =>
+      c.query(`select record_anchor_attempt($1, $2, $3, $4, $5, 0, 0, null, null)`, [
+        j.job,
+        j.token,
+        evm(),
+        randomBytes(120),
+        `0x${hex(32)}`,
+      ]);
+    const c1 = await pgx.adminPool.connect();
+    const c2 = await pgx.adminPool.connect();
+    try {
+      for (const c of [c1, c2]) await c.query("begin; set local role levyrail_worker");
+      await call(c1, j1);
+      const second = call(c2, j2).then(
+        () => "recorded",
+        (e: unknown) => (e as { code?: string }).code ?? "error",
+      );
+      await new Promise((r) => setTimeout(r, 300));
+      await c1.query("commit");
+      expect(await second).toBe("LRA01");
+      await c2.query("rollback");
+    } finally {
+      for (const c of [c1, c2]) {
+        await c.query("rollback").catch(() => undefined);
+        c.release();
+      }
+    }
+    const n = await q<{ n: number }>(
+      "select count(*)::int as n from receipt_anchor_attempts where batch_id = $1",
+      [b],
+    );
+    expect(n.rows[0]?.n).toBe(1);
   });
 
   it("two workers racing on one address: the second waits on the address lock, then is refused (LRA02)", async () => {
