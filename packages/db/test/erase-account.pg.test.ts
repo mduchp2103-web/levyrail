@@ -298,7 +298,7 @@ describePg("erase_account (0068, real Postgres)", () => {
         t.org,
         `https://hooks.${word}.example/h`,
         ["*"],
-        t.user,
+        row.user_id,
       );
       await beginIdempotent(tx, t.org, "k1", "POST", "/v1/x", hex(`k1:${word}`), NOW);
       await completeIdempotent(tx, t.org, "k1", 201, { said: `${word} response` });
