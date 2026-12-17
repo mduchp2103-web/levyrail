@@ -276,6 +276,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/onboarding`                            | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
+| `GET /v1/report/export`                         | session | CSRF                | `planned`     | C2 · ADR-027 §2.7 (§4.12b)           |
 | `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -509,7 +510,11 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     yet: the check `title` (the created page, product or article does not have the approved title)
     is added to the `failed` list, and the errors `reported_missing` (the agent reported no id of
     the page it created) and `scope_missing` (the account's read-only key lacks the scope the type
-    needs, F1c §5) are added to the closed list): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    needs, F1c §5) are added to the closed list; ADR-029 adds the provider `discord` and the error
+    `credential_can_write`, a read that was not made because the verifier bot holds a write
+    permission in the channel, which `POST /v1/actions` does **not** accept yet either; the
+    provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
+    `failed` value): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
@@ -1273,6 +1278,44 @@ client org**, the session's client (§6.3a). The body never names an org or a cl
 fetched by the server: the page shows it in one `<img>` (F3 §5). The row is **not** erased with an
 action's content (LEV-010): it is the org's own setting.
 
+### 4.12b `GET /v1/report/export` — the month as a CSV file (ADR-027, `planned`)
+
+`GET /v1/report/export?month=YYYY-MM` returns the month's actions of the session's client (§6.3a,
+never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
+
+- **Who.** A **session** of a person of the org with the role **`admin` or above**: a key is
+  `403 session_required`; a `viewer` or an `approver` is `403 insufficient_role` (§6.3b names this
+  read as the exception). It asks for `X-CSRF-Token`, a read with a record (§6.1): missing or wrong
+  is `403 csrf_failed` before anything is read or recorded.
+- **The query** is closed: `month` only, `YYYY-MM`; anything else is `400 validation_failed`. A
+  month with no action gives the header row only.
+- **The rows** are all of §4.12's `rows` for the month (not 500), newest first, from one database
+  snapshot, with the columns `action_id`, `created_at`, `type`, `target`, `agent_name`,
+  `policy_decision`, `approval`, `outcome`, `evidence_level`, `settled_by_customer`, `cost_state`,
+  `cost_amount_micros`, `cost_self_reported_micros`, `cost_currency`, `policy_version` and
+  `matched_rules` (rule ids joined by a space). Amounts are the integer micro-unit strings of the
+  API (hard rule 1); an unknown cost is an empty amount with `cost_state` `pending`, never `0`
+  (hard rule 7); `cost_currency` is empty exactly when the amount is; `null` is an empty field;
+  times are RFC 3339 in UTC with milliseconds. The settle note is not exported.
+- **The file.** RFC 4180, every field quoted, `CRLF` between rows, a header row, UTF-8 with a byte
+  order mark. Control, bidirectional, separator and tag characters become `U+FFFD` first; then a
+  field whose first character that is not a space or tab is `=`, `+`, `-`, `@` (or their
+  full-width forms), or that starts with a tab, gets a leading `'`, so no formula runs (ADR-027
+  §2.8). No amount, count or time is changed by this.
+- **Bounded.** More than 50 000 rows or 32 MiB is `422 export_too_large` with the member `rows`
+  (the month's number of rows); nothing is sent and nothing recorded. At most 10 requests per org
+  per hour that pass CSRF, role and query (a `422` counts), then `429 rate_limited` with
+  `Retry-After`; a limiter store that cannot be read is `503`, with nothing recorded or sent.
+- **Recorded before it is sent.** Each export writes one append-only `report_export_events` row
+  (the user, the month, the number of rows) and commits it before the first byte; if that fails the
+  answer is the generic `500` and no data leaves. The file is not stored. No route reads the record
+  in v1.
+- **Headers.** `200` with `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment;
+filename="levyrail-actions-YYYY-MM.csv"` (no text from the org), `Cache-Control: no-store` and
+  `X-Content-Type-Options: nosniff`.
+
+The file is not a receipt, an invoice or a signed record.
+
 ### 4.13 VAT information (`vat`, ADR-012, F7)
 
 Information about the VAT of a sale the action carries, in level 1 only: electronic services, the 27
@@ -1607,8 +1650,10 @@ person of the org) → `200 NotificationSettings`.
 
 - `NotificationSettings` has `chat_enabled` (a boolean), `chat_ceiling` (`amount_micros` and
   `currency`, or `null`) and `destinations`: each has `id`, `channel` (`telegram`, `slack` or
-  `email`), `destination`, `events` (of `anomaly_alert`, `kill_switch_on`, `verification_mismatch`)
-  and `enabled` (a boolean).
+  `email`), `destination`, `events` (of `anomaly_alert`, `kill_switch_on`, `verification_mismatch`
+  and, on an `email` destination only, `weekly_report`) and `enabled` (a boolean).
+  `weekly_report` (ADR-027 §2.1, `planned`) is the weekly e-mail of the org's activity; it is off
+  until a person adds it, and on a `telegram` or `slack` destination it is `400 validation_failed`.
   Chat delivery is **off** by default; `chat_ceiling` `null` means no ceiling (D1). The ceiling bounds
   the declared estimate only, and only in its own currency: an estimate in another currency is
   treated as above the ceiling (the prompt is not sent to chat; amounts of two currencies are never
@@ -2021,7 +2066,9 @@ is `409 client_limit_reached`, and nothing is written.
 
 Each user of a client org has one **role**: `viewer`, `approver`, `admin` or `owner`, from least to
 most (ADR-017 §2.1). A role is per client org, so a person can be `owner` in one client and `viewer`
-in another. Every member reads everything of the org; a role limits what the member may **change**.
+in another. Every member reads everything of the org, with one exception: the audit export
+`GET /v1/report/export` (§4.12b) is a bulk copy and needs `admin`. Otherwise a role limits what the
+member may **change**.
 The minimum role of each route is the table of ADR-017 §2.2, which is the one source: this file
 does not copy it. A session or person-key route that the table does not list needs `owner`.
 

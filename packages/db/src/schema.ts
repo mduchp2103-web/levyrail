@@ -111,6 +111,9 @@ export const organizations = pgTable("organizations", {
   parentOrgId: uuid("parent_org_id").references((): AnyPgColumn => organizations.id),
   name: text("name").notNull(),
   createdAt: createdAt(),
+  // ADR-022 §2.4: Levyrail's own demo account and staging seeds, left out of the public numbers.
+  // Set only by the table owner (guard trigger, 0131).
+  internal: boolean("internal").notNull().default(false),
 });
 
 export const jurisdictions = pgTable("jurisdictions", {
@@ -1308,8 +1311,39 @@ export const idempotencyKeys = pgTable(
 // ---------- Round 2 (brief 15): inbox / outbox / outgoing webhooks ----------
 
 export const INBOX_RESULTS = ["created", "observed", "duplicate", "conflict", "invalid"] as const;
-export const DELIVERY_STATUSES = ["pending", "claimed", "delivered", "retry", "failed"] as const;
-export const WEBHOOK_ENDPOINT_EVENT_KINDS = ["activated", "deactivated"] as const;
+export const DELIVERY_STATUSES = [
+  "pending",
+  "claimed",
+  "delivered",
+  "retry",
+  "failed",
+  "unknown",
+] as const;
+/**
+ * The closed error codes of a delivery row (ADR-028 §2.5). `erased` is the tombstone of account
+ * erasure (0067). Rows written before the CHECK keep their free text (it is `NOT VALID`).
+ */
+export const DELIVERY_ERRORS = [
+  "blocked_host",
+  "blocked_address",
+  "dns",
+  "connect",
+  "tls",
+  "timeout",
+  "too_large",
+  "redirect",
+  "http",
+  "lease_lost",
+  "endpoint_inactive",
+  "erased",
+] as const;
+export type DeliveryError = (typeof DELIVERY_ERRORS)[number];
+export const WEBHOOK_ENDPOINT_EVENT_KINDS = [
+  "created",
+  "activated",
+  "deactivated",
+  "auto_deactivated",
+] as const;
 
 /** Every event received, before processing. A repeat of (org, source, event_id) is a duplicate. */
 export const inboxEvents = pgTable(
@@ -1370,7 +1404,7 @@ export const webhookEndpoints = pgTable(
     secretPiiId: uuid("secret_pii_id")
       .notNull()
       .references(() => piiValues.id),
-    /** Event types to send; `*` = all. */
+    /** Event types to send; `*` = all (refused for new rows from ADR-028 PR B). */
     eventTypes: text("event_types").array().notNull(),
     active: boolean("active").notNull().default(true),
     createdAt: createdAt(),
@@ -1379,6 +1413,8 @@ export const webhookEndpoints = pgTable(
     check("webhook_endpoints_url_https", sql`${t.url} ~ '^https://[^\\s]+$'`),
     check("webhook_endpoints_event_types_nonempty", sql`cardinality(${t.eventTypes}) > 0`),
     index("webhook_endpoints_org_idx").on(t.orgId),
+    // Two endpoints never share a secret (ADR-028 §2.4).
+    unique("webhook_endpoints_secret_pii_id_key").on(t.secretPiiId),
   ],
 );
 
@@ -1395,6 +1431,11 @@ export const webhookEndpointEvents = pgTable(
     kind: text("kind").notNull(),
     occurredAt: tstz("occurred_at").notNull(),
     recordedAt: recordedAt(),
+    /**
+     * The person who created or switched the endpoint, a user of the same org (ADR-028 §2.5);
+     * null for `auto_deactivated` (the system). Rows written before 0124 have none.
+     */
+    userId: uuid("user_id").references(() => users.id),
   },
   (t) => [oneOf("webhook_endpoint_events", t.kind, "kind", WEBHOOK_ENDPOINT_EVENT_KINDS)],
 );
@@ -1434,6 +1475,8 @@ export const outboxDeliveries = pgTable(
     deliveredAt: tstz("delivered_at"),
     nextAttemptAt: tstz("next_attempt_at"),
     recordedAt: recordedAt(),
+    /** A person's resend (ADR-028 §2.5): a user of the same org, on a `pending` row only. */
+    resentByUserId: uuid("resent_by_user_id").references(() => users.id),
   },
   (t) => [
     unique("outbox_deliveries_event_endpoint_seq_key").on(t.outboxEventId, t.endpointId, t.seq),
@@ -1816,6 +1859,9 @@ export const AUTH_EVENT_KINDS = [
   // another client of the same account.
   "client_added",
   "session_client_switched",
+  // A person linked by an operator to an existing client org (packages/db/src/ops/link-person.ts):
+  // a user created outside sign-up, never an account of its own.
+  "user_linked",
 ] as const;
 
 /**
@@ -1843,10 +1889,11 @@ export const authEvents = pgTable(
       "auth_events_key_expiry_on_create",
       sql`${t.keyExpiresAt} IS NULL OR ${t.kind} = 'api_key_created'`,
     ),
-    // An event can be attributed: a sign-in or sign-out names its user, a key event its key.
+    // An event can be attributed: a sign-in, sign-out, client add or switch and a link name their
+    // user, a key event its key.
     check(
       "auth_events_kind_refs",
-      sql`(${t.kind} NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
+      sql`(${t.kind} NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched', 'user_linked') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
     ),
     index("auth_events_org_idx").on(t.orgId, t.occurredAt),
   ],
@@ -2355,6 +2402,11 @@ export const actionEvents = pgTable(
     index("action_events_bad_end_idx")
       .on(t.recordedAt, t.orgId)
       .where(sql`${t.axis} = 'execution' AND ${t.toStatus} IN ('FAILED', 'UNKNOWN')`),
+    // The receipt builder reads an action's latest verification event (0116). This index pins that
+    // read to that one event, whatever the statistics say (0130).
+    index("action_events_verification_by_action")
+      .on(t.actionId, t.seq)
+      .where(sql`${t.axis} = 'verification'`),
     check("action_events_actor", sql`(${t.actorKind} = 'system') = (${t.actorId} IS NULL)`),
   ],
 );
@@ -3941,7 +3993,16 @@ export const chatLinkThrottle = pgTable(
 export const NOTIFICATION_CHANNELS = ["telegram", "slack", "email"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 /** Events a destination can receive. `approval_pending` is not one: prompts go to identities. */
-export const ALERT_EVENTS = ["anomaly_alert", "kill_switch_on", "verification_mismatch"] as const;
+/**
+ * The events a destination can list. `weekly_report` (ADR-027 §2.4) is for an `email` destination
+ * only: the summary of the previous week, every Monday.
+ */
+export const ALERT_EVENTS = [
+  "anomaly_alert",
+  "kill_switch_on",
+  "verification_mismatch",
+  "weekly_report",
+] as const;
 export type AlertEvent = (typeof ALERT_EVENTS)[number];
 
 /**
@@ -3996,7 +4057,7 @@ export const notificationDestinations = pgTable(
     oneOf("notification_destinations", t.channel, "channel", NOTIFICATION_CHANNELS),
     check(
       "notification_destinations_shape",
-      sql`${t.destination} ~ '^[\x21-\x7e]{1,254}$' AND cardinality(${t.events}) BETWEEN 1 AND 3 AND ${t.events} <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch']::text[]`,
+      sql`${t.destination} ~ '^[\x21-\x7e]{1,254}$' AND cardinality(${t.events}) BETWEEN 1 AND 4 AND ${t.events} <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'weekly_report']::text[] AND (${t.channel} = 'email' OR NOT 'weekly_report' = ANY (${t.events}))`,
     ),
   ],
 );
@@ -4027,6 +4088,36 @@ export const notificationSettingsEvents = pgTable(
     check(
       "notification_settings_events_objects",
       sql`jsonb_typeof(${t.before}) = 'object' AND jsonb_typeof(${t.after}) = 'object'`,
+    ),
+  ],
+);
+
+/**
+ * One row per audit export of a month's actions (ADR-027 §2.7), committed before the first byte of
+ * the file is sent: who (a person of exactly `org_id` with the role `admin` or `owner`), which
+ * month, how many rows the file held, and when. Append-only; written only by
+ * `record_report_export()`; no runtime role reads it in v1. The erasure of the account deletes the
+ * org's rows.
+ */
+export const reportExportEvents = pgTable(
+  "report_export_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    month: text("month").notNull(),
+    rows: integer("rows").notNull(),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    index("report_export_events_org_idx").on(t.orgId, t.createdAt),
+    check(
+      "report_export_events_shape",
+      sql`${t.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND ${t.rows} BETWEEN 0 AND 50000`,
     ),
   ],
 );
@@ -4292,6 +4383,7 @@ export const CHAT_DELIVERY_KINDS = [
   "kill_switch_on",
   "verification_mismatch",
   "chat_linked",
+  "weekly_report",
 ] as const;
 export type ChatDeliveryKind = (typeof CHAT_DELIVERY_KINDS)[number];
 export const CHAT_DELIVERY_STATUSES = ["pending", "sent", "retry", "failed", "unknown"] as const;
@@ -4740,7 +4832,7 @@ export const receiptAnchorEvents = pgTable(
     ),
     check(
       "receipt_anchor_events_evidence",
-      sql`(${t.evidence} IS NOT NULL) = (${t.state} = 'anchored') AND (${t.evidence} IS NULL OR jsonb_typeof(${t.evidence}) = 'object')`,
+      sql`(${t.evidence} IS NOT NULL) = (${t.state} IN ('anchored', 'expired') OR (${t.state} = 'failed' AND ${t.reason} IS NULL)) AND (${t.evidence} IS NULL OR jsonb_typeof(${t.evidence}) = 'object')`,
     ),
     check(
       "receipt_anchor_events_reason_state",

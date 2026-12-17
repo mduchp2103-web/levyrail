@@ -6,7 +6,7 @@ import {
   type OutboxEvent,
   type SendWebhook,
   type WebhookRequest,
-  claimDueDeliveries,
+  claimDueDeliveriesAt,
   deliver,
   enqueueEvent,
   inboxProcessed,
@@ -21,7 +21,7 @@ import {
   uuidv7,
   webhookEndpointEvents,
 } from "../src/index.js";
-import { createOrg } from "./fixtures.js";
+import { createOrg, createUser } from "./fixtures.js";
 import { freshPglite, sha } from "./pglite.js";
 
 const kek = kekFromBytes(randomBytes(32));
@@ -29,10 +29,12 @@ const t0 = new Date("2026-11-19T10:00:00Z");
 const at = (ms: number) => new Date(t0.getTime() + ms);
 let db: Db;
 let A = "";
+let U = "";
 
 beforeEach(async () => {
   ({ db } = await freshPglite());
   A = await createOrg(db, "A");
+  U = await createUser(db, A);
 });
 
 const event = (type = "com.levyrail.payment.settled"): OutboxEvent => ({
@@ -58,17 +60,23 @@ describe("inbox", () => {
 });
 
 describe("outbox and webhook delivery", () => {
-  const ok: SendWebhook = () => Promise.resolve({ status: 200 });
-
   it("enqueues once per event id, only for matching active endpoints", async () => {
-    const all = await registerWebhookEndpoint(db, kek, A, "https://a.example/hook", ["*"]);
-    await registerWebhookEndpoint(db, kek, A, "https://b.example/hook", [
-      "com.levyrail.quote.issued",
-    ]);
-    const off = await registerWebhookEndpoint(db, kek, A, "https://c.example/hook", ["*"]);
-    expect(await setWebhookEndpointActive(db, off.id, false, t0)).toBe(true);
-    expect(await setWebhookEndpointActive(db, off.id, false, t0)).toBe(false);
+    const all = await registerWebhookEndpoint(db, kek, A, "https://a.example/hook", ["*"], U);
+    await registerWebhookEndpoint(
+      db,
+      kek,
+      A,
+      "https://b.example/hook",
+      ["com.levyrail.quote.issued"],
+      U,
+    );
+    const off = await registerWebhookEndpoint(db, kek, A, "https://c.example/hook", ["*"], U);
+    expect(await setWebhookEndpointActive(db, off.id, U, false)).toBe(true);
+    expect(await setWebhookEndpointActive(db, off.id, U, false)).toBe(false);
     expect((await db.select().from(webhookEndpointEvents)).map((r) => r.kind)).toEqual([
+      "created",
+      "created",
+      "created",
       "deactivated",
     ]);
     const ev = event();
@@ -80,14 +88,21 @@ describe("outbox and webhook delivery", () => {
   it("rejects personal data and non-https urls", async () => {
     const bad = { ...event(), data: { buyer: { display_name: "Fictional Person" } } };
     await expect(enqueueEvent(db, A, bad, t0)).rejects.toThrow(/personal data/);
-    await expect(registerWebhookEndpoint(db, kek, A, "http://x.example", ["*"])).rejects.toThrow(
+    await expect(registerWebhookEndpoint(db, kek, A, "http://x.example", ["*"], U)).rejects.toThrow(
       /https/,
     );
   });
 
   it("signs so verifyWebhook accepts it, with the same webhook-id on every try", async () => {
     const o = await createOrg(db, "Signed");
-    const ep = await registerWebhookEndpoint(db, kek, o, "https://s.example/hook", ["*"]);
+    const ep = await registerWebhookEndpoint(
+      db,
+      kek,
+      o,
+      "https://s.example/hook",
+      ["*"],
+      await createUser(db, o),
+    );
     const ev = event();
     await enqueueEvent(db, o, ev, t0);
     const seen: WebhookRequest[] = [];
@@ -98,7 +113,7 @@ describe("outbox and webhook delivery", () => {
     };
     let now = t0;
     for (const expected of ["retry", "delivered"]) {
-      const [c] = await claimDueDeliveries(db, 10, now);
+      const [c] = await claimDueDeliveriesAt(db, 10, now);
       if (c === undefined) throw new Error("nothing due");
       expect(await deliver(db, kek, c, flaky, now)).toBe(expected);
       now = at(retryDelaySeconds(1) * 1000);
@@ -116,19 +131,26 @@ describe("outbox and webhook delivery", () => {
       expect(r.headers["webhook-id"]).toBe(ev.id);
     }
     expect(JSON.parse(seen[0]?.body ?? "{}")).toMatchObject({ id: ev.id });
-    expect(await claimDueDeliveries(db, 10, at(48 * 3_600_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(48 * 3_600_000))).toEqual([]);
   });
 
   it("a server answering 500 is retried on the exponential schedule, then marked failed", async () => {
     const o = await createOrg(db, "Down");
-    await registerWebhookEndpoint(db, kek, o, "https://down.example/hook", ["*"]);
+    await registerWebhookEndpoint(
+      db,
+      kek,
+      o,
+      "https://down.example/hook",
+      ["*"],
+      await createUser(db, o),
+    );
     await enqueueEvent(db, o, event(), t0);
     const fails: SendWebhook = () => Promise.resolve({ status: 500 });
     let now = t0;
     const waits: number[] = [];
     let last = "";
     for (let i = 0; i < 40; i++) {
-      const claims = await claimDueDeliveries(db, 10, now);
+      const claims = await claimDueDeliveriesAt(db, 10, now);
       if (claims.length === 0) {
         const rows = await db.select().from(outboxDeliveries);
         const next = rows
@@ -147,23 +169,32 @@ describe("outbox and webhook delivery", () => {
     expect(waits.slice(0, 5)).toEqual([30, 60, 120, 240, 480]);
     expect(waits.length).toBe(11);
     expect(now.getTime() - t0.getTime()).toBeLessThanOrEqual(24 * 3_600_000);
-    expect(await claimDueDeliveries(db, 10, at(72 * 3_600_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(72 * 3_600_000))).toEqual([]);
     const rows = (await db.select().from(outboxDeliveries)).filter((r) => r.orgId === o);
     expect(rows.at(-1)?.status).not.toBe("pending");
     expect(rows.some((r) => r.status === "failed" && r.statusCode === 500)).toBe(true);
   });
 
-  it("an abandoned claim falls due again after its lease", async () => {
+  it("an abandoned claim is closed unknown, lease_lost, and never claimed again (ADR-028 §2.5)", async () => {
     const o = await createOrg(db, "Lease");
-    await registerWebhookEndpoint(db, kek, o, "https://l.example/hook", ["*"]);
+    await registerWebhookEndpoint(
+      db,
+      kek,
+      o,
+      "https://l.example/hook",
+      ["*"],
+      await createUser(db, o),
+    );
     await enqueueEvent(db, o, event(), t0);
-    const [c1] = await claimDueDeliveries(db, 10, t0, 60);
+    const [c1] = await claimDueDeliveriesAt(db, 10, t0);
     expect(c1?.attempt).toBe(1);
-    expect(await claimDueDeliveries(db, 10, at(30_000), 60)).toEqual([]);
-    const [c2] = await claimDueDeliveries(db, 10, at(61_000), 60);
-    expect(c2?.attempt).toBe(2);
-    if (c2 === undefined) throw new Error("no claim");
-    expect(await deliver(db, kek, c2, ok, at(61_000))).toBe("delivered");
+    expect(await claimDueDeliveriesAt(db, 10, at(60_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(121_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(3_600_000))).toEqual([]);
+    const rows = (await db.select().from(outboxDeliveries)).filter((r) => r.orgId === o);
+    expect(rows.map((r) => [r.seq, r.status, r.error])).toEqual(
+      expect.arrayContaining([[2, "unknown", "lease_lost"]]),
+    );
   });
 
   it("no personal data in outbox_events (scan)", async () => {

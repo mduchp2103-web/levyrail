@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import {
   type Db,
   agents,
@@ -5,13 +7,15 @@ import {
   evidence,
   identifiers,
   observations,
-  organizations,
   parties,
+  people,
   partyTaxIds,
   rawEvents,
   taxDeterminations,
   taxRegistrations,
   transactions,
+  users,
+  type MemberRole,
 } from "../src/index.js";
 import { first, sha } from "./pglite.js";
 
@@ -32,7 +36,36 @@ export async function createOrg(
   kind: "platform" | "seller" = "seller",
   parentOrgId: string | null = null,
 ): Promise<string> {
-  return first(await db.insert(organizations).values({ name, kind, parentOrgId }).returning()).id;
+  // Only the columns it sets: tests that stop at an older migration (e.g. 0112's upgrade test)
+  // run this before later columns of `organizations` exist (0131 `internal`).
+  const id = randomUUID();
+  await db.execute(
+    sql`insert into organizations (id, name, kind, parent_org_id) values (${id}, ${name}, ${kind}, ${parentOrgId})`,
+  );
+  return id;
+}
+
+/**
+ * A user of `orgId`, e.g. the person who registers a webhook endpoint (ADR-028 §2.5). By default a
+ * signed-in person (its own `people` row) with role `owner`; `person: false` gives a user with no
+ * person, like the seeded demo users.
+ */
+export async function createUser(
+  db: Db,
+  orgId: string,
+  displayName = "Fixture user",
+  { role = "owner", person = true }: { role?: MemberRole; person?: boolean } = {},
+): Promise<string> {
+  const personId = person
+    ? first(
+        await db
+          .insert(people)
+          .values({ email: `fixture-${randomUUID()}@example.com` })
+          .returning(),
+      ).id
+    : null;
+  return first(await db.insert(users).values({ orgId, displayName, personId, role }).returning())
+    .id;
 }
 
 /** One row in every tenant-owned table for `orgId`. */
