@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from "react";
+import { AddWebhookEndpoint } from "./AddWebhookEndpoint.js";
 import { isDefiniteRefusal } from "./api.js";
 import { EmptyState } from "./EmptyState.js";
 import { Loading, LoadFailed } from "./PageState.js";
-import { hostOf, WEBHOOK_EVENTS, type WebhookEndpoint, type WebhooksApi } from "./webhooks.js";
+import { WebhookDeliveries } from "./WebhookDeliveries.js";
+import {
+  hostOf,
+  WEBHOOK_EVENTS,
+  type WebhookDeliveriesApi,
+  type WebhookEndpoint,
+  type WebhooksApi,
+} from "./webhooks.js";
 
 type View = {
   readonly api: WebhooksApi;
@@ -47,7 +55,14 @@ function refusalWords(code: string, status: number, active: boolean): string {
  * 404 or a refusal of the role, the list is read again so the page shows what holds now. The org is
  * the session's (hard rule 2).
  */
-export function WebhookEndpoints({ api }: { api: WebhooksApi }) {
+export function WebhookEndpoints({
+  api,
+  deliveries,
+}: {
+  api: WebhooksApi;
+  /** The deliveries, the test and the resend (AC-U4, AC-U5); absent, the section is not shown. */
+  deliveries?: WebhookDeliveriesApi;
+}) {
   const [view, setView] = useState<View>(() => fresh(api));
   // Another session (org): nothing of the old one is shown, not even for one frame.
   const v = view.api === api ? view : fresh(api);
@@ -56,6 +71,17 @@ export function WebhookEndpoints({ api }: { api: WebhooksApi }) {
     setView((s) => (s.api === api ? f(s) : s));
   };
   const inFlight = useRef(false);
+  /** The add form: closed, open for a new endpoint, or open to replace one (AC-U2, AC-U3). */
+  const [adding, setAdding] = useState<null | "new" | WebhookEndpoint>(null);
+  // Another session: the form (and any secret in it) goes with the old one.
+  const [formFor, setFormFor] = useState(api);
+  if (formFor !== api) {
+    setFormFor(api);
+    setAdding(null);
+  }
+
+  /** Absent from the API: no "Add" and no "Replace" (AC-U2, AC-U3 need it). */
+  const create = api.createWebhookEndpoint;
 
   const reload = (initial: boolean) => {
     if (initial) update((s) => ({ ...s, load: "loading" }));
@@ -114,6 +140,38 @@ export function WebhookEndpoints({ api }: { api: WebhooksApi }) {
         Deliveries can arrive late, twice or not at all: the receiver should drop repeats by their{" "}
         <code>webhook-id</code>.
       </p>
+      {create === undefined ? null : adding === null ? (
+        <button
+          type="button"
+          onClick={() => {
+            setAdding("new");
+          }}
+        >
+          Add an endpoint
+        </button>
+      ) : (
+        <AddWebhookEndpoint
+          key={adding === "new" ? "new" : adding.id}
+          api={{
+            createWebhookEndpoint: create,
+            setWebhookEndpointActive: api.setWebhookEndpointActive,
+          }}
+          replacing={adding === "new" ? null : adding}
+          onCreated={(created) => {
+            update((s) => ({ ...s, endpoints: [created, ...s.endpoints] }));
+          }}
+          onOldSwitchedOff={(old) => {
+            update((s) => ({
+              ...s,
+              endpoints: s.endpoints.map((x) => (x.id === old.id ? old : x)),
+            }));
+          }}
+          onUnclear={() => void reload(false)}
+          onClose={() => {
+            setAdding(null);
+          }}
+        />
+      )}
       {v.load === "loading" && <Loading />}
       {v.load === "failed" && (
         <LoadFailed onRetry={() => void reload(true)}>Could not load the endpoints.</LoadFailed>
@@ -183,12 +241,26 @@ export function WebhookEndpoints({ api }: { api: WebhooksApi }) {
                   >
                     {v.busy === e.id ? "Saving…" : e.active ? "Switch off" : "Switch on"}
                   </button>
+                  {e.active && create !== undefined && adding === null && (
+                    <button
+                      type="button"
+                      aria-label={`Replace ${hostOf(e.url)}`}
+                      onClick={() => {
+                        setAdding(e);
+                      }}
+                    >
+                      Replace
+                    </button>
+                  )}
                   <p role="status">{v.notes[e.id] ?? ""}</p>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {deliveries !== undefined && v.load === "ready" && (
+        <WebhookDeliveries api={deliveries} endpoints={v.endpoints} />
       )}
     </section>
   );

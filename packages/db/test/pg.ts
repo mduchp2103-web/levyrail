@@ -72,6 +72,18 @@ export async function freshPostgres(): Promise<FreshPostgres> {
       await adminPool.end();
       const c = new pg.Client({ connectionString: url });
       await c.connect();
+      // A pool's end() resolves once its clients have sent Terminate, before their backends have
+      // gone. A forced drop in that window ends them with FATAL 57P01, which reaches a client that
+      // has no listener any more (#1348). So wait, at most 5 s, until none is left; only a
+      // connection still open after that is ended by the drop.
+      for (let i = 0; i < 200; i++) {
+        const r = await c.query<{ n: string }>(
+          "select count(*)::text as n from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()",
+          [name],
+        );
+        if (r.rows[0]?.n === "0") break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
       await c.query(`drop database ${name} with (force)`);
       await c.end();
     },

@@ -148,6 +148,9 @@ the grant applications (7685784813). The method:
   label.
 - **A chain added later.** A chain added to `LEVYRAIL_ANCHOR_CHAINS` anchors only batches built
   after it was added. Older batches are never anchored there afterwards.
+- **A chain listed but off.** A chain in `LEVYRAIL_ANCHOR_CHAINS` that a missing or refused setting
+  turns off is still in each batch. Its sends and checks wait with `anchor_chain_off`, and it
+  anchors those batches once it is on, so no day is dropped while a setting is fixed.
 
 ## 4. The proof on the receipt
 
@@ -436,8 +439,21 @@ that Levyrail has not changed it since, because any change gives another leaf.
     check runs at start-up on `LEVYRAIL_ENV`, matched exactly (`production`, `staging`,
     `development`; docs/review-checklist.md §7). Only `production` may anchor on a mainnet, and it
     may anchor only there. An unset or unknown value turns anchoring off. A refused configuration
-    turns anchoring off, with a log line and a `/ready` detail; it never falls back to another
-    network.
+    turns anchoring off, with a log line; it never falls back to another network. The worker logs
+    its notes at start (`anchor_off`, `anchor_chain_off`, `anchor_source_refused`,
+    `anchor_chain_on`; never a key, an address or a URL). The worker serves no `/ready`, so a
+    `/ready` detail waits for an API-side read (issue #1624).
+  - **The worker anchors only from a published address** (#1628, C4's condition 2 for PR 5b). It
+    reads `LEVYRAIL_ANCHOR_ADDRESSES`, the list the API serves (§5.4), with the API's checks: the
+    contract, and the network rule above. An unset list (`anchor_off reason=addresses_unset`) or
+    a refused one (`anchor_off reason=addresses_refused`, refused whole, never trimmed) turns
+    anchoring off. A chain is on only when its key's derived address equals that chain's open
+    entry (`until` null) and that entry's `from` has passed at start-up. Otherwise it reads
+    `anchor_chain_off chain=<id> reason=address_not_published`, with no address. The check runs
+    once, at start-up. A rotation therefore publishes the new entry, with its `from` at or before
+    the restart, on the API and the worker (the same value on both, runbook anchor-wallets.md),
+    then restarts the worker with the new key. A rotation published ahead of time leaves the chain
+    off until a restart after its `from` (it fails closed).
   - A proof names its chain by CAIP-2, so a test-network anchor is never shown as mainnet.
 
 ### 5.2 Sources and finality (reused from ADR-019 §2.4, §2.6 and ADR-019a §3)
@@ -483,7 +499,8 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
 4. **Outcomes:**
    - **Final with the right data:** `anchored`.
    - **Solana, never landed:** the recorded `lastValidBlockHeight` is below the `finalized` block
-     height on both sources, and neither source knows the signature. The transaction can then
+     height on both sources, and neither source knows the signature in a status answer whose slot
+     is at or above that finalized block's slot. The transaction can then
      never land, so the outcome is known: `expired`. With one usable source the state stays as it
      is and the read is repeated. A **new** attempt, with a new blockhash, is
      allowed, because this is not a resend of an unknown outcome.
@@ -513,6 +530,10 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
        `pending` on Base, and Solana is not affected.
    - **Base, included but reverted** (`status` `0x0`, e.g. out of gas): `failed`, a known outcome.
      A new attempt with a new nonce is allowed.
+   - **Solana, included with an error** (`meta.err` set on both sources; a well-formed memo never
+     fails): `failed`, a known outcome, with an alert. The transaction can no longer land or
+     expire, so a new attempt is allowed, 24 hours later: a repeated failure is a fault for a
+     person, and costs at most one fee a day (issue #1578).
 5. **Balance.** Before sending, `anchor_send` reads the wallet's balance. If it is below the
    configured floor (`LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>`, in the chain's smallest unit, parsed as
    `bigint`; a value that does not parse turns anchoring off for that chain, as in §5.1), it does
@@ -578,8 +599,12 @@ only. It sends the anchor wallet's own signed transactions, and nothing else.
     transfer.
   - The bounded-http limits and the origin rules of ADR-019 §2.7 apply.
 
-`chain_read` (ADR-019 §2.7) gains `eth_getTransactionByHash` for EVM, and `getSignatureStatuses`
-and `getBlockHeight` for Solana. All three are reads; the methods it refuses stay refused.
+`chain_read` (ADR-019 §2.7) gains `eth_getTransactionByHash` for EVM, and `getSignatureStatuses`,
+`getBlockHeight` and `getEpochInfo` (the finalized bank's slot and height, each at `finalized`
+only) for Solana. All four are reads; the methods it refuses stay refused. Slots and heights are
+different counters (skipped slots have no block), so the status answer of item 4 is held to the
+finalized slot from `getEpochInfo`: its `context.slot` must be at or above it, or the read
+settles nothing.
 
 ### 5.4 Keys, wallets and the published addresses
 
@@ -876,12 +901,15 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   | check | `anchored`                                            | a non-final attempt (any, after a replacement), `evidence` of the two reads (below), `fee_paid`                                       | `fee_paid`        | check done                                |
   | check | `expired` (Solana)                                    | the latest non-final attempt; `evidence.finalized_block_height` above its `last_valid_block_height`, `evidence.signature_found` false | –                 | check done; a send queued now             |
   | check | `failed`, no reason (Base, reverted)                  | a non-final attempt (any, after a replacement); the reads of `anchored` (below) and `evidence.receipt_status` 0 from both, `fee_paid` | `fee_paid`        | check done; a send queued now             |
+  | check | `failed`, no reason (Solana, included with an error)  | a non-final attempt; the reads of `anchored` (below) and `evidence.meta_err` true from both, `fee_paid` (#1578)                       | `fee_paid`        | check done; a send queued in 24 h         |
   | check | `failed`, `nonce_consumed` (Base)                     | the latest non-final attempt; the event takes its address                                                                             | –                 | check done; no send (waits for a person)  |
   | check | `unknown` (Base), none/`not_found`/`sources_disagree` | the latest non-final attempt, recorded 24 h or more ago                                                                               | –                 | check again in 1 h                        |
   - `sent` false is a send job reclaimed after a crash: its outcome is unknown, so it is never sent
     again (rule 5) and `sent_at` stays null.
-  - A new send follows only an attempt that can never land: `expired` and a reverted `failed`, each
-    with its reads stored. So the events' evidence check widens: evidence comes with `anchored`,
+  - A new send follows only an attempt that can never land: `expired` and a `failed` with no reason
+    (Base reverted, Solana included with an error), each with its reads stored. Each chain names
+    its own key, `receipt_status` on Base and `meta_err` on Solana, never the other's, and
+    `anchored` names neither. So the events' evidence check widens: evidence comes with `anchored`,
     `expired` and a `failed` with no reason, and only with those.
   - `fee_paid` is an integer of at least 1 in the chain's smallest unit (wei, lamports), written once
     per attempt: no included transaction is free. An attempt without it has an unknown fee, never 0
@@ -889,9 +917,10 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   - `anchored` stores the two reads (§6, rule 6): `evidence.block` (an integer: the block number, or
     the slot), `evidence.block_time` and `evidence.read_at` (UTC timestamps), `evidence.sources`
     (two distinct labels, never a URL), and on Base `evidence.block_hash` (absent on Solana). A
-    reverted `failed` stores the same reads, so one wrong read can never queue a second send.
-  - With `anchored` and a reverted `failed`, `evidence.tx_id` is the named attempt's own `tx_id`:
-    the reads are of that transaction, never of another one on the same nonce, and so is its fee.
+    `failed` with no reason stores the same reads, so one wrong read can never queue a second send.
+  - With `anchored` and a `failed` with no reason, `evidence.tx_id` is the named attempt's own
+    `tx_id`: the reads are of that transaction, never of another one on the same nonce, and so is
+    its fee.
   - `block_time` is stored as the reads gave it (0 to 6 fractional digits); the receipt's
     `anchors[]` reader normalises it to an ADR-018 §2 instant (#1504).
   - After a person's replacement, either transaction on the nonce may be the one included, so
@@ -996,6 +1025,15 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
    (§2.1, §6). A copy of a receipt the holder
    kept, salt included, still verifies against the root; Levyrail can no longer prove it after
    the erasure.
+7. **A Solana attempt's `lastValidBlockHeight` comes from the send source alone** (§5.3 item 4),
+   bounded to at most 150 blocks above the finalized height. If that source answers lower than
+   the true value, `expired` can be recorded while the transaction could still land; the new
+   attempt may then land too: a second record of the same root, and a fee of the first that is
+   never recorded. It is never a wrong `anchored`, and the cost is cents. A later port PR may add
+   `isBlockhashValid` at `finalized` on both sources before `expired` (C13 N1 on #1587).
+8. **Solana's `expired` needs sources with full history.** A pruned source answers an old landed
+   transaction as absent. The Solana sources are documented as full-history providers in C2's
+   runbook (C13 N2 on #1587).
 
 ## 9. Tests
 
@@ -1044,7 +1082,8 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
    - The fee is recorded once per landed transaction, reverted included, as a `bigint`, and never
      in a tenant's usage or budget.
    - A manual replacement on the same nonce is reconciled across both hashes.
-   - A failed Solana transaction (`meta.err` set) is never `anchored`.
+   - A failed Solana transaction (`meta.err` set) is never `anchored`: it becomes `failed`, with
+     an alert, and a new attempt follows 24 hours later (#1578).
    - A worker stopped between recording and sending: the 24 hours count from `recorded_at`.
    - `insufficient_funds` and `fee_cap` send nothing.
 7. **Ports.**

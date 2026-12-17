@@ -1,5 +1,5 @@
 // ADR-026 §2.5 (docs/api-spec-v1.md §4.5b): `PUT /v1/policy`, a publish that names the version it
-// was made from, and its `409 policy_version_conflict`. `planned` until C1's route serves it. The
+// was made from, and its `409 policy_version_conflict`. `implemented`: C1's route serves it. The
 // request is closed and both members are required; the frozen `POST /v1/policy/versions` is left
 // as it was.
 import { PROBLEMS } from "../../packages/contracts/src/problem.js";
@@ -52,10 +52,10 @@ describe("policy_version_conflict", () => {
 });
 
 describe("PUT /v1/policy in the OpenAPI document", () => {
-  it("is a planned operation of a person: a human key with policies:write or a session", () => {
+  it("is an implemented operation of a person: a human key with policies:write or a session", () => {
     const put = op("/v1/policy", "put");
     expect(put?.["operationId"]).toBe("putPolicy");
-    expect(put?.["x-levyrail-status"]).toBe("planned");
+    expect(put?.["x-levyrail-status"]).toBe("implemented");
     expect(put?.["security"]).toEqual([{ apiKey: ["policies:write"] }, { sessionCookie: [] }]);
     expect(JSON.stringify(put?.["requestBody"])).toContain(
       '"#/components/schemas/PutPolicyRequest"',
@@ -97,9 +97,9 @@ describe("PUT /v1/policy in the OpenAPI document", () => {
 describe("the spec (§4.5b, the index and the problem codes)", () => {
   const spec = loadSpec();
 
-  it("lists PUT /v1/policy as planned, human, policies:write", () => {
+  it("lists PUT /v1/policy as implemented, human, policies:write", () => {
     const rows = specTable(spec, "## 2. Endpoint index").map((r) => r.slice(0, 4).join(" | "));
-    expect(rows).toContain("`PUT /v1/policy` | human | `policies:write` | `planned`");
+    expect(rows).toContain("`PUT /v1/policy` | human | `policies:write` | `implemented`");
   });
 
   it("lists the code with its status and retryability", () => {
