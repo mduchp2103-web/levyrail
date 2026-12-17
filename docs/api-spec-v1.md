@@ -241,7 +241,7 @@ the action `type`, the `actor.kind` of a receipt event (`user`, `agent`, `system
 (`no_policy`, `policy_unreadable` today), the `status` of a receipt signing key, the
 `unsigned_reason` of a receipt (§6.6d), the `reason` of a `chain_payment` result (§4.14a,
 `planned`), and the `event_types` of a webhook endpoint and the `type` and `error` of a webhook
-delivery (§4.19, `planned`). Their documented values are listed, a new value is **not**
+delivery (§4.19). Their documented values are listed, a new value is **not**
 a breaking change, and a client treats a value it does not know as "unknown" and never fails on it
 (a key `status` it does not know as `revoked`, and a key of another shape as absent; an
 `unsigned_reason` as the neutral "Not signed"). In OpenAPI they are plain strings. Every other enum
@@ -1967,7 +1967,7 @@ a secret. Creating, switching, testing and resending need the role **`admin` or 
   state is `failed` or `unknown` can be resent; anything else, and the second of two concurrent
   resends, is `409 delivery_not_resendable`. A resend of a pair whose endpoint was switched off since
   is answered `202` and the delivery then closes `failed` with `endpoint_inactive`, without a request
-  (the check is the sender's, not the route's). `{event_id}` is the textual event id below.
+  (the check is the claim's in the database and the sender's, not the route's). `{event_id}` is the textual event id below.
 - **Bounded.** `test` and `resend` together allow 10 requests a minute per org, then
   `429 rate_limited` with `Retry-After`; if the limiter's store cannot be read, `503` and nothing is
   written.

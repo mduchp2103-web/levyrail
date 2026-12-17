@@ -308,8 +308,8 @@ Every route here is for a **session** of a person of the org. Writes need the CS
 the other reads that name secrets or tenants do (spec §6.1, §4.15); it joins the web's `CSRF_READ`
 list and the explicit list in spec §6.1. An agent key is `403 wrong_principal_kind` and a person
 key `403 session_required`, as for the other session routes. Roles are those of §2.1; every route
-is added to ADR-017 §2.2 by C2 (the drift test fails closed without it). Status `planned` until the
-code lands.
+is added to ADR-017 §2.2 by C2 (the drift test fails closed without it). Status `implemented`: the six
+routes are served (C2, #1604 and #1625).
 
 - `GET /v1/webhooks/endpoints`: every row of the org, newest first: `id`, `url` (in full for `admin`
   and `owner`; for a `viewer` or an `approver` the scheme and host only), `event_types`, `active`,
