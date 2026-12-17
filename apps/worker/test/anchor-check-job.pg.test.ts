@@ -187,7 +187,7 @@ describePg("anchor check job (ADR-023 §5.3, real Postgres)", () => {
     expect(lines).toEqual([`anchor_reverted chain=${BASE}`]);
   });
 
-  it("Solana, included with an error: failed with the reads, meta_err and the fee; an alert, and a new send now (#1578)", async () => {
+  it("Solana, included with an error: failed with the reads, meta_err and the fee; an alert, and a new send in 24 hours (#1578)", async () => {
     const s = await sent(SOLANA);
     const r = new FakeReader(SOLANA);
     r.answers.set(s.txId, {
@@ -200,8 +200,25 @@ describePg("anchor check job (ADR-023 §5.3, real Postgres)", () => {
     const e = (await events(s.b)).at(-1);
     expect([e?.state, e?.reason, e?.evidence]).toEqual(["failed", null, { ...SOLANA_READS, tx_id: s.txId, meta_err: true }]); // prettier-ignore
     expect(await fee(s.id)).toBe("5000");
-    expect(await jobs(s.b)).toEqual([["anchor_send", "queued", 0]]);
+    expect(await jobs(s.b)).toEqual([["anchor_send", "queued", 1440]]);
     expect(lines).toEqual([`anchor_alert reason=anchor_solana_failed chain=${SOLANA}`]);
+  });
+
+  it("Solana, included without an error: anchored with the reads and the fee, no error key, nothing queued", async () => {
+    const s = await sent(SOLANA);
+    const r = new FakeReader(SOLANA);
+    r.answers.set(s.txId, {
+      outcome: "included",
+      failed: false,
+      evidence: SOLANA_READS,
+      feePaid: 5000n,
+    });
+    expect(await run(r, s.check)).toBe("anchored");
+    const e = (await events(s.b)).at(-1);
+    expect([e?.state, e?.reason, e?.evidence]).toEqual(["anchored", null, { ...SOLANA_READS, tx_id: s.txId }]); // prettier-ignore
+    expect(await fee(s.id)).toBe("5000");
+    expect(await jobs(s.b)).toEqual([]);
+    expect(lines).toEqual([`anchor_anchored chain=${SOLANA}`]);
   });
 
   it("Solana, expired: the stored reads, and a new send queued now", async () => {
