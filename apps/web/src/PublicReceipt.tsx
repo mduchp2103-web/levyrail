@@ -5,7 +5,6 @@ import { LoadFailed, Loading } from "./PageState.js";
 import { ReceiptSignature } from "./ReceiptSignature.js";
 import type { SignatureCheck } from "./receipt-verdict.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
-import { AnchorNote } from "./AnchorNote.js";
 import { VerifiedBadge } from "./VerifiedBadge.js";
 
 /**
@@ -181,11 +180,15 @@ export function PublicReceiptPage({
         )}
       </dl>
       {signature !== null && <SignatureNote verdict={signature} />}
-      <AnchorNote receipt={receipt} />
       {signatureCheck !== undefined &&
         Array.isArray(receipt.signatures) &&
         receipt.signatures.length > 0 && (
-          <ReceiptSignature client={client} receipt={receipt} check={signatureCheck} />
+          <ReceiptSignature
+            client={client}
+            receipt={receipt}
+            check={signatureCheck}
+            anchors={receipt.anchors}
+          />
         )}
       <h2>Checks that passed</h2>
       <ul>

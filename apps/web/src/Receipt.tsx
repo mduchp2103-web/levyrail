@@ -20,7 +20,7 @@ import { ReceiptSignature } from "./ReceiptSignature.js";
 import type { SignatureCheck } from "./receipt-verdict.js";
 import { isSandboxFlag, SANDBOX, SandboxNote } from "./SandboxNote.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
-import { AnchorNote } from "./AnchorNote.js";
+import { anchorsOf } from "./anchor-lines.js";
 import { Loading, LoadFailed } from "./PageState.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
@@ -208,9 +208,9 @@ export function ReceiptPage({
             client={keysClient ?? anonymousKeys}
             receipt={receipt}
             check={signatureCheck}
+            anchors={anchorsOf(receipt)}
           />
         ))}
-      <AnchorNote receipt={receipt} />
 
       <section aria-label="Authorization">
         <h2>Authorization</h2>

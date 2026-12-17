@@ -2,14 +2,15 @@
 // record, outside the signature: the page states it in the ADR's words, one line per chain, and an
 // entry that does not fit C3's contract gives no line at all. Two tenants (rule 16): receipts of
 // two orgs on two sites, on both pages.
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { anchorLines } from "../src/anchor-lines.js";
-import { AnchorNote } from "../src/AnchorNote.js";
+import { AnchorNote, anchorsBelong } from "../src/AnchorNote.js";
 import { createApiClient } from "../src/api.js";
 import { createFakeApi, type FakeApi } from "../src/fake-api.js";
 import { PublicReceiptPage } from "../src/PublicReceipt.js";
 import { ReceiptPage } from "../src/Receipt.js";
+import type { ReceiptVerifier } from "../src/receipt-verdict.js";
 import { ACTION_A1, ACTION_B1, ORG_A, ORG_B, twoOrgs } from "./fixtures.js";
 
 afterEach(cleanup);
@@ -106,6 +107,11 @@ describe("anchorLines: the ADR's words", () => {
       [entry([{ ...open(BASE, "pending"), tx: `0x${"1".repeat(64)}` }])], // tx before anchored
       [entry([{ ...anchored(BASE, "2026-12-17T00:16:04.000Z"), tx: null }])],
       [entry([{ ...anchored(BASE, "2026-12-17T00:16:04.000Z"), block: 24681012 }])],
+      [entry([{ ...anchored(BASE, "2026-12-17T00:16:04.000Z"), block: "024681012" }])],
+      [entry([{ ...anchored(BASE, "2026-12-17T00:16:04.000Z"), tx: `0x${"A".repeat(64)}` }])],
+      [entry([{ ...anchored(BASE, "2026-12-17T00:16:04.000Z"), tx: "5".repeat(88) }])], // a Solana tx on Base
+      [entry([{ ...anchored(SOLANA, "2026-12-17T00:16:04.000Z"), tx: `0x${"1".repeat(64)}` }])],
+      [entry([{ ...anchored(SOLANA, "2026-12-17T00:16:04.000Z"), tx: "0".repeat(88) }])], // not base58
       [entry([anchored(BASE, "2026-12-17T00:16:04Z")])], // not ADR-018 §2's format
       [entry([anchored(BASE, "2026-13-17T00:16:04.000Z")])],
       [entry([open(BASE, "pending"), open(BASE, "pending")])], // one entry per chain
@@ -127,38 +133,46 @@ describe("anchorLines: the ADR's words", () => {
   });
 });
 
-describe("AnchorNote", () => {
-  const signed = [
-    { receipt_version: 2, kid: "k", jws: "h.p.s", signed_at: "2026-12-17T00:00:00Z" },
-  ];
+describe("AnchorNote and anchorsBelong", () => {
   const group = () => screen.queryByRole("group", { name: "Anchoring" });
 
-  it("shows the lines of a signed receipt", () => {
-    render(
-      <AnchorNote
-        receipt={{
-          signatures: signed,
-          anchors: [entry([anchored(BASE, "2026-12-17T00:16:04.000Z")])],
-        }}
-      />,
-    );
+  it("shows the lines it is given, and 'Not anchored yet' for []", () => {
+    render(<AnchorNote anchors={[entry([anchored(BASE, "2026-12-17T00:16:04.000Z")])]} />);
     expect(group()?.textContent).toBe("Anchored on Base on 2026-12-17 (UTC)");
-  });
-
-  it("'Not anchored yet' for a signed receipt with []", () => {
-    render(<AnchorNote receipt={{ signatures: signed, anchors: [] }} />);
+    cleanup();
+    render(<AnchorNote anchors={[]} />);
     expect(group()?.textContent).toBe("Not anchored yet");
   });
 
-  it("nothing for a sandbox or an unsigned receipt: neither is ever anchored", () => {
-    render(<AnchorNote receipt={{ signatures: [], anchors: [] }} />);
-    render(<AnchorNote receipt={{ signatures: signed, anchors: [], sandbox: true }} />);
-    expect(group()).toBeNull();
+  it("only a signature that checks out, or whose key was later revoked, carries them", () => {
+    const valid = { kind: "valid", version: 1, kid: "k", signedAt: "x", retired: false } as const;
+    expect(anchorsBelong({ note: "standard", verdict: valid })).toBe(true);
+    expect(anchorsBelong({ note: "standard", verdict: { ...valid, retired: true } })).toBe(true);
+    expect(
+      anchorsBelong({
+        note: "standard",
+        verdict: { kind: "key_revoked", revokedOn: "2026-12-10" },
+      }),
+    ).toBe(true);
+    expect(anchorsBelong({ note: "extra", line: { kind: "key_revoked_undated" } })).toBe(true);
+    expect(anchorsBelong({ note: "standard", verdict: { kind: "does_not_check_out" } })).toBe(
+      false,
+    );
+    expect(
+      anchorsBelong({ note: "standard", verdict: { kind: "unsigned", reason: "not_yet" } }),
+    ).toBe(false);
+    expect(
+      anchorsBelong({ note: "extra", line: { kind: "unsigned_earlier_revoked", revokedOn: null } }),
+    ).toBe(false);
   });
 });
 
-// ---- the two pages, two orgs on two sites ----
+// ---- the two pages, two orgs on two sites, through the page's own signature check ----
 
+const KEYS = "/.well-known/levyrail-receipt-keys.json";
+const ISS = "https://api.levyrail.example";
+const JWKS = { keys: [{ kty: "OKP", crv: "Ed25519", kid: "k1", x: "AAAA" }] };
+const LABEL = { receipt_version: 1, kid: "k1", jws: "h.p.s", signed_at: "2026-12-16T10:00:00Z" };
 const json = (body: unknown) =>
   Promise.resolve(
     new Response(JSON.stringify(body), {
@@ -166,6 +180,28 @@ const json = (body: unknown) =>
       headers: { "Content-Type": "application/json" },
     }),
   );
+const VALID = {
+  verdict: "valid",
+  version: 1,
+  kid: "k1",
+  payload: {
+    iss: ISS,
+    receipt_version: 1,
+    execution: { status: "SUCCEEDED", closed_at: "2026-12-02T09:59:00.000Z" },
+    verification: { status: "VERIFIED", evidence_level: "readback", checks: [] },
+  },
+  older_revoked: false,
+};
+/** What a tampered JWS gives: the page's own check rejects it. */
+const TAMPERED = { verdict: "invalid_signature", version: 1, kid: "k1" };
+const says =
+  (verdict: unknown): ReceiptVerifier =>
+  () =>
+    Promise.resolve(verdict);
+const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+const anchoring = () => screen.queryByRole("group", { name: "Anchoring" });
+const signature = () => screen.queryByRole("group", { name: "Signature" });
+
 const publicReceipt = (n: string, host: string, anchors: unknown) => ({
   schema: "levyrail.public_receipt.v1",
   action_id: `00000000-0000-4000-8000-000000000${n}`,
@@ -175,73 +211,137 @@ const publicReceipt = (n: string, host: string, anchors: unknown) => ({
   verification: {
     checks: [{ check: "public_url", result: "pass", checked_at: "2026-12-01T00:00:01Z" }],
   },
-  signatures: [{ receipt_version: 1, kid: "k1", jws: "h.p.s", signed_at: "2026-12-16T10:00:00Z" }],
+  signatures: [LABEL],
   unsigned_reason: null,
   ...(anchors === undefined ? {} : { anchors }),
 });
 
 describe("the public receipt", () => {
-  function show(publicId: string, body: unknown) {
+  async function show(publicId: string, body: unknown, verdict: unknown) {
     const client = createApiClient(
-      (url) =>
-        (url instanceof Request ? url.url : url.toString()) === `/public/receipts/${publicId}`
-          ? json(body)
-          : Promise.reject(new TypeError("network")),
+      (url) => {
+        const path = url instanceof Request ? url.url : url.toString();
+        if (path === `/public/receipts/${publicId}`) return json(body);
+        if (path === KEYS) return json(JWKS);
+        return Promise.reject(new TypeError("network"));
+      },
       () => "",
     );
-    render(<PublicReceiptPage client={client} publicId={publicId} />);
-    return screen.findByRole("heading", { name: "Levyrail receipt" });
+    render(
+      <PublicReceiptPage
+        client={client}
+        publicId={publicId}
+        {...(verdict === undefined
+          ? {}
+          : { signatureCheck: { verifier: says(verdict), expectedIssuer: ISS } })}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Levyrail receipt" });
+    await settle();
   }
 
   it("org A's receipt shows its own record; org B's, its own", async () => {
-    await show(
-      "pub_a",
-      publicReceipt("a01", "blog-a.example", [entry([anchored(BASE, "2026-12-17T00:16:04.000Z")])]),
-    );
-    expect(screen.getByRole("group", { name: "Anchoring" }).textContent).toBe(
-      "Anchored on Base on 2026-12-17 (UTC)",
-    );
+    const a = [entry([anchored(BASE, "2026-12-17T00:16:04.000Z")])];
+    await show("pub_a", publicReceipt("a01", "blog-a.example", a), VALID);
+    expect(anchoring()?.textContent).toBe("Anchored on Base on 2026-12-17 (UTC)");
     cleanup();
-    await show("pub_b", publicReceipt("b01", "shop-b.example", [entry([open(SOLANA, "pending")])]));
-    expect(screen.getByRole("group", { name: "Anchoring" }).textContent).toBe(
-      "Anchoring on Solana: in progress",
-    );
+    const b = [entry([open(SOLANA, "pending")])];
+    await show("pub_b", publicReceipt("b01", "shop-b.example", b), VALID);
+    expect(anchoring()?.textContent).toBe("Anchoring on Solana: in progress");
   });
 
-  it("without the field (today on production): no anchoring line", async () => {
-    await show("pub_a", publicReceipt("a01", "blog-a.example", undefined));
-    expect(screen.queryByRole("group", { name: "Anchoring" })).toBeNull();
+  it("a signature that does not check out carries no anchoring line, for either org", async () => {
+    const a = [entry([anchored(BASE, "2026-12-17T00:16:04.000Z")])];
+    await show("pub_a", publicReceipt("a01", "blog-a.example", a), TAMPERED);
+    expect(signature()?.textContent).toBe("This signature does not check out");
+    expect(anchoring()).toBeNull();
+    cleanup();
+    await show("pub_b", publicReceipt("b01", "shop-b.example", []), TAMPERED);
+    expect(anchoring()).toBeNull();
+  });
+
+  it("without a signature check, or without the field: no anchoring line", async () => {
+    const a = [entry([anchored(BASE, "2026-12-17T00:16:04.000Z")])];
+    await show("pub_a", publicReceipt("a01", "blog-a.example", a), undefined);
+    expect(anchoring()).toBeNull();
+    cleanup();
+    await show("pub_a", publicReceipt("a01", "blog-a.example", undefined), VALID);
+    expect(anchoring()).toBeNull();
+  });
+
+  it("an unsigned receipt with []: no anchoring line, the signature line says why", async () => {
+    await show(
+      "pub_a",
+      {
+        ...publicReceipt("a01", "blog-a.example", []),
+        signatures: [],
+        unsigned_reason: "not_signed_yet",
+      },
+      VALID,
+    );
+    expect(signature()).not.toBeNull();
+    expect(anchoring()).toBeNull();
   });
 });
 
 describe("the dashboard receipt", () => {
-  function withAnchors(org: string, anchors: unknown): FakeApi {
+  function withAnchors(org: string, anchors: unknown, sandbox = false): FakeApi {
     const fake = createFakeApi(twoOrgs());
     fake.signInAs(org);
     return {
       ...fake,
       getActionReceipt: async (id) => ({
         ...(await fake.getActionReceipt(id)),
-        signatures: [
-          { receipt_version: 1, kid: "k1", jws: "h.p.s", signed_at: "2026-12-16T10:00:00Z" },
-        ],
+        signatures: [LABEL],
         unsigned_reason: null,
         anchors,
+        ...(sandbox ? { sandbox: true } : {}),
       }),
     };
   }
+  const keys = createApiClient(
+    (url) =>
+      (url instanceof Request ? url.url : url.toString()) === KEYS
+        ? json(JWKS)
+        : Promise.reject(new TypeError("network")),
+    () => "",
+  );
+  async function show(api: FakeApi, id: string, verdict: unknown) {
+    render(
+      <ReceiptPage
+        api={api}
+        id={id}
+        keysClient={keys}
+        signatureCheck={{ verifier: says(verdict), expectedIssuer: ISS }}
+      />,
+    );
+    await screen.findByRole("region", { name: "Execution" });
+    await settle();
+  }
 
   it("shows the record of each org's own action", async () => {
-    render(
-      <ReceiptPage api={withAnchors(ORG_A, [entry([open(BASE, "unknown")])])} id={ACTION_A1} />,
-    );
-    expect((await screen.findByRole("group", { name: "Anchoring" })).textContent).toBe(
-      "Anchoring on Base: held for review",
-    );
+    await show(withAnchors(ORG_A, [entry([open(BASE, "unknown")])]), ACTION_A1, VALID);
+    expect(anchoring()?.textContent).toBe("Anchoring on Base: held for review");
     cleanup();
-    render(<ReceiptPage api={withAnchors(ORG_B, [])} id={ACTION_B1} />);
-    expect((await screen.findByRole("group", { name: "Anchoring" })).textContent).toBe(
-      "Not anchored yet",
-    );
+    await show(withAnchors(ORG_B, []), ACTION_B1, VALID);
+    expect(anchoring()?.textContent).toBe("Not anchored yet");
+  });
+
+  it("a signature that does not check out carries no anchoring line, for either org", async () => {
+    const a = [entry([anchored(BASE, "2026-12-17T00:16:04.000Z")])];
+    await show(withAnchors(ORG_A, a), ACTION_A1, TAMPERED);
+    expect(signature()?.textContent).toBe("This signature does not check out");
+    expect(anchoring()).toBeNull();
+    cleanup();
+    await show(withAnchors(ORG_B, a), ACTION_B1, TAMPERED);
+    expect(anchoring()).toBeNull();
+  });
+
+  it("a sandbox receipt carries none, whatever the verifier says", async () => {
+    await show(withAnchors(ORG_A, []), ACTION_A1, VALID);
+    expect(anchoring()).not.toBeNull();
+    cleanup();
+    await show(withAnchors(ORG_A, [], true), ACTION_A1, VALID);
+    expect(anchoring()).toBeNull();
   });
 });

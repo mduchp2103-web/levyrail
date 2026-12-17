@@ -37,6 +37,11 @@ export type AnchorLines =
 const isObject = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 
+// As the contract (#1504): a Base transaction hash, a Solana signature, a block or slot number.
+const EVM_TX = /^0x[0-9a-f]{64}$/;
+const SOLANA_TX = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
+const BLOCK = /^(0|[1-9][0-9]{0,19})$/;
+
 // ADR-018 §2: RFC 3339 in UTC with milliseconds.
 const INSTANT = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
@@ -50,7 +55,9 @@ function readChain(x: unknown): ChainEntry | null {
   const set = [tx, block, blockTime].map((v) => v !== null);
   if (!set.every((s) => s === anchored)) return null;
   if (anchored) {
-    if (typeof tx !== "string" || typeof block !== "string" || !/^\d+$/.test(block)) return null;
+    const txShape = chain.startsWith("eip155:") ? EVM_TX : SOLANA_TX;
+    if (typeof tx !== "string" || !txShape.test(tx)) return null;
+    if (typeof block !== "string" || !BLOCK.test(block)) return null;
     if (typeof blockTime !== "string" || !INSTANT.test(blockTime)) return null;
     if (Number.isNaN(Date.parse(blockTime))) return null;
   }
@@ -110,3 +117,6 @@ function line(e: ChainEntry): string {
     ? `Anchoring on ${name}: in progress`
     : `Anchoring on ${name}: held for review`;
 }
+
+/** A receipt's `anchors` field, whatever the receipt's type says (the field is `planned`). */
+export const anchorsOf = (receipt: object): unknown => (receipt as { anchors?: unknown }).anchors;
