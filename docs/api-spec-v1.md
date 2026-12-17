@@ -268,7 +268,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/budget`                                  | any     | `actions:read`      | `implemented` | C3 · ADR-007 §2.7 (§4.4)             |
 | `GET /v1/policy`                                  | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5)                  |
 | `POST /v1/policy/versions`                        | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)             |
-| `PUT /v1/policy`                                  | human   | `policies:write`    | `planned`     | C1 · ADR-026 §2.5 (§4.5b)            |
+| `PUT /v1/policy`                                  | human   | `policies:write`    | `implemented` | C1 · ADR-026 §2.5 (§4.5b)            |
 | `GET /v1/kill-switch`                             | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
 | `POST /v1/kill-switch`                            | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
 | `GET /v1/anomaly/alerts`                          | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)              |
@@ -937,7 +937,7 @@ No template has a `default` of `ALLOW`, an `ALLOW` rule without one exact `actio
 start with `tpl-`; that is a hint for a reader, **not proof** that a rule came from a template,
 since anyone may write such an id. No field records which template a version came from.
 
-**`PUT /v1/policy`** (`planned`): a person publishes a version only if the org is still at the
+**`PUT /v1/policy`** (`implemented`): a person publishes a version only if the org is still at the
 version they saw. A human key with `policies:write` or a session with the CSRF header (§6.1),
 minimum role `admin` (ADR-017 §2.2). Body, closed, both members required:
 `{ "if_version": integer ≥ 1 | null, "document": PolicyDocument }`, `null` meaning "the org has no
@@ -951,10 +951,10 @@ one.
   `GET /v1/policy` and let the person decide again. The server never merges two saves.
 - The check holds under concurrency: of two saves made from one version exactly one succeeds. A
   serialization failure of the database is the generic error, never this `409`.
-- Order of refusals: credential, scope (`403 wrong_principal_kind` for an agent key holding
-  `actions:read`, otherwise `403 forbidden_scope`), role (`403 insufficient_role`), CSRF for a
-  session (`403 csrf_failed`), body shape (`400 validation_failed`), document
-  (`422 invalid_policy`), version (`409 policy_version_conflict`).
+- Order of refusals: credential, CSRF for a session (`403 csrf_failed`, checked with the
+  credential), scope (`403 wrong_principal_kind` for an agent key holding `actions:read`, otherwise
+  `403 forbidden_scope`), role (`403 insufficient_role`), body shape (`400 validation_failed`),
+  document (`422 invalid_policy`), version (`409 policy_version_conflict`).
 - A lost answer is never resent by itself (§1.8). The save applied if `GET /v1/policy` shows the
   version sent plus one (`1` after `null`) with the `document_hash` of the document sent.
 
