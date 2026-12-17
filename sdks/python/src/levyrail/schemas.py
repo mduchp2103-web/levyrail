@@ -114,6 +114,10 @@ class ResolveUnknownRequest(TypedDict):
 class PublishPolicyRequest(TypedDict):
     document: PolicyDocument
 
+class PutPolicyRequest(TypedDict):
+    if_version: int | None
+    document: PolicyDocument
+
 class _PolicyDocumentRulesWhenEstimatedCostRequired(TypedDict):
     currency: str
 

@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0124 (ADR-023 PR 3b-ii(a), §5.3 items 1 and 7, §6): the Base nonce and the
+// REAL POSTGRES: migration 0125 (ADR-023 PR 3b-ii(a), §5.3 items 1 and 7, §6): the Base nonce and the
 // record of an attempt before it is sent. Only levyrail_worker calls the two functions, with a live
 // claim of an anchor_send job. The anchor tables are global and hold no tenant data; the tenant
 // cases check that an org's context (A and B) gives the API role nothing. Batches, jobs, events
@@ -39,7 +39,7 @@ const sqlstate = async (p: Promise<unknown>): Promise<string> => {
   throw new Error("the call succeeded");
 };
 
-describePg("receipt anchor nonce and attempt functions (0124, real Postgres)", () => {
+describePg("receipt anchor nonce and attempt functions (0125, real Postgres)", () => {
   let pgx: FreshPostgres;
   const orgs = {} as Record<"A" | "B", string>;
   let day = 0;
