@@ -1,0 +1,17 @@
+/* The development gallery only (src/dev/gallery.tsx). */
+.gallery {
+  max-width: var(--lr-content-max);
+}
+.gallery-panel {
+  display: grid;
+  gap: var(--lr-space-5);
+  padding: var(--lr-space-6) var(--lr-space-4);
+  background: var(--lr-color-bg);
+  color: var(--lr-color-text);
+}
+.gallery-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lr-space-3);
+  align-items: center;
+}

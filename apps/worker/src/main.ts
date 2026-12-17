@@ -26,7 +26,13 @@ import {
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { resendMailSender } from "./resend-mail.js";
-import { type ChatSendSettings, type WebhookSendSettings, runLoop } from "./loop.js";
+import {
+  type ChatSendSettings,
+  type WeeklyQueueSettings,
+  type WebhookSendSettings,
+  runLoop,
+} from "./loop.js";
+import { queueWeeklyReports } from "./weekly-report.js";
 import { sendWebhooks, webhookPoster } from "./webhook-send.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
@@ -178,6 +184,8 @@ export async function main(
         // ...and so are the outbound webhooks (ADR-028 §2.5), once the process has the key that
         // opens the endpoints' signing secrets.
         ...optional("webhooks", webhookSendSettings(config, env)),
+        // ...and the weekly report is queued (ADR-027 §2.3) only when its e-mail can be sent.
+        ...optional("weekly", weeklyQueueSettings(config)),
       },
       stop.signal,
     );
@@ -230,6 +238,21 @@ export function chatSendSettings(
       }
     },
   };
+}
+
+/**
+ * The queueing of the weekly report e-mails (ADR-027 §2.3). A row queued with no way to send it
+ * would end `failed/channel_not_available` days later, so without an e-mail sender nothing is
+ * queued (said once); a destination then keeps waiting for the next Monday after a sender is set.
+ */
+export function weeklyQueueSettings(
+  config: Partial<Pick<WorkerConfig, "emailSender">>,
+): WeeklyQueueSettings | undefined {
+  if (config.emailSender === undefined || config.emailSender === null) {
+    console.error("worker weekly report: off (no e-mail sender is configured)");
+    return undefined;
+  }
+  return { run: (db) => queueWeeklyReports(db) };
 }
 
 /** `{ key: value }`, or nothing when the value is absent (exactOptionalPropertyTypes). */

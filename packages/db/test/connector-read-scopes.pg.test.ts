@@ -281,8 +281,8 @@ describePg("Shopify read scopes on the connector account (0084, real Postgres)",
     expect(granted).toEqual([
       { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea)", r: "levyrail_app" }, // prettier-ignore
       { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea)", r: "levyrail_worker" }, // prettier-ignore
-      { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea,text[])", r: "levyrail_app" }, // prettier-ignore
-      { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea,text[])", r: "levyrail_worker" }, // prettier-ignore
+      { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea,text[],text,text[])", r: "levyrail_app" }, // prettier-ignore
+      { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea,text[],text,text[])", r: "levyrail_worker" }, // prettier-ignore
       { f: "connector_secret_for(text)", r: "levyrail_app" },
       { f: "connector_secret_for(text)", r: "levyrail_worker" },
       // 0085 (ADR-011b §2.5) added the read by site.
