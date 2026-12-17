@@ -141,7 +141,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "confirm_chat_identity(uuid, uuid)",
   "confirm_email_check(text)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea)",
-  "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea, text[])",
+  "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea, text[], text, text[])",
   "connector_secret_for(text)",
   "connector_secret_for(text, text)",
   "create_webhook_endpoint(uuid, uuid, uuid, text, text[], uuid)",
@@ -183,6 +183,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "reserve_plan(text, text, integer, boolean, text)",
   "resolve_chat_press(uuid, text, text)",
   "resolve_session(uuid, text)",
+  "resend_webhook_delivery(text, uuid, uuid)",
   "revoke_api_key(uuid, timestamp with time zone)",
   "revoke_api_key(uuid, timestamp with time zone, uuid)",
   "revoke_chat_identity(uuid, uuid)",
@@ -192,6 +193,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "session_email(uuid, text)",
   "session_locked(uuid, text)",
   "scan_anomalies()",
+  "send_webhook_ping(uuid, uuid)",
   "set_anomaly_settings(uuid, boolean, integer, boolean, boolean, integer, boolean, boolean)",
   "set_kill_switch(text, uuid, text, uuid, text)",
   "set_notification_settings(uuid, boolean, bigint, text, jsonb)",
@@ -212,6 +214,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "vat_as_of(uuid)",
   "vat_info_store(uuid, uuid, uuid, text, timestamp with time zone, text, jsonb, text, timestamp with time zone)",
   "wallet_recheck(uuid)",
+  "webhook_delivery_states(uuid, text, integer, timestamp with time zone, text, uuid)",
   "worker_heartbeat(text, text)",
 ];
 
