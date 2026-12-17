@@ -57,8 +57,16 @@ export type ChatIdentity = z.infer<typeof ChatIdentity>;
 export const ChatIdentityList = z.object({ identities: z.array(ChatIdentity).max(20) }).strict();
 export type ChatIdentityList = z.infer<typeof ChatIdentityList>;
 
-/** Events a destination can receive. `approval_pending` is not one: prompts go to identities. */
-const AlertEvent = z.enum(["anomaly_alert", "kill_switch_on", "verification_mismatch"]);
+/**
+ * Events a destination can receive. `approval_pending` is not one: prompts go to identities.
+ * `weekly_report` (ADR-027 §2.1, §2.4, `planned`) is for an `email` destination only.
+ */
+const AlertEvent = z.enum([
+  "anomaly_alert",
+  "kill_switch_on",
+  "verification_mismatch",
+  "weekly_report",
+]);
 
 /**
  * The form of a destination for its channel; whether it is one the org may use (a live identity's
@@ -79,19 +87,28 @@ const destinationFields = {
   events: z
     .array(AlertEvent)
     .min(1)
-    .max(3)
+    .max(4)
     .refine((e) => new Set(e).size === e.length, { message: "each event at most once" }),
   enabled: z.boolean(),
 };
 const destinationFits = (d: { channel: keyof typeof DESTINATION; destination: string }) =>
   DESTINATION[d.channel].safeParse(d.destination).success;
 const FITS = { message: "not a destination of this channel", path: ["destination"] };
+/** ADR-027 §2.1: the weekly e-mail goes to an `email` destination only. */
+const eventsFit = (d: { channel: keyof typeof DESTINATION; events: readonly string[] }) =>
+  d.channel === "email" || !d.events.includes("weekly_report");
+const EVENTS_FIT = { message: "weekly_report is for an email destination only", path: ["events"] };
 
-const RequestDestination = z.object(destinationFields).strict().refine(destinationFits, FITS);
+const RequestDestination = z
+  .object(destinationFields)
+  .strict()
+  .refine(destinationFits, FITS)
+  .refine(eventsFit, EVENTS_FIT);
 const AnswerDestination = z
   .object({ id: Uuid, ...destinationFields })
   .strict()
-  .refine(destinationFits, FITS);
+  .refine(destinationFits, FITS)
+  .refine(eventsFit, EVENTS_FIT);
 
 /**
  * `PUT /v1/notifications/settings`: the whole object. Chat delivery is off by default and
