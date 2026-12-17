@@ -584,7 +584,8 @@ The evidence holds the message id and time, never the text.
 Two things to know about the hash:
 
 - **Which text is hashed.** Discord may strip characters from a message. The read hashes the content
-  **as Discord returns it**, so your agent must hash that stored form. If it hashes what it sent and
+  **as Discord returns it**, so your agent must hash that stored form: the `content` of the message
+  object that Create Message returns. If it hashes what it sent and
   Discord changed it, the message does not match: the action ends with a `text` mismatch, never a
   false `verified`.
 - **A short or guessable text can be recovered from its hash.** Levyrail stores the hash and never
