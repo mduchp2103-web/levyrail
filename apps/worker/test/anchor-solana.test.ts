@@ -5,6 +5,7 @@ import {
   type ChainReadAnswer,
   type ChainSource,
   MEMO_PROGRAM,
+  callAllowed,
   isSolanaAnchorTransaction,
   loadChainSources,
   solanaAnchorAddress,
@@ -30,6 +31,8 @@ const MEMO = solanaRecordMemo(RECORD);
 const SIG = "5".repeat(88);
 const BLOCKHASH = "1".repeat(32);
 const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
+const GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 
 type Script = Record<string, (params: readonly unknown[]) => ChainReadAnswer>;
 const ok = (value: unknown): ChainReadAnswer => ({ result: "ok", value });
@@ -106,7 +109,7 @@ describe("solanaAnchorSender", () => {
 
   it("signs the memo with a finalized blockhash and keeps the blockhash and its last valid height", async () => {
     const { port, calls } = fakePort({
-      one: { getLatestBlockhash: () => ok({ context: { slot: 9 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300_000_150 } }) }, // prettier-ignore
+      one: { getGenesisHash: () => ok(GENESIS), getLatestBlockhash: () => ok({ context: { slot: 9 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300_000_150 } }), getBlockHeight: () => ok(300_000_000) }, // prettier-ignore
     });
     const signed = await solanaAnchorSender(config(port, port)).sign(RECORD, null);
     const b64 = Buffer.from(signed.rawTx).toString("base64");
@@ -116,14 +119,24 @@ describe("solanaAnchorSender", () => {
       BLOCKHASH,
       300_000_150n,
     ]);
-    expect(calls).toEqual([["one", "getLatestBlockhash", [{ commitment: "finalized" }]]]);
+    expect(calls).toEqual([
+      ["one", "getGenesisHash", []],
+      ["one", "getLatestBlockhash", [{ commitment: "finalized" }]],
+      ["one", "getBlockHeight", [{ commitment: "finalized" }]],
+    ]);
   });
 
-  it("a blockhash answer out of form is not signed", async () => {
-    const at = (value: unknown) => {
-      const { port } = fakePort({ one: { getLatestBlockhash: () => ok({ value }) } });
+  it("a blockhash answer out of form, a last valid height outside one blockhash's life, or another network: not signed", async () => {
+    const at = (value: unknown, height = 1000, genesis = GENESIS) => {
+      const { port } = fakePort({ one: { getGenesisHash: () => ok(genesis), getLatestBlockhash: () => ok({ value }), getBlockHeight: () => ok(height) } }); // prettier-ignore
       return solanaAnchorSender(config(port, port)).sign(RECORD, null);
     };
+    await expect(at({ blockhash: BLOCKHASH, lastValidBlockHeight: 1150 })).resolves.toBeDefined();
+    await expect(at({ blockhash: BLOCKHASH, lastValidBlockHeight: 1151 })).rejects.toThrow(AnchorRpcError); // prettier-ignore
+    await expect(at({ blockhash: BLOCKHASH, lastValidBlockHeight: 1000 })).rejects.toThrow(AnchorRpcError); // prettier-ignore
+    await expect(at({ blockhash: BLOCKHASH, lastValidBlockHeight: 0 })).rejects.toThrow(AnchorRpcError); // prettier-ignore
+    await expect(at({ blockhash: "0OIl".repeat(8), lastValidBlockHeight: 1100 })).rejects.toThrow(AnchorRpcError); // prettier-ignore
+    await expect(at({ blockhash: BLOCKHASH, lastValidBlockHeight: 1100 }, 1000, DEVNET_GENESIS)).rejects.toThrow("getGenesisHash"); // prettier-ignore
     await expect(at({ blockhash: BLOCKHASH })).rejects.toThrow(AnchorRpcError);
     await expect(at({ blockhash: BLOCKHASH, lastValidBlockHeight: 1.5 })).rejects.toThrow(AnchorRpcError); // prettier-ignore
     await expect(at(null)).rejects.toThrow(AnchorRpcError);
@@ -160,36 +173,46 @@ describe("solanaAnchorReader", () => {
     ...o,
   });
   type Opts = { status?: string; err?: unknown; slot?: number; fee?: unknown; memo?: string; payer?: string; extra?: boolean;
-    statusSlot?: number;
-    feePayerSigns?: boolean; time?: number }; // prettier-ignore
+    statusSlot?: number; statusErr?: unknown; sig?: string; version?: unknown; lookups?: boolean; inner?: boolean;
+    memoAccounts?: boolean; noErr?: boolean; time?: number | null; genesis?: string; contextSlot?: number;
+    feePayerSigns?: boolean; secondSigner?: boolean; memoProgram?: string }; // prettier-ignore
   /** A source that has the signature in slot 300 000 123. */
   const has = (o: Opts = {}): Script => ({
-    getSignatureStatuses: () => ok({ context: { slot: 1 }, value: [{ slot: o.statusSlot ?? o.slot ?? 300_000_123, confirmationStatus: o.status ?? "finalized", err: o.err ?? null }] }), // prettier-ignore
+    getGenesisHash: () => ok(o.genesis ?? GENESIS),
+    getBlockHeight: () => ok(290_000_000),
+    getSignatureStatuses: () => ok({ context: { slot: o.contextSlot ?? 300_000_200 }, value: [{ slot: o.statusSlot ?? o.slot ?? 300_000_123, confirmationStatus: o.status ?? "finalized", err: o.statusErr !== undefined ? o.statusErr : (o.err ?? null) }] }), // prettier-ignore
     getTransaction: () =>
       ok({
         slot: o.slot ?? 300_000_123,
-        blockTime: o.time ?? 1_765_843_264,
-        meta: { err: o.err ?? null, fee: o.fee ?? 10_005 },
+        blockTime: o.time !== undefined ? o.time : 1_765_843_264,
+        version: o.version !== undefined ? o.version : "legacy",
+        meta: { ...(o.noErr === true ? {} : { err: o.err ?? null }), fee: o.fee ?? 10_005, innerInstructions: o.inner === true ? [{ index: 1, instructions: [] }] : [] }, // prettier-ignore
         transaction: {
+          signatures: [o.sig ?? SIG],
           message: {
+            ...(o.lookups === true
+              ? { addressTableLookups: [{ accountKey: "9".repeat(44) }] }
+              : {}),
             accountKeys: [
               { pubkey: o.payer ?? ADDRESS, signer: o.feePayerSigns ?? true, writable: true },
-              ...(o.feePayerSigns === false
+              ...(o.feePayerSigns === false || o.secondSigner === true
                 ? [{ pubkey: "9".repeat(44), signer: true, writable: false }]
                 : []),
             ],
             instructions: [
               { programId: COMPUTE_BUDGET, data: "x", accounts: [] },
-              { programId: MEMO_PROGRAM, program: "spl-memo", parsed: o.memo ?? MEMO },
+              { programId: o.memoProgram ?? MEMO_PROGRAM, program: "spl-memo", parsed: o.memo ?? MEMO, ...(o.memoAccounts === true ? { accounts: [ADDRESS] } : {}) }, // prettier-ignore
               ...(o.extra === true ? [{ programId: MEMO_PROGRAM, parsed: "other" }] : []),
             ],
           },
         },
       }),
   });
-  const absent = (height: number): Script => ({
-    getSignatureStatuses: () => ok({ context: { slot: 1 }, value: [null] }),
+  const absent = (height: number, contextSlot = height + 10): Script => ({
+    getGenesisHash: () => ok(GENESIS),
     getBlockHeight: () => ok(height),
+    getSignatureStatuses: () => ok({ context: { slot: contextSlot }, value: [null] }),
+    getTransaction: () => ok(null),
   });
   const read = (one: Script, two: Script, a = attempt()) => {
     const { port, calls } = fakePort({ one, two });
@@ -205,6 +228,8 @@ describe("solanaAnchorReader", () => {
       feePaid: 10_005n,
     });
     expect(calls.filter((c) => c[0] === "one").map((c) => [c[1], c[2]])).toEqual([
+      ["getGenesisHash", []],
+      ["getBlockHeight", [{ commitment: "finalized" }]],
       ["getSignatureStatuses", [[SIG], { searchTransactionHistory: true }]],
       ["getTransaction", [SIG, { commitment: "finalized", encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }]], // prettier-ignore
     ]);
@@ -230,6 +255,64 @@ describe("solanaAnchorReader", () => {
     expect(await read(has(), absent(2000)).r).toEqual({ outcome: "sources_disagree" });
   });
 
+  it("each part of the record checked on one source alone, either side: sources_disagree", async () => {
+    const memo = solanaRecordMemo({ ...RECORD, treeSize: 128 });
+    for (const o of [
+      { memo },
+      { payer: "9".repeat(44) },
+      { feePayerSigns: false },
+      { secondSigner: true },
+      { memoProgram: "11111111111111111111111111111111" },
+      { extra: true },
+      { sig: "4".repeat(88) },
+      { version: 0 },
+      { lookups: true },
+      { inner: true },
+      { memoAccounts: true },
+      { err: { InstructionError: [1, "Custom"] } },
+    ] as Opts[]) {
+      expect(await read(has(o), has()).r).toEqual({ outcome: "sources_disagree" });
+      expect(await read(has(), has(o)).r).toEqual({ outcome: "sources_disagree" });
+    }
+    // the chain agrees, but the attempt is another address's
+    expect(await read(has({ payer: "9".repeat(44) }), has({ payer: "9".repeat(44) }), attempt({ fromAddress: "9".repeat(44) })).r).toEqual({ outcome: "sources_disagree" }); // prettier-ignore
+  });
+
+  it("a source of another network, a status from an older view, a meta without err, status and meta at odds, no block time: settles nothing", async () => {
+    for (const o of [
+      { genesis: DEVNET_GENESIS },
+      { contextSlot: 289_999_999 },
+      { noErr: true },
+      { statusErr: { InstructionError: [1, "Custom"] } },
+      { time: null },
+    ] as Opts[])
+      expect(await read(has(o), has(o)).r).toEqual({ outcome: "not_found" });
+  });
+
+  it("every read goes through chain_read as the port allows it (red until the port's Solana methods land)", async () => {
+    for (const [one, two] of [
+      [has(), has()],
+      [absent(1002), absent(1002)],
+    ] as const) {
+      const { r, calls } = read(one, two);
+      await r;
+      for (const [, method, params] of calls)
+        expect([method, callAllowed("solana", { method, params })]).toEqual([method, true]);
+    }
+  });
+
+  it("needs two distinct sources of the network", () => {
+    const { port } = fakePort({});
+    const [s] = twoSources();
+    if (s === undefined) throw new Error("no source");
+    expect(() => solanaAnchorReader(config(port, port, { sources: [s, { ...s }] }))).toThrow(TypeError); // prettier-ignore
+    expect(() => solanaAnchorSender(config(port, port, { sources: [s, s] }))).toThrow(TypeError);
+    const [, t] = twoSources();
+    if (t === undefined) throw new Error("no source");
+    expect(() => solanaAnchorReader(config(port, port, { sources: [s, { ...t, network: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" }] }))).toThrow(TypeError); // prettier-ignore
+    expect(() => solanaAnchorReader(config(port, port, { sources: [s, { ...t, family: "evm" }] }))).toThrow(TypeError); // prettier-ignore
+  });
+
   it("not yet finalized on a source, or a fee past 2^53: read again", async () => {
     expect(await read(has({ status: "confirmed" }), has()).r).toEqual({ outcome: "not_found" });
     expect(await read(has({ fee: 2 ** 53 }), has({ fee: 2 ** 53 })).r).toEqual({ outcome: "not_found" }); // prettier-ignore
@@ -241,6 +324,15 @@ describe("solanaAnchorReader", () => {
       evidence: { finalized_block_height: 1001, signature_found: false, sources: ["one", "two"] },
     });
     expect(await read(absent(1002), absent(1000)).r).toEqual({ outcome: "not_found" });
+    expect(await read(absent(1000), absent(1002)).r).toEqual({ outcome: "not_found" });
+    // a status answer from a view older than the height read before it: never expired
+    expect(await read(absent(1002, 1001), absent(1002)).r).toEqual({ outcome: "not_found" });
+    // the transaction found on the second look: never expired
+    expect(await read({ ...absent(1002), getTransaction: () => ok({ slot: 1 }) }, absent(1002)).r).toEqual({ outcome: "not_found" }); // prettier-ignore
+    const { r, calls } = read(absent(1002), absent(1002));
+    await r;
+    // the height is read before the signature's status, then the transaction looked up again
+    expect(calls.filter((c) => c[0] === "one").map((c) => c[1])).toEqual(["getGenesisHash", "getBlockHeight", "getSignatureStatuses", "getTransaction"]); // prettier-ignore
     expect(await read(absent(1002), {}).r).toEqual({ outcome: "not_found" });
     expect(await read(absent(1002), has({ status: "processed" })).r).toEqual({ outcome: "sources_disagree" }); // prettier-ignore
     expect(await read(absent(1002), absent(1002), attempt({ lastValidBlockHeight: null })).r).toEqual({ outcome: "not_found" }); // prettier-ignore
