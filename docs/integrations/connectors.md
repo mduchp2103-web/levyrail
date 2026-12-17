@@ -595,6 +595,55 @@ The verifier bot needs a **member overwrite in each channel that denies it Send 
 other write permissions listed in ADR-029 §2.2; otherwise the read is not made and the receipt says
 `credential_can_write`. A post made of an embed or an attachment alone cannot be verified.
 
+## `teams.post_message` (planned)
+
+**Planned: `POST /v1/actions` does not accept this type yet, and no Teams team can be connected
+yet.** The payload below is the contract the adapter checks; the spec is
+[`docs/connectors/teams-post-message.md`](../connectors/teams-post-message.md) and the decision is
+ADR-030.
+
+```json
+{
+  "type": "teams.post_message",
+  "payload": {
+    "team_id": "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b",
+    "channel_id": "19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2",
+    "body_type": "text",
+    "text_sha256": "<sha-256 of body.content as Microsoft Graph returns it>",
+    "sender_id": "8ea0e38b-efb3-4757-924a-5f94061cf8c2",
+    "summary": "Weekly report announced"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-18T00:00:00Z"
+}
+```
+
+| Field         | Rule                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------- |
+| `team_id`     | The team's id (a GUID) of a team where Levyrail's Teams app is installed.             |
+| `channel_id`  | A channel of that team, as Graph names it (`19:…@thread.tacv2`).                      |
+| `body_type`   | `text` or `html`: the `body.contentType` Graph returns for the message.               |
+| `text_sha256` | 64 lower-case hex characters: the hash of the content, which Levyrail never receives. |
+| `sender_id`   | The Entra object id of the posting user, or the app id of the posting bot (a GUID).   |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                             |
+| `account`     | Optional with one connected tenant, required with two or more (UUID).                 |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_team`, `invalid_channel`, `invalid_body_type`, `invalid_text_hash`, `invalid_sender`,
+`invalid_summary`, `invalid_account`. The hash of the empty text is refused. The estimate is `0`.
+
+Your agent posts with its own credential and reports the message id. Levyrail would then read that
+one message back with its own read-only app, and show `verified` only if the message is a post (not a
+reply) in that channel, was sent by `sender_id`, was created after your token, has the hash of your
+text and has not been edited or deleted. The evidence holds the channel and message id and the time,
+never the text.
+
+**Which text is hashed.** The read hashes `body.content` exactly as Graph returns it, so your agent
+must hash that form: read the message back from its own post and hash what Graph returns, with the
+`body.contentType` it returns. Teams may rewrite HTML, and a message with a mention is always HTML.
+A short or guessable text can be recovered from its hash; do not rely on the hash as a secret.
+Cards, attachments and reactions are not checked, and a message with no text cannot be planned.
+
 ## `bluesky.publish_post` (planned)
 
 **Planned: `POST /v1/actions` does not accept this type yet, and no Bluesky account can be connected

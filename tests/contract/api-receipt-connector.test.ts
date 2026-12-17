@@ -13,6 +13,7 @@ import {
   shopifyPublishProductAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
+  teamsPostMessageAdapter,
   stripeRefundAdapter,
   webflowPublishItemAdapter,
 } from "../../packages/connectors-verified/src/index.js";
@@ -196,6 +197,7 @@ describe("the contract and the adapters name the same types", () => {
       [slackPostMessageAdapter, "slack"],
       [discordPostMessageAdapter, "discord"],
       [blueskyPublishPostAdapter, "bluesky"],
+      [teamsPostMessageAdapter, "teams"],
       [webflowPublishItemAdapter, "webflow"],
       [searchConsoleSubmitSitemapAdapter, "search_console"],
       [notionCreatePageAdapter, "notion"],

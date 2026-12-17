@@ -221,6 +221,48 @@ export interface BlueskyReadRequest {
   readonly provider: "bluesky";
   readonly operation: "post";
   readonly params: BlueskyReadParams;
+}
+
+/**
+ * A Teams channel message as the port normalises it from
+ * `GET /teams/{team}/channels/{channel}/messages/{id}` (docs/connectors/teams-post-message.md §4).
+ * No text leaves the port: only the SHA-256 of `body.content`. `from_id` is `from.user.id` or
+ * `from.application.id` (lower-case), else null.
+ */
+export interface TeamsMessageObject {
+  readonly id: string;
+  readonly team_id: string;
+  readonly channel_id: string;
+  readonly message_type: string;
+  readonly reply_to_id: string | null;
+  /** `createdDateTime` (RFC 3339). */
+  readonly created_at: string;
+  /** `lastEditedDateTime`, null until the message is edited. */
+  readonly last_edited_at: string | null;
+  /** `deletedDateTime`, null when not deleted. */
+  readonly deleted_at: string | null;
+  readonly from_id: string | null;
+  /** `body.contentType`: `text` or `html`. */
+  readonly body_type: string;
+  /** 64 lower-case hex characters of the UTF-8 `body.content`, as Graph returns it. */
+  readonly content_sha256: string;
+}
+
+export interface TeamsReadParams {
+  readonly provider: "teams";
+  readonly team_id: string;
+  readonly channel_id: string;
+  readonly body_type: "text" | "html";
+  /** The hash of the content the proposal says was posted. */
+  readonly text_sha256: string;
+  /** The Entra object id or app id of the approved sender. */
+  readonly sender_id: string;
+}
+
+export interface TeamsReadRequest {
+  readonly provider: "teams";
+  readonly operation: "channel_message";
+  readonly params: TeamsReadParams;
   readonly action_id: string;
 }
 
@@ -349,7 +391,7 @@ export interface SearchConsoleReadRequest {
   readonly params: SearchConsoleSitemapReadParams;
   readonly action_id: string;
 }
-// `DiscordReadRequest` and `BlueskyReadRequest` join this union in the PRs that give the worker its
+// `DiscordReadRequest`, `BlueskyReadRequest` and `TeamsReadRequest` join this union in the PRs that give the worker its
 // reads: until then the worker's exhaustive switch over the providers has no case for them.
 export type ConnectorReadRequest =
   | StripeReadRequest
@@ -391,6 +433,7 @@ export interface ConnectorPort {
   (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
   (req: DiscordReadRequest): Promise<ConnectorRead<DiscordMessageObject>>;
   (req: BlueskyReadRequest): Promise<ConnectorRead<BlueskyPostObject>>;
+  (req: TeamsReadRequest): Promise<ConnectorRead<TeamsMessageObject>>;
   (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
   (req: SearchConsoleReadRequest): Promise<ConnectorRead<SearchConsoleSitemapObject>>;
 }
