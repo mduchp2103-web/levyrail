@@ -266,8 +266,9 @@ they do. A window that is not a whole week or a whole month is only for the test
   full-width `＝`, `＋`, `－`, `＠`, the field gets a single quote `'` as its **first** character
   (before any leading space). A field that starts with a tab gets the quote too. This applies to
   every column. No amount, count or time can start with one of these, so they never change; the
-  tests check that. This holds because every amount of the report is non-negative (spec §4.12), so
-  none starts with `-`; a future signed amount needs this rule reviewed first.
+  tests check that. This holds because every amount column of the export (the row cost amounts of spec
+  §4.12) is non-negative: spec §1.5 lets an answer amount be negative only where its field says
+  so, and none of these does. A signed column added later needs this rule reviewed first.
 - **Empty and typed values.** `null` is an empty field, a boolean is `true` or `false`, and
   `cost_currency` is empty exactly when the amount is empty. A number is the integer string of the
   API, never an exponent.
