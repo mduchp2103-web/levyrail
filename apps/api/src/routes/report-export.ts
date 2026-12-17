@@ -11,6 +11,7 @@ import { rateLimitHit } from "@levyrail/db";
 import type { Hono } from "hono";
 import type { Env } from "../auth.js";
 import { tooMany } from "../auth/rate-limit.js";
+import { requireRole } from "../auth/role-gate.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { type CsvCell, costCells, writeCsv } from "../report-csv.js";
@@ -138,8 +139,8 @@ export function registerReportExportRoutes(
     const state = await signedIn(c);
     if (state instanceof Response) return state;
     const { orgId, userId, role } = state.session;
-    if (role !== "owner" && role !== "admin")
-      return problemResponse(c, "insufficient_role", { required_role: "admin" });
+    const refused = requireRole(c, role, "admin");
+    if (refused !== null) return refused;
 
     // The query is closed: `month` once, and nothing else.
     const queries = c.req.queries();
