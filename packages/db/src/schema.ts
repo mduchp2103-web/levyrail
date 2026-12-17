@@ -1308,8 +1308,39 @@ export const idempotencyKeys = pgTable(
 // ---------- Round 2 (brief 15): inbox / outbox / outgoing webhooks ----------
 
 export const INBOX_RESULTS = ["created", "observed", "duplicate", "conflict", "invalid"] as const;
-export const DELIVERY_STATUSES = ["pending", "claimed", "delivered", "retry", "failed"] as const;
-export const WEBHOOK_ENDPOINT_EVENT_KINDS = ["activated", "deactivated"] as const;
+export const DELIVERY_STATUSES = [
+  "pending",
+  "claimed",
+  "delivered",
+  "retry",
+  "failed",
+  "unknown",
+] as const;
+/**
+ * The closed error codes of a delivery row (ADR-028 §2.5). `erased` is the tombstone of account
+ * erasure (0067). Rows written before the CHECK keep their free text (it is `NOT VALID`).
+ */
+export const DELIVERY_ERRORS = [
+  "blocked_host",
+  "blocked_address",
+  "dns",
+  "connect",
+  "tls",
+  "timeout",
+  "too_large",
+  "redirect",
+  "http",
+  "lease_lost",
+  "endpoint_inactive",
+  "erased",
+] as const;
+export type DeliveryError = (typeof DELIVERY_ERRORS)[number];
+export const WEBHOOK_ENDPOINT_EVENT_KINDS = [
+  "created",
+  "activated",
+  "deactivated",
+  "auto_deactivated",
+] as const;
 
 /** Every event received, before processing. A repeat of (org, source, event_id) is a duplicate. */
 export const inboxEvents = pgTable(
@@ -1370,7 +1401,7 @@ export const webhookEndpoints = pgTable(
     secretPiiId: uuid("secret_pii_id")
       .notNull()
       .references(() => piiValues.id),
-    /** Event types to send; `*` = all. */
+    /** Event types to send; `*` = all (refused for new rows from ADR-028 PR B). */
     eventTypes: text("event_types").array().notNull(),
     active: boolean("active").notNull().default(true),
     createdAt: createdAt(),
@@ -1379,6 +1410,8 @@ export const webhookEndpoints = pgTable(
     check("webhook_endpoints_url_https", sql`${t.url} ~ '^https://[^\\s]+$'`),
     check("webhook_endpoints_event_types_nonempty", sql`cardinality(${t.eventTypes}) > 0`),
     index("webhook_endpoints_org_idx").on(t.orgId),
+    // Two endpoints never share a secret (ADR-028 §2.4).
+    unique("webhook_endpoints_secret_pii_id_key").on(t.secretPiiId),
   ],
 );
 
@@ -1395,6 +1428,11 @@ export const webhookEndpointEvents = pgTable(
     kind: text("kind").notNull(),
     occurredAt: tstz("occurred_at").notNull(),
     recordedAt: recordedAt(),
+    /**
+     * The person who created or switched the endpoint, a user of the same org (ADR-028 §2.5);
+     * null for `auto_deactivated` (the system). Rows written before 0124 have none.
+     */
+    userId: uuid("user_id").references(() => users.id),
   },
   (t) => [oneOf("webhook_endpoint_events", t.kind, "kind", WEBHOOK_ENDPOINT_EVENT_KINDS)],
 );
@@ -1434,6 +1472,8 @@ export const outboxDeliveries = pgTable(
     deliveredAt: tstz("delivered_at"),
     nextAttemptAt: tstz("next_attempt_at"),
     recordedAt: recordedAt(),
+    /** A person's resend (ADR-028 §2.5): a user of the same org, on a `pending` row only. */
+    resentByUserId: uuid("resent_by_user_id").references(() => users.id),
   },
   (t) => [
     unique("outbox_deliveries_event_endpoint_seq_key").on(t.outboxEventId, t.endpointId, t.seq),
@@ -4531,5 +4571,275 @@ export const receiptSignatures = pgTable(
     check("receipt_signatures_basis", sql`${t.basisEventSeq} >= 0 AND ${t.basisReportCount} >= 0`),
     index("receipt_signatures_org_idx").on(t.orgId),
     index("receipt_signatures_kid_idx").on(t.kid),
+  ],
+);
+
+// ADR-023 §6 (receipt anchoring, PR 3a): the daily Merkle batches of signatures, each signature's
+// leaf and proof, the anchor transactions per chain, the anchor states, and the anchor job queue.
+// Only the leaves are tenant rows. Written only by owner functions (PR 3b); see migrations
+// 0121 (attempts, events, queue) and 0122 (batches, leaves).
+/** CAIP-2 names of the networks ADR-023 §5.1 anchors on: Base, Base Sepolia, Solana, devnet. */
+export const ANCHOR_CHAINS = [
+  "eip155:8453",
+  "eip155:84532",
+  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+] as const;
+export const ANCHOR_STATES = [
+  "built",
+  "pending",
+  "sent",
+  "anchored",
+  "expired",
+  "failed",
+  "unknown",
+] as const;
+export const ANCHOR_REASONS = [
+  "insufficient_funds",
+  "fee_cap",
+  "sources_disagree",
+  "not_found",
+  "nonce_consumed",
+  "manual_rebroadcast",
+  "manual_replacement",
+  "key_alert_cleared",
+] as const;
+export const ANCHOR_JOB_KINDS = ["anchor_build", "anchor_send", "anchor_check"] as const;
+const anchorChainCheck = (table: string, col: AnyPgColumn) =>
+  oneOf(table, col, "chain", ANCHOR_CHAINS);
+
+/** One batch per UTC day (ADR-023 §2.3). Global: hashes and a count only. Append-only. */
+export const receiptAnchorBatches = pgTable(
+  "receipt_anchor_batches",
+  {
+    id: pk(),
+    /** The UTC date of the day before `cut_at`. */
+    period: date("period", { mode: "string" })
+      .notNull()
+      .unique("receipt_anchor_batches_period_key"),
+    /** Midnight UTC by the database clock. */
+    cutAt: tstz("cut_at").notNull(),
+    treeSize: integer("tree_size").notNull(),
+    root: bytea("root").notNull(),
+    builtAt: tstz("built_at").notNull().defaultNow(),
+    buildJobId: uuid("build_job_id")
+      .notNull()
+      .references((): AnyPgColumn => receiptAnchorJobs.id),
+  },
+  (t) => [
+    check(
+      "receipt_anchor_batches_tree_size",
+      sql`${t.treeSize} BETWEEN 16 AND 1048576 AND (${t.treeSize} & (${t.treeSize} - 1)) = 0`,
+    ),
+    check("receipt_anchor_batches_root_length", sql`octet_length(${t.root}) = 32`),
+    check(
+      "receipt_anchor_batches_cut",
+      sql`(${t.cutAt} AT TIME ZONE 'UTC') = date_trunc('day', ${t.cutAt} AT TIME ZONE 'UTC') AND ${t.period} = (${t.cutAt} AT TIME ZONE 'UTC')::date - 1`,
+    ),
+  ],
+);
+
+/**
+ * One leaf per stored signature (ADR-023 §2.1): its place in its batch's tree, its secret salt and
+ * its inclusion path. Tenant rows (RLS). Append-only; deleted only by erasure, before the signature.
+ */
+export const receiptAnchorLeaves = pgTable(
+  "receipt_anchor_leaves",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /**
+     * The signature (checked by a trigger, not a foreign key: one into `receipt_signatures` would
+     * change how PostgreSQL refuses a TRUNCATE of that append-only table; see migration 0122).
+     */
+    signatureId: uuid("signature_id").notNull().unique("receipt_anchor_leaves_signature_key"),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    leafIndex: integer("leaf_index").notNull(),
+    leafHash: bytea("leaf_hash").notNull(),
+    salt: bytea("salt").notNull(),
+    /** The sibling hashes from the leaf up, 32 bytes each: 32 × log2(tree_size) bytes. */
+    path: bytea("path").notNull(),
+  },
+  (t) => [
+    unique("receipt_anchor_leaves_batch_index_key").on(t.batchId, t.leafIndex),
+    check("receipt_anchor_leaves_leaf_index", sql`${t.leafIndex} >= 0`),
+    check("receipt_anchor_leaves_leaf_hash_length", sql`octet_length(${t.leafHash}) = 32`),
+    check("receipt_anchor_leaves_salt_length", sql`octet_length(${t.salt}) = 32`),
+    check(
+      "receipt_anchor_leaves_path_length",
+      sql`octet_length(${t.path}) BETWEEN 128 AND 640 AND octet_length(${t.path}) % 32 = 0`,
+    ),
+    index("receipt_anchor_leaves_org_idx").on(t.orgId),
+    index("receipt_anchor_leaves_action_idx").on(t.actionId),
+  ],
+);
+
+/**
+ * One anchor transaction per attempt per chain (ADR-023 §5.3, §6), recorded before it is sent.
+ * Global. Append-only, except `sent_at` and `fee_paid`, each set once from null.
+ */
+export const receiptAnchorAttempts = pgTable(
+  "receipt_anchor_attempts",
+  {
+    id: pk(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    chain: text("chain").notNull(),
+    attempt: integer("attempt").notNull(),
+    fromAddress: text("from_address").notNull(),
+    rawTx: bytea("raw_tx").notNull(),
+    /** The transaction hash (EVM) or signature (Solana). */
+    txId: text("tx_id").notNull().unique("receipt_anchor_attempts_tx_id_key"),
+    /** EVM only. */
+    nonce: bigint("nonce", { mode: "bigint" }),
+    /** Solana only: the blockhash the transaction carries and its last valid block height. */
+    recentBlockhash: text("recent_blockhash"),
+    lastValidBlockHeight: bigint("last_valid_block_height", { mode: "bigint" }),
+    recordedAt: tstz("recorded_at")
+      .notNull()
+      .default(sql`statement_timestamp()`),
+    sentAt: tstz("sent_at"),
+    /** In the chain's smallest unit (wei, lamports); never a tenant's cost. */
+    feePaid: bigint("fee_paid", { mode: "bigint" }),
+    /** `worker`, or the person who made a manual attempt. */
+    madeBy: text("made_by").notNull(),
+  },
+  (t) => [
+    unique("receipt_anchor_attempts_attempt_key").on(t.batchId, t.chain, t.attempt),
+    anchorChainCheck("receipt_anchor_attempts", t.chain),
+    check("receipt_anchor_attempts_attempt", sql`${t.attempt} >= 1`),
+    check("receipt_anchor_attempts_raw_tx_size", sql`octet_length(${t.rawTx}) BETWEEN 1 AND 4096`),
+    check(
+      "receipt_anchor_attempts_by_chain",
+      sql`CASE WHEN ${t.chain} LIKE 'eip155:%' THEN ${t.fromAddress} ~ '^0x[0-9a-f]{40}$' AND ${t.txId} ~ '^0x[0-9a-f]{64}$' AND ${t.nonce} IS NOT NULL AND ${t.nonce} >= 0 AND ${t.recentBlockhash} IS NULL AND ${t.lastValidBlockHeight} IS NULL ELSE ${t.fromAddress} ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$' AND ${t.txId} ~ '^[1-9A-HJ-NP-Za-km-z]{64,88}$' AND ${t.nonce} IS NULL AND ${t.recentBlockhash} IS NOT NULL AND ${t.recentBlockhash} ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$' AND ${t.lastValidBlockHeight} IS NOT NULL AND ${t.lastValidBlockHeight} >= 0 END`,
+    ),
+    check("receipt_anchor_attempts_fee_paid", sql`${t.feePaid} IS NULL OR ${t.feePaid} >= 0`),
+    check(
+      "receipt_anchor_attempts_sent_at",
+      sql`${t.sentAt} IS NULL OR ${t.sentAt} >= ${t.recordedAt}`,
+    ),
+    check("receipt_anchor_attempts_made_by", sql`kill_switch_note_ok(${t.madeBy}, 200)`),
+    index("receipt_anchor_attempts_from_idx").on(t.chain, t.fromAddress, t.nonce),
+    // The worker never reuses a nonce on an address; only a person's replacement does (§5.3).
+    uniqueIndex("receipt_anchor_attempts_worker_nonce")
+      .on(t.chain, t.fromAddress, t.nonce)
+      .where(sql`${t.madeBy} = 'worker' AND ${t.nonce} IS NOT NULL`),
+  ],
+);
+
+/**
+ * The batch's `built` event (no chain), then every state of each (batch, chain) (ADR-023 §6).
+ * Global. Append-only. Evidence is stored with `anchored` and only there (rule 6).
+ */
+export const receiptAnchorEvents = pgTable(
+  "receipt_anchor_events",
+  {
+    id: pk(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    chain: text("chain"),
+    /** 1, 2, … per batch, across its chains. */
+    seq: integer("seq").notNull(),
+    state: text("state").notNull(),
+    reason: text("reason"),
+    /** The anchor address the event is about: required with nonce_consumed, key_alert_cleared. */
+    fromAddress: text("from_address"),
+    /**
+     * The attempt the event is about, of the same batch and chain (checked by the insert guard):
+     * required with `sent` and manual_rebroadcast.
+     */
+    attemptId: uuid("attempt_id").references(() => receiptAnchorAttempts.id),
+    evidence: jsonb("evidence"),
+    /** `worker`, or the person who recorded a manual step. */
+    madeBy: text("made_by").notNull(),
+    recordedAt: tstz("recorded_at")
+      .notNull()
+      .default(sql`statement_timestamp()`),
+  },
+  (t) => [
+    unique("receipt_anchor_events_seq_key").on(t.batchId, t.seq),
+    check("receipt_anchor_events_seq", sql`${t.seq} >= 1`),
+    anchorChainCheck("receipt_anchor_events", t.chain),
+    oneOf("receipt_anchor_events", t.state, "state", ANCHOR_STATES),
+    check(
+      "receipt_anchor_events_reason_known",
+      sql`${t.reason} IS NULL OR ${t.reason} IN (${sql.raw(ANCHOR_REASONS.map((v) => `'${v}'`).join(", "))})`,
+    ),
+    check(
+      "receipt_anchor_events_built",
+      sql`(${t.state} = 'built') = (${t.chain} IS NULL) AND (${t.state} <> 'built' OR ${t.reason} IS NULL)`,
+    ),
+    check(
+      "receipt_anchor_events_evidence",
+      sql`(${t.evidence} IS NOT NULL) = (${t.state} = 'anchored') AND (${t.evidence} IS NULL OR jsonb_typeof(${t.evidence}) = 'object')`,
+    ),
+    check(
+      "receipt_anchor_events_reason_state",
+      sql`CASE WHEN ${t.reason} IN ('insufficient_funds', 'fee_cap') THEN ${t.state} = 'pending' WHEN ${t.reason} IN ('nonce_consumed', 'key_alert_cleared') THEN ${t.state} = 'failed' AND ${t.chain} LIKE 'eip155:%' WHEN ${t.reason} IN ('not_found', 'sources_disagree') THEN ${t.state} IN ('pending', 'unknown') WHEN ${t.reason} IN ('manual_rebroadcast', 'manual_replacement') THEN ${t.state} = 'sent' ELSE true END`,
+    ),
+    check(
+      "receipt_anchor_events_from_address",
+      sql`CASE WHEN ${t.fromAddress} IS NULL THEN ${t.reason} IS NULL OR ${t.reason} NOT IN ('nonce_consumed', 'key_alert_cleared') WHEN ${t.chain} LIKE 'eip155:%' THEN ${t.fromAddress} ~ '^0x[0-9a-f]{40}$' ELSE ${t.chain} IS NOT NULL AND ${t.fromAddress} ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$' END`,
+    ),
+    check(
+      "receipt_anchor_events_attempt",
+      sql`${t.attemptId} IS NOT NULL OR ${t.state} IN ('built', 'pending') OR (${t.state} = 'failed' AND ${t.reason} IS NOT NULL AND ${t.reason} IN ('nonce_consumed', 'key_alert_cleared'))`,
+    ),
+    check("receipt_anchor_events_made_by", sql`kill_switch_note_ok(${t.madeBy}, 200)`),
+    index("receipt_anchor_events_chain_idx").on(t.batchId, t.chain, t.seq),
+    index("receipt_anchor_events_nonce_consumed_idx")
+      .on(t.fromAddress)
+      .where(sql`${t.reason} = 'nonce_consumed'`),
+  ],
+);
+
+/**
+ * The anchor job queue (ADR-023 §6): global, not `jobs`, so no job of `jobs` ever lacks a tenant.
+ * Claimed like `jobs` (lease and fencing token). At most one queued job per (batch, chain), and
+ * one queued build (it has neither).
+ */
+export const receiptAnchorJobs = pgTable(
+  "receipt_anchor_jobs",
+  {
+    id: pk(),
+    kind: text("kind").notNull(),
+    batchId: uuid("batch_id").references((): AnyPgColumn => receiptAnchorBatches.id),
+    chain: text("chain"),
+    status: text("status").notNull().default("queued"),
+    runAfter: tstz("run_after").notNull(),
+    leaseUntil: tstz("lease_until"),
+    claimToken: uuid("claim_token"),
+    claims: integer("claims").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    oneOf("receipt_anchor_jobs", t.kind, "kind", ANCHOR_JOB_KINDS),
+    oneOf("receipt_anchor_jobs", t.status, "status", JOB_STATUSES),
+    anchorChainCheck("receipt_anchor_jobs", t.chain),
+    check(
+      "receipt_anchor_jobs_lease",
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL)`,
+    ),
+    check(
+      "receipt_anchor_jobs_key",
+      sql`CASE WHEN ${t.kind} = 'anchor_build' THEN ${t.batchId} IS NULL AND ${t.chain} IS NULL ELSE ${t.batchId} IS NOT NULL AND ${t.chain} IS NOT NULL END`,
+    ),
+    check("receipt_anchor_jobs_claims", sql`${t.claims} >= 0`),
+    uniqueIndex("receipt_anchor_jobs_one_queued")
+      .on(t.batchId, t.chain)
+      .where(sql`${t.status} = 'queued' AND ${t.kind} <> 'anchor_build'`),
+    uniqueIndex("receipt_anchor_jobs_one_queued_build")
+      .on(t.kind)
+      .where(sql`${t.status} = 'queued' AND ${t.kind} = 'anchor_build'`),
+    index("receipt_anchor_jobs_due_idx").on(t.status, t.runAfter),
   ],
 );

@@ -255,6 +255,16 @@ export const PROBLEMS = {
     title: "This wallet's limits were changed since they were read",
     retryable: false,
   },
+  // ADR-026 §2.5: a `PUT /v1/policy` whose `if_version` is not the org's active version (or `null`
+  // for an org that has a policy, or a number for one that has none). Nothing is written and no
+  // version number is used; the problem holds no value of the stored policy. Not retryable: the
+  // same body fails the same way. Not `version_conflict` (a wallet title) nor `policy_changed`
+  // (the retryable 409 of propose).
+  policy_version_conflict: {
+    status: 409,
+    title: "The organization's policy changed since it was read",
+    retryable: false,
+  },
   // Sandbox keys (ADR-014 §2.4, §2.6; docs/api-spec-v1.md §4.16): nothing is written.
   sandbox_type_unsupported: {
     status: 422,
