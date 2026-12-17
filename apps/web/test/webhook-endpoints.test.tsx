@@ -141,11 +141,31 @@ describe("createWebhooksApi: answers read as the contract", () => {
   it.each([
     ["an extra key", { endpoints: [{ ...LISTS.a[0], secret: "whsec_x" }] }],
     ["on with a reason", { endpoints: [{ ...LISTS.a[0], disabled_reason: "person" }] }],
-    ["an unknown event type", { endpoints: [{ ...LISTS.a[0], event_types: ["webhook.ping"] }] }],
+    ["an event type that is not a string", { endpoints: [{ ...LISTS.a[0], event_types: [3] }] }],
+    ["an empty event type", { endpoints: [{ ...LISTS.a[0], event_types: [""] }] }],
     ["the same id twice", { endpoints: [LISTS.a[0], LISTS.a[0]] }],
     ["no list", {}],
   ])("%s: invalid_response, nothing shown", async (_, body) => {
     expect(await code(api(() => json(200, body)).listWebhookEndpoints())).toBe("invalid_response");
+  });
+
+  it("an event type this page does not know is read, and shown as it is (an open set)", async () => {
+    const later = endpoint(ID.a1, "https://hooks.blog-a.example", {
+      event_types: ["action.execution", "budget.exhausted"],
+    });
+    expect(await api(() => json(200, { endpoints: [later] })).listWebhookEndpoints()).toEqual([
+      later,
+    ]);
+    render(
+      <WebhookEndpoints
+        api={{
+          listWebhookEndpoints: () => Promise.resolve([later]),
+          createWebhookEndpoint: vi.fn(),
+          setWebhookEndpointActive: vi.fn(),
+        }}
+      />,
+    );
+    expect(await screen.findByText("budget.exhausted")).toBeTruthy();
   });
 
   it("a switch answer must be that endpoint, in that state", async () => {

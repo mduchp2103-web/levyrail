@@ -148,6 +148,9 @@ describe("the open sets (spec §1.9): named by where they are, not by what the p
         "ActionReceiptV1.unsigned_reason",
         "PublicReceiptV1.unsigned_reason",
         "ActionReceiptV1.verification.results[].evidence.reason",
+        "WebhookEndpoint.event_types[]",
+        "WebhookDelivery.type",
+        "WebhookDelivery.error",
       ].sort(),
     );
   });

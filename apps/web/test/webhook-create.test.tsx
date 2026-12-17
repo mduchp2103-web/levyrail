@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 const SECRET_A = `whsec_${"A".repeat(43)}=`;
-const SECRET_B = `whsec_${"b".repeat(43)}=`;
+const SECRET_B = `whsec_${"b".repeat(42)}g=`;
 const endpoint = (
   id: string,
   url: string,
@@ -116,6 +116,10 @@ describe("createWebhookEndpoint: the request and the answer", () => {
 
   it.each([
     ["a secret of another form", { endpoint: NEW_A, secret: "whsec_short" }],
+    [
+      "a secret whose last character is not canonical",
+      { endpoint: NEW_A, secret: `whsec_${"A".repeat(43)}=`.replace("A=", "B=") },
+    ],
     ["no secret", { endpoint: NEW_A }],
     ["an extra key", { endpoint: NEW_A, secret: SECRET_A, url: NEW_A.url }],
     ["an endpoint of another shape", { endpoint: { ...NEW_A, id: "x" }, secret: SECRET_A }],
