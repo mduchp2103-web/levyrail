@@ -137,7 +137,7 @@ const publicCode = (v: unknown) => known<PublicError>(PUBLIC_URL_ERRORS, v);
 type ConnectorEvidence = Extract<Item, { check: "connector_read" }>["evidence"];
 type ConnectorFailed = Exclude<NonNullable<ConnectorEvidence["failed"]>, "unrecognised">;
 type ConnectorError = Exclude<NonNullable<ConnectorEvidence["error"]>, "unrecognised">;
-const CONNECTOR_READ_PROVIDERS = ["stripe", "shopify", "notion", "slack", "webflow", "search_console"] as const satisfies readonly ConnectorEvidence["provider"][]; // prettier-ignore
+const CONNECTOR_READ_PROVIDERS = ["stripe", "shopify", "notion", "slack", "webflow", "search_console", "discord"] as const satisfies readonly ConnectorEvidence["provider"][]; // prettier-ignore
 const CONNECTOR_VERDICTS = ["pass", "mismatch", "unknown"] as const satisfies readonly ConnectorEvidence["verdict"][]; // prettier-ignore
 const CONNECTOR_MATCHED_BY = ["reported", "search"] as const;
 /**
@@ -182,6 +182,7 @@ const CONNECTOR_ERRORS = every<ConnectorError>()([
   "malformed",
   "reported_missing",
   "scope_missing",
+  "credential_can_write",
 ]);
 const oneOf = <C extends string>(codes: readonly C[], v: unknown): C | null =>
   typeof v === "string" && (codes as readonly string[]).includes(v) ? (v as C) : null;
