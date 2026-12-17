@@ -171,6 +171,46 @@ export async function connectConnectorAccount(
 }
 
 /**
+ * Binds a Discord guild or a Teams tenant and its teams to `orgId` as `userId` (own transaction;
+ * issue #1570, ADR-029 §2.4, ADR-030 §2.4). No secret is stored: the verifier's credential is the
+ * deploy's own. A guild or a team live under another org's account is moved here (ADR-029 D-d4,
+ * ADR-030 D-t5): the guild's old account, or the team's old row, is revoked or released `moved`,
+ * that org gets one `connector.moved` event, and a Teams account with no team left is revoked
+ * `moved`. A bind runs only in READ COMMITTED (`withOrg`'s). `null` is kept for a conflict the
+ * function's locks leave out (none is expected): nothing was written, and the route answers the
+ * generic `oauth_failed`. The org's own live account of
+ * this guild or tenant is `ConnectorAccountExists`, a bad input `ConnectorAccountInvalid`.
+ */
+export async function connectConnectorBinding(
+  db: Db,
+  orgId: string,
+  input: {
+    readonly id: string;
+    readonly userId: string;
+    readonly provider: "discord" | "teams";
+    readonly label: string;
+    /** The guild id (Discord) or the tenant id (Teams). */
+    readonly host: string;
+    /** Teams only: 1 to 50 team ids the API proved the person owns. Discord: null. */
+    readonly objectIds: readonly string[] | null;
+  },
+): Promise<ConnectorAccount | null> {
+  try {
+    return await withOrg(db, orgId, async (tx) => {
+      const [r] = await rowsOf<AccountRow>(
+        tx,
+        sql`select * from connect_connector_binding(${input.id}::uuid, ${input.userId}::uuid,
+              ${input.provider}, ${input.label}, ${input.host}, ${scopesParam(input.objectIds)}::text[])`,
+      );
+      if (r === undefined) throw new Error("connect_connector_binding returned no row");
+      return (r.id as string | null) === null ? null : accountOf(r);
+    });
+  } catch (e) {
+    throw mapped(e);
+  }
+}
+
+/**
  * Revokes an account of `orgId` as `userId` and deletes its secret (own transaction). Revoking
  * a revoked account changes nothing; an account of another org is `not_found`.
  */
