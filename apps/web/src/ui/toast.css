@@ -12,6 +12,11 @@
   gap: var(--lr-space-2);
   pointer-events: none; /* the empty region never covers the page */
 }
+.lr-toasts-live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-2);
+}
 @media (min-width: 641px) {
   .lr-toasts {
     left: auto;

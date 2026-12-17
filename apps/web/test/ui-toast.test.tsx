@@ -86,6 +86,25 @@ describe("Toast", () => {
     expect(within(region).queryByRole("alert")).toBeNull();
   });
 
+  it("a confirmation is added inside the polite live region, so it is heard", () => {
+    const region = setup();
+    act(() => {
+      show({ tone: "success", title: "Key revoked" });
+    });
+    const live = region.querySelector('[aria-live="polite"]');
+    expect(live).not.toBeNull();
+    expect(live?.contains(within(region).getByText("Key revoked"))).toBe(true);
+  });
+
+  it("a danger toast is not inside a polite live region, so it is announced once, as an alert", () => {
+    const region = setup();
+    act(() => {
+      show({ tone: "danger", title: "Could not save" });
+    });
+    const alert = within(region).getByRole("alert");
+    expect(alert.closest('[aria-live="polite"]')).toBeNull();
+  });
+
   it("stays while the pointer is on it or the focus is in it", () => {
     const region = setup();
     act(() => {
