@@ -20,9 +20,16 @@ from levyrail._retry import (
     decide_retry,
     parse_retry_after,
 )
+from levyrail._verify_receipt import (
+    LEVYRAIL_ISSUER,
+    SignatureResult,
+    SignatureVerdict,
+    verify_receipt,
+)
 from levyrail.errors import FieldError, LevyrailError, LevyrailNetworkError
 
 __all__ = [
+    "LEVYRAIL_ISSUER",
     "SIGNED_RECEIPT_V1",
     "SIGNED_RECEIPT_V2",
     "CanonicalizeError",
@@ -37,6 +44,8 @@ __all__ = [
     "ProblemFailure",
     "RetryAfter",
     "RetryDecision",
+    "SignatureResult",
+    "SignatureVerdict",
     "canonical_bytes",
     "canonicalize",
     "check_signed_receipt_payload",
@@ -45,4 +54,5 @@ __all__ = [
     "parse_retry_after",
     "schemas",
     "tools",
+    "verify_receipt",
 ]
