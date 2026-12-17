@@ -94,7 +94,12 @@ const base = (over: Partial<Record<string, unknown>> = {}): Handler => {
       case "eth_getTransactionByHash":
         return tx;
       case "eth_getTransactionReceipt":
-        return { status: "0x1", transactionHash: TX, blockHash: BLOCK_HASH, blockNumber: "0x64" };
+        return {
+          status: "0x1",
+          transactionHash: TX,
+          blockHash: BLOCK_HASH,
+          blockNumber: tx.blockNumber,
+        };
       case "eth_getBlockByNumber":
         return params[0] === "finalized"
           ? { number: "0x70", hash: `0x${"11".repeat(32)}`, timestamp: "0x1" }
@@ -148,7 +153,14 @@ describe("checkAnchorOnChain on Base", () => {
     ["one byte more", { tx: { input: `${evmAnchorData(ENTRY)}00` } }, "wrong_data"],
     [
       "reverted",
-      { eth_getTransactionReceipt: { status: "0x0", transactionHash: TX, blockHash: BLOCK_HASH } },
+      {
+        eth_getTransactionReceipt: {
+          status: "0x0",
+          transactionHash: TX,
+          blockHash: BLOCK_HASH,
+          blockNumber: "0x64",
+        },
+      },
       "failed_tx",
     ],
     ["another chain", { eth_chainId: "0x1" }, "source_error"],
@@ -173,6 +185,55 @@ describe("checkAnchorOnChain on Base", () => {
     expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), open))).result).toBe(
       "anchored",
     );
+  });
+
+  it("takes the window as RFC 3339 times with an offset, and refuses other forms", async () => {
+    // TIME is 2026-12-11T…; an offset of +02:00 moves the bound two hours back in UTC
+    const at = (from: string) => checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), { from }));
+    const t = new Date(TIME * 1000);
+    const local = (h: number) =>
+      `${t.toISOString().slice(0, 11)}${String(t.getUTCHours() + h).padStart(2, "0")}${t.toISOString().slice(13, 19)}.0009999+0${String(h)}:00`;
+    expect((await at(local(1))).result).toBe("anchored");
+    expect((await at("2026-12-11T23:59:59.999999-01:00")).result).toBe("wrong_sender");
+    for (const bad of [
+      "2026-12-01",
+      "Dec 1 2026",
+      "2026-02-30T00:00:00Z",
+      "2026-12-01T24:00:00Z",
+      "2026-12-01T00:00:60Z",
+      "2026-12-01t00:00:00z",
+      "1969-12-31T23:59:59Z",
+      "2026-12-01T00:00:00+24:00",
+    ])
+      await expect(at(bad)).rejects.toThrow(TypeError);
+  });
+
+  it("reads a block hash only from a string, and a block time only up to year 9999", async () => {
+    // a block hash out of shape is the source's fault (source_error), never "not final yet"
+    const asArray = base({
+      eth_getTransactionReceipt: {
+        status: "0x1",
+        transactionHash: TX,
+        blockHash: [BLOCK_HASH],
+        blockNumber: "0x64",
+      },
+    });
+    expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(asArray))).result).toBe(
+      "source_error",
+    );
+    const late =
+      (ts: number): Handler =>
+      (m, p) =>
+        m === "eth_getBlockByNumber" && p[0] !== "finalized"
+          ? { number: "0x64", hash: BLOCK_HASH, timestamp: `0x${ts.toString(16)}` }
+          : base()(m, p);
+    const lastSecond = 253_402_300_799;
+    expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(late(lastSecond)))).result).toBe(
+      "anchored",
+    );
+    expect(
+      (await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(late(lastSecond + 1)))).result,
+    ).toBe("source_error");
   });
 
   it("is not_final when the block re-read by number is another (a reorg)", async () => {
@@ -270,6 +331,10 @@ describe("checkAnchorOnChain on Base", () => {
     await expect(
       checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), { expectedAnchorAddress: SOL_ADDR })),
     ).rejects.toThrow(TypeError);
+    for (const timeoutMs of [0, -1, Number.NaN, 86_400_001])
+      await expect(
+        checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), { timeoutMs })),
+      ).rejects.toThrow(TypeError);
   });
 });
 
@@ -298,6 +363,7 @@ const solana = (over: Partial<Record<string, unknown>> = {}): Handler => {
       case "getTransaction":
         return {
           slot: 300,
+          version: "legacy",
           transaction: { signatures: [SIG], message },
           meta: { err: null, ...(over["meta"] as object) },
         };
@@ -427,5 +493,301 @@ describe("checkAnchorOnChain on Solana", () => {
     expect((await checkAnchorOnChain(ANCHOR, solEntry, solOpts(solana(), late))).result).toBe(
       "wrong_sender",
     );
+  });
+});
+
+// The self-review of PR 2b (S1): each check below is pinned by a case that fails without it.
+type Call = { method: string; params: unknown[] };
+const recording =
+  (handler: Handler, log: Call[]): Handler =>
+  (method, params) => {
+    log.push({ method, params });
+    return handler(method, params);
+  };
+const solTx = (patch: (t: Record<string, unknown>) => void): Handler => {
+  const t = structuredClone(solana()("getTransaction", []) as Record<string, unknown>);
+  patch(t);
+  return solana({ getTransaction: t });
+};
+const msgOf = (t: Record<string, unknown>) =>
+  (t["transaction"] as { message: Record<string, unknown> }).message;
+
+describe("checkAnchorOnChain: the calls it makes and the checks they pin", () => {
+  it("reads Base at the finalized tag and re-reads the transaction's block by number", async () => {
+    const log: Call[] = [];
+    expect(
+      (await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(recording(base(), log)))).result,
+    ).toBe("anchored");
+    expect(log).toEqual([
+      { method: "eth_chainId", params: [] },
+      { method: "eth_getTransactionByHash", params: [TX] },
+      { method: "eth_getTransactionReceipt", params: [TX] },
+      { method: "eth_getBlockByNumber", params: ["finalized", false] },
+      { method: "eth_getBlockByNumber", params: ["0x64", false] },
+    ]);
+  });
+
+  it("reads Solana at finalized commitment, and the statuses with history", async () => {
+    const log: Call[] = [];
+    expect(
+      (await checkAnchorOnChain(ANCHOR, solEntry, solOpts(recording(solana(), log)))).result,
+    ).toBe("anchored");
+    expect(log).toEqual([
+      { method: "getGenesisHash", params: [] },
+      {
+        method: "getTransaction",
+        params: [
+          SIG,
+          { encoding: "jsonParsed", commitment: "finalized", maxSupportedTransactionVersion: 0 },
+        ],
+      },
+      { method: "getBlockTime", params: [300] },
+    ]);
+    const missing: Call[] = [];
+    const gone = solana({ getTransaction: null, getSignatureStatuses: { value: [null] } });
+    expect(
+      (await checkAnchorOnChain(ANCHOR, solEntry, solOpts(recording(gone, missing)))).result,
+    ).toBe("not_found");
+    expect(missing.at(-1)).toEqual({
+      method: "getSignatureStatuses",
+      params: [[SIG], { searchTransactionHistory: true }],
+    });
+  });
+
+  it.each([
+    [
+      "a receipt in another block",
+      base({
+        eth_getTransactionReceipt: {
+          status: "0x1",
+          transactionHash: TX,
+          blockHash: `0x${"12".repeat(32)}`,
+          blockNumber: "0x64",
+        },
+      }),
+      "not_final",
+    ],
+    [
+      "a receipt of another block number",
+      base({
+        eth_getTransactionReceipt: {
+          status: "0x1",
+          transactionHash: TX,
+          blockHash: BLOCK_HASH,
+          blockNumber: "0x65",
+        },
+      }),
+      "source_error",
+    ],
+    ["a receipt that is a string", base({ eth_getTransactionReceipt: "x" }), "source_error"],
+    [
+      "a receipt without a status",
+      base({
+        eth_getTransactionReceipt: {
+          transactionHash: TX,
+          blockHash: BLOCK_HASH,
+          blockNumber: "0x64",
+        },
+      }),
+      "source_error",
+    ],
+    [
+      "a re-read block of another number",
+      (m: string, p: unknown[]) =>
+        m === "eth_getBlockByNumber" && p[0] !== "finalized"
+          ? { number: "0x999", hash: BLOCK_HASH, timestamp: `0x${TIME.toString(16)}` }
+          : base()(m, p),
+      "source_error",
+    ],
+    [
+      "a re-read block without a hash",
+      (m: string, p: unknown[]) =>
+        m === "eth_getBlockByNumber" && p[0] !== "finalized"
+          ? { number: "0x64", timestamp: `0x${TIME.toString(16)}` }
+          : base()(m, p),
+      "source_error",
+    ],
+    ["a sender that is not a string", base({ tx: { from: 1 } }), "source_error"],
+    ["a value that is not a quantity", base({ tx: { value: "1" } }), "source_error"],
+    ["data that is not hex", base({ tx: { input: "0xzz" } }), "source_error"],
+    // the order of ADR-023 §4.2: sender before data before success
+    [
+      "another sender, other data and reverted",
+      base({
+        tx: { from: `0x${"aa".repeat(20)}`, to: `0x${"aa".repeat(20)}`, value: "0x1" },
+        eth_getTransactionReceipt: {
+          status: "0x0",
+          transactionHash: TX,
+          blockHash: BLOCK_HASH,
+          blockNumber: "0x64",
+        },
+      }),
+      "wrong_sender",
+    ],
+    [
+      "other data and reverted",
+      base({
+        tx: { value: "0x1" },
+        eth_getTransactionReceipt: {
+          status: "0x0",
+          transactionHash: TX,
+          blockHash: BLOCK_HASH,
+          blockNumber: "0x64",
+        },
+      }),
+      "wrong_data",
+    ],
+  ] as const)("Base: %s → %s", async (_name, handler, want) => {
+    expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(handler))).result).toBe(want);
+  });
+
+  it.each([
+    [
+      "another first signature",
+      solTx((t) => {
+        (t["transaction"] as { signatures: string[] }).signatures = ["4".repeat(87)];
+      }),
+      "source_error",
+    ],
+    [
+      "a fee payer that did not sign",
+      solTx((t) => {
+        msgOf(t)["accountKeys"] = [{ pubkey: SOL_ADDR, signer: false, writable: true }];
+      }),
+      "wrong_sender",
+    ],
+    [
+      "account keys as plain strings (jsonParsed ignored)",
+      solTx((t) => {
+        msgOf(t)["accountKeys"] = [SOL_ADDR];
+      }),
+      "source_error",
+    ],
+    [
+      "instructions that are not a list",
+      solTx((t) => {
+        msgOf(t)["instructions"] = {};
+      }),
+      "source_error",
+    ],
+    [
+      "meta without err",
+      solTx((t) => {
+        t["meta"] = {};
+      }),
+      "source_error",
+    ],
+    [
+      "a version the call did not ask for",
+      solTx((t) => {
+        t["version"] = 7;
+      }),
+      "source_error",
+    ],
+    [
+      "a version 0 transaction with a lookup table",
+      solTx((t) => {
+        t["version"] = 0;
+        msgOf(t)["addressTableLookups"] = [{ accountKey: SOL_ADDR }];
+      }),
+      "wrong_data",
+    ],
+    [
+      "a version 0 transaction without one",
+      solTx((t) => {
+        t["version"] = 0;
+        msgOf(t)["addressTableLookups"] = [];
+      }),
+      "anchored",
+    ],
+    [
+      "a memo with account keys",
+      solTx((t) => {
+        const ins = msgOf(t)["instructions"] as Record<string, unknown>[];
+        (ins[1] as Record<string, unknown>)["accounts"] = [SOL_ADDR];
+      }),
+      "wrong_data",
+    ],
+    [
+      "an inner instruction",
+      solTx((t) => {
+        (t["meta"] as Record<string, unknown>)["innerInstructions"] = [
+          { index: 1, instructions: [] },
+        ];
+      }),
+      "wrong_data",
+    ],
+    [
+      "a status entry that is not an object",
+      solana({ getTransaction: null, getSignatureStatuses: { value: ["x"] } }),
+      "source_error",
+    ],
+  ] as const)("Solana: %s → %s", async (_name, handler, want) => {
+    expect((await checkAnchorOnChain(ANCHOR, solEntry, solOpts(handler))).result).toBe(want);
+  });
+
+  it("Solana: a record after the address's window closed is wrong_sender", async () => {
+    const until = { until: new Date((TIME - 1) * 1000).toISOString() };
+    expect((await checkAnchorOnChain(ANCHOR, solEntry, solOpts(solana(), until))).result).toBe(
+      "wrong_sender",
+    );
+  });
+
+  it("is source_error for a wrong jsonrpc, a body past 4 MiB in bytes, and a source that never answers", async () => {
+    const rewrite =
+      (edit: (body: string) => BodyInit): typeof fetch =>
+      async (url, init) =>
+        new Response(edit(await (await fakeFetch(base())(url, init)).text()));
+    const cap = 4 * 1024 * 1024;
+    const sources: (typeof fetch)[] = [
+      rewrite((b) => b.replace('"jsonrpc":"2.0"', '"jsonrpc":"1.0"')),
+      // padding of three-byte characters: fewer than 4 Mi characters, more than 4 MiB
+      rewrite((b) => `${b.slice(0, -1)},"pad":"${"€".repeat(cap / 3 + 1)}"}`),
+      // a stream with no length
+      rewrite(
+        (b) =>
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode(`${b.slice(0, -1)},"pad":"`));
+              c.enqueue(new Uint8Array(cap).fill(0x61));
+              c.enqueue(new TextEncoder().encode(`"}`));
+              c.close();
+            },
+          }),
+      ),
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new Error("aborted"));
+          });
+        }),
+    ];
+    for (const f of sources)
+      expect(
+        (
+          await checkAnchorOnChain(ANCHOR, baseEntry, {
+            ...baseOpts(base()),
+            fetch: f,
+            timeoutMs: 50,
+          })
+        ).result,
+      ).toBe("source_error");
+  });
+
+  it("throws for a timeout or fetch out of form before reading the entry", async () => {
+    const pending = { chain: BASE, tx: null, status: "pending", block: null, block_time: null };
+    for (const over of [
+      { timeoutMs: 1.5 },
+      { timeoutMs: Number.POSITIVE_INFINITY },
+      { timeoutMs: "x" },
+      { fetch: "x" },
+    ])
+      await expect(
+        checkAnchorOnChain(ANCHOR, pending, baseOpts(base(), over) as never),
+      ).rejects.toThrow(TypeError);
+  });
+
+  it("refuses to write a Base record for a tree size past 32 bits", () => {
+    expect(() => evmAnchorData({ ...ENTRY, tree_size: 2 ** 32 })).toThrow(RangeError);
   });
 });

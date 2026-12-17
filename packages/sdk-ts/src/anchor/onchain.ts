@@ -42,6 +42,7 @@ const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const QUANTITY = /^0x(0|[1-9a-f][0-9a-f]*)$/;
 const HASH = /^0x[0-9a-f]{64}$/;
 const MAX_BODY = 4 * 1024 * 1024;
+const MAX_TIME_MS = 253_402_300_799_999;
 
 type Loose = Record<string, unknown>;
 const obj = (x: unknown): Loose | null =>
@@ -60,6 +61,8 @@ const recordOf = (a: AnchorEntry): { date: number; size: number; root: string } 
 /** The 44 bytes of a Base record, as `0x` and lower-case hex: "LRA1" ‖ date ‖ size ‖ root. */
 export const evmAnchorData = (a: AnchorEntry): string => {
   const r = recordOf(a);
+  // an entry from `parseAnchorEntry` always fits; a hand-made one with a size past 32 bits does not
+  if (!(r.size >= 0 && r.size <= 0xffffffff)) throw new RangeError("tree_size is above 32 bits");
   const u32 = (n: number) => n.toString(16).padStart(8, "0");
   return `0x4c524131${u32(r.date)}${u32(r.size)}${r.root}`;
 };
@@ -70,18 +73,73 @@ export const solanaAnchorMemo = (a: AnchorEntry): string => {
   return `LRA1:${String(r.date)}:${String(r.size)}:${r.root}`;
 };
 
+const RFC3339 =
+  /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?(?:Z|([+-])([0-9]{2}):([0-9]{2}))$/;
+/** An RFC 3339 time from 1970 on, as milliseconds (a fraction is cut to milliseconds); the same
+ * rule as the Python SDK, so `Date.parse`'s other forms are refused on purpose. */
 const timeMs = (t: unknown): number => {
-  const ms = typeof t === "string" ? Date.parse(t) : Number.NaN;
-  if (Number.isNaN(ms)) throw new TypeError("from and until are RFC 3339 times");
-  return ms;
+  const m = typeof t === "string" ? RFC3339.exec(t) : null;
+  const n = (i: number) => Number(m?.[i] ?? "0");
+  const [y, mo, d, h, mi, s, oh, om] = [n(1), n(2), n(3), n(4), n(5), n(6), n(9), n(10)];
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  if (
+    m === null ||
+    y < 1970 ||
+    day.getUTCFullYear() !== y ||
+    day.getUTCMonth() !== mo - 1 ||
+    day.getUTCDate() !== d ||
+    h > 23 ||
+    mi > 59 ||
+    s > 59 ||
+    oh > 23 ||
+    om > 59
+  )
+    throw new TypeError("from and until are RFC 3339 times from 1970 on");
+  const sign = m[8] === "-" ? -1 : 1;
+  const frac = Number((m[7] ?? "").slice(0, 3).padEnd(3, "0"));
+  return day.getTime() + ((h * 60 + mi) * 60 + s) * 1000 + frac - sign * (oh * 60 + om) * 60_000;
 };
 
-const rpc = (o: AnchorChainOptions) => {
+/**
+ * The body as UTF-8 text, read up to `MAX_BODY` bytes: counted as bytes while they arrive, so a
+ * body without a length, or of many-byte characters, never grows past the cap in memory.
+ */
+const boundedText = async (res: Response): Promise<string> => {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body?.getReader();
+  if (reader === undefined) {
+    const all = new Uint8Array(await res.arrayBuffer());
+    if (all.byteLength > MAX_BODY) throw new SourceError("too large");
+    parts.push(all);
+    size = all.byteLength;
+  } else {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY) {
+        await reader.cancel().catch(() => undefined);
+        throw new SourceError("too large");
+      }
+      parts.push(value);
+    }
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    bytes.set(p, at);
+    at += p.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+};
+
+const rpc = (o: AnchorChainOptions, timeoutMs: number) => {
   const doFetch = o.fetch ?? fetch;
   let id = 0;
   return async (method: string, params: unknown[]): Promise<unknown> => {
     id += 1;
-    const signal = AbortSignal.timeout(o.timeoutMs ?? 10_000);
+    const signal = AbortSignal.timeout(timeoutMs);
     let text: string;
     try {
       const res = await doFetch(o.rpcUrl, {
@@ -94,12 +152,11 @@ const rpc = (o: AnchorChainOptions) => {
       if (res.status !== 200) throw new SourceError(`HTTP ${String(res.status)}`);
       const declared = res.headers.get("content-length");
       if (declared !== null && Number(declared) > MAX_BODY) throw new SourceError("too large");
-      text = await res.text();
+      text = await boundedText(res);
     } catch (e) {
       if (e instanceof SourceError) throw e;
       throw new SourceError("unreachable");
     }
-    if (text.length > MAX_BODY) throw new SourceError("too large");
     let body: Loose | null;
     try {
       body = obj(JSON.parse(text));
@@ -128,9 +185,13 @@ const quantity = (x: unknown): bigint => {
 };
 const isoOf = (seconds: bigint | number): string => {
   const ms = Number(seconds) * 1000;
-  if (!Number.isSafeInteger(ms) || ms < 0 || ms > 8.64e15) throw new SourceError("not a time");
+  // up to the end of year 9999, the form `toISOString` keeps without a sign
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > MAX_TIME_MS) throw new SourceError("not a time");
   return new Date(ms).toISOString();
 };
+
+/** A string in lower case; anything else is null, never its `String()`. */
+const lower = (x: unknown): string | null => (typeof x === "string" ? x.toLowerCase() : null);
 
 type Read = (method: string, params: unknown[]) => Promise<unknown>;
 type Window = { readonly from: number; readonly until: number | null; readonly address: string };
@@ -159,33 +220,42 @@ const checkEvm = async (
   const number = quantity(o["blockNumber"]);
   const blockHash = typeof o["blockHash"] === "string" ? o["blockHash"].toLowerCase() : "";
   if (!HASH.test(blockHash)) throw new SourceError("not a block hash");
-  const receipt = obj(await read("eth_getTransactionReceipt", [tx]));
-  if (receipt === null) return { result: "not_final" };
-  if (String(receipt["transactionHash"]).toLowerCase() !== tx)
+  const rawReceipt = await read("eth_getTransactionReceipt", [tx]);
+  if (rawReceipt === null) return { result: "not_final" };
+  const receipt = obj(rawReceipt);
+  if (receipt === null) throw new SourceError("not a receipt");
+  if (lower(receipt["transactionHash"]) !== tx)
     throw new SourceError("a receipt of another transaction");
-  if (String(receipt["blockHash"]).toLowerCase() !== blockHash) return { result: "not_final" };
+  const receiptBlock = lower(receipt["blockHash"]);
+  if (receiptBlock === null || !HASH.test(receiptBlock)) throw new SourceError("not a block hash");
+  if (receiptBlock !== blockHash) return { result: "not_final" };
+  if (quantity(receipt["blockNumber"]) !== number) throw new SourceError("another block number");
+  const status = receipt["status"];
+  if (status !== "0x0" && status !== "0x1") throw new SourceError("not a status");
   const finalized = obj(await read("eth_getBlockByNumber", ["finalized", false]));
   if (finalized === null) throw new SourceError("no finalized block");
   if (quantity(finalized["number"]) < number) return { result: "not_final" };
   const block = obj(await read("eth_getBlockByNumber", [`0x${number.toString(16)}`, false]));
   if (block === null) throw new SourceError("no block");
   // the block re-read by number must be the transaction's: otherwise it is not canonical here
-  if (String(block["hash"]).toLowerCase() !== blockHash) return { result: "not_final" };
+  const reread = lower(block["hash"]);
+  if (reread === null || !HASH.test(reread)) throw new SourceError("not a block hash");
+  if (quantity(block["number"]) !== number) throw new SourceError("another block");
+  if (reread !== blockHash) return { result: "not_final" };
   const blockTime = isoOf(quantity(block["timestamp"]));
 
-  const from = typeof o["from"] === "string" ? o["from"].toLowerCase() : "";
+  // an answer out of shape is the source's fault, never a fact about the anchor
+  const from = lower(o["from"]);
+  if (from === null || !EVM_ADDRESS.test(from)) throw new SourceError("not a sender");
+  const to = o["to"] === null ? null : lower(o["to"]);
+  if (to !== null && !EVM_ADDRESS.test(to)) throw new SourceError("not a recipient");
+  const input = lower(o["input"]);
+  if (input === null || !/^0x([0-9a-f]{2})*$/.test(input)) throw new SourceError("not data");
+  const value = quantity(o["value"]);
   if (from !== w.address.toLowerCase() || !inWindow(w, blockTime))
     return { result: "wrong_sender" };
-  const to = typeof o["to"] === "string" ? o["to"].toLowerCase() : null;
-  const input = typeof o["input"] === "string" ? o["input"].toLowerCase() : null;
-  let value: bigint | null;
-  try {
-    value = quantity(o["value"]);
-  } catch {
-    value = null;
-  }
   if (to !== from || value !== 0n || input !== evmAnchorData(a)) return { result: "wrong_data" };
-  if (receipt["status"] !== "0x1") return { result: "failed_tx" };
+  if (status !== "0x1") return { result: "failed_tx" };
   return { result: "anchored", block_time: blockTime, block: number.toString(10) };
 };
 
@@ -218,7 +288,9 @@ const checkSolana = async (
     const value = statuses?.["value"];
     if (!Array.isArray(value) || value.length !== 1) throw new SourceError("no status");
     if (value[0] === null) return { result: "not_found" };
-    const status = obj(value[0])?.["confirmationStatus"];
+    const entry = obj(value[0]);
+    if (entry === null) throw new SourceError("not a status");
+    const status = entry["confirmationStatus"];
     if (status === "finalized") throw new SourceError("finalized but not returned");
     return { result: "not_final" };
   }
@@ -229,6 +301,7 @@ const checkSolana = async (
   const signatures = transaction?.["signatures"];
   if (o === null || message === null || meta === null || !Array.isArray(signatures))
     throw new SourceError("not a transaction");
+  if (!Object.hasOwn(meta, "err")) throw new SourceError("no err");
   if (signatures[0] !== signature) throw new SourceError("another transaction");
   const slot = o["slot"];
   if (!Number.isSafeInteger(slot) || (slot as number) < 0) throw new SourceError("no slot");
@@ -238,28 +311,58 @@ const checkSolana = async (
   if (!Number.isSafeInteger(time)) throw new SourceError("not a time");
   const blockTime = isoOf(time as number);
 
+  // `jsonParsed` keys are objects; plain strings mean the source ignored the encoding asked for
   const keys = message["accountKeys"];
   if (!Array.isArray(keys) || keys.length === 0) throw new SourceError("no account keys");
-  const payer = obj(keys[0]);
-  if (payer === null || payer["signer"] !== true || payer["pubkey"] !== w.address)
-    return { result: "wrong_sender" };
+  const parsedKeys = keys.map(obj);
+  if (
+    parsedKeys.some(
+      (k) => k === null || typeof k["pubkey"] !== "string" || typeof k["signer"] !== "boolean",
+    )
+  )
+    throw new SourceError("account keys not parsed");
+  const instructions = message["instructions"];
+  if (!Array.isArray(instructions) || instructions.some((i) => obj(i) === null))
+    throw new SourceError("not instructions");
+  const version = o["version"];
+  if (version !== "legacy" && version !== 0) throw new SourceError("not a transaction version");
+  const payer = parsedKeys[0] as Loose;
+  if (payer["signer"] !== true || payer["pubkey"] !== w.address) return { result: "wrong_sender" };
   if (!inWindow(w, blockTime)) return { result: "wrong_sender" };
 
-  // the anchor key is the only signer, and the memo the only instruction but compute budget ones
-  const signers = keys.filter((k) => obj(k)?.["signer"] === true);
-  const instructions = message["instructions"];
-  if (signers.length !== 1 || !Array.isArray(instructions)) return { result: "wrong_data" };
-  const rest = instructions.filter((i) => obj(i)?.["programId"] !== COMPUTE_BUDGET);
-  const memo = obj(rest[0]);
+  // the anchor key is the only signer, the memo the only instruction but compute budget ones, with
+  // no account keys (§5.1), no lookup table and no inner instruction
+  const signers = parsedKeys.filter((k) => k?.["signer"] === true);
+  const lookups = message["addressTableLookups"];
+  const inner = meta["innerInstructions"];
+  if (
+    signers.length !== 1 ||
+    (Array.isArray(lookups) && lookups.length > 0) ||
+    (Array.isArray(inner) && inner.length > 0)
+  )
+    return { result: "wrong_data" };
+  const rest = (instructions as Loose[]).filter((i) => i["programId"] !== COMPUTE_BUDGET);
+  const memo = rest[0];
+  const accounts = memo?.["accounts"];
   if (
     rest.length !== 1 ||
-    memo === null ||
+    memo === undefined ||
     memo["programId"] !== MEMO_PROGRAM ||
-    memo["parsed"] !== solanaAnchorMemo(a)
+    memo["parsed"] !== solanaAnchorMemo(a) ||
+    (Array.isArray(accounts) && accounts.length > 0)
   )
     return { result: "wrong_data" };
   if (meta["err"] !== null) return { result: "failed_tx" };
   return { result: "anchored", block_time: blockTime, block: String(slot) };
+};
+
+/** Plain http lets anyone on the path answer for the RPC, so only a loopback host may use it. */
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const rpcUrlAllowed = (value: unknown): boolean => {
+  if (typeof value !== "string" || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  if (url.hostname === "") return false;
+  return url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname));
 };
 
 /**
@@ -271,15 +374,6 @@ const checkSolana = async (
  * out of form is `wrong_data`. It never uses a URL from the receipt, and `chains[]` alone never
  * gives `anchored`.
  */
-/** Plain http lets anyone on the path answer for the RPC, so only a loopback host may use it. */
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-const rpcUrlAllowed = (value: unknown): boolean => {
-  if (typeof value !== "string" || !URL.canParse(value)) return false;
-  const url = new URL(value);
-  if (url.hostname === "") return false;
-  return url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname));
-};
-
 export const checkAnchorOnChain = async (
   anchor: unknown,
   chainEntry: unknown,
@@ -292,6 +386,11 @@ export const checkAnchorOnChain = async (
   };
   if (!rpcUrlAllowed(options.rpcUrl))
     throw new TypeError("rpcUrl is an https URL, or http for a loopback host");
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  if (!Number.isInteger(timeoutMs) || !(timeoutMs > 0 && timeoutMs <= 86_400_000))
+    throw new TypeError("timeoutMs is a whole number of milliseconds above 0, at most one day");
+  if (options.fetch !== undefined && typeof options.fetch !== "function")
+    throw new TypeError("fetch is a function");
   const a = parseAnchorEntry(anchor);
   if (a === null || !isChainEntry(chainEntry)) return { result: "wrong_data" };
   const c = chainEntry as { chain: string; tx: string | null };
@@ -300,7 +399,7 @@ export const checkAnchorOnChain = async (
   if (typeof address !== "string" || !(evm ? EVM_ADDRESS : SOLANA_ADDRESS).test(address))
     throw new TypeError("expectedAnchorAddress is an address of the entry's chain");
   if (c.tx === null) return { result: "not_found" };
-  const read = rpc(options);
+  const read = rpc(options, timeoutMs);
   try {
     return evm
       ? await checkEvm(read, c.chain, c.tx, a, window)
