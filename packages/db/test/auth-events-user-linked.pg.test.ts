@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0125, the account event `user_linked` (rule 3; C4's choice (a) on
+// REAL POSTGRES: migration 0127, the account event `user_linked` (rule 3; C4's choice (a) on
 // #1523). It names its user, of its own org; the runtime roles cannot write it; tenant B never
 // reads tenant A's row.
 import { randomUUID } from "node:crypto";
@@ -8,7 +8,7 @@ import { withOrg } from "../src/index.js";
 import { createOrg, createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
-describePg("auth_events: user_linked (0125, real Postgres)", () => {
+describePg("auth_events: user_linked (0127, real Postgres)", () => {
   let pgx: FreshPostgres;
   const org = {} as Record<"A" | "B", string>;
   const user = {} as Record<"A" | "B", string>;
