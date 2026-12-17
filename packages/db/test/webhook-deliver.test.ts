@@ -7,7 +7,7 @@ import {
   type OutboxEvent,
   type SendWebhook,
   type WebhookSendResult,
-  claimDueDeliveries,
+  claimDueDeliveriesAt,
   classifyDelivery,
   deliver,
   enqueueEvent,
@@ -76,7 +76,7 @@ const rows = async (orgId: string) =>
     .filter((r) => r.orgId === orgId)
     .sort((a, b) => a.seq - b.seq);
 async function one(orgId: string, now: Date = t0) {
-  const claims = (await claimDueDeliveries(db, 10, now)).filter((c) => c.orgId === orgId);
+  const claims = (await claimDueDeliveriesAt(db, 10, now)).filter((c) => c.orgId === orgId);
   expect(claims).toHaveLength(1);
   const [claim] = claims;
   if (claim === undefined) throw new Error("nothing due");
@@ -124,7 +124,7 @@ describe("deliver (ADR-028 §2.5)", () => {
   it("each answer writes its row at the next seq; what left without a clear answer is never claimed again (AC-D2)", async () => {
     const a = await org("a");
     const b = await org("b");
-    const claims = await claimDueDeliveries(db, 10, t0);
+    const claims = await claimDueDeliveriesAt(db, 10, t0);
     const ca = claims.find((c) => c.orgId === a.id);
     const cb = claims.find((c) => c.orgId === b.id);
     if (ca === undefined || cb === undefined) throw new Error("both orgs are due");
@@ -134,7 +134,7 @@ describe("deliver (ADR-028 §2.5)", () => {
     const ra = await rows(a.id);
     expect(ra.at(-1)).toMatchObject({ seq: 2, status: "unknown", statusCode: 500, error: "http" });
     expect(ra.at(-1)?.nextAttemptAt).toBeNull();
-    expect(await claimDueDeliveries(db, 10, at(48 * 3_600_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(48 * 3_600_000))).toEqual([]);
     expect((await rows(b.id)).at(-1)).toMatchObject({ status: "delivered", statusCode: 204 });
   });
 
@@ -148,7 +148,7 @@ describe("deliver (ADR-028 §2.5)", () => {
       ({ db } = await freshPglite());
       const o = await org("c");
       expect(await deliver(db, kek, await one(o.id), sender(r), t0)).toBe("unknown");
-      expect(await claimDueDeliveries(db, 10, at(72 * 3_600_000))).toEqual([]);
+      expect(await claimDueDeliveriesAt(db, 10, at(72 * 3_600_000))).toEqual([]);
     }
   });
 
@@ -156,7 +156,7 @@ describe("deliver (ADR-028 §2.5)", () => {
     const o = await org("d");
     const boom: SendWebhook = () => Promise.reject(new Error("socket hang up"));
     expect(await deliver(db, kek, await one(o.id), boom, t0)).toBe("unknown");
-    expect(await claimDueDeliveries(db, 10, at(72 * 3_600_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(72 * 3_600_000))).toEqual([]);
   });
 
   it("another 4xx and a 3xx fail at once; 408, 429 and 503 with Retry-After retry (AC-D2)", async () => {
@@ -230,7 +230,7 @@ describe("deliver (ADR-028 §2.5)", () => {
     expect(last).toMatchObject({ status: "retry", error: null });
     expect(last?.nextAttemptAt).toEqual(at(30_000));
     // And it is sent on the next due time, once.
-    const next = await claimDueDeliveries(db, 10, at(30_000));
+    const next = await claimDueDeliveriesAt(db, 10, at(30_000));
     expect(next.map((c) => c.attempt)).toEqual([2]);
   });
 
@@ -274,7 +274,7 @@ describe("deliver (ADR-028 §2.5)", () => {
   it("a result after the lease is dropped: no crash, no retry, one row stays (AC-D3)", async () => {
     const o = await org("l");
     const claim = await one(o.id);
-    expect(await claimDueDeliveries(db, 10, at(121_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(121_000))).toEqual([]);
     expect((await rows(o.id)).at(-1)).toMatchObject({ status: "unknown", error: "lease_lost" });
     expect(await deliver(db, kek, claim, sender(res(204)), at(122_000))).toBe("already_closed");
     expect((await rows(o.id)).map((r) => r.status)).toEqual(["pending", "claimed", "unknown"]);
