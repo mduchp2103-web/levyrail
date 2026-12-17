@@ -94,7 +94,7 @@ export function errorWords(e: RenderError, currency: string): string {
       case "out_of_bounds":
         return `Enter from 1 to ${MAX_HOSTS} hosts, at most ${MAX_HOSTS}.`;
       case "invalid_host":
-        return "Enter exact hosts in lower case, such as api.example.com: no scheme, port or path, no *., no address in digits or 0x, and no -- in a label's third and fourth places.";
+        return "Enter exact hosts such as api.example.com, with only a–z, 0–9 and hyphens: no scheme, port or path, no *., no address in digits (no last label of digits only or starting with 0x), and no -- in a label's third and fourth places.";
       case "duplicate":
         return "Enter each host once.";
       case "unknown_key":
