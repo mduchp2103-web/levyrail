@@ -18519,7 +18519,10 @@
                                 "notion",
                                 "slack",
                                 "webflow",
-                                "search_console"
+                                "search_console",
+                                "discord",
+                                "bluesky",
+                                "teams"
                               ]
                             },
                             "verdict": {
@@ -18677,6 +18680,7 @@
                                     "text",
                                     "properties",
                                     "title",
+                                    "author",
                                     "unrecognised"
                                   ]
                                 },
@@ -18720,6 +18724,7 @@
                                     "malformed",
                                     "reported_missing",
                                     "scope_missing",
+                                    "credential_can_write",
                                     "unrecognised"
                                   ]
                                 },
