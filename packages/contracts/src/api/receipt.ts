@@ -244,6 +244,7 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "notion.update_page": "notion",
   "slack.post_message": "slack",
   "discord.post_message": "discord",
+  "bluesky.publish_post": "bluesky",
   "webflow.publish_item": "webflow",
   "search_console.submit_sitemap": "search_console",
   // F1c (docs/debut/f1c-notion-shopify-content-spec.md §6): the same one read, by the same provider.
