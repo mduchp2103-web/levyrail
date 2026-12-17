@@ -67,13 +67,18 @@ describe.each(["a", "b"])("the ☰ menu (workspace %s)", (org) => {
     expect(document.activeElement).toBe(toggle);
   });
 
-  it("keeps Tab and Shift+Tab between the button and the sections while open", async () => {
+  it("keeps Tab and Shift+Tab between the button, the sections and Sign out while open", async () => {
     const { toggle, links } = await signedIn(org);
     fireEvent.click(toggle);
     const last = links.at(-1);
+    const signOut = screen.getByRole("button", { name: "Sign out" });
     last?.focus();
     key("Tab");
+    expect(document.activeElement).toBe(signOut);
+    key("Tab");
     expect(document.activeElement).toBe(toggle);
+    key("Tab", true);
+    expect(document.activeElement).toBe(signOut);
     key("Tab", true);
     expect(document.activeElement).toBe(last);
   });
