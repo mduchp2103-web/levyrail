@@ -303,7 +303,8 @@ receipt-level helper below does.
     receipt, block, sender, recipient, value, data or status not of the JSON-RPC form, a receipt
     or re-read block of another block number, Solana account keys that are not parsed objects,
     instructions that are not objects, `meta` without `err`, and a transaction version other than
-    `legacy` or `0`. A body is read up to 4 MiB, counted in bytes. A block hash is read only from
+    `legacy` or `0`. A recipient may be `null` (a contract creation, so `wrong_data`) but not
+    absent. A quantity has at most 64 hex digits (256 bits). A body is read up to 4 MiB, counted in bytes. A block hash is read only from
     a string. A block time after the end of year 9999 is `source_error`.
   - A source whose `eth_chainId`, or whose genesis hash (`solana:` and its first 32 characters), is
     not the entry's chain is `source_error`, as is an answer for another transaction.
