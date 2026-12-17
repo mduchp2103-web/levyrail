@@ -1480,6 +1480,7 @@ export const outboxDeliveries = pgTable(
   },
   (t) => [
     unique("outbox_deliveries_event_endpoint_seq_key").on(t.outboxEventId, t.endpointId, t.seq),
+    index("outbox_deliveries_endpoint_recorded_idx").on(t.endpointId, t.recordedAt.desc()),
     oneOf("outbox_deliveries", t.status, "status", DELIVERY_STATUSES),
     check(
       "outbox_deliveries_due_time",

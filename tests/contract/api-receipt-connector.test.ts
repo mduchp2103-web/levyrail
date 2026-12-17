@@ -3,6 +3,7 @@
 // times (never a name, a value, a text or a hash); `VERIFIED` rests on a passing read of THIS
 // provider. Whole valid receipts, then one change per rule.
 import {
+  blueskyPublishPostAdapter,
   discordPostMessageAdapter,
   gmailSendMessageAdapter,
   notionCreatePageAdapter,
@@ -195,6 +196,7 @@ describe("the contract and the adapters name the same types", () => {
       [notionUpdatePageAdapter, "notion"],
       [slackPostMessageAdapter, "slack"],
       [discordPostMessageAdapter, "discord"],
+      [blueskyPublishPostAdapter, "bluesky"],
       [teamsPostMessageAdapter, "teams"],
       [webflowPublishItemAdapter, "webflow"],
       [searchConsoleSubmitSitemapAdapter, "search_console"],
