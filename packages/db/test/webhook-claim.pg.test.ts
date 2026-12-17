@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
   type Db,
+  claimDueDeliveriesAt,
   claimDueDeliveries,
   enqueueEvent,
   kekFromBytes,
@@ -55,14 +56,14 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
 
   it("a claim is never claimed again: a lapsed lease closes it unknown, lease_lost (AC-D3)", async () => {
     const o = await org("Lease", 1);
-    const [c] = await claimDueDeliveries(app, 10, t0);
+    const [c] = await claimDueDeliveriesAt(pgx.admin, 10, t0);
     expect(c).toMatchObject({ orgId: o.id, seq: 1, attempt: 1 });
     // Inside the 120 seconds nothing is due.
-    expect(await claimDueDeliveries(app, 10, at(119_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(pgx.admin, 10, at(119_000))).toEqual([]);
     expect((await rows(o.id)).map((r) => r.status)).toEqual(["pending", "claimed"]);
     // After it, the claim is closed, not handed out again, now or later.
-    expect(await claimDueDeliveries(app, 10, at(121_000))).toEqual([]);
-    expect(await claimDueDeliveries(app, 10, at(3_600_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(pgx.admin, 10, at(121_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(pgx.admin, 10, at(3_600_000))).toEqual([]);
     const after = await rows(o.id);
     expect(after.map((r) => [r.seq, r.status, r.error, r.attempt])).toEqual([
       [0, "pending", null, 0],
@@ -87,16 +88,34 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
     );
   });
 
+  it("the runtime roles claim on the database clock and cannot name a time (S1 of the review)", async () => {
+    const o = await org("Clock", 1);
+    // The app and the worker role may call the wrapper; the `_at` variant is owner only.
+    for (const role of [pgx.app, pgx.worker]) {
+      await expectDbError(
+        claimDueDeliveriesAt(role, 10, t0),
+        /permission denied for function claim_due_deliveries_at/,
+      );
+    }
+    const claims = await claimDueDeliveries(pgx.worker, 10);
+    expect(claims.map((c) => c.orgId)).toEqual([o.id]);
+    const claimed = (await rows(o.id)).find((r) => r.status === "claimed");
+    // The lease ends 120 seconds after the database's own clock, not after a caller's.
+    const lease = (claimed?.nextAttemptAt?.getTime() ?? 0) - Date.now();
+    expect(lease).toBeGreaterThan(110_000);
+    expect(lease).toBeLessThanOrEqual(120_000);
+  });
+
   it("the lease is a constant of the function: it takes no lease argument (AC-D11)", async () => {
     await expectDbError(
       pgx.admin.execute(
-        sql`select * from claim_due_deliveries(10, ${t0.toISOString()}::timestamptz, 1)`,
+        sql`select * from claim_due_deliveries_at(10, ${t0.toISOString()}::timestamptz, 1)`,
       ),
-      /function claim_due_deliveries\(integer, timestamp with time zone, integer\) does not exist/,
+      /function claim_due_deliveries_at\(integer, timestamp with time zone, integer\) does not exist/,
     );
     // And a claim lasts 120 seconds whatever the caller wants.
     const o = await org("Constant2", 1);
-    await claimDueDeliveries(app, 1, at(1_000_000));
+    await claimDueDeliveriesAt(pgx.admin, 1, at(1_000_000));
     const claimed = (await rows(o.id)).find((r) => r.status === "claimed");
     expect(claimed?.nextAttemptAt?.getTime()).toBe(at(1_000_000 + 120_000).getTime());
   });
@@ -105,7 +124,7 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
     const off = await org("Off", 2);
     const on = await org("On", 1);
     await withOrg(app, off.id, (tx) => setWebhookEndpointActive(tx, off.endpoint, off.user, false));
-    const claims = await claimDueDeliveries(app, 10, at(10_000));
+    const claims = await claimDueDeliveriesAt(pgx.admin, 10, at(10_000));
     expect(claims.map((c) => c.orgId)).toEqual([on.id]);
     const closed = (await rows(off.id)).filter((r) => r.seq === 1);
     expect(closed).toHaveLength(2);
@@ -119,26 +138,26 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
     expect((await rows(off.id)).some((r) => r.status === "claimed")).toBe(false);
     // Switched on again later, only a new event is claimed; the closed ones stay closed.
     await withOrg(app, off.id, (tx) => setWebhookEndpointActive(tx, off.endpoint, off.user, true));
-    expect(await claimDueDeliveries(app, 10, at(20_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(pgx.admin, 10, at(20_000))).toEqual([]);
     await withOrg(app, off.id, (tx) =>
       enqueueEvent(tx, off.id, { id: uuidv7(), type: "com.levyrail.tax.determined" }, at(30_000)),
     );
-    const fresh = await claimDueDeliveries(app, 10, at(30_000));
+    const fresh = await claimDueDeliveriesAt(pgx.admin, 10, at(30_000));
     expect(fresh.map((c) => [c.orgId, c.seq])).toEqual([[off.id, 1]]);
   });
 
   it("an org has at most 20 in flight, and another org is still served (AC-D8)", async () => {
     const big = await org("Big", 30);
     const small = await org("Small", 1);
-    const first = await claimDueDeliveries(app, 100, t0);
+    const first = await claimDueDeliveriesAt(pgx.admin, 100, t0);
     expect(first.filter((c) => c.orgId === big.id)).toHaveLength(20);
     expect(first.filter((c) => c.orgId === small.id)).toHaveLength(1);
     // 20 are in flight and 10 are due: a page of 5 takes none of Big's, but a later org still gets in.
     const late = await org("Late", 1);
-    const second = await claimDueDeliveries(app, 5, at(1_000));
+    const second = await claimDueDeliveriesAt(pgx.admin, 5, at(1_000));
     expect(second.map((c) => c.orgId)).toEqual([late.id]);
     // The lease ends, the 20 are closed unknown, and the other 10 are due again.
-    const third = await claimDueDeliveries(app, 100, at(125_000));
+    const third = await claimDueDeliveriesAt(pgx.admin, 100, at(125_000));
     expect(third.filter((c) => c.orgId === big.id)).toHaveLength(10);
     const unknowns = (await rows(big.id)).filter((r) => r.status === "unknown");
     expect(unknowns).toHaveLength(20);
@@ -149,7 +168,7 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
     const o = await org("Race", 40);
     const other = await org("Calm", 3);
     const batches = await Promise.all(
-      Array.from({ length: 6 }, () => claimDueDeliveries(app, 15, at(500_000))),
+      Array.from({ length: 6 }, () => claimDueDeliveriesAt(pgx.admin, 15, at(500_000))),
     );
     const mine = batches.flat().filter((c) => c.orgId === o.id);
     // Exactly the cap: not more (two claims never pass it together) and not less (a claim that
@@ -164,7 +183,9 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
     expect(new Set(calm.map((c) => c.outboxEventId)).size).toBe(calm.length);
     expect(calm).toHaveLength(3);
     // The cap is full: a later claim takes nothing more of this org.
-    const rest = (await claimDueDeliveries(app, 100, at(501_000))).filter((c) => c.orgId === o.id);
+    const rest = (await claimDueDeliveriesAt(pgx.admin, 100, at(501_000))).filter(
+      (c) => c.orgId === o.id,
+    );
     expect(rest).toEqual([]);
   });
 
@@ -191,7 +212,7 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
       waiting = (r as { rows: { n: number }[] }).rows[0]?.n ?? 0;
       if (waiting === 0) await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    const claim = claimDueDeliveries(app, 100, at(10_000));
+    const claim = claimDueDeliveriesAt(pgx.admin, 100, at(10_000));
     for (let i = 0; i < 400; i++) {
       const r: unknown = await pgx.admin.execute(
         sql`select count(*)::int as n from pg_stat_activity
@@ -206,18 +227,18 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
     const mine = await claim;
     expect(mine.map((c) => c.orgId)).toEqual([held.id]);
     // The next claim takes the late org, up to its cap.
-    const next = await claimDueDeliveries(app, 100, at(11_000));
+    const next = await claimDueDeliveriesAt(pgx.admin, 100, at(11_000));
     expect(next.filter((c) => c.orgId === late.id)).toHaveLength(20);
   });
 
   it("the function closes only what is past its lease and never touches another org's rows", async () => {
     const a = await org("TwoA", 1);
     const b = await org("TwoB", 1);
-    await claimDueDeliveries(app, 10, at(2_000_000));
+    await claimDueDeliveriesAt(pgx.admin, 10, at(2_000_000));
     // Org B's claim is made later: its lease has not ended when A's has.
     const lateB = await org("TwoLate", 1);
-    await claimDueDeliveries(app, 10, at(2_100_000));
-    await claimDueDeliveries(app, 10, at(2_000_000 + 125_000));
+    await claimDueDeliveriesAt(pgx.admin, 10, at(2_100_000));
+    await claimDueDeliveriesAt(pgx.admin, 10, at(2_000_000 + 125_000));
     expect((await rows(a.id)).at(-1)?.status).toBe("unknown");
     expect((await rows(b.id)).at(-1)?.status).toBe("unknown");
     const l = await rows(lateB.id);

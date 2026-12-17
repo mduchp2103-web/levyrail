@@ -154,15 +154,29 @@ export interface ClaimedDelivery {
  * deliveries of one org are in flight; a delivery of an inactive endpoint is closed `failed` /
  * `endpoint_inactive` with no request. Run it in a READ COMMITTED transaction (the default).
  */
-export async function claimDueDeliveries(
+export async function claimDueDeliveries(db: Db, limit: number): Promise<ClaimedDelivery[]> {
+  return claimRows(await db.execute(sql`select * from claim_due_deliveries(${limit}::int)`));
+}
+
+/**
+ * The same claim at a time the caller names. The function behind it has no grant for the runtime
+ * roles (a worker's clock must not decide who is late), so only the owner can call it: tests,
+ * to move the clock.
+ */
+export async function claimDueDeliveriesAt(
   db: Db,
   limit: number,
   now: Date,
 ): Promise<ClaimedDelivery[]> {
-  const result: unknown = await db.execute(
-    sql`select * from claim_due_deliveries(${limit}::int, ${now.toISOString()}::timestamptz)`,
+  return claimRows(
+    await db.execute(
+      sql`select * from claim_due_deliveries_at(${limit}::int, ${now.toISOString()}::timestamptz)`,
+    ),
   );
-  return (
+}
+
+const claimRows = (result: unknown): ClaimedDelivery[] =>
+  (
     result as {
       rows: {
         delivery_id: string;
@@ -181,7 +195,6 @@ export async function claimDueDeliveries(
     seq: r.seq,
     attempt: r.attempt,
   }));
-}
 
 /** First retry after 30 s, then doubling: 30 s, 1 min, 2 min, … */
 export const RETRY_BASE_SECONDS = 30;
