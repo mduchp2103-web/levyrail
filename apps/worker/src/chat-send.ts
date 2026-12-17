@@ -15,6 +15,7 @@ import {
   verificationMismatches,
   withOrg,
 } from "@levyrail/db";
+import { buildWeeklyMail } from "./weekly-email.js";
 import {
   type DeliveryAttempt,
   type TelegramMessage,
@@ -39,12 +40,27 @@ import {
 /** One `sendMessage` to one private chat. It reports what happened and never throws on purpose. */
 export type TelegramSend = (chatId: string, message: TelegramMessage) => Promise<DeliveryAttempt>;
 
+/** One plain-text e-mail to one address. `idempotencyKey` is the delivery's id, the same on every try. */
+export interface MailMessage {
+  readonly to: string;
+  readonly subject: string;
+  readonly text: string;
+  readonly idempotencyKey: string;
+}
+
+/** One send through the e-mail provider. It reports what happened and never throws on purpose. */
+export type EmailSend = (mail: MailMessage) => Promise<DeliveryAttempt>;
+
 export interface ChatSendDeps {
   readonly db: Db;
   /** Absent: no bot token is configured and every Telegram delivery ends `channel_not_available`. */
   readonly telegram?: TelegramSend | undefined;
+  /** Absent: no e-mail provider is configured and every weekly report ends `channel_not_available`. */
+  readonly email?: EmailSend | undefined;
   /** `LEVYRAIL_APP_ORIGIN`: `https://app.example.com`, no trailing slash. */
   readonly dashboardOrigin: string;
+  /** The clock of the weekly report's week; replaced only in tests. */
+  readonly now?: () => Date;
 }
 
 export interface ChatSendReport {
@@ -209,7 +225,47 @@ const ALERT_KINDS: ReadonlySet<string> = new Set([
   "kill_switch_on",
 ]);
 
+/**
+ * The weekly report e-mail (ADR-027 §2.5). Same rules as a chat message: the claim is the record of
+ * the attempt, `retry` only when nothing left this process or the provider proved nothing was sent,
+ * and a call that threw or was cut is `unknown`, never repeated (a second mail is a second disclosure).
+ */
+async function weeklyVerdict(
+  deps: ChatSendDeps,
+  d: ClaimedChatDelivery,
+): Promise<ChatDeliveryVerdict> {
+  const send = deps.email;
+  if (send === undefined) return { result: "failed", reason: "channel_not_available" };
+  let mail: Awaited<ReturnType<typeof buildWeeklyMail>>;
+  try {
+    mail = await buildWeeklyMail(
+      deps.db,
+      d.orgId,
+      (deps.now ?? (() => new Date()))(),
+      deps.dashboardOrigin,
+    );
+  } catch {
+    // Nothing left this process.
+    return { result: "retry", reason: "not_attempted" };
+  }
+  if (mail === null) return { result: "failed", reason: "unrenderable" };
+  let attempt: DeliveryAttempt;
+  try {
+    attempt = await send({
+      to: d.destination,
+      subject: mail.subject,
+      text: mail.text,
+      idempotencyKey: d.deliveryId,
+    });
+  } catch {
+    // The call was started and its fate is not known.
+    attempt = { provider: "email", outcome: "network_error", stage: "after_connect" };
+  }
+  return verdictFrom(attempt);
+}
+
 async function verdictOf(deps: ChatSendDeps, d: ClaimedChatDelivery): Promise<ChatDeliveryVerdict> {
+  if (d.channel === "email" && d.kind === "weekly_report") return weeklyVerdict(deps, d);
   const send = deps.telegram;
   // Slack and e-mail have no sender yet: prompts and alerts alike end here (a follow-up).
   if (d.channel !== "telegram" || send === undefined)
@@ -245,6 +301,11 @@ async function verdictOf(deps: ChatSendDeps, d: ClaimedChatDelivery): Promise<Ch
     // The call was started and its fate is not known.
     attempt = { provider: "telegram", outcome: "network_error", stage: "after_connect" };
   }
+  return verdictFrom(attempt);
+}
+
+/** What `classifyDelivery` concluded, in the shape the queue writes. */
+function verdictFrom(attempt: DeliveryAttempt): ChatDeliveryVerdict {
   const v = classifyDelivery(attempt);
   if (v.result === "sent")
     return v.messageRef === undefined
