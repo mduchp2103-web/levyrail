@@ -156,7 +156,7 @@ export function registerWebhookDeliveryRoutes(
       hit = await rateLimitHit(deps.db, `webhook_send:${orgId}`, MINUTE, SENDS_PER_ORG_PER_MINUTE);
     } catch {
       // The limiter's store cannot be read: nothing is written (spec §4.19).
-      return problemResponse(c, "service_unavailable");
+      return problemResponse(c, "service_unavailable", {}, { "Retry-After": "30" });
     }
     return hit.allowed ? null : tooMany(hit, now(), MINUTE);
   };

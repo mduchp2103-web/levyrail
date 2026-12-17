@@ -416,6 +416,8 @@ describe("the limit shared by test and resend (10 a minute per org)", () => {
     await t.db.execute(sql`drop function rate_limit_hit(text, integer, integer)`);
     for (const r of [await ping(a), await resend(a)]) {
       expect([r.status, (await problem(r)).code]).toEqual([503, "service_unavailable"]);
+      // The contract: every 503 but the kill switch's carries Retry-After (seconds).
+      expect(r.headers.get("Retry-After")).toBe("30");
     }
     expect(store.calls).toEqual([]);
   });
