@@ -190,6 +190,20 @@ export const TOOL_INPUTS = {
   },
 } as const satisfies Record<string, ToolInputObject>;
 
+/**
+ * The data is shared by two packages that build their schemas from it, so a consumer must not be
+ * able to change it: `as const` is a compile-time promise only. Every object and array is frozen,
+ * at every depth, once, when the module loads. A regular expression and a function are left as
+ * they are (a pattern has no `g` or `y` flag, so it keeps no state).
+ */
+function deepFreeze(value: unknown): void {
+  if (value === null || typeof value !== "object" || value instanceof RegExp) return;
+  for (const v of Object.values(value)) deepFreeze(v);
+  Object.freeze(value);
+}
+deepFreeze(LIST_FILTERS);
+deepFreeze(TOOL_INPUTS);
+
 export type ToolName = keyof typeof TOOL_INPUTS;
 
 /** The parsed value of a field, as a builder's schema gives it. */

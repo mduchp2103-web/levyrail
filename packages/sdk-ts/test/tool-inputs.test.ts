@@ -1,7 +1,13 @@
 // The six tools' inputs as data (ADR-024 §2.2): the one module the MCP server (zod 4) and the
 // AgentKit provider (zod 3) build their schemas from.
 import { describe, expect, it } from "vitest";
-import { TOOL_INPUTS, type ToolInputField, type ToolInputObject } from "../src/index.js";
+import {
+  AMOUNT_MICROS,
+  LIST_FILTERS,
+  TOOL_INPUTS,
+  type ToolInputField,
+  type ToolInputObject,
+} from "../src/index.js";
 
 const names = (o: ToolInputObject, path = ""): string[] =>
   Object.entries(o.fields).flatMap(([k, f]: [string, ToolInputField]) => [
@@ -60,5 +66,47 @@ describe("TOOL_INPUTS", () => {
     expect(check({ state: "reported", items: [item("9223372036854775808")] })).toEqual([
       "amount_micros is at most 9223372036854775807",
     ]);
+  });
+});
+
+describe("the data cannot be changed by a consumer (two packages share it)", () => {
+  const frozenAll = (v: unknown, path: string): string[] => {
+    if (v === null || typeof v !== "object" || v instanceof RegExp) return [];
+    return [
+      ...(Object.isFrozen(v) ? [] : [path]),
+      ...Object.entries(v).flatMap(([k, x]) => frozenAll(x, `${path}.${k}`)),
+    ];
+  };
+
+  it("every object and array of TOOL_INPUTS and LIST_FILTERS is frozen, at every depth", () => {
+    expect(frozenAll(TOOL_INPUTS, "TOOL_INPUTS")).toEqual([]);
+    expect(frozenAll(LIST_FILTERS, "LIST_FILTERS")).toEqual([]);
+  });
+
+  it("adding a field or an enum value throws, and the data stays as it was", () => {
+    const before = JSON.stringify([TOOL_INPUTS, LIST_FILTERS]);
+    expect(() => {
+      (TOOL_INPUTS.report_result.fields as Record<string, unknown>)["org_id"] = { type: "string" };
+    }).toThrow(TypeError);
+    expect(() => (LIST_FILTERS.execution_mode as unknown as string[]).push("evil")).toThrow(
+      TypeError,
+    );
+    expect(JSON.stringify([TOOL_INPUTS, LIST_FILTERS])).toBe(before);
+  });
+});
+
+describe("the money fields use the pattern of a whole number of micro-units (rule 1)", () => {
+  it("both amounts are strings with AMOUNT_MICROS", () => {
+    const found: unknown[] = [];
+    const walk = (o: ToolInputObject): void => {
+      for (const [k, f] of Object.entries(o.fields)) {
+        if (/amount_micros$/.test(k)) found.push(f);
+        if (f.type === "object") walk(f);
+        if (f.type === "array") walk(f.items);
+      }
+    };
+    for (const o of Object.values(TOOL_INPUTS) as ToolInputObject[]) walk(o);
+    expect(found.length).toBeGreaterThanOrEqual(2);
+    for (const f of found) expect(f).toMatchObject({ type: "string", pattern: AMOUNT_MICROS });
   });
 });

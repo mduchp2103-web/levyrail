@@ -1,9 +1,9 @@
 /**
  * The tools' input schemas in zod 4, built from the one data module of `@levyrail/sdk`
- * (ADR-024 §2.2). `@levyrail/agentkit` builds the same inputs in zod 3 from the same data; a test
- * there checks that the two accept and refuse the same table and give the same JSON Schema. Each
- * object refuses fields it does not name; a check of the data module becomes one `custom` issue
- * per message.
+ * (ADR-024 §2.2). `@levyrail/agentkit` (ADR-024 step 2b) builds the same inputs in zod 3 from the
+ * same data, and a test there will check that the two accept and refuse the same table and give the
+ * same JSON Schema. Each object refuses fields it does not name; a check of the data module becomes
+ * one `custom` issue per message.
  */
 import {
   TOOL_INPUTS,
