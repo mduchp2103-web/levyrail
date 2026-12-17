@@ -1,7 +1,8 @@
 // api-spec §4.12b and the contract (`openapi-review.test.ts`): the `503` of `GET /v1/report/export`
 // when the limiter store cannot be read carries `Retry-After` (every 503 but the kill switch's does).
 // A new file: the merged `report-export.test.ts` checks the status and the code of this case and stays
-// as it is (hard rule 9). PGlite with all migrations; one org.
+// as it is (hard rule 9). PGlite with all migrations; one org: the route refuses before any tenant
+// read, and the two-tenant cases of the route are in `report-export.test.ts`.
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
