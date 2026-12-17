@@ -9,6 +9,7 @@ import {
 } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import type { ChatSendReport } from "./chat-send.js";
+import type { WeeklyQueueReport } from "./weekly-report.js";
 import type { WebhookSendReport } from "./webhook-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
@@ -78,6 +79,15 @@ export interface ChatSendSettings {
   readonly stopWaitMs?: number;
 }
 
+/** The weekly report is queued at start-up and then at most once per this interval, single flight. */
+export const WEEKLY_QUEUE_EVERY_MS = 600_000;
+
+/** The queueing of the weekly report e-mails (ADR-027 §2.3): idempotent, one transaction per org. */
+export interface WeeklyQueueSettings {
+  /** One pass over the orgs (`queueWeeklyReports`). */
+  readonly run: (db: Db) => Promise<WeeklyQueueReport>;
+}
+
 /** Webhook deliveries are sent at start-up and then at most once per this interval, single flight. */
 export const WEBHOOK_SEND_EVERY_MS = 2_000;
 /** On stop, the loop waits this long for a pass in flight (a request has a 10-second deadline). */
@@ -116,6 +126,11 @@ export interface LoopSettings {
    */
   readonly chat?: ChatSendSettings;
   /**
+   * When set, the loop starts a queueing pass of the weekly report before a claim, at most once per
+   * `WEEKLY_QUEUE_EVERY_MS` and never while one is running. The loop does not wait for it.
+   */
+  readonly weekly?: WeeklyQueueSettings;
+  /**
    * When set, the loop starts a pass of the webhook sender before a claim, at most once per
    * `WEBHOOK_SEND_EVERY_MS` and never while one is running. The loop does not wait for it.
    */
@@ -142,7 +157,14 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 /** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
 function report(
   what:
-    "claim" | "job" | "housekeeping" | "anomaly scan" | "chat send" | "webhook send" | "signing",
+    | "claim"
+    | "job"
+    | "housekeeping"
+    | "anomaly scan"
+    | "chat send"
+    | "webhook send"
+    | "weekly queue"
+    | "signing",
   e: unknown,
   kind?: string,
 ): void {
@@ -189,6 +211,9 @@ export async function runLoop(
   // The pass in flight, if any: single flight, so a slow provider costs one pass, never one per
   // poll, and two passes never hold claims of the same queue at once.
   let sending: Promise<void> | undefined;
+  let lastQueued: number | undefined;
+  // The queueing pass in flight, if any: single flight, as for the chat sender.
+  let queueing: Promise<void> | undefined;
   // The same for the webhook pass: a slow receiver costs one pass, never one per poll, and two
   // passes never hold the claims of the same deliveries at once.
   let sendingHooks: Promise<void> | undefined;
@@ -237,6 +262,31 @@ export async function runLoop(
           })
           .finally(() => {
             sending = undefined;
+          });
+      }
+    }
+    const wk = settings.weekly;
+    if (wk !== undefined && queueing === undefined) {
+      const at = deps.now().getTime();
+      // One attempt per interval; a clock that stepped backwards queues again at once.
+      if (lastQueued === undefined || at - lastQueued >= WEEKLY_QUEUE_EVERY_MS || at < lastQueued) {
+        lastQueued = at;
+        // Never a gate for the jobs. The line holds counts only (never an address or an org) and
+        // is written only when a row was queued or an org failed; a failure is said once, by class,
+        // and the next interval tries again (queueing a week twice inserts nothing).
+        queueing = wk
+          .run(deps.db)
+          .then((r) => {
+            if (r.queued > 0 || r.failedOrgs > 0)
+              console.log(
+                `worker weekly report queue: orgs=${String(r.orgs)} queued=${String(r.queued)} failed_orgs=${String(r.failedOrgs)}`,
+              );
+          })
+          .catch((e: unknown) => {
+            report("weekly queue", e);
+          })
+          .finally(() => {
+            queueing = undefined;
           });
       }
     }
