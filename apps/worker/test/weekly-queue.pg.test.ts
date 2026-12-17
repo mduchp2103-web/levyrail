@@ -62,7 +62,37 @@ describePg("queueing the weekly report as the worker (real Postgres)", () => {
     ).toBe(r.queued);
   });
 
+  it("inside the window the rows are exactly one per listening org, none for the others, and a second call adds none", async () => {
+    // The pass above runs at the database's clock, which is outside the window on most days, so
+    // the shape of the rows is driven at a fixed Tuesday through the owner-only variant.
+    await pgx.admin.execute(sql`delete from chat_deliveries where kind = 'weekly_report'`);
+    const at = "2026-12-15T10:00:00Z";
+    const queue = async (org: string | undefined) =>
+      (
+        await queryRows<{ n: number }>(
+          pgx.admin,
+          sql`select queue_weekly_report_at(${org}::uuid, ${at}::timestamptz) as n`,
+        )
+      )[0]?.n;
+    expect(await queue(orgs[0])).toBe(1);
+    expect(await queue(orgs[1])).toBe(1);
+    // C has an address that does not list the report and one that is switched off: nothing.
+    expect(await queue(orgs[2])).toBe(0);
+    expect(await queue(orgs[0])).toBe(0);
+    const rows = await queryRows<{ org_id: string; destination: string }>(
+      pgx.admin,
+      sql`select org_id, destination from chat_deliveries where kind = 'weekly_report' order by destination`,
+    );
+    expect(rows).toEqual([
+      { org_id: orgs[0], destination: "a@a.example" },
+      { org_id: orgs[1], destination: "b@b.example" },
+    ]);
+  });
+
   it("the web's role cannot queue or list (only the worker runs the two functions)", async () => {
-    await expect(queueWeeklyReports(pgx.app)).rejects.toThrow(/Failed query|permission denied/);
+    const err: unknown = await queueWeeklyReports(pgx.app).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    // drizzle wraps every failure as "Failed query": the permission is in the cause.
+    expect(String((err as Error).cause)).toMatch(/permission denied for function/);
   });
 });
