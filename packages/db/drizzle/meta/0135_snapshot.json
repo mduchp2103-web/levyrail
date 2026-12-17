@@ -1,5 +1,5 @@
 {
-  "id": "8bb0c970-bee4-4d54-8817-feb041f5126a",
+  "id": "110c003c-6e9b-4e64-bba7-04ec4e161989",
   "prevId": "f2fccdbc-459a-4569-8780-77c7629e0239",
   "version": "7",
   "dialect": "postgresql",
@@ -8404,6 +8404,27 @@
         }
       },
       "indexes": {
+        "outbox_deliveries_endpoint_recorded_idx": {
+          "name": "outbox_deliveries_endpoint_recorded_idx",
+          "columns": [
+            {
+              "expression": "endpoint_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "outbox_deliveries_due_idx": {
           "name": "outbox_deliveries_due_idx",
           "columns": [

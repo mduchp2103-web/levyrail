@@ -1,3 +1,5 @@
+CREATE INDEX "outbox_deliveries_endpoint_recorded_idx" ON "outbox_deliveries" USING btree ("endpoint_id","recorded_at" DESC NULLS LAST);
+--> statement-breakpoint
 -- ADR-028 §2.5 "A failing endpoint stops", AC-D6: after 50 deliveries in a row of one endpoint that
 -- end `failed` or `unknown`, counted from the endpoint's latest `created` or `activated` event, the
 -- endpoint is switched off with a `webhook_endpoint_events` row of the kind `auto_deactivated` (no
@@ -10,7 +12,11 @@
 -- (`webhook.ping`), a delivery closed `endpoint_inactive`, a pair that a person's resend has made
 -- pending again (its current row is not final), anything recorded before the latest `created` or
 -- `activated` event. One `delivered` among the latest 50 keeps the endpoint on.
--- Any caller may ask: it acts only on a streak that is already in the log, and says whether it did.
+-- Only the worker role may call it (the API role cannot: the endpoint comes from an id, not from a
+-- credential). The index below lets the count read the endpoint's newest rows instead of the table,
+-- because the count runs under the org lock after every failed or unknown delivery.
+-- `since` is the database clock and `recorded_at` is the sender's clock: a sender clock that runs ahead
+-- can count a few seconds of failures that precede a person's switch-on (ADR-028 §2.5 note).
 CREATE FUNCTION stop_failing_webhook_endpoint(p_endpoint uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -63,4 +69,4 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION stop_failing_webhook_endpoint(uuid) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION stop_failing_webhook_endpoint(uuid) TO levyrail_app;
+GRANT EXECUTE ON FUNCTION stop_failing_webhook_endpoint(uuid) TO levyrail_worker;

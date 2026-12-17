@@ -207,7 +207,6 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "start_call(uuid)",
   "start_chat_link(uuid, text, text, interval)",
   "start_email_check(uuid, text, text, interval)",
-  "stop_failing_webhook_endpoint(uuid)",
   "take_action_quota(integer)",
   "wallet_hold(uuid)",
   "vat_as_of(uuid)",

@@ -16,7 +16,7 @@ import {
   withOrg,
 } from "../src/index.js";
 import { createOrg, createUser } from "./fixtures.js";
-import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
+import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 const kek = kekFromBytes(randomBytes(32));
 const t0 = new Date("2026-12-17T10:00:00Z");
@@ -24,7 +24,10 @@ const t0 = new Date("2026-12-17T10:00:00Z");
 describePg("a failing endpoint stops (real Postgres, ADR-028 §2.5)", () => {
   let pgx: FreshPostgres;
   let app: Db;
+  // Each row gets its own millisecond, so no two rows tie on `recorded_at`.
+  let tick = 0;
   beforeEach(async () => {
+    tick = 0;
     pgx = await freshPostgres();
     app = pgx.app;
   });
@@ -50,7 +53,7 @@ describePg("a failing endpoint stops (real Postgres, ADR-028 §2.5)", () => {
     await withOrg(app, o.id, (tx) =>
       enqueueEvent(tx, o.id, { id: evId, type: over.type ?? "com.levyrail.payment.settled" }, t0),
     );
-    const at = over.at ?? new Date(Date.now() + 200);
+    const at = over.at ?? new Date(Date.now() + 100 + tick++);
     await pgx.admin.execute(
       sql`insert into outbox_deliveries (id, org_id, outbox_event_id, endpoint_id, seq, attempt, status,
                                          error, recorded_at, delivered_at)
@@ -105,8 +108,11 @@ describePg("a failing endpoint stops (real Postgres, ADR-028 §2.5)", () => {
     for (let i = 0; i < 60; i++) await final(a, "failed", { error: "endpoint_inactive" });
     expect(await stop(a)).toBe(false);
     expect(await active(a)).toBe(true);
-    // 25 more failures after the delivered one make 50 failures since it.
-    for (let i = 0; i < 26; i++) await final(a, "failed");
+    // The delivered one sits at place 25 + 24 + 1 from the newest: 25 more failures keep it inside the
+    // latest 50, the 26th pushes it out.
+    for (let i = 0; i < 25; i++) await final(a, "failed");
+    expect(await stop(a)).toBe(false);
+    await final(a, "failed");
     expect(await stop(a)).toBe(true);
   });
 
@@ -142,8 +148,63 @@ describePg("a failing endpoint stops (real Postgres, ADR-028 §2.5)", () => {
     expect(await stop(a)).toBe(true);
   });
 
-  it("an unknown endpoint is false, and the app role may call it while another transaction mode is refused", async () => {
+  it("the API role cannot call it, so one org's request can never switch off another org's endpoint", async () => {
+    const a = await org("Zeta");
+    const b = await org("Eta");
+    for (let i = 0; i < 50; i++) await final(b, "failed");
+    await expectDbError(
+      withOrg(app, a.id, (tx) => stopFailingEndpoint(tx, b.endpoint)),
+      /permission denied/i,
+    );
+    expect(await active(b)).toBe(true);
     expect(await stopFailingEndpoint(pgx.worker, uuidv7())).toBe(false);
-    expect(await stopFailingEndpoint(pgx.app, uuidv7())).toBe(false);
+  });
+
+  it("another transaction mode is refused, and a function in pg_temp does not take its place", async () => {
+    const a = await org("Theta");
+    for (let i = 0; i < 50; i++) await final(a, "failed");
+    await expectDbError(
+      pgx.worker.transaction((tx) => stopFailingEndpoint(tx, a.endpoint), {
+        isolationLevel: "repeatable read",
+      }),
+      /READ COMMITTED/,
+    );
+    expect(await active(a)).toBe(true);
+    // A temporary table of the same name as a table the function reads does not shadow it.
+    await pgx.worker.transaction(async (tx) => {
+      await tx.execute(sql`create temp table outbox_deliveries (status text, endpoint_id uuid)`);
+      expect(await stopFailingEndpoint(tx, a.endpoint)).toBe(true);
+    });
+    expect(await active(a)).toBe(false);
+  });
+
+  it("parallel calls switch it off once, and a call racing a person's switch-off or switch-on stays consistent", async () => {
+    const a = await org("Iota");
+    for (let i = 0; i < 50; i++) await final(a, "failed");
+    const many = await Promise.all([1, 2, 3, 4].map(() => stop(a)));
+    expect(many.filter(Boolean)).toHaveLength(1);
+    expect((await events(a)).filter((e) => e.kind === "auto_deactivated")).toHaveLength(1);
+
+    // The rows are older than the person's switch-on below: the call that races it never undoes it.
+    await new Promise((r) => setTimeout(r, 300));
+    const [, again] = await Promise.all([
+      withOrg(app, a.id, (tx) => setWebhookEndpointActive(tx, a.endpoint, a.user, true)),
+      stop(a),
+    ]);
+    expect(again).toBe(false);
+    expect(await active(a)).toBe(true);
+    expect((await events(a)).filter((e) => e.kind === "auto_deactivated")).toHaveLength(1);
+
+    // A person's switch-off racing a call on a streak of 50: one deactivating event, never two.
+    await new Promise((r) => setTimeout(r, 300));
+    for (let i = 0; i < 50; i++) await final(a, "unknown");
+    await Promise.all([
+      withOrg(app, a.id, (tx) => setWebhookEndpointActive(tx, a.endpoint, a.user, false)),
+      stop(a),
+    ]);
+    expect(await active(a)).toBe(false);
+    expect(
+      (await events(a)).filter((e) => e.kind === "auto_deactivated" || e.kind === "deactivated"),
+    ).toHaveLength(2); // the first auto_deactivated, and exactly one of the two racers
   });
 });
