@@ -1,0 +1,69 @@
+# Landing sections: outline for the redesign
+
+Status: draft for C12 (design lead) and the maintainer. Owner: C6 (text and structure); C12 owns the
+visuals, tokens and components (`docs/design/README.md`). Scope: `infra/landing/public/index.html`,
+redesign window 23–28/12, desktop first (1280–1440 px), phone still good. Every section is one short
+heading, one line, and one visual that moves. The current page has 11 sections and about 900 words
+in `<main>`; the target is 8 sections and under 250 words of visible body text.
+
+## Rules every section follows
+
+- Each sentence is true on production on the day it is published (CLAUDE.md rule 10;
+  `docs/marketing/differentiators.md` "General rules for every theme"; `claims-audit.md`).
+- A section, tile or logo whose gate is not met is **not in the HTML at all**: not hidden, not
+  greyed out, not "coming soon".
+- Visuals show the product with sample data and say so ("Illustration · sample data"), as the
+  current hero receipt does. No customer names, no numbers that are not measured, no logos of AI
+  agent products (#1472), no GitHub links.
+- Motion: `transform` and `opacity` only, duration tokens, the final frame under
+  `prefers-reduced-motion: reduce`. No layout shift. Lighthouse desktop ≥ 95, mobile ≥ 85.
+- CSP stays `script-src 'self'; style-src 'self'`: no inline style or script. Any script is one file
+  under `infra/landing/public/`.
+- The landing is a separate static site. The tokens live in `apps/web/src/design/tokens.css`; C12
+  decides how the landing gets them (a copied file checked by a test that it matches, or a build
+  step). Open question for C12.
+
+## Sections, in order
+
+| #   | Section            | Heading (draft)                                            | One line (draft)                                                                                                                   | Moving visual                                                                                                       | Gate                                                                                      |
+| --- | ------------------ | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| 1   | Hero               | The maintainer's pick of the three options (ops #4)        | "Your agents ask Levyrail first: a person approves what matters, Levyrail checks the result, and each action ends in one receipt." | One action flows: propose → a person approves → Levyrail reads the result back → the receipt fills in. Sample data. | Live today, except "signed" on the receipt: add the signature line only with S1           |
+| 2   | The gap            | "Agents can act. Few tools show what really happened."     | "A log says a request was sent. A receipt says who allowed it, what it cost and whether it is there."                              | A log line that turns into a receipt with three answered rows                                                       | Live today                                                                                |
+| 3   | How it works       | "Approve before. Check after. One receipt."                | "Each step writes to the same record."                                                                                             | The five steps as a strip that lights up in turn (policy, approval, execution, verification, receipt)               | Live today                                                                                |
+| 4   | What sets it apart | "Built so you do not have to take an agent's word for it." | One line per tile, below                                                                                                           | A bento of tiles; each tile has its own small loop                                                                  | Per tile, below                                                                           |
+| 5   | Getting started    | "Connect an agent in three steps."                         | "Copy the install prompt, let your agent add Levyrail, approve its first action."                                                  | The three steps as the dashboard shows them, with the approve button pressed                                        | Live today; "in N minutes" only with C5's measured number                                 |
+| 6   | Works with         | "Works with"                                               | none                                                                                                                               | A strip of system names, plain text or the system's own mark where allowed                                          | Only systems run end to end on production (C2's list); none of the AI agent product names |
+| 7   | Pricing            | "Free during launch"                                       | "A daily limit on new actions. Paid plans are announced here before they apply."                                                   | None (static)                                                                                                       | Live today; the limit number only as the API states it                                    |
+| 8   | Call to action     | "Give your agents real work, and keep the receipts."       | none                                                                                                                               | None (static); a sticky CTA on phones                                                                               | Sign up → `/sign-up` today; account creation at launch                                    |
+
+FAQ, the comparison table and "who it is for" move to their own pages (`/faq`, `/levyrail-vs-*`,
+`/how-it-works`), which already exist; the home page links to them from the footer and section 3.
+
+## Section 4 tiles (the differentiators)
+
+Each tile is one heading and one line, taken word for word from `docs/marketing/differentiators.md`,
+and appears only when its gate there is met on production.
+
+| Tile                       | Sentence in differentiators.md | Shown when             | Small visual                                       |
+| -------------------------- | ------------------------------ | ---------------------- | -------------------------------------------------- |
+| Checked at the source      | V1                             | V1 gate                | A post read back, "expected text found" appears    |
+| Verified means evidence    | V2                             | V2 gate                | The evidence row unfolds under VERIFIED            |
+| Signed receipts            | S1                             | S1 gate                | A signature line appears at the receipt's foot     |
+| Check it yourself, offline | S2                             | S2 gate                | A receipt checked with no network icon             |
+| Anchored on public chains  | A1                             | A1 gate (mainnet only) | A batch of receipts folds into one hash and a date |
+| x402 payments on chain     | X1 (X2 adds Solana)            | X1 gate                | A payment row turns from self-reported to verified |
+| Reports for your clients   | W1                             | W1 gate                | A monthly report under an agency's name            |
+| EU VAT information         | E1                             | E1 gate                | A receipt shows the rule row and rate              |
+| An open receipt standard   | R1                             | R1 gate                | The standard's page, with the verifier beside it   |
+
+Until at least three tiles are live, section 4 shows only the live ones in a single row; with none
+live, the section is not on the page.
+
+## What C6 needs from others
+
+- C12: the hero and the bento components on the landing, the token delivery for the static site, and
+  the visual review.
+- The maintainer: the hero headline pick.
+- C2: the end-to-end list for section 6. C5: the measured install time for section 5.
+- Each feature owner: a line on ops #4 when its gate is met on production, so the tile can be added
+  in the same release.
