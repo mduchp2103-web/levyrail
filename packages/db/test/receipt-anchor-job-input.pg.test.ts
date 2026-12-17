@@ -250,4 +250,26 @@ describePg("anchor_job_input (0133, real Postgres)", () => {
     expect(err).toBeInstanceOf(AnchorDbError);
     expect((err as AnchorDbError).code).toBe("23514");
   });
+
+  it("several open attempts come oldest first: a person's replacement on the nonce (§5.3 item 4)", async () => {
+    const { b } = await batch();
+    const send = await claimed(b, BASE);
+    const from = evm();
+    const first = await attempt(send, BASE, from, 0n);
+    await state(send, "sent", first, "true, null, null");
+    const replacement = (
+      await q<{ id: string }>(
+        "select record_anchor_manual($1, $2, 'replace', 'an operator', $3, null, $4, $5) as id",
+        [b, BASE, first, randomBytes(90), `0x${hex(32)}`],
+      )
+    ).rows[0]?.id;
+    await done(b, "anchor_check");
+    const check = await claimed(b, BASE, "anchor_check");
+    const rows = await input(check);
+    expect(rows.map((r) => [r.attempt_id, r.attempt, r.nonce])).toEqual([[first, 1, "0"], [replacement, 2, "0"]]); // prettier-ignore
+    const typed = await anchorJobInput(pgx.worker, { jobId: check.job, claimToken: check.token });
+    expect(typed.attempts.map((a) => [a.attemptId, a.attempt])).toEqual([[first, 1], [replacement, 2]]); // prettier-ignore
+    expect(typed.attempts[0]?.sentAt).toBeInstanceOf(Date);
+    expect(typed.attempts[1]?.sentAt).toBeNull();
+  });
 });

@@ -1,7 +1,9 @@
 -- ADR-023 §5.3, §6.1 (PR 4d, the send and check jobs): anchor_job_input, the one read the two jobs
 -- need. receipt_anchor_attempts has row-level security with no policy and no grant (§6.1), so the
 -- worker cannot list a job's attempts itself; this owner function does, behind the job's claim.
--- It writes nothing and changes no table, grant or receipt meaning.
+-- It writes nothing and changes no table, grant or receipt meaning. The claim check takes the
+-- job row FOR UPDATE (anchor_job_claim), so it runs in a read-write transaction and waits behind a
+-- concurrent state change of the same job; it takes no other lock.
 -- * Only levyrail_worker runs it, with a live claim of an anchor_send or anchor_check job
 --   (anchor_job_claim, 0123: 55P03 when gone). A build job is check_violation. The batch and the
 --   chain come from the job, never from a parameter.
@@ -9,9 +11,12 @@
 --   and the (batch, chain)'s attempts that are not final (anchor_attempt_final, 0125), oldest
 --   first, one row each. With none, one row with the batch fields and the attempt columns null.
 --   anchored is true when the (batch, chain) already has an anchored event: there is then nothing
---   to send or read, and no attempt row follows.
+--   to send or read, and no attempt row follows (anchor_attempt_final is true for every attempt of
+--   an anchored (batch, chain)).
 -- * The send job reads it first: a non-final attempt means a send job was reclaimed after
---   recording it, so the job records sent (p_sent false) and never sends again (rule 5). The
+--   recording it, so the job records sent (p_sent false) on the latest listed attempt and never
+--   sends again (rule 5). If that sent is refused (23514: the attempt has an event already), the
+--   job only finishes; it still never sends. The
 --   check job reads the attempts' transaction ids, and on Base the nonce and the record time (the
 --   24-hour clock of unknown), on Solana the last valid block height.
 -- * raw_tx is not returned: no job sends recorded bytes again (a rebroadcast is a person's step,
@@ -40,7 +45,6 @@ BEGIN
              a.sent_at AS o_sent
         FROM public.receipt_anchor_attempts a
        WHERE a.batch_id = j.batch_id AND a.chain = j.chain
-         AND NOT EXISTS (SELECT 1 FROM b WHERE b.b_done)
          AND NOT public.anchor_attempt_final(a.id)
     )
     SELECT j.chain, b.b_period, b.b_size, b.b_root, b.b_done, o.o_id, o.o_attempt, o.o_from,

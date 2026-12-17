@@ -312,6 +312,12 @@ export interface AnchorJobInput {
   readonly attempts: readonly AnchorOpenAttempt[];
 }
 
+const dateOf = (fn: string, v: string): Date => {
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw new Error(`${fn}: unexpected column type`);
+  return d;
+};
+
 const bigintOrNull = (fn: string, v: unknown): bigint | null => {
   const s = textOrNull(fn, v);
   if (s === null) return null;
@@ -364,8 +370,8 @@ export async function anchorJobInput(db: Db, claim: AnchorClaim): Promise<Anchor
           txId: text(fn, x.tx_id),
           nonce: bigintOrNull(fn, x.nonce),
           lastValidBlockHeight: bigintOrNull(fn, x.last_valid_block_height),
-          recordedAt: new Date(text(fn, x.recorded_at)),
-          sentAt: sent === null ? null : new Date(sent),
+          recordedAt: dateOf(fn, text(fn, x.recorded_at)),
+          sentAt: sent === null ? null : dateOf(fn, sent),
         };
       }),
   };

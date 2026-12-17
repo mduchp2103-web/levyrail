@@ -916,9 +916,10 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   `(batch, chain)` is `anchored`, and its attempts that are not final, oldest first: id, number,
   `from_address`, `tx_id`, nonce, `last_valid_block_height`, `recorded_at`, `sent_at`. It writes
   nothing, and returns no `raw_tx` (no job sends recorded bytes again). A build job is refused
-  (`check_violation`).
+  (`check_violation`). Its claim check takes the job row `FOR UPDATE`, as every claimed call does.
   - A send job that finds a non-final attempt was reclaimed after recording it: it records `sent`
-    with `p_sent` false and never sends (rule 5).
+    with `p_sent` false on the latest listed attempt and never sends (rule 5). If that `sent` is
+    refused (the attempt has an event already), the job only finishes; it still never sends.
   - A check job reads the listed transactions by their `tx_id`.
 
 ## 7. Rejected
