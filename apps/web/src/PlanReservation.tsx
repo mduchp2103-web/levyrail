@@ -164,7 +164,7 @@ export function PlanReservationPage({
         Tell us which plan you would want. This is not a payment and not a promise: nothing is
         charged, and no e-mail is sent now.
       </p>
-      <form noValidate onSubmit={(e) => void submit(e)}>
+      <form className="reserve-form" noValidate onSubmit={(e) => void submit(e)}>
         <label>
           E-mail
           <input
