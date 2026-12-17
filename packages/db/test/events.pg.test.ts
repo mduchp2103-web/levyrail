@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type Db,
-  claimDueDeliveries,
+  claimDueDeliveriesAt,
   enqueueEvent,
   kekFromBytes,
   outboxDeliveries,
@@ -43,12 +43,12 @@ describePg("outbox under concurrency and RLS (real Postgres)", () => {
 
   it("many workers claiming at once take every delivery exactly once", async () => {
     const batches = await Promise.all(
-      Array.from({ length: 6 }, () => claimDueDeliveries(app, 10, now)),
+      Array.from({ length: 6 }, () => claimDueDeliveriesAt(pgx.admin, 10, now)),
     );
     const claimed = batches.flat();
     expect(claimed).toHaveLength(20);
     expect(new Set(claimed.map((c) => c.outboxEventId)).size).toBe(20);
-    expect(await claimDueDeliveries(app, 10, now)).toEqual([]);
+    expect(await claimDueDeliveriesAt(pgx.admin, 10, now)).toEqual([]);
   });
 
   it("orgs are isolated and the logs cannot be changed", async () => {

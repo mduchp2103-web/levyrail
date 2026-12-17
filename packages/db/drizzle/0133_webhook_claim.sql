@@ -10,10 +10,14 @@
 --    and no request is made;
 --  * at most 20 deliveries of one org are in flight, counted under a lock on the org, with the
 --    org's candidates cut before the page limit so one org's backlog cannot starve the others.
+--  * the time is the database's: the runtime role calls `claim_due_deliveries(limit)`, which reads
+--    `clock_timestamp()` and passes it to `claim_due_deliveries_at(limit, now)`. The `_at` variant
+--    has no grant (owner only; tests use it): a worker whose clock runs ahead cannot close
+--    other workers' live claims as `lease_lost` or claim a retry before it is due.
 -- The old function has another signature (it took the lease), so it is dropped, not replaced.
 DROP FUNCTION IF EXISTS claim_due_deliveries(integer, timestamptz, integer);
 --> statement-breakpoint
-CREATE FUNCTION claim_due_deliveries(p_limit integer, p_now timestamptz)
+CREATE FUNCTION claim_due_deliveries_at(p_limit integer, p_now timestamptz)
 RETURNS TABLE (delivery_id uuid, org_id uuid, outbox_event_id uuid, endpoint_id uuid, seq integer, attempt integer)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -35,7 +39,7 @@ BEGIN
       USING ERRCODE = 'invalid_transaction_state';
   END IF;
   IF p_limit IS NULL OR p_limit < 1 OR p_now IS NULL THEN
-    RAISE EXCEPTION 'claim_due_deliveries: a limit of at least 1 and a time are required'
+    RAISE EXCEPTION 'claim_due_deliveries_at: a limit of at least 1 and a time are required'
       USING ERRCODE = 'invalid_parameter_value';
   END IF;
 
@@ -139,6 +143,12 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION claim_due_deliveries(integer, timestamptz) FROM PUBLIC;
+CREATE FUNCTION claim_due_deliveries(p_limit integer)
+RETURNS TABLE (delivery_id uuid, org_id uuid, outbox_event_id uuid, endpoint_id uuid, seq integer, attempt integer)
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT * FROM public.claim_due_deliveries_at(p_limit, clock_timestamp())
+$$;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION claim_due_deliveries(integer, timestamptz) TO levyrail_app;
+REVOKE ALL ON FUNCTION claim_due_deliveries_at(integer, timestamptz), claim_due_deliveries(integer) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION claim_due_deliveries(integer) TO levyrail_app;

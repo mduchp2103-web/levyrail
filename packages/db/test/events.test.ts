@@ -6,7 +6,7 @@ import {
   type OutboxEvent,
   type SendWebhook,
   type WebhookRequest,
-  claimDueDeliveries,
+  claimDueDeliveriesAt,
   deliver,
   enqueueEvent,
   inboxProcessed,
@@ -113,7 +113,7 @@ describe("outbox and webhook delivery", () => {
     };
     let now = t0;
     for (const expected of ["retry", "delivered"]) {
-      const [c] = await claimDueDeliveries(db, 10, now);
+      const [c] = await claimDueDeliveriesAt(db, 10, now);
       if (c === undefined) throw new Error("nothing due");
       expect(await deliver(db, kek, c, flaky, now)).toBe(expected);
       now = at(retryDelaySeconds(1) * 1000);
@@ -131,7 +131,7 @@ describe("outbox and webhook delivery", () => {
       expect(r.headers["webhook-id"]).toBe(ev.id);
     }
     expect(JSON.parse(seen[0]?.body ?? "{}")).toMatchObject({ id: ev.id });
-    expect(await claimDueDeliveries(db, 10, at(48 * 3_600_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(48 * 3_600_000))).toEqual([]);
   });
 
   it("a server answering 500 is retried on the exponential schedule, then marked failed", async () => {
@@ -150,7 +150,7 @@ describe("outbox and webhook delivery", () => {
     const waits: number[] = [];
     let last = "";
     for (let i = 0; i < 40; i++) {
-      const claims = await claimDueDeliveries(db, 10, now);
+      const claims = await claimDueDeliveriesAt(db, 10, now);
       if (claims.length === 0) {
         const rows = await db.select().from(outboxDeliveries);
         const next = rows
@@ -169,7 +169,7 @@ describe("outbox and webhook delivery", () => {
     expect(waits.slice(0, 5)).toEqual([30, 60, 120, 240, 480]);
     expect(waits.length).toBe(11);
     expect(now.getTime() - t0.getTime()).toBeLessThanOrEqual(24 * 3_600_000);
-    expect(await claimDueDeliveries(db, 10, at(72 * 3_600_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(72 * 3_600_000))).toEqual([]);
     const rows = (await db.select().from(outboxDeliveries)).filter((r) => r.orgId === o);
     expect(rows.at(-1)?.status).not.toBe("pending");
     expect(rows.some((r) => r.status === "failed" && r.statusCode === 500)).toBe(true);
@@ -186,11 +186,11 @@ describe("outbox and webhook delivery", () => {
       await createUser(db, o),
     );
     await enqueueEvent(db, o, event(), t0);
-    const [c1] = await claimDueDeliveries(db, 10, t0);
+    const [c1] = await claimDueDeliveriesAt(db, 10, t0);
     expect(c1?.attempt).toBe(1);
-    expect(await claimDueDeliveries(db, 10, at(60_000))).toEqual([]);
-    expect(await claimDueDeliveries(db, 10, at(121_000))).toEqual([]);
-    expect(await claimDueDeliveries(db, 10, at(3_600_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(60_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(121_000))).toEqual([]);
+    expect(await claimDueDeliveriesAt(db, 10, at(3_600_000))).toEqual([]);
     const rows = (await db.select().from(outboxDeliveries)).filter((r) => r.orgId === o);
     expect(rows.map((r) => [r.seq, r.status, r.error])).toEqual(
       expect.arrayContaining([[2, "unknown", "lease_lost"]]),
