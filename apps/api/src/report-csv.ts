@@ -60,3 +60,23 @@ export function writeCsv(header: readonly string[], rows: readonly (readonly Csv
   });
   return BOM + [line(header), ...rows.map(line)].join("\r\n");
 }
+
+/**
+ * The two cost cells of a row: the amount (an integer string of micro-units) and its currency.
+ * `cost_currency` is empty exactly when the amount is (ADR-027 §2.8): an unknown cost is two empty
+ * cells beside `cost_state` `pending`, never `0` (hard rule 7), and an amount without a currency
+ * is a defect.
+ */
+export function costCells(
+  amountMicros: string | null,
+  currency: string | null,
+): readonly [string | null, string | null] {
+  if (amountMicros === null) {
+    if (currency !== null) throw new RangeError("a currency without an amount");
+    return [null, null];
+  }
+  if (!/^(0|[1-9][0-9]{0,29})$/.test(amountMicros))
+    throw new RangeError("an amount is a whole number of micro-units, as a string");
+  if (currency === null || currency === "") throw new RangeError("an amount without a currency");
+  return [amountMicros, currency];
+}
