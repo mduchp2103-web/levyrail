@@ -17,7 +17,8 @@ const { jwks } = JSON.parse(
   readFileSync(new URL(fixture + "jws.json", import.meta.url), "utf8"),
 ) as { jwks: Record<string, unknown> };
 
-// The TypeScript and Python SDK suites run the same signature and receipt verdict vectors. These cases also check the execution
+// Shared signature vectors run in packages/sdk-ts/test/receipt-verify.test.ts
+// and sdks/python/tests/test_verify_receipt.py. These cases also check the execution
 // and verification status that a consumer actually receives with the verdict.
 describe("signed receipt versions (ADR-018)", () => {
   it.each([

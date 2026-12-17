@@ -15,16 +15,23 @@ describePg("receipt signing permissions (ADR-018a)", () => {
   });
 
   it.each(routines)("grants %s to the worker runtime only", async (routine) => {
-    const { rows } = await pg.adminPool.query<{ role: string; allowed: boolean }>(
-      `select role, has_function_privilege(role, $1, 'EXECUTE') as allowed
-         from unnest(array['levyrail_app', 'levyrail_auth', 'levyrail_worker']) as r(role)
-         order by role`,
+    const { rows } = await pg.adminPool.query<{ role: string }>(
+      `select rolname as role
+         from pg_catalog.pg_roles
+        where left(rolname, length('levyrail_')) = 'levyrail_'
+          and has_function_privilege(rolname, $1, 'EXECUTE')
+        order by rolname`,
       [routine],
     );
-    expect(rows).toEqual([
-      { role: "levyrail_app", allowed: false },
-      { role: "levyrail_auth", allowed: false },
-      { role: "levyrail_worker", allowed: true },
-    ]);
+    expect(rows).toEqual([{ role: "levyrail_worker" }]);
+
+    const { rows: publicGrants } = await pg.adminPool.query(
+      `select 1
+         from pg_catalog.pg_proc p
+         cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+        where p.oid = $1::regprocedure and a.grantee = 0 and a.privilege_type = 'EXECUTE'`,
+      [routine],
+    );
+    expect(publicGrants).toEqual([]);
   });
 });
