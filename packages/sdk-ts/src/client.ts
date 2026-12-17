@@ -124,6 +124,12 @@ export function createClient(options: ClientOptions) {
       /** A human key with `policies:write`. No key: a second publish would be a second version. */
       publish: (body: Body<"publishPolicy">) =>
         post<Reply<"publishPolicy">>("/v1/policy/versions", body),
+      /**
+       * Publish only if the org is still at `if_version` (`null`: no policy yet); a person only
+       * (spec §4.5b, `planned`). A `409 policy_version_conflict` wrote nothing: read the policy and
+       * decide again. Never sent again by itself.
+       */
+      put: (body: Body<"putPolicy">) => put<Reply<"putPolicy">>("/v1/policy", body),
     },
     killSwitch: {
       get: () => get<Reply<"getKillSwitch">>("/v1/kill-switch"),

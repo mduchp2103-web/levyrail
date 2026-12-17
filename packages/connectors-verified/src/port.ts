@@ -13,6 +13,9 @@ export const CONNECTOR_READ_ERRORS = [
   // F1c §5 (D-c1): the account was not granted the scope this type needs (Shopify
   // `read_products` or `read_content`), so the port does not read; never a pass
   "scope_missing",
+  // docs/connectors/discord.md §5: the shared verifier bot holds a write permission in the channel,
+  // so the port does not read with it; never a pass
+  "credential_can_write",
 ] as const;
 export type ConnectorReadError = (typeof CONNECTOR_READ_ERRORS)[number];
 
@@ -167,6 +170,34 @@ export interface SlackReadParams {
 }
 
 /**
+ * A Discord message as the port normalises it from `GET /channels/{channel}/messages/{id}` and
+ * `GET /channels/{channel}` (docs/connectors/discord.md §4): ids, the SHA-256 of its content and
+ * whether it was edited. The text is hashed in the port and discarded there. The time is not given:
+ * the judge reads it from the snowflake `id`, which Discord makes, never from a `timestamp` string.
+ */
+export interface DiscordMessageObject {
+  /** The message's snowflake, a decimal string. */
+  readonly id: string;
+  readonly channel_id: string;
+  /** The guild of the channel, from the channel read (not from the message). */
+  readonly guild_id: string;
+  /** The channel's `type` (0 text, 5 announcement): a thread or a voice channel is not read. */
+  readonly channel_type: number;
+  /** 64 lower-case hex characters of the UTF-8 content, as Discord returns it. */
+  readonly content_sha256: string;
+  /** `edited_timestamp` is not null. */
+  readonly edited: boolean;
+}
+
+export interface DiscordReadParams {
+  readonly provider: "discord";
+  readonly guild_id: string;
+  readonly channel_id: string;
+  /** The hash of the content the proposal says was posted. */
+  readonly text_sha256: string;
+}
+
+/**
  * A Webflow CMS item as the port normalises it from the **live** read of the payload's collection
  * and item (F1b §3.1): only the fields the plan named, as plain kinds and strings, never another
  * field of the item. `last_published` is null when the item was never published.
@@ -252,6 +283,16 @@ export interface SlackReadRequest {
   readonly action_id: string;
 }
 /**
+ * `GET /channels/{channel}/messages/{reported id}` of `discord.com` (API v10) after the permission
+ * guard of docs/connectors/discord.md §5: one message, or none on a `404`. No reported id, no call.
+ */
+export interface DiscordReadRequest {
+  readonly provider: "discord";
+  readonly operation: "channel_message";
+  readonly params: DiscordReadParams;
+  readonly action_id: string;
+}
+/**
  * `GET /v2/collections/{collection}/items/{item}/live` of `api.webflow.com` (F1b §2): one item, or
  * none when Webflow answers `404` (the item is not live in that collection).
  */
@@ -273,6 +314,8 @@ export interface SearchConsoleReadRequest {
   readonly params: SearchConsoleSitemapReadParams;
   readonly action_id: string;
 }
+// `DiscordReadRequest` joins this union in the PR that gives the worker its read (spec §5): until
+// then the worker's exhaustive switch over the providers has no Discord case to compile.
 export type ConnectorReadRequest =
   | StripeReadRequest
   | ShopifyReadRequest
@@ -311,6 +354,7 @@ export interface ConnectorPort {
   (req: NotionCreatedPageReadRequest): Promise<ConnectorRead<NotionCreatedPageObject>>;
   (req: ShopifyContentReadRequest): Promise<ConnectorRead<ShopifyContentObject>>;
   (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
+  (req: DiscordReadRequest): Promise<ConnectorRead<DiscordMessageObject>>;
   (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
   (req: SearchConsoleReadRequest): Promise<ConnectorRead<SearchConsoleSitemapObject>>;
 }
