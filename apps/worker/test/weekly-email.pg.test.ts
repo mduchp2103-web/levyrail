@@ -20,6 +20,7 @@ import {
 import { withOrg } from "@levyrail/db";
 import type { DeliveryAttempt } from "@levyrail/notify";
 import { type MailMessage, closedWeek, sendChatDeliveries } from "../src/index.js";
+import { chatSendSettings } from "../src/main.js";
 
 const TUESDAY = new Date("2026-12-15T10:00:00Z");
 
@@ -264,5 +265,45 @@ describePg("the weekly report e-mail as the worker (real Postgres)", () => {
     expect(mails).toHaveLength(2);
     const w = closedWeek(new Date(t?.t ?? 0));
     for (const text of mails) expect(text).toContain(`Period: ${w.start} to `);
+  });
+
+  it("the process settings send through the Resend call with the configured sender, and without a provider the row ends channel_not_available", async () => {
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`delete from chat_deliveries where kind = 'weekly_report'`);
+    });
+    await queueBoth();
+    const bodies: { to: string[]; from: string }[] = [];
+    const fake = ((_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string) as { to: string[]; from: string });
+      return Promise.resolve(new Response(JSON.stringify({ id: "r-1" }), { status: 200 }));
+    }) as unknown as typeof fetch;
+    const on = chatSendSettings(
+      {
+        chatSender: null,
+        emailSender: {
+          apiKey: "re_abcdefghijklmnop1234",
+          from: "Levyrail <login@mail.example.com>",
+          appOrigin: "https://app.example.com",
+        },
+      },
+      fake,
+    );
+    const r = await on.run(pgx.worker);
+    expect(r).toMatchObject({ sent: 2 });
+    expect(bodies.map((b) => b.to[0]).sort()).toEqual([address.A, address.B]);
+    expect(bodies.every((b) => b.from === "Levyrail <login@mail.example.com>")).toBe(true);
+    // No provider: the row ends channel_not_available and nothing is called.
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`delete from chat_deliveries where kind = 'weekly_report'`);
+    });
+    await queueBoth();
+    bodies.length = 0;
+    const off = await chatSendSettings({ chatSender: null, emailSender: null }, fake).run(
+      pgx.worker,
+    );
+    expect(off.failed).toBe(2);
+    expect(bodies).toHaveLength(0);
   });
 });
