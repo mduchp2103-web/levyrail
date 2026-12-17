@@ -3,10 +3,21 @@
 // active one. The org and the author come from the credential (hard rule 2).
 import { jcs, jcsSha256 } from "@levyrail/contracts";
 import { PolicyDocument, PolicyVersion, PublishPolicyResponse } from "@levyrail/contracts/api";
-import { insertPolicyVersion, latestPolicyVersion, withOrg, withOrgSnapshot } from "@levyrail/db";
+import { memberRole } from "@levyrail/db";
+import {
+  PolicyVersionConflict,
+  insertPolicyVersion,
+  insertPolicyVersionIf,
+  latestPolicyVersion,
+  users,
+  withOrg,
+  withOrgSnapshot,
+} from "@levyrail/db";
+import { eq } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { type Env, requireScope, requireScopeFor } from "../auth.js";
+import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { parseBody } from "./actions.js";
@@ -20,6 +31,11 @@ export const PlainDocument = z.custom<Record<string, unknown>>(
   (v) => typeof v === "object" && v !== null && !Array.isArray(v),
 );
 const Body = z.object({ document: PlainDocument }).strict();
+// `PUT /v1/policy` (ADR-026 §2.5): both members are required and the object is closed. The shape is
+// checked here (`400`); what the document holds is `checkedPolicyDocument`'s to judge (`422`).
+const PutBody = z
+  .object({ if_version: z.number().int().min(1).nullable(), document: PlainDocument })
+  .strict();
 
 /**
  * The document as a publish accepts it (§4.5), or `422 invalid_policy`. One check for the publish
@@ -100,6 +116,63 @@ export function registerPolicyRoutes(app: Hono<Env>, deps: ApiDeps): void {
           createdByUserId: userId,
         }),
       );
+      const out = PublishPolicyResponse.parse({
+        version: row.version,
+        document_hash: row.documentHash,
+        created_at: row.createdAt.toISOString(),
+      });
+      return c.json(out, 201);
+    },
+  );
+
+  // A person publishes from the version they saw (ADR-026 §2.5). The order of refusals is part of the
+  // contract: credential, scope, role, CSRF (a session; both before the route), the body shape, the
+  // document, and last the version. A conflict rolls the row and the version number back.
+  app.put(
+    "/v1/policy",
+    requireScopeFor(deps, (k) => (k.userId === undefined ? "actions:read" : "policies:write")),
+    async (c) => {
+      const key = c.get("auth");
+      if (key.userId === undefined)
+        return problemResponse(c, "wrong_principal_kind", {
+          detail: "needs a person's credential",
+        });
+      const orgId = key.orgId;
+      const userId = key.userId;
+      // A key carries its user's role; a session does not, so the role is read, as the org (RLS).
+      const role =
+        key.role ??
+        memberRole(
+          (
+            await withOrgSnapshot(deps.db, orgId, (tx) =>
+              tx.select({ role: users.role }).from(users).where(eq(users.id, userId)),
+            )
+          )[0]?.role,
+        );
+      const refused = requireRole(c, role, "admin");
+      if (refused !== null) return refused;
+      const body = await parseBody(c, PutBody);
+      if (body instanceof Response) return body;
+      const parsed = checkedPolicyDocument(c, body.document);
+      if (parsed instanceof Response) return parsed;
+      let row;
+      try {
+        row = await withOrg(deps.db, orgId, (tx) =>
+          insertPolicyVersionIf(tx, {
+            orgId,
+            document: parsed,
+            documentHash: jcsSha256(parsed),
+            createdByUserId: userId,
+            ifVersion: body.if_version,
+          }),
+        );
+      } catch (e) {
+        // The error left the transaction, so nothing was written (the row and the increment are
+        // rolled back). A serialization failure is not this error and stays a generic failure.
+        if (e instanceof PolicyVersionConflict)
+          return problemResponse(c, "policy_version_conflict", {});
+        throw e;
+      }
       const out = PublishPolicyResponse.parse({
         version: row.version,
         document_hash: row.documentHash,
