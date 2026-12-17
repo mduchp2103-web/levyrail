@@ -117,9 +117,14 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
         null,
       ]);
     expect((await rows(off.id)).some((r) => r.status === "claimed")).toBe(false);
-    // Switched on again later, a new event is claimed; the closed ones stay closed.
+    // Switched on again later, only a new event is claimed; the closed ones stay closed.
     await withOrg(app, off.id, (tx) => setWebhookEndpointActive(tx, off.endpoint, off.user, true));
     expect(await claimDueDeliveries(app, 10, at(20_000))).toEqual([]);
+    await withOrg(app, off.id, (tx) =>
+      enqueueEvent(tx, off.id, { id: uuidv7(), type: "com.levyrail.tax.determined" }, at(30_000)),
+    );
+    const fresh = await claimDueDeliveries(app, 10, at(30_000));
+    expect(fresh.map((c) => [c.orgId, c.seq])).toEqual([[off.id, 1]]);
   });
 
   it("an org has at most 20 in flight, and another org is still served (AC-D8)", async () => {
@@ -161,6 +166,48 @@ describePg("claim_due_deliveries (real Postgres, ADR-028 §2.5)", () => {
     // The cap is full: a later claim takes nothing more of this org.
     const rest = (await claimDueDeliveries(app, 100, at(501_000))).filter((c) => c.orgId === o.id);
     expect(rest).toEqual([]);
+  });
+
+  it("an org that became due after the locks were taken is left to the next claim (AC-D8)", async () => {
+    const held = await org("Held", 1);
+    // Another connection holds Held's claim lock, so the claim below waits for it after it has
+    // listed its orgs. Meanwhile "Late" gets 30 due deliveries: it has no lock in that claim.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = pgx.admin.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${"outbox_deliveries:" + held.id}, 0))`,
+      );
+      await gate;
+    });
+    let waiting = 0;
+    for (let i = 0; i < 400 && waiting === 0; i++) {
+      // The holder has taken the lock when a probe cannot: poll until it is held.
+      const r: unknown = await pgx.admin.execute(
+        sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and granted`,
+      );
+      waiting = (r as { rows: { n: number }[] }).rows[0]?.n ?? 0;
+      if (waiting === 0) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    const claim = claimDueDeliveries(app, 100, at(10_000));
+    for (let i = 0; i < 400; i++) {
+      const r: unknown = await pgx.admin.execute(
+        sql`select count(*)::int as n from pg_stat_activity
+             where datname = current_database() and wait_event_type = 'Lock'`,
+      );
+      if (((r as { rows: { n: number }[] }).rows[0]?.n ?? 0) > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    const late = await org("Late2", 30);
+    release();
+    await holder;
+    const mine = await claim;
+    expect(mine.map((c) => c.orgId)).toEqual([held.id]);
+    // The next claim takes the late org, up to its cap.
+    const next = await claimDueDeliveries(app, 100, at(11_000));
+    expect(next.filter((c) => c.orgId === late.id)).toHaveLength(20);
   });
 
   it("the function closes only what is past its lease and never touches another org's rows", async () => {

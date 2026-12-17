@@ -19,10 +19,13 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
   c_lease_seconds CONSTANT integer := 120;
   c_in_flight CONSTANT integer := 20;
+  -- Steps 1 and 2 close at most this many rows per call, so a long outage or a large endpoint
+  -- switched off cannot make one claim a huge transaction; the rest is closed by the next calls.
+  c_housekeeping CONSTANT integer := 500;
   d public.outbox_deliveries%ROWTYPE;
   cand uuid;
   new_id uuid;
-  taken integer := 0;
+  locked uuid[] := '{}';
   busy integer;
 BEGIN
   -- The in-flight count below must see a claim that committed while this one waited for the
@@ -45,6 +48,7 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM public.outbox_deliveries n
                       WHERE n.outbox_event_id = o.outbox_event_id AND n.endpoint_id = o.endpoint_id AND n.seq > o.seq)
     ORDER BY o.next_attempt_at, o.id
+    LIMIT c_housekeeping
     FOR UPDATE OF o SKIP LOCKED
   LOOP
     INSERT INTO public.outbox_deliveries (id, org_id, outbox_event_id, endpoint_id, seq, attempt, status, error, next_attempt_at, recorded_at)
@@ -61,6 +65,7 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM public.outbox_deliveries n
                       WHERE n.outbox_event_id = o.outbox_event_id AND n.endpoint_id = o.endpoint_id AND n.seq > o.seq)
     ORDER BY o.next_attempt_at, o.id
+    LIMIT c_housekeeping
     FOR UPDATE OF o SKIP LOCKED
   LOOP
     INSERT INTO public.outbox_deliveries (id, org_id, outbox_event_id, endpoint_id, seq, attempt, status, error, next_attempt_at, recorded_at)
@@ -84,6 +89,7 @@ BEGIN
     ORDER BY 1
   LOOP
     PERFORM pg_advisory_xact_lock(hashtextextended('outbox_deliveries:' || cand::text, 0));
+    locked := locked || cand;
   END LOOP;
   FOR cand IN
     SELECT x.id FROM (
@@ -92,6 +98,9 @@ BEGIN
       FROM public.outbox_deliveries o
       JOIN public.webhook_endpoints e ON e.id = o.endpoint_id
       WHERE o.status IN ('pending', 'retry') AND o.next_attempt_at <= p_now AND e.active
+        -- Only an org whose lock this claim holds: the two scans are separate statements, and an
+        -- org that became due between them has no lock here.
+        AND o.org_id = ANY (locked)
         AND NOT EXISTS (SELECT 1 FROM public.outbox_deliveries n
                         WHERE n.outbox_event_id = o.outbox_event_id AND n.endpoint_id = o.endpoint_id AND n.seq > o.seq)
     ) x
@@ -102,7 +111,6 @@ BEGIN
     ORDER BY x.next_attempt_at, x.id
     LIMIT p_limit
   LOOP
-    EXIT WHEN taken >= p_limit;
     SELECT o.* INTO d FROM public.outbox_deliveries o WHERE o.id = cand
       FOR UPDATE OF o SKIP LOCKED;
     CONTINUE WHEN NOT FOUND;
@@ -124,8 +132,7 @@ BEGIN
     IF new_id IS NOT NULL THEN
       delivery_id := new_id; org_id := d.org_id; outbox_event_id := d.outbox_event_id;
       endpoint_id := d.endpoint_id; seq := d.seq + 1; attempt := d.attempt + 1;
-      taken := taken + 1;
-      RETURN NEXT;
+        RETURN NEXT;
     END IF;
     new_id := NULL;
   END LOOP;
