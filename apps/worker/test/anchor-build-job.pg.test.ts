@@ -363,4 +363,15 @@ describePg("anchor build job (ADR-023 §3, real Postgres)", () => {
     );
     expect(spy.record).toBe(1);
   });
+
+  it("a RangeError from anywhere but the serialisation is thrown, not handled as the cap (C4's nit on #1540)", async () => {
+    await sign("A", 1);
+    const j = await claimed();
+    spy.fail.push(new RangeError("an argument check"));
+    await expect(runAnchorBuild(pgx.worker, deps(), j, () => new Date())).rejects.toBeInstanceOf(
+      RangeError,
+    );
+    expect(spy.record).toBe(1);
+    expect(lines.join("\n")).not.toContain("anchor_batch_too_large");
+  });
 });

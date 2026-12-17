@@ -62,6 +62,18 @@ export class AnchorDbError extends Error {
   }
 }
 
+/**
+ * The batch's leaves could not be serialised for `record_anchor_batch` (a `RangeError` from
+ * `JSON.stringify` or the hex step: a string past the engine's limit). Nothing was sent; the build
+ * job handles it as the size cap (C4's nit on #1540: only this step, not any `RangeError`).
+ */
+export class AnchorBatchTooLargeToSend extends Error {
+  override readonly name = "AnchorBatchTooLargeToSend";
+  constructor(cause?: unknown) {
+    super("anchor batch too large to serialise", { cause });
+  }
+}
+
 async function call<T>(fn: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
@@ -242,14 +254,20 @@ export async function recordAnchorBatch(
   claim: AnchorClaim,
   b: AnchorBatchRecord,
 ): Promise<string> {
-  const leaves = JSON.stringify(
-    b.leaves.map((l) => ({
-      signature_id: l.signatureId,
-      leaf_index: l.leafIndex,
-      salt: hex(l.salt),
-      path: l.path.map(hex).join(""),
-    })),
-  );
+  let leaves: string;
+  try {
+    leaves = JSON.stringify(
+      b.leaves.map((l) => ({
+        signature_id: l.signatureId,
+        leaf_index: l.leafIndex,
+        salt: hex(l.salt),
+        path: l.path.map(hex).join(""),
+      })),
+    );
+  } catch (err) {
+    if (err instanceof RangeError) throw new AnchorBatchTooLargeToSend(err);
+    throw err;
+  }
   const r = await call("record_anchor_batch", () =>
     db.execute(
       sql`select record_anchor_batch(${claim.jobId}::uuid, ${claim.claimToken}::uuid,
