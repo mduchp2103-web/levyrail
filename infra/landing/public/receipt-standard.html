@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Levyrail receipt standard · Levyrail</title>
+    <meta
+      name="description"
+      content="How to check a signed Levyrail receipt yourself, off-line: the signed fields, the Ed25519 signature, the public keys and what each result means."
+    />
+    <link rel="canonical" href="https://levyrail.com/receipt-standard" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="The Levyrail receipt standard · Levyrail" />
+    <meta
+      property="og:description"
+      content="How to check a signed Levyrail receipt yourself, off-line: the signed fields, the Ed25519 signature, the public keys and what each result means."
+    />
+    <meta property="og:url" content="https://levyrail.com/receipt-standard" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Levyrail" />
+    <meta name="application-name" content="Levyrail" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+        <div class="top-end">
+          <a class="top-link" href="/sign-up">Sign up</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="page docs">
+      <div class="wrap">
+        <nav class="docs-nav" aria-label="Documentation">
+          <ul>
+            <li><a href="/docs">Overview</a></li>
+            <li><a href="/docs-quickstart">Quickstart, no code</a></li>
+            <li><a href="/docs-mcp">MCP server</a></li>
+            <li><a href="/docs-python">Python SDK</a></li>
+            <li><a href="/docs-api">REST API</a></li>
+            <li><a href="/docs-receipts">Receipts and verification</a></li>
+            <li><a href="/receipt-standard" aria-current="page">Receipt standard</a></li>
+          </ul>
+        </nav>
+        <article>
+          <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
+          <h1>The Levyrail receipt standard</h1>
+          <p class="lead">
+            A signed receipt can be checked without Levyrail: with the receipt, a saved copy of
+            Levyrail's public keys and an Ed25519 library, off-line.
+          </p>
+          <h2 id="proves">What a signature proves</h2>
+          <p>
+            A signature shows that Levyrail recorded exactly these fields for this action. Change
+            any signed field and the signature no longer matches.
+          </p>
+          <p>It does not prove:</p>
+          <ul>
+            <li>that what Levyrail recorded is true, only that Levyrail recorded it;</li>
+            <li>when the action happened;</li>
+            <li>anything for a receipt that is not signed yet;</li>
+            <li>anything legal, tax or compliance related.</li>
+          </ul>
+          <p>
+            Signed is not the same as verified. A signed receipt can say <code>FAILED</code>,
+            <code>UNKNOWN</code> or <code>NOT_CHECKED</code>. Only a verification status of
+            <code>VERIFIED</code> means Levyrail's own independent read confirmed the result.
+          </p>
+          <h2 id="signed">What is signed</h2>
+          <p>
+            A JSON payload, <code>levyrail.signed_receipt.v1</code>, in its canonical form (RFC
+            8785). It holds the issuer, the action's id and type, the receipt version, the hash of
+            the approved snapshot, the target host when it is public, the execution status, and the
+            verification status with each check and its result. Cost is not in the payload.
+          </p>
+          <p>
+            The signature is a compact JWS (RFC 7515) with Ed25519 (<code>EdDSA</code>). Its header
+            names the key by <code>kid</code> and nothing else; a verifier never fetches a key from
+            a link inside a receipt.
+          </p>
+          <h2 id="keys">Public keys</h2>
+          <p>
+            Levyrail lists its public keys at
+            <code>/.well-known/levyrail-receipt-keys.json</code> on the API's origin, with no
+            sign-in. Retired and revoked keys stay listed. No private key is ever in it. Save a
+            copy, and you can check receipts later without asking Levyrail.
+          </p>
+          <h2 id="check">Checking a receipt</h2>
+          <ol>
+            <li>Split the JWS into its three parts and check the header.</li>
+            <li>Find the key by <code>kid</code> in the key list you chose.</li>
+            <li>Check the Ed25519 signature.</li>
+            <li>Check the payload's fields and its canonical form.</li>
+            <li>Check that the issuer is the one you expected.</li>
+            <li>Apply the key's status: active, retired or revoked.</li>
+          </ol>
+          <div class="table-wrap" tabindex="0" role="group" aria-labelledby="check">
+            <table>
+              <caption>
+                What a check can say
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Result</th>
+                  <th scope="col">Means</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><code>valid</code></th>
+                  <td>The signature checks out with an active key.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>valid_key_retired</code></th>
+                  <td>The signature checks out; the key has since been retired.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>key_revoked</code></th>
+                  <td>The key was revoked and is no longer trusted.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>unknown_kid</code></th>
+                  <td>No usable key has that <code>kid</code>.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>invalid_signature</code></th>
+                  <td>The signature does not match the fields.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>wrong_issuer</code></th>
+                  <td>The issuer is not the one you expected.</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>malformed</code></th>
+                  <td>Anything else is wrong with its form.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            A receipt with no signature is unsigned, not invalid. It says why: not signed yet, held
+            for review, made before signing started, or a sandbox action. Sandbox actions are never
+            signed.
+          </p>
+          <h2 id="write">Writing your own verifier</h2>
+          <p>
+            The format is open: anyone may write a verifier in any language. The full rules, every
+            field and the order of the checks are in the standard document, with test vectors a
+            verifier should pass.
+          </p>
+        </article>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
