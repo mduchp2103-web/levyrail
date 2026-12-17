@@ -65,15 +65,16 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => {
 
 /**
  * An exact host every parser reads the same way (ADR-026 §2.2): lower-case letters, digits and
- * hyphens in labels, no `*.`, a last label that is not all digits, no label starting with `0x`,
+ * hyphens in labels, no `*.`, a last label that is not all digits and does not start with `0x`,
  * and read as written (ADR-025 §2.2, from `describePolicy`'s module).
  */
 const isTemplateHost = (h: string): boolean => {
   if (h.length === 0 || h.length > 253) return false;
   const labels = h.split(".");
   if (!labels.every((l) => LABEL.test(l))) return false;
-  if (/^[0-9]+$/.test(labels[labels.length - 1] ?? "")) return false;
-  if (labels.some((l) => l.startsWith("0x"))) return false;
+  const last = labels[labels.length - 1] ?? "";
+  // an IPv4 form another parser may read as an address, whatever `new URL` reads here
+  if (/^[0-9]+$/.test(last) || last.startsWith("0x")) return false;
   return hostReadAsWritten(h);
 };
 
