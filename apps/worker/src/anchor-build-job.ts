@@ -1,4 +1,5 @@
 import {
+  AnchorBatchTooLargeToSend,
   AnchorDbError,
   type AnchorJob,
   AnchorRefused,
@@ -94,7 +95,6 @@ export async function runAnchorBuild(
     }
     let tree: ReturnType<typeof buildAnchorTree>;
     let cutAt: Date;
-    let handingOver = false;
     try {
       const input = await anchorBatchInput(db, claim);
       if (input === null) {
@@ -103,7 +103,6 @@ export async function runAnchorBuild(
       }
       cutAt = input.cutAt;
       tree = buildAnchorTree(input.rows, deps.random);
-      handingOver = true;
       await recordAnchorBatch(db, claim, {
         cutAt,
         treeSize: tree.treeSize,
@@ -115,8 +114,9 @@ export async function runAnchorBuild(
       // An erasure in flight (LRE01) stores nothing either, and is handled as a refusal (§6.1).
       const erasing = err instanceof AnchorDbError && err.code === "LRE01";
       // A tree too large to hand over as one JSON value (a string past the engine's limit, well
-      // under the 2^20 cap): nothing was sent; handled as the cap is.
-      if (err instanceof RangeError && handingOver) return tooLarge();
+      // under the 2^20 cap): nothing was sent; handled as the cap is. Only the serialisation step
+      // raises this; any other RangeError is thrown like any other error.
+      if (err instanceof AnchorBatchTooLargeToSend) return tooLarge();
       if (!(err instanceof AnchorRefused) && !erasing) throw err;
       if (err instanceof AnchorRefused && err.refusal === "anchor_batch_too_large")
         return tooLarge();
