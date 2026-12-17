@@ -22,6 +22,16 @@ export const ANCHOR_CHAINS: readonly string[] = [
   "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
 ];
 
+/**
+ * The test networks of `ANCHOR_CHAINS`. A deployment anchors on test networks only or mainnets
+ * only, so an entry naming both is `malformed`, as the contract, the database and the receipt page
+ * refuse it.
+ */
+export const ANCHOR_TEST_CHAINS: readonly string[] = [
+  "eip155:84532",
+  "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+];
+
 const HEX32 = /^[0-9a-f]{64}$/;
 const KID = /^lr-[0-9]{4}(0[1-9]|1[0-2])-[0-9a-f]{8}$/;
 const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
@@ -129,6 +139,8 @@ const parseEntry = (x: unknown): Entry | null => {
   if (!chains.every(isChainEntry)) return null;
   const names = chains.map((c) => (c as Loose)["chain"] as string);
   if (!names.every((n, i) => i === 0 || (names[i - 1] as string) < n)) return null;
+  const tests = names.filter((n) => ANCHOR_TEST_CHAINS.includes(n)).length;
+  if (tests !== 0 && tests !== names.length) return null;
   return {
     receipt_version: version as number,
     kid,

@@ -47,5 +47,5 @@ export {
   rootFromInclusionPath,
   treeHash,
 } from "./anchor/merkle.js";
-export { ANCHOR_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
+export { ANCHOR_CHAINS, ANCHOR_TEST_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
 export type { AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";

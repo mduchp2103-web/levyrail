@@ -3,6 +3,7 @@
 from levyrail import schemas, tools
 from levyrail._anchor import (
     ANCHOR_CHAINS,
+    ANCHOR_TEST_CHAINS,
     AnchorProofResult,
     AnchorProofVerdict,
     inclusion_path,
@@ -36,6 +37,7 @@ from levyrail.errors import FieldError, LevyrailError, LevyrailNetworkError
 
 __all__ = [
     "ANCHOR_CHAINS",
+    "ANCHOR_TEST_CHAINS",
     "SIGNED_RECEIPT_V1",
     "SIGNED_RECEIPT_V2",
     "AnchorProofResult",
