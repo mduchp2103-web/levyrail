@@ -16,13 +16,14 @@ import type { AnchorRecordFields } from "./anchor-send-job.js";
  * records only what the reads prove (rule 6). It never sends.
  *
  * - **Included with the record's own data:** `anchored`, with the two reads and the fee (§5.3
- *   item 8), or on Base a reverted transaction: `failed` with the same reads and its fee; the
- *   database then queues a new send. After a person's replacement either attempt on the nonce may
+ *   item 8), or a transaction included with an error (Base: reverted; Solana: `meta.err` set):
+ *   `failed` with the same reads and its fee; the database then queues a new send (on Solana in
+ *   24 hours). After a person's replacement either attempt on the nonce may
  *   be the one included, so every open attempt is read.
  * - **Solana, never landed:** the last valid height is below `finalized` on both sources and
  *   neither knows the signature: `expired`, and the database queues a new send.
- *   A Solana transaction included with an error is never `anchored`; it can no longer expire, so
- *   it is an alert for a person, read again in an hour.
+ *   A Solana transaction included with an error is never `anchored` and can no longer expire:
+ *   `failed` as above (#1578), with an alert, since a well-formed memo never fails.
  * - **Base, the nonce used by something else** (on both sources, by every open attempt of it): a
  *   key alert and `failed` / `nonce_consumed`; no send follows until a person clears it.
  * - **Base, not settled 24 hours after the attempt was recorded:** `unknown` (`not_found`, or
@@ -146,8 +147,8 @@ export async function runAnchorCheck(
       line("anchor_reverted");
       return "reverted";
     }
+    await recordAnchorState(db, claim, { state: "failed", reason: null, attemptId: attempt.attemptId, evidence: { ...evidence, meta_err: true }, feePaid: read.feePaid }); // prettier-ignore
     line("anchor_alert reason=anchor_solana_failed");
-    await later(ANCHOR_CHECK_MAX_WAIT_MS);
     return "solana_failed";
   }
 
