@@ -4076,6 +4076,36 @@ export const notificationSettingsEvents = pgTable(
 );
 
 /**
+ * One row per audit export of a month's actions (ADR-027 §2.7), committed before the first byte of
+ * the file is sent: who (a person of exactly `org_id` with the role `admin` or `owner`), which
+ * month, how many rows the file held, and when. Append-only; written only by
+ * `record_report_export()`; no runtime role reads it in v1. The erasure of the account deletes the
+ * org's rows.
+ */
+export const reportExportEvents = pgTable(
+  "report_export_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    month: text("month").notNull(),
+    rows: integer("rows").notNull(),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    index("report_export_events_org_idx").on(t.orgId, t.createdAt),
+    check(
+      "report_export_events_shape",
+      sql`${t.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND ${t.rows} BETWEEN 0 AND 50000`,
+    ),
+  ],
+);
+
+/**
  * The branding of the white-label report (F3 spec §3, api-spec §4.12a, issue #963): one row per
  * org. The CHECKs are the database's floor; the contract is stricter (NFC, canonical URL). The
  * logo is an address the page shows; the server never fetches it. Written only by
