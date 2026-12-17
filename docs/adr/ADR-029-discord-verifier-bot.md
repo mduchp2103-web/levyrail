@@ -1,7 +1,7 @@
 # ADR-029 — Discord: one shared verifier bot, a permission guard before each read, and the `bot` install
 
 - Status: **Proposed** (C10 writes; C4 gates, as it concerns a credential; C3 agreed the contract
-  scope on levyrail-ops #1). The three decisions D-d1 to D-d3 of §4 need maintainer approval before
+  scope on levyrail-ops #1). The four decisions D-d1 to D-d4 of §4 need maintainer approval before
   the connect and worker PRs. The adapter and the receipt contract do not depend on them.
 - Date: 2026-12-16
 - Ticket: connector set B, Discord. Spec: `docs/connectors/discord.md`.
@@ -34,7 +34,8 @@ them at any time. The facts below were read from Discord's documentation on 16/1
   intent is a portal toggle until the app is in 100 guilds, then it needs approval.
 - The `guild_id` on the authorisation redirect is a hint; the app can require the OAuth2 code grant,
   and the token exchange then reports the guild (`topics/oauth2`).
-- A message's time is in its id: `(id >> 22) + 1420070400000` ms (`reference`).
+- A message's time is in its id: `(id >> 22) + 1420070400000` ms (`reference`), computed on a bigint
+  (ids are near 1.3e18; JS `>>` on a number is 32-bit).
 
 ## 2. Decision
 
@@ -82,12 +83,16 @@ pass. Every stop is an `unknown` verdict with the code shown; none is a pass or 
 3. **The message.** `GET /channels/{channel_id}/messages/{reported id}`: `404` is
    `item_not_found`, `403` is `scope_missing`, the other statuses as in 1.
 
-The closed write list is the permissions that can post, delete or re-permission: Administrator
-(`1 << 3`), Manage Channels (`1 << 4`), Send Messages (`1 << 11`), Manage Messages (`1 << 13`),
-Manage Roles (`1 << 28`, which edits the overwrite the guard depends on), Manage Webhooks
-(`1 << 29`), Manage Threads (`1 << 34`), Create Public Threads (`1 << 35`), Create Private Threads
-(`1 << 36`), Send Messages in Threads (`1 << 38`) and Pin Messages (`1 << 51`); values from docs
-`topics/permissions`. Add Reactions (`1 << 6`) and Create Invite (`1 << 0`) are **not** on it
+The closed write list has eighteen bits, in two groups; values from docs `topics/permissions`.
+**Posting and re-permissioning:** Administrator (`1 << 3`), Manage Channels (`1 << 4`), Send
+Messages (`1 << 11`), Manage Messages (`1 << 13`), Manage Roles (`1 << 28`, which edits the
+overwrite the guard depends on), Manage Webhooks (`1 << 29`), Manage Threads (`1 << 34`), Create
+Public Threads (`1 << 35`), Create Private Threads (`1 << 36`), Send Messages in Threads
+(`1 << 38`) and Pin Messages (`1 << 51`). **Moderation**, because a leaked shared token is a write
+across guilds (§5) and `@everyone` grants none of these by default, so adding them refuses no
+ordinary server: Kick Members (`1 << 1`), Ban Members (`1 << 2`), Manage Guild (`1 << 5`), Manage
+Nicknames (`1 << 27`), Manage Guild Expressions (`1 << 30`), Manage Events (`1 << 33`) and
+Moderate Members (`1 << 40`). Add Reactions (`1 << 6`) and Create Invite (`1 << 0`) are **not** on it
 because `@everyone` normally grants them and the guard would then refuse nearly every server; the
 bot can therefore react and invite where an admin allows it, a stated limit (D-d1). Adding a bit
 is an amendment of this ADR; each bit has a test.
@@ -107,7 +112,10 @@ anything else. A CI test is red on any other method, any other path and any link
 
 **Live check.** The endpoint is documented (anchor above). One live call on a test server, with the
 bot given Send Messages by `@everyone` and then denied by a member overwrite, is the condition for
-merging the worker PR; until then the type is `self_reported`.
+merging the worker PR; until then the type is `self_reported`. If the permission endpoint does not
+behave as documented, the type stays `self_reported`, and any other way to get the permissions (for
+example computing them from roles and overwrites, which needs more `GET`s) is an **amendment of
+this ADR**, so the allowlist cannot grow in the worker PR alone.
 
 **Budget.** The token is shared, so one org must not use up Discord's limits for all (a global
 rate limit and an invalid-request limit apply to the bot). The worker keeps a per-org read budget
@@ -122,7 +130,8 @@ add. The connect route lists the channels that pass, and the runbook says how.
 
 - The install is Discord's bot authorisation URL with `scope=bot`, the permissions of §2.1 and the
   app set to **require the OAuth2 code grant**. The callback takes `guild_id` **only from the token
-  exchange**, never from the redirect query, with a state and a PKCE-bound flow as ADR-011 §2.1.
+  exchange**, never from the redirect query, with a state bound to the session and the org (ADR-011 §2.1). PKCE is documented only for client
+  authentication `none`, so it is not claimed here.
   The user access token and any refresh token of that exchange are dropped at once: never stored,
   never logged.
 - A guild connects to **one org**: a second org naming a connected guild gets the same generic
@@ -130,11 +139,19 @@ add. The connect route lists the channels that pass, and the runbook says how.
   in it. An org may connect several guilds (one account each, as Search Console sites, ADR-011b
   §2.1a); the payload's `account` is then required (template §2 item 4).
 - Until Discord verifies the bot (required at 100 guilds, `events/gateway`), the route refuses the
-  76th guild across all orgs (D-d3).
+  76th guild across all orgs, and refuses an org's guild beyond a **per-org cap** (a small number,
+  set in the connect PR), so one org cannot take every place (D-d3).
 - **Lifecycle.** If the bot is removed from a guild, every read there ends `account_mismatch`
   (`403` on the channel, §2.2 point 1), so nothing is read and nothing is learned. The account row
-  stays live until its org revokes it; the guild can be connected by another org only after that.
-  There is no automatic release in this slice (a stated limit).
+  stays live until its org revokes it.
+- **Release (D-d4).** A binding must not be squattable: an org connects guild G while one of its
+  people holds Manage Guild there, that person later loses the role, and G's real owner, in another
+  org, would get `oauth_failed` forever. So a new successful install of the bot in G **moves the
+  binding**: the code grant proves the installer's current Manage Guild right, the old account is
+  revoked and the old org gets an event that names no person, and the new account is stored, in
+  one transaction. The migration issue of §2.4 carries it (the unique index is on live rows, so the
+  revoke and the insert are one statement group). The alternative, release when the bot is no
+  longer in the guild, is D-d4's other option.
 
 ### 2.4 What is stored
 
@@ -186,7 +203,9 @@ PR, with the OpenAPI, the TypeScript and the Python outputs regenerated and the 
 - **D-d1: one shared verifier bot with the guard of §2.2.** Proposal: yes. Alternative: `discord.post_message`
   stays `self_reported` and the receipt says so.
 - **D-d2: an edited message fails** (`mismatch` / `text`). Proposal: yes.
-- **D-d3: at most 75 guilds until Discord verifies the bot** (an identity check). Proposal: accept.
+- **D-d3: at most 75 guilds until Discord verifies the bot** (an identity check), **and a per-org
+  cap** set in the connect PR. Proposal: accept.
+- **D-d4: how a guild is released** (§2.3). Proposal: a new successful install moves the binding.
 
 ## 5. Consequences
 
@@ -209,7 +228,7 @@ PR, with the OpenAPI, the TypeScript and the Python outputs regenerated and the 
 Gates follow the coordinator's routing (levyrail-ops #1, 7770794752 and 7780276991): connectors
 are C9's except what touches a credential, which is C4's.
 
-1. Spec and this ADR (docs): C4 for the ADR; C9 may give a first pass.
+1. Spec and this ADR (docs): C9, after C4's read of the credential and tenant parts (7781766573).
 2. The receipt contract (§2.5): C9.
 3. The adapter, judge, fake and tests (`packages/connectors-verified`, pure): C9.
 4. The worker read with the guard, the allowlist, the budget and the live check: C4. It edits
