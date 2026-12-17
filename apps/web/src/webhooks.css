@@ -1,0 +1,15 @@
+/* The Webhooks page (WebhookEndpoints, WebhookDeliveries). A URL or an event id is one long word of
+   up to ~60 characters: unlike the table's short codes it breaks anywhere, so it never sets a
+   column's width and the state stays in view on a phone. */
+.webhooks .lr-table.lr-table td code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.webhooks .lr-table.lr-table ul {
+  margin: 0;
+  padding-inline-start: var(--lr-space-4);
+}
+/* Four columns need room: on a phone the frame scrolls sideways (ui/Table) instead of crushing them. */
+.webhooks .lr-table.lr-table {
+  min-width: 720px;
+}
