@@ -81,6 +81,14 @@ describe.each(["a", "b"])("the phone drawer (workspace %s)", (org) => {
     expect(nav.hasAttribute("data-open")).toBe(true);
   });
 
+  it("the closed header names the session's client beside the logo (spec §6.3a)", async () => {
+    render(<App client={client(session(org))} humanCheck={noHumanCheck} />);
+    await screen.findByRole("button", { name: "Sign out" });
+    const name = screen.getByRole("banner").querySelector(".current-client");
+    expect(name?.textContent).toBe(`Client ${org.toUpperCase()}`);
+    expect(screen.getByRole("navigation").hasAttribute("data-open")).toBe(false);
+  });
+
   it("the button shows a close mark while open, and keeps its name", async () => {
     const { toggle } = await opened(org);
     expect(toggle.getAttribute("aria-label")).toBe("Menu");
@@ -115,6 +123,14 @@ describe("the phone drawer's rules", () => {
     expect(phone).toMatch(/\.menu-scrim \{[^}]*position: fixed;[^}]*inset: 0/);
     expect(z(".menu-scrim")).toBeLessThan(z("header nav[data-open]"));
     expect(z("header nav[data-open]")).toBeLessThan(z('.menu-toggle[aria-expanded="true"]'));
+  });
+
+  it("on a phone the client's name is shown, on one line, while the account line is hidden", () => {
+    expect(css).toMatch(/\n\.current-client \{\s*display: none;\s*\}/);
+    expect(phone).toMatch(
+      /header \.current-client \{[^}]*display: block;[^}]*text-overflow: ellipsis/,
+    );
+    expect(phone).not.toMatch(/header \.current-client \{[^}]*display: none/);
   });
 
   it("the Clients sheet's buttons share one row, each a 44px target", () => {

@@ -203,6 +203,11 @@ header nav .nav-pinned {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* The client of the session, beside the logo on a phone only (the account line names it on a
+   wider screen). */
+.current-client {
+  display: none;
+}
 /* The ☰ button of a phone (mobile-menu.ts); a wider screen shows the sections themselves. */
 .menu-toggle {
   display: none;
@@ -352,6 +357,16 @@ header > [role="alert"] {
   }
   header .client-picker > :first-child {
     margin-left: auto;
+  }
+  header .current-client {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 13px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   /* ☰, the logo, Clients and Sign out on one row down to 360px (#278 7667927629): with the
      wider gaps and buttons they needed about 416px, so Sign out went to a second row. */

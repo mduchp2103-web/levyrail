@@ -427,6 +427,9 @@ export function App({ client, humanCheck }: AppProps) {
             <Logo size={28} />
             Levyrail
           </Link>
+          {/* On a phone the account line is in the drawer: the closed header still names the client
+              this session acts for (spec §6.3a). A wider screen shows it in the account line. */}
+          <span className="current-client">{session.org.name}</span>
           {/* On a phone the sections open from here (styles.css hides it on a wider screen). */}
           <button
             type="button"
