@@ -280,6 +280,23 @@ describe("deliver (ADR-028 §2.5)", () => {
     expect((await rows(o.id)).map((r) => r.status)).toEqual(["pending", "claimed", "unknown"]);
   });
 
+  it("with a clock function, the signature carries the time of the send and the row the time of the answer", async () => {
+    const o = await org("t");
+    let calls = 0;
+    // Sign, classify and append each read the clock: ten seconds pass between reads (a slow receiver).
+    const clock = () => at(10_000 * calls++);
+    let stamp = "";
+    const record: SendWebhook = (r) => {
+      stamp = r.headers["webhook-timestamp"] ?? "";
+      return Promise.resolve(res(204));
+    };
+    expect(await deliver(db, kek, await one(o.id), record, clock)).toBe("delivered");
+    expect(stamp).toBe(String(Math.floor(t0.getTime() / 1000)));
+    const last = (await rows(o.id)).at(-1);
+    expect(last?.recordedAt).toEqual(at(20_000));
+    expect(last?.deliveredAt).toEqual(at(20_000));
+  });
+
   it("the signature verifies and the webhook-id is the event id on every try", async () => {
     const o = await org("m");
     const seen: Record<string, string>[] = [];

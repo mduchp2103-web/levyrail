@@ -322,12 +322,16 @@ export async function deliver(
   kek: Kek,
   claim: ClaimedDelivery,
   send: SendWebhook,
-  now: Date = new Date(),
+  clock: Date | (() => Date) = () => new Date(),
 ): Promise<DeliveryOutcome> {
+  // A function is read again at each step, so the time written with the answer is the time of the
+  // answer, not of the claim; a fixed Date (tests) is the same at every step.
+  const read = (): Date => (typeof clock === "function" ? clock() : clock);
   const append = async (
     createdAt: Date | null,
     v: Omit<DeliveryVerdict, "retryAfterSeconds"> & { retryAfterSeconds?: number | null },
   ): Promise<DeliveryOutcome> => {
+    const now = read();
     let status = v.status;
     let nextAttemptAt: Date | null = null;
     if (status === "retry") {
@@ -406,7 +410,7 @@ export async function deliver(
     body = JSON.stringify(event);
     headers = signWebhook({
       id: event.id,
-      timestamp: Math.floor(now.getTime() / 1000),
+      timestamp: Math.floor(read().getTime() / 1000),
       payload: body,
       secrets: [prepared.secret],
     });
@@ -416,7 +420,8 @@ export async function deliver(
   }
   let verdict: DeliveryVerdict;
   try {
-    verdict = classifyDelivery(await send({ url: prepared.ep.url, headers, body }), now);
+    const answer = await send({ url: prepared.ep.url, headers, body });
+    verdict = classifyDelivery(answer, read());
   } catch {
     // Whether the request left is not known here (rule 5): `unknown`, never sent again by itself.
     // This includes a sender that refused to start (a bad header): a known no-send is still kept
