@@ -1562,7 +1562,7 @@ export interface components {
             /** @constant */
             consent: true;
             /** @enum {string} */
-            consent_text_version: "plan-reservation-v0";
+            consent_text_version: "plan-reservation-v0" | "plan-reservation-v1";
             human_check: string;
         };
         ProposeGenericActionResponse: {

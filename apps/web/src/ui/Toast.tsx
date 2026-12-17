@@ -30,6 +30,8 @@ const ToastContext = createContext<((t: ToastInput) => void) | null>(null);
  * Show a short confirmation ("Key revoked"). A toast never carries the only copy of something a
  * person must act on: an error that needs a decision stays on the page. A danger toast stays until
  * it is closed (WCAG 2.2.1); the others go after TOAST_MS, paused while pointed at or focused.
+ * When the pointer or the focus leaves, the toast gets the full TOAST_MS again (longer, never
+ * shorter: intended).
  */
 export function useToast(): (t: ToastInput) => void {
   const show = useContext(ToastContext);
