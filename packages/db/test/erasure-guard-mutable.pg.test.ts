@@ -17,7 +17,7 @@ import {
   withOrg,
 } from "../src/index.js";
 import { hex } from "./action-fixtures.js";
-import { createOrg } from "./fixtures.js";
+import { createOrg, createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 const kek = kekFromBytes(randomBytes(32));
@@ -30,6 +30,7 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
   let A: string;
   let B: string;
   const endpoint = {} as Record<"A" | "B", string>;
+  const user = {} as Record<"A" | "B", string>;
 
   const begin = (org: string, key: string) =>
     withOrg(app, org, (tx) => beginIdempotent(tx, org, key, "POST", "/v1/x", hex(key), NOW));
@@ -59,14 +60,27 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
+    // The free-text errors below are rows of before 0123 (ADR-028 §2.5): its closed-code CHECK is
+    // NOT VALID, so such rows stay in the table. This file writes them as they were then.
+    await pgx.admin.execute(
+      sql`alter table outbox_deliveries drop constraint outbox_deliveries_error_known`,
+    );
     A = await createOrg(pgx.admin, "A");
     B = await createOrg(pgx.admin, "B");
     for (const [k, org] of [
       ["A", A],
       ["B", B],
     ] as const) {
+      user[k] = await createUser(pgx.admin, org);
       const e = await withOrg(app, org, (tx) =>
-        registerWebhookEndpoint(tx, kek, org, `https://${k.toLowerCase()}.example/h`, ["*"]),
+        registerWebhookEndpoint(
+          tx,
+          kek,
+          org,
+          `https://${k.toLowerCase()}.example/h`,
+          ["*"],
+          user[k],
+        ),
       );
       endpoint[k] = e.id;
       await begin(org, "before");
@@ -220,11 +234,13 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
 
   it("a new webhook endpoint is refused after the erasure; tenant B registers one", async () => {
     await expectDbError(
-      withOrg(app, A, (tx) => registerWebhookEndpoint(tx, kek, A, "https://a2.example/h", ["*"])),
+      withOrg(app, A, (tx) =>
+        registerWebhookEndpoint(tx, kek, A, "https://a2.example/h", ["*"], user.A),
+      ),
       /content_erased/,
     );
     const e = await withOrg(app, B, (tx) =>
-      registerWebhookEndpoint(tx, kek, B, "https://b2.example/h", ["*"]),
+      registerWebhookEndpoint(tx, kek, B, "https://b2.example/h", ["*"], user.B),
     );
     expect(e.id).not.toBe(endpoint.B);
   });

@@ -150,6 +150,11 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
+    // The free-text error below is a row of before 0123 (ADR-028 §2.5): its closed-code CHECK is
+    // NOT VALID, so such rows stay. Written without it, then the CHECK is back as 0123 adds it.
+    await pgx.admin.execute(
+      sql`alter table outbox_deliveries drop constraint outbox_deliveries_error_known`,
+    );
     A = await delegatedTenant(pgx, "A", 100_000_000n);
     B = await delegatedTenant(pgx, "B", 100_000_000n);
     for (const t of [A, B]) {
@@ -190,7 +195,7 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
         allowedRecipients: ["0x2222222222222222222222222222222222222222"],
       });
       await withOrg(app, t.org, async (tx) => {
-        await registerWebhookEndpoint(tx, kek, t.org, "https://hooks.example/h", ["*"]);
+        await registerWebhookEndpoint(tx, kek, t.org, "https://hooks.example/h", ["*"], t.user);
         await enqueueEvent(
           tx,
           t.org,
@@ -214,6 +219,12 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
         t.org,
       ]);
     }
+    await pgx.admin.execute(
+      sql`alter table outbox_deliveries add constraint outbox_deliveries_error_known
+            check (error is null or error in ('blocked_host', 'blocked_address', 'dns', 'connect',
+                   'tls', 'timeout', 'too_large', 'redirect', 'http', 'lease_lost',
+                   'endpoint_inactive', 'erased')) not valid`,
+    );
   });
   afterAll(async () => {
     await pgx.close();

@@ -12,6 +12,7 @@ import {
   taxDeterminations,
   taxRegistrations,
   transactions,
+  users,
 } from "../src/index.js";
 import { first, sha } from "./pglite.js";
 
@@ -33,6 +34,15 @@ export async function createOrg(
   parentOrgId: string | null = null,
 ): Promise<string> {
   return first(await db.insert(organizations).values({ name, kind, parentOrgId }).returning()).id;
+}
+
+/** A user of `orgId`, e.g. the person who registers a webhook endpoint (ADR-028 §2.5). */
+export async function createUser(
+  db: Db,
+  orgId: string,
+  displayName = "Fixture user",
+): Promise<string> {
+  return first(await db.insert(users).values({ orgId, displayName }).returning()).id;
 }
 
 /** One row in every tenant-owned table for `orgId`. */
