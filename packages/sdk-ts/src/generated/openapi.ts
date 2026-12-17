@@ -1421,7 +1421,7 @@ export interface components {
                 /** @enum {string} */
                 channel: "telegram" | "slack" | "email";
                 destination: string;
-                events: ("anomaly_alert" | "kill_switch_on" | "verification_mismatch")[];
+                events: ("anomaly_alert" | "kill_switch_on" | "verification_mismatch" | "weekly_report")[];
                 enabled: boolean;
             }[];
         };
@@ -2576,7 +2576,7 @@ export interface components {
                 /** @enum {string} */
                 channel: "telegram" | "slack" | "email";
                 destination: string;
-                events: ("anomaly_alert" | "kill_switch_on" | "verification_mismatch")[];
+                events: ("anomaly_alert" | "kill_switch_on" | "verification_mismatch" | "weekly_report")[];
                 enabled: boolean;
             }[];
         };
