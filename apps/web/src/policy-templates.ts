@@ -41,6 +41,16 @@ export interface PolicyTemplateCatalog {
   readonly render: (id: string, params: TemplateParams) => RenderResult;
 }
 
+/** The templates screen (ADR-026 §2.6). */
+export const TEMPLATES_PATH = "/policy/templates";
+
+/**
+ * `PUT /v1/policy` is `planned` (spec §4.5b): the screen, its link and its title exist only when
+ * the build flag `VITE_POLICY_TEMPLATES` is "1", so the route is never asked while it is off.
+ * Read on each call, not at import.
+ */
+export const templatesOn = (): boolean => import.meta.env.VITE_POLICY_TEMPLATES === "1";
+
 /** The bounds of ADR-026 §2.2, said to the person; the catalog alone enforces them. */
 export const MAX_HOSTS = 20;
 export const MAX_COST = "5";
