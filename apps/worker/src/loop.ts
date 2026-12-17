@@ -77,6 +77,18 @@ export interface ChatSendSettings {
   readonly stopWaitMs?: number;
 }
 
+/** On stop, the loop waits this long for an anchor pass in flight (ADR-023 §5.3). */
+export const ANCHOR_STOP_WAIT_MS = 15_000;
+
+/** The anchoring queue (ADR-023): one pass claims and runs due anchor jobs. */
+export interface AnchorLoopSettings {
+  readonly run: (db: Db) => Promise<number>;
+  /** Default `ANCHOR_PASS_EVERY_MS` of anchor-pass.ts; replaced only in tests. */
+  readonly everyMs: number;
+  /** Replaced only in tests; default `ANCHOR_STOP_WAIT_MS`. */
+  readonly stopWaitMs?: number;
+}
+
 export interface LoopSettings {
   readonly leaseSeconds: number;
   readonly pollMs: number;
@@ -101,6 +113,11 @@ export interface LoopSettings {
    * `CHAT_SEND_EVERY_MS` and never while one is running. The loop does not wait for it.
    */
   readonly chat?: ChatSendSettings;
+  /**
+   * When set, the loop starts an anchor pass before a claim, at most once per `everyMs` and never
+   * while one is running. The loop does not wait for it.
+   */
+  readonly anchor?: AnchorLoopSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -122,7 +139,7 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
 function report(
-  what: "claim" | "job" | "housekeeping" | "anomaly scan" | "chat send" | "signing",
+  what: "claim" | "job" | "housekeeping" | "anomaly scan" | "chat send" | "signing" | "anchor",
   e: unknown,
   kind?: string,
 ): void {
@@ -169,7 +186,27 @@ export async function runLoop(
   // The pass in flight, if any: single flight, so a slow provider costs one pass, never one per
   // poll, and two passes never hold claims of the same queue at once.
   let sending: Promise<void> | undefined;
+  let lastAnchor: number | undefined;
+  // The anchor pass in flight, if any: single flight, so two passes never hold anchor claims at once.
+  let anchoring: Promise<void> | undefined;
   while (!stopped()) {
+    const anc = settings.anchor;
+    if (anc !== undefined && anchoring === undefined) {
+      const at = deps.now().getTime();
+      if (lastAnchor === undefined || at - lastAnchor >= anc.everyMs || at < lastAnchor) {
+        lastAnchor = at;
+        // Never a gate for the other jobs; a failure is said once, by class.
+        anchoring = anc
+          .run(deps.db)
+          .then(() => undefined)
+          .catch((e: unknown) => {
+            report("anchor", e);
+          })
+          .finally(() => {
+            anchoring = undefined;
+          });
+      }
+    }
     const ch = settings.chat;
     if (ch !== undefined && sending === undefined) {
       const at = deps.now().getTime();
@@ -341,6 +378,17 @@ export async function runLoop(
   // A pass in flight has claimed rows (recorded as `unknown`, hard rule 5) and may be between a
   // provider's answer and its verdict. Give it a bounded time to write what it knows before the
   // caller closes the pool; what it does not write stays `unknown` and is never sent again.
+  // An anchor pass in flight may be between recording an attempt and sending it: give it a bounded
+  // time. A send cut off after its record is recorded as unknown and never sent again (rule 5).
+  const anchorInFlight = anchoring;
+  if (anchorInFlight !== undefined) {
+    const over = new AbortController();
+    await Promise.race([
+      anchorInFlight,
+      pause(settings.anchor?.stopWaitMs ?? ANCHOR_STOP_WAIT_MS, over.signal),
+    ]);
+    over.abort();
+  }
   const inFlight = sending;
   if (inFlight !== undefined) {
     // Aborted once the race is over, so the timer does not keep the process alive.

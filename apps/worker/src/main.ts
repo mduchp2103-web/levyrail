@@ -22,7 +22,9 @@ import {
 } from "./credentials.js";
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
-import { type ChatSendSettings, runLoop } from "./loop.js";
+import { anchorSetup } from "./anchor-config.js";
+import { ANCHOR_PASS_EVERY_MS, anchorPassDeps, runAnchorPass } from "./anchor-pass.js";
+import { type AnchorLoopSettings, type ChatSendSettings, runLoop } from "./loop.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
 import { boundedViesClient } from "./vat.js";
@@ -165,7 +167,13 @@ export async function main(
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
       // and so are the anomaly rules, once a minute (LEV-019 spec §6).
       // and the chat deliveries are sent by it (F2 spec §5).
-      { ...config, housekeeping: {}, anomaly: {}, chat: chatSendSettings(config) },
+      {
+        ...config,
+        housekeeping: {},
+        anomaly: {},
+        chat: chatSendSettings(config),
+        ...anchorLoopSettings(env),
+      },
       stop.signal,
     );
   } finally {
@@ -173,6 +181,24 @@ export async function main(
     process.off("SIGINT", onSignal);
     await pool.end();
   }
+}
+
+/**
+ * Anchoring (ADR-023), from the environment only. Its notes go to the log at start (never a key,
+ * an address or a URL); with no chain configured the loop runs no anchor pass. The transport gets
+ * no `ca`: production keeps the system's trust store (C4 on #1571).
+ */
+export function anchorLoopSettings(
+  env: Record<string, string | undefined>,
+  log: (line: string) => void = (l) => {
+    console.error(l);
+  },
+): { anchor?: AnchorLoopSettings } {
+  const setup = anchorSetup(env);
+  for (const note of setup.notes) log(note);
+  const deps = anchorPassDeps(setup, log);
+  if (deps === null) return {};
+  return { anchor: { run: (db) => runAnchorPass(db, deps), everyMs: ANCHOR_PASS_EVERY_MS } };
 }
 
 /**
