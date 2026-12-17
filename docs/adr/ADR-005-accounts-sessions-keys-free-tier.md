@@ -214,10 +214,15 @@ https://challenges.cloudflare.com/turnstile/v0/siteverify` with `LEVYRAIL_TURNST
 - Stored about a person: the e-mail address, sign-in times, and HMACs of IPs (never the IP in
   clear). No name, no password, no phone. `LEVYRAIL_IP_HASH_KEY` is a server secret.
 - Retention: magic-link tokens deleted 24 h after expiry; rate-limit buckets after 1 day;
-  sessions and `auth_events` (sign-in, sign-out, key create/revoke, lock/unlock: append-only)
-  deleted **90 days** after they end, by the worker's housekeeping through an operator-defined
-  function (the only delete path). Action events, approvals and receipts follow the ledger
-  rules, not this.
+  sessions and `auth_events` (sign-in, sign-out, key create/revoke, lock/unlock, client add and
+  switch (§12), operator link (below): append-only) deleted **90 days** after they end, by the
+  worker's housekeeping through an operator-defined function (the only delete path). Action
+  events, approvals and receipts follow the ledger rules, not this.
+- `user_linked` (amendment of 17/12/2026, requested by C1 for #1523, before its migration, rule 8):
+  an operator linked a person to an existing client org with the owner-only script `link-person`
+  (no sign-up, no sample workspace). It is written in the same transaction that creates the person
+  and the user. It names the new user (`user_id` is required, as for a sign-in) of the same org, and
+  no runtime role inserts it. It is append-only and deleted after 90 days like the other kinds.
 - Two more short-lived tables (C1's proposal on #278, 10 Dec 2026), deleted by the same housekeeping
   function (`auth_housekeeping()`, as 0098 does for `oauth_flows`):
   - `chat_link_codes` (the HMAC of a link code): every row **24 h after expiry**, used or not.
