@@ -232,6 +232,8 @@ export const CONNECTOR_PROVIDERS = [
   "slack",
   "webflow",
   "search_console",
+  // ADR-029 (docs/connectors/discord.md)
+  "discord",
 ] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
@@ -341,6 +343,8 @@ const ConnectorReadEvidence = z
         "reported_missing",
         // F1c §5 (D-c1): the account lacks the scope the type needs
         "scope_missing",
+        // ADR-029 §2.2: the verifier bot holds a write permission in the channel, so it is not read with
+        "credential_can_write",
         "unrecognised",
       ])
       .nullable(),
