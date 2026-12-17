@@ -179,7 +179,7 @@ export function registerReportExportRoutes(
       hit = await rateLimitHit(deps.db, `report_export:${orgId}`, HOUR, EXPORTS_PER_ORG_PER_HOUR);
     } catch (e) {
       deps.logger?.error("report export: the rate limit store could not be read", e);
-      return problemResponse(c, "service_unavailable");
+      return problemResponse(c, "service_unavailable", {}, { "Retry-After": "30" });
     }
     if (!hit.allowed) return tooMany(hit, now(), HOUR);
 

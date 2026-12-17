@@ -277,7 +277,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/policy/preview`                         | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                  | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/onboarding`                              | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
-| `GET /v1/report/export`                           | session | CSRF                | `planned`     | C2 · ADR-027 §2.7 (§4.12b)           |
+| `GET /v1/report/export`                           | session | CSRF                | `implemented` | C2 · ADR-027 §2.7 (§4.12b)           |
 | `GET /v1/webhooks/endpoints`                      | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
 | `POST /v1/webhooks/endpoints`                     | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
 | `POST /v1/webhooks/endpoints/{id}/state`          | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
@@ -1288,15 +1288,16 @@ client org**, the session's client (§6.3a). The body never names an org or a cl
 fetched by the server: the page shows it in one `<img>` (F3 §5). The row is **not** erased with an
 action's content (LEV-010): it is the org's own setting.
 
-### 4.12b `GET /v1/report/export` — the month as a CSV file (ADR-027, `planned`)
+### 4.12b `GET /v1/report/export` — the month as a CSV file (ADR-027, `implemented`)
 
 `GET /v1/report/export?month=YYYY-MM` returns the month's actions of the session's client (§6.3a,
 never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
 
-- **Who.** A **session** of a person of the org with the role **`admin` or above**: a key is
-  `403 session_required`; a `viewer` or an `approver` is `403 insufficient_role` (§6.3b names this
-  read as the exception). It asks for `X-CSRF-Token`, a read with a record (§6.1): missing or wrong
-  is `403 csrf_failed` before anything is read or recorded.
+- **Who.** A **session** of a person of the org with the role **`admin` or above**: an agent key is
+  `403 wrong_principal_kind` and a person's key `403 session_required`; a `viewer` or an
+  `approver` is `403 insufficient_role` (§6.3b names this read as the exception). It asks for
+  `X-CSRF-Token`, a read with a record (§6.1): missing or wrong is `403 csrf_failed` before
+  anything is read or recorded.
 - **The query** is closed: `month` only, `YYYY-MM`; anything else is `400 validation_failed`. A
   month with no action gives the header row only.
 - **The rows** are all of §4.12's `rows` for the month (not 500), newest first, from one database
@@ -1323,6 +1324,7 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
 - **Headers.** `200` with `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment;
 filename="levyrail-actions-YYYY-MM.csv"` (no text from the org), `Cache-Control: no-store` and
   `X-Content-Type-Options: nosniff`.
+- **Only `GET`.** Only `GET` is served; `HEAD` is `405` with `Allow: GET`, nothing recorded.
 
 The file is not a receipt, an invoice or a signed record.
 
@@ -2498,8 +2500,10 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
   `plan_3`, placeholders until the plan names are approved. `clients`: an integer from 1 to 1000.
   `consent`: `true` only. `consent_text_version`: one id of the closed list
   `CONSENT_TEXT_VERSIONS` in the contract, naming the consent sentence and privacy text the
-  submitter was shown; `plan-reservation-v0` is the placeholder wording of ADR-022 §4 until its
-  text is approved. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
+  submitter was shown. `plan-reservation-v1` is the approved consent sentence and privacy section
+  (maintainer decision of 17/12, ADR-022 §7); `plan-reservation-v0`, the placeholder wording of
+  ADR-022 §4, stays accepted only until the form sends `plan-reservation-v1`, then leaves the
+  list. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
   `human_check`: the Turnstile token, with the rules of `turnstile_token` in §6.2; any string, and
   a failed check is `400 turnstile_failed`.
 - There is no free-text field. The server sets `consented_at` from its own clock and stores no IP
