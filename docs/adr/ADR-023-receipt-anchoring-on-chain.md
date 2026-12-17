@@ -1001,6 +1001,15 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
    (§2.1, §6). A copy of a receipt the holder
    kept, salt included, still verifies against the root; Levyrail can no longer prove it after
    the erasure.
+7. **A Solana attempt's `lastValidBlockHeight` comes from the send source alone** (§5.3 item 4),
+   bounded to at most 150 blocks above the finalized height. If that source answers lower than
+   the true value, `expired` can be recorded while the transaction could still land; the new
+   attempt may then land too: a second record of the same root, and a fee of the first that is
+   never recorded. It is never a wrong `anchored`, and the cost is cents. A later port PR may add
+   `isBlockhashValid` at `finalized` on both sources before `expired` (C13 N1 on #1587).
+8. **Solana's `expired` needs sources with full history.** A pruned source answers an old landed
+   transaction as absent. The Solana sources are documented as full-history providers in C2's
+   runbook (C13 N2 on #1587).
 
 ## 9. Tests
 
