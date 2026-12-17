@@ -253,7 +253,9 @@ receipt-level helper below does.
 
 - **Inputs.**
   - It reads the transaction from an RPC URL the caller passes. There is no default URL, and it
-    never uses a URL from the anchor.
+    never uses a URL from the anchor. The URL is `https`; plain `http` is accepted only for a
+    loopback host (`localhost`, `127.0.0.1`, `[::1]`), since over plain HTTP anyone on the path
+    can answer for the RPC.
   - It compares the transaction with `expectedAnchorAddress`, which is **required**, as
     `expectedIssuer` is in ADR-018 §6. Levyrail publishes its addresses (§5.4), and the caller
     chooses to trust them.
@@ -284,6 +286,38 @@ receipt-level helper below does.
   | `wrong_data`   | The data does not match                                                |
   | `failed_tx`    | The transaction did not succeed                                        |
   | `source_error` | The RPC did not answer usably                                          |
+
+- **Edges, decided in the library PR (ADR-023 PR 2b, 16/12/2026; amends this section).**
+  - A chain entry without a transaction (`pending`, `unknown`) is `not_found`, with no call made;
+    an entry or anchor out of the shape of §4.1 is `wrong_data`, with no call made.
+  - Options out of form are the caller's error and throw; the receipt's data never does. They
+    are: an RPC URL that is not `https`, or `http` for a host other than `localhost`,
+    `127.0.0.1` and `[::1]`; a timeout that is not a whole number of milliseconds above 0 and at
+    most one day; a `fetch` that is not a function; an address not of the entry's chain family;
+    and a `from` or `until` that is not an RFC 3339 time from 1970 on. A time takes `Z` or an
+    offset and an upper-case `T`, and a fraction is cut to milliseconds. Both SDKs read the same
+    form (Python: `check_anchor_on_chain`, `from_`, `until`, `timeout` in seconds).
+  - The address is checked against the entry's chain family, so an entry out of form is
+    `wrong_data` before the address is looked at.
+  - An answer out of shape is `source_error`, never a fact about the anchor. This covers a
+    receipt, block, sender, recipient, value, data or status not of the JSON-RPC form, a receipt
+    or re-read block of another block number, Solana account keys that are not parsed objects,
+    instructions that are not objects, `meta` without `err`, and a transaction version other than
+    `legacy` or `0`. A recipient may be `null` (a contract creation, so `wrong_data`) but not
+    absent. A quantity has at most 64 hex digits (256 bits). A body is read up to 4 MiB, counted in bytes. A block hash is read only from
+    a string. A block time after the end of year 9999 is `source_error`.
+  - A source whose `eth_chainId`, or whose genesis hash (`solana:` and its first 32 characters), is
+    not the entry's chain is `source_error`, as is an answer for another transaction.
+  - Base: a transaction outside a block, without a receipt, above `finalized`, or whose block
+    re-read by number has another hash is `not_final`. The block's time is that block's
+    `timestamp`.
+  - Solana: `getTransaction` at `finalized` returning nothing is `not_found` or `not_final` by
+    `getSignatureStatuses` (with history); a transaction version above 0 (error -32015) is
+    `wrong_data`; no `getBlockTime` yet is `not_final`. The anchor key is the fee payer and the
+    only signer; another signer is `wrong_data`. So are an address lookup table, an inner
+    instruction, and a memo instruction with account keys (§5.1).
+  - The order of the checks is that of the list above: exists and final, sender and window, data,
+    success. The first that fails gives the result.
 
 - **No RPC needed.** A reader may also compare the transaction on any block explorer, by hand. The
   spec document (7685784813 point 2) shows how.
