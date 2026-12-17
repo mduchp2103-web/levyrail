@@ -2096,7 +2096,7 @@ export interface components {
                     /** @enum {string} */
                     status: "pending" | "anchored" | "unknown";
                     block: string | null;
-                    block_time: string | null;
+                    block_time: (string & (unknown & unknown)) | null;
                 }[];
             }[];
         };
@@ -2347,7 +2347,7 @@ export interface components {
                     /** @enum {string} */
                     status: "pending" | "anchored" | "unknown";
                     block: string | null;
-                    block_time: string | null;
+                    block_time: (string & (unknown & unknown)) | null;
                 }[];
             }[];
         };

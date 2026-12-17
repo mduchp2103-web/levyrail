@@ -2540,6 +2540,8 @@ as "not anchored"). Each entry is a `levyrail.receipt_anchor.v1` object (`Receip
   decimal string) and `block_time` are set exactly when `status` is `anchored`, which means final
   and confirmed by two independent sources; until then a reader is never shown a transaction.
   `tx` is a Base transaction hash (`0x` and 64 lower-case hex) or a Solana signature (base58).
+- `block_time` is RFC 3339 UTC with exactly three fractional digits and `Z` (ADR-018 §2), as
+  `2026-12-17T00:16:04.000Z`; no other spelling of the same instant.
 - **`[]` means not anchored yet**, never an error: a signature newer than the last batch, or a
   receipt with no signature. Sandbox and test-network actions are never signed, so never anchored.
 - **What anchoring claims.** That the signature existed by the block's time, if the reader's own
