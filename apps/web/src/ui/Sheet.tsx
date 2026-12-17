@@ -1,6 +1,7 @@
 import {
   type ReactNode,
   type MouseEvent,
+  type PointerEvent,
   type SyntheticEvent,
   useEffect,
   useId,
@@ -37,6 +38,9 @@ export function Sheet({
   children,
 }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Where the last press began: a press from inside the panel that ends on the backdrop (selecting
+  // text, then releasing outside) clicks the dialog itself, and must not close it.
+  const pressInside = useRef(false);
   const titleId = useId();
   const descId = useId();
   useEffect(() => {
@@ -49,8 +53,18 @@ export function Sheet({
     e.preventDefault(); // Escape: the caller decides, so `open` stays the one source of truth
     onClose();
   };
+  const press = (e: PointerEvent<HTMLDialogElement>) => {
+    pressInside.current = e.target !== e.currentTarget;
+  };
   const outside = (e: MouseEvent<HTMLDialogElement>) => {
-    if (e.target === e.currentTarget) onClose(); // the backdrop, not the panel
+    const fromInside = pressInside.current;
+    pressInside.current = false;
+    if (e.target === e.currentTarget && !fromInside) onClose(); // the backdrop, not the panel
+  };
+  // The dialog can still close itself (a second Escape in Chrome, a <form method="dialog">): tell
+  // the caller, or it keeps `open` true and the next open does nothing.
+  const closed = () => {
+    if (open) onClose();
   };
   return (
     <dialog
@@ -59,6 +73,8 @@ export function Sheet({
       aria-labelledby={titleId}
       aria-describedby={description === undefined ? undefined : descId}
       onCancel={cancel}
+      onClose={closed}
+      onPointerDown={press}
       onClick={outside}
     >
       <div className="lr-sheet-panel">

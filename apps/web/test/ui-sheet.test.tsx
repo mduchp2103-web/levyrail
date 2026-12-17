@@ -83,6 +83,33 @@ describe("Sheet", () => {
     expect(dialog.open).toBe(false);
   });
 
+  it("a press that starts in the panel and ends on the backdrop does not close it", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit policy" }));
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+    fireEvent.pointerDown(screen.getByText("Body"));
+    fireEvent.click(dialog); // the click lands on the common ancestor, the dialog
+    expect(dialog.open).toBe(true);
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(dialog.open).toBe(false);
+  });
+
+  it("if the dialog closes itself, the caller hears it, so it can open again", () => {
+    render(<Harness />);
+    const opener = screen.getByRole("button", { name: "Edit policy" });
+    fireEvent.click(opener);
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+    // A second Escape in Chrome, or a <form method="dialog"> in the body: the browser closes it.
+    act(() => {
+      dialog.close();
+      dialog.dispatchEvent(new Event("close"));
+    });
+    expect(dialog.open).toBe(false);
+    fireEvent.click(opener);
+    expect(dialog.open).toBe(true);
+  });
+
   it("side=start is a drawer from the left; the default is from the right (or the bottom)", () => {
     const { rerender } = render(
       <Sheet open={false} onClose={() => undefined} title="Sections" side="start" />,
