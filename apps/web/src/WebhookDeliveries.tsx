@@ -10,6 +10,10 @@ import {
   type WebhookEndpoint,
 } from "./webhooks.js";
 
+/** Shown instead of "Send again" when the delivery's endpoint is off or no longer listed. */
+export const OFF_WORDS =
+  "Its endpoint is off or no longer listed, so a resend would not go out. Switch it on to send again.";
+
 /** The word "unknown" as ADR-028 AC-U4 explains it. */
 export const UNKNOWN_WORDS =
   "Unknown: we sent it and did not hear back; we will not send it again by ourselves";
@@ -121,6 +125,9 @@ export function WebhookDeliveries({
   const target = active.find((e) => e.id === chosen) ?? active[0];
   const hosts = new Map(endpoints.map((e) => [e.id, hostOf(e.url)]));
   const hostFor = (id: string) => hosts.get(id) ?? "an endpoint no longer listed";
+  // A resend to an endpoint that is off is closed by the server without a request, so it is not
+  // offered: only an endpoint listed and on can take one.
+  const isOn = (id: string) => active.some((e) => e.id === id);
 
   // While a 429 wait runs, tick once a second so the seconds left are shown.
   const [, tick] = useState(0);
@@ -310,7 +317,10 @@ export function WebhookDeliveries({
                     )}
                   </td>
                   <td role="cell" data-label="Send again">
-                    {(d.state === "failed" || d.state === "unknown") && (
+                    {(d.state === "failed" || d.state === "unknown") && !isOn(d.endpoint_id) && (
+                      <p>{OFF_WORDS}</p>
+                    )}
+                    {(d.state === "failed" || d.state === "unknown") && isOn(d.endpoint_id) && (
                       <button
                         type="button"
                         aria-disabled={v.busy !== null || waiting}

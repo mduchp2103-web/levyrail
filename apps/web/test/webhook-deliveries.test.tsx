@@ -1,7 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProblem, createApiClient } from "../src/api.js";
-import { RATE_WINDOW_S, UNKNOWN_WORDS, WebhookDeliveries } from "../src/WebhookDeliveries.js";
+import {
+  OFF_WORDS,
+  RATE_WINDOW_S,
+  UNKNOWN_WORDS,
+  WebhookDeliveries,
+} from "../src/WebhookDeliveries.js";
 import {
   createWebhookDeliveriesApi,
   type WebhookDeliveriesApi,
@@ -232,6 +237,36 @@ describe("the deliveries list (AC-U4)", () => {
       expect(rowOf(d.event_id).querySelector("button")?.textContent).toBe("Send again");
     for (const d of [PENDING, DELIVERED])
       expect(rowOf(d.event_id).querySelector("button")).toBe(null);
+  });
+
+  it("offers no Send again when the endpoint is off or no longer listed, and says why", async () => {
+    const api = fake();
+    render(
+      <WebhookDeliveries
+        api={api}
+        endpoints={[
+          endpoint(ID.a1, "https://hooks.blog-a.example/in"),
+          endpoint(ID.a2, "https://ops.blog-a.example/in", false),
+        ]}
+      />,
+    );
+    await screen.findByText(REFUSED.event_id);
+    // REFUSED goes to a2, which is off: the server would close a resend without a request.
+    expect(rowOf(REFUSED.event_id).querySelector("button")).toBe(null);
+    expect(rowOf(REFUSED.event_id).textContent).toContain(OFF_WORDS);
+    expect(rowOf(FAILED.event_id).querySelector("button")?.textContent).toBe("Send again");
+    cleanup();
+    render(
+      <WebhookDeliveries
+        api={api}
+        endpoints={[endpoint(ID.a2, "https://ops.blog-a.example/in")]}
+      />,
+    );
+    await screen.findByText(FAILED.event_id);
+    // FAILED goes to a1, no longer listed.
+    expect(rowOf(FAILED.event_id).querySelector("button")).toBe(null);
+    expect(rowOf(FAILED.event_id).textContent).toContain(OFF_WORDS);
+    expect(api.resendWebhookDelivery).not.toHaveBeenCalled();
   });
 
   it("Send again sends one request for that pair, then reads the list again", async () => {
