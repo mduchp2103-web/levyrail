@@ -373,6 +373,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         what: "record_verification(uuid,uuid,jsonb,timestamp with time zone)",
         privilege: "EXECUTE",
       },
+      { what: "stop_failing_webhook_endpoint(uuid)", privilege: "EXECUTE" },
       { what: "weekly_report_orgs()", privilege: "EXECUTE" },
     ]);
     const can = await queryRows<{ role: string; run: boolean; row: boolean }>(
