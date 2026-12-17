@@ -1,11 +1,15 @@
 // The worker's transport for the chain ports (ADR-019 §2.7, ADR-023 §5.3): one JSON-RPC call to
-// one configured source, as a bounded POST (allowed host = the source's own, checked and pinned
-// address, verified certificate, one deadline, a size cap, never a redirect, never retried here).
+// one configured source, as a bounded POST (the source's own URL, never redirected; checked and
+// pinned address, verified certificate, one deadline, a size cap, never a redirect, never retried here).
 // The two ports differ only in their check: `chain_read` sends what `checkedCall` returns for the
 // source's family, `anchor_send` what the anchor port's check returns for the anchor wallet. Each
 // sends the call the check rebuilt, never the one it was given, and only to a source the loader
 // made from the worker's environment. The URL is revealed only at the moment of sending and
 // reaches no answer, log or error: an answer carries `ok` and the result, or a fixed code.
+// The anchor port sends a transaction (`eth_sendRawTransaction`, `sendTransaction`) only to the one
+// source it was built with, the network's `_1` (ADR-023 §5.3 item 2); its reads go to either.
+// The body is parsed with `JSON.parse`: a JSON number above 2^53 is rounded, so a reader takes a
+// numeric quantity (Solana's balances, fees, slots, heights) only when `Number.isSafeInteger`.
 import { type BoundedGetOptions, boundedPostJson } from "@levyrail/bounded-http";
 import {
   type ChainCall,
@@ -75,14 +79,16 @@ const port =
       c = null;
     }
     if (c === null) return refused;
-    const link = source.url.reveal();
+    let link: string;
     let host: string;
+    let body: string;
     try {
+      link = source.url.reveal();
       host = new URL(link).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+      body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: c.method, params: c.params });
     } catch {
-      return unreachable;
+      return refused;
     }
-    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: c.method, params: c.params });
     try {
       const read = await boundedPostJson(
         link,
@@ -114,15 +120,22 @@ const port =
 export const chainReadPort = (o: ChainRpcOptions = {}): ChainRpcPort =>
   port((source, call) => checkedCall(source.family, call), o);
 
+const SENDS: ReadonlySet<string> = new Set(["eth_sendRawTransaction", "sendTransaction"]);
+
 /**
  * The `anchor_send` port (ADR-023 §5.3) of one anchor wallet: the reads and the one send the
- * anchor port allows for `anchorAddress`, on the source's own network.
+ * anchor port allows for `anchorAddress`, on the source's own network. A transaction goes only to
+ * `sendSource` (the network's `_1`); to any other source it is refused.
  */
-export const anchorSendPort = (anchorAddress: string, o: ChainRpcOptions = {}): ChainRpcPort =>
-  port(
-    (source, call) =>
+export const anchorSendPort = (
+  anchorAddress: string,
+  sendSource: ChainSource,
+  o: ChainRpcOptions = {},
+): ChainRpcPort =>
+  port((source, call) => {
+    const c =
       source.family === "evm"
         ? checkedBaseSendCall(source.network, anchorAddress, call)
-        : checkedSolanaSendCall(anchorAddress, call),
-    o,
-  );
+        : checkedSolanaSendCall(anchorAddress, call);
+    return c !== null && SENDS.has(c.method) && source !== sendSource ? null : c;
+  }, o);

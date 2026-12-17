@@ -12,10 +12,14 @@ import {
   type ChainCall,
   type ChainReadAnswer,
   type ChainSource,
+  baseAnchorAddress,
   loadChainSources,
+  signBaseAnchor,
 } from "@levyrail/connectors-verified/chain";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  CHAIN_RPC_MAX_BYTES,
+  CHAIN_RPC_TIMEOUT_MS,
   type ChainRpcOptions,
   anchorSendPort,
   chainReadPort,
@@ -26,7 +30,18 @@ const HOSTS = ["rpc-a.test", "rpc-b.test"];
 const KEY = "k3y-in-the-path";
 const BASE = "eip155:8453";
 const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
-const ANCHOR = `0x${"ab".repeat(20)}`;
+const ANCHOR_KEY = new Uint8Array(32).fill(7);
+const ANCHOR = baseAnchorAddress(ANCHOR_KEY);
+/** A signed anchor record of §5.1 from ANCHOR to itself on Base. */
+const signedRecord = (): string => {
+  const data = new Uint8Array(44);
+  data.set([0x4c, 0x52, 0x41, 0x31]);
+  new DataView(data.buffer).setUint32(4, 20261205);
+  new DataView(data.buffer).setUint32(8, 16);
+  data.fill(9, 12);
+  const hex = Buffer.from(data).toString("hex");
+  return signBaseAnchor({ network: BASE, nonce: 3n, maxPriorityFeePerGas: 1n, maxFeePerGas: 2n, gasLimit: 30_000n, data: `0x${hex}` }, ANCHOR_KEY).raw; // prettier-ignore
+};
 const SOL_ANCHOR = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T";
 
 describe("chain transport", () => {
@@ -179,12 +194,19 @@ describe("chain transport", () => {
 
   it("an answer that is not one JSON-RPC result is unusable; a non-2xx without an RPC error is unreachable", async () => {
     const read = chainReadPort(opts());
-    for (const p of ["/wrong-id", "/no-result", "/not-2.0", "/batch", "/html"])
+    for (const p of ["/wrong-id", "/no-result", "/not-2.0", "/batch", "/html"]) {
+      seen = [];
       expect([p, await read(one(BASE, p), CHAIN_ID)]).toEqual([p, unusable]);
+      expect(seen).toHaveLength(1);
+    }
     const capped = chainReadPort(opts({ maxBytes: 65_536 }));
     expect(await capped(one(BASE, "/big"), CHAIN_ID)).toEqual(unusable);
-    for (const p of ["/ok-503", "/html-502", "/missing"])
-      expect([p, await read(one(BASE, p), CHAIN_ID)]).toEqual([p, unreachable]);
+    for (const p of ["/ok-503", "/html-502", "/missing", "/rpc-error-500"]) {
+      seen = [];
+      const want = p === "/rpc-error-500" ? { ...unusable, rpc_code: -32005 } : unreachable;
+      expect([p, await read(one(BASE, p), CHAIN_ID)]).toEqual([p, want]);
+      expect(seen).toHaveLength(1);
+    }
   });
 
   it("a redirect is not followed and a source that never finishes is unreachable within the deadline", async () => {
@@ -194,11 +216,18 @@ describe("chain transport", () => {
     const t0 = Date.now();
     expect(await read(one(BASE, "/hang"), CHAIN_ID)).toEqual(unreachable);
     expect(Date.now() - t0).toBeLessThan(3000);
+    expect(seen.map((s) => s.path)).toEqual(["/redirect", "/hang"]);
   });
 
   it("a private address outside development is unreachable, and nothing is sent", async () => {
-    const read = chainReadPort(opts({ env: { LEVYRAIL_ENV: "production" } }));
-    expect(await read(one(BASE, "/ok"), CHAIN_ID)).toEqual(unreachable);
+    const local = () => Promise.resolve([{ address: "127.0.0.1", family: 4 }]);
+    const prod = { env: { LEVYRAIL_ENV: "production" }, devPrivateHosts: new Set(HOSTS), lookup: local }; // prettier-ignore
+    expect(await chainReadPort(prod)(one(BASE, "/ok"), CHAIN_ID)).toEqual(unreachable);
+    // in development a private address needs the host on devPrivateHosts, which is empty by default
+    const dev = { env: { LEVYRAIL_ENV: "development" }, ca: cert, lookup: local };
+    expect(await chainReadPort(dev)(one(BASE, "/ok"), CHAIN_ID)).toEqual(unreachable);
+    // a development CA outside development is refused before anything is sent
+    expect(await chainReadPort(opts({ env: { LEVYRAIL_ENV: "production" } }))(one(BASE, "/ok"), CHAIN_ID)).toEqual(unreachable); // prettier-ignore
     const meta = chainReadPort(opts({ lookup: () => Promise.resolve([{ address: "169.254.169.254", family: 4 }]) })); // prettier-ignore
     expect(await meta(one(BASE, "/ok"), CHAIN_ID)).toEqual(unreachable);
     expect(seen).toEqual([]);
@@ -214,14 +243,14 @@ describe("chain transport", () => {
   });
 
   it("the anchor port sends only the anchor wallet's own calls, per the source's family", async () => {
-    const base = anchorSendPort(ANCHOR, opts());
+    const base = anchorSendPort(ANCHOR, one(BASE, "/ok"), opts());
     const balance = { method: "eth_getBalance", params: [ANCHOR, "latest"] };
     expect(await base(one(BASE, "/ok"), balance)).toEqual({ result: "ok", value: "0x2105" });
     expect(await base(one(BASE, "/ok"), { method: "eth_getBalance", params: [`0x${"ef".repeat(20)}`, "latest"] })).toEqual(refused); // prettier-ignore
     expect(await base(one(BASE, "/ok"), { method: "eth_getTransactionCount", params: [ANCHOR, "pending"] })).toEqual(refused); // prettier-ignore
     expect(await base(one(BASE, "/ok"), { method: "eth_getTransactionReceipt", params: [`0x${"cd".repeat(32)}`] })).toEqual(refused); // prettier-ignore
     expect(await base(one(SOLANA, "/ok"), balance)).toEqual(refused);
-    const sol = anchorSendPort(SOL_ANCHOR, opts());
+    const sol = anchorSendPort(SOL_ANCHOR, one(SOLANA, "/ok"), opts());
     const fin = { commitment: "finalized" };
     expect(await sol(one(SOLANA, "/ok"), { method: "getBalance", params: [SOL_ANCHOR, fin] })).toEqual({ result: "ok", value: "0x2105" }); // prettier-ignore
     expect(await sol(one(SOLANA, "/ok"), { method: "getBlockHeight", params: [{ commitment: "confirmed" }] })).toEqual(refused); // prettier-ignore
@@ -230,6 +259,26 @@ describe("chain transport", () => {
       { jsonrpc: "2.0", id: 1, method: "getBalance", params: [SOL_ANCHOR, fin] },
     ]);
   });
+
+  it("a transaction goes once to the send source only: never to the other, never again on no answer", async () => {
+    const [first, second] = sources(BASE, "/hang", "/ok") as [ChainSource, ChainSource];
+    const port = anchorSendPort(ANCHOR, first, opts({ timeoutMs: 300 }));
+    const send = { method: "eth_sendRawTransaction", params: [signedRecord()] };
+    expect(await port(second, send)).toEqual(refused);
+    expect(seen).toEqual([]);
+    expect(await port(first, send)).toEqual(unreachable);
+    expect(seen.map((s) => [s.host, s.path])).toEqual([["rpc-a.test", "/hang"]]);
+    const [a5] = sources(BASE, "/rpc-error-500") as [ChainSource];
+    seen = [];
+    expect(await anchorSendPort(ANCHOR, a5, opts())(a5, send)).toEqual({ ...unusable, rpc_code: -32005 }); // prettier-ignore
+    expect(seen).toHaveLength(1);
+    const reads = { method: "eth_getBalance", params: [ANCHOR, "latest"] };
+    expect(await anchorSendPort(ANCHOR, first, opts())(one(BASE, "/ok"), reads)).toEqual({ result: "ok", value: "0x2105" }); // prettier-ignore
+  });
+
+  it("the defaults: 10 s for the whole call, 1 MiB at most", () => {
+    expect([CHAIN_RPC_TIMEOUT_MS, CHAIN_RPC_MAX_BYTES]).toEqual([10_000, 1_048_576]);
+  });
 });
 
 describe("readRpcBody", () => {
@@ -237,6 +286,7 @@ describe("readRpcBody", () => {
   it("reads a result of any JSON type, and an error's integer code within 2^31 only", () => {
     expect(readRpcBody(b('{"jsonrpc":"2.0","id":1,"result":{"x":[1]}}'))).toEqual({ result: "ok", value: { x: [1] } }); // prettier-ignore
     expect(readRpcBody(b('{"jsonrpc":"2.0","id":1,"result":false}'))).toEqual({ result: "ok", value: false }); // prettier-ignore
+    expect(readRpcBody(b('{"jsonrpc":"2.0","id":1,"error":{"code":2147483648}}'))).toEqual({ result: "unavailable", code: "unusable", rpc_code: 2147483648 }); // prettier-ignore
     expect(readRpcBody(b('{"jsonrpc":"2.0","id":1,"error":{"code":-2147483648}}'))).toEqual({ result: "unavailable", code: "unusable", rpc_code: -2147483648 }); // prettier-ignore
     for (const e of ['{"code":2147483649}', '{"code":1.5}', '{"code":"-32000"}', "null", '"x"'])
       expect(readRpcBody(b(`{"jsonrpc":"2.0","id":1,"error":${e}}`))).toEqual({ result: "unavailable", code: "unusable" }); // prettier-ignore
