@@ -126,7 +126,7 @@ describe("baseAnchorSender", () => {
 
   it("signs the record with the given nonce, a padded gas estimate and fees within the cap", async () => {
     const { port, calls } = fakePort({
-      one: { eth_estimateGas: () => ok(hexq(21_704n)), eth_feeHistory: fees(400_000_000n, 3_000_000n) }, // prettier-ignore
+      one: { eth_estimateGas: () => ok(hexq(21_704n)), eth_feeHistory: fees(200_000_000n, 3_000_000n) }, // prettier-ignore
     });
     const sender = baseAnchorSender(config(port, port, { maxFeePerGas: 500_000_000n }));
     const s = await sender.sign(RECORD, 9n);
@@ -135,20 +135,42 @@ describe("baseAnchorSender", () => {
     expect(s.txId).toMatch(/^0x[0-9a-f]{64}$/);
     expect([s.recentBlockhash, s.lastValidBlockHeight]).toEqual([null, null]);
     expect(calls[0]).toEqual(["one", "eth_estimateGas", [{ from: ADDRESS, to: ADDRESS, value: "0x0", data: DATA }]]); // prettier-ignore
-    // fields: nonce 9, tip 3e6 (within cap - base), max fee min(2*base+tip, cap) = cap, gas 21704*1.2
+    // fields: nonce 9, tip 3e6, max fee 2*base+tip = 403e6 (within the cap), gas 21704*1.2
     const { decodeEip1559 } = await import("./anchor-base-decode.js");
-    expect(decodeEip1559(raw)).toEqual({ nonce: 9n, tip: 3_000_000n, maxFee: 500_000_000n, gas: 26_044n, data: DATA }); // prettier-ignore
+    expect(decodeEip1559(raw)).toEqual({ nonce: 9n, tip: 3_000_000n, maxFee: 403_000_000n, gas: 26_044n, data: DATA }); // prettier-ignore
   });
 
-  it("the tip is cut so base plus tip stays within the cap; a base fee at the cap is not signed", async () => {
+  it("a max fee at the cap is signed as it is; one above the cap is not signed, never clamped", async () => {
     const sign = async (base: bigint, tip: bigint, cap: bigint) => {
-      const { port } = fakePort({ one: { eth_estimateGas: () => ok("0x5000"), eth_feeHistory: fees(base, tip) } }); // prettier-ignore
+      const { port } = fakePort({ one: { eth_estimateGas: () => ok("0x5600"), eth_feeHistory: fees(base, tip) } }); // prettier-ignore
       const s = await baseAnchorSender(config(port, port, { maxFeePerGas: cap })).sign(RECORD, 0n);
       const { decodeEip1559 } = await import("./anchor-base-decode.js");
       return decodeEip1559(`0x${Buffer.from(s.rawTx).toString("hex")}`);
     };
-    expect(await sign(100n * 10n ** 6n, 50n * 10n ** 6n, 120n * 10n ** 6n)).toMatchObject({ tip: 20n * 10n ** 6n, maxFee: 120n * 10n ** 6n }); // prettier-ignore
-    await expect(sign(120n * 10n ** 6n, 1n, 120n * 10n ** 6n)).rejects.toThrow("above_fee_cap");
+    const M = 10n ** 6n;
+    expect(await sign(100n * M, 50n * M, 250n * M)).toMatchObject({ tip: 50n * M, maxFee: 250n * M }); // prettier-ignore
+    await expect(sign(100n * M, 50n * M, 250n * M - 1n)).rejects.toThrow("above_fee_cap");
+    await expect(sign(120n * M, 1n, 120n * M)).rejects.toThrow("above_fee_cap");
+  });
+
+  it("an estimate below intrinsic gas, or a zero base fee, is no answer: nothing is signed", async () => {
+    const at = (gas: bigint, base: bigint) => {
+      const { port } = fakePort({ one: { eth_estimateGas: () => ok(hexq(gas)), eth_feeHistory: () => ok({ baseFeePerGas: ["0x0", hexq(base)], reward: [["0x1"]] }) } }); // prettier-ignore
+      return baseAnchorSender(config(port, port)).sign(RECORD, 0n);
+    };
+    await expect(at(20_999n, 1n)).rejects.toThrow("eth_estimateGas: unusable");
+    await expect(at(21_000n, 1n)).resolves.toBeDefined();
+    await expect(at(21_000n, 0n)).rejects.toThrow("eth_feeHistory: unusable");
+    const { port } = fakePort({ one: { eth_feeHistory: () => ok({ baseFeePerGas: ["0x0", "0x0"], reward: [["0x1"]] }) } }); // prettier-ignore
+    await expect(baseAnchorSender(config(port, port)).feeWithinCap()).rejects.toThrow("unusable");
+  });
+
+  it("the two sources must be distinct", () => {
+    const { port } = fakePort({});
+    const [s] = twoSources();
+    if (s === undefined) throw new Error("no source");
+    expect(() => baseAnchorSender(config(port, port, { sources: [s, s] }))).toThrow(TypeError);
+    expect(() => baseAnchorReader(config(port, port, { sources: [s, { ...s }] }))).toThrow(TypeError); // prettier-ignore
   });
 
   it("an estimate above MAX_ANCHOR_GAS is not signed; a padded one is capped at it", async () => {
@@ -207,20 +229,26 @@ describe("baseAnchorReader", () => {
       reHash?: string;
       input?: string;
       from?: string;
-      l1Fee?: string;
+      l1Fee?: string | null;
       time?: string;
+      to?: string;
+      value?: string;
+      txHash?: string;
+      txBlockHash?: string;
+      receiptTx?: string;
     } = {},
   ): Script => ({
     // prettier-ignore
     eth_getTransactionReceipt: () =>
-      ok({ transactionHash: TX, blockNumber: "0x10", blockHash: o.hash ?? BLOCK_HASH, status: o.status ?? "0x1", gasUsed: hexq(2n ** 30n), effectiveGasPrice: hexq(2n ** 30n - 1n), l1Fee: o.l1Fee ?? hexq(BIG_FEE - 2n ** 60n + 2n ** 30n) }), // prettier-ignore
+      ok({ transactionHash: o.receiptTx ?? TX, blockNumber: "0x10", blockHash: o.hash ?? BLOCK_HASH, status: o.status ?? "0x1", gasUsed: hexq(2n ** 30n), effectiveGasPrice: hexq(2n ** 30n - 1n), ...(o.l1Fee === null ? {} : { l1Fee: o.l1Fee ?? hexq(BIG_FEE - 2n ** 60n + 2n ** 30n) }) }), // prettier-ignore
     eth_getTransactionByHash: () =>
-      ok({ hash: TX, blockHash: o.hash ?? BLOCK_HASH, from: o.from ?? ADDRESS, to: o.from ?? ADDRESS, value: "0x0", input: o.input ?? DATA }), // prettier-ignore
+      ok({ hash: o.txHash ?? TX, blockHash: o.txBlockHash ?? o.hash ?? BLOCK_HASH, from: o.from ?? ADDRESS, to: o.to ?? o.from ?? ADDRESS, value: o.value ?? "0x0", input: o.input ?? DATA }), // prettier-ignore
     eth_getBlockByNumber: (p) =>
       p[0] === "finalized" ? ok({ number: o.final ?? "0x20" }) : ok({ number: "0x10", hash: o.reHash ?? o.hash ?? BLOCK_HASH, timestamp: o.time ?? "0x67609a04" }), // prettier-ignore
   });
   const absent = (nonce = "0x4"): Script => ({
     eth_getTransactionReceipt: () => ok(null),
+    eth_getTransactionByHash: () => ok(null),
     eth_getTransactionCount: () => ok(nonce),
   });
   const read = (one: Script, two: Script, a = attempt()) => {
@@ -262,13 +290,47 @@ describe("baseAnchorReader", () => {
     expect(await read(has({ from: elsewhere }), has({ from: elsewhere }), attempt({ fromAddress: elsewhere })).r).toEqual({ outcome: "sources_disagree" }); // prettier-ignore
   });
 
+  it("each field of the transaction must be the record's own, on both sources", async () => {
+    const other = `0x${"cc".repeat(32)}`;
+    const elsewhere = `0x${"ef".repeat(20)}`;
+    for (const o of [
+      { from: elsewhere, to: ADDRESS },
+      { to: elsewhere },
+      { value: "0x1" },
+      { txHash: other },
+      { txBlockHash: other },
+    ])
+      // prettier-ignore
+      expect(await read(has(o), has(o)).r).toEqual({ outcome: "sources_disagree" });
+    // a receipt of another transaction, or one without the L1 fee, is no answer
+    expect(await read(has({ receiptTx: other }), has({ receiptTx: other })).r).toEqual({ outcome: "not_found" }); // prettier-ignore
+    expect(await read(has({ l1Fee: null }), has({ l1Fee: null })).r).toEqual({ outcome: "not_found" }); // prettier-ignore
+    // the transaction's block at finalized is final
+    expect(await read(has({ final: "0x10" }), has({ final: "0x10" })).r).toMatchObject({ outcome: "included" }); // prettier-ignore
+  });
+
   it("seen on neither: nonce_used only when both sources' nonce at finalized is above the attempt's", async () => {
     expect(await read(absent("0x5"), absent("0x5")).r).toEqual({ outcome: "nonce_used" });
     expect(await read(absent("0x5"), absent("0x4")).r).toEqual({ outcome: "not_found" });
+    expect(await read(absent("0x4"), absent("0x5")).r).toEqual({ outcome: "not_found" });
     expect(await read(absent("0x4"), absent("0x4")).r).toEqual({ outcome: "not_found" });
     const { r, calls } = read(absent("0x5"), absent("0x5"));
     await r;
     expect(calls.filter((c) => c[1] === "eth_getTransactionCount").map((c) => c[2])).toEqual([[ADDRESS, "finalized"], [ADDRESS, "finalized"]]); // prettier-ignore
+    // the nonce first, then the transaction looked up again on both, by receipt and by hash
+    expect(calls.map((c) => c[1]).slice(2)).toEqual(["eth_getTransactionCount", "eth_getTransactionCount", "eth_getTransactionReceipt", "eth_getTransactionReceipt", "eth_getTransactionByHash", "eth_getTransactionByHash"]); // prettier-ignore
+  });
+
+  it("a nonce past the attempt but the transaction found on the second look, on either source: not used", async () => {
+    const late = (n: number, method: string): Script => {
+      let k = 0;
+      return { ...absent("0x5"), [method]: () => (++k >= n ? ok({ transactionHash: TX, hash: TX }) : ok(null)) }; // prettier-ignore
+    };
+    expect(await read(late(2, "eth_getTransactionReceipt"), absent("0x5")).r).toEqual({ outcome: "not_found" }); // prettier-ignore
+    expect(await read(absent("0x5"), late(2, "eth_getTransactionReceipt")).r).toEqual({ outcome: "not_found" }); // prettier-ignore
+    expect(await read(late(1, "eth_getTransactionByHash"), absent("0x5")).r).toEqual({ outcome: "not_found" }); // prettier-ignore
+    expect(await read(absent("0x5"), late(1, "eth_getTransactionByHash")).r).toEqual({ outcome: "not_found" }); // prettier-ignore
+    expect(await read({ ...absent("0x5"), eth_getTransactionByHash: () => down }, absent("0x5")).r).toEqual({ outcome: "not_found" }); // prettier-ignore
   });
 
   it("a source that does not answer, or answers out of form, never gives an outcome", async () => {

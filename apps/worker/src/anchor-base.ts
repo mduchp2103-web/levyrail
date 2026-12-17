@@ -54,6 +54,8 @@ const QUANTITY = /^0x(0|[1-9a-f][0-9a-f]{0,63})$/;
 const HASH = /^0x[0-9a-f]{64}$/;
 /** The lowest tip offered, wei: a zero tip may wait behind every other transaction. */
 export const BASE_MIN_TIP = 1_000_000n;
+/** The intrinsic gas of any transaction; an estimate below it is no answer. */
+export const BASE_INTRINSIC_GAS = 21_000n;
 
 const quantity = (x: unknown): bigint | null =>
   typeof x === "string" && QUANTITY.test(x) ? BigInt(x) : null;
@@ -104,6 +106,8 @@ const checked = (c: BaseAnchorConfig) => {
     throw new TypeError("Base anchoring needs the network's two sources");
   if (c.minBalance < 0n || c.maxFeePerGas < 1n) throw new TypeError("fee limits out of range");
   const [first, second] = c.sources as [ChainSource, ChainSource];
+  if (first === second || first.label === second.label)
+    throw new TypeError("Base anchoring needs two independent sources");
   return { first, second, address: baseAnchorAddress(c.key) };
 };
 
@@ -115,7 +119,8 @@ const feesOf = async (c: BaseAnchorConfig, s: ChainSource) => {
   const base = quantity(h.baseFeePerGas.at(-1));
   const row: unknown = h.reward[0];
   const tip = Array.isArray(row) ? quantity(row[0]) : null;
-  if (base === null || tip === null) throw new AnchorRpcError("eth_feeHistory", "unusable");
+  // a zero base fee is no Base answer: a send priced on it would never be mined
+  if (base === null || tip === null || base === 0n) throw new AnchorRpcError("eth_feeHistory", "unusable"); // prettier-ignore
   const t = tip < BASE_MIN_TIP ? BASE_MIN_TIP : tip;
   return { base, tip: t, maxFee: 2n * base + t };
 };
@@ -144,15 +149,16 @@ export const baseAnchorSender = (c: BaseAnchorConfig): AnchorChainSender => {
       const tx = { from: address, to: address, value: "0x0", data };
       const gas = await quantityOf(c.send, first, "eth_estimateGas", [tx]);
       if (gas > MAX_ANCHOR_GAS) throw new AnchorRpcError("eth_estimateGas", "above_max_gas");
+      // below a transfer's intrinsic gas: no node would take it, and the nonce would be stuck
+      if (gas < BASE_INTRINSIC_GAS) throw new AnchorRpcError("eth_estimateGas", "unusable");
       const padded = gas + gas / 5n;
       const gasLimit = padded > MAX_ANCHOR_GAS ? MAX_ANCHOR_GAS : padded;
       const f = await feesOf(c, first);
-      // never above the cap; a base fee above it now is a fee_cap at the next try
-      if (f.base >= c.maxFeePerGas) throw new AnchorRpcError("eth_feeHistory", "above_fee_cap");
-      const maxFeePerGas = f.maxFee > c.maxFeePerGas ? c.maxFeePerGas : f.maxFee;
-      const tip = f.tip > maxFeePerGas - f.base ? maxFeePerGas - f.base : f.tip;
+      // a send whose maxFeePerGas would be above the cap is not made (ADR-023 §5.3 item 6): the
+      // fee is never clamped, since a clamped send can sit under the base fee and hold the nonce
+      if (f.maxFee > c.maxFeePerGas) throw new AnchorRpcError("eth_feeHistory", "above_fee_cap");
       const s = signBaseAnchor(
-        { network: c.chain, nonce, maxPriorityFeePerGas: tip, maxFeePerGas, gasLimit, data },
+        { network: c.chain, nonce, maxPriorityFeePerGas: f.tip, maxFeePerGas: f.maxFee, gasLimit, data }, // prettier-ignore
         c.key,
       );
       return { rawTx: fromHex(s.raw), txId: s.hash, recentBlockhash: null, lastValidBlockHeight: null }; // prettier-ignore
@@ -245,6 +251,8 @@ export const baseAnchorReader = (c: BaseAnchorConfig): AnchorChainReader => {
       if (a.kind === "seen" && b.kind === "seen") {
         const same =
           a.block === b.block && a.blockHash === b.blockHash && a.ok === b.ok && a.fee === b.fee;
+        // An attempt of another address (one open across a key rotation, ADR-023 §5.4) is never
+        // this wallet's anchor: it stays open for a person's `record_anchor_manual`.
         if (!same || !a.dataOk || !b.dataOk || from !== address) return { outcome: "sources_disagree" }; // prettier-ignore
         if (!a.final || !b.final || a.blockTime !== b.blockTime) return { outcome: "not_found" };
         if (a.block > BigInt(Number.MAX_SAFE_INTEGER)) return { outcome: "sources_disagree" };
@@ -261,14 +269,21 @@ export const baseAnchorReader = (c: BaseAnchorConfig): AnchorChainReader => {
       if ((a.kind === "seen" && b.kind === "absent") || (a.kind === "absent" && b.kind === "seen"))
         return { outcome: "sources_disagree" };
       if (a.kind !== "absent" || b.kind !== "absent" || attempt.nonce === null) return { outcome: "not_found" }; // prettier-ignore
-      // seen on neither: the nonce at finalized above the attempt's on both means it can never land
+      // seen on neither: the nonce at finalized above the attempt's on both means it can never
+      // land. The nonce is read first and the transaction looked up again after it, by receipt and
+      // by hash, so a backend that lags or prunes its index cannot make a landed attempt "used".
       try {
         const params = [from, "finalized"];
         const [na, nb] = await Promise.all([
           quantityOf(c.send, first, "eth_getTransactionCount", params),
           quantityOf(c.send, second, "eth_getTransactionCount", params),
         ]);
-        return na > attempt.nonce && nb > attempt.nonce ? { outcome: "nonce_used" } : { outcome: "not_found" }; // prettier-ignore
+        if (na <= attempt.nonce || nb <= attempt.nonce) return { outcome: "not_found" };
+        const gone = async (s: ChainSource) =>
+          (await result(c.read, s, "eth_getTransactionReceipt", [attempt.txId])) === null &&
+          (await result(c.read, s, "eth_getTransactionByHash", [attempt.txId])) === null;
+        const [ga, gb] = await Promise.all([gone(first), gone(second)]);
+        return ga && gb ? { outcome: "nonce_used" } : { outcome: "not_found" };
       } catch (e) {
         if (e instanceof AnchorRpcError) return { outcome: "not_found" };
         throw e;
