@@ -22,7 +22,7 @@ do.
 --title <text> --content-file <path> [--expires-in-hours <1..168>, default 24]`
 
 Run in the shell of the `levyrail-worker` service: same image, same `DATABASE_URL` (runtime
-login), the same site credentials as dispatch (the sealed row first, `LEVYRAIL_CRED_<REF>` only without one). No new environment variable, no migration, no API,
+login), the same site credentials as dispatch (the sealed row first, `LEVYRAIL_CRED_<REF>` only without one). No new environment variable (the daily quota is the API's own `LEVYRAIL_FREE_DAILY_ACTIONS`, set on the worker group to the API's value), no migration, no API,
 contract or receipt change.
 
 1. `checkRuntimeEnv`, then the worker's role guard (`awaitRuntimeLogin`): a privileged login is
@@ -38,7 +38,9 @@ contract or receipt change.
    `sealedFirstSource` + `wordPressFactory`, as dispatch reads a site since #1234) and **no
    transaction open**; `commitProposal` in
    a second `withOrg`. Input as the route builds it: `refuseUnderKillSwitch: true`,
-   `maxExpiresAt = now + 7 days`, the default daily quota of 100 actions per agent,
+   `maxExpiresAt = now + 7 days`, the org's daily quota read as the API reads it
+   (`LEVYRAIL_FREE_DAILY_ACTIONS`, 0 to 999 999, 100 when unset; ADR-005 §2.10: per org per UTC
+   day, shared with the API),
    `apiKeyId: null` (no key made this proposal), `idempotencyKey: key`.
 5. One line on stdout, JSON: `action_id`, `workflow_id`, `post_id`, `decision`, `created`. Exit 0.
    The same command again (same key and content) prints the same ids with `created: false` and
@@ -49,7 +51,8 @@ Failure: one line on stderr, `propose-managed failed: <code>`, exit 1, where the
 `ActionError` code, `kill_switch_active`, `action_already_open`, `cms_unavailable` (the reader
 threw), `database_unavailable` (the login check got no answer in 30 s), a credential error
 (`CredentialError:<code>`, its code naming no secret) or configuration error class, or `error`
-for anything else. Never a
+for anything else. "Nothing written" below means no action: a refusal after step 3 leaves the
+workflow of step 3, which a run again with the same key reuses. Never a
 message, URL, credential, title or content. Nothing is retried: a second run is the operator's
 decision and is idempotent by key.
 
@@ -65,10 +68,11 @@ decision and is idempotent by key.
 
 ## 4. Tests (`apps/worker/test/propose-managed.pg.test.ts`, real PostgreSQL, runtime role)
 
-Tenants A and B, two sites each, a fake CMS behind the same reader interface.
+Tenants A and B, A with two sites, a fake CMS behind the same reader interface.
 
 1. A proposal for A is made: the line printed, one action in A with `api_key_id` null and the
-   snapshot of the draft that was read; B's rows unchanged.
+   snapshot of the draft that was read (its version and digest; one read); B's rows unchanged. A
+   proposal on A's second site is bound to that site.
 2. Replay: same key → same ids, `created: false`, no second CMS read; same key with other content
    → `idempotency_conflict`, nothing written.
 3. Foreign ids: A's org with B's agent, A's org with B's site, a missing org → `not_found`,
@@ -78,4 +82,8 @@ Tenants A and B, two sites each, a fake CMS behind the same reader interface.
    the read (the reader itself queries the database through another connection and is answered).
 6. Output: stdout and stderr of every case contain neither the content, the title, the
    credential nor a URL.
-7. Argument validation: each bad argument is refused before a connection is made.
+7. Argument validation: each bad argument, and a bad quota value, is refused before a connection
+   is made (the command's login and pool are counted: zero).
+8. The command: a privileged login with `LEVYRAIL_ENV=production` → `RoleGuardError`, no pool;
+   success prints one JSON line and closes the pool; a quota of 0 → `quota_exceeded`.
+9. `action_already_open` and `error` are printed as fixed text.

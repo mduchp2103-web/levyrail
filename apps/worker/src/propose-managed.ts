@@ -17,6 +17,7 @@ import {
   type CmsReader,
   type CmsSiteRef,
   ProposeActionRequest,
+  type RuntimeEnv,
   RuntimeEnvError,
   checkRuntimeEnv,
 } from "@levyrail/contracts";
@@ -46,9 +47,21 @@ import { createWorkerPool } from "./main.js";
 import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
 import { wordPressFactory } from "./wordpress.js";
 
-/** The API route's bounds (apps/api/src/routes/actions.ts): an offer of at most 7 days, 100 a day. */
+/** The API route's bound (apps/api/src/routes/actions.ts): an offer of at most 7 days. */
 const MAX_OFFER_MS = 7 * 24 * 3_600_000;
-const DAILY_ACTIONS = 100;
+
+/**
+ * The org's daily action quota, read as the API reads it (apps/api/src/auth/config.ts,
+ * ADR-005 §2.10): `LEVYRAIL_FREE_DAILY_ACTIONS`, a whole number from 0 to 999 999, 100 when
+ * unset. The same variable on the worker group as on the API keeps one quota per org.
+ */
+export function dailyActionsFrom(env: Readonly<Record<string, string | undefined>>): number {
+  const raw = env.LEVYRAIL_FREE_DAILY_ACTIONS;
+  if (raw === undefined) return 100;
+  if (!/^[0-9]{1,6}$/.test(raw))
+    throw new ConfigError("LEVYRAIL_FREE_DAILY_ACTIONS must be an integer");
+  return Number(raw);
+}
 
 export interface ManagedArgs {
   readonly org: string;
@@ -133,6 +146,8 @@ export async function proposeManaged(
   deps: {
     readonly db: Db;
     readonly reader: (orgId: string) => CmsReader;
+    /** The org's daily action quota (`dailyActionsFrom`). */
+    readonly dailyActionLimit: number;
     readonly now?: () => Date;
   },
   args: ManagedArgs,
@@ -161,7 +176,7 @@ export async function proposeManaged(
     content: args.content,
     expiresAt: new Date(t.getTime() + args.expiresInHours * 3_600_000),
     maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
-    dailyActionLimit: DAILY_ACTIONS,
+    dailyActionLimit: deps.dailyActionLimit,
     // No key made this proposal (#453): an operator did, from the worker group.
     apiKeyId: null,
     refuseUnderKillSwitch: true,
@@ -219,37 +234,67 @@ export function failureCode(e: unknown): string {
   return "error";
 }
 
+/** What the command opens: replaced in tests, so that a refusal can be shown to open nothing. */
+export interface ManagedWiring {
+  readFile(path: string): string;
+  /** The worker's login guard: `true` once the login is plain, a `RoleGuardError` when it is not. */
+  login(url: string, mode: RuntimeEnv, signal: AbortSignal): Promise<boolean>;
+  connect(
+    url: string,
+    mode: RuntimeEnv,
+    env: Readonly<Record<string, string | undefined>>,
+  ): { readonly db: Db; readonly reader: (orgId: string) => CmsReader; end(): Promise<void> };
+}
+
 /**
- * The command (spec §2): the environment check, the arguments, the worker's login guard, then the
- * proposal with the worker's own CMS reader (the site's sealed credential first, the environment
- * only without a row, as dispatch reads it). Returns the exit code.
+ * The worker's own wiring: its pool, and its CMS reader (the site's sealed credential first, the
+ * environment only without a row, as dispatch reads it).
+ */
+export const workerWiring: ManagedWiring = {
+  readFile: (p) => readFileSync(p, "utf8"),
+  login: (url, mode, signal) => awaitRuntimeLogin(oneShot(url), mode, signal),
+  connect(url, mode, env) {
+    const pool = createWorkerPool(url, undefined, 2, mode);
+    const db = drizzle(pool, { schema }) as unknown as Db;
+    const cmsFor = cmsForJob(
+      sealedFirstSource(db, connectorKeyFromEnv(env), envCredentialResolver(env)),
+      wordPressFactory(undefined, env),
+    );
+    return {
+      db,
+      reader: (orgId) => ({
+        readPost: async (site, postId) => (await cmsFor(orgId, site)).readPost(site, postId),
+      }),
+      end: () => pool.end(),
+    };
+  },
+};
+
+/**
+ * The command (spec §2): the environment check, the arguments and the quota, the worker's login
+ * guard, then the proposal. Nothing is opened before the arguments pass. Returns the exit code.
  */
 export async function runManagedPropose(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
   out: { stdout(line: string): void; stderr(line: string): void },
+  wiring: ManagedWiring = workerWiring,
 ): Promise<number> {
   try {
     const { env: mode } = checkRuntimeEnv(env);
-    const args = parseManagedArgs(argv);
+    const args = parseManagedArgs(argv, (p) => wiring.readFile(p));
+    const dailyActionLimit = dailyActionsFrom(env);
     const url = env.DATABASE_URL;
     if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
-    if (!(await awaitRuntimeLogin(oneShot(url), mode, AbortSignal.timeout(30_000))))
+    if (!(await wiring.login(url, mode, AbortSignal.timeout(30_000))))
       throw new ManagedProposeError("database_unavailable");
-    const pool = createWorkerPool(url, undefined, 2, mode);
+    const c = wiring.connect(url, mode, env);
     try {
-      const db = drizzle(pool, { schema }) as unknown as Db;
-      const cmsFor = cmsForJob(
-        sealedFirstSource(db, connectorKeyFromEnv(env), envCredentialResolver(env)),
-        wordPressFactory(undefined, env),
-      );
-      const reader = (orgId: string): CmsReader => ({
-        readPost: async (site, postId) => (await cmsFor(orgId, site)).readPost(site, postId),
-      });
-      out.stdout(JSON.stringify(await proposeManaged({ db, reader }, args)));
+      const r = await proposeManaged({ db: c.db, reader: c.reader, dailyActionLimit }, args);
+      out.stdout(JSON.stringify(r));
       return 0;
     } finally {
-      await pool.end();
+      await c.end();
     }
   } catch (e) {
     out.stderr(`propose-managed failed: ${failureCode(e)}`);
