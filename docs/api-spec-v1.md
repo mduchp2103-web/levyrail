@@ -278,9 +278,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/report`                                  | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/onboarding`                              | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
 | `GET /v1/report/export`                           | session | CSRF                | `planned`     | C2 · ADR-027 §2.7 (§4.12b)           |
-| `GET /v1/webhooks/endpoints`                      | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints`                     | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints/{id}/state`          | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
+| `GET /v1/webhooks/endpoints`                      | session | CSRF                | `implemented`     | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints`                     | session | CSRF                | `implemented`     | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints/{id}/state`          | session | CSRF                | `implemented`     | C2 · ADR-028 §2.6 (§4.19)            |
 | `POST /v1/webhooks/endpoints/{id}/test`           | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
 | `GET /v1/webhooks/deliveries`                     | session | –                   | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
 | `POST /v1/webhooks/deliveries/{event_id}/resend`  | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
@@ -1892,7 +1892,7 @@ The answer is computed when asked; nothing is stored. A later class or field is 
 This section is the agreed shape. The route joins the §2 endpoint index together with its contract
 schema and OpenAPI operation (`planned`), so the index and the OpenAPI document stay one list.
 
-### 4.19 Outbound webhooks (ADR-028, `planned`)
+### 4.19 Outbound webhooks (ADR-028; the list, create and state routes are `implemented`, test, deliveries and resend are `planned`)
 
 Levyrail sends a short signed request to a URL a person of the org typed when something happens to
 an action or a kill switch (ADR-028). A webhook is a notification: it is **never evidence and never
@@ -1926,8 +1926,9 @@ a secret. Creating, switching, testing and resending need the role **`admin` or 
   (which can be longer, by percent-encoding or punycode), no userinfo, no fragment, the default port or
   `:443`, and a host name of at least two labels that is not an IP literal (`https://127.1/` and
   `https://0x7f.1/` parse to one) and not under `.localhost`, `.local`, `.internal`, `.arpa`,
-  `.invalid`, `.test` or `.example`. Anything else is `400 validation_failed` with `field: "url"`
-  and nothing is stored. A query is allowed, so **the URL is a secret**: the list shows it in full
+  `.invalid`, `.test` or `.example`. Anything else is `400 validation_failed` with
+  `errors: [{ path: "$.url", message }]` (as every body check of this API; no problem has a `field`
+  member) and nothing is stored. A query is allowed, so **the URL is a secret**: the list shows it in full
   to `admin` and `owner` only, and the scheme and host to a `viewer` or an `approver`; it is never
   in a log, an error, an event or a delivery. The destination is checked again on every delivery
   (public addresses only, no redirect followed).
@@ -1962,7 +1963,9 @@ a secret. Creating, switching, testing and resending need the role **`admin` or 
   answer said what happened. **`resend`** is the only way it is sent again: it queues the pair once
   more with the same `webhook-id` and body, and records who pressed. Only a pair whose current
   state is `failed` or `unknown` can be resent; anything else, and the second of two concurrent
-  resends, is `409 delivery_not_resendable`. `{event_id}` is the textual event id below.
+  resends, is `409 delivery_not_resendable`. A resend of a pair whose endpoint was switched off since
+  is answered `202` and the delivery then closes `failed` with `endpoint_inactive`, without a request
+  (the check is the sender's, not the route's). `{event_id}` is the textual event id below.
 - **Bounded.** `test` and `resend` together allow 10 requests a minute per org, then
   `429 rate_limited` with `Retry-After`; if the limiter's store cannot be read, `503` and nothing is
   written.

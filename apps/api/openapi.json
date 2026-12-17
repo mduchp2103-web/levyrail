@@ -4352,7 +4352,7 @@
       "get": {
         "operationId": "listWebhookEndpoints",
         "summary": "Every webhook endpoint of the session's org, newest first; the full URL for admin and owner only, never a secret (session; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -4533,7 +4533,7 @@
       "post": {
         "operationId": "createWebhookEndpoint",
         "summary": "Add a webhook endpoint; the answer holds its signing secret, this once (session, admin; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -4639,7 +4639,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4757,7 +4757,7 @@
       "post": {
         "operationId": "setWebhookEndpointState",
         "summary": "Switch a webhook endpoint on or off; nothing else of it changes (session, admin; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -4873,7 +4873,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5119,7 +5119,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5640,7 +5640,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
