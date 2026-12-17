@@ -1,4 +1,4 @@
-// ADR-027 §2.8 and §3.4 (AC-F1 to AC-F6): the CSV writer of the audit export. Pure: no database.
+// ADR-027 §2.8 and §3.4 (AC-F1 to AC-F5): the CSV writer of the audit export. Pure: no database.
 // Proved: every starting character of the formula list, ASCII and full-width, gets the quote, also after
 // leading U+0020, U+00A0 and U+3000 (the quote goes first), and a field that starts with a tab gets it;
 // a field that starts with CR or LF starts with U+FFFD and is not quoted twice; every character of the
@@ -6,9 +6,10 @@
 // inside a field never makes a second line; quotes and commas stay in one field and a round trip through
 // an RFC 4180 parser gives the cells back apart from the replacements; amounts, counts and times are never
 // prefixed; a field of the maximum length and one of only control characters give a well-formed file;
-// null is empty, booleans are true and false, and the currency is empty exactly when the amount is.
+// null is empty and booleans are true and false. The cost cells (the currency empty exactly
+// when the amount is, AC-F6) are money semantics and ship with the route, not here.
 import { describe, expect, it } from "vitest";
-import { type CsvCell, costCells, csvField, writeCsv } from "../src/report-csv.js";
+import { type CsvCell, csvField, writeCsv } from "../src/report-csv.js";
 
 /** A small RFC 4180 reader, written here so the writer is not checked against itself. */
 function parseCsv(text: string): string[][] {
@@ -119,7 +120,7 @@ describe("csvField: hidden text and line breaks (AC-F2)", () => {
   });
 });
 
-describe("writeCsv (AC-F3, AC-F4, AC-F5, AC-F6)", () => {
+describe("writeCsv (AC-F3, AC-F4, AC-F5)", () => {
   it("starts with a byte order mark, quotes every field, joins rows by CRLF, no trailing break", () => {
     const file = writeCsv(["a", "b"], [["1", "x"]]);
     expect(file).toBe('\uFEFF"a","b"\r\n"1","x"');
@@ -172,24 +173,5 @@ describe("writeCsv (AC-F3, AC-F4, AC-F5, AC-F6)", () => {
 
   it("the header goes through the same steps", () => {
     expect(writeCsv(["=h", "a\nb"], [])).toBe('\uFEFF"\'=h","a\uFFFDb"');
-  });
-});
-
-describe("costCells: the currency is empty exactly when the amount is (AC-F6, rule 7)", () => {
-  it("an unknown cost is two empty cells, never 0", () => {
-    expect(costCells(null, null)).toEqual([null, null]);
-  });
-
-  it("an amount comes with its currency, as the integer string it came as", () => {
-    expect(costCells("1500000", "USD")).toEqual(["1500000", "USD"]);
-    expect(costCells("0", "EUR")).toEqual(["0", "EUR"]);
-  });
-
-  it("a currency without an amount, an amount without a currency or not an integer string is a defect", () => {
-    expect(() => costCells(null, "USD")).toThrow(RangeError);
-    expect(() => costCells("5", null)).toThrow(RangeError);
-    expect(() => costCells("5", "")).toThrow(RangeError);
-    for (const bad of ["1e6", "-1", "1.5", "01", "", " 5", "1".repeat(31)])
-      expect(() => costCells(bad, "USD"), bad).toThrow(RangeError);
   });
 });
