@@ -142,6 +142,31 @@ add(
     reason="no_matching_signature",
 )
 add("exactly 300 seconds old", H(), body, now=T + 300, ok=True)
+add("exactly 300 seconds in the future", H(), body, now=T - 300, ok=True)
+add(
+    "two signatures for two secrets, both given",
+    H(s=sig(B, WID, T, b) + " " + sig(A, WID, T, b)),
+    body,
+    secrets=(A, B),
+    ok=True,
+)
+add(
+    "two signatures, neither made with a given secret",
+    H(s=sig(B, WID, T, b) + " " + sig(B, WID, T, b[:-1])),
+    body,
+    secrets=(A,),
+    reason="no_matching_signature",
+)
+add(
+    "a v1 signature cut to 16 bytes",
+    H(
+        s="v1,"
+        + base64.b64encode(base64.b64decode(sig(A, WID, T, b)[3:])[:16]).decode()
+    ),
+    body,
+    reason="no_matching_signature",
+)
+add("a v1 entry with no value", H(s="v1,"), body, reason="no_matching_signature")
 add(
     "300 seconds and 1 old", H(), body, now=T + 301, reason="timestamp_out_of_tolerance"
 )

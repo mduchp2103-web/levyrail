@@ -165,6 +165,82 @@
       "body": "{\"schema\":\"levyrail.webhook.v1\",\"id\":\"execution:01900000-0000-7000-8000-0000000000e1\",\"type\":\"action.execution\",\"occurred_at\":\"2025-12-16T14:00:10.000Z\",\"action_id\":\"01900000-0000-7000-8000-0000000000a1\",\"action_type\":\"cms.publish_post\",\"state\":\"SUCCEEDED\",\"receipt_url\":\"https://app.levyrail.com/actions/01900000-0000-7000-8000-0000000000a1/receipt\"}"
     },
     {
+      "name": "exactly 300 seconds in the future",
+      "headers": {
+        "webhook-id": "execution:01900000-0000-7000-8000-0000000000e1",
+        "webhook-timestamp": "1765893610",
+        "webhook-signature": "v1,yVGo/za4VySYIuKdbvA8jnuw9vyv74anL6m3xwbaPzE="
+      },
+      "secrets": ["whsec_AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="],
+      "now": 1765893310,
+      "expect": {
+        "ok": true
+      },
+      "body": "{\"schema\":\"levyrail.webhook.v1\",\"id\":\"execution:01900000-0000-7000-8000-0000000000e1\",\"type\":\"action.execution\",\"occurred_at\":\"2025-12-16T14:00:10.000Z\",\"action_id\":\"01900000-0000-7000-8000-0000000000a1\",\"action_type\":\"cms.publish_post\",\"state\":\"SUCCEEDED\",\"receipt_url\":\"https://app.levyrail.com/actions/01900000-0000-7000-8000-0000000000a1/receipt\"}"
+    },
+    {
+      "name": "two signatures for two secrets, both given",
+      "headers": {
+        "webhook-id": "execution:01900000-0000-7000-8000-0000000000e1",
+        "webhook-timestamp": "1765893610",
+        "webhook-signature": "v1,ZNBi8AkBiRg6k5/8Q54UjPiso8DYZYCmkQXAyyGTWSU= v1,yVGo/za4VySYIuKdbvA8jnuw9vyv74anL6m3xwbaPzE="
+      },
+      "secrets": [
+        "whsec_AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+        "whsec_ZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5/gIGCg4Q="
+      ],
+      "now": 1765893610,
+      "expect": {
+        "ok": true
+      },
+      "body": "{\"schema\":\"levyrail.webhook.v1\",\"id\":\"execution:01900000-0000-7000-8000-0000000000e1\",\"type\":\"action.execution\",\"occurred_at\":\"2025-12-16T14:00:10.000Z\",\"action_id\":\"01900000-0000-7000-8000-0000000000a1\",\"action_type\":\"cms.publish_post\",\"state\":\"SUCCEEDED\",\"receipt_url\":\"https://app.levyrail.com/actions/01900000-0000-7000-8000-0000000000a1/receipt\"}"
+    },
+    {
+      "name": "two signatures, neither made with a given secret",
+      "headers": {
+        "webhook-id": "execution:01900000-0000-7000-8000-0000000000e1",
+        "webhook-timestamp": "1765893610",
+        "webhook-signature": "v1,ZNBi8AkBiRg6k5/8Q54UjPiso8DYZYCmkQXAyyGTWSU= v1,mT890o++vzQF0MfkgmoHMPLkRNZ1D5y5vfJFxJ63NPo="
+      },
+      "secrets": ["whsec_AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="],
+      "now": 1765893610,
+      "expect": {
+        "ok": false,
+        "reason": "no_matching_signature"
+      },
+      "body": "{\"schema\":\"levyrail.webhook.v1\",\"id\":\"execution:01900000-0000-7000-8000-0000000000e1\",\"type\":\"action.execution\",\"occurred_at\":\"2025-12-16T14:00:10.000Z\",\"action_id\":\"01900000-0000-7000-8000-0000000000a1\",\"action_type\":\"cms.publish_post\",\"state\":\"SUCCEEDED\",\"receipt_url\":\"https://app.levyrail.com/actions/01900000-0000-7000-8000-0000000000a1/receipt\"}"
+    },
+    {
+      "name": "a v1 signature cut to 16 bytes",
+      "headers": {
+        "webhook-id": "execution:01900000-0000-7000-8000-0000000000e1",
+        "webhook-timestamp": "1765893610",
+        "webhook-signature": "v1,yVGo/za4VySYIuKdbvA8jg=="
+      },
+      "secrets": ["whsec_AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="],
+      "now": 1765893610,
+      "expect": {
+        "ok": false,
+        "reason": "no_matching_signature"
+      },
+      "body": "{\"schema\":\"levyrail.webhook.v1\",\"id\":\"execution:01900000-0000-7000-8000-0000000000e1\",\"type\":\"action.execution\",\"occurred_at\":\"2025-12-16T14:00:10.000Z\",\"action_id\":\"01900000-0000-7000-8000-0000000000a1\",\"action_type\":\"cms.publish_post\",\"state\":\"SUCCEEDED\",\"receipt_url\":\"https://app.levyrail.com/actions/01900000-0000-7000-8000-0000000000a1/receipt\"}"
+    },
+    {
+      "name": "a v1 entry with no value",
+      "headers": {
+        "webhook-id": "execution:01900000-0000-7000-8000-0000000000e1",
+        "webhook-timestamp": "1765893610",
+        "webhook-signature": "v1,"
+      },
+      "secrets": ["whsec_AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="],
+      "now": 1765893610,
+      "expect": {
+        "ok": false,
+        "reason": "no_matching_signature"
+      },
+      "body": "{\"schema\":\"levyrail.webhook.v1\",\"id\":\"execution:01900000-0000-7000-8000-0000000000e1\",\"type\":\"action.execution\",\"occurred_at\":\"2025-12-16T14:00:10.000Z\",\"action_id\":\"01900000-0000-7000-8000-0000000000a1\",\"action_type\":\"cms.publish_post\",\"state\":\"SUCCEEDED\",\"receipt_url\":\"https://app.levyrail.com/actions/01900000-0000-7000-8000-0000000000a1/receipt\"}"
+    },
+    {
       "name": "300 seconds and 1 old",
       "headers": {
         "webhook-id": "execution:01900000-0000-7000-8000-0000000000e1",
