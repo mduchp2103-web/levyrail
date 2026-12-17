@@ -258,6 +258,29 @@ services:
         sync: false
       - key: LEVYRAIL_CHAIN_RPC_SOLANA_2
         sync: false
+      # Receipt anchoring (ADR-023 §5.1, §5.3, §5.4, docs/runbook/anchor-wallets.md). Every entry is typed by hand, on this
+      # service ONLY (never the API, MCP, migrate, web, probe or backup), and none has a value here: the chains, the floors
+      # and the fee caps differ between staging (Base Sepolia, Solana devnet) and production (mainnets), and a Blueprint
+      # operation must never put a mainnet value on staging. The two keys are SECRETS (separate from the receipt-signing
+      # key). A floor or fee cap that is unset or does not parse turns that chain off (§5.3 items 5 and 6); unset
+      # `LEVYRAIL_ANCHOR_CHAINS` turns anchoring off. The names are those of the worker PR (C1, 17/12). Not read by the worker
+      # until that PR is merged.
+      - key: LEVYRAIL_ANCHOR_CHAINS
+        sync: false
+      - key: LEVYRAIL_ANCHOR_KEY_BASE
+        sync: false
+      - key: LEVYRAIL_ANCHOR_KEY_SOLANA
+        sync: false
+      - key: LEVYRAIL_ANCHOR_MIN_BALANCE_BASE
+        sync: false
+      - key: LEVYRAIL_ANCHOR_MIN_BALANCE_SOLANA
+        sync: false
+      - key: LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CU_PRICE_SOLANA
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA
+        sync: false
 
   # ------------------------------------------------------------------ the remote MCP
   # Install spec §3.0 (docs/debut/install-spec.md): the MCP tools over HTTP, so that a person who
