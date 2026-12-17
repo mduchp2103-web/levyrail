@@ -12,7 +12,6 @@ import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 const BASE = "eip155:8453";
-const SEPOLIA = "eip155:84532";
 const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const b58 = (n: number) => Array.from(randomBytes(n), (x) => B58[x % B58.length]).join("");
@@ -146,7 +145,9 @@ describePg("record_anchor_state (0126, real Postgres)", () => {
     await q("update receipt_anchor_jobs set status = 'done', lease_until = null, claim_token = null where batch_id = $1 and kind = 'anchor_check'", [b]); // prettier-ignore
     return { b, id, check: await claimed(b, SOLANA, "anchor_check") };
   };
-  const ANCHORED = { block_number: 12, block_hash: `0x${"ab".repeat(32)}`, sources: ["s1", "s2"] };
+  const READS = { block_time: "2026-12-17T00:16:04.000Z", read_at: "2026-12-17T00:17:00Z", sources: ["s1", "s2"] }; // prettier-ignore
+  const ANCHORED = { block: 12, block_hash: `0x${"ab".repeat(32)}`, ...READS };
+  const ANCHORED_SOLANA = { block: 300_000_123, ...READS };
   const REVERTED = { receipt_status: 0, block_number: 12, sources: ["s1", "s2"] };
   const EXPIRED = { finalized_block_height: 1001, signature_found: false, sources: ["s1", "s2"] };
 
@@ -253,6 +254,8 @@ describePg("record_anchor_state (0126, real Postgres)", () => {
     );
     expect(await sqlstate(record(c.check, { state: "anchored", attempt: c.id, evidence: ANCHORED }))).toBe("23514"); // prettier-ignore
     expect(await sqlstate(record(c.check, { state: "anchored", attempt: c.id, evidence: ANCHORED, fee: -1n }))).toBe("23514"); // prettier-ignore
+    // No included transaction is free: 0 would be an unknown fee written as known (rule 7).
+    expect(await sqlstate(record(c.check, { state: "anchored", attempt: c.id, evidence: ANCHORED, fee: 0n }))).toBe("23514"); // prettier-ignore
     expect(await record(c.check, { state: "anchored", attempt: c.id, evidence: ANCHORED, fee })).toBe(2); // prettier-ignore
     expect(await attemptRow(c.id)).toEqual({ sent: true, fee: fee.toString() });
     expect((await jobs(c.b, BASE)).at(-1)).toEqual(["anchor_check", "done", null]);
@@ -325,10 +328,14 @@ describePg("record_anchor_state (0126, real Postgres)", () => {
     const cl = await pgx.adminPool.connect();
     try {
       await cl.query("set session_replication_role = replica");
-      await cl.query(
-        "update receipt_anchor_attempts set recorded_at = recorded_at - interval '24 hours', sent_at = sent_at - interval '24 hours' where id = $1",
-        [c.id],
-      );
+      const back = (by: string) =>
+        cl.query(
+          `update receipt_anchor_attempts set recorded_at = recorded_at - interval '${by}', sent_at = sent_at - interval '${by}' where id = $1`,
+          [c.id],
+        );
+      await back("23 hours 59 minutes");
+      expect(await sqlstate(record(c.check, { state: "unknown", attempt: c.id }))).toBe("23514");
+      await back("1 minute");
     } finally {
       await cl.query("set session_replication_role = origin");
       cl.release();
@@ -361,7 +368,6 @@ describePg("record_anchor_state (0126, real Postgres)", () => {
           [c.b, BASE, c.from, randomBytes(100), `0x${hex(32)}`],
         )
       ).rows[0]?.id ?? "";
-    expect(await sqlstate(record(c.check, { state: "failed", attempt: c.id, evidence: REVERTED, fee: 1n }))).toBe("23514"); // prettier-ignore
     await record(c.check, { state: "anchored", attempt: c.id, evidence: ANCHORED, fee: 1n });
     // The original landed: the replacement is final too, has no fee, and no later state names it.
     const final = await q<{ ok: boolean }>("select anchor_attempt_final($1) as ok", [replacement]);
@@ -390,6 +396,8 @@ describePg("record_anchor_state (0126, real Postgres)", () => {
   it("every other combination of job, state, reason and argument is refused and writes nothing", async () => {
     const c = await baseChecking();
     const send = await claimed(await batch(), BASE);
+    const sol = await solanaChecking();
+    const sent = await baseSent();
     const before = await events(c.b);
     const cases: [Job, St][] = [
       [send, { state: "anchored", evidence: ANCHORED, fee: 1n }],
@@ -407,9 +415,14 @@ describePg("record_anchor_state (0126, real Postgres)", () => {
       [c.check, { state: "failed", reason: "key_alert_cleared", attempt: c.id }],
       [c.check, { state: "sent", reason: "manual_rebroadcast", attempt: c.id, sent: true }],
       [c.check, { state: "anchored", attempt: c.id, evidence: ANCHORED, fee: 1n, from: c.from }],
+      [sol.check, { state: "failed", attempt: sol.id, evidence: REVERTED, fee: 1n }],
+      [sol.check, { state: "failed", reason: "nonce_consumed", attempt: sol.id }],
+      [sent.send, { state: "sent", attempt: sent.id, sent: true, from: sent.from }],
     ];
     for (const [j, s] of cases) expect([s, await sqlstate(record(j, s))]).toEqual([s, "23514"]);
     expect(await events(c.b)).toEqual(before);
+    expect((await events(sol.b)).length).toBe(1);
+    expect(await events(sent.b)).toEqual([]);
   });
 
   it("seq counts per batch across its chains", async () => {
@@ -418,5 +431,155 @@ describePg("record_anchor_state (0126, real Postgres)", () => {
     const sol = await claimed(b, SOLANA);
     expect(await record(base, { state: "pending", reason: "fee_cap" })).toBe(1);
     expect(await record(sol, { state: "pending", reason: "insufficient_funds" })).toBe(2);
+    const by = await q<{ made_by: string }>("select distinct made_by from receipt_anchor_events where batch_id = $1", [b]); // prettier-ignore
+    expect(by.rows).toEqual([{ made_by: "worker" }]);
+  });
+
+  /** Holds an advisory lock in another session while `run` starts; returns whether `run` waited. */
+  const whileHeld = async (key: string, run: () => Promise<unknown>) => {
+    const holder = await pgx.adminPool.connect();
+    let done = false;
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+      const p = run().finally(() => {
+        done = true;
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      const waited = !done;
+      await holder.query("commit");
+      await p;
+      return waited;
+    } finally {
+      await holder.query("rollback").catch(() => undefined);
+      holder.release();
+    }
+  };
+
+  it("locks: Base waits on the attempt's address and on the batch; Solana on the batch only", async () => {
+    const c = await baseChecking();
+    expect(await whileHeld(`receipt_anchor_address:${BASE}:${c.from}`, () => record(c.check, { state: "anchored", attempt: c.id, evidence: ANCHORED, fee: 1n }))).toBe(true); // prettier-ignore
+    const d = await baseChecking();
+    expect(await whileHeld(`receipt_anchor_batch:${d.b}`, () => record(d.check, { state: "anchored", attempt: d.id, evidence: ANCHORED, fee: 1n }))).toBe(true); // prettier-ignore
+    // A send job's nonce_consumed takes the address it names.
+    const from = evm();
+    const j = await claimed(await batch(), BASE);
+    expect(await whileHeld(`receipt_anchor_address:${BASE}:${from}`, () => record(j, { state: "failed", reason: "nonce_consumed", from }))).toBe(true); // prettier-ignore
+    const s = await solanaChecking();
+    expect(await whileHeld(`receipt_anchor_batch:${s.b}`, () => record(s.check, { state: "anchored", attempt: s.id, evidence: ANCHORED_SOLANA, fee: 5000n }))).toBe(true); // prettier-ignore
+    const t = await solanaChecking();
+    expect(await whileHeld(`receipt_anchor_address:${SOLANA}:x`, () => record(t.check, { state: "anchored", attempt: t.id, evidence: ANCHORED_SOLANA, fee: 5000n }))).toBe(false); // prettier-ignore
+  });
+
+  it("anchored stores the two reads: block, block time, time read, two sources, and the block hash on Base only", async () => {
+    const c = await baseChecking();
+    const { block_hash: _h, ...noHash } = ANCHORED;
+    for (const evidence of [
+      {},
+      noHash,
+      { ...ANCHORED, block: "12" },
+      { ...ANCHORED, block: -1 },
+      { ...ANCHORED, block: 1.5 },
+      { ...ANCHORED, block_hash: "0xAB" },
+      { ...ANCHORED, block_time: "yesterday" },
+      { ...ANCHORED, read_at: null },
+      { ...ANCHORED, sources: ["s1"] },
+      { ...ANCHORED, sources: ["s1", "s1"] },
+      { ...ANCHORED, sources: ["s1", "s2", "s3"] },
+      { ...ANCHORED, sources: ["https://rpc.example/key", "s2"] },
+      { ...ANCHORED, sources: ["s1", 2] },
+      { ...ANCHORED, sources: "s1,s2" },
+    ])
+      expect([evidence, await sqlstate(record(c.check, { state: "anchored", attempt: c.id, evidence, fee: 1n }))]).toEqual([evidence, "23514"]); // prettier-ignore
+    expect(await events(c.b)).toHaveLength(1);
+    await record(c.check, { state: "anchored", attempt: c.id, evidence: ANCHORED, fee: 1n });
+    const s = await solanaChecking();
+    expect(await sqlstate(record(s.check, { state: "anchored", attempt: s.id, evidence: ANCHORED, fee: 5000n }))).toBe("23514"); // prettier-ignore
+    await record(s.check, { state: "anchored", attempt: s.id, evidence: ANCHORED_SOLANA, fee: 5000n }); // prettier-ignore
+    expect(_h).toMatch(/^0x/);
+  });
+
+  it("failed, reverted: after a person's replacement, the original may be the one included; the replacement is then final and a new send follows", async () => {
+    const c = await baseChecking();
+    const replacement =
+      (
+        await q<{ id: string }>(
+          `insert into receipt_anchor_attempts (id, batch_id, chain, attempt, from_address, raw_tx, tx_id, nonce, made_by)
+           values (gen_random_uuid(), $1, $2, 2, $3, $4, $5, 0, 'an operator') returning id`,
+          [c.b, BASE, c.from, randomBytes(100), `0x${hex(32)}`],
+        )
+      ).rows[0]?.id ?? "";
+    // nonce_consumed still names the latest live attempt only.
+    expect(await sqlstate(record(c.check, { state: "failed", reason: "nonce_consumed", attempt: c.id }))).toBe("23514"); // prettier-ignore
+    await record(c.check, { state: "failed", attempt: c.id, evidence: REVERTED, fee: 21000n });
+    expect(await attemptRow(c.id)).toEqual({ sent: true, fee: "21000" });
+    const final = await q<{ ok: boolean }>("select anchor_attempt_final($1) as ok", [replacement]);
+    expect(final.rows[0]?.ok).toBe(true);
+    expect((await jobs(c.b, BASE)).at(-1)).toEqual(["anchor_send", "queued", 0]);
+  });
+
+  it("a send job records pending or nonce_consumed only while its (batch, chain) has no live attempt", async () => {
+    const s = await baseSent();
+    expect(await sqlstate(record(s.send, { state: "pending", reason: "insufficient_funds" }))).toBe("23514"); // prettier-ignore
+    expect(await sqlstate(record(s.send, { state: "failed", reason: "nonce_consumed", from: s.from }))).toBe("23514"); // prettier-ignore
+    expect(await events(s.b)).toEqual([]);
+    // Reclaimed after recording its attempt, it records sent (not knowing whether it went out).
+    await record(s.send, { state: "sent", attempt: s.id, sent: false });
+    expect((await jobs(s.b, BASE)).at(-1)).toEqual(["anchor_check", "queued", 1]);
+  });
+
+  it("the queue: a queued job of the other kind becomes the needed one; one of the same kind is kept", async () => {
+    const queue = (b: string, chain: string, kind: string, mins: number) =>
+      q(`insert into receipt_anchor_jobs (id, kind, batch_id, chain, status, run_after)
+         values (gen_random_uuid(), $1, $2, $3, 'queued', now() + make_interval(mins => $4))`, [kind, b, chain, mins]); // prettier-ignore
+    // sent while a send of the key is queued: the check is not dropped.
+    const s = await baseSent();
+    await queue(s.b, BASE, "anchor_send", 30);
+    await record(s.send, { state: "sent", attempt: s.id, sent: true });
+    expect(await jobs(s.b, BASE)).toEqual([["anchor_send", "done", null], ["anchor_check", "queued", 1]]); // prettier-ignore
+    // expired while a check of the key is queued: the send is not dropped.
+    const e = await solanaChecking();
+    await q("update receipt_anchor_jobs set status = 'done' where batch_id = $1 and status = 'queued'", [e.b]); // prettier-ignore
+    await queue(e.b, SOLANA, "anchor_check", 30);
+    await record(e.check, { state: "expired", attempt: e.id, evidence: EXPIRED });
+    expect((await jobs(e.b, SOLANA)).filter((r) => r[1] === "queued")).toEqual([["anchor_send", "queued", 0]]); // prettier-ignore
+    // sent while a check of the key is queued: kept, no second one.
+    const t = await baseSent();
+    await queue(t.b, BASE, "anchor_check", 30);
+    await record(t.send, { state: "sent", attempt: t.id, sent: true });
+    expect((await jobs(t.b, BASE)).filter((r) => r[1] === "queued")).toEqual([["anchor_check", "queued", 30]]); // prettier-ignore
+  });
+
+  it("the events' table check: evidence with anchored, expired and a reasonless failed, and only those", async () => {
+    const sol = await solanaChecking();
+    const base = await baseChecking();
+    const ins = (b: string, chain: string, state: string, reason: string | null, attempt: string | null, evidence: string | null) =>
+      q(`insert into receipt_anchor_events (id, batch_id, chain, seq, state, reason, from_address, attempt_id, evidence, made_by)
+         values (gen_random_uuid(), $1, $2, 100, $3, $4, $5, $6, $7::jsonb, 'worker')`,
+        [b, chain, state, reason, reason === "nonce_consumed" ? base.from : null, attempt, evidence]); // prettier-ignore
+    const evidenceCheck = /receipt_anchor_events_evidence/;
+    await expectDbError(ins(sol.b, SOLANA, "expired", null, sol.id, null), evidenceCheck);
+    await expectDbError(ins(base.b, BASE, "failed", null, base.id, null), evidenceCheck);
+    await expectDbError(ins(base.b, BASE, "failed", "nonce_consumed", null, "{}"), evidenceCheck);
+    await expectDbError(ins(base.b, BASE, "unknown", null, base.id, "{}"), evidenceCheck);
+    // Each passes the check with evidence on the right side (rolled back).
+    for (const [b, chain, state, reason, att, ev] of [
+      [sol.b, SOLANA, "expired", null, sol.id, "{}"],
+      [base.b, BASE, "failed", null, base.id, "{}"],
+      [base.b, BASE, "failed", "nonce_consumed", null, null],
+    ] as const) {
+      const c = await pgx.adminPool.connect();
+      try {
+        await c.query("begin");
+        await c.query(
+          `insert into receipt_anchor_events (id, batch_id, chain, seq, state, reason, from_address, attempt_id, evidence, made_by)
+           values (gen_random_uuid(), $1, $2, 100, $3, $4, $5, $6, $7::jsonb, 'worker')`,
+          [b, chain, state, reason, reason === "nonce_consumed" ? base.from : null, att, ev],
+        );
+      } finally {
+        await c.query("rollback");
+        c.release();
+      }
+    }
   });
 });
