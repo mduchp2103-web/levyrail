@@ -979,12 +979,12 @@ const DEFS: readonly Def[] = [
     ok: [["200", "The report", "MonthlyReport"]],
   },
   // ADR-027 §2.7: the month as a CSV file. Session only, `admin` or above, CSRF on the read (a read
-  // with a record, as §6.1). `planned` until C2's route serves it.
+  // with a record, as §6.1). Only GET: a HEAD is 405 with `Allow: GET`, nothing recorded.
   {
     method: "get",
     path: "/v1/report/export",
     id: "exportMonthlyReport",
-    status: "planned",
+    status: "implemented",
     summary:
       "The month's actions of the session's client as one CSV file, recorded before it is sent (session, admin; spec §4.12b)",
     credential: "session",
@@ -992,7 +992,7 @@ const DEFS: readonly Def[] = [
     query: "ReportQuery",
     csrfOnRead: true,
     forbiddenCodes:
-      "csrf_failed, session_required (a key), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked",
+      "csrf_failed, session_required (a key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
     ok: [
       [
         "200",

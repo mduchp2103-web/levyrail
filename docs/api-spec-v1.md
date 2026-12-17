@@ -277,7 +277,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/policy/preview`                        | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                 | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/onboarding`                             | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
-| `GET /v1/report/export`                          | session | CSRF                | `planned`     | C2 · ADR-027 §2.7 (§4.12b)           |
+| `GET /v1/report/export`                          | session | CSRF                | `implemented` | C2 · ADR-027 §2.7 (§4.12b)           |
 | `GET /v1/webhooks/endpoints`                     | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
 | `POST /v1/webhooks/endpoints`                    | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
 | `POST /v1/webhooks/endpoints/{id}/state`         | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
@@ -1286,7 +1286,7 @@ client org**, the session's client (§6.3a). The body never names an org or a cl
 fetched by the server: the page shows it in one `<img>` (F3 §5). The row is **not** erased with an
 action's content (LEV-010): it is the org's own setting.
 
-### 4.12b `GET /v1/report/export` — the month as a CSV file (ADR-027, `planned`)
+### 4.12b `GET /v1/report/export` — the month as a CSV file (ADR-027, `implemented`)
 
 `GET /v1/report/export?month=YYYY-MM` returns the month's actions of the session's client (§6.3a,
 never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
@@ -1321,6 +1321,7 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
 - **Headers.** `200` with `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment;
 filename="levyrail-actions-YYYY-MM.csv"` (no text from the org), `Cache-Control: no-store` and
   `X-Content-Type-Options: nosniff`.
+- **Only `GET`.** Only `GET` is served; `HEAD` is `405` with `Allow: GET`, nothing recorded.
 
 The file is not a receipt, an invoice or a signed record.
 
