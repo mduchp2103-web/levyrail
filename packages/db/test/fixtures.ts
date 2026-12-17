@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import {
   type Db,
   agents,
@@ -6,7 +7,6 @@ import {
   evidence,
   identifiers,
   observations,
-  organizations,
   parties,
   people,
   partyTaxIds,
@@ -36,7 +36,13 @@ export async function createOrg(
   kind: "platform" | "seller" = "seller",
   parentOrgId: string | null = null,
 ): Promise<string> {
-  return first(await db.insert(organizations).values({ name, kind, parentOrgId }).returning()).id;
+  // Only the columns it sets: tests that stop at an older migration (e.g. 0112's upgrade test)
+  // run this before later columns of `organizations` exist (0131 `internal`).
+  const id = randomUUID();
+  await db.execute(
+    sql`insert into organizations (id, name, kind, parent_org_id) values (${id}, ${name}, ${kind}, ${parentOrgId})`,
+  );
+  return id;
 }
 
 /**

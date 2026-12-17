@@ -5,6 +5,7 @@
 // owner with triggers off for that insert only (signed_at is otherwise the time of the write).
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import {
+  AnchorBatchTooLargeToSend,
   AnchorDbError,
   AnchorRefused,
   type AnchorJob,
@@ -254,10 +255,10 @@ describePg("anchor build job (ADR-023 §3, real Postgres)", () => {
     expect(lines.some((l) => l.startsWith("anchor_alert"))).toBe(false);
   });
 
-  it("a tree too large to hand over (a RangeError while serialising) is handled as the cap", async () => {
+  it("a tree too large to hand over (the serialisation of the leaves fails) is handled as the cap", async () => {
     await sign("A", 1);
     const j = await claimed();
-    spy.fail.push(new RangeError("Invalid string length"));
+    spy.fail.push(new AnchorBatchTooLargeToSend());
     const t0 = Date.now();
     expect(await runAnchorBuild(pgx.worker, deps(), j, () => new Date())).toBe(
       "deferred_too_large",
@@ -362,5 +363,16 @@ describePg("anchor build job (ADR-023 §3, real Postgres)", () => {
       AnchorRefused,
     );
     expect(spy.record).toBe(1);
+  });
+
+  it("a RangeError from anywhere but the serialisation is thrown, not handled as the cap (C4's nit on #1540)", async () => {
+    await sign("A", 1);
+    const j = await claimed();
+    spy.fail.push(new RangeError("an argument check"));
+    await expect(runAnchorBuild(pgx.worker, deps(), j, () => new Date())).rejects.toBeInstanceOf(
+      RangeError,
+    );
+    expect(spy.record).toBe(1);
+    expect(lines.join("\n")).not.toContain("anchor_batch_too_large");
   });
 });
