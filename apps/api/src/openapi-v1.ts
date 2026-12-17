@@ -161,6 +161,9 @@ const REQUESTS = {
   SwitchClientRequest: api.SwitchClientRequest,
   CreateClientRequest: api.CreateClientRequest,
   SetMemberRoleRequest: api.SetMemberRoleRequest,
+  CreateWebhookEndpointRequest: api.CreateWebhookEndpointRequest,
+  SetWebhookEndpointStateRequest: api.SetWebhookEndpointStateRequest,
+  ResendWebhookDeliveryRequest: api.ResendWebhookDeliveryRequest,
   PublicationRequest: api.PublicationRequest,
   VatFacts: api.VatFacts,
   SetWalletLimitRequest: api.SetWalletLimitRequest,
@@ -231,6 +234,11 @@ const RESPONSES = {
   OnboardingResponse: api.OnboardingResponse,
   Member: api.Member,
   MembersResponse: api.MembersResponse,
+  WebhookEndpoint: api.WebhookEndpoint,
+  WebhookEndpointList: api.WebhookEndpointList,
+  CreatedWebhookEndpoint: api.CreatedWebhookEndpoint,
+  WebhookDelivery: api.WebhookDelivery,
+  WebhookDeliveryList: api.WebhookDeliveryList,
   PublicOutcomeCounts: api.PublicOutcomeCounts,
   PublicMetricsResponse: api.PublicMetricsResponse,
   PlanReservationAccepted: api.PlanReservationAccepted,
@@ -242,6 +250,7 @@ const QUERIES = {
   ListActionsQuery: api.ListActionsQuery,
   ListApiKeysQuery: api.ListApiKeysQuery,
   ReportQuery: api.ReportQuery,
+  ListWebhookDeliveriesQuery: api.ListWebhookDeliveriesQuery,
   OAuthCallbackQuery: api.OAuthCallbackQuery,
 };
 
@@ -683,6 +692,23 @@ const clientRoute403 = (locked: string) =>
 const CLIENT_ROUTE_429 =
   "rate_limited (per session and per IP; the add and the switch also share one bucket of 30 per person per hour)";
 /** The member routes of ADR-017 (spec §6.3b): who is refused before the role is looked at. */
+// ADR-028 §2.6 (spec §4.19): every webhook route is a session's; an agent key and a person's key
+// are refused as on the other session routes, and every call asks for the CSRF token (the list too).
+const WEBHOOKS_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
+const WEBHOOKS_WRITE_403 = `${WEBHOOKS_403}, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)`;
+const WEBHOOK_ENDPOINT_ID = pathParam("id", undefined, "The endpoint's id.");
+const WEBHOOK_EVENT_ID = pathParam(
+  "event_id",
+  { type: "string", pattern: (toJson(api.WebhookEventId) as { pattern: string }).pattern },
+  "The textual event id of ADR-028 §2.2, as the delivery list gives it (for example `execution:<id>`).",
+);
+const WEBHOOK_404 =
+  "not_found (generic body: another org's endpoint or event, no such id, or a pair with no delivery)";
+const WEBHOOK_LIMITED = {
+  "429": "rate_limited (10 a minute per org, `test` and `resend` together), with `Retry-After`",
+  "503": "service_unavailable (the rate limiter cannot be read; nothing written)",
+};
 const MEMBERS_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
 const MEMBER_USER_ID = pathParam(
@@ -1027,6 +1053,116 @@ const DEFS: readonly Def[] = [
     errors: {
       "404": "not_found (generic body: another org's user, a user with no person, or no such id)",
       "409": "last_owner (no active owner would be left; nothing was written)",
+    },
+  },
+  // ADR-028 §2.6: outbound webhook endpoints and their deliveries (spec §4.19). An endpoint never
+  // changes except `active`: no route edits or deletes one. Nothing here returns a body sent to a
+  // receiver; the secret is in the create answer only.
+  {
+    method: "get",
+    path: "/v1/webhooks/endpoints",
+    id: "listWebhookEndpoints",
+    status: "planned",
+    summary:
+      "Every webhook endpoint of the session's org, newest first; the full URL for admin and owner only, never a secret (session; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    csrfOnRead: true,
+    forbiddenCodes: WEBHOOKS_403,
+    ok: [["200", "The endpoints", "WebhookEndpointList"]],
+  },
+  {
+    method: "post",
+    path: "/v1/webhooks/endpoints",
+    id: "createWebhookEndpoint",
+    status: "planned",
+    summary:
+      "Add a webhook endpoint; the answer holds its signing secret, this once (session, admin; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateWebhookEndpointRequest",
+    forbiddenCodes: WEBHOOKS_WRITE_403,
+    ok: [["201", "The endpoint and its secret, shown this once", "CreatedWebhookEndpoint"]],
+    errors: {
+      "409":
+        "too_many_endpoints (a sixth active endpoint or a 51st row of the org; nothing was written)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/webhooks/endpoints/{id}/state",
+    id: "setWebhookEndpointState",
+    status: "planned",
+    summary:
+      "Switch a webhook endpoint on or off; nothing else of it changes (session, admin; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    params: [WEBHOOK_ENDPOINT_ID],
+    request: "SetWebhookEndpointStateRequest",
+    forbiddenCodes: WEBHOOKS_WRITE_403,
+    ok: [
+      [
+        "200",
+        "The endpoint as it now is (the same state again changes nothing)",
+        "WebhookEndpoint",
+      ],
+    ],
+    errors: {
+      "404": WEBHOOK_404,
+      "409": "too_many_endpoints (switching on a sixth active endpoint; nothing was written)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/webhooks/endpoints/{id}/test",
+    id: "testWebhookEndpoint",
+    status: "planned",
+    summary:
+      "Queue one `webhook.ping` delivery to this endpoint; the answer is the queued delivery, not the receiver's answer (session, admin; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    params: [WEBHOOK_ENDPOINT_ID],
+    forbiddenCodes: WEBHOOKS_WRITE_403,
+    ok: [["202", "The queued delivery, `pending`", "WebhookDelivery"]],
+    errors: {
+      "404": WEBHOOK_404,
+      "409": "endpoint_inactive (the endpoint is switched off; nothing was queued)",
+      ...WEBHOOK_LIMITED,
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/webhooks/deliveries",
+    id: "listWebhookDeliveries",
+    status: "planned",
+    summary:
+      "The current state of each delivery of the org, newest first, paged; no body, URL or secret (session; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    query: "ListWebhookDeliveriesQuery",
+    forbiddenCodes:
+      "wrong_principal_kind (an agent key), session_required (a person's key) or account_locked",
+    ok: [["200", "One page of deliveries", "WebhookDeliveryList"]],
+    errors: { "404": "not_found (generic body: `endpoint_id` is another org's or no such id)" },
+  },
+  {
+    method: "post",
+    path: "/v1/webhooks/deliveries/{event_id}/resend",
+    id: "resendWebhookDelivery",
+    status: "planned",
+    summary:
+      "Send a failed or unknown delivery again, with the same webhook-id; the only way an unknown one is sent again (session, admin; spec §4.19)",
+    credential: "session",
+    audience: "dashboard",
+    params: [WEBHOOK_EVENT_ID],
+    request: "ResendWebhookDeliveryRequest",
+    forbiddenCodes: WEBHOOKS_WRITE_403,
+    ok: [["202", "The delivery queued again, `pending` with `attempt` 0", "WebhookDelivery"]],
+    errors: {
+      "404": WEBHOOK_404,
+      "409":
+        "delivery_not_resendable (the delivery is not `failed` or `unknown`, or another resend came first; nothing was written)",
+      ...WEBHOOK_LIMITED,
     },
   },
   {
