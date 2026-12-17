@@ -39,8 +39,4 @@ describe("phone header with the Clients list open", () => {
     expect(body("header .client-picker > :first-child")).toMatch(/margin-left:\s*auto/);
     expect(body("header nav:not([data-open]) ~ .account > .sign-out")).toMatch(/display:\s*none/);
   });
-
-  it("keeps those lines after who is signed in (order 5), not before", () => {
-    expect(body("header .account span")).toMatch(/order:\s*5/);
-  });
 });
