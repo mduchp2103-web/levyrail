@@ -12,7 +12,9 @@
 --      on the (action_id, seq) index, read backward, which fetches one event under any statistics.
 --   3. The action's latest verification event (`axis = 'verification' ORDER BY seq DESC LIMIT 1`)
 --      could become a bitmap scan of every event of the action. The partial index below holds only
---      verification events, so the read fetches that one event.
+--      verification events, which makes the one-event read the cheapest path. The planner may still
+--      walk (action_id, seq) backward to the first verification event; either way the read stays
+--      within this action's own events.
 -- The function bodies are 0116's and 0119's, except for the lines marked 0129. Their comments in
 -- 0116 and 0119 hold.
 -- Not CONCURRENTLY (the migration is one transaction): it holds a SHARE lock on action_events
