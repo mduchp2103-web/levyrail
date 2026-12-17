@@ -31,13 +31,17 @@ them on `levyrail-api`.
    `curl -s -H "Authorization: Bot $TOKEN" https://discord.com/api/v10/channels/<ID of #guard-open>/permissions/member/<bot user id>`.
    Paste **only the answer** (`{"permissions":"<number>"}`). Expected: bit 11 (Send Messages, 2048) is set.
 3. **Case 2, the guard must pass.** In `#guard-closed`: Edit Channel → Permissions → add the bot
-   as a member → set **Send Messages** to ✗ (and, if shown, Manage Messages, Manage Webhooks,
-   Create Public Threads, Create Private Threads, Send Messages in Threads, Pin Messages). Run the
-   same call for `#guard-closed` and paste the answer. Expected: none of the write bits of
-   ADR-029 §2.2 is set.
-4. Also paste the HTTP status of each call (`curl -s -o /dev/null -w "%{http_code}" …`). A `404`
-   or `403` on this endpoint means it does not behave as documented: ADR-029 needs an amendment
-   and the type stays `self_reported`.
+   as a member → set each of these to ✗ for the bot: Send Messages, Send Messages in Threads,
+   Create Public Threads, Create Private Threads, Manage Messages, Manage Threads, Manage
+   Webhooks and Pin Messages. All of them are always shown, and `@everyone` grants the first four
+   by default, so denying only Send Messages leaves the guard refusing a correct setup. Run the
+   same call for `#guard-closed` and paste the answer. Expected: none of the eighteen write bits
+   of ADR-029 §2.2 is set. If one is still set, paste which: that is a set-up slip, not a failure
+   of the guard.
+4. Also paste the HTTP status of each call (`curl -s -o /dev/null -w "%{http_code}" …`). With View
+   Channel on for the bot, a `404` or `403` on this endpoint means it does not behave as
+   documented: ADR-029 needs an amendment and the type stays `self_reported`. (A `403` with View
+   Channel denied is a set-up slip.)
 5. Rotate the token after the check if it was typed in a shell history you do not control.
 
 ## 4. After the answers
