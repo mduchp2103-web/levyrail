@@ -341,7 +341,7 @@ describePg("monthly report: where a cost comes from (F3 §2.3, real Postgres)", 
     ]);
   });
 
-  it("an x402 payment of a sandbox action is not listed, as the totals and the cost leave sandbox actions out (ADR-027 §2.2)", async () => {
+  it("an x402 payment of a sandbox action is not listed, as the totals and the cost leave sandbox actions out (ADR-014 §2.2, §8)", async () => {
     const [a, b] = await pair();
     for (const t of [a, b])
       await setWalletLimit(app, t.org, t.user, {
@@ -353,10 +353,11 @@ describePg("monthly report: where a cost comes from (F3 §2.3, real Postgres)", 
         maxPerMonth: null,
         allowedRecipients: null,
       });
-    const live = await pay(a, 7n, "succeeded");
+    await pay(a, 7n, "succeeded");
     const sandboxed = await pay(a, 1000n, "succeeded");
     await pay(b, 99n, "succeeded");
-    // The owner marks one action as a sandbox action, as a clock would have moved its date.
+    // The DB owner flips the column, which no API path can do (ADR-014 §8), to build a sandbox action
+    // with an x402 report.
     await pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
       await tx.execute(sql`update actions set sandbox = true where id = ${sandboxed}::uuid`);
@@ -364,7 +365,6 @@ describePg("monthly report: where a cost comes from (F3 §2.3, real Postgres)", 
     const out = await read(a);
     expect(out.totals.proposed).toBe(1);
     expect(out.x402Payments).toEqual([{ network: BASE, asset: USDC, amount: 7n, payments: 1 }]);
-    expect(live).not.toBe(sandboxed);
     // The other tenant is untouched.
     expect((await read(b)).x402Payments).toEqual([
       { network: BASE, asset: USDC, amount: 99n, payments: 1 },
