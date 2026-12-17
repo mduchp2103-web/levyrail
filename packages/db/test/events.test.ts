@@ -109,7 +109,11 @@ describe("outbox and webhook delivery", () => {
     let n = 0;
     const flaky: SendWebhook = (r) => {
       seen.push(r);
-      return Promise.resolve({ status: ++n === 1 ? 503 : 204 });
+      return Promise.resolve(
+        ++n === 1
+          ? { kind: "response", status: 503, retryAfter: "120" }
+          : { kind: "response", status: 204, retryAfter: null },
+      );
     };
     let now = t0;
     for (const expected of ["retry", "delivered"]) {
