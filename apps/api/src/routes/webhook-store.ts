@@ -38,11 +38,14 @@ export interface StoredWebhookDelivery {
   readonly error: string | null;
   readonly occurredAt: Date;
   readonly nextAttemptAt: Date | null;
+  /** This row as the cursor of the next page, at the database's full precision. */
+  readonly cursor: WebhookDeliveryCursor;
 }
 
 /** Where the next page of deliveries starts: after this row, in the list's order. */
 export interface WebhookDeliveryCursor {
-  readonly occurredAt: Date;
+  /** The stored time as text in microseconds, `YYYY-MM-DDTHH:MI:SS.UUUUUUZ`: pass it back unchanged. */
+  readonly at: string;
   readonly eventId: string;
   readonly endpointId: string;
 }

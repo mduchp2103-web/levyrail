@@ -59,19 +59,21 @@ function shown(d: StoredWebhookDelivery): WebhookDelivery {
   return out.data;
 }
 
-const CursorBody = z.tuple([z.iso.datetime(), WebhookEventId, z.uuid()]);
+const CursorBody = z.tuple([
+  z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
+  WebhookEventId,
+  z.uuid(),
+]);
 
 const encodeCursor = (c: WebhookDeliveryCursor): string =>
-  Buffer.from(JSON.stringify([c.occurredAt.toISOString(), c.eventId, c.endpointId])).toString(
-    "base64url",
-  );
+  Buffer.from(JSON.stringify([c.at, c.eventId, c.endpointId])).toString("base64url");
 
 function decodeCursor(raw: string): WebhookDeliveryCursor | null {
   try {
     const parsed = CursorBody.safeParse(JSON.parse(Buffer.from(raw, "base64url").toString("utf8")));
     if (!parsed.success) return null;
     const [at, eventId, endpointId] = parsed.data;
-    return { occurredAt: new Date(at), eventId, endpointId: endpointId.toLowerCase() };
+    return { at, eventId, endpointId: endpointId.toLowerCase() };
   } catch {
     return null;
   }
@@ -129,20 +131,13 @@ export function registerWebhookDeliveryRoutes(
       const probe = await store.deliveries(orgId, {
         ...filter,
         limit: 1,
-        after: { occurredAt: last.occurredAt, eventId: last.eventId, endpointId: last.endpointId },
+        after: last.cursor,
       });
       more = probe.length > 0;
     }
     const out = WebhookDeliveryList.safeParse({
       data: page.map(shown),
-      next_cursor:
-        more && last !== undefined
-          ? encodeCursor({
-              occurredAt: last.occurredAt,
-              eventId: last.eventId,
-              endpointId: last.endpointId,
-            })
-          : null,
+      next_cursor: more && last !== undefined ? encodeCursor(last.cursor) : null,
     });
     if (!out.success) throw new Error("the webhook deliveries do not match their contract");
     return c.json(out.data, 200);

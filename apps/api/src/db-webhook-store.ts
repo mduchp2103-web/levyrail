@@ -63,16 +63,18 @@ async function pairState(
   eventId: string,
   endpointId: string,
 ): Promise<StoredWebhookDelivery | null> {
+  // One microsecond past the event's time, as the cursor's text: the list is `<` the cursor.
   const found: unknown = await tx.execute(sql`
-    SELECT created_at FROM outbox_events
+    SELECT to_char((created_at + interval '1 microsecond') AT TIME ZONE 'UTC',
+                   'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+           to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS own
+      FROM outbox_events
      WHERE org_id = nullif(current_setting('app.org_id', true), '')::uuid
        AND event ->> 'id' = ${eventId} LIMIT 1`);
-  const first = rowsOf<{ created_at: Date | string }>(found)[0];
+  const first = rowsOf<{ at: string; own: string }>(found)[0];
   if (first === undefined) return null;
-  const eventMs = new Date(first.created_at).getTime();
-  // One millisecond past the event's time, since a JavaScript date has no microseconds.
   let after: WebhookDeliveryCursor = {
-    occurredAt: new Date(eventMs + 1),
+    at: first.at,
     eventId: "~",
     endpointId: "ffffffff-ffff-ffff-ffff-ffffffffffff",
   };
@@ -81,9 +83,10 @@ async function pairState(
     const hit = rows.find((r) => r.eventId === eventId);
     if (hit !== undefined) return hit;
     const last = rows[rows.length - 1];
-    // A short page is the end of the list; a row older than the event means the pair is not here.
-    if (rows.length < 100 || last === undefined || last.occurredAt.getTime() < eventMs) return null;
-    after = { occurredAt: last.occurredAt, eventId: last.eventId, endpointId: last.endpointId };
+    // A short page is the end of the list; a row older than the event means the pair is not here
+    // (the texts are fixed-width UTC, so they compare as times).
+    if (rows.length < 100 || last === undefined || last.cursor.at < first.own) return null;
+    after = last.cursor;
   }
   return null;
 }

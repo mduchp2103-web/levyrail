@@ -30,6 +30,7 @@ const EP = "/v1/webhooks/endpoints";
 const T0 = Date.parse("2026-12-17T10:00:00.000Z");
 const eventId = (n: number) => `execution:00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
+const at = (ms: number) => new Date(ms).toISOString().replace("Z", "000Z");
 const delivery = (n: number, over: Partial<StoredWebhookDelivery> = {}): StoredWebhookDelivery => ({
   eventId: eventId(n),
   eventType: "action.execution",
@@ -39,6 +40,7 @@ const delivery = (n: number, over: Partial<StoredWebhookDelivery> = {}): StoredW
   lastStatus: 200,
   error: null,
   occurredAt: new Date(T0 - n * 1000),
+  cursor: { at: at(T0 - n * 1000), eventId: eventId(n), endpointId: EP_A },
   nextAttemptAt: null,
   ...over,
 });
@@ -244,7 +246,11 @@ describe("the list", () => {
   });
 
   it("pages with limit and cursor: one more row is asked for, the cursor names the last row shown", async () => {
-    store.rows = [1, 2, 3, 4, 5].map((n) => delivery(n));
+    // The microseconds of the stored time travel in the cursor unchanged.
+    store.rows = [1, 2, 3, 4, 5].map((n) => {
+      const d = delivery(n);
+      return { ...d, cursor: { ...d.cursor, at: d.cursor.at.replace("000Z", "123Z") } };
+    });
     const p = await signIn(t.A.org, "ann");
     const first = WebhookDeliveryList.parse(await (await send(p, "GET", `${LIST}?limit=2`)).json());
     expect(first.data.map((d) => d.event_id)).toEqual([eventId(1), eventId(2)]);
@@ -254,6 +260,8 @@ describe("the list", () => {
       await (await send(p, "GET", `${LIST}?limit=2&cursor=${first.next_cursor ?? ""}`)).json(),
     );
     expect(next.data.map((d) => d.event_id)).toEqual([eventId(3), eventId(4)]);
+    expect(store.lastAfter).toEqual(store.rows[1]?.cursor);
+    expect(JSON.stringify(store.lastAfter)).toContain("123Z");
     const last = WebhookDeliveryList.parse(
       await (await send(p, "GET", `${LIST}?limit=2&cursor=${next.next_cursor ?? ""}`)).json(),
     );
