@@ -44,7 +44,8 @@ export const PROBLEMS = {
   },
   unauthorized: { status: 401, title: "Authentication required", retryable: false },
   forbidden_scope: { status: 403, title: "Credentials lack the required scope", retryable: false },
-  // WIP (C3 to confirm): ADR-017 §2.2; the problem has `required_role`.
+  // ADR-017 §2.2, spec §6.3b: the caller's role is below the route's minimum; the problem has
+  // `required_role`. A 403 of the same kind as `forbidden_scope`. Not retryable: the role must change.
   insufficient_role: { status: 403, title: "Your role does not allow this", retryable: false },
   rate_limited: { status: 429, title: "Too many requests", retryable: true },
   // ADR-005 §2.10: the org's daily action quota is used; `Retry-After` says when it resets.
@@ -314,7 +315,7 @@ export const Problem = z
     held: AtomicAmount.optional(),
     /** Of an `export_too_large` only: the number of rows of the month (ADR-027 §2.7). */
     rows: z.number().int().nonnegative().optional(),
-    /** Of an `insufficient_role` only: the least role the route needs (ADR-017 §2.2). */
+    /** Of an `insufficient_role` only: the least role the route needs (ADR-017 §2.2, spec §6.3b). */
     required_role: z.enum(["viewer", "approver", "admin", "owner"]).optional(),
   })
   .strict()
@@ -339,6 +340,18 @@ export const Problem = z
         code: "custom",
         path: ["scope"],
         message: "scope is a member of a kill_switch_active only",
+      });
+    if (p.rows !== undefined && p.code !== "export_too_large")
+      ctx.addIssue({
+        code: "custom",
+        path: ["rows"],
+        message: "rows is a member of an export_too_large only",
+      });
+    if (p.required_role !== undefined && p.code !== "insufficient_role")
+      ctx.addIssue({
+        code: "custom",
+        path: ["required_role"],
+        message: "required_role is a member of an insufficient_role only",
       });
     const def = PROBLEMS[p.code];
     if (p.type !== PROBLEM_BASE + p.code)
