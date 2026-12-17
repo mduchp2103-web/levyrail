@@ -19,6 +19,8 @@ export * from "./chat.js";
 export * from "./slack-installation.js";
 export * from "./onboarding.js";
 export * from "./members.js";
+export * from "./webhook-endpoints.js";
+export * from "./webhook-body.js";
 export * from "./public-metrics.js";
 export * from "./signed-receipt.js";
 export * from "./policy-text.js";
