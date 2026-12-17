@@ -77,7 +77,7 @@ const isTime = (t: string): boolean => {
 };
 
 /** One chain's record, in the shape of `levyrail.receipt_anchor.v1` (ADR-023 §4.1). */
-const isChainEntry = (x: unknown): boolean => {
+export const isChainEntry = (x: unknown): boolean => {
   const c = obj(x);
   if (c === null || !exactKeys(c, CHAIN_KEYS)) return false;
   const chain = c["chain"];
@@ -98,7 +98,7 @@ const isChainEntry = (x: unknown): boolean => {
   );
 };
 
-interface Entry {
+export interface AnchorEntry {
   readonly receipt_version: number;
   readonly kid: string;
   readonly period: string;
@@ -110,7 +110,7 @@ interface Entry {
 }
 
 /** ADR-023 §4.2 step 1: the entry is exactly `levyrail.receipt_anchor.v1`, or `null`. */
-const parseEntry = (x: unknown): Entry | null => {
+export const parseAnchorEntry = (x: unknown): AnchorEntry | null => {
   const a = obj(x);
   if (a === null || !exactKeys(a, ENTRY_KEYS)) return null;
   if (a["schema"] !== "levyrail.receipt_anchor.v1") return null;
@@ -195,7 +195,7 @@ export const verifyAnchorProof = async (
 ): Promise<AnchorProofVerdict> => {
   const malformed: AnchorProofVerdict = { result: "malformed" };
   if (typeof jws !== "string" || jws.length > MAX_JWS || !JWS.test(jws)) return malformed;
-  const a = parseEntry(anchor);
+  const a = parseAnchorEntry(anchor);
   if (a === null) return malformed;
   if (a.leaf_index < 0 || a.leaf_index >= a.tree_size) return malformed;
   const leafData = new Uint8Array(32 + jws.length);
