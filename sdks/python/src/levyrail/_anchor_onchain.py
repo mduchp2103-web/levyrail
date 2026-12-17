@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -49,7 +50,8 @@ _EVM_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
 _SOLANA_ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 _QUANTITY = re.compile(r"0x(0|[1-9a-f][0-9a-f]*)")
 _HASH = re.compile(r"0x[0-9a-f]{64}")
-_URL = re.compile(r"https?://")
+#: plain http lets anyone on the path answer for the RPC, so only a loopback host may use it
+_LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 _RFC3339 = re.compile(
     r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?"
     r"(?:Z|([+-])([0-9]{2}):([0-9]{2}))"
@@ -122,13 +124,27 @@ def _number(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
+def _rpc_url_allowed(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        url = urllib.parse.urlsplit(value)
+        host = url.hostname
+    except ValueError:
+        return False
+    if not host:
+        return False
+    scheme = url.scheme.lower()
+    return scheme == "https" or (scheme == "http" and host in _LOOPBACK)
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         raise _SourceError("redirect")
 
 
 def _urllib_post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
-    # the scheme is http or https, checked by check_anchor_on_chain before any call
+    # the scheme is https, or http for a loopback host, checked by check_anchor_on_chain first
     request = urllib.request.Request(  # noqa: S310
         url, data=body, method="POST", headers={"Content-Type": "application/json"}
     )
@@ -212,7 +228,11 @@ def _check_evm(read: _Rpc, chain: str, tx: str, a: _Entry, w: _Window) -> Anchor
     if _HASH.fullmatch(block_hash) is None:
         raise _SourceError("not a block hash")
     receipt = _obj(read("eth_getTransactionReceipt", [tx]))
-    if receipt is None or _lower(receipt.get("blockHash")) != block_hash:
+    if receipt is None:
+        return AnchorChainVerdict("not_final")
+    if _lower(receipt.get("transactionHash")) != tx:
+        raise _SourceError("a receipt of another transaction")
+    if _lower(receipt.get("blockHash")) != block_hash:
         return AnchorChainVerdict("not_final")
     finalized = _obj(read("eth_getBlockByNumber", ["finalized", False]))
     if finalized is None:
@@ -345,8 +365,8 @@ def check_anchor_on_chain(
     window = _Window(
         _time_ms(from_), None if until is None else _time_ms(until), expected_anchor_address
     )
-    if not isinstance(rpc_url, str) or _URL.match(rpc_url) is None:
-        raise TypeError("rpc_url is an http or https URL")
+    if not _rpc_url_allowed(rpc_url):
+        raise TypeError("rpc_url is an https URL, or http for a loopback host")
     if not _number(timeout) or not 0 < timeout <= 86_400:
         raise TypeError("timeout is a number of seconds above 0, at most one day")
     a = _parse_entry(anchor)

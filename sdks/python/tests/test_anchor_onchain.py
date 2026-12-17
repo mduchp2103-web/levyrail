@@ -92,7 +92,12 @@ def base(**over: Any) -> Handler:
         if method == "eth_getTransactionByHash":
             return tx
         if method == "eth_getTransactionReceipt":
-            return {"status": "0x1", "blockHash": BLOCK_HASH, "blockNumber": "0x64"}
+            return {
+                "status": "0x1",
+                "transactionHash": TX,
+                "blockHash": BLOCK_HASH,
+                "blockNumber": "0x64",
+            }
         if method == "eth_getBlockByNumber":
             if params[0] == "finalized":
                 return {"number": "0x70", "hash": "0x" + "11" * 32, "timestamp": "0x1"}
@@ -143,7 +148,16 @@ def test_base_anchored() -> None:
         ({"tx": {"input": evm_anchor_data(ENTRY)[:-2] + "00"}}, "wrong_data"),
         ({"tx": {"input": "0x4c524132" + evm_anchor_data(ENTRY)[10:]}}, "wrong_data"),
         ({"tx": {"input": evm_anchor_data(ENTRY) + "00"}}, "wrong_data"),
-        ({"eth_getTransactionReceipt": {"status": "0x0", "blockHash": BLOCK_HASH}}, "failed_tx"),
+        (
+            {
+                "eth_getTransactionReceipt": {
+                    "status": "0x0",
+                    "transactionHash": TX,
+                    "blockHash": BLOCK_HASH,
+                }
+            },
+            "failed_tx",
+        ),
         ({"eth_chainId": "0x1"}, "source_error"),
         ({"tx": {"hash": "0x" + "00" * 32}}, "source_error"),
         ({"eth_getBlockByNumber": None}, "source_error"),
@@ -196,7 +210,13 @@ def test_window_forms() -> None:
 
 
 def test_block_hash_string_and_year_9999() -> None:
-    as_list = base(eth_getTransactionReceipt={"status": "0x1", "blockHash": [BLOCK_HASH]})
+    as_list = base(
+        eth_getTransactionReceipt={
+            "status": "0x1",
+            "transactionHash": TX,
+            "blockHash": [BLOCK_HASH],
+        }
+    )
     assert on_base(as_list) == "not_final"
 
     def late(ts: int) -> Handler:
@@ -270,6 +290,14 @@ def test_no_read_for_pending_or_bad_entry() -> None:
     [
         {"from_": "x"},
         {"rpc_url": "file:///x"},
+        # plain http lets anyone on the path answer for the RPC: only a loopback host may use it
+        {"rpc_url": "http://rpc.example"},
+        {"rpc_url": "http://127.0.0.1.example"},
+        {"rpc_url": "http://localhost.example:8545"},
+        {"rpc_url": "http://10.0.0.1:8545"},
+        {"rpc_url": "https://"},
+        {"rpc_url": "not a url"},
+        {"rpc_url": "http://[::1"},
         {"expected_anchor_address": SOL_ADDR},
         {"timeout": 0},
         {"timeout": -1},
@@ -281,6 +309,29 @@ def test_no_read_for_pending_or_bad_entry() -> None:
 def test_options_out_of_form_raise(over: dict[str, Any]) -> None:
     with pytest.raises(TypeError):
         on_base(base(), **over)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8545",
+        "http://localhost:8545",
+        "http://[::1]:8545",
+        "HTTPS://rpc.example/v1",
+    ],
+)
+def test_rpc_url_https_or_loopback_http(url: str) -> None:
+    assert on_base(base(), rpc_url=url) == "anchored"
+
+
+@pytest.mark.parametrize(
+    "receipt_tx",
+    [{"transactionHash": "0x" + "01" * 32}, {}],
+    ids=["a receipt of another transaction", "a receipt without a transaction hash"],
+)
+def test_receipt_of_another_transaction(receipt_tx: dict[str, Any]) -> None:
+    receipt = {"status": "0x1", "blockHash": BLOCK_HASH, "blockNumber": "0x64", **receipt_tx}
+    assert on_base(base(eth_getTransactionReceipt=receipt)) == "source_error"
 
 
 def solana(**over: Any) -> Handler:
