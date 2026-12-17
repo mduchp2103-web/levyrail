@@ -329,3 +329,50 @@ describe("policy templates: review fixes", () => {
     expect(microsOf(typed)).toBe(micros);
   });
 });
+
+describe("policy templates: C9 nits at 0b3d0265", () => {
+  it("no current template: said, not an empty list", () => {
+    render(
+      <PolicyTemplates
+        catalog={{ templates: [TEMPLATES[3]], render: fakeRender }}
+        onReview={() => undefined}
+      />,
+    );
+    expect(document.body.textContent).toContain("No template is available.");
+  });
+
+  it("choosing another template starts from empty fields", () => {
+    setup();
+    choose("For calls to your own APIs");
+    type(hostsBox(), "api.shop-a.example.com");
+    type(screen.getByRole("textbox", { name: "Currency" }), "EUR");
+    fireEvent.click(screen.getByRole("button", { name: "Choose another template" }));
+    choose("For calls to your own APIs");
+    expect((hostsBox() as HTMLTextAreaElement).value).toBe("");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Currency" }).value).toBe("");
+  });
+
+  it("two reasons for the hosts: both are said", () => {
+    render(
+      <PolicyTemplates
+        catalog={{
+          templates: TEMPLATES,
+          render: () => ({
+            ok: false,
+            errors: [
+              { param: "hosts", reason: "invalid_host" },
+              { param: "hosts", reason: "duplicate" },
+              { param: "hosts", reason: "duplicate" },
+            ],
+          }),
+        }}
+        onReview={() => undefined}
+      />,
+    );
+    choose("For WordPress posts");
+    fireEvent.click(reviewButton());
+    const said = document.getElementById(hostsBox().getAttribute("aria-describedby") ?? "");
+    expect(said?.textContent).toContain("only a–z, 0–9 and hyphens");
+    expect(said?.textContent.match(/Enter each host once\./g)).toHaveLength(1);
+  });
+});
