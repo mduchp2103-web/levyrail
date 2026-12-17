@@ -285,8 +285,11 @@ const plain = (value: unknown, keys: readonly string[]): Record<string, unknown>
   }
   return out;
 };
+/** A plain array of at most 3 items (no call takes more), copied; or `null`. */
 const plainArray = (value: unknown): unknown[] | null =>
-  Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype
+  Array.isArray(value) &&
+  Object.getPrototypeOf(value) === Array.prototype &&
+  (value as unknown[]).length <= 3
     ? Array.from(value as unknown[])
     : null;
 
@@ -299,6 +302,19 @@ const MAX_FEE_BLOCKS = 1024n;
  * anchor address; the estimate and the send carry only an anchor record from it to itself.
  */
 export const checkedBaseSendCall = (
+  network: string,
+  anchorAddress: string,
+  given: ChainCall,
+): ChainCall | null => {
+  // Hostile input (a throwing getter, a Proxy) is refused, never thrown (4c review, B2).
+  try {
+    return checkedCall(network, anchorAddress, given);
+  } catch {
+    return null;
+  }
+};
+
+const checkedCall = (
   network: string,
   anchorAddress: string,
   given: ChainCall,

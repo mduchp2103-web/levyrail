@@ -602,3 +602,39 @@ describe("review cases: the port's calls", () => {
     expect(Object.isFrozen(est?.params[0])).toBe(true);
   });
 });
+
+describe("review cases of 4c, applied to Base: the port refuses, never throws", () => {
+  const ok = (c: unknown) => checkedBaseSendCall(BASE, ADDR, c as ChainCall);
+
+  it("refuses a call whose method getter throws, a Proxy call and Proxy params", () => {
+    const getter = {};
+    Object.defineProperty(getter, "method", {
+      get: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(() => ok(getter)).not.toThrow();
+    expect(ok(getter)).toBeNull();
+    const trap = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error("boom");
+        },
+      },
+    );
+    expect(ok(trap)).toBeNull();
+    const params = new Proxy([ADDR, "latest"], {
+      getPrototypeOf: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(ok({ method: "eth_getBalance", params })).toBeNull();
+  });
+
+  it("refuses a huge params array at once, before copying it", () => {
+    const t0 = Date.now();
+    expect(ok({ method: "eth_chainId", params: new Array(50_000_000) })).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(200);
+  });
+});
