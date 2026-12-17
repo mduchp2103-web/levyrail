@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { StatusBadge, statusLabel, statusTone } from "../src/ui/Badge.js";
 import { Button, buttonClass } from "../src/ui/Button.js";
+import { Card } from "../src/ui/Card.js";
+import { Skeleton } from "../src/ui/Skeleton.js";
+import { Table } from "../src/ui/Table.js";
 
 afterEach(cleanup);
 
@@ -87,6 +90,93 @@ describe("StatusBadge", () => {
   });
 });
 
+describe("Card", () => {
+  it("is a region named by its heading, at the level asked", () => {
+    render(
+      <Card title="Recent actions" headingLevel={3}>
+        x
+      </Card>,
+    );
+    const region = screen.getByRole("region", { name: "Recent actions" });
+    expect(
+      within(region).getByRole("heading", { level: 3, name: "Recent actions" }),
+    ).not.toBeNull();
+  });
+});
+
+interface Row {
+  id: string;
+  name: string;
+  cost: string;
+}
+const columns = [
+  { key: "name", header: "Action", cell: (r: Row) => r.name },
+  { key: "cost", header: "Cost", align: "end" as const, cell: (r: Row) => r.cost },
+];
+
+describe("Table", () => {
+  it("is named by its caption and takes the focus, so it can be scrolled from the keyboard", () => {
+    render(
+      <Table
+        caption="Costs"
+        columns={columns}
+        rows={[{ id: "1", name: "a", cost: "1.00 USD" }]}
+        rowKey={(r) => r.id}
+      />,
+    );
+    const table = screen.getByRole("table", { name: "Costs" });
+    expect(table.getAttribute("tabindex")).toBe("0");
+    expect(within(table).getByRole("cell", { name: "1.00 USD" }).getAttribute("data-align")).toBe(
+      "end",
+    );
+  });
+
+  it("while loading: busy, placeholder rows of the same columns, no data", () => {
+    render(
+      <Table
+        caption="Costs"
+        columns={columns}
+        rows={undefined}
+        rowKey={(r) => r.id}
+        loadingRows={4}
+      />,
+    );
+    const table = screen.getByRole("table", { name: "Costs" });
+    expect(table.getAttribute("aria-busy")).toBe("true");
+    const body = table.querySelectorAll("tbody tr");
+    expect(body).toHaveLength(4);
+    expect(body[0]?.querySelectorAll("td .lr-skeleton[aria-hidden='true']")).toHaveLength(2);
+  });
+
+  it("empty with no message of the caller's: a short default, never a blank body", () => {
+    render(<Table caption="Costs" columns={columns} rows={[]} rowKey={(r) => r.id} />);
+    expect(screen.getByRole("cell", { name: "Nothing here yet." }).getAttribute("colspan")).toBe(
+      "2",
+    );
+  });
+
+  it("empty: one cell across every column says so", () => {
+    render(
+      <Table
+        caption="Costs"
+        columns={columns}
+        rows={[]}
+        rowKey={(r) => r.id}
+        empty="No actions yet."
+      />,
+    );
+    const cell = screen.getByRole("cell", { name: "No actions yet." });
+    expect(cell.getAttribute("colspan")).toBe("2");
+  });
+});
+
+describe("Skeleton", () => {
+  it("is hidden from assistive technology", () => {
+    const { container } = render(<Skeleton shape="title" width="1/2" />);
+    expect(container.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
 describe("ui.css", () => {
   it("reads tokens only: no raw colour", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
@@ -123,6 +213,7 @@ describe("ui.css", () => {
 
   it("every looping animation stops under reduced motion", () => {
     const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduced).toMatch(/\.lr-skeleton::after[\s\S]*animation:\s*none/);
     expect(reduced).toMatch(/\.lr-btn-spinner[\s\S]*animation:\s*none/);
   });
 
