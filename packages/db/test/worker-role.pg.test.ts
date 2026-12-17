@@ -343,7 +343,11 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
           ) x where grantee = 'levyrail_worker'::regrole order by 1, 2`,
     );
     expect(own).toEqual([
+      { what: "claim_anchor_jobs(integer,integer,text[])", privilege: "EXECUTE" },
+      { what: "defer_anchor_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
       { what: "defer_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
+      { what: "finish_anchor_job(uuid,uuid)", privilege: "EXECUTE" },
+      { what: "queue_anchor_build()", privilege: "EXECUTE" },
       { what: "receipt_sign_input(uuid,uuid)", privilege: "EXECUTE" },
       {
         what: "record_receipt_signature(uuid,uuid,bytea,bytea,text,bytea,timestamp with time zone)",
