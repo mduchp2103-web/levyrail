@@ -30,7 +30,6 @@ import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
 
 const SECRET = "s".repeat(40);
-const MONTH = new Date().toISOString().slice(0, 7);
 
 interface Person {
   cookie: string;
@@ -46,6 +45,15 @@ describePg("audit export route (§4.12b, real Postgres)", () => {
 
   beforeAll(async () => {
     pgx = await freshPostgres();
+    // The database's month, as the actions' created_at will read it, so a run across a UTC month
+    // boundary does not split the actions from the month asked for.
+    MONTH =
+      (
+        await queryRows<{ m: string }>(
+          pgx.admin,
+          sql`select to_char(now() at time zone 'UTC', 'YYYY-MM') as m`,
+        )
+      )[0]?.m ?? "";
     app = createApp({
       db: pgx.app,
       apiKey: { pepper: PEPPER },
@@ -88,7 +96,14 @@ describePg("audit export route (§4.12b, real Postgres)", () => {
     });
     const first = await startDelegated(pgx.app, t, t.keys[0]);
     const second = await startDelegated(pgx.app, t, t.keys[1]);
-    return { t, actions: [first.action, second.action] };
+    // One action on each of the tenant's two sites: the target of an action is the site's host.
+    const hosts = [`one.${name.toLowerCase()}.example`, `two.${name.toLowerCase()}.example`];
+    for (const [i, id] of [first.action, second.action].entries())
+      await pgx.admin.execute(sql`
+        insert into action_snapshots (id, org_id, action_id, schema_version, content, hash)
+        values (gen_random_uuid(), ${t.org}::uuid, ${id}::uuid, 'levyrail.action.v1',
+                ${JSON.stringify({ target: { host: hosts[i] } })}::jsonb, ${"ab".repeat(32)})`);
+    return { t, actions: [first.action, second.action], hosts };
   };
   const tenants = async () => {
     const k = String(++n);
@@ -96,6 +111,7 @@ describePg("audit export route (§4.12b, real Postgres)", () => {
     const b = await tenantWithActions(`ExB${k}`);
     return { a, b };
   };
+  let MONTH = "";
   const exportOf = (p: Person, month = MONTH) =>
     app.request(`/v1/report/export?month=${month}`, {
       headers: { Cookie: p.cookie, "X-CSRF-Token": p.csrf },
@@ -115,6 +131,8 @@ describePg("audit export route (§4.12b, real Postgres)", () => {
     const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(await r.arrayBuffer());
     for (const id of a.actions) expect(text).toContain(id);
     for (const id of b.actions) expect(text).not.toContain(id);
+    for (const h of a.hosts) expect(text).toContain(h);
+    for (const h of b.hosts) expect(text).not.toContain(h);
     const lines = text.trimEnd().split("\r\n");
     expect(lines.length).toBe(1 + a.actions.length);
     expect(await events(a.t.org)).toEqual([
@@ -133,6 +151,8 @@ describePg("audit export route (§4.12b, real Postgres)", () => {
     const text = await r.text();
     for (const id of b.actions) expect(text).toContain(id);
     for (const id of a.actions) expect(text).not.toContain(id);
+    for (const h of b.hosts) expect(text).toContain(h);
+    for (const h of a.hosts) expect(text).not.toContain(h);
     expect(await events(a.t.org)).toHaveLength(1);
     expect(await events(b.t.org)).toEqual([
       { user_id: pb.user, month: MONTH, rows: b.actions.length },
