@@ -58,6 +58,7 @@
   --lr-color-surface-sunken: var(--lr-neutral-100);
   --lr-color-surface-hover: var(--lr-neutral-25);
   --lr-color-overlay: rgb(14 14 13 / 0.48);
+  --lr-color-shimmer: rgb(255 255 255 / 0.55); /* the band that crosses a skeleton */
   --lr-color-border: var(--lr-neutral-200);
   /* A control's own edge (field, checkbox, secondary button): 3:1 on the surface (WCAG 1.4.11). */
   --lr-color-border-strong: var(--lr-neutral-500);
@@ -188,6 +189,7 @@
   --lr-color-surface: var(--lr-neutral-900);
   --lr-color-surface-sunken: var(--lr-neutral-950);
   --lr-color-surface-hover: var(--lr-neutral-850);
+  --lr-color-shimmer: rgb(255 255 255 / 0.06);
   --lr-color-border: var(--lr-neutral-800);
   --lr-color-border-strong: var(--lr-neutral-500);
   --lr-color-text: var(--lr-neutral-50);
