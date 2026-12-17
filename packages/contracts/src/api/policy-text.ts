@@ -182,6 +182,8 @@ function hostPlace(h: string): PolicyTextPart[] {
     ? [...MAY_DIFFER(), text(`it may never match${PREVIEW}`)]
     : null;
   if (!h.startsWith("*.")) {
+    // one source with the template catalog (ADR-026 AC-C1): a host read as written has no caveat
+    if (hostReadAsWritten(h)) return [code(h), text(ANY_PORT)];
     if (mayDiffer !== null) return [code(h), text(ANY_PORT), ...mayDiffer];
     const read = parsedHost(h);
     const never =

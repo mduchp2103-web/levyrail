@@ -109,6 +109,29 @@ describe("own-api-calls.v1 with H = [api.example.com], C = USD 500000", () => {
     ]);
   });
 
+  it("allows up to the highest cap a template takes, and a second host as the first", () => {
+    const top = documentOf("own-api-calls.v1", {
+      hosts: ["api.example.com", "api2.example.com"],
+      cost_cap: { currency: "USD", lte_micros: "5000000" },
+    });
+    check(top, [
+      ["5000000 USD", action("http.request", API, usd("5000000")), "ALLOW", ["tpl-api-allow"]],
+      ["5000001 USD", action("http.request", API, usd("5000001")), "REQUIRE_APPROVAL", []],
+      [
+        "the second host",
+        action("http.request", "https://api2.example.com/x", usd("1")),
+        "ALLOW",
+        ["tpl-api-allow"],
+      ],
+      [
+        "a third host",
+        action("http.request", "https://api3.example.com/x"),
+        "REQUIRE_APPROVAL",
+        [],
+      ],
+    ]);
+  });
+
   it("asks for another host, a subdomain, a suffix trick, no target, another type", () => {
     check(doc, [
       [

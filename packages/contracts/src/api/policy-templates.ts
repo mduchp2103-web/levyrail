@@ -12,8 +12,9 @@ export type PolicyTemplateErrorReason =
   "missing" | "unknown_key" | "out_of_bounds" | "invalid_host" | "duplicate";
 
 /**
- * One refusal. `param` is `id` for an unknown or malformed template id, the parameter for a
- * missing or out-of-bounds value, or the key itself for an `unknown_key`. `index` is the entry's
+ * One refusal. `param` is `id` for an unknown or malformed template id, `params` when `params` is
+ * not an object, the parameter for a missing or out-of-bounds value, or the key itself for an
+ * `unknown_key` (`cost_cap.<key>` for a key inside `cost_cap`). `index` is the entry's
  * position in `hosts` for an `invalid_host` or a `duplicate`.
  */
 export interface PolicyTemplateError {
@@ -107,7 +108,8 @@ const checkCostCap = (v: unknown, errors: PolicyTemplateError[]): PolicyTemplate
   }
   const before = errors.length;
   for (const k of Object.keys(v))
-    if (k !== "currency" && k !== "lte_micros") errors.push({ param: k, reason: "unknown_key" });
+    if (k !== "currency" && k !== "lte_micros")
+      errors.push({ param: `cost_cap.${k}`, reason: "unknown_key" });
   const { currency, lte_micros: micros } = v;
   if (currency === undefined || micros === undefined) {
     errors.push({ param: "cost_cap", reason: "missing" });
@@ -138,7 +140,14 @@ const checkParams = (
   const errors: PolicyTemplateError[] = [];
   const given = params === undefined ? {} : params;
   if (!isPlainObject(given)) {
-    return { ok: false, errors: wanted.map((param) => ({ param, reason: "missing" as const })) };
+    // the whole `params` is refused first, so the list is never empty (ADR-026 §2.1)
+    return {
+      ok: false,
+      errors: [
+        { param: "params", reason: "out_of_bounds" },
+        ...wanted.map((param) => ({ param, reason: "missing" as const })),
+      ],
+    };
   }
   for (const k of Object.keys(given))
     if (!(wanted as readonly string[]).includes(k))
