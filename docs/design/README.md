@@ -30,10 +30,13 @@ but the tokens and `color-scheme`.
 1. Components read semantic tokens only, never primitives (`--lr-neutral-*`, `--lr-rust-*`) and
    never a raw hex.
 2. Animate `transform` and `opacity` only, with a duration token, so reduced motion applies. A
-   looping animation also sets `animation: none` under `prefers-reduced-motion: reduce`.
+   looping animation also sets `animation: none` under `prefers-reduced-motion: reduce`. A busy
+   button keeps its spinner, standing still.
 3. Every interactive element is at least `--lr-tap-target` (44px) high on a phone.
 4. Contrast: text 4.5:1, control edges and focus 3:1, in both themes
    (`apps/web/test/design-tokens.test.ts` checks the tokens; a new pair gets a new line there).
    Focus uses `box-shadow: var(--lr-ring)` (a surface gap, then the focus colour) or an outline
    with a 2px offset.
 5. No layout shift: reserve the space of anything that loads (Skeleton has the final size).
+6. A busy `Button` (`loading`) stays focusable and ignores presses; it is not announced by itself,
+   so the screen says what is happening in its own status line (`role="status"`).

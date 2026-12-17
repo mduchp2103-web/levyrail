@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -6,7 +6,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   /** "sm" is 36px from 641px up; on a phone every button stays a 44px target. */
   size?: "md" | "sm";
-  /** Busy: the label stays in place (no width change), a spinner covers it, the button is inert. */
+  /**
+   * Busy: the label stays in place (no width change), a spinner covers it, and a press does
+   * nothing. It stays focusable (aria-disabled, not disabled), so keyboard focus is not lost; the
+   * screen's own status line says what is happening.
+   */
   loading?: boolean;
   /** An icon before the label, decoration only. */
   icon?: ReactNode;
@@ -28,16 +32,26 @@ export function Button({
   type = "button",
   className,
   disabled,
+  onClick,
   children,
   ...rest
 }: ButtonProps) {
+  const press = (e: MouseEvent<HTMLButtonElement>) => {
+    if (loading) {
+      e.preventDefault(); // also stops a submit button from submitting its form
+      return;
+    }
+    onClick?.(e);
+  };
   return (
     <button
       {...rest}
       type={type}
       className={`${buttonClass(variant, size)}${className === undefined ? "" : ` ${className}`}`}
-      disabled={disabled === true || loading}
+      disabled={disabled}
+      aria-disabled={loading || undefined}
       aria-busy={loading || undefined}
+      onClick={press}
     >
       {icon !== undefined && (
         <span className="lr-btn-icon" aria-hidden="true">

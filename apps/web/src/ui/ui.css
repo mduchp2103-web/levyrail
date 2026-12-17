@@ -19,7 +19,18 @@
   cursor: pointer;
   transition: transform var(--lr-duration-instant) var(--lr-ease-standard);
 }
-.lr-btn.lr-btn:active:not(:disabled) {
+/* The token ring (a surface gap, then the focus colour of the theme). The transparent outline is
+   still drawn in forced-colours mode, where box-shadow is not. */
+.lr-btn.lr-btn:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: var(--lr-ring);
+}
+/* The accent ring is too close to the danger red: an ink ring instead. */
+.lr-btn.lr-btn--danger:focus-visible {
+  box-shadow: var(--lr-ring-ink);
+}
+.lr-btn.lr-btn:active:not(:disabled):not([aria-busy="true"]) {
   transform: translateY(1px);
 }
 .lr-btn.lr-btn:disabled {

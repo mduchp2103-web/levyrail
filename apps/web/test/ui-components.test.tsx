@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { StatusBadge, statusLabel, statusTone } from "../src/ui/Badge.js";
 import { Button, buttonClass } from "../src/ui/Button.js";
@@ -18,15 +18,44 @@ describe("Button", () => {
     expect(screen.getByRole("button", { name: "Details" }).getAttribute("type")).toBe("button");
   });
 
-  it("while loading: keeps its name, is busy and cannot be pressed again", () => {
-    render(
-      <Button variant="primary" loading>
+  it("while loading: keeps its name and the focus, is busy, and a press does nothing", () => {
+    let pressed = 0;
+    const view = render(
+      <Button variant="primary" onClick={() => pressed++}>
         Approve
       </Button>,
     );
     const b = screen.getByRole("button", { name: "Approve" });
+    b.focus();
+    view.rerender(
+      <Button variant="primary" loading onClick={() => pressed++}>
+        Approve
+      </Button>,
+    );
     expect(b.getAttribute("aria-busy")).toBe("true");
-    expect((b as HTMLButtonElement).disabled).toBe(true);
+    expect(b.getAttribute("aria-disabled")).toBe("true");
+    expect((b as HTMLButtonElement).disabled).toBe(false); // disabled would drop the focus to <body>
+    expect(document.activeElement).toBe(b);
+    fireEvent.click(b);
+    expect(pressed).toBe(0);
+  });
+
+  it("a busy submit button does not submit its form", () => {
+    let submitted = 0;
+    render(
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submitted++;
+        }}
+      >
+        <Button type="submit" loading>
+          Save
+        </Button>
+      </form>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(submitted).toBe(0);
   });
 
   it("gives a link the same classes", () => {
@@ -70,6 +99,26 @@ describe("ui.css", () => {
     for (const m of css.matchAll(/@keyframes[^{]+\{([\s\S]*?)\n\}/g))
       for (const p of (m[1] ?? "").matchAll(/([a-z-]+)\s*:/g))
         expect(p[1]).toMatch(/^(transform|opacity)$/);
+  });
+
+  it("a button shows the token ring on focus, in either theme; danger gets the ink ring", () => {
+    const rule = (sel: string) => {
+      for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g))
+        if (
+          (m[1] ?? "")
+            .split(",")
+            .map((x) => x.trim())
+            .includes(sel)
+        )
+          return m[2] ?? "";
+      return "";
+    };
+    const focus = rule(".lr-btn.lr-btn:focus-visible");
+    expect(focus).toMatch(/box-shadow:\s*var\(--lr-ring\)/);
+    expect(focus).toMatch(/outline:\s*2px solid transparent/); // still drawn in forced-colours mode
+    expect(rule(".lr-btn.lr-btn--danger:focus-visible")).toMatch(
+      /box-shadow:\s*var\(--lr-ring-ink\)/,
+    );
   });
 
   it("every looping animation stops under reduced motion", () => {

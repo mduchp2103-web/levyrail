@@ -153,6 +153,7 @@
   /* Two layers: a gap in the surface colour, then the focus colour, so the ring also shows
      around an accent-filled button. Declared again in .lr-dark (var() resolves where declared). */
   --lr-ring: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-focus);
+  --lr-ring-ink: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-text);
 
   /* Motion: transform and opacity only, short. With reduced motion every duration is 0ms
      (below), so a transition needs no media query of its own. A looping animation (a skeleton,
@@ -220,6 +221,7 @@
   --lr-shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);
   --lr-shadow-lg: 0 16px 40px rgb(0 0 0 / 0.6);
   --lr-ring: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-focus);
+  --lr-ring-ink: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-text);
   color-scheme: dark;
 }
 
