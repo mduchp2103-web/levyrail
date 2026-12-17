@@ -1,17 +1,26 @@
 # Connector: WooCommerce (create a product; refund an order)
 
-- Status: **Draft**: interface for #278, waiting for objections and the founder decisions of §8.
-  No code before they are answered and the ADR of §5 is accepted (hard rule 8).
-- Owner: C3 (spec, the ADR of §5, adapters in `packages/connectors-verified`, contract, connect
-  routes, docs). C1: the provider in the database (`need-migration`), the worker's reads (template
-  §4 steps 3 and 7).
+- Status: **Spec for the gate**, drafted by C3 and taken over by C10 by the coordinator's
+  assignment (levyrail-ops #1, 7780276991). Gates (7783121718): C9 for this spec (docs only) and
+  for the receipt contract and the adapters; C4 for ADR-011c, the worker read, the migration and the
+  connect routes (a sealed credential). Decisions D-w1 to D-w4 of §8 need maintainer approval, and
+  they gate different PRs: **D-w1** the connect and worker PRs only; **D-w2** (what the judge does
+  with a manual refund), **D-w3** (the receipt lines) and **D-w4** (which types ship) gate the
+  receipt contract and the adapters too. No code before the decision that gates it is answered and
+  the ADR of §5 is accepted (hard rule 8).
+- Owner: C10 (spec, ADR-011c, adapters in `packages/connectors-verified`, the receipt contract). C2:
+  the connect routes (OAuth and connect routes). C1: the provider in the database (`need-migration`),
+  the worker's reads (template §4 steps 3 and 7).
+- **Facts** marked "(docs)" were read from WooCommerce's REST API reference on 17/12/2026
+  (`woocommerce.github.io/woocommerce-rest-api-docs`: authentication, the application
+  authentication endpoint, order refund properties, the `dp` parameter). Facts marked "to check"
+  were not confirmed against a live store; each is a test or a runbook step before the PR that
+  relies on it.
 - Follows `docs/connectors/TEMPLATE.md` (headings of its §3, in order) and builds on F1
   (`docs/debut/f1-connectors-spec.md` §2a, §4, §4a, §5) and F1c
   (`f1c-notion-shopify-content-spec.md`). WooCommerce is a WordPress plugin: a store is a
   **self-hosted** WordPress site, so unlike Shopify the store's host is any customer domain, its
   clock is not trusted, and plugins on it can change what its API returns (§4, §5).
-- Facts about WooCommerce marked "to check" were not confirmed against a live store or the current
-  docs by the author; each is a test or a runbook step before the PR that relies on it.
 
 ## 1. What this is
 
@@ -25,7 +34,8 @@ Today Levyrail can approve those only as `http.request`, which ends `self_report
 | `woocommerce.refund_order`   | `store`, `order_id` (digits, 1–20), `amount` `{amount_micros, currency}`, `reason` (1–200, one line), `account` (optional)                           | `0`      | `GET /wp-json/wc/v3/orders/{order_id}?_fields=id,currency`, then `GET …/orders/{order_id}/refunds/{reported id}?dp=6&_fields=id,amount,refunded_payment,date_created_gmt` (or the list, §3) |
 
 - **`store`** is the store's **host name**, lower case, at most 200 characters, no scheme, port,
-  path, user info or IP literal; an international domain in punycode. The store is always reached
+  path, user info or IP literal; an international domain is given already in punycode (`xn--…`), and
+  prepare refuses a non-ASCII host rather than converting it, so prepare stays a pure check. The store is always reached
   as `https://<store>`. It is the same string as the account's `host` (F1 §5; the existing check is
   a plain string comparison) and the prepared `target.host` (F1 §2). Another is refused at prepare
   (`account_mismatch`), and the read goes only to the account's host.
@@ -53,8 +63,9 @@ Today Levyrail can approve those only as `http.request`, which ends `self_report
   string of digits, positive, within int64, and a whole number of the currency's minor units
   (`microsToMinor` must not be null), else `invalid_amount`, as `shopify.refund_order`.
 - **The read, a stated deviation from template §2 item 6.** WooCommerce returns amounts as decimal
-  strings rounded to the request's `dp`, which defaults to the store's price decimals (a store may
-  show EUR with 0 decimals, so a refund of 10.49 would read `"10"`). So every refund read pins
+  strings rounded to the request's `dp`, which the reference documents as an integer parameter,
+  default `2` (docs; the store's own price decimals may apply instead, to check: a store showing EUR
+  with 0 decimals would read a refund of 10.49 as `"10"`). So every refund read pins
   `dp=6`, and the judge compares **micros**, not minor units: a strict parser in `packages/money`
   (new code there, with its own tests; the existing `parseDecimal` accepts a sign and any number of
   fraction digits) takes digits, an optional `.` and 1–6 fraction digits, at most 25 characters, no
@@ -85,18 +96,29 @@ reports (`POST /v1/actions/{id}/result`) → the worker reads → receipt. No ne
 `mismatch`); no usable answer is `unknown`, never a pass and never a fail.
 
 **Time on a self-hosted store.** WooCommerce returns `date_created_gmt` as `YYYY-MM-DDTHH:MM:SS`
-without an offset; the judge reads only the `_gmt` fields, as UTC, by the second (the store-local
-`date_created` is never used), and the evidence writes it in RFC 3339 with `Z`. A store's clock is
-not Shopify's or Stripe's: a clock running ahead would make an object older than the token look
-newer. So every read also returns the store's HTTP `Date` header, and:
+without an offset; the judge reads only the `_gmt` fields, as UTC, and the evidence writes the time
+in RFC 3339 with `Z` (the store-local `date_created` is never used). A store's clock is not
+Shopify's or Stripe's, and both the object time and the HTTP `Date` header have a **whole-second**
+resolution, so the rule here differs on purpose from the merged judges (Slack, Discord, Bluesky,
+Teams), which compare times of millisecond resolution taken from one clock. Every read also returns
+the store's `Date` header, and:
 
-- `Date` missing, unreadable, or more than **5 seconds** from Levyrail's `fetched_at` → `unknown` /
-  `clock_skew` (new code);
-- an object time later than `fetched_at` → `unknown` / `clock_skew`.
+- `Date` missing or unreadable, or more than **5 seconds** from Levyrail's `fetched_at` (the store
+  clock is too far off to trust) → `unknown` / `clock_skew` (new code);
+- the store's offset is `e = Date − fetched_at`, and the **corrected object time** is
+  `t_c = date_created_gmt − e`, on Levyrail's clock. It is uncertain by up to 1 second from the
+  `Date` header's resolution and 1 second from the object's own whole second, so the comparison
+  with the execution token's time `T` has a window of **2 seconds**:
+  - `t_c` earlier than `T − 2 s` → `mismatch` / `object_older_than_token`;
+  - `t_c` within `T − 2 s` and `T + 2 s` → `unknown` / `same_second_as_token` (the clocks cannot
+    tell which came first);
+  - `t_c` later than `T + 2 s` → this check passes;
+- `t_c` later than `fetched_at + 2 s` → `unknown` / `clock_skew`.
 
-Residual limit, stated: within those 5 seconds, an object made up to 5 seconds before the token on
-a store whose clock runs ahead could pass; and `Date` comes from the same server, so a store that
-lies about both is not caught (limit (c)).
+Stated costs: an agent that acts within 2 seconds of its token gets `unknown`, not a pass. The
+residual for an object made before the token on a store whose `Date` is true is at most 2 seconds
+(it was 5 without the correction); a store that lies about both its `Date` and its object times is
+not caught (limit (c)).
 
 **`woocommerce.create_product`**
 
@@ -107,8 +129,11 @@ lies about both is not caught (limit (c)).
 2. **Belongs to the payload and the account.** The store is the account's (prepare, and again at
    read). A product whose `type` is `variation` is `unknown` / `malformed` (variations are not
    returned by this read, to check, so one is a broken answer).
-3. **Made for this action.** `date_created_gmt` after the token, by the second. Earlier is
-   `mismatch` / `object_older_than_token`; the same second is `unknown` / `same_second_as_token`.
+3. **Made after the token, as the store says.** The corrected `date_created_gmt` against the token
+   by the window of §4 "Time on a self-hosted store" (`object_older_than_token`,
+   `same_second_as_token`). This is **not** proof that the product was made for this action:
+   `date_created` can be set by an administrator and, through the API, by the agent's own write key
+   (limit (a)), so an existing product can be re-dated. The receipt line says so (§6).
    `date_modified_gmt` is never part of the proof.
 4. **What was approved.** `name` equals the payload's exactly, as WooCommerce returns it (code
    `title`; to check: whether WordPress trims or entity-encodes a name, e.g. `&` → `&amp;`; if so
@@ -124,12 +149,15 @@ lies about both is not caught (limit (c)).
 1. **Found.** As §3.
 2. **Belongs to the payload.** The refund is of the payload's `order_id` (the path is the order's);
    the order's `currency` (first read) equals the payload's (`currency`, `mismatch`).
-3. **Made for this action.** The refund's `date_created_gmt` after the token, by the second
-   (`object_older_than_token`, `same_second_as_token`). A refund has no writable date.
+3. **Made after the token.** The refund's corrected `date_created_gmt` against the token by the
+   window of §4 "Time on a self-hosted store" (`object_older_than_token`, `same_second_as_token`).
+   A refund has no writable date.
 4. **The approved amount.** The refund's `amount` (read with `dp=6`, parsed as §2) equals the
    payload's `amount_micros` (`amount`, `mismatch`).
 5. **Money was sent to the gateway.** `refunded_payment` is `true`: WooCommerce asked the payment
-   gateway to refund, not only noted it in the store (to check: the field on v3 refund objects).
+   gateway to refund, not only noted it in the store (docs: "If the payment was refunded via the
+   API", read-only, on the v3 refund object; its write-only counterpart `api_refund` defaults to
+   `true`).
    `false` is `mismatch` / `status` (D-w2). This only means the gateway plugin's `process_refund`
    returned true; the receipt says "WooCommerce recorded a gateway refund", never "the customer was
    paid" (limit (d)).
@@ -146,7 +174,8 @@ be read is `unknown` / `invalid_plan`.
 **The evidence** (`ConnectorReadEvidence`, no new field): `object_id` is the key's object part
 (`<store>/product/<id>` or `<store>/refund/<id>`; at most 200 + 29 characters, inside the 255 cap
 because `store` is capped at 200), `created_at` the object's time with `Z`, `object_status` the
-product `status`, or `gateway` / `manual` for a refund's `refunded_payment` true / false,
+product `status`, or `gateway` / `manual` for a refund's `refunded_payment` true / false (two new strings of the existing
+free field `object_status`, which has no closed list, so the contract PR adds no code for them),
 `matched_by` for refunds, and for refunds `amount_minor` and `currency` as the other refund
 connectors (F1 §4; the approved amount, which the approver already saw). **Never** a name, a slug,
 a reason, an e-mail or an address. `properties_checked` stays null (it is Notion's).
@@ -169,7 +198,7 @@ without moving money.
 **An ADR before the routes (template §4 step 2): ADR-011c, "WooCommerce connect".** The callback
 below is a sessionless server-to-server POST that carries a secret, outside ADR-011's
 `/v1/connectors/oauth/{provider}/…` table and with no provider signature; a pasted key is refused;
-and an org gets one account per store, not per provider. That is a new API pattern, so C3 writes
+and an org gets one account per store, not per provider. That is a new API pattern, so C10 writes
 ADR-011c (C4 gate) with this section as its decision, and no route is coded before it is accepted.
 
 **Proving the key cannot write.** WooCommerce keys are Read, Write or Read/Write, and no read-only
@@ -179,10 +208,19 @@ in an unauthenticated POST: whoever holds the state could send a Read/Write key 
 
 - **(b) proposed: one refused-write probe at connect.** Before the key is stored, Levyrail sends
   `DELETE /wp-json/wc/v3/products/0` with it. A read key is refused by WooCommerce's authentication
-  **before routing** with `401` and code `woocommerce_rest_authentication_error` (to check on a live
-  store, and that the message says the key has no write permission); only that answer stores the
-  key. Any other answer (a `404`/`400` for product 0, which means the key can write, or anything
-  else) stores nothing (`key_can_write`), and the dashboard tells the person to delete the key. Id
+  **before routing** with `401` and code `woocommerce_rest_authentication_error`. The proof is a
+  **pair**, because the same `401` is also what a key that does not authenticate at all gets: (i)
+  the key check `GET …/products?per_page=1&_fields=id` answered `200` on the same pinned address, in
+  the same return call, immediately before; and (ii) the `DELETE` answers exactly `401` with that
+  code. Only that pair stores the key. Any other answer (a `404`/`400` for product 0, which means
+  the key can write; a `403`; another code; a body that is not JSON; a timeout) stores nothing
+  (`key_can_write` or `key_check_failed`). The code is matched, never the message, because
+  WooCommerce messages are translated. A key the probe shows can write is deleted from the flow
+  **at once, in the same call** (not left for the sweep), the probe is never repeated on it, no part
+  of it appears in a log line, and the dashboard tells the person to delete the key in WooCommerce.
+  "To check on a live store" is a precondition of the connect-route PR: it carries a recorded run
+  against a real store in which a read key gets that `401` and a write key gets the
+  `404` / invalid-id answer. Id
   `0` is never a product, so even a write key changes nothing. This is a non-`GET` call, which
   template §2 item 1 forbids without an ADR and a port change: ADR-011c records it as the **only**
   non-`GET` call, at connect only, never in the worker's read port, and a test fails if the port
@@ -191,7 +229,7 @@ in an unauthenticated POST: whoever holds the state could send a Read/Write key 
   `core`, `docs/audit/scope.md`, the dashboard sentence before connect). It stores a key that may
   write.
 
-**Connect, step by step** (C3; ADR-011c; two phases, bound to the browser as ADR-011 §2.1 and
+**Connect, step by step** (C2 writes the routes; ADR-011c; two phases, bound to the browser as ADR-011 §2.1 and
 §2.5):
 
 1. **Start** (`POST /v1/connectors/woocommerce/start`, session with CSRF, owner or admin of the org;
@@ -209,7 +247,8 @@ in an unauthenticated POST: whoever holds the state could send a Read/Write key 
    (`https://<api host>/v1/connectors/woocommerce/callback`).
 2. **Callback** (`POST /v1/connectors/woocommerce/callback`; no session: it is the store's server).
    Per-IP limit, body cap 4 KiB, JSON with exactly `key_id`, `user_id`, `consumer_key`,
-   `consumer_secret`, `key_permissions` (to check: the field names), a key of the form `ck_` + 40
+   `consumer_secret`, `key_permissions` (docs: the field names, and `user_id` as sent, a string),
+   a key of the form `ck_` + 40
    hex and a secret `cs_` + 40 hex. The state is consumed atomically (one
    `UPDATE … WHERE consumed_at IS NULL AND expires_at > now() RETURNING`); unknown, used or expired
    → `400`, nothing stored. **No outbound call happens before that.** `key_permissions` other than
@@ -224,7 +263,7 @@ in an unauthenticated POST: whoever holds the state could send a Read/Write key 
    `GET https://<store>/wp-json/wc/v3/products?per_page=1&_fields=id` must answer `200`
    (`key_check_failed` otherwise), and the D-w1 probe must prove the key cannot write. Only then is
    the `connector_accounts` row stored (`provider = 'woocommerce'`, `host` = the store) and the
-   pending key deleted from the flow; any failure deletes the pending key and burns the flow. A
+   pending key deleted from the flow; any failure deletes the pending key **at once, in the same call**, and burns the flow. A
    person who pressed "Deny" (`success=0`) returns here too, and the flow is burnt. The return
    route does not trust any other query parameter WooCommerce appends.
 4. Pending keys older than 10 minutes are deleted by a sweep. When connect fails after the store
@@ -253,7 +292,8 @@ contract change (template §4 step 4) is the provider value, the two type → pr
 one new code `clock_skew`; a new code changes what a receipt can say, so it goes into ADR-011c's
 consequences, agreed before the contract PR. **D-w3:** the receipt view states, for
 `create_product`, the closed line "The product's description, price and images were not checked:
-only its name, status and store." and, for `refund_order`, "WooCommerce recorded a gateway refund;
+only its name, status and store. Its date is the store's own and can be changed there." and, for
+`refund_order`, "WooCommerce recorded a gateway refund;
 Levyrail did not confirm the payout." Both follow from the type, so nothing is stored (as F1c
 D-c3).
 
@@ -263,7 +303,7 @@ D-c3).
 - Default policy (ADR-008): both types `REQUIRE_APPROVAL`. A refund moves the customer's money,
   and `create_product` with `status: publish` puts a product live in a client's store.
 
-## 8. Founder decisions
+## 8. Open decisions (need maintainer approval)
 
 - **D-w1: how Levyrail knows the key cannot write (§5).** Proposal: (b), the one refused-write
   probe at connect, written into ADR-011c. Alternative: (a), the §2 item 1 exception. Pasted keys
@@ -294,10 +334,13 @@ the #1311 kit when merged), in `packages/connectors-verified` and `packages/mone
 6. Two tenants, two stores: a product id verified for org A's store does not count as reused for
    org B's store with the same id; a `store` of another account is refused at prepare and nothing
    is sent; an org with two stores reads each action's own store only.
-7. Time: before the token → `object_older_than_token`; the same second → `same_second_as_token`; a
+7. Time (the window of §4): an object more than 2 seconds before the token, after the correction by
+   `Date − fetched_at` → `object_older_than_token`; one within ±2 seconds → `same_second_as_token`;
+   one later passes; a store whose `Date` runs 3 seconds ahead and whose object is 1 second before
+   the token on its own clock is **not** a pass (the correction shows it older); a
    `date_created_gmt` with an offset or none → `malformed`; the local `date_created` is ignored even
-   when it would pass; a `Date` header 6 seconds off, missing or unreadable → `clock_skew`; an
-   object time after `fetched_at` → `clock_skew`.
+   when it would pass; a `Date` header 6 seconds off, missing or unreadable → `clock_skew`; a
+   corrected object time later than `fetched_at + 2 s` → `clock_skew`.
 8. Money: `"10.00"`, `"10"` and `"10.000000"` are 10 000 000 micros; `"10.0000001"`, `"1e1"`,
    `"-10.00"`, `" 10"` and a 26-character string are `malformed`; a fake that rounds to the store's
    0 decimals when `dp` is missing shows the read sends `dp=6` (a refund of 10.49 never passes an
@@ -332,9 +375,9 @@ Connect routes (`apps/api`, PGlite, two orgs, two stores):
 Worker, on PostgreSQL (C1): the read stores evidence for org A only, and org B's action naming the
 same store host and product id is judged on its own.
 
-## 10. Runbook for Đức
+## 10. Runbook for the maintainer
 
-`docs/runbook/woocommerce.md`, in Vietnamese, in the PR of template §4 step 11: a **public HTTPS**
+`docs/runbook/woocommerce.md`, in English, numbered step by step, in the PR of template §4 step 11: a **public HTTPS**
 test store (a staging site or a tunnel to a local WordPress; a local `http://` or private-address
 store cannot connect, §5), turning pretty permalinks on, the connect button and the WooCommerce
 screen it opens ("Approve"), a test product and a test refund with a test gateway, what the receipt
@@ -343,7 +386,7 @@ author are marked so.
 
 ## 11. Audit row
 
-For `docs/lev-001/test-matrix.md`, "Wave 2 connectors" (who places it: asked on #278):
+For `docs/lev-001/test-matrix.md`, "Wave 2 connectors" (who places it: asked on levyrail-ops #1):
 
 | Area        | Test evidence or interface                                                                                    | Remaining coverage                                                       | Audit risk                                                                       |
 | ----------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |

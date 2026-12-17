@@ -111,8 +111,10 @@ must give every guarantee below, and the change goes back through this ADR.
   Queueing the same week twice, from two workers or two runs, inserts nothing new.
 - **Queueing.** The worker's periodic loop lists the orgs that have at least one enabled `email`
   destination with the event (a read by a `SECURITY DEFINER` function that returns org ids only),
-  then calls `queue_weekly_report(org, week)` once per org. Each call is its own transaction (rule 3),
-  so one org's failure delays no other, and each call is idempotent.
+  then calls `queue_weekly_report(org)` once per org. The call takes the org only: the function reads
+  the week from the database clock at the call (the latest closed week, as the claim does), so no
+  caller names a week and a worker with a wrong clock cannot queue the wrong one. Each call is its own
+  transaction (rule 3), so one org's failure delays no other, and each call is idempotent.
   - A row is due from Monday 07:00 UTC and **expires** on Wednesday 07:00 UTC. A row not sent by
     then is closed `failed`, never sent late.
   - After downtime the function queues only the **latest** closed week, never a backlog.
