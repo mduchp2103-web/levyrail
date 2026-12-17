@@ -1,6 +1,7 @@
-// The privacy page's section on reserving a place on a paid plan (ADR-022 §4, §7), as approved by
-// the maintainer (ops #1 7808116204, the draft in 7789344827 and its "one-way code" follow-up).
-// It ships with /reserve, never with a placeholder. Two-tenant data: N/A (static text).
+// The privacy page's section on reserving a place on a paid plan (ADR-022 §4, §7), in the approved
+// wording. It ships with /reserve, never with a placeholder. The numbers are upper bounds that hold
+// for the code on main: rate-limit rows live at most about 49 hours (a day window, deleted hourly once
+// the window ended more than 24 hours ago, migration 0099), and backups are kept seven days (Render). Two-tenant data: N/A (static text).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -37,6 +38,11 @@ describe("privacy: reserving a place on a paid plan", () => {
     expect(text).toMatch(
       /A deleted entry stays in our database backups until they expire, within \d+ days\./,
     );
+  });
+
+  it("keeps the one-way codes for at most three days", () => {
+    expect(text).toContain("never the addresses themselves, for at most three days.");
+    expect(text).not.toMatch(/at most one day/);
   });
 
   it("makes no compliance claim", () => {
