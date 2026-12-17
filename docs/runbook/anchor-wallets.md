@@ -19,14 +19,14 @@ chat, a pull request, an issue, a log or a test fixture.
 
 | Variable                               | Secret | Service     | Meaning (ADR-023)                                                                                             |
 | -------------------------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------- |
-| `LEVYRAIL_ANCHOR_CHAINS`               | no     | worker      | Comma-separated CAIP-2 ids to anchor on (§5.1).                                                               |
+| `LEVYRAIL_ANCHOR_CHAINS`               | no     | worker only | Comma-separated CAIP-2 ids to anchor on (§5.1).                                                               |
 | `LEVYRAIL_ANCHOR_KEY_BASE`             | yes    | worker only | The anchor key of the Base wallet (§5.4). `sync: false`.                                                      |
 | `LEVYRAIL_ANCHOR_KEY_SOLANA`           | yes    | worker only | The anchor key of the Solana wallet (§5.4). `sync: false`.                                                    |
-| `LEVYRAIL_ANCHOR_MIN_BALANCE_BASE`     | no     | worker      | The balance floor of the Base wallet, in wei, a `bigint` (`^[0-9]{1,30}$`; `0` allowed) (§5.3 item 5).        |
-| `LEVYRAIL_ANCHOR_MIN_BALANCE_SOLANA`   | no     | worker      | The balance floor of the Solana wallet, in lamports (same rule).                                              |
-| `LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE` | no     | worker      | Base fee cap, wei per gas, at least 1: a send whose `maxFeePerGas` would be above it is not made (`fee_cap`). |
-| `LEVYRAIL_ANCHOR_CU_PRICE_SOLANA`      | no     | worker      | Solana compute-unit price, micro-lamports per compute unit, at least 1.                                       |
-| `LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA`      | no     | worker      | Solana compute-unit limit, 1 to 1 400 000.                                                                    |
+| `LEVYRAIL_ANCHOR_MIN_BALANCE_BASE`     | no     | worker only | The balance floor of the Base wallet, in wei, a `bigint` (`^[0-9]{1,30}$`; `0` allowed) (§5.3 item 5).        |
+| `LEVYRAIL_ANCHOR_MIN_BALANCE_SOLANA`   | no     | worker only | The balance floor of the Solana wallet, in lamports (same rule).                                              |
+| `LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE` | no     | worker only | Base fee cap, wei per gas, at least 1: a send whose `maxFeePerGas` would be above it is not made (`fee_cap`). |
+| `LEVYRAIL_ANCHOR_CU_PRICE_SOLANA`      | no     | worker only | Solana compute-unit price, micro-lamports per compute unit, at least 1.                                       |
+| `LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA`      | no     | worker only | Solana compute-unit limit, 1 to 1,400,000.                                                                    |
 
 `LEVYRAIL_ENV` must be exactly `production`, `staging` or `development` (docs/review-checklist.md §7); an unset or unknown value
 turns anchoring off. Only `production` may
@@ -37,8 +37,8 @@ anchor on a mainnet, and it may anchor only there; every other environment refus
 | production  | `eip155:8453,solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`                                |
 | staging     | `eip155:84532,solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (Base Sepolia, Solana devnet) |
 
-A refused configuration (a test network in production, a mainnet elsewhere) turns anchoring off, and a floor or fee cap that does
-not parse turns off that chain only (ADR-023 §5.3 items 5 and 6). Either way there is a log line and a `/ready` detail, and
+A refused configuration (a test network in production, a mainnet elsewhere) turns anchoring off, and a floor or fee cap that is unset,
+does not parse or is out of range turns off that chain only (ADR-023 §5.3 items 5 and 6). Either way there is a log line and a `/ready` detail, and
 nothing falls back to another network. The keys and the floors are on the **worker only**: no other service (API, MCP, migrate,
 probe, backup) gets them (rule 16).
 
@@ -175,6 +175,7 @@ To move to a new address (a leaked key, or a planned change):
 
 ## 8. Not fixed yet (to be defined; this page is updated in the same PR)
 
+- Where the addresses document is stored and how a rotation is entered (C2's route PR, once C3's contract is merged).
 - The format of `LEVYRAIL_ANCHOR_KEY_*` and the key-generation commands (C1).
 - The ops role and script that call `record_anchor_manual` (actions `clear_key_alert`, rebroadcast, replacement), and the exact read
   of `receipt_anchor_attempts` (C1, ADR-023 §6).

@@ -47,7 +47,7 @@ describe("anchor wallet variables in render.yaml (ADR-023)", () => {
       ]);
   });
 
-  it("every other variable of the anchor family is the addresses list (API and worker), and nothing else", () => {
+  it("the anchor family holds these eight and the published-addresses list of ADR-023 §5.4 (added by the route PR, API and worker), and nothing else", () => {
     const allowed = new Set<string>([...WORKER_ONLY, "LEVYRAIL_ANCHOR_ADDRESSES"]);
     for (const s of blueprint.services)
       for (const v of s.envVars ?? [])
@@ -63,7 +63,7 @@ describe("anchor wallet variables in render.yaml (ADR-023)", () => {
           expect(v.generateValue, `${s.name} ${v.key}`).toBeUndefined();
           expect(v.fromDatabase, `${s.name} ${v.key}`).toBeUndefined();
         }
-    // an Ed25519 PKCS#8 DER in base64 starts with this prefix; no literal key may be in the file
+    // the receipt-signing key's shape (the anchor keys' own format is C1's, runbook §8): an Ed25519 PKCS#8 DER in base64 starts with this prefix; no literal key may be in the file
     expect(text).not.toContain("MC4CAQAwBQYDK2VwBCIEI");
   });
 
