@@ -1308,7 +1308,8 @@ html.no-splash #splash {
 }
 /* The reservation form: each field's label above its box, the box the form's width; each plan and
    the consent box a whole row of at least 44px, the text beside the control, so a tap on the words
-   picks it and two choices never run together. The form is capped at 34rem, so on a wide screen a
+   picks it (this holds because each control sits inside its label: keep it there) and two
+   choices never run together. The form is capped at 34rem, so on a wide screen a
    box stays the width of an address, not of the page. */
 .reserve-form {
   max-width: 34rem;
