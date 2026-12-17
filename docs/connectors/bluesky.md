@@ -1,12 +1,16 @@
 # Connector: Bluesky (publish a post)
 
-- Status: **Spec for the gate**, drafted by C3 and taken over by C10 by the coordinator's
-  assignment (levyrail-ops #1, 7780276991). Gate: C9 (docs, contract, adapter); C4 for the connect
-  mechanism and the worker read. No code before the decisions are answered and the connect ADR of
-  §5 is accepted (hard rule 8); the adapter and the contract do not depend on them.
-- Owner: C11 since 17/12 (rebalance 7798844072; spec, adapter in `packages/connectors-verified`, contract, docs), C10 before; the connect ADR is open. C2:
-  the connect route. C1: the provider in the database (`need-migration`) and the worker's read
-  (template §4 steps 3, 7).
+- Status: **Accepted for the adapter and the receipt contract** (the payload of §1, the reads of
+  §3 and §4, the receipt of §6). **Not yet accepted, waits for the maintainer and for a connect
+  ADR (hard rule 8):** the connect mechanism of §5 (D-b1: the route, the one-time-code table, the
+  worker's read of a connected account) and the lag limit of D-b2. Nothing that stores a
+  credential or reads a connected account is built before then. The spec was taken over from C3 by
+  C10 and by C11 (levyrail-ops #1, 7780276991, 7798844072); the payload with `text_sha256` and
+  `summary` is C3's answer 7792177461. Gate: C9 (docs, contract, adapter); C4 for the connect
+  mechanism and the worker read.
+- Owner: C11 (spec, adapter in `packages/connectors-verified`, contract, docs). C2: the connect
+  route. C1: the provider in the database (`need-migration`) and the worker's read (template §4
+  steps 3, 7).
 - Follows `docs/connectors/TEMPLATE.md` (the headings of its §3, in order).
 - **Facts** marked "(docs)" were read from the AT Protocol specifications (`atproto.com/specs/did`,
   `atproto.com/specs/record-key`) on 17/12/2026. The HTTP API reference (`docs.bsky.app`) is
@@ -96,20 +100,26 @@ A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `ap
 
 ## 8. Open decisions (needs maintainer approval)
 
-- **D-b1: connect by a one-time code in the profile** (no credential stored). Proposal: yes.
-- **D-b2: `indexedAt` as the time, with the lag limit stated.** Proposal: yes.
-- **D-b3: first of this group to build?** Proposal: yes (no credential, no app review, `GET` only).
+- **D-b1: connect by a one-time code in the profile** (no credential stored). Proposal: yes. Open.
+- **D-b2: `indexedAt` as the time, with the lag limit stated.** Proposal: yes. Open; the adapter uses `indexedAt` as §4 item 3 says, which does not decide the limit.
+- **D-b3: first of this group to build?** Overtaken: the build order is the coordinator's (7780276991), Discord, Teams, WooCommerce, Telegram channel, then Bluesky; the adapter and the contract are built in that order, the connect waits for D-b1.
 
 ## 9. Tests (written first)
 
 Template §5 items 1–10 (item 4 and item 9 read as "no credential exists"), and:
 
 1. A PDS `cid` different from the AppView's is `ambiguous`.
-2. A `createdAt` before the token with an `indexedAt` after it passes; a `createdAt` after with an
-   `indexedAt` before it fails `object_older_than_token`.
+2. A `createdAt` in an earlier second than the token with an `indexedAt` after it passes; a
+   `createdAt` after it with an `indexedAt` in an earlier second than the token fails
+   `object_older_than_token`; a post at the token's own millisecond passes.
 3. A DID document pointing at a private address or redirecting is refused before any read.
 4. The connect code is read once, expires after 30 minutes, and another DID's profile with the
    same code does not connect.
+5. A SHA-256 of the post text that differs from the plan's `text_sha256` is `mismatch` on `text`.
+6. A `did:web` with a path (`did:web:host:path`) is `422 invalid_payload`.
+7. A record key of `.` or `..` is `invalid_plan`.
+8. A truncated list, an unreadable token time, no plan, an item not found and an item not seen
+   each end `unknown` with their own reason.
 
 ## 10. Runbook for the maintainer
 
