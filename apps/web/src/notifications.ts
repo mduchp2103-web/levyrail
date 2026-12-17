@@ -24,6 +24,51 @@ export const ALERT_EVENTS: readonly (readonly [AlertEvent, string])[] = [
   ["verification_mismatch", "Verification mismatch"],
 ];
 
+/**
+ * The weekly report (ADR-027 §2.1, AC-S1): an event of `email` destinations only, not an alert.
+ * The cast stands until the contract's `AlertEvent` gains the value (ADR-027 §2.4, step 1).
+ */
+export const WEEKLY_REPORT = "weekly_report" as AlertEvent;
+export const WEEKLY_WORDS =
+  "Counts and costs of the previous week, sent every Monday, with the name of this client. No agent names, hosts or rows.";
+
+/**
+ * Offered only when the build flag `VITE_WEEKLY_REPORT` is "1": until every level accepts the
+ * value (ADR-027 §2.4), a save with it would be refused. Read on each call, not at import.
+ */
+export const weeklyOn = (): boolean => import.meta.env.VITE_WEEKLY_REPORT === "1";
+
+/**
+ * A destination's events with one turned on or off: the alerts in the page's order, then the weekly
+ * report, then any value this page does not know, kept as it was (never dropped by an edit).
+ */
+export function toggleEvent(
+  events: readonly AlertEvent[],
+  event: AlertEvent,
+  on: boolean,
+): AlertEvent[] {
+  const order: readonly AlertEvent[] = [...ALERT_EVENTS.map(([e]) => e), WEEKLY_REPORT];
+  const set = new Set(events);
+  if (on) set.add(event);
+  else set.delete(event);
+  return [...order.filter((e) => set.has(e)), ...[...set].filter((e) => !order.includes(e))];
+}
+
+/**
+ * After a refusal (ADR-027 AC-S2): each destination's weekly report back to its saved value; a
+ * destination that was not saved has it off. The rest of the draft is kept.
+ */
+export function weeklyAsSaved<D extends Destination>(
+  destinations: readonly D[],
+  saved: readonly Destination[],
+): D[] {
+  return destinations.map((d) => {
+    const was = saved.find((s) => s.channel === d.channel && s.destination === d.destination);
+    const on = was?.events.includes(WEEKLY_REPORT) ?? false;
+    return { ...d, events: toggleEvent(d.events, WEEKLY_REPORT, on) };
+  });
+}
+
 export interface NotificationsApi {
   getNotificationSettings(): Promise<NotificationSettings>;
   /** The whole object replaces the settings; a lost answer is not sent again by the page. */
