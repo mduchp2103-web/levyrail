@@ -392,8 +392,8 @@ export interface SearchConsoleReadRequest {
   readonly params: SearchConsoleSitemapReadParams;
   readonly action_id: string;
 }
-// `DiscordReadRequest`, `BlueskyReadRequest` and `TeamsReadRequest` join this union in the PRs that give the worker its
-// reads: until then the worker's exhaustive switch over the providers has no case for them.
+// `BlueskyReadRequest` joins this union in the PR that gives the worker its read: until then the
+// worker's exhaustive switch over the providers has no case for it.
 export type ConnectorReadRequest =
   | StripeReadRequest
   | ShopifyReadRequest
@@ -401,6 +401,8 @@ export type ConnectorReadRequest =
   | NotionReadRequest
   | NotionCreatedPageReadRequest
   | SlackReadRequest
+  | DiscordReadRequest
+  | TeamsReadRequest
   | WebflowReadRequest
   | SearchConsoleReadRequest;
 

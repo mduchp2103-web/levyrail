@@ -148,6 +148,9 @@ the grant applications (7685784813). The method:
   label.
 - **A chain added later.** A chain added to `LEVYRAIL_ANCHOR_CHAINS` anchors only batches built
   after it was added. Older batches are never anchored there afterwards.
+- **A chain listed but off.** A chain in `LEVYRAIL_ANCHOR_CHAINS` that a missing or refused setting
+  turns off is still in each batch. Its sends and checks wait with `anchor_chain_off`, and it
+  anchors those batches once it is on, so no day is dropped while a setting is fixed.
 
 ## 4. The proof on the receipt
 
@@ -436,8 +439,21 @@ that Levyrail has not changed it since, because any change gives another leaf.
     check runs at start-up on `LEVYRAIL_ENV`, matched exactly (`production`, `staging`,
     `development`; docs/review-checklist.md §7). Only `production` may anchor on a mainnet, and it
     may anchor only there. An unset or unknown value turns anchoring off. A refused configuration
-    turns anchoring off, with a log line and a `/ready` detail; it never falls back to another
-    network.
+    turns anchoring off, with a log line; it never falls back to another network. The worker logs
+    its notes at start (`anchor_off`, `anchor_chain_off`, `anchor_source_refused`,
+    `anchor_chain_on`; never a key, an address or a URL). The worker serves no `/ready`, so a
+    `/ready` detail waits for an API-side read (issue #1624).
+  - **The worker anchors only from a published address** (#1628, C4's condition 2 for PR 5b). It
+    reads `LEVYRAIL_ANCHOR_ADDRESSES`, the list the API serves (§5.4), with the API's checks: the
+    contract, and the network rule above. An unset list (`anchor_off reason=addresses_unset`) or
+    a refused one (`anchor_off reason=addresses_refused`, refused whole, never trimmed) turns
+    anchoring off. A chain is on only when its key's derived address equals that chain's open
+    entry (`until` null) and that entry's `from` has passed at start-up. Otherwise it reads
+    `anchor_chain_off chain=<id> reason=address_not_published`, with no address. The check runs
+    once, at start-up. A rotation therefore publishes the new entry, with its `from` at or before
+    the restart, on the API and the worker (the same value on both, runbook anchor-wallets.md),
+    then restarts the worker with the new key. A rotation published ahead of time leaves the chain
+    off until a restart after its `from` (it fails closed).
   - A proof names its chain by CAIP-2, so a test-network anchor is never shown as mainnet.
 
 ### 5.2 Sources and finality (reused from ADR-019 §2.4, §2.6 and ADR-019a §3)
@@ -1032,6 +1048,15 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
    (§2.1, §6). A copy of a receipt the holder
    kept, salt included, still verifies against the root; Levyrail can no longer prove it after
    the erasure.
+7. **A Solana attempt's `lastValidBlockHeight` comes from the send source alone** (§5.3 item 4),
+   bounded to at most 150 blocks above the finalized height. If that source answers lower than
+   the true value, `expired` can be recorded while the transaction could still land; the new
+   attempt may then land too: a second record of the same root, and a fee of the first that is
+   never recorded. It is never a wrong `anchored`, and the cost is cents. A later port PR may add
+   `isBlockhashValid` at `finalized` on both sources before `expired` (C13 N1 on #1587).
+8. **Solana's `expired` needs sources with full history.** A pruned source answers an old landed
+   transaction as absent. The Solana sources are documented as full-history providers in C2's
+   runbook (C13 N2 on #1587).
 
 ## 9. Tests
 

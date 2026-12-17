@@ -939,14 +939,14 @@ const DEFS: readonly Def[] = [
     method: "put",
     path: "/v1/policy",
     id: "putPolicy",
-    status: "planned",
+    status: "implemented",
     summary:
       "Publish a policy version only if the org is still at `if_version`, the version it was made from (person only; spec §4.5b)",
     credential: "human",
     scope: "policies:write",
     request: "PutPolicyRequest",
     forbiddenCodes:
-      "wrong_principal_kind (an agent key holding actions:read), forbidden_scope, csrf_failed (with a cookie), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked",
+      "wrong_principal_kind (an agent key holding actions:read), forbidden_scope, csrf_failed (with a cookie), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
     ok: [["201", "Published", "PublishPolicyResponse"]],
     errors: {
       "409":

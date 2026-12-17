@@ -43,6 +43,7 @@ import { registerNotificationSettingsRoutes } from "./routes/notification-settin
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
 import { registerOnboardingRoutes } from "./routes/onboarding.js";
 import { registerReportBrandingRoutes } from "./routes/report-branding.js";
+import { registerWebhookDeliveryRoutes } from "./routes/webhook-deliveries.js";
 import { registerWebhookRoutes } from "./routes/webhooks.js";
 import { registerReportExportRoutes } from "./routes/report-export.js";
 import { registerClientRoutes } from "./routes/clients.js";
@@ -273,6 +274,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.reportExport !== undefined) registerReportExportRoutes(app, deps, deps.reportExport);
   // The webhook endpoints (ADR-028 §2.6): only with their store, which needs the vault key.
   if (deps.webhooks !== undefined) registerWebhookRoutes(app, deps, deps.webhooks);
+  if (deps.webhooks !== undefined && deps.webhookDeliveries !== undefined)
+    registerWebhookDeliveryRoutes(app, deps, deps.webhooks, deps.webhookDeliveries);
   // The clients of an account (ADR-005 §12): only with their store, as the branding.
   if (deps.clients !== undefined) registerClientRoutes(app, deps, deps.clients);
   // E-mail checks send mail: they exist only with a sender and the dashboard origin (§4.15).
