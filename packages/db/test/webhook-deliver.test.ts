@@ -1,7 +1,7 @@
 // ADR-028 §2.5, AC-D2, AC-D3 (worker half), AC-D5 and AC-D7: what each answer of the bounded sender
 // means for one delivery, and that nothing that left without a clear answer is sent again. Two orgs.
 import { randomBytes } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type Db,
   type OutboxEvent,
@@ -43,17 +43,33 @@ const event = (): OutboxEvent => ({
   data: { transaction_id: uuidv7() },
 });
 
+const bystanders: string[] = [];
 beforeEach(async () => {
   ({ db } = await freshPglite());
+  bystanders.length = 0;
+});
+// Rule 16: every case has a second org with its own endpoint and event; whatever the case does to
+// the first org, the second one's deliveries are never delivered, failed, retried or closed by it.
+afterEach(async () => {
+  const all = await db.select().from(outboxDeliveries);
+  for (const id of bystanders)
+    for (const r of all.filter((x) => x.orgId === id)) {
+      expect(["pending", "claimed"].includes(r.status) || r.error === "lease_lost").toBe(true);
+      expect(r.statusCode).toBeNull();
+    }
 });
 
-/** An org with one endpoint and one event queued at t0. */
-async function org(name: string) {
-  const id = await createOrg(db, name);
-  const user = await createUser(db, id);
-  const ep = await registerWebhookEndpoint(db, kek, id, `https://${name}.example/h`, ["*"], user);
-  await enqueueEvent(db, id, event(), t0);
-  return { id, user, endpoint: ep.id };
+/** An org with one endpoint and one event queued at t0, and a bystander org with the same. */
+async function org(name: string, ev: OutboxEvent = event()) {
+  for (const n of [`${name}-bystander`, name]) {
+    const id = await createOrg(db, n);
+    const user = await createUser(db, id);
+    const ep = await registerWebhookEndpoint(db, kek, id, `https://${n}.example/h`, ["*"], user);
+    await enqueueEvent(db, id, n === name ? ev : event(), t0);
+    if (n !== name) bystanders.push(id);
+    else return { id, user, endpoint: ep.id };
+  }
+  throw new Error("unreachable");
 }
 const rows = async (orgId: string) =>
   (await db.select().from(outboxDeliveries))
@@ -89,6 +105,8 @@ describe("classifyDelivery (AC-D2)", () => {
     for (const s of [500, 502, 504]) expect(verdict(res(s))).toBe("unknown");
     expect(verdict(res(503))).toBe("unknown");
     expect(verdict(res(503, null))).toBe("unknown");
+    // A Retry-After that cannot be read proves nothing (rule 5).
+    for (const bad of ["", "soon", "-5"]) expect(verdict(res(503, bad))).toBe("unknown");
     for (const e of ["timeout", "tls", "connect"] as const)
       expect(verdict({ kind: "error", error: e, requestSent: true })).toBe("unknown");
   });
@@ -214,6 +232,43 @@ describe("deliver (ADR-028 §2.5)", () => {
     // And it is sent on the next due time, once.
     const next = await claimDueDeliveries(db, 10, at(30_000));
     expect(next.map((c) => c.attempt)).toEqual([2]);
+  });
+
+  it("an event that is a tombstone is closed endpoint_inactive with no request (AC-D10)", async () => {
+    const id = uuidv7();
+    const o = await org("n", { erased: true, id, type: "com.levyrail.payment.settled" });
+    let called = 0;
+    const spy: SendWebhook = () => {
+      called++;
+      return Promise.resolve(res(200));
+    };
+    expect(await deliver(db, kek, await one(o.id), spy, t0)).toBe("failed");
+    expect(called).toBe(0);
+    expect((await rows(o.id)).at(-1)).toMatchObject({ error: "endpoint_inactive" });
+  });
+
+  it("an event that cannot be signed fails before the sender and closes retry (AC-D3)", async () => {
+    // A webhook-id with a space cannot be signed (Standard Webhooks).
+    const o = await org("p", { ...event(), id: "has a space" });
+    let called = 0;
+    const spy: SendWebhook = () => {
+      called++;
+      return Promise.resolve(res(200));
+    };
+    expect(await deliver(db, kek, await one(o.id), spy, t0)).toBe("retry");
+    expect(called).toBe(0);
+  });
+
+  it("an insert that fails for another reason than the duplicate key is thrown, not dropped", async () => {
+    const a = await org("q");
+    const b = await org("r");
+    const claim = await one(a.id);
+    // The claim names org B but A's event and endpoint: the row cannot be written, and that is not
+    // the unique key of a closed delivery.
+    await expect(
+      deliver(db, kek, { ...claim, orgId: b.id }, sender(res(204)), t0),
+    ).rejects.toThrow();
+    expect((await rows(a.id)).at(-1)?.status).toBe("claimed");
   });
 
   it("a result after the lease is dropped: no crash, no retry, one row stays (AC-D3)", async () => {

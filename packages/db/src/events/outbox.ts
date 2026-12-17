@@ -257,7 +257,9 @@ export function classifyDelivery(r: WebhookSendResult, now: Date): DeliveryVerdi
   const s = r.status;
   if (s >= 200 && s < 300)
     return { status: "delivered", statusCode: s, error: null, retryAfterSeconds: null };
-  if (s === 408 || s === 429 || (s === 503 && r.retryAfter !== null))
+  // A 503 is a known failure only with a `Retry-After` that can be read (rule 5): an empty or
+  // unreadable value proves nothing, so that answer stays `unknown`.
+  if (s === 408 || s === 429 || (s === 503 && parseRetryAfter(r.retryAfter, now) !== null))
     return {
       status: "retry",
       statusCode: s,
@@ -271,12 +273,18 @@ export function classifyDelivery(r: WebhookSendResult, now: Date): DeliveryVerdi
   return { status: "unknown", statusCode: s, error: "http", retryAfterSeconds: null };
 }
 
-const codeOf = (e: unknown): string | undefined => {
+/** True for the unique-key violation of `(event, endpoint, seq)` and for nothing else. */
+const isDuplicateClose = (e: unknown): boolean => {
   for (let x: unknown = e; x instanceof Error; x = x.cause) {
-    const c = (x as { code?: unknown }).code;
-    if (typeof c === "string") return c;
+    const o = x as { code?: unknown; constraint?: unknown; constraint_name?: unknown };
+    if (o.code === "23505")
+      return (
+        o.constraint === "outbox_deliveries_event_endpoint_seq_key" ||
+        o.constraint_name === "outbox_deliveries_event_endpoint_seq_key" ||
+        x.message.includes("outbox_deliveries_event_endpoint_seq_key")
+      );
   }
-  return undefined;
+  return false;
 };
 
 /** A `Retry-After` is honoured only up to the next step's delay (§2.5), and at least one second. */
@@ -334,7 +342,7 @@ export async function deliver(
       );
     } catch (e) {
       // The first commit wins: the lease ended and the claim function closed this row.
-      if (codeOf(e) === "23505") return "already_closed";
+      if (isDuplicateClose(e)) return "already_closed";
       throw e;
     }
     return status;
@@ -379,18 +387,27 @@ export async function deliver(
       statusCode: null,
       error: "endpoint_inactive",
     });
-  const body = JSON.stringify(event);
-  const headers = signWebhook({
-    id: event.id,
-    timestamp: Math.floor(now.getTime() / 1000),
-    payload: body,
-    secrets: [prepared.secret],
-  });
+  let body: string;
+  let headers: Record<string, string>;
+  try {
+    body = JSON.stringify(event);
+    headers = signWebhook({
+      id: event.id,
+      timestamp: Math.floor(now.getTime() / 1000),
+      payload: body,
+      secrets: [prepared.secret],
+    });
+  } catch {
+    // Nothing was built, so nothing left: a known failure, closed `retry` like a failed read.
+    return append(prepared.ev.createdAt, { status: "retry", statusCode: null, error: null });
+  }
   let verdict: DeliveryVerdict;
   try {
     verdict = classifyDelivery(await send({ url: prepared.ep.url, headers, body }), now);
   } catch {
     // Whether the request left is not known here (rule 5): `unknown`, never sent again by itself.
+    // This includes a sender that refused to start (a bad header): a known no-send is still kept
+    // as `unknown`, the conservative side.
     verdict = { status: "unknown", statusCode: null, error: null, retryAfterSeconds: null };
   }
   return append(prepared.ev.createdAt, verdict);
