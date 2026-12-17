@@ -119,6 +119,13 @@ services:
       # LEVYRAIL_TURNSTILE_SECRET and LEVYRAIL_APP_ORIGIN, and the web form's Turnstile action `plan_reservation`.
       - key: LEVYRAIL_PLAN_RESERVATIONS
         value: "off"
+      # The key that opens the vault (ADR-028 §2.5): 32 random bytes in base64, a SECRET, typed by hand. The API
+      # uses it to seal the signing secret of a webhook endpoint when a person creates one; the worker uses
+      # it to open that secret when it sends. The SAME value on levyrail-api and levyrail-worker, on no other
+      # service. Unset on the API: the webhook endpoint routes are not registered. Unset on the worker: it sends
+      # no webhook. docs/runbook/pii-key.md.
+      - key: LEVYRAIL_PII_KEK
+        sync: false
       # The public origin of this API, https, no path or trailing slash (ADR-018a §2.1): the issuer of the
       # signed receipts. Not a secret, but it differs between staging and production, so it is typed by hand.
       # The SAME value on levyrail-worker. Unset: receipts carry no signing fields and the keys file answers 503.
@@ -208,6 +215,13 @@ services:
       # approval invitations to linked Telegram chats with it (F2 spec §6). Typed, a different value
       # from LEVYRAIL_TELEGRAM_WEBHOOK_SECRET. Unset: the sender is off and the worker starts anyway.
       - key: LEVYRAIL_TELEGRAM_BOT_TOKEN
+        sync: false
+      # The key that opens the vault (the same entry as on levyrail-api) (ADR-028 §2.5): 32 random bytes in base64, a SECRET, typed by hand. The API
+      # uses it to seal the signing secret of a webhook endpoint when a person creates one; the worker uses
+      # it to open that secret when it sends. The SAME value on levyrail-api and levyrail-worker, on no other
+      # service. Unset on the API: the webhook endpoint routes are not registered. Unset on the worker: it sends
+      # no webhook. docs/runbook/pii-key.md.
+      - key: LEVYRAIL_PII_KEK
         sync: false
       # The Google client of the Search Console connect button, the same pair as on levyrail-api (ADR-011b
       # §2.2: the one OAuth pair that also reaches the worker). Unset: every Search Console read ends

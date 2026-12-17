@@ -9,6 +9,7 @@ import type { ErrorCounter } from "./error-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
 import type { PlanReservationDeps } from "./routes/plan-reservations.js";
 import type { BrandingStore } from "./routes/report-branding.js";
+import type { WebhookStore } from "./routes/webhooks.js";
 import type { ExportStore } from "./routes/report-export.js";
 import type { ClientsStore } from "./routes/clients.js";
 import type { OAuthLoginDeps } from "./auth/oauth-login.js";
@@ -159,6 +160,11 @@ export interface ApiDeps {
    * of each export. Absent → the route is not registered.
    */
   readonly reportExport?: ExportStore;
+  /**
+   * The webhook endpoints of the org (ADR-028 §2.6, api-spec §4.19). Absent → the routes are not
+   * registered; `main.ts` gives it only when `LEVYRAIL_PII_KEK` opens the vault that keeps the secrets.
+   */
+  readonly webhooks?: WebhookStore;
   /**
    * The connect buttons (ADR-011 §2.5, §2.7): the providers that are on, the flow store, the calls
    * to the providers and the web's origin. The session gate, the sealing key and the reader are

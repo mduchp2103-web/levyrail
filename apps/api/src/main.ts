@@ -6,8 +6,10 @@ import {
   type Db,
   ConnectorKeyError,
   KILL_SWITCH_WAIT_MS,
+  PiiKeyError,
   connectorKeyFromEnv,
   createPinnedPool,
+  kekFromEnv,
   sealSlackInstallationSecret,
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
@@ -29,6 +31,7 @@ import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
 import { dbReportExportStore } from "./db-report-export-store.js";
 import { dbSlackInstallStore } from "./db-slack-install-store.js";
+import { dbWebhookStore } from "./db-webhook-store.js";
 import {
   ConnectConfigError,
   boundedConnectFetch,
@@ -414,6 +417,18 @@ async function startApi(
   const mailSender = signIn === null ? null : (outbox ?? emailSender(signIn.email));
   // The sign-in pool as a Db, shared by the sign-in routes and the client routes (switch, add).
   const authDb = authPool === null ? null : (drizzle(authPool, { schema }) as unknown as Db);
+  // The webhook endpoints keep each secret in the vault, which LEVYRAIL_PII_KEK opens (ADR-028 §2.5):
+  // without a usable key the routes are not registered (404) and nothing else changes. A key that is
+  // set but not usable is said once; an unset one is silent, as for the other optional features.
+  let webhooks: ReturnType<typeof dbWebhookStore> | undefined;
+  try {
+    webhooks = dbWebhookStore(db, kekFromEnv(env));
+  } catch (e) {
+    if (!(e instanceof PiiKeyError)) throw e;
+    if ((env.LEVYRAIL_PII_KEK ?? "") !== "") {
+      console.error("api webhook endpoints: off (LEVYRAIL_PII_KEK is not usable)");
+    }
+  }
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
@@ -480,6 +495,7 @@ async function startApi(
     branding: dbBrandingStore(db),
     // The audit export (ADR-027 §2.7, api-spec §4.12b): one month as a CSV file for an admin.
     reportExport: dbReportExportStore(db),
+    ...(webhooks === undefined ? {} : { webhooks }),
     maxLiveKeys: auth.limits.maxLiveKeys,
     // The client routes (ADR-005 §12, migration 0089): only with the sign-in pool (they replace sessions).
     ...(authDb === null ? {} : { clients: dbClientsStore(db, authDb) }),
