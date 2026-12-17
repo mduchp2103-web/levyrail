@@ -16,6 +16,16 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+/**
+ * A page that holds something it cannot show again (a webhook's signing secret) asks before a link
+ * takes the person away: the check returns true to leave. One at a time; `null` clears it. The
+ * browser's own back button and a closed tab are not covered here (a `beforeunload` covers the tab).
+ */
+let leaveCheck: (() => boolean) | null = null;
+export function setLeaveCheck(check: (() => boolean) | null): void {
+  leaveCheck = check;
+}
+
 /** `replace` leaves no history entry behind (the sign-in callback, a page that no longer applies). */
 export function navigate(path: string, { replace = false }: { replace?: boolean } = {}): void {
   if (replace) window.history.replaceState(null, "", path);
@@ -45,6 +55,7 @@ export function Link({
     // Let the browser handle "open in a new tab" and the like.
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    if (leaveCheck !== null && !leaveCheck()) return;
     navigate(to);
   }
   return (
