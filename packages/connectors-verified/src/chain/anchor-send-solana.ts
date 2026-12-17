@@ -29,11 +29,20 @@ export const ANCHOR_SEND_SOLANA_METHODS = [
 const MAX_TRANSACTION_BYTES = 1232;
 const SET_COMPUTE_UNIT_LIMIT = 2;
 const SET_COMPUTE_UNIT_PRICE = 3;
-/** The most compute units one transaction may use. */
-const MAX_COMPUTE_UNITS = 1_400_000n;
+/**
+ * The most compute units an anchor may ask for (C4's S1 on #1558). A memo of about 100 bytes and
+ * the two budget instructions use a few tens of thousands; Solana's own cap is 1,400,000.
+ */
+export const MAX_ANCHOR_COMPUTE_UNITS = 100_000n;
+/**
+ * The highest compute-unit price an anchor may pay, in micro-lamports per unit. With the limit
+ * above, the priority fee is at most 100,000 lamports (0.0001 SOL) on top of the base fee. A price
+ * needs a limit instruction, so the product is bounded (without one the default is 200,000 units
+ * per instruction).
+ */
+export const MAX_ANCHOR_UNIT_PRICE = 1_000_000n;
 /** The longest base64 of a transaction within the packet limit. */
 const MAX_BASE64_CHARS = 4 * Math.ceil(MAX_TRANSACTION_BYTES / 3);
-const U64_MAX = 2n ** 64n - 1n;
 const MEMO = /^LRA1:([0-9]{8}):([1-9][0-9]{0,9}):[0-9a-f]{64}$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
@@ -154,18 +163,20 @@ export const signSolanaAnchor = (f: SolanaAnchorFields, seed: Uint8Array): Signe
     if (
       typeof f.computeUnitLimit !== "bigint" ||
       f.computeUnitLimit < 1n ||
-      f.computeUnitLimit > MAX_COMPUTE_UNITS
+      f.computeUnitLimit > MAX_ANCHOR_COMPUTE_UNITS
     )
-      throw new TypeError("computeUnitLimit is 1 to 1,400,000");
+      throw new TypeError("computeUnitLimit is 1 to MAX_ANCHOR_COMPUTE_UNITS");
     budget.push(concat(Uint8Array.of(SET_COMPUTE_UNIT_LIMIT), littleEndian(f.computeUnitLimit, 4)));
   }
   if (f.computeUnitPrice !== undefined) {
     if (
       typeof f.computeUnitPrice !== "bigint" ||
       f.computeUnitPrice < 0n ||
-      f.computeUnitPrice > U64_MAX
+      f.computeUnitPrice > MAX_ANCHOR_UNIT_PRICE
     )
-      throw new TypeError("computeUnitPrice is a u64");
+      throw new TypeError("computeUnitPrice is 0 to MAX_ANCHOR_UNIT_PRICE");
+    if (f.computeUnitLimit === undefined)
+      throw new TypeError("a computeUnitPrice needs a computeUnitLimit");
     budget.push(concat(Uint8Array.of(SET_COMPUTE_UNIT_PRICE), littleEndian(f.computeUnitPrice, 8)));
   }
   const payer = ed25519.getPublicKey(key);
@@ -199,11 +210,15 @@ export const signSolanaAnchor = (f: SolanaAnchorFields, seed: Uint8Array): Signe
   };
 };
 
-/** A compute-unit limit (u32, little-endian after the kind byte) of 1 to 1,400,000. */
+/** A compute-unit limit (u32, little-endian after the kind byte) of 1 to MAX_ANCHOR_COMPUTE_UNITS. */
 const unitsFit = (data: Uint8Array): boolean => {
   const units = new DataView(data.buffer, data.byteOffset + 1, 4).getUint32(0, true);
-  return units >= 1 && BigInt(units) <= MAX_COMPUTE_UNITS;
+  return units >= 1 && BigInt(units) <= MAX_ANCHOR_COMPUTE_UNITS;
 };
+
+/** A compute-unit price (u64, little-endian after the kind byte) of at most MAX_ANCHOR_UNIT_PRICE. */
+const priceFits = (data: Uint8Array): boolean =>
+  new DataView(data.buffer, data.byteOffset + 1, 8).getBigUint64(0, true) <= MAX_ANCHOR_UNIT_PRICE;
 
 /** The decoded transaction when it is a signed anchor record from `anchorAddress`, else `null`. */
 const anchorTransaction = (
@@ -263,11 +278,13 @@ const anchorTransaction = (
     const kind = data[0];
     const fits =
       (kind === SET_COMPUTE_UNIT_LIMIT && data.length === 5 && unitsFit(data)) ||
-      (kind === SET_COMPUTE_UNIT_PRICE && data.length === 9);
+      (kind === SET_COMPUTE_UNIT_PRICE && data.length === 9 && priceFits(data));
     if (!fits || seen.has(kind)) return null;
     seen.add(kind);
   }
   if (memos !== 1 || r.at !== bytes.length || used.size !== count - 1) return null;
+  // a price only with a limit: the priority fee is price × limit, bounded only when both are
+  if (seen.has(SET_COMPUTE_UNIT_PRICE) && !seen.has(SET_COMPUTE_UNIT_LIMIT)) return null;
   const message = bytes.subarray(messageStart);
   const payer = fromBase58(anchorAddress) as Uint8Array;
   let valid: boolean;
@@ -282,8 +299,9 @@ const anchorTransaction = (
 /**
  * `true` only for a signed anchor record of §5.1 from `anchorAddress`: a legacy transaction in
  * canonical form whose fee payer and only signer is that address, with exactly one Memo v2
- * instruction holding the anchor memo and no account, at most one compute-unit limit and one
- * compute-unit price, no other program or account, and a valid signature. A transfer is refused.
+ * instruction holding the anchor memo and no account, at most one compute-unit limit (up to
+ * MAX_ANCHOR_COMPUTE_UNITS) and one compute-unit price (up to MAX_ANCHOR_UNIT_PRICE, and only with a
+ * limit), no other program or account, and a valid signature. A transfer is refused.
  */
 export const isSolanaAnchorTransaction = (base64: string, anchorAddress: string): boolean =>
   anchorTransaction(base64, anchorAddress) !== null;

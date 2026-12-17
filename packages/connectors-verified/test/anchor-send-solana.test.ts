@@ -22,6 +22,8 @@ import { describe, expect, it } from "vitest";
 import {
   ANCHOR_SEND_SOLANA_METHODS,
   COMPUTE_BUDGET_PROGRAM,
+  MAX_ANCHOR_COMPUTE_UNITS,
+  MAX_ANCHOR_UNIT_PRICE,
   checkedSolanaSendCall,
   isSolanaAnchorTransaction,
   signSolanaAnchor,
@@ -148,9 +150,12 @@ describe("isSolanaAnchorTransaction", () => {
   it("accepts the record, and kit's record with the instructions in another order", async () => {
     expect(isSolanaAnchorTransaction(good, ADDR)).toBe(true);
     expect(solanaAnchorSignature(good, ADDR)).toBe(signSolanaAnchor(FIELDS, SEED).signature);
-    expect(isSolanaAnchorTransaction(await kitSigned([memoIx(), budgetIx(3, 1n, 8)]), ADDR)).toBe(
-      true,
-    );
+    expect(
+      isSolanaAnchorTransaction(
+        await kitSigned([memoIx(), budgetIx(3, 1n, 8), budgetIx(2, 20_000n, 4)]),
+        ADDR,
+      ),
+    ).toBe(true);
     expect(isSolanaAnchorTransaction(await kitSigned([memoIx()]), ADDR)).toBe(true);
   });
 
@@ -434,14 +439,17 @@ describe("review cases: the guard", () => {
     expect(isSolanaAnchorTransaction(twin ?? "", ADDR)).toBe(false);
   });
 
-  it("bounds the compute-unit limit to 1..1,400,000 in the guard and when signing (S1)", () => {
+  it("bounds the compute-unit limit to 1..MAX_ANCHOR_COMPUTE_UNITS in the guard and when signing (S1)", () => {
     const limit = (n: number) => Uint8Array.of(2, ...le(BigInt(n), 4));
-    expect(isSolanaAnchorTransaction(withBudget(limit(1_400_000)), ADDR)).toBe(true);
+    expect(MAX_ANCHOR_COMPUTE_UNITS).toBe(100_000n);
+    expect(isSolanaAnchorTransaction(withBudget(limit(100_000)), ADDR)).toBe(true);
     expect(isSolanaAnchorTransaction(withBudget(limit(1)), ADDR)).toBe(true);
     expect(isSolanaAnchorTransaction(withBudget(limit(0)), ADDR)).toBe(false);
-    expect(isSolanaAnchorTransaction(withBudget(limit(1_400_001)), ADDR)).toBe(false);
+    expect(isSolanaAnchorTransaction(withBudget(limit(100_001)), ADDR)).toBe(false);
+    expect(isSolanaAnchorTransaction(withBudget(limit(1_400_000)), ADDR)).toBe(false);
     expect(isSolanaAnchorTransaction(withBudget(limit(0xffffffff)), ADDR)).toBe(false);
-    for (const v of [0n, 1_400_001n])
+    expect(signSolanaAnchor({ ...FIELDS, computeUnitLimit: 100_000n }, SEED).from).toBe(ADDR);
+    for (const v of [0n, 100_001n, 1_400_000n])
       expect(() => signSolanaAnchor({ ...FIELDS, computeUnitLimit: v }, SEED), String(v)).toThrow(
         TypeError,
       );
@@ -451,9 +459,18 @@ describe("review cases: the guard", () => {
   });
 
   it("refuses a price of another length, a memo with junk after the root, a size of 2^32 and a year before 1970", () => {
-    expect(isSolanaAnchorTransaction(withBudget(Uint8Array.of(3, ...le(5n, 8))), ADDR)).toBe(true);
-    expect(isSolanaAnchorTransaction(withBudget(Uint8Array.of(3, ...le(5n, 9))), ADDR)).toBe(false);
-    expect(isSolanaAnchorTransaction(withBudget(Uint8Array.of(3, ...le(5n, 7))), ADDR)).toBe(false);
+    const priced = (data: Uint8Array) =>
+      craft({
+        keys: [pub(SEED), key(COMPUTE_BUDGET_PROGRAM), key(MEMO_PROGRAM)],
+        ixs: [
+          [1, [], Uint8Array.of(2, ...le(20_000n, 4))],
+          [1, [], data],
+          [2, [], ascii(MEMO)],
+        ],
+      });
+    expect(isSolanaAnchorTransaction(priced(Uint8Array.of(3, ...le(5n, 8))), ADDR)).toBe(true);
+    expect(isSolanaAnchorTransaction(priced(Uint8Array.of(3, ...le(5n, 9))), ADDR)).toBe(false);
+    expect(isSolanaAnchorTransaction(priced(Uint8Array.of(3, ...le(5n, 7))), ADDR)).toBe(false);
     for (const memo of [`${MEMO}x`, `LRA1:20261205:4294967296:${ROOT}`, `LRA1:19691231:16:${ROOT}`])
       expect(isSolanaAnchorTransaction(craft({ ixs: [[1, [], ascii(memo)]] }), ADDR), memo).toBe(
         false,
@@ -466,6 +483,44 @@ describe("review cases: the guard", () => {
     ).toBe(true);
     expect(
       isSolanaAnchorTransaction(craft({ ixs: [[1, [], ascii(`LRA1:19700101:16:${ROOT}`)]] }), ADDR),
+    ).toBe(true);
+  });
+
+  it("bounds the price to MAX_ANCHOR_UNIT_PRICE, and takes a price only with a limit (C4 S1 on #1558)", () => {
+    expect(MAX_ANCHOR_UNIT_PRICE).toBe(1_000_000n);
+    const tx = (price: bigint, withLimit = true) =>
+      craft({
+        keys: [pub(SEED), key(COMPUTE_BUDGET_PROGRAM), key(MEMO_PROGRAM)],
+        ixs: withLimit
+          ? [
+              [1, [], Uint8Array.of(2, ...le(20_000n, 4))],
+              [1, [], Uint8Array.of(3, ...le(price, 8))],
+              [2, [], ascii(MEMO)],
+            ]
+          : [
+              [1, [], Uint8Array.of(3, ...le(price, 8))],
+              [2, [], ascii(MEMO)],
+            ],
+      });
+    expect(isSolanaAnchorTransaction(tx(0n), ADDR)).toBe(true);
+    expect(isSolanaAnchorTransaction(tx(1_000_000n), ADDR)).toBe(true);
+    expect(isSolanaAnchorTransaction(tx(1_000_001n), ADDR)).toBe(false);
+    expect(isSolanaAnchorTransaction(tx(2n ** 64n - 1n), ADDR)).toBe(false);
+    expect(isSolanaAnchorTransaction(tx(5n, false), ADDR)).toBe(false);
+    const signed = signSolanaAnchor({ ...FIELDS, computeUnitPrice: 1_000_000n }, SEED);
+    expect(isSolanaAnchorTransaction(signed.transaction, ADDR)).toBe(true);
+    for (const p of [1_000_001n, 2n ** 64n - 1n])
+      expect(() => signSolanaAnchor({ ...FIELDS, computeUnitPrice: p }, SEED), String(p)).toThrow(
+        TypeError,
+      );
+    expect(() =>
+      signSolanaAnchor({ blockhash: FIELDS.blockhash, memo: MEMO, computeUnitPrice: 5n }, SEED),
+    ).toThrow(TypeError);
+    expect(
+      isSolanaAnchorTransaction(
+        signSolanaAnchor({ blockhash: FIELDS.blockhash, memo: MEMO }, SEED).transaction,
+        ADDR,
+      ),
     ).toBe(true);
   });
 
