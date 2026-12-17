@@ -20,6 +20,7 @@ import { createApp } from "../src/index.js";
 import {
   type StoredWebhookEndpoint,
   TooManyWebhookEndpoints,
+  WebhookRoleRefused,
   type WebhookStore,
 } from "../src/routes/webhooks.js";
 import { PEPPER, setupActions } from "./actions-harness.js";
@@ -34,12 +35,14 @@ class FakeStore implements WebhookStore {
   rows = new Map<string, StoredWebhookEndpoint[]>();
   calls: string[] = [];
   full = false;
+  roleRefused = false;
   list(orgId: string) {
     this.calls.push(`list:${orgId}`);
     return Promise.resolve(this.rows.get(orgId) ?? []);
   }
   create(orgId: string, userId: string, url: string, eventTypes: readonly string[]) {
     this.calls.push(`create:${orgId}:${userId}:${url}:${eventTypes.join(",")}`);
+    if (this.roleRefused) return Promise.reject(new WebhookRoleRefused());
     if (this.full) return Promise.reject(new TooManyWebhookEndpoints());
     const endpoint: StoredWebhookEndpoint = {
       id: randomUUID(),
@@ -54,6 +57,7 @@ class FakeStore implements WebhookStore {
   }
   setActive(orgId: string, userId: string, id: string, active: boolean) {
     this.calls.push(`state:${orgId}:${userId}:${id}:${String(active)}`);
+    if (this.roleRefused) return Promise.reject(new WebhookRoleRefused());
     if (this.full && active) return Promise.reject(new TooManyWebhookEndpoints());
     const list = this.rows.get(orgId) ?? [];
     const at = list.findIndex((e) => e.id === id);
@@ -151,8 +155,26 @@ describe("who may call (spec §6.1)", () => {
     ] as const) {
       const r = await send(p, method, path, method === "GET" ? undefined : {}, false);
       expect(r.status).toBe(403);
+      expect((await problem(r)).code).toBe("csrf_failed");
     }
     expect(store.calls).toEqual([]);
+  });
+});
+
+describe("a role the database refuses after the session was read", () => {
+  it("create and state answer 403 insufficient_role, never 500", async () => {
+    const admin = await signIn(t.A.org, "ann");
+    store.roleRefused = true;
+    for (const [path, body] of [
+      [LIST, { url: "https://hooks.a-customer.io/x", event_types: ["action.execution"] }],
+      [`${LIST}/${randomUUID()}/state`, { active: false }],
+    ] as const) {
+      const r = await send(admin, "POST", path, body);
+      expect(r.status).toBe(403);
+      const p = await problem(r);
+      expect(p.code).toBe("insufficient_role");
+      expect(p).toMatchObject({ required_role: "admin" });
+    }
   });
 });
 
@@ -225,7 +247,7 @@ describe("create", () => {
       expect(r.status).toBe(400);
       const body = await problem(r);
       expect(body.code).toBe("validation_failed");
-      expect(body.errors?.map((e) => e.path)).toEqual(["url"]);
+      expect(body.errors?.map((e) => e.path)).toEqual(["$.url"]);
       expect(JSON.stringify(body)).not.toContain(url);
     }
     expect(store.calls).toEqual([]);

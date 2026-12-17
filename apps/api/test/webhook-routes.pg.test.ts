@@ -26,6 +26,7 @@ import {
   sealSession,
 } from "../src/auth/session-cookie.js";
 import { dbWebhookStore } from "../src/db-webhook-store.js";
+import { WebhookRoleRefused } from "../src/routes/webhooks.js";
 import { createApp } from "../src/index.js";
 import { PEPPER } from "./actions-harness.js";
 
@@ -166,6 +167,23 @@ describePg("webhook endpoint routes (§4.19, real Postgres)", () => {
     const viewer = await signIn(a, "viewer");
     expect((await create(viewer, "https://hooks.a-customer.io/x")).status).toBe(403);
     expect(await rowsOf(a.org)).toEqual([]);
+  });
+
+  it("a demotion between the session read and the write is refused by the database as WebhookRoleRefused, and nothing is written", async () => {
+    const { a, pa } = await tenants();
+    const store = dbWebhookStore(pgx.app, kekFromBytes(Buffer.alloc(32, 7)));
+    const made = await store.create(a.org, pa.user, "https://hooks.a-customer.io/z", [
+      "action.execution",
+    ]);
+    await pgx.admin.execute(sql`update users set role = 'viewer' where id = ${pa.user}::uuid`);
+    await expect(
+      store.create(a.org, pa.user, "https://hooks.a-customer.io/z2", ["action.execution"]),
+    ).rejects.toBeInstanceOf(WebhookRoleRefused);
+    await expect(store.setActive(a.org, pa.user, made.endpoint.id, false)).rejects.toBeInstanceOf(
+      WebhookRoleRefused,
+    );
+    const rows = await rowsOf(a.org);
+    expect(rows.map((r) => [r.id, r.active])).toEqual([[made.endpoint.id, true]]);
   });
 
   it("state switches off with the reason person and on again; B cannot touch A's endpoint", async () => {

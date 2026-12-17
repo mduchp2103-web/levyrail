@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import {
   type StoredWebhookEndpoint,
   TooManyWebhookEndpoints,
+  WebhookRoleRefused,
   type WebhookStore,
 } from "./routes/webhooks.js";
 
@@ -85,7 +86,9 @@ export function dbWebhookStore(db: Db, kek: Kek): WebhookStore {
           return { endpoint, secret: made.secret };
         });
       } catch (e) {
-        if (sqlState(e) === "LRO01") throw new TooManyWebhookEndpoints();
+        const state = sqlState(e);
+        if (state === "LRO01") throw new TooManyWebhookEndpoints();
+        if (state === "42501") throw new WebhookRoleRefused();
         throw e;
       }
     },
@@ -99,6 +102,7 @@ export function dbWebhookStore(db: Db, kek: Kek): WebhookStore {
       } catch (e) {
         const state = sqlState(e);
         if (state === "LRO01") throw new TooManyWebhookEndpoints();
+        if (state === "42501") throw new WebhookRoleRefused();
         // `no_data_found`: not this org's endpoint, or an unknown id: the same answer.
         if (state === "P0002") return null;
         throw e;

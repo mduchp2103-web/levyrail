@@ -41,12 +41,17 @@ export class TooManyWebhookEndpoints extends Error {
   override readonly name = "TooManyWebhookEndpoints";
 }
 
+/** The database re-checked the caller's role and it is below admin now (a demotion since the session was read). */
+export class WebhookRoleRefused extends Error {
+  override readonly name = "WebhookRoleRefused";
+}
+
 export interface WebhookStore {
   /** Every row of the org, newest first. */
   list(orgId: string): Promise<readonly StoredWebhookEndpoint[]>;
   /**
    * Store the endpoint and its secret, the secret in the vault and the endpoint with its `created`
-   * event in one transaction. Throws `TooManyWebhookEndpoints` and writes nothing.
+   * event in one transaction. Throws `TooManyWebhookEndpoints` (or `WebhookRoleRefused`) and writes nothing.
    */
   create(
     orgId: string,
@@ -107,7 +112,7 @@ export function registerWebhookRoutes(app: Hono<Env>, deps: ApiDeps, store: Webh
     const url = checkWebhookUrl(input.url);
     if (!url.ok)
       return problemResponse(c, "validation_failed", {
-        errors: [{ path: "url", message: "not an allowed webhook address" }],
+        errors: [{ path: "$.url", message: "not an allowed webhook address" }],
       });
     try {
       const made = await store.create(orgId, userId, url.href, input.event_types);
@@ -119,6 +124,8 @@ export function registerWebhookRoutes(app: Hono<Env>, deps: ApiDeps, store: Webh
       return c.json(out.data, 201, { "Cache-Control": "no-store" });
     } catch (e) {
       if (e instanceof TooManyWebhookEndpoints) return problemResponse(c, "too_many_endpoints");
+      if (e instanceof WebhookRoleRefused)
+        return problemResponse(c, "insufficient_role", { required_role: "admin" });
       throw e;
     }
   });
@@ -140,6 +147,8 @@ export function registerWebhookRoutes(app: Hono<Env>, deps: ApiDeps, store: Webh
       return c.json(shown(changed, true), 200);
     } catch (e) {
       if (e instanceof TooManyWebhookEndpoints) return problemResponse(c, "too_many_endpoints");
+      if (e instanceof WebhookRoleRefused)
+        return problemResponse(c, "insufficient_role", { required_role: "admin" });
       throw e;
     }
   });
