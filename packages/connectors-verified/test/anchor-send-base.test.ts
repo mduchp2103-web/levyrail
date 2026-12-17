@@ -17,6 +17,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
 import {
   ANCHOR_SEND_EVM_METHODS,
+  MAX_ANCHOR_GAS,
   baseAnchorAddress,
   checkedBaseSendCall,
   isBaseAnchorTransaction,
@@ -427,7 +428,7 @@ describe("review cases: the guard", () => {
         ...FIELDS,
         maxPriorityFeePerGas: 2n ** 255n,
         maxFeePerGas: 2n ** 255n,
-        gasLimit: 2n ** 255n,
+        gasLimit: MAX_ANCHOR_GAS,
       },
       KEY,
     ).raw;
@@ -519,6 +520,39 @@ describe("review cases: the guard", () => {
     expect(isBaseAnchorTransaction(signedOver(at(7, record(99991231) as Hex)), BASE, ADDR)).toBe(
       true,
     );
+  });
+
+  it("refuses a gas limit above 100 000, in the signer and at the port (C4 S1 on #1557)", () => {
+    expect(MAX_ANCHOR_GAS).toBe(100_000n);
+    expect(() => signBaseAnchor({ ...FIELDS, gasLimit: 100_001n }, KEY)).toThrow(TypeError);
+    expect(() => signBaseAnchor({ ...FIELDS, gasLimit: 2n ** 256n - 1n }, KEY)).toThrow(TypeError);
+    const ok = signBaseAnchor({ ...FIELDS, gasLimit: 100_000n }, KEY).raw;
+    expect(isBaseAnchorTransaction(ok, BASE, ADDR)).toBe(true);
+    expect(isBaseAnchorTransaction(signedOver(at(4, toHex(100_001n))), BASE, ADDR)).toBe(false);
+    expect(isBaseAnchorTransaction(signedOver(at(4, toHex(2n ** 256n - 1n))), BASE, ADDR)).toBe(
+      false,
+    );
+    expect(isBaseAnchorTransaction(signedOver(at(4, toHex(100_000n))), BASE, ADDR)).toBe(true);
+  });
+
+  it("takes only a tree size of ADR-023: a power of two from 16 to 2^20 (C4 N1 on #1557)", () => {
+    for (const size of [16, 32, 1024, 2 ** 20]) {
+      expect(
+        isBaseAnchorTransaction(signedOver(at(7, record(20261205, size) as Hex)), BASE, ADDR),
+        String(size),
+      ).toBe(true);
+      expect(signBaseAnchor({ ...FIELDS, data: record(20261205, size) }, KEY).from).toBe(ADDR);
+    }
+    for (const size of [1, 8, 15, 17, 24, 2 ** 20 + 1, 2 ** 21, 2 ** 31, 2 ** 32 - 1]) {
+      expect(
+        isBaseAnchorTransaction(signedOver(at(7, record(20261205, size) as Hex)), BASE, ADDR),
+        String(size),
+      ).toBe(false);
+      expect(
+        () => signBaseAnchor({ ...FIELDS, data: record(20261205, size) }, KEY),
+        String(size),
+      ).toThrow(TypeError);
+    }
   });
 });
 
