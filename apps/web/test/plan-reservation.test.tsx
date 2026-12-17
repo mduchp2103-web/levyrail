@@ -6,9 +6,9 @@ import { button, drop, focused, press } from "./keyboard-helpers.js";
 
 afterEach(cleanup);
 
-/** ADR-022 §4, the placeholder wording, verbatim. */
+/** ADR-022 §4, the approved wording, verbatim. */
 const CONSENT =
-  "Levyrail stores my e-mail and chosen plan for up to 12 months so it can e-mail me to confirm the address and then tell me once about this plan. Nothing is charged.";
+  "Levyrail may keep my email address, the plan I chose and my number of clients for up to 12 months, to ask me to confirm the address and then to write to me once about this plan. Nothing is charged and nothing is promised.";
 const THANKS = "Thanks. Your place is noted. Nothing is charged and no e-mail is sent now.";
 
 const json = (status: number, body: unknown) =>
