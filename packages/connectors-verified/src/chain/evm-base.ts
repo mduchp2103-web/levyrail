@@ -298,9 +298,9 @@ export const readBase = async (
 
 /**
  * Levyrail's Base Builder Code (ERC-8021), registered on base.dev for the project "Levyrail"
- * (ADR-019a §4). Public, not a secret. The worker passes it to `readBuilderCodes` from this
- * constant only, never from a request, a tenant or the server's settings. The `l` before the final `b` is a
- * lower-case L (the 7th character after `bc_`).
+ * (ADR-019a §4). Public, not a secret. The worker's wiring will pass it to `readBuilderCodes`
+ * from this constant, never from a request or a tenant. The `l` before the final `b` is a
+ * lower-case L (the 7th character after `bc_`). The SDK holds the same value; a test compares them.
  */
 export const LEVYRAIL_BUILDER_CODE = "bc_47ddarlb";
 

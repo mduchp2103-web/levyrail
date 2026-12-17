@@ -1,6 +1,7 @@
 // The worker's Builder Code read with Levyrail's own code (ADR-019a §4): the constant is the
 // registered code, and `readBuilderCodes` finds it among the service codes of an ERC-8021 Schema 2
 // suffix built with `ox` (0.14.67, `Attribution.toDataSuffix`), and nothing that only looks like it.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   type ChainCall,
@@ -24,6 +25,8 @@ const SUFFIX = {
     "a361616673656c6c65726177636364706173816b62635f3437646461724962001f0280218021802180218021802180218021",
   upper:
     "a361616673656c6c65726177636364706173816b42435f3437444441524c42001f0280218021802180218021802180218021",
+  digitOne:
+    "a361616673656c6c65726177636364706173816b62635f3437646461723162001f0280218021802180218021802180218021",
 };
 
 const { sources } = loadChainSources({
@@ -57,6 +60,12 @@ describe("Levyrail's Builder Code in the worker's read (ADR-019a §4)", () => {
     expect(LEVYRAIL_BUILDER_CODE).toBe("bc_47ddarlb");
   });
 
+  it("is the same value as the SDK's constant (the two copies cannot drift)", () => {
+    const sdk = readFileSync(new URL("../../sdk-ts/src/builder-code.ts", import.meta.url), "utf8");
+    const found = [...sdk.matchAll(/export const LEVYRAIL_BUILDER_CODE = "([^"]*)";/g)];
+    expect(found.map((m) => m[1])).toEqual([LEVYRAIL_BUILDER_CODE]);
+  });
+
   it("is found among the service codes, alone or with another", async () => {
     for (const s of [SUFFIX.levyrail, SUFFIX.second])
       expect(await read(s)).toEqual({
@@ -68,7 +77,7 @@ describe("Levyrail's Builder Code in the worker's read (ADR-019a §4)", () => {
   });
 
   it("is not matched by a lookalike or by another case", async () => {
-    for (const s of [SUFFIX.capitalI, SUFFIX.upper])
+    for (const s of [SUFFIX.capitalI, SUFFIX.digitOne, SUFFIX.upper])
       expect(await read(s)).toEqual({
         source: "operator-a",
         read: "ok",
