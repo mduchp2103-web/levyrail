@@ -3391,8 +3391,9 @@ export const connectorAccounts = pgTable(
      */
     allowedObjectIds: text("allowed_object_ids").array(),
     /**
-     * Teams only (ADR-030 §2.3, D-t5): `moved` when the account's last team was moved to another org
-     * by its owner's connect; it is then revoked by no person. Null otherwise.
+     * Teams and Discord only (ADR-030 D-t5, ADR-029 D-d4): `moved` when the account's last team, or
+     * its guild, was moved to another org by that org's connect; it is then revoked by no person.
+     * Null otherwise.
      */
     revokedReason: text("revoked_reason"),
   },
@@ -3460,12 +3461,12 @@ export const connectorAccounts = pgTable(
       "connector_accounts_read_scopes",
       sql`${t.readScopes} IS NULL OR (${t.provider} = 'shopify' AND ${t.readScopes} <@ ARRAY['read_orders', 'read_products', 'read_content']::text[] AND cardinality(${t.readScopes}) <= 3)`,
     ),
-    // live: neither; revoked: by a person, or (Teams) moved away with no person (D-t5)
+    // live: neither; revoked: by a person, or (Teams, Discord) moved away with no person (D-t5, D-d4)
     check(
       "connector_accounts_revoked",
       sql`(${t.revokedAt} IS NULL AND ${t.revokedByUserId} IS NULL AND ${t.revokedReason} IS NULL)
         OR (${t.revokedAt} IS NOT NULL AND ${t.revokedByUserId} IS NOT NULL AND ${t.revokedReason} IS NULL)
-        OR (${t.revokedAt} IS NOT NULL AND ${t.revokedByUserId} IS NULL AND ${t.revokedReason} = 'moved' AND ${t.provider} = 'teams')`,
+        OR (${t.revokedAt} IS NOT NULL AND ${t.revokedByUserId} IS NULL AND ${t.revokedReason} = 'moved' AND ${t.provider} IN ('teams', 'discord'))`,
     ),
   ],
 );
@@ -4281,7 +4282,7 @@ export const reportBranding = pgTable(
 export const CONNECTOR_ACCOUNT_EVENT_KINDS = [
   "connector.needs_reconnect",
   // ADR-030 §2.3 (D-t5): a team of this account was moved by its owner's connect in another org
-  "connector.team_moved",
+  "connector.moved",
 ] as const;
 export const CONNECTOR_RECONNECT_REASONS = ["invalid_grant"] as const;
 export const CONNECTOR_ACCOUNT_EVENT_REASONS = [
@@ -4315,7 +4316,7 @@ export const connectorAccountEvents = pgTable(
     oneOf("connector_account_events", t.reason, "reason", CONNECTOR_ACCOUNT_EVENT_REASONS),
     check(
       "connector_account_events_kind_reason",
-      sql`(${t.kind} = 'connector.team_moved') = (${t.reason} = 'owner_connect')`,
+      sql`(${t.kind} = 'connector.moved') = (${t.reason} = 'owner_connect')`,
     ),
   ],
 );

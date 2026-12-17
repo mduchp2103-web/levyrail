@@ -1,5 +1,5 @@
 {
-  "id": "32019f6d-9f06-4084-8532-4b6d5039adc1",
+  "id": "a39962d2-e1da-4e90-95dc-4db5cebf7e3b",
   "prevId": "83996e1d-d3c7-416b-93ae-9ad2b2e5e87d",
   "version": "7",
   "dialect": "postgresql",
@@ -3885,7 +3885,7 @@
       "checkConstraints": {
         "connector_account_events_kind_known": {
           "name": "connector_account_events_kind_known",
-          "value": "\"connector_account_events\".\"kind\" IN ('connector.needs_reconnect', 'connector.team_moved')"
+          "value": "\"connector_account_events\".\"kind\" IN ('connector.needs_reconnect', 'connector.moved')"
         },
         "connector_account_events_reason_known": {
           "name": "connector_account_events_reason_known",
@@ -3893,7 +3893,7 @@
         },
         "connector_account_events_kind_reason": {
           "name": "connector_account_events_kind_reason",
-          "value": "(\"connector_account_events\".\"kind\" = 'connector.team_moved') = (\"connector_account_events\".\"reason\" = 'owner_connect')"
+          "value": "(\"connector_account_events\".\"kind\" = 'connector.moved') = (\"connector_account_events\".\"reason\" = 'owner_connect')"
         }
       },
       "isRLSEnabled": false
@@ -4329,7 +4329,7 @@
         },
         "connector_accounts_revoked": {
           "name": "connector_accounts_revoked",
-          "value": "(\"connector_accounts\".\"revoked_at\" IS NULL AND \"connector_accounts\".\"revoked_by_user_id\" IS NULL AND \"connector_accounts\".\"revoked_reason\" IS NULL)\n        OR (\"connector_accounts\".\"revoked_at\" IS NOT NULL AND \"connector_accounts\".\"revoked_by_user_id\" IS NOT NULL AND \"connector_accounts\".\"revoked_reason\" IS NULL)\n        OR (\"connector_accounts\".\"revoked_at\" IS NOT NULL AND \"connector_accounts\".\"revoked_by_user_id\" IS NULL AND \"connector_accounts\".\"revoked_reason\" = 'moved' AND \"connector_accounts\".\"provider\" = 'teams')"
+          "value": "(\"connector_accounts\".\"revoked_at\" IS NULL AND \"connector_accounts\".\"revoked_by_user_id\" IS NULL AND \"connector_accounts\".\"revoked_reason\" IS NULL)\n        OR (\"connector_accounts\".\"revoked_at\" IS NOT NULL AND \"connector_accounts\".\"revoked_by_user_id\" IS NOT NULL AND \"connector_accounts\".\"revoked_reason\" IS NULL)\n        OR (\"connector_accounts\".\"revoked_at\" IS NOT NULL AND \"connector_accounts\".\"revoked_by_user_id\" IS NULL AND \"connector_accounts\".\"revoked_reason\" = 'moved' AND \"connector_accounts\".\"provider\" IN ('teams', 'discord'))"
         }
       },
       "isRLSEnabled": false

@@ -1,7 +1,8 @@
-// REAL POSTGRES: migration 0139, the Teams move (issue #1570 part C; ADR-030 D-t5), under role
-// levyrail_app. A team live under another org's account moves to the org that binds it: released
-// `moved` there, one `connector.team_moved` event for that org, and its account revoked `moved`
-// once it has no team left. Every case makes its own tenants, each with its own site, agent, user
+// REAL POSTGRES: migration 0140, the move (issue #1570 part C; ADR-030 D-t5, ADR-029 D-d4), under
+// role levyrail_app. A team or a guild live under another org's account moves to the org that
+// binds it: the team row released `moved` there (the guild's account revoked `moved`), one
+// `connector.moved` event for that org, and a Teams account revoked `moved` once it has no team
+// left. Every case makes its own tenants, each with its own site, agent, user
 // and session.
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -9,7 +10,7 @@ import { type Db, connectConnectorBinding, revokeConnectorAccount, withOrg } fro
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
-describePg("connector bindings: the Teams move (0139, real Postgres)", () => {
+describePg("connector bindings: the Teams and Discord move (0140, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   let n = 0;
@@ -18,6 +19,7 @@ describePg("connector bindings: the Teams move (0139, real Postgres)", () => {
     `${String(n * 1000 + k).padStart(8, "0")}-2222-4000-8000-000000000000`;
   const TEAM = (k: number) =>
     `${String(n * 1000 + k).padStart(8, "0")}-3333-4000-8000-000000000000`;
+  const GUILD = (k: number) => `2${String(n * 1000 + k).padStart(17, "0")}`;
 
   beforeAll(async () => {
     pgx = await freshPostgres();
@@ -88,7 +90,7 @@ describePg("connector bindings: the Teams move (0139, real Postgres)", () => {
     // A keeps a team: its account stays live
     expect(await account(a1.id)).toEqual({ live: true, by: null, reason: null });
     expect(await events(a)).toEqual([
-      { org_id: a.org, account_id: a1.id, kind: "connector.team_moved", reason: "owner_connect" },
+      { org_id: a.org, account_id: a1.id, kind: "connector.moved", reason: "owner_connect" },
     ]);
     // the mover is not told of the other org: no event of its own, none of A's under RLS
     expect(await events(b)).toEqual([]);
@@ -114,10 +116,10 @@ describePg("connector bindings: the Teams move (0139, real Postgres)", () => {
     ]);
     // one event per old account, however many of its teams moved
     expect(await events(a)).toEqual([
-      { org_id: a.org, account_id: a1.id, kind: "connector.team_moved", reason: "owner_connect" },
+      { org_id: a.org, account_id: a1.id, kind: "connector.moved", reason: "owner_connect" },
     ]);
     expect(await events(b)).toEqual([
-      { org_id: b.org, account_id: b1.id, kind: "connector.team_moved", reason: "owner_connect" },
+      { org_id: b.org, account_id: b1.id, kind: "connector.moved", reason: "owner_connect" },
     ]);
     expect(await events(c)).toEqual([]);
     // the moved-away org may bind the tenant again, and a moved account is never revoked twice
@@ -183,7 +185,7 @@ describePg("connector bindings: the Teams move (0139, real Postgres)", () => {
         queryRows(
           tx,
           sql`insert into connector_account_events (id, org_id, account_id, kind, reason, occurred_at)
-              values (gen_random_uuid(), ${a.org}::uuid, ${b1.id}::uuid, 'connector.team_moved',
+              values (gen_random_uuid(), ${a.org}::uuid, ${b1.id}::uuid, 'connector.moved',
                       'owner_connect', now())`,
         ),
       ),
@@ -193,7 +195,7 @@ describePg("connector bindings: the Teams move (0139, real Postgres)", () => {
     await expectDbError(
       admin(
         sql`insert into connector_account_events (id, org_id, account_id, kind, reason, occurred_at)
-            values (gen_random_uuid(), ${a.org}::uuid, ${b1.id}::uuid, 'connector.team_moved',
+            values (gen_random_uuid(), ${a.org}::uuid, ${b1.id}::uuid, 'connector.moved',
                     'invalid_grant', now())`,
       ),
       /connector_account_events_kind_reason/,
@@ -270,6 +272,81 @@ describePg("connector bindings: the Teams move (0139, real Postgres)", () => {
     expect(await account(a1.id)).toEqual({ live: false, by: null, reason: "moved" });
     expect(await account(b1.id)).toEqual({ live: false, by: null, reason: "moved" });
     expect(await events(c)).toHaveLength(1);
+  });
+
+  const guild = (t: DelegatedTenant, host: string) =>
+    connectConnectorBinding(app, t.org, {
+      id: crypto.randomUUID(),
+      userId: t.user,
+      provider: "discord",
+      label: "Bot",
+      host,
+      objectIds: null,
+    });
+
+  it("Discord (D-d4): a guild moves; the old account is revoked `moved` by no person, one event its org alone reads", async () => {
+    const [a, b] = await tenants(2);
+    const a1 = await guild(a, GUILD(1));
+    const a2 = await guild(a, GUILD(2));
+    if (a1 === null || a2 === null) throw new Error("no account");
+    const b1 = await guild(b, GUILD(1));
+    expect(b1).toMatchObject({ provider: "discord", host: GUILD(1), revokedAt: null });
+    expect(await account(a1.id)).toEqual({ live: false, by: null, reason: "moved" });
+    // A's other guild stays
+    expect(await account(a2.id)).toEqual({ live: true, by: null, reason: null });
+    expect(await events(a)).toEqual([
+      { org_id: a.org, account_id: a1.id, kind: "connector.moved", reason: "owner_connect" },
+    ]);
+    expect(await events(b)).toEqual([]);
+    const [c] = await admin<{ c: number }>(
+      sql`select count(*)::int as c from connector_accounts
+          where provider = 'discord' and host = ${GUILD(1)} and revoked_at is null`,
+    );
+    expect(c?.c).toBe(1);
+    // and back: B's account moves to A; A's own live guild is still the org's own conflict
+    expect(await guild(a, GUILD(1))).toMatchObject({ host: GUILD(1) });
+    if (b1 === null) throw new Error("no account");
+    expect(await account(b1.id)).toEqual({ live: false, by: null, reason: "moved" });
+    expect(await events(b)).toHaveLength(1);
+    await expect(guild(a, GUILD(2))).rejects.toMatchObject({ name: "ConnectorAccountExists" });
+    // a moved Discord account is revoked once: a person's later revoke changes nothing
+    await revokeConnectorAccount(app, a.org, { userId: a.user, accountId: a1.id });
+    expect(await account(a1.id)).toEqual({ live: false, by: null, reason: "moved" });
+  });
+
+  it("Discord: two installs of one guild at once: the second waits for the first, then moves it", async () => {
+    const [a, b] = await tenants(2);
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let held = () => {};
+    const aHeld = new Promise<void>((r) => {
+      held = r;
+    });
+    const aTx = app.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('app.org_id', ${a.org}, true)`);
+      const [r] = await queryRows<{ id: string }>(
+        tx,
+        sql`select (connect_connector_binding(gen_random_uuid(), ${a.user}::uuid, 'discord', 'Bot',
+              ${GUILD(1)}, null)).id as id`,
+      );
+      held();
+      await gate;
+      return r?.id;
+    });
+    await aHeld;
+    let bDone = false;
+    const bBind = guild(b, GUILD(1)).finally(() => {
+      bDone = true;
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(bDone).toBe(false);
+    release();
+    const [a1, b1] = await Promise.all([aTx, bBind]);
+    if (a1 === undefined || b1 === null) throw new Error("no account");
+    expect(await account(a1)).toEqual({ live: false, by: null, reason: "moved" });
+    expect(await account(b1.id)).toEqual({ live: true, by: null, reason: null });
   });
 
   it("erasure of an org whose account moved away, and of the mover; the other tenant is untouched", async () => {
