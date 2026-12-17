@@ -439,6 +439,7 @@ export async function readReportWindow(
         JOIN actions x ON x.id = xr.action_id
        WHERE x.org_id = nullif(current_setting('app.org_id', true), '')::uuid
          AND x.created_at >= ${m0}::timestamptz AND x.created_at < ${m1}::timestamptz
+         AND NOT x.sandbox
          AND er.outcome = 'succeeded'
        GROUP BY xr.network, xr.asset ORDER BY xr.network, xr.asset`),
   );

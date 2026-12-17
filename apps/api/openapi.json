@@ -16120,11 +16120,16 @@
                 },
                 "events": {
                   "minItems": 1,
-                  "maxItems": 3,
+                  "maxItems": 4,
                   "type": "array",
                   "items": {
                     "type": "string",
-                    "enum": ["anomaly_alert", "kill_switch_on", "verification_mismatch"]
+                    "enum": [
+                      "anomaly_alert",
+                      "kill_switch_on",
+                      "verification_mismatch",
+                      "weekly_report"
+                    ]
                   }
                 },
                 "enabled": {
@@ -18521,7 +18526,8 @@
                                 "webflow",
                                 "search_console",
                                 "discord",
-                                "bluesky"
+                                "bluesky",
+                                "teams"
                               ]
                             },
                             "verdict": {
@@ -18679,6 +18685,7 @@
                                     "text",
                                     "properties",
                                     "title",
+                                    "author",
                                     "unrecognised"
                                   ]
                                 },
@@ -21493,11 +21500,16 @@
                 },
                 "events": {
                   "minItems": 1,
-                  "maxItems": 3,
+                  "maxItems": 4,
                   "type": "array",
                   "items": {
                     "type": "string",
-                    "enum": ["anomaly_alert", "kill_switch_on", "verification_mismatch"]
+                    "enum": [
+                      "anomaly_alert",
+                      "kill_switch_on",
+                      "verification_mismatch",
+                      "weekly_report"
+                    ]
                   }
                 },
                 "enabled": {

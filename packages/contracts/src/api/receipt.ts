@@ -236,6 +236,8 @@ export const CONNECTOR_PROVIDERS = [
   "discord",
   // docs/connectors/bluesky.md (no new error or failed value: every code it uses exists)
   "bluesky",
+  // ADR-030 (docs/connectors/teams-post-message.md)
+  "teams",
 ] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
@@ -244,6 +246,8 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "notion.update_page": "notion",
   "slack.post_message": "slack",
   "discord.post_message": "discord",
+  "bluesky.publish_post": "bluesky",
+  "teams.post_message": "teams",
   "webflow.publish_item": "webflow",
   "search_console.submit_sitemap": "search_console",
   // F1c (docs/debut/f1c-notion-shopify-content-spec.md §6): the same one read, by the same provider.
@@ -317,6 +321,8 @@ const ConnectorReadEvidence = z
         "properties",
         // F1c: the title of a created page, product or article
         "title",
+        // ADR-030 §2.5: the sender of a message is not the one the approval named
+        "author",
         "unrecognised",
       ])
       .nullable(),
