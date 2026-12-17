@@ -17012,7 +17012,8 @@
                                 "slack",
                                 "webflow",
                                 "search_console",
-                                "discord"
+                                "discord",
+                                "teams"
                               ]
                             },
                             "verdict": {
@@ -17170,6 +17171,7 @@
                                     "text",
                                     "properties",
                                     "title",
+                                    "author",
                                     "unrecognised"
                                   ]
                                 },
