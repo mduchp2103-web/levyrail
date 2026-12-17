@@ -34,8 +34,22 @@ export const WEBHOOK_EVENTS: readonly (readonly [WebhookEventType, string])[] = 
   ["kill_switch.changed", "The kill switch was turned on or off"],
 ];
 
+/** The create answer: the endpoint and its signing secret, shown this once (ADR-028 §2.4). */
+export interface CreatedEndpoint {
+  readonly endpoint: WebhookEndpoint;
+  readonly secret: string;
+}
+
 export interface WebhooksApi {
   listWebhookEndpoints: () => Promise<readonly WebhookEndpoint[]>;
+  /**
+   * Not idempotent (no `Idempotency-Key`, spec §1.6): one request, never resent (hard rule 5).
+   * Absent: the page offers no "Add" and no "Replace".
+   */
+  createWebhookEndpoint?: (
+    url: string,
+    eventTypes: readonly WebhookEventType[],
+  ) => Promise<CreatedEndpoint>;
   setWebhookEndpointActive: (id: string, active: boolean) => Promise<WebhookEndpoint>;
 }
 
@@ -55,6 +69,8 @@ const hasExactly = (x: Record<string, unknown>, keys: readonly string[]) =>
 const UUID =
   /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+/** `whsec_` and 32 bytes in base64, canonical last character (contract `WebhookSecret`). */
+const SECRET = /^whsec_[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/;
 
 export function isWebhookEndpoint(x: unknown): x is WebhookEndpoint {
   if (!isObject(x)) return false;
@@ -88,10 +104,26 @@ function readList(x: unknown): readonly WebhookEndpoint[] {
   return list;
 }
 
-export function createWebhooksApi(client: ApiClient): WebhooksApi {
+export function createWebhooksApi(client: ApiClient): Required<WebhooksApi> {
   return {
     listWebhookEndpoints: async () =>
       readList(await client.request<unknown>("GET", route("/v1/webhooks/endpoints"))),
+    createWebhookEndpoint: async (url, eventTypes) => {
+      const answer = await client.request<unknown>("POST", route("/v1/webhooks/endpoints"), {
+        url,
+        event_types: eventTypes,
+      });
+      // A 2xx the page cannot read says nothing about whether the endpoint exists: unknown.
+      if (
+        !isObject(answer) ||
+        !hasExactly(answer, ["endpoint", "secret"]) ||
+        !isWebhookEndpoint(answer["endpoint"]) ||
+        typeof answer["secret"] !== "string" ||
+        !SECRET.test(answer["secret"])
+      )
+        throw unreadable();
+      return { endpoint: answer["endpoint"], secret: answer["secret"] };
+    },
     setWebhookEndpointActive: async (id, active) => {
       const path = fillPath(route("/v1/webhooks/endpoints/{id}/state"), { id });
       const answer = await client.request<unknown>("POST", path, { active });
@@ -110,4 +142,125 @@ export function hostOf(url: string): string {
   } catch {
     return url;
   }
+}
+
+/*
+ * Deliveries, the test and the resend (ADR-028 §2.5, §2.6; api-spec §4.19), session only:
+ * - `GET /v1/webhooks/deliveries?cursor=` lists the current state of each (event, endpoint) pair,
+ *   newest first, paged (spec §1.9). No body, URL or secret.
+ * - `POST /v1/webhooks/endpoints/{id}/test` queues one `webhook.ping` for that endpoint: `202` the
+ *   delivery, `pending`. Queued, not taken by the receiver.
+ * - `POST /v1/webhooks/deliveries/{event_id}/resend { endpoint_id }` queues a `failed` or
+ *   `unknown` pair once more: `202` the delivery, `pending`. Only a person does this (hard rule 5).
+ */
+export type WebhookDelivery = components["schemas"]["WebhookDelivery"];
+export type WebhookDeliveryState = WebhookDelivery["state"];
+
+export interface WebhookDeliveryPage {
+  readonly data: readonly WebhookDelivery[];
+  readonly next_cursor: string | null;
+}
+
+export interface WebhookDeliveriesApi {
+  listWebhookDeliveries: (cursor: string | null) => Promise<WebhookDeliveryPage>;
+  /** One request, never resent: each press appends a ping. */
+  sendWebhookTest: (endpointId: string) => Promise<WebhookDelivery>;
+  /** One request, never resent: the second of two is `409 delivery_not_resendable`. */
+  resendWebhookDelivery: (eventId: string, endpointId: string) => Promise<WebhookDelivery>;
+}
+
+const U = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+/** The textual event id of ADR-028 §2.2 (contract `WebhookEventId`). */
+const EVENT_ID = new RegExp(
+  `^(?:(?:approval|authorization|execution|verification|mismatch|ping):${U}|kill_switch:${U}:${U})$`,
+);
+const CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
+export const DELIVERY_STATES: readonly WebhookDeliveryState[] = [
+  "pending",
+  "claimed",
+  "retry",
+  "delivered",
+  "failed",
+  "unknown",
+];
+const DELIVERY_KEYS = [
+  "event_id",
+  "type",
+  "endpoint_id",
+  "state",
+  "attempt",
+  "last_status",
+  "error",
+  "occurred_at",
+  "next_attempt_at",
+];
+
+export function isWebhookDelivery(x: unknown): x is WebhookDelivery {
+  if (!isObject(x) || !hasExactly(x, DELIVERY_KEYS)) return false;
+  const { event_id: id, type, endpoint_id: ep, state, attempt, last_status: status } = x;
+  const { error, occurred_at: at, next_attempt_at: next } = x;
+  const waiting = state === "pending" || state === "retry";
+  return (
+    typeof id === "string" &&
+    EVENT_ID.test(id) &&
+    // `type` and `error` are open sets (spec §1.9): a value this page does not know is shown as it is.
+    typeof type === "string" &&
+    type.length > 0 &&
+    typeof ep === "string" &&
+    UUID.test(ep) &&
+    typeof state === "string" &&
+    (DELIVERY_STATES as readonly string[]).includes(state) &&
+    Number.isSafeInteger(attempt) &&
+    (attempt as number) >= 0 &&
+    (status === null ||
+      (Number.isSafeInteger(status) && (status as number) >= 100 && (status as number) <= 999)) &&
+    (error === null || (typeof error === "string" && error.length > 0)) &&
+    typeof at === "string" &&
+    INSTANT.test(at) &&
+    // Only a pending or retry delivery has a next attempt.
+    (waiting ? typeof next === "string" && INSTANT.test(next) : next === null)
+  );
+}
+
+function readDeliveryPage(x: unknown): WebhookDeliveryPage {
+  if (!isObject(x) || !hasExactly(x, ["data", "next_cursor"]) || !Array.isArray(x["data"]))
+    throw unreadable();
+  const data: unknown[] = x["data"];
+  const next = x["next_cursor"];
+  if (!data.every(isWebhookDelivery)) throw unreadable();
+  if (next !== null && (typeof next !== "string" || !CURSOR.test(next))) throw unreadable();
+  return { data, next_cursor: next };
+}
+
+/** A `202` must be the pair asked about, queued (`pending`); anything else is unknown. */
+function readQueued(x: unknown, endpointId: string, eventId?: string): WebhookDelivery {
+  if (
+    !isWebhookDelivery(x) ||
+    x.endpoint_id !== endpointId ||
+    x.state !== "pending" ||
+    (eventId === undefined ? x.type !== "webhook.ping" : x.event_id !== eventId)
+  )
+    throw unreadable();
+  return x;
+}
+
+export function createWebhookDeliveriesApi(client: ApiClient): WebhookDeliveriesApi {
+  return {
+    listWebhookDeliveries: async (cursor) => {
+      const base = route("/v1/webhooks/deliveries");
+      const path = cursor === null ? base : `${base}?cursor=${encodeURIComponent(cursor)}`;
+      return readDeliveryPage(await client.request<unknown>("GET", path));
+    },
+    sendWebhookTest: async (endpointId) => {
+      const path = fillPath(route("/v1/webhooks/endpoints/{id}/test"), { id: endpointId });
+      return readQueued(await client.request<unknown>("POST", path), endpointId);
+    },
+    resendWebhookDelivery: async (eventId, endpointId) => {
+      const path = fillPath(route("/v1/webhooks/deliveries/{event_id}/resend"), {
+        event_id: eventId,
+      });
+      const answer = await client.request<unknown>("POST", path, { endpoint_id: endpointId });
+      return readQueued(answer, endpointId, eventId);
+    },
+  };
 }

@@ -58,7 +58,14 @@ import { Loading } from "./PageState.js";
 import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
 import { WebhookEndpoints } from "./WebhookEndpoints.js";
-import { createWebhooksApi, type WebhooksApi, WEBHOOKS_PATH, webhooksOn } from "./webhooks.js";
+import {
+  createWebhookDeliveriesApi,
+  createWebhooksApi,
+  type WebhookDeliveriesApi,
+  type WebhooksApi,
+  WEBHOOKS_PATH,
+  webhooksOn,
+} from "./webhooks.js";
 import { VerifiedRate } from "./VerifiedRate.js";
 import {
   createVerifiedRateApi,
@@ -188,6 +195,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createOnboardingApi(api),
       ...createMembersApi(api),
       ...createWebhooksApi(api),
+      ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
     }),
     [api, planned],
@@ -583,6 +591,7 @@ function route(
     AnomalyApi &
     MembersApi &
     WebhooksApi &
+    WebhookDeliveriesApi &
     VerifiedRateApi,
   session: SignedIn,
 ): ReactNode {
@@ -607,7 +616,8 @@ function route(
   if (path === REPORT_PATH) return <Report api={api} branding={api} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
   if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
-  if (path === WEBHOOKS_PATH && webhooksOn()) return <WebhookEndpoints api={api} />;
+  if (path === WEBHOOKS_PATH && webhooksOn())
+    return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
   if (path === NOTIFICATIONS_PATH)
     return (

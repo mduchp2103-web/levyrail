@@ -190,6 +190,41 @@ export interface DiscordMessageObject {
 }
 
 /**
+ * A Bluesky post as the port normalises it from two public reads (docs/connectors/bluesky.md §1, §4):
+ * the record from the author's PDS (`com.atproto.repo.getRecord`) and the AppView's view of the same
+ * post (`app.bsky.feed.getPosts`). No text leaves the port: only the SHA-256 of `record.text`.
+ * `appview_cid` and `indexed_at` are null when the AppView has not indexed the post.
+ */
+export interface BlueskyPostObject {
+  /** `at://{did}/app.bsky.feed.post/{rkey}`. */
+  readonly uri: string;
+  /** The `cid` the PDS returned for the record. */
+  readonly pds_cid: string;
+  /** The `cid` the AppView returned for the same `uri`, or null when it does not know the post. */
+  readonly appview_cid: string | null;
+  /** 64 lower-case hex characters of the UTF-8 `record.text`, as the PDS returns it. */
+  readonly text_sha256: string;
+  /** The AppView's `indexedAt` (RFC 3339), the time Bluesky first recorded the post; else null. */
+  readonly indexed_at: string | null;
+}
+
+export interface BlueskyReadParams {
+  readonly provider: "bluesky";
+  /** The connected account's DID. */
+  readonly did: string;
+  /** The hash of the text the proposal says was posted. */
+  readonly text_sha256: string;
+}
+
+/** Public `GET`s only; no credential exists for this provider (spec §5). */
+export interface BlueskyReadRequest {
+  readonly provider: "bluesky";
+  readonly operation: "post";
+  readonly params: BlueskyReadParams;
+  readonly action_id: string;
+}
+
+/**
  * A Teams channel message as the port normalises it from
  * `GET /teams/{team}/channels/{channel}/messages/{id}` (docs/connectors/teams-post-message.md §4).
  * No text leaves the port: only the SHA-256 of `body.content`. `from_id` is `from.user.id` or
@@ -357,7 +392,7 @@ export interface SearchConsoleReadRequest {
   readonly params: SearchConsoleSitemapReadParams;
   readonly action_id: string;
 }
-// `DiscordReadRequest` and `TeamsReadRequest` join this union in the PRs that give the worker its
+// `DiscordReadRequest`, `BlueskyReadRequest` and `TeamsReadRequest` join this union in the PRs that give the worker its
 // reads: until then the worker's exhaustive switch over the providers has no case for them.
 export type ConnectorReadRequest =
   | StripeReadRequest
@@ -398,6 +433,7 @@ export interface ConnectorPort {
   (req: ShopifyContentReadRequest): Promise<ConnectorRead<ShopifyContentObject>>;
   (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
   (req: DiscordReadRequest): Promise<ConnectorRead<DiscordMessageObject>>;
+  (req: BlueskyReadRequest): Promise<ConnectorRead<BlueskyPostObject>>;
   (req: TeamsReadRequest): Promise<ConnectorRead<TeamsMessageObject>>;
   (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
   (req: SearchConsoleReadRequest): Promise<ConnectorRead<SearchConsoleSitemapObject>>;
