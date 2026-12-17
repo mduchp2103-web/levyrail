@@ -25,6 +25,16 @@ export interface WorkerConfig {
    * object is never printed.
    */
   readonly chatSender: { readonly telegramBotToken: string; readonly appOrigin: string } | null;
+  /**
+   * The sender of the weekly report e-mail (ADR-027 §2.5). `null`: `LEVYRAIL_EMAIL_PROVIDER` is not
+   * `resend`, the sender has no provider, and a weekly row ends `channel_not_available`. The key
+   * is a secret: this object is never printed.
+   */
+  readonly emailSender: {
+    readonly apiKey: string;
+    readonly from: string;
+    readonly appOrigin: string;
+  } | null;
 }
 
 /** The format BotFather issues: the bot's numeric id, a colon, 30 to 64 URL-safe characters. */
@@ -52,6 +62,50 @@ function chatSender(env: Record<string, string | undefined>): WorkerConfig["chat
       "LEVYRAIL_APP_ORIGIN is required with LEVYRAIL_TELEGRAM_BOT_TOKEN: https://<host>, no path and no trailing slash",
     );
   return { telegramBotToken: token, appOrigin };
+}
+
+const ADDRESS = "[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,200}\\.[A-Za-z]{2,24}";
+const EMAIL_FROM = new RegExp(`^(?:${ADDRESS}|[A-Za-z0-9][A-Za-z0-9 ._-]{0,62} <${ADDRESS}>)$`);
+
+/**
+ * - `LEVYRAIL_EMAIL_PROVIDER` unset, `outbox`, `fake` or `console`: no sender. Another value, or a
+ *   `LEVYRAIL_RESEND_API_KEY` or `LEVYRAIL_EMAIL_FROM` set without `resend`, refuses start-up (the
+ *   sign-in sender of the API has its own modes; the names, never the values, are in the message).
+ * - `resend`: `LEVYRAIL_RESEND_API_KEY` (16 to 256 visible ASCII characters, no spaces),
+ *   `LEVYRAIL_EMAIL_FROM` and `LEVYRAIL_APP_ORIGIN` (the dashboard the message links to) are all
+ *   required, and a missing or wrong one refuses start-up: a mail whose link or sender is wrong is
+ *   worse than none. No message here holds the key's value.
+ */
+function emailSender(env: Record<string, string | undefined>): WorkerConfig["emailSender"] {
+  const provider = env.LEVYRAIL_EMAIL_PROVIDER ?? "";
+  if (provider !== "resend") {
+    // The API process refuses an unknown provider; so does the worker, and a key or sender that is
+    // set while the provider is not `resend` is a setup that would silently send nothing.
+    if (!["", "outbox", "fake", "console"].includes(provider))
+      throw new ConfigError(
+        "LEVYRAIL_EMAIL_PROVIDER must be unset, outbox, fake, console or resend",
+      );
+    for (const name of ["LEVYRAIL_RESEND_API_KEY", "LEVYRAIL_EMAIL_FROM"])
+      if ((env[name] ?? "") !== "")
+        throw new ConfigError(`${name} is set but LEVYRAIL_EMAIL_PROVIDER is not resend`);
+    return null;
+  }
+  const apiKey = env.LEVYRAIL_RESEND_API_KEY ?? "";
+  if (!/^[\x21-\x7e]{16,256}$/.test(apiKey))
+    throw new ConfigError(
+      "LEVYRAIL_RESEND_API_KEY must be set with LEVYRAIL_EMAIL_PROVIDER=resend: 16 to 256 visible ASCII characters, no spaces",
+    );
+  const from = env.LEVYRAIL_EMAIL_FROM ?? "";
+  if (from.length > 200 || !EMAIL_FROM.test(from))
+    throw new ConfigError(
+      "LEVYRAIL_EMAIL_FROM must be set with LEVYRAIL_EMAIL_PROVIDER=resend: login@mail.example.com or Name <login@mail.example.com>",
+    );
+  const appOrigin = env.LEVYRAIL_APP_ORIGIN ?? "";
+  if (!APP_ORIGIN.test(appOrigin))
+    throw new ConfigError(
+      "LEVYRAIL_APP_ORIGIN is required with LEVYRAIL_EMAIL_PROVIDER=resend: https://<host>, no path and no trailing slash",
+    );
+  return { apiKey, from, appOrigin };
 }
 
 const WORKER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -144,6 +198,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     devPrivateHosts: runtime.devPrivateHosts,
     heartbeat: identity(env),
     chatSender: chatSender(env),
+    emailSender: emailSender(env),
   };
   // The public-page check runs with the configured timeout; the adapter with its own deadline.
   // A dispatch makes two CMS calls (read, write) and a verify job two requests (read-back,

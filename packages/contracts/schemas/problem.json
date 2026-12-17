@@ -94,6 +94,9 @@
         "version_conflict",
         "policy_version_conflict",
         "export_too_large",
+        "too_many_endpoints",
+        "delivery_not_resendable",
+        "endpoint_inactive",
         "sandbox_type_unsupported",
         "sandbox_receipt_not_public",
         "internal"
