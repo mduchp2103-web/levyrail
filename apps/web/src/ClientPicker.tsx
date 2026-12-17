@@ -192,6 +192,12 @@ export function ClientPicker({
     toggleButton.current?.focus();
   };
 
+  const closeSheet = () => {
+    setOpen(false);
+    setMessage(null);
+    toggleButton.current?.focus();
+  };
+
   const toggle = (
     <button
       ref={toggleButton}
@@ -212,109 +218,126 @@ export function ClientPicker({
     return (
       <div className="client-picker" onKeyDown={closeOnEscape}>
         {toggle}
-        {failed ? (
-          <LoadFailed onRetry={read}>Could not load the clients.</LoadFailed>
-        ) : (
-          <Loading>Loading the clients…</Loading>
-        )}
+        <div className="client-sheet">
+          {/* On a phone the sheet may outlive the Clients button's place on screen: it closes here too
+            (styles.css shows this on a phone only). */}
+          <button type="button" className="sheet-close" disabled={busy} onClick={closeSheet}>
+            Close
+          </button>
+
+          {failed ? (
+            <LoadFailed onRetry={read}>Could not load the clients.</LoadFailed>
+          ) : (
+            <Loading>Loading the clients…</Loading>
+          )}
+        </div>
       </div>
     );
   return (
     <div className="client-picker" onKeyDown={closeOnEscape}>
       {toggle}
-      {clients.length > 1 && (
-        <label>
-          Client
-          <select
-            ref={select}
-            value={current}
-            disabled={busy}
-            onChange={(e) => {
-              if (e.target.value !== current) void switchTo(e.target.value, false);
-            }}
-          >
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {!adding && (
-        <button
-          ref={addButton}
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            setAdding(true);
-            setMessage(null);
-            focusOn("input");
-          }}
-        >
-          Add a client
+      {/* On a phone, a sheet from the bottom of the screen (styles.css). */}
+      <div className="client-sheet">
+        {/* On a phone the sheet may outlive the Clients button's place on screen: it closes here too
+            (styles.css shows this on a phone only). */}
+        <button type="button" className="sheet-close" disabled={busy} onClick={closeSheet}>
+          Close
         </button>
-      )}
-      {adding && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void add();
-          }}
-        >
+
+        {clients.length > 1 && (
           <label>
-            Name of the client
-            <input
-              ref={input}
-              required
-              maxLength={80}
-              value={name}
+            Client
+            <select
+              ref={select}
+              value={current}
+              disabled={busy}
               onChange={(e) => {
-                setName(e.target.value);
+                if (e.target.value !== current) void switchTo(e.target.value, false);
               }}
-            />
+            >
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
           </label>
-          <button type="submit" disabled={busy}>
-            Add and switch to it
-          </button>
+        )}
+        {!adding && (
           <button
+            ref={addButton}
             type="button"
             disabled={busy}
             onClick={() => {
-              setAdding(false);
-              focusOn("add");
-              if (uncertain.current) {
-                // The client may exist: keep the name and the key for a later try, and show the
-                // list as it is now.
-                read();
-              } else {
-                setName("");
-                key.current = null;
-              }
+              setAdding(true);
+              setMessage(null);
+              focusOn("input");
             }}
           >
-            Cancel
+            Add a client
           </button>
-        </form>
-      )}
-      {failed && (
-        <>
-          <LoadFailed>Could not read the list of clients again.</LoadFailed>
-          {/* Not LoadFailed's retry: that one sends the focus to the page's heading, out of the
+        )}
+        {adding && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void add();
+            }}
+          >
+            <label>
+              Name of the client
+              <input
+                ref={input}
+                required
+                maxLength={80}
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                }}
+              />
+            </label>
+            <button type="submit" disabled={busy}>
+              Add and switch to it
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setAdding(false);
+                focusOn("add");
+                if (uncertain.current) {
+                  // The client may exist: keep the name and the key for a later try, and show the
+                  // list as it is now.
+                  read();
+                } else {
+                  setName("");
+                  key.current = null;
+                }
+              }}
+            >
+              Cancel
+            </button>
+          </form>
+        )}
+        {failed && (
+          <>
+            <LoadFailed>Could not read the list of clients again.</LoadFailed>
+            {/* Not LoadFailed's retry: that one sends the focus to the page's heading, out of the
               picker. A list is shown, so the focus stays with it. */}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              focusOn("select");
-              read();
-            }}
-          >
-            Read the list again
-          </button>
-        </>
-      )}
-      {message !== null && <p role="alert">{message}</p>}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                focusOn("select");
+                read();
+              }}
+            >
+              Read the list again
+            </button>
+          </>
+        )}
+        {message !== null && <p role="alert">{message}</p>}
+      </div>
     </div>
   );
 }

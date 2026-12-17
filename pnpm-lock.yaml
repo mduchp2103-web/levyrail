@@ -127,6 +127,9 @@ importers:
       '@levyrail/money':
         specifier: workspace:*
         version: link:../../packages/money
+      '@levyrail/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk-ts
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -182,6 +185,9 @@ importers:
       '@levyrail/notify':
         specifier: workspace:*
         version: link:../../packages/notify
+      '@levyrail/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk-ts
       '@levyrail/taxid':
         specifier: workspace:*
         version: link:../../packages/taxid

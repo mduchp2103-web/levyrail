@@ -14,7 +14,15 @@ import { type ClaimRef, lockAction, stopBeforeDispatch, transition } from "./tra
 export interface ClaimedJob {
   readonly jobId: string;
   readonly orgId: string;
-  readonly kind: "dispatch" | "reconcile" | "verify" | "token_expiry" | "expire" | "vat.info";
+  readonly kind:
+    | "dispatch"
+    | "reconcile"
+    | "verify"
+    | "token_expiry"
+    | "expire"
+    | "vat.info"
+    | "receipt_sign"
+    | "receipt_resign";
   readonly actionId: string;
   readonly claims: number;
   /** Present to every later call for this job (fencing, ADR-001a §2). */
