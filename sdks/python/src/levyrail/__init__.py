@@ -48,6 +48,13 @@ from levyrail._verify_receipt import (
     SignatureVerdict,
     verify_receipt,
 )
+from levyrail._webhook import (
+    WEBHOOK_SCHEMA,
+    WEBHOOK_TOLERANCE_SECONDS,
+    WebhookCheck,
+    WebhookReason,
+    verify_webhook,
+)
 from levyrail.errors import FieldError, LevyrailError, LevyrailNetworkError
 
 __all__ = [
@@ -56,6 +63,8 @@ __all__ = [
     "LEVYRAIL_ISSUER",
     "SIGNED_RECEIPT_V1",
     "SIGNED_RECEIPT_V2",
+    "WEBHOOK_SCHEMA",
+    "WEBHOOK_TOLERANCE_SECONDS",
     "AnchorProofResult",
     "AnchorProofVerdict",
     "CanonicalizeError",
@@ -76,6 +85,8 @@ __all__ = [
     "RetryDecision",
     "SignatureResult",
     "SignatureVerdict",
+    "WebhookCheck",
+    "WebhookReason",
     "canonical_bytes",
     "canonicalize",
     "check_signed_receipt_payload",
@@ -95,4 +106,5 @@ __all__ = [
     "verify_anchor_proof",
     "verify_receipt",
     "verify_receipt_signatures",
+    "verify_webhook",
 ]

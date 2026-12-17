@@ -154,6 +154,9 @@ export function registerReportExportRoutes(
   const now = () => (deps.now ?? (() => new Date()))();
 
   app.get("/v1/report/export", async (c) => {
+    // Hono hands a HEAD to this handler as a GET, which would record an export that sent no file
+    // (hard rule 3): refused before anything else, and the route answers GET only.
+    if (c.req.raw.method === "HEAD") return c.body(null, 405, { Allow: "GET" });
     // The session and the CSRF header come first: nothing is read, counted or recorded without them.
     const state = await signedIn(c);
     if (state instanceof Response) return state;
