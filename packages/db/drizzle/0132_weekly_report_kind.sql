@@ -7,7 +7,7 @@ ALTER TABLE "notification_destinations" ADD CONSTRAINT "notification_destination
 -- is a kind of the chat queue of 0077/0078, not a second queue.
 -- * The table checks above: a destination lists one to four events; `weekly_report` only on an
 --   `email` destination; the queue knows the kind.
--- * set_notification_settings (body of 0075, the changes are marked 0128) accepts the fourth event,
+-- * set_notification_settings (body of 0075, the changes are marked 0132) accepts the fourth event,
 --   on an email destination only.
 -- * weekly_report_orgs() lists the orgs with at least one enabled email destination that lists
 --   the event: org ids only.
@@ -72,7 +72,7 @@ BEGIN
       RAISE EXCEPTION 'notification settings: a destination has a channel, a destination, one to four different known events and enabled'
         USING ERRCODE = 'check_violation';
     END IF;
-    -- 0128 (ADR-027 §2.4 item 2): the weekly report is an e-mail only.
+    -- 0132 (ADR-027 §2.4 item 2): the weekly report is an e-mail only.
     IF e ->> 'channel' <> 'email' AND (e -> 'events') ? 'weekly_report' THEN
       RAISE EXCEPTION 'notification settings: weekly_report is for an email destination only'
         USING ERRCODE = 'check_violation';

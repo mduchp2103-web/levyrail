@@ -3,6 +3,7 @@
 // times (never a name, a value, a text or a hash); `VERIFIED` rests on a passing read of THIS
 // provider. Whole valid receipts, then one change per rule.
 import {
+  discordPostMessageAdapter,
   gmailSendMessageAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
@@ -192,6 +193,7 @@ describe("the contract and the adapters name the same types", () => {
       [shopifyRefundAdapter, "shopify"],
       [notionUpdatePageAdapter, "notion"],
       [slackPostMessageAdapter, "slack"],
+      [discordPostMessageAdapter, "discord"],
       [webflowPublishItemAdapter, "webflow"],
       [searchConsoleSubmitSitemapAdapter, "search_console"],
       [notionCreatePageAdapter, "notion"],

@@ -901,8 +901,36 @@
     {
       "idx": 128,
       "version": "7",
-      "when": 1797492819718,
-      "tag": "0128_weekly_report_kind",
+      "when": 1797492686179,
+      "tag": "0128_receipt_anchor_state_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1797496000915,
+      "tag": "0129_receipt_anchor_manual",
+      "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1797499386133,
+      "tag": "0130_receipt_reads_plan_pin",
+      "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1797502950105,
+      "tag": "0131_org_internal",
+      "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1797506557482,
+      "tag": "0132_weekly_report_kind",
       "breakpoints": true
     }
   ]

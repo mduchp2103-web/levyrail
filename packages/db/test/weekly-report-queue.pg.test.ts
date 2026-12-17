@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0128 (ADR-027 §2.3, §2.4 items 2 to 4): the `weekly_report` kind of the
+// REAL POSTGRES: migration 0132 (ADR-027 §2.3, §2.4 items 2 to 4): the `weekly_report` kind of the
 // chat queue. It is accepted on an email destination only, by the settings function and by the
 // table. queue_weekly_report queues the latest closed week once per org, week and address, only
 // inside its window (Monday 07:00 to Wednesday 07:00 UTC). Tenants A and B have the same
@@ -18,7 +18,7 @@ const MON = "2026-12-14T00:00:00Z";
 const PINNED_SOURCE = "11bdf816-e991-0b61-5ad3-e07c8c132aad";
 const at = (offset: string) => sql`(${MON}::timestamptz + ${offset}::interval)`;
 
-describePg("weekly_report in the chat queue (0128, real Postgres)", () => {
+describePg("weekly_report in the chat queue (0132, real Postgres)", () => {
   let pgx: FreshPostgres;
   const org = {} as Record<K, string>;
   const user = {} as Record<K, string>;

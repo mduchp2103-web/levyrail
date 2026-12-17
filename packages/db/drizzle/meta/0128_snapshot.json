@@ -1,5 +1,5 @@
 {
-  "id": "b9d0f8ea-ffeb-4a38-811d-525b9b0e58bd",
+  "id": "fb6f09b3-a976-4c1d-971a-9301d7164d1a",
   "prevId": "b13dec57-0927-4e41-b0de-5fbe364465f2",
   "version": "7",
   "dialect": "postgresql",
@@ -2856,7 +2856,7 @@
       "checkConstraints": {
         "chat_deliveries_kind_known": {
           "name": "chat_deliveries_kind_known",
-          "value": "\"chat_deliveries\".\"kind\" IN ('approval_pending', 'anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'chat_linked', 'weekly_report')"
+          "value": "\"chat_deliveries\".\"kind\" IN ('approval_pending', 'anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'chat_linked')"
         },
         "chat_deliveries_channel_known": {
           "name": "chat_deliveries_channel_known",
@@ -7672,7 +7672,7 @@
         },
         "notification_destinations_shape": {
           "name": "notification_destinations_shape",
-          "value": "\"notification_destinations\".\"destination\" ~ '^[!-~]{1,254}$' AND cardinality(\"notification_destinations\".\"events\") BETWEEN 1 AND 4 AND \"notification_destinations\".\"events\" <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'weekly_report']::text[] AND (\"notification_destinations\".\"channel\" = 'email' OR NOT 'weekly_report' = ANY (\"notification_destinations\".\"events\"))"
+          "value": "\"notification_destinations\".\"destination\" ~ '^[!-~]{1,254}$' AND cardinality(\"notification_destinations\".\"events\") BETWEEN 1 AND 3 AND \"notification_destinations\".\"events\" <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch']::text[]"
         }
       },
       "isRLSEnabled": false
@@ -10831,7 +10831,7 @@
         },
         "receipt_anchor_events_evidence": {
           "name": "receipt_anchor_events_evidence",
-          "value": "(\"receipt_anchor_events\".\"evidence\" IS NOT NULL) = (\"receipt_anchor_events\".\"state\" = 'anchored') AND (\"receipt_anchor_events\".\"evidence\" IS NULL OR jsonb_typeof(\"receipt_anchor_events\".\"evidence\") = 'object')"
+          "value": "(\"receipt_anchor_events\".\"evidence\" IS NOT NULL) = (\"receipt_anchor_events\".\"state\" IN ('anchored', 'expired') OR (\"receipt_anchor_events\".\"state\" = 'failed' AND \"receipt_anchor_events\".\"reason\" IS NULL)) AND (\"receipt_anchor_events\".\"evidence\" IS NULL OR jsonb_typeof(\"receipt_anchor_events\".\"evidence\") = 'object')"
         },
         "receipt_anchor_events_reason_state": {
           "name": "receipt_anchor_events_reason_state",

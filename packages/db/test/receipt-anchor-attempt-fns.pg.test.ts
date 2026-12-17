@@ -94,7 +94,8 @@ describePg("receipt anchor nonce and attempt functions (0125, real Postgres)", (
     over: Record<string, unknown> = {},
   ) => {
     const v: Record<string, unknown> = { chain, state, made_by: "worker", ...over };
-    if (state === "anchored") v.evidence = { block: 1 };
+    if (state === "anchored" || state === "expired" || (state === "failed" && v.reason == null))
+      v.evidence = { block: 1 };
     const cols = Object.keys(v);
     await q(
       `insert into receipt_anchor_events (id, batch_id, seq, ${cols.join(", ")})

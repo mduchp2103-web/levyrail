@@ -10,6 +10,7 @@ import {
   type CheckOutcome,
   apiKeys,
   cmsDrafts,
+  cmsSites,
   jobs,
   listReceiptSignatures,
   receiptUnsignedReason,
@@ -426,6 +427,50 @@ describePg("receipt reads (0119, real Postgres)", () => {
       return { reason: got, used };
     });
 
+  it("reads one action and one site, with no statistics and then fresh ones: the plans may change, what the reads fetch does not (0130)", async () => {
+    const probe = {} as Record<"A" | "B", string>;
+    for (const k of ["A", "B"] as const) {
+      // Signed, then verified: the call builds the content (site lookup and latest verification).
+      const a = await succeeded(k);
+      await signNow(k, await claimOf(k, a), 1, key1);
+      await verified(k, a, oneCheck("pass"));
+      probe[k] = a;
+    }
+    const measure = async (analyze: boolean) => {
+      if (analyze) await pgx.admin.execute(sql`analyze`);
+      const out: Record<string, unknown> = {};
+      for (const k of ["A", "B"] as const) {
+        const m = await readsOf(k, probe[k], ISS);
+        expect(m.reason).toBe("not_signed_yet");
+        // One site; the latest seq and the latest verification event: one event each.
+        expect(m.used.cms_sites).toEqual({ seq: 0, rows: 1 });
+        expect(m.used.action_events).toEqual({ seq: 0, rows: 2 });
+        out[k] = m;
+      }
+      return out;
+    };
+    // First with the statistics there are: none yet, as this case runs before any ANALYZE of this
+    // file (and a run takes seconds, well inside autovacuum's first minute). Then fresh ones.
+    const first = await measure(false);
+    // More sites and more actions in both orgs, signed and verified.
+    for (const k of ["A", "B"] as const) {
+      await pgx.admin.insert(cmsSites).values(
+        Array.from({ length: 8 }, (_, i) => ({
+          orgId: ten[k].org,
+          kind: "wordpress",
+          baseUrl: `https://more-${k.toLowerCase()}-${i}.reads.example`,
+          credentialRef: "WP_DEMO",
+        })),
+      );
+      for (let i = 0; i < 10; i++) {
+        const o = await succeeded(k);
+        await signNow(k, await claimOf(k, o), 1, key1);
+        await verified(k, o, oneCheck("pass"));
+      }
+    }
+    expect(await measure(true)).toEqual(first);
+  });
+
   it("reads one action only: what a call reads does not grow with other actions of either org (C4 7745660600, condition 2)", async () => {
     const probe = {} as Record<"A" | "B", { moved: string; fresh: string }>;
     for (const k of ["A", "B"] as const) {
@@ -446,6 +491,7 @@ describePg("receipt reads (0119, real Postgres)", () => {
       }
       return out;
     };
+    await pgx.admin.execute(sql`analyze`);
     const first = await measure();
     // The probes take the paths meant, and the counters do count: no early return, no empty
     // measurement passing as "nothing grew".
@@ -470,6 +516,7 @@ describePg("receipt reads (0119, real Postgres)", () => {
       }
     }
     for (const k of ["A", "B"] as const) await noSigningJob(probe[k].fresh);
+    await pgx.admin.execute(sql`analyze`);
     expect(await measure()).toEqual(first);
   });
 
