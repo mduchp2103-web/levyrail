@@ -68,6 +68,20 @@ describePg("auth_events: user_linked (0125, real Postgres)", () => {
     }
   });
 
+  it("no runtime role holds INSERT on auth_events (app, worker, auth, ops)", async () => {
+    const rows = await queryRows<{ r: string; can: boolean }>(
+      pgx.admin,
+      sql`select r, has_table_privilege(r, 'auth_events', 'INSERT') as can
+            from unnest(array['levyrail_app', 'levyrail_worker', 'levyrail_auth', 'levyrail_ops']) r`,
+    );
+    expect(rows).toEqual([
+      { r: "levyrail_app", can: false },
+      { r: "levyrail_worker", can: false },
+      { r: "levyrail_auth", can: false },
+      { r: "levyrail_ops", can: false },
+    ]);
+  });
+
   it("an unknown kind is still refused", async () => {
     await expectDbError(
       pgx.admin.execute(
