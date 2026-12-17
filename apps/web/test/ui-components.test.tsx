@@ -198,6 +198,9 @@ describe("Table, stacked on a phone", () => {
     expect(table.getAttribute("tabindex")).toBe("0");
     expect(table.querySelectorAll("[role='rowgroup']")).toHaveLength(2);
     expect(table.querySelectorAll("tr[role='row']")).toHaveLength(2);
+    // As attributes: jsdom gives th and td their implicit roles, which display: block can drop.
+    expect(table.querySelectorAll("th[role='columnheader']")).toHaveLength(2);
+    expect(table.querySelectorAll("tbody td[role='cell']")).toHaveLength(2);
     expect(
       within(table)
         .getAllByRole("columnheader")
