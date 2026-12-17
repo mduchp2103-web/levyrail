@@ -80,7 +80,7 @@ const READS = new Set(["GET", "HEAD"]);
 // (spec §4.15).
 // One line: csrf-read-drift.test.ts reads this literal.
 // prettier-ignore
-const CSRF_READ = /^(?:.*\/)?v1\/(?:api-keys|report|report\/export|connectors\/accounts|clients|chat\/slack\/installation)(?:[?#]|$)/;
+const CSRF_READ = /^(?:.*\/)?v1\/(?:api-keys|report|report\/export|connectors\/accounts|clients|chat\/slack\/installation|webhooks\/endpoints)(?:[?#]|$)/;
 
 export function readCsrfCookie(cookie: string): string | null {
   for (const part of cookie.split(";")) {
