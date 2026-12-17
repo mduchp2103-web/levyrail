@@ -460,13 +460,30 @@ describe("review cases: the guard", () => {
       );
     expect(
       isSolanaAnchorTransaction(
-        craft({ ixs: [[1, [], ascii(`LRA1:20261205:4294967295:${ROOT}`)]] }),
+        craft({ ixs: [[1, [], ascii(`LRA1:20261205:1048576:${ROOT}`)]] }),
         ADDR,
       ),
     ).toBe(true);
     expect(
       isSolanaAnchorTransaction(craft({ ixs: [[1, [], ascii(`LRA1:19700101:16:${ROOT}`)]] }), ADDR),
     ).toBe(true);
+  });
+
+  it("takes only a tree size of ADR-023: a power of two from 16 to 2^20 (C4 N1 on #1557)", () => {
+    for (const size of [16, 32, 1024, 2 ** 20]) {
+      const memo = `LRA1:20261205:${String(size)}:${ROOT}`;
+      expect(isSolanaAnchorTransaction(craft({ ixs: [[1, [], ascii(memo)]] }), ADDR), memo).toBe(
+        true,
+      );
+      expect(signSolanaAnchor({ ...FIELDS, memo }, SEED).from).toBe(ADDR);
+    }
+    for (const size of [1, 8, 15, 17, 24, 2 ** 20 + 1, 2 ** 21, 2 ** 32 - 1]) {
+      const memo = `LRA1:20261205:${String(size)}:${ROOT}`;
+      expect(isSolanaAnchorTransaction(craft({ ixs: [[1, [], ascii(memo)]] }), ADDR), memo).toBe(
+        false,
+      );
+      expect(() => signSolanaAnchor({ ...FIELDS, memo }, SEED), memo).toThrow(TypeError);
+    }
   });
 
   it("refuses two signatures, and an anchor address off the curve without throwing", () => {

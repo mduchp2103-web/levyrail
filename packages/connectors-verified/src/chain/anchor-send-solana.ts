@@ -29,7 +29,6 @@ export const ANCHOR_SEND_SOLANA_METHODS = [
 const MAX_TRANSACTION_BYTES = 1232;
 const SET_COMPUTE_UNIT_LIMIT = 2;
 const SET_COMPUTE_UNIT_PRICE = 3;
-const U32_MAX = 2n ** 32n - 1n;
 /** The most compute units one transaction may use. */
 const MAX_COMPUTE_UNITS = 1_400_000n;
 /** The longest base64 of a transaction within the packet limit. */
@@ -57,7 +56,7 @@ const seedOf = (seed: unknown): Uint8Array => {
 const littleEndian = (n: bigint, bytes: number): Uint8Array =>
   Uint8Array.from({ length: bytes }, (_, i) => Number((n >> BigInt(8 * i)) & 0xffn));
 
-/** The memo of §5.1 when `memo` is one: a real date, a size of at least 1 below 2^32. */
+/** The memo of §5.1 when `memo` is one: a real date, a tree size of ADR-023 (a power of two from 16 to 2^20). */
 const isAnchorMemo = (memo: string): boolean => {
   const m = MEMO.exec(memo);
   if (m === null) return false;
@@ -68,7 +67,9 @@ const isAnchorMemo = (memo: string): boolean => {
   const t = new Date(Date.UTC(y, mo - 1, d));
   const real =
     y >= 1970 && t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
-  return real && BigInt(m[2] ?? "0") <= U32_MAX;
+  const size = BigInt(m[2] ?? "0");
+  const sized = size >= 16n && size <= 1n << 20n && (size & (size - 1n)) === 0n;
+  return real && sized;
 };
 
 /** The compact-u16 of the wire format. */
