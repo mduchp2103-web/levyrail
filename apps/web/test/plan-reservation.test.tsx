@@ -6,9 +6,9 @@ import { button, drop, focused, press } from "./keyboard-helpers.js";
 
 afterEach(cleanup);
 
-/** ADR-022 §4, the placeholder wording, verbatim. */
+/** ADR-022 §4, the approved wording, verbatim. */
 const CONSENT =
-  "Levyrail stores my e-mail and chosen plan for up to 12 months so it can e-mail me to confirm the address and then tell me once about this plan. Nothing is charged.";
+  "Levyrail may keep my email address, the plan I chose and my number of clients for up to 12 months, to ask me to confirm the address and then to write to me once about this plan. Nothing is charged and nothing is promised.";
 const THANKS = "Thanks. Your place is noted. Nothing is charged and no e-mail is sent now.";
 
 const json = (status: number, body: unknown) =>
@@ -120,7 +120,7 @@ describe("reserve a place on a paid plan (ADR-022 §4; api-spec §6.6c)", () => 
       plan: "plan_2",
       clients: 3,
       consent: true,
-      consent_text_version: "plan-reservation-v0",
+      consent_text_version: "plan-reservation-v1",
       human_check: "tok-1",
     });
     expect(Object.keys(calls[0]?.body as object).sort()).toEqual(
@@ -233,7 +233,7 @@ describe("reserve a place on a paid plan (ADR-022 §4; api-spec §6.6c)", () => 
       expect(screen.queryByText(THANKS)).toBeNull();
       const page = screen
         .getByRole("main")
-        .textContent.replace(/not a payment and not a promise/gi, "");
+        .textContent.replace(/not a payment and not a promise|nothing is promised/gi, "");
       expect(page).not.toMatch(/payment|promise/i);
       expect(submit().disabled).toBe(false);
     },
@@ -259,6 +259,8 @@ describe("reserve a place on a paid plan (ADR-022 §4; api-spec §6.6c)", () => 
     await screen.findByText(THANKS);
     const text = screen.getByRole("main").textContent;
     expect(text).toMatch(/not a payment/i);
-    expect(text.replace(/not a payment and not a promise/gi, "")).not.toMatch(/payment|promise/i);
+    expect(text.replace(/not a payment and not a promise|nothing is promised/gi, "")).not.toMatch(
+      /payment|promise/i,
+    );
   });
 });
