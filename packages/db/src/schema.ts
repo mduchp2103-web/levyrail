@@ -3408,6 +3408,8 @@ export const connectorAccounts = pgTable(
       .on(t.provider, t.host)
       .where(sql`${t.revokedAt} IS NULL AND ${t.provider} = 'discord'`),
     unique("connector_accounts_credential_ref_unique").on(t.credentialRef),
+    // the target of connector_account_objects' same-tenant key (issue #1570 C)
+    unique("connector_accounts_id_org_provider_host").on(t.id, t.orgId, t.provider, t.host),
     oneOf("connector_accounts", t.provider, "provider", CONNECTOR_PROVIDERS),
     check(
       "connector_accounts_label",
@@ -3482,6 +3484,54 @@ export const connectorSecrets = pgTable(
     check(
       "connector_secrets_sizes",
       sql`octet_length(${t.nonce}) = 12 AND octet_length(${t.ciphertext}) BETWEEN 17 AND 4112`,
+    ),
+  ],
+);
+
+/**
+ * Teams only (ADR-030 §2.4; issue #1570): the teams a Teams account is bound to, each live under one
+ * org at a time across orgs. Written only by `connect_connector_binding()`; a row is released, never
+ * deleted, when its account is revoked (an erasure deletes it). The tenant role reads its own rows.
+ */
+export const connectorAccountObjects = pgTable(
+  "connector_account_objects",
+  {
+    accountId: uuid("account_id").notNull(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    provider: text("provider").notNull(),
+    host: text("host").notNull(),
+    /** The team id, a lower-case GUID, as the API proved the connecting person owns it. */
+    objectId: text("object_id").notNull(),
+    createdAt: createdAt(),
+    releasedAt: tstz("released_at"),
+  },
+  (t) => [
+    primaryKey({ name: "connector_account_objects_pk", columns: [t.accountId, t.objectId] }),
+    foreignKey({
+      name: "connector_account_objects_account_fk",
+      columns: [t.accountId, t.orgId, t.provider, t.host],
+      foreignColumns: [
+        connectorAccounts.id,
+        connectorAccounts.orgId,
+        connectorAccounts.provider,
+        connectorAccounts.host,
+      ],
+    }),
+    // one live binding of a team, across orgs (ADR-030 §2.3)
+    uniqueIndex("connector_account_objects_live_unique")
+      .on(t.provider, t.host, t.objectId)
+      .where(sql`${t.releasedAt} IS NULL`),
+    index("connector_account_objects_org_idx").on(t.orgId),
+    check("connector_account_objects_provider", sql`${t.provider} = 'teams'`),
+    check(
+      "connector_account_objects_object",
+      sql`${t.objectId} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
+    ),
+    check(
+      "connector_account_objects_released",
+      sql`${t.releasedAt} IS NULL OR ${t.releasedAt} >= ${t.createdAt}`,
     ),
   ],
 );
