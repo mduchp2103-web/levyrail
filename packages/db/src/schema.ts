@@ -1308,8 +1308,39 @@ export const idempotencyKeys = pgTable(
 // ---------- Round 2 (brief 15): inbox / outbox / outgoing webhooks ----------
 
 export const INBOX_RESULTS = ["created", "observed", "duplicate", "conflict", "invalid"] as const;
-export const DELIVERY_STATUSES = ["pending", "claimed", "delivered", "retry", "failed"] as const;
-export const WEBHOOK_ENDPOINT_EVENT_KINDS = ["activated", "deactivated"] as const;
+export const DELIVERY_STATUSES = [
+  "pending",
+  "claimed",
+  "delivered",
+  "retry",
+  "failed",
+  "unknown",
+] as const;
+/**
+ * The closed error codes of a delivery row (ADR-028 §2.5). `erased` is the tombstone of account
+ * erasure (0067). Rows written before the CHECK keep their free text (it is `NOT VALID`).
+ */
+export const DELIVERY_ERRORS = [
+  "blocked_host",
+  "blocked_address",
+  "dns",
+  "connect",
+  "tls",
+  "timeout",
+  "too_large",
+  "redirect",
+  "http",
+  "lease_lost",
+  "endpoint_inactive",
+  "erased",
+] as const;
+export type DeliveryError = (typeof DELIVERY_ERRORS)[number];
+export const WEBHOOK_ENDPOINT_EVENT_KINDS = [
+  "created",
+  "activated",
+  "deactivated",
+  "auto_deactivated",
+] as const;
 
 /** Every event received, before processing. A repeat of (org, source, event_id) is a duplicate. */
 export const inboxEvents = pgTable(
@@ -1370,7 +1401,7 @@ export const webhookEndpoints = pgTable(
     secretPiiId: uuid("secret_pii_id")
       .notNull()
       .references(() => piiValues.id),
-    /** Event types to send; `*` = all. */
+    /** Event types to send; `*` = all (refused for new rows from ADR-028 PR B). */
     eventTypes: text("event_types").array().notNull(),
     active: boolean("active").notNull().default(true),
     createdAt: createdAt(),
@@ -1379,6 +1410,8 @@ export const webhookEndpoints = pgTable(
     check("webhook_endpoints_url_https", sql`${t.url} ~ '^https://[^\\s]+$'`),
     check("webhook_endpoints_event_types_nonempty", sql`cardinality(${t.eventTypes}) > 0`),
     index("webhook_endpoints_org_idx").on(t.orgId),
+    // Two endpoints never share a secret (ADR-028 §2.4).
+    unique("webhook_endpoints_secret_pii_id_key").on(t.secretPiiId),
   ],
 );
 
@@ -1395,6 +1428,11 @@ export const webhookEndpointEvents = pgTable(
     kind: text("kind").notNull(),
     occurredAt: tstz("occurred_at").notNull(),
     recordedAt: recordedAt(),
+    /**
+     * The person who created or switched the endpoint, a user of the same org (ADR-028 §2.5);
+     * null for `auto_deactivated` (the system). Rows written before 0124 have none.
+     */
+    userId: uuid("user_id").references(() => users.id),
   },
   (t) => [oneOf("webhook_endpoint_events", t.kind, "kind", WEBHOOK_ENDPOINT_EVENT_KINDS)],
 );
@@ -1434,6 +1472,8 @@ export const outboxDeliveries = pgTable(
     deliveredAt: tstz("delivered_at"),
     nextAttemptAt: tstz("next_attempt_at"),
     recordedAt: recordedAt(),
+    /** A person's resend (ADR-028 §2.5): a user of the same org, on a `pending` row only. */
+    resentByUserId: uuid("resent_by_user_id").references(() => users.id),
   },
   (t) => [
     unique("outbox_deliveries_event_endpoint_seq_key").on(t.outboxEventId, t.endpointId, t.seq),
