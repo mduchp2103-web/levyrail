@@ -29,6 +29,7 @@ const paths = () => (buildOpenApi() as { paths: Paths }).paths;
 // not planned is a route for them as well (magic link, session, API keys, chat links, e-mail checks,
 // sign-in with a provider, the report branding, the client list, the connect buttons, the Slack
 // installation).
+const webhookStore = () => dbWebhookStore(t.db, kekFromBytes(Buffer.alloc(32, 7)));
 const wiredApp = () =>
   createApp({
     db: t.db,
@@ -46,7 +47,8 @@ const wiredApp = () =>
     chat: { codeKey: new Uint8Array(32) },
     emailChecks: { emailSender: new FakeEmailSender(), appOrigin: "https://app.example.com" },
     branding: dbBrandingStore(t.db),
-    webhooks: dbWebhookStore(t.db, kekFromBytes(Buffer.alloc(32, 7))),
+    webhooks: webhookStore(),
+    webhookDeliveries: webhookStore(),
     clients: {} as never,
     rateLimit: {
       ipHashKey: "k".repeat(32),
