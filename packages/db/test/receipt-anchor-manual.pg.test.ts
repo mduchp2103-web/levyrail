@@ -85,14 +85,26 @@ describePg("record_anchor_manual (0129, real Postgres)", () => {
     evidence?: Record<string, unknown> | null;
     fee?: bigint | null;
   };
-  const record = (j: Job, s: St) =>
-    queryRows<{ seq: number }>(
+  /** The worker's step; the reads of an outcome carry the named attempt's own tx_id (0128). */
+  const record = async (j: Job, s: St) => {
+    let evidence = s.evidence ?? null;
+    if (
+      evidence !== null &&
+      s.attempt !== undefined &&
+      s.attempt !== null &&
+      !("tx_id" in evidence)
+    ) {
+      const r = await q<{ tx_id: string }>("select tx_id from receipt_anchor_attempts where id = $1", [s.attempt]); // prettier-ignore
+      evidence = { ...evidence, tx_id: r.rows[0]?.tx_id };
+    }
+    return queryRows<{ seq: number }>(
       pgx.worker,
       sql`select record_anchor_state(${j.job}::uuid, ${j.token}::uuid, ${s.state}, ${s.reason ?? null},
             ${s.attempt ?? null}::uuid, ${s.from ?? null}, ${s.sent ?? null}::boolean,
-            ${s.evidence === undefined || s.evidence === null ? null : JSON.stringify(s.evidence)}::jsonb,
+            ${evidence === null ? null : JSON.stringify(evidence)}::jsonb,
             ${s.fee === undefined || s.fee === null ? null : s.fee.toString()}::bigint) as seq`,
     ).then((r) => r[0]?.seq);
+  };
   /** The jobs of (batch, chain): kind, status and whole minutes until run_after. */
   const jobs = async (b: string, chain: string) =>
     (
@@ -138,7 +150,7 @@ describePg("record_anchor_manual (0129, real Postgres)", () => {
     return { b, id, from };
   };
   const ANCHORED = { block: 1, block_hash: `0x${"ab".repeat(32)}`, block_time: "2026-12-17T00:16:04Z", read_at: "2026-12-17T00:17:00Z", sources: ["s1", "s2"] }; // prettier-ignore
-  const REVERTED = { receipt_status: 0, block: 12, sources: ["s1", "s2"] };
+  const REVERTED = { ...ANCHORED, receipt_status: 0 };
   const sentAt = async (id: string) =>
     (await q<{ sent: boolean }>("select sent_at is not null as sent from receipt_anchor_attempts where id = $1", [id])).rows[0]?.sent; // prettier-ignore
 
