@@ -1129,7 +1129,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/webhooks/endpoints/{id}/test",
     id: "testWebhookEndpoint",
-    status: "planned",
+    status: "implemented",
     summary:
       "Queue one `webhook.ping` delivery to this endpoint; the answer is the queued delivery, not the receiver's answer (session, admin; spec §4.19)",
     credential: "session",
@@ -1147,7 +1147,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/webhooks/deliveries",
     id: "listWebhookDeliveries",
-    status: "planned",
+    status: "implemented",
     summary:
       "The current state of each delivery of the org, newest first, paged; no body, URL or secret (session; spec §4.19)",
     credential: "session",
@@ -1162,7 +1162,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/webhooks/deliveries/{event_id}/resend",
     id: "resendWebhookDelivery",
-    status: "planned",
+    status: "implemented",
     summary:
       "Send a failed or unknown delivery again, with the same webhook-id; the only way an unknown one is sent again (session, admin; spec §4.19)",
     credential: "session",

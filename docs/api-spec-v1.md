@@ -278,12 +278,12 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/report`                                  | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/onboarding`                              | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
 | `GET /v1/report/export`                           | session | CSRF                | `planned`     | C2 · ADR-027 §2.7 (§4.12b)           |
-| `GET /v1/webhooks/endpoints`                      | session | CSRF                | `implemented`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints`                     | session | CSRF                | `implemented`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints/{id}/state`          | session | CSRF                | `implemented`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints/{id}/test`           | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `GET /v1/webhooks/deliveries`                     | session | –                   | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/deliveries/{event_id}/resend`  | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
+| `GET /v1/webhooks/endpoints`                      | session | CSRF                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints`                     | session | CSRF                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints/{id}/state`          | session | CSRF                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints/{id}/test`           | session | CSRF                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `GET /v1/webhooks/deliveries`                     | session | –                   | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/deliveries/{event_id}/resend`  | session | CSRF                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
 | `GET /v1/report/branding`                         | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                         | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                          | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -1892,7 +1892,7 @@ The answer is computed when asked; nothing is stored. A later class or field is 
 This section is the agreed shape. The route joins the §2 endpoint index together with its contract
 schema and OpenAPI operation (`planned`), so the index and the OpenAPI document stay one list.
 
-### 4.19 Outbound webhooks (ADR-028; the list, create and state routes are `implemented`, test, deliveries and resend are `planned`)
+### 4.19 Outbound webhooks (ADR-028, `implemented`)
 
 Levyrail sends a short signed request to a URL a person of the org typed when something happens to
 an action or a kill switch (ADR-028). A webhook is a notification: it is **never evidence and never
