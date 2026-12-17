@@ -43,7 +43,9 @@ function onlyKeys(o: Obj, allowed: readonly string[], path: string): void {
  * base32 characters, or a hostname-level `did:web` (no path, so no second colon).
  */
 const DID =
-  /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+)$/;
+  /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z][a-z0-9-]{0,61}[a-z0-9])$/;
+/** A DNS name is at most 253 characters; the host of a `did:web` is read from the DID. */
+const DID_MAX = "did:web:".length + 253;
 const HASH = /^[0-9a-f]{64}$/;
 /** SHA-256 of the empty text: a post with no text cannot be planned (spec §1). */
 const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -66,7 +68,8 @@ export const blueskyPublishPostAdapter: Adapter = {
     for (const k of ["did", "text_sha256", "summary"])
       if (payload[k] === undefined) fail("missing_field", `$.${k}`);
     const did = payload.did;
-    if (typeof did !== "string" || !DID.test(did)) fail("invalid_did", "$.did");
+    if (typeof did !== "string" || did.length > DID_MAX || !DID.test(did))
+      fail("invalid_did", "$.did");
     const hash = payload.text_sha256;
     if (typeof hash !== "string" || !HASH.test(hash) || hash === EMPTY_SHA256)
       fail("invalid_text_hash", "$.text_sha256");
@@ -162,8 +165,8 @@ const validPlan = (p: Partial<BlueskyReadParams> | null): p is BlueskyReadParams
 /**
  * What the two reads of the one post the agent reported prove about THIS action (docs/connectors/
  * bluesky.md §4, hard rule 6), in the order of the spec; the first failing check decides. The time is
- * the AppView's `indexedAt`, compared by the second with the token: the token's own second is
- * `unknown`. An answer that cannot be read is `unknown`, never a fail. Which post verifies at most
+ * the AppView's `indexedAt`, compared by the second with the token: a post indexed earlier than the
+ * token's own millisecond, in that second, is `unknown`. An answer that cannot be read is `unknown`, never a fail. Which post verifies at most
  * one action per org is enforced where the evidence is stored (`object_id` is its key).
  */
 export function judgeBlueskyPost(
@@ -187,6 +190,8 @@ export function judgeBlueskyPost(
   // 2 (first, so nothing of another account is read as a verdict): the URI is a post of THIS DID
   const m = POST_URI.exec(reported);
   if (m === null) return unknown("invalid_plan");
+  // The record key `.` and `..` are not keys (atproto.com/specs/record-key); the port builds a request from it.
+  if (m[2] === "." || m[2] === "..") return unknown("invalid_plan");
   if (m[1] !== p.did) return unknown("account_mismatch");
   // 1. found, on both sources, with the same cid
   const o = read.objects.find((x) => x.uri === reported);

@@ -8,6 +8,8 @@ import {
 } from "@levyrail/actions-core";
 import { describe, expect, it } from "vitest";
 import {
+  type BlueskyPostObject,
+  type ConnectorRead,
   BLUESKY_PUBLISH_POST_ERROR_CODES,
   CONNECTOR_READ_PORT,
   blueskyPublishPostAdapter as adapter,
@@ -82,12 +84,18 @@ describe("bluesky.publish_post prepare", () => {
       "did:plc:short",
       "did:plc:ABCDEFGHIJKLMNOPQRSTUVWX",
       "did:web:example.com:user:alice",
+      "did:web:169.254.169.254",
+      "did:web:10.0.0.1",
+      "did:web:x.internal.1",
+      "did:web:localhost",
+      `did:web:${"a".repeat(250)}.com`,
       "did:key:z6Mk",
       "alice.bsky.social",
       "",
     ])
       expect(refused({ ...ok, did: bad })).toBe("invalid_did $.did");
     expect(prepare({ ...ok, did: "did:web:example.com" })).toBeDefined();
+    expect(prepare({ ...ok, did: "did:web:pds-1.example.co.uk" })).toBeDefined();
     expect(refused({ ...ok, did: 5 })).toBe("invalid_did $.did");
   });
 
@@ -121,11 +129,15 @@ describe("judgeBlueskyPost (spec §4)", () => {
     expect(err((await judge([post({ appview: null })])).out)).toBe("item_not_found");
   });
 
-  it("another account's post is account_mismatch, with no read", async () => {
+  it("another account's post is account_mismatch, whatever the port returned", async () => {
     const other = `at://${DID_B}/app.bsky.feed.post/3kzzzzzzzzz2a`;
     const { out, fake } = await judge([post({ uri: other })], other);
     expect(err(out)).toBe("account_mismatch");
-    expect(fake.calls).toEqual([]);
+    expect(fake.posts).toHaveLength(1);
+    for (const key of [".", ".."]) {
+      const dots = `at://${DID_A}/app.bsky.feed.post/${key}`;
+      expect(err((await judge([post({ uri: dots })], dots)).out)).toBe("invalid_plan");
+    }
     expect(err((await judge([post()], "https://bsky.app/x")).out)).toBe("invalid_plan");
     expect(err((await judge([post()], `at://${DID_A}/app.bsky.feed.like/3k`)).out)).toBe(
       "invalid_plan",
@@ -138,7 +150,7 @@ describe("judgeBlueskyPost (spec §4)", () => {
     expect(err(out)).toBe("ambiguous");
   });
 
-  it("the AppView's indexedAt decides the time, by the second, not the client's createdAt", async () => {
+  it("the AppView's indexedAt decides the time, by the second", async () => {
     const before = await judge([
       post({ appview: { cid: "bafyA", indexedAt: "2026-12-17T09:59:00.000Z" } }),
     ]);
@@ -186,6 +198,46 @@ describe("judgeBlueskyPost (spec §4)", () => {
   });
 });
 
+describe("judgeBlueskyPost: the branches of a read the fake does not make (spec §4)", () => {
+  const object = {
+    uri: URI_A,
+    pds_cid: "bafyA",
+    appview_cid: "bafyA",
+    text_sha256: sha(TEXT),
+    indexed_at: AFTER,
+  };
+  const read = (
+    over: { truncated?: boolean; token?: string; indexed_at?: string; text_sha256?: string } = {},
+  ): ConnectorRead<BlueskyPostObject> => ({
+    result: "ok",
+    context: { token_issued_at: over.token ?? TOKEN, reported_object_id: URI_A },
+    objects: [
+      {
+        ...object,
+        indexed_at: over.indexed_at ?? object.indexed_at,
+        text_sha256: over.text_sha256 ?? object.text_sha256,
+      },
+    ],
+    truncated: over.truncated ?? false,
+  });
+  it("a truncated list and an unreadable token time are unknown, never a verdict", () => {
+    expect(err(judgeBlueskyPost(params, read({ truncated: true })))).toBe("list_truncated");
+    expect(err(judgeBlueskyPost(params, read({ token: "soon" })))).toBe("invalid_plan");
+  });
+  it("a post indexed in the token's second, not before its millisecond, passes; an earlier one is unknown", () => {
+    const token = "2026-12-17T10:00:00.500Z";
+    for (const indexed_at of ["2026-12-17T10:00:00.500Z", "2026-12-17T10:00:00.900Z"])
+      expect(judgeBlueskyPost(params, read({ token, indexed_at })).result).toBe("pass");
+    const early = judgeBlueskyPost(params, read({ token, indexed_at: "2026-12-17T10:00:00.100Z" }));
+    expect(err(early)).toBe("same_second_as_token");
+  });
+  it("a different text hash is a mismatch even when the time is right", () => {
+    const out = judgeBlueskyPost(params, read({ text_sha256: sha("x") }));
+    expect(out.result).toBe("fail");
+    expect(failed(out)).toBe("text");
+  });
+});
+
 describe("observe_result and the plan", () => {
   const snapshot = {
     schema: ACTION_SNAPSHOT_SCHEMA,
@@ -218,5 +270,30 @@ describe("observe_result and the plan", () => {
       kind: "inconclusive",
       code: "no_port",
     });
+    expect(
+      await adapter.observe_result?.({
+        snapshot: { ...(snapshot as object), payload_schema: "x" },
+        action_id: "a1",
+        ports: {},
+      } as never),
+    ).toEqual({ kind: "inconclusive", code: "no_plan" });
+    const absent = fakeBluesky([]);
+    const other = fakeBluesky([post({ text: "something else" })]);
+    expect(
+      await adapter.observe_result?.({
+        ...(ctx as object),
+        ports: {
+          [CONNECTOR_READ_PORT]: absent.port({ token_issued_at: TOKEN, reported_object_id: URI_A }),
+        },
+      } as never),
+    ).toEqual({ kind: "inconclusive", code: "item_not_found" });
+    expect(
+      await adapter.observe_result?.({
+        ...(ctx as object),
+        ports: {
+          [CONNECTOR_READ_PORT]: other.port({ token_issued_at: TOKEN, reported_object_id: URI_A }),
+        },
+      } as never),
+    ).toMatchObject({ kind: "not_seen" });
   });
 });
