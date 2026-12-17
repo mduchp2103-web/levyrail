@@ -261,7 +261,7 @@ export function webhookSendSettings(
     // Counts and a fixed line only: no endpoint id, no URL.
     if (off)
       console.error(
-        "worker webhook send: an endpoint failed 50 deliveries in a row and was switched off",
+        "worker webhook send: an endpoint's last 50 deliveries ended failed or unknown and it was switched off",
       );
     return off;
   };

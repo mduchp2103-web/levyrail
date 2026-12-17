@@ -33,8 +33,12 @@ export interface WebhookSendDeps {
   /**
    * Asks the database whether an endpoint has failed 50 deliveries in a row and switches it off
    * (`stopFailingEndpoint`, ADR-028 §2.5, AC-D6). Called once per endpoint that had a `failed` or
-   * `unknown` closing in the pass, after the pass's answers are written. A rejection is counted in
-   * no report and never stops the pass: the next failed or unknown closing asks again.
+   * `unknown` closing that `deliver` wrote in the pass, after the pass's answers are written (a
+   * `deliver` that closes `failed/endpoint_inactive` asks too, which does nothing: the endpoint is
+   * off). The closings that `claim_due_deliveries` writes itself (`lease_lost`, `endpoint_inactive`)
+   * do not ask: an endpoint whose 50th failure is a `lease_lost` stays on until its next closing
+   * written by `deliver` (ADR-028 §2.5 note; a lease lost means the worker failed, not the
+   * receiver). A rejection is logged by class and never stops the pass.
    */
   readonly stop?: (db: Db, endpointId: string) => Promise<boolean>;
 }
@@ -120,8 +124,12 @@ export async function sendWebhooks(
     for (const endpointId of failing) {
       try {
         await deps.stop(deps.db, endpointId);
-      } catch {
-        // Asked again by the next failed or unknown closing of this endpoint.
+      } catch (e) {
+        // The class only (a message can carry a tenant's id): a check that fails every time, say a
+        // lost grant, must not be silent. The next closing written by `deliver` asks again.
+        console.error(
+          `worker webhook send: the check that switches off a failing endpoint failed (${e instanceof Error ? e.name : "error"})`,
+        );
       }
     }
   }
