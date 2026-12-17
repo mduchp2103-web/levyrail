@@ -3,9 +3,11 @@
 -- transaction finalized with meta.err set stayed live: no new attempt, no stored fee, an hourly
 -- alert. record_anchor_state (0128) now takes `failed` with no reason from a check job on Solana
 -- too, with the reads of `anchored` and `evidence.meta_err` true (both sources saw the error) and
--- fee_paid; a new send is queued now, as after a reverted Base anchor. anchor_attempt_final (0125)
--- already makes such an attempt final. Each chain names its own key: receipt_status 0 on Base,
--- meta_err true on Solana, never the other's. Everything else is as in 0128.
+-- fee_paid. anchor_attempt_final (0125) already makes such an attempt final. A new send is queued
+-- in 24 hours (after a reverted Base anchor, now): a well-formed memo never fails, so a repeated
+-- failure is a fault, alerted each time, with at most one paid attempt a day.
+-- Each chain names its own key, receipt_status 0 on Base and meta_err true on Solana, never the
+-- other's, and anchored names neither. Everything else is as in 0128.
 CREATE OR REPLACE FUNCTION record_anchor_state(p_job uuid, p_claim uuid, p_state text, p_reason text,
   p_attempt uuid, p_from_address text, p_sent boolean, p_evidence jsonb, p_fee_paid bigint)
   RETURNS integer
@@ -19,6 +21,7 @@ DECLARE
   fee boolean := false;
   height text;
   next_seq integer;
+  delay interval;
 BEGIN
   -- 1. The claim, before any lock or write.
   j := public.anchor_job_claim(p_job, p_claim);
@@ -50,12 +53,12 @@ BEGIN
   END IF;
   fee := p_state = 'anchored' OR (p_state = 'failed' AND p_reason IS NULL);
   IF fee <> (p_fee_paid IS NOT NULL) OR p_fee_paid < 1 THEN
-    RAISE EXCEPTION 'record_anchor_state: fee_paid, an integer of at least 1, comes with anchored and a reverted failed only'
+    RAISE EXCEPTION 'record_anchor_state: fee_paid, an integer of at least 1, comes with anchored and a failed with no reason only'
       USING ERRCODE = 'check_violation';
   END IF;
   IF (p_state IN ('anchored', 'expired') OR (p_state = 'failed' AND p_reason IS NULL))
      <> (p_evidence IS NOT NULL) OR pg_catalog.jsonb_typeof(p_evidence) <> 'object' THEN
-    RAISE EXCEPTION 'record_anchor_state: evidence, an object, comes with anchored, expired and a reverted failed only'
+    RAISE EXCEPTION 'record_anchor_state: evidence, an object, comes with anchored, expired and a failed with no reason only'
       USING ERRCODE = 'check_violation';
   END IF;
   IF p_from_address IS NOT NULL AND (j.kind <> 'anchor_send' OR p_reason IS DISTINCT FROM 'nonce_consumed') THEN
@@ -108,7 +111,7 @@ BEGIN
              SELECT 1 FROM public.receipt_anchor_attempts x
               WHERE x.batch_id = j.batch_id AND x.chain = j.chain AND x.attempt > a.attempt
                 AND NOT public.anchor_attempt_final(x.id))) THEN
-      RAISE EXCEPTION 'record_anchor_state: % is about a non-final attempt (the latest, unless anchored or reverted)', p_state
+      RAISE EXCEPTION 'record_anchor_state: % is about a non-final attempt (the latest, unless anchored or failed with no reason)', p_state
         USING ERRCODE = 'check_violation';
     END IF;
   END IF;
@@ -145,6 +148,10 @@ BEGIN
     -- disagreement is unknown / sources_disagree on Base, unusable reads on Solana; never failed).
     -- Base: its status 0 (reverted). Solana: meta.err set (issue #1578). Each chain its own
     -- key, never the other's.
+    IF p_state = 'anchored' AND (p_evidence ? 'receipt_status' OR p_evidence ? 'meta_err') THEN
+      RAISE EXCEPTION 'record_anchor_state: anchored names no error: neither receipt_status nor meta_err'
+        USING ERRCODE = 'check_violation';
+    END IF;
     IF p_state = 'failed' AND base AND ((p_evidence -> 'receipt_status') IS DISTINCT FROM '0'::jsonb
                                         OR p_evidence ? 'meta_err') THEN
       RAISE EXCEPTION 'record_anchor_state: a reverted failed needs the included transaction''s status 0'
@@ -189,17 +196,21 @@ BEGIN
   ELSE
     PERFORM public.finish_anchor_job(p_job, p_claim);
     IF p_state = 'sent' OR p_state = 'expired' OR (p_state = 'failed' AND p_reason IS NULL) THEN
+      -- The send after a Solana failed waits 24 hours: a well-formed memo never fails, so a
+      -- repeated failure is a fault for a person, at most one paid attempt a day (#1578).
+      delay := CASE WHEN p_state = 'sent' THEN interval '1 minute'
+                    WHEN p_state = 'failed' AND NOT base THEN interval '24 hours'
+                    ELSE interval '0' END;
       UPDATE public.receipt_anchor_jobs q
          SET kind = CASE WHEN p_state = 'sent' THEN 'anchor_check' ELSE 'anchor_send' END,
-             run_after = pg_catalog.clock_timestamp()
-               + CASE WHEN p_state = 'sent' THEN interval '1 minute' ELSE interval '0' END
+             run_after = pg_catalog.clock_timestamp() + delay
        WHERE q.status = 'queued' AND q.batch_id = j.batch_id AND q.chain = j.chain
          AND q.kind = CASE WHEN p_state = 'sent' THEN 'anchor_send' ELSE 'anchor_check' END;
       INSERT INTO public.receipt_anchor_jobs (id, kind, batch_id, chain, status, run_after)
       SELECT pg_catalog.gen_random_uuid(),
              CASE WHEN p_state = 'sent' THEN 'anchor_check' ELSE 'anchor_send' END,
              j.batch_id, j.chain, 'queued',
-             pg_catalog.clock_timestamp() + CASE WHEN p_state = 'sent' THEN interval '1 minute' ELSE interval '0' END
+             pg_catalog.clock_timestamp() + delay
        WHERE NOT EXISTS (SELECT 1 FROM public.receipt_anchor_jobs q
                           WHERE q.status = 'queued' AND q.kind <> 'anchor_build'
                             AND q.batch_id = j.batch_id AND q.chain = j.chain);

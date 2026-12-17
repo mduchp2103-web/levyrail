@@ -17,7 +17,8 @@ import type { AnchorRecordFields } from "./anchor-send-job.js";
  *
  * - **Included with the record's own data:** `anchored`, with the two reads and the fee (§5.3
  *   item 8), or a transaction included with an error (Base: reverted; Solana: `meta.err` set):
- *   `failed` with the same reads and its fee; the database then queues a new send. After a person's replacement either attempt on the nonce may
+ *   `failed` with the same reads and its fee; the database then queues a new send (on Solana in
+ *   24 hours). After a person's replacement either attempt on the nonce may
  *   be the one included, so every open attempt is read.
  * - **Solana, never landed:** the last valid height is below `finalized` on both sources and
  *   neither knows the signature: `expired`, and the database queues a new send.
