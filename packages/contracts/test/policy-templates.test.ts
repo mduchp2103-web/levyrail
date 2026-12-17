@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   POLICY_TEMPLATES,
   PolicyDocument,
+  describePolicy,
   hostReadAsWritten,
   renderPolicyTemplate,
   type PolicyTemplateResult,
@@ -101,6 +102,55 @@ describe("AC-C1: bounds, refused and never clamped", () => {
     }
   });
 
+  it("hosts: hostReadAsWritten is true exactly when describePolicy adds no caveat to the host", () => {
+    // AC-C1, one source: the catalog's refusal and describePolicy's caveat cannot drift apart
+    const base = JSON.stringify(
+      (
+        renderPolicyTemplate("wordpress-ask-first.v1", { hosts: ["h.example.com"] }) as {
+          document: unknown;
+        }
+      ).document,
+    );
+    for (const h of [
+      "blog.example.com",
+      "localhost",
+      "a--b.example.com",
+      "xn--a.example.com",
+      "ab--c.example.com",
+      "127.1",
+      "0x7f.0.0.1",
+      "1.2.3.4",
+      "a.example.0",
+      "Blog.example.com",
+    ]) {
+      const doc = PolicyDocument.safeParse(JSON.parse(base.replaceAll("h.example.com", h)));
+      if (!doc.success) continue;
+      const line = JSON.stringify(describePolicy(doc.data));
+      const caveat = /no target can match|may not be read as written/.test(line);
+      expect(caveat, h).toBe(!hostReadAsWritten(h));
+    }
+  });
+
+  it("hosts: a label of 63 characters and a host of 253 pass; 64 and 254 are invalid", () => {
+    const label = (n: number) => "a".repeat(n);
+    expect(render("wordpress-ask-first.v1", { hosts: [`${label(63)}.example.com`] }).ok).toBe(true);
+    expect(
+      errors(render("wordpress-ask-first.v1", { hosts: [`${label(64)}.example.com`] })),
+    ).toEqual([{ param: "hosts", reason: "invalid_host", index: 0 }]);
+    const long = (n: number) => `${[label(63), label(63), label(63)].join(".")}.${label(n)}`;
+    expect(long(61).length).toBe(253);
+    expect(render("wordpress-ask-first.v1", { hosts: [long(61)] }).ok).toBe(true);
+    expect(errors(render("wordpress-ask-first.v1", { hosts: [long(62)] }))).toEqual([
+      { param: "hosts", reason: "invalid_host", index: 0 },
+    ]);
+    expect(render("wordpress-ask-first.v1", { hosts: ["a--b.example.com"] }).ok).toBe(true);
+    expect(render("wordpress-ask-first.v1", { hosts: ["ab--c.example.com"] }).ok).toBe(false);
+    // a sparse array has a hole, which is not a host
+    const sparse: string[] = ["a.example.com"];
+    sparse[2] = "b.example.com";
+    expect(render("wordpress-ask-first.v1", { hosts: sparse }).ok).toBe(false);
+  });
+
   it('cost_cap: "1" and "5000000" pass; every other amount and currency is out of bounds', () => {
     for (const t of withCap) {
       for (const m of ["1", "5000000"])
@@ -134,7 +184,7 @@ describe("AC-C1: bounds, refused and never clamped", () => {
         { param: "cost_cap", reason: "missing" },
       ]);
       expect(errors(render(t.id, { cost_cap: { ...CAP, gte_micros: "1" } }))).toEqual([
-        { param: "gte_micros", reason: "unknown_key" },
+        { param: "cost_cap.gte_micros", reason: "unknown_key" },
       ]);
     }
   });
@@ -163,8 +213,18 @@ describe("AC-C1: bounds, refused and never clamped", () => {
     ]);
     expect(renderPolicyTemplate("ask-first.v1", undefined).ok).toBe(true);
     expect(errors(renderPolicyTemplate("own-api-calls.v1", null))).toEqual([
+      { param: "params", reason: "out_of_bounds" },
       { param: "hosts", reason: "missing" },
       { param: "cost_cap", reason: "missing" },
+    ]);
+    // a refusal always names something, also for a template with no parameter (ADR-026 §2.1)
+    for (const bad of [null, [], "x", 1, new Date(0)])
+      expect(errors(renderPolicyTemplate("ask-first.v1", bad)), String(bad)).toEqual([
+        { param: "params", reason: "out_of_bounds" },
+      ]);
+    // a key inside cost_cap is named as such, so the form can put it on the cost field
+    expect(errors(render("own-api-calls.v1", { cost_cap: { ...CAP, hosts: 1 } }))).toEqual([
+      { param: "cost_cap.hosts", reason: "unknown_key" },
     ]);
   });
 
@@ -357,12 +417,8 @@ describe("AC-C6: versions", () => {
     expect(names).toEqual(["ask-first", "wordpress-ask-first", "own-api-calls"]);
   });
 
-  it("a template's render does not depend on `current`", () => {
-    for (const t of POLICY_TEMPLATES) {
-      const superseded = { ...t, current: false };
-      expect(superseded.render(VALID[t.id])).toEqual(t.render(VALID[t.id]));
-    }
-  });
+  // "a superseded id still renders" gets its test with the first `current: false` template: no v1
+  // template is superseded, and a copy with `current: false` would only compare a closure with itself
 
   it("the catalog and its templates are frozen", () => {
     expect(Object.isFrozen(POLICY_TEMPLATES)).toBe(true);

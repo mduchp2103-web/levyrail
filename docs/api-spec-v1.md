@@ -889,7 +889,10 @@ ordinary `levyrail.policy.v1` document from a closed set of typed parameters. Th
 that lists or renders templates, no table and no org-made template. `renderPolicyTemplate(id,
 params)` returns `{ "ok": true, "document" }` or `{ "ok": false, "errors": [{ "param", "reason" }] }`,
 with `reason` one of `missing`, `unknown_key`, `out_of_bounds`, `invalid_host` and `duplicate`; it
-refuses, never clamps. An id is `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$`; a published id never changes, and
+refuses, never clamps. `param` is `id` (`unknown_key`) for an unknown or malformed template id,
+`params` (`out_of_bounds`, ahead of one `missing` per parameter) when `params` is not an object, and
+`cost_cap.<key>` for an unknown key inside `cost_cap`; an `invalid_host` or a `duplicate` also gives
+`index`, the entry's place in `hosts`. A refusal always has at least one error. An id is `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$`; a published id never changes, and
 a superseded one still renders but is not offered (`current: false`).
 
 Parameters (ADR-026 §2.2):
