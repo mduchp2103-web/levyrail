@@ -960,6 +960,13 @@
       "when": 1797517133313,
       "tag": "0136_webhook_auto_deactivate",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1797533395231,
+      "tag": "0137_anchor_solana_failed",
+      "breakpoints": true
     }
   ]
 }
