@@ -39,3 +39,5 @@ export { compareReceipt, instantMs } from "./receipt/compare.js";
 export type { CompareOptions, ComparedField, Comparison } from "./receipt/compare.js";
 export { verifyReceiptSignatures } from "./receipt/verdict.js";
 export type { ReceiptResult, ReceiptVerdict } from "./receipt/verdict.js";
+export { verifyWebhook, WEBHOOK_SCHEMA, WEBHOOK_TOLERANCE_SECONDS } from "./webhook.js";
+export type { VerifyWebhookOptions, WebhookCheck, WebhookEvent } from "./webhook.js";

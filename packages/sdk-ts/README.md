@@ -117,3 +117,19 @@ show, and the verdict for a whole receipt, come in a later version.
 
 Needs Web Crypto Ed25519: Node 22 or later, or a current Chrome, Firefox or Safari. Without it,
 `verifyReceipt` throws.
+
+## Checking a webhook
+
+`await verifyWebhook(headers, rawBody, { secrets })` checks a webhook from Levyrail (ADR-028; spec
+§4.19), signed as Standard Webhooks: the `webhook-timestamp` must be within 5 minutes of your clock,
+one `v1` signature of `webhook-signature` must match one of `secrets` (the endpoint's `whsec_…`;
+give two while you replace an endpoint), and the body must be a `levyrail.webhook.v1` event whose
+`id` is the `webhook-id`. Pass the raw bytes or text you received, never a re-serialised object.
+`headers` is a `Headers` object or a plain record.
+
+It returns `{ ok: true, id, timestamp, event }` or `{ ok: false, reason }`, with `reason` one of
+`missing_headers`, `bad_timestamp`, `timestamp_out_of_tolerance`, `no_matching_signature` or
+`bad_body`, and throws only for a malformed secret. Drop a repeat by `id`, order by
+`event.occurred_at`, and read the action with your own key when you need its state: a webhook is a
+notification, never evidence, and can arrive late, twice or not at all. The shared cases of
+`tests/contract/fixtures/webhooks/vectors.json` hold this function and the Python SDK's together.
