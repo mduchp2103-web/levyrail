@@ -3,9 +3,9 @@ import {
   contentErasedAt,
   organizations,
   readReportWindow,
-  withOrg,
   withOrgSnapshot,
 } from "@levyrail/db";
+import { sql } from "drizzle-orm";
 import { type WeeklyReportEmail, buildWeeklyReportEmail } from "@levyrail/notify";
 import { eq } from "drizzle-orm";
 
@@ -28,39 +28,45 @@ export function closedWeek(now: Date): { from: Date; to: Date; start: string } {
 /**
  * The subject and text of the week's e-mail for one org, or `null` when it must not be sent (the
  * org is gone, or its content was erased: an erased org gets nothing). The amounts stay integer
- * strings of micro-units (rule 1); an unknown cost stays a count of pending actions (rule 7).
+ * strings of micro-units (rule 1); an unknown cost stays a count of pending actions (rule 7). One
+ * snapshot holds the erasure check, the name and the week's figures. The week is the one closed at
+ * the moment of the claim by the database's clock (the queue's own), unless a test gives `now`.
  */
 export async function buildWeeklyMail(
   db: Db,
   orgId: string,
-  now: Date,
   dashboardOrigin: string,
+  now?: () => Date,
 ): Promise<WeeklyReportEmail | null> {
-  const week = closedWeek(now);
-  const name = await withOrg(db, orgId, async (tx) => {
+  return withOrgSnapshot(db, orgId, async (tx) => {
     if ((await contentErasedAt(tx, orgId)) !== null) return null;
     const [o] = await tx
       .select({ name: organizations.name })
       .from(organizations)
       .where(eq(organizations.id, orgId));
-    return o?.name ?? null;
-  });
-  if (name === null) return null;
-  const w = await withOrgSnapshot(db, orgId, (tx) =>
-    readReportWindow(tx, { from: week.from, to: week.to, limit: 1 }),
-  );
-  return buildWeeklyReportEmail({
-    orgName: name,
-    weekStart: week.start,
-    totals: w.totals,
-    cost: w.cost.map((c) => ({
-      currency: c.currency,
-      meteredMicros: c.meteredMicros.toString(),
-      selfReportedMicros: c.selfReportedMicros.toString(),
-      reconciledMicros: c.reconciledMicros.toString(),
-      pendingActions: c.pendingActions,
-    })),
-    x402Payments: w.x402Payments.reduce((n, p) => n + p.payments, 0),
-    dashboardOrigin,
+    if (o === undefined) return null;
+    let at = now?.();
+    if (at === undefined) {
+      const r: unknown = await tx.execute(sql`select clock_timestamp() as t`);
+      const t = (r as { rows: { t: string | Date }[] }).rows[0]?.t;
+      at = new Date(t ?? Number.NaN);
+    }
+    if (Number.isNaN(at.getTime())) throw new Error("the database gave no time");
+    const week = closedWeek(at);
+    const w = await readReportWindow(tx, { from: week.from, to: week.to, limit: 1 });
+    return buildWeeklyReportEmail({
+      orgName: o.name,
+      weekStart: week.start,
+      totals: w.totals,
+      cost: w.cost.map((c) => ({
+        currency: c.currency,
+        meteredMicros: c.meteredMicros.toString(),
+        selfReportedMicros: c.selfReportedMicros.toString(),
+        reconciledMicros: c.reconciledMicros.toString(),
+        pendingActions: c.pendingActions,
+      })),
+      x402Payments: w.x402Payments.reduce((n, p) => n + p.payments, 0),
+      dashboardOrigin,
+    });
   });
 }

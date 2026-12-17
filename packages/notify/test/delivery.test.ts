@@ -155,7 +155,15 @@ describe("classifyDelivery: e-mail (ADR-027 §2.5, AC-D10)", () => {
       });
     for (const s of [500, 502, 503, 504])
       expect(classifyDelivery(mail(s, null)).result).toBe("unknown");
+    // 408 and 409 say nothing about the message (a timeout; a request with this key was done).
+    for (const s of [408, 409])
+      expect(classifyDelivery(mail(s, { name: "x" })).result).toBe("unknown");
     for (const s of [100, 301, 302, 399])
       expect(classifyDelivery(mail(s, { id: "abc" })).result).toBe("unknown");
+  });
+  it("a wait of more than a day is cut to a day: the queue refuses a longer one", () => {
+    expect(
+      classifyDelivery(mail(429, null, { retryAfterSeconds: 10 ** 9 })).retryAfterSeconds,
+    ).toBe(86_400);
   });
 });

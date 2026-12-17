@@ -65,7 +65,8 @@ export function classifyDelivery(a: DeliveryAttempt): DeliveryVerdict {
     typeof a.retryAfterSeconds === "number" &&
     Number.isFinite(a.retryAfterSeconds) &&
     a.retryAfterSeconds >= 0
-      ? { retryAfterSeconds: Math.ceil(a.retryAfterSeconds) }
+      ? // At most a day: the queue refuses a longer wait, and the row would stay `unknown`.
+        { retryAfterSeconds: Math.min(86_400, Math.ceil(a.retryAfterSeconds)) }
       : {};
   if (a.status === 429) return { result: "retry", reason: "rate_limited", ...retryAfter };
   if (a.status >= 500) return { result: "unknown", reason: "server_error" };
@@ -84,7 +85,11 @@ export function classifyDelivery(a: DeliveryAttempt): DeliveryVerdict {
     }
     // A 4xx says the request was refused before a message was made (a bad address, a bad key, a
     // domain that is not verified): a retry changes nothing. 1xx and 3xx are not an answer.
-    if (a.status >= 400 && a.status < 500) return { result: "failed", reason: "refused" };
+    // Not 408 (the request timed out: the mail may have been taken) and not 409 (a request with
+    // this idempotency key is in progress or was done: the mail may exist): those say nothing
+    // about the message, so they are `unknown`.
+    if (a.status >= 400 && a.status < 500 && a.status !== 408 && a.status !== 409)
+      return { result: "failed", reason: "refused" };
     return { result: "unknown", reason: "unreadable_answer" };
   }
   if (a.provider === "telegram") {

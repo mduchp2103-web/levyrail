@@ -59,7 +59,7 @@ export interface ChatSendDeps {
   readonly email?: EmailSend | undefined;
   /** `LEVYRAIL_APP_ORIGIN`: `https://app.example.com`, no trailing slash. */
   readonly dashboardOrigin: string;
-  /** The clock of the weekly report's week; replaced only in tests. */
+  /** The clock of the weekly report's week; the database's own unless a test gives one. */
   readonly now?: () => Date;
 }
 
@@ -238,12 +238,7 @@ async function weeklyVerdict(
   if (send === undefined) return { result: "failed", reason: "channel_not_available" };
   let mail: Awaited<ReturnType<typeof buildWeeklyMail>>;
   try {
-    mail = await buildWeeklyMail(
-      deps.db,
-      d.orgId,
-      (deps.now ?? (() => new Date()))(),
-      deps.dashboardOrigin,
-    );
+    mail = await buildWeeklyMail(deps.db, d.orgId, deps.dashboardOrigin, deps.now);
   } catch {
     // Nothing left this process.
     return { result: "retry", reason: "not_attempted" };

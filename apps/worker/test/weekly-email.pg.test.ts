@@ -90,6 +90,9 @@ describePg("the weekly report e-mail as the worker (real Postgres)", () => {
       ["2026-12-16T06:59:59Z", "2026-12-07"],
       ["2026-12-21T07:00:00Z", "2026-12-14"],
       ["2026-12-20T23:59:59Z", "2026-12-07"],
+      ["2026-12-21T00:00:00.000Z", "2026-12-14"],
+      ["2026-12-20T23:59:59.999Z", "2026-12-07"],
+      ["2027-01-04T07:00:00Z", "2026-12-28"],
     ] as const) {
       const w = closedWeek(new Date(now));
       expect(w.start).toBe(from);
@@ -194,5 +197,72 @@ describePg("the weekly report e-mail as the worker (real Postgres)", () => {
     });
     expect(calls).toBe(0);
     expect(r).toMatchObject({ retry: 2, sent: 0, unknown: 0 });
+  });
+
+  it("each class of the provider's answer ends in its own state through the worker (AC-D10), and the claim is committed before the call (AC-D4)", async () => {
+    const cases: [string, DeliveryAttempt, string][] = [
+      ["connect", { provider: "email", outcome: "network_error", stage: "connect" }, "retry"],
+      [
+        "429 with a wait",
+        { provider: "email", outcome: "response", status: 429, body: null, retryAfterSeconds: 120 },
+        "retry",
+      ],
+      ["4xx", { provider: "email", outcome: "response", status: 422, body: {} }, "failed"],
+      ["409", { provider: "email", outcome: "response", status: 409, body: {} }, "unknown"],
+      ["a 65-character id", ok("x".repeat(65)), "unknown"],
+      ["an id with a space", ok("a b"), "unknown"],
+      [
+        "a cut answer",
+        { provider: "email", outcome: "network_error", stage: "after_connect" },
+        "unknown",
+      ],
+    ];
+    for (const [name, attempt, want] of cases) {
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(sql`delete from chat_deliveries where kind = 'weekly_report'`);
+      });
+      await queueBoth();
+      const during: string[] = [];
+      const email = async (): Promise<DeliveryAttempt> => {
+        // The provider double reads the queue: the claim is committed, so the row already reads
+        // `unknown` (rule 5) and not `pending`.
+        during.push(...(await rows()).map((r) => r.status));
+        return attempt;
+      };
+      await sendChatDeliveries({
+        db: pgx.worker,
+        email,
+        dashboardOrigin: "https://app.example.com",
+        now: () => TUESDAY,
+      });
+      expect(
+        (await rows()).map((r) => r.status),
+        name,
+      ).toEqual([want, want]);
+      expect(during, name).toContain("unknown");
+      expect(during, name).not.toContain("pending");
+    }
+  });
+
+  it("without a clock of the test, the week is the one closed by the database's clock", async () => {
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`delete from chat_deliveries where kind = 'weekly_report'`);
+    });
+    await queueBoth();
+    const [t] = await queryRows<{ t: Date }>(pgx.admin, sql`select clock_timestamp() as t`);
+    const mails: string[] = [];
+    await sendChatDeliveries({
+      db: pgx.worker,
+      email: (m) => {
+        mails.push(m.text);
+        return Promise.resolve(ok("db-clock"));
+      },
+      dashboardOrigin: "https://app.example.com",
+    });
+    expect(mails).toHaveLength(2);
+    const w = closedWeek(new Date(t?.t ?? 0));
+    for (const text of mails) expect(text).toContain(`Period: ${w.start} to `);
   });
 });
