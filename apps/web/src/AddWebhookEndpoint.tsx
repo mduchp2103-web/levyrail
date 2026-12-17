@@ -54,7 +54,7 @@ export function AddWebhookEndpoint({
   copy = (text: string) => navigator.clipboard.writeText(text),
   confirmLeave = (question: string) => window.confirm(question),
 }: {
-  api: Pick<WebhooksApi, "createWebhookEndpoint" | "setWebhookEndpointActive">;
+  api: Required<Pick<WebhooksApi, "createWebhookEndpoint" | "setWebhookEndpointActive">>;
   /** The endpoint to replace, or null to add one. */
   replacing: WebhookEndpoint | null;
   onCreated: (endpoint: WebhookEndpoint) => void;

@@ -160,7 +160,6 @@ describe("createWebhooksApi: answers read as the contract", () => {
       <WebhookEndpoints
         api={{
           listWebhookEndpoints: () => Promise.resolve([later]),
-          createWebhookEndpoint: vi.fn(),
           setWebhookEndpointActive: vi.fn(),
         }}
       />,
@@ -205,10 +204,7 @@ describe("createWebhooksApi: answers read as the contract", () => {
 describe("switching an endpoint", () => {
   function fake(set: WebhooksApi["setWebhookEndpointActive"], list = LISTS.a) {
     const listWebhookEndpoints = vi.fn(() => Promise.resolve(list));
-    return {
-      api: { listWebhookEndpoints, setWebhookEndpointActive: set, createWebhookEndpoint: vi.fn() },
-      listWebhookEndpoints,
-    };
+    return { api: { listWebhookEndpoints, setWebhookEndpointActive: set }, listWebhookEndpoints };
   }
   const off = (host: string) => screen.getByRole("button", { name: `Switch off ${host}` });
 
@@ -238,7 +234,7 @@ describe("switching an endpoint", () => {
     await screen.findByText("hooks.blog-a.example");
     act(() => {
       fireEvent.click(off("hooks.blog-a.example"));
-      fireEvent.click(off("hooks.blog-a.example"));
+      fireEvent.click(screen.getByRole("button", { name: /hooks\.blog-a\.example/ }));
       fireEvent.click(screen.getByRole("button", { name: "Switch on ops.blog-a.example" }));
     });
     expect(set).toHaveBeenCalledTimes(1);
@@ -291,11 +287,7 @@ describe("AC-U6: no claim", () => {
   it("says deliveries can be late, repeated or lost, and claims nothing", async () => {
     render(
       <WebhookEndpoints
-        api={{
-          listWebhookEndpoints: () => Promise.resolve([]),
-          setWebhookEndpointActive: vi.fn(),
-          createWebhookEndpoint: vi.fn(),
-        }}
+        api={{ listWebhookEndpoints: () => Promise.resolve([]), setWebhookEndpointActive: vi.fn() }}
       />,
     );
     await screen.findByText("No endpoint yet.");

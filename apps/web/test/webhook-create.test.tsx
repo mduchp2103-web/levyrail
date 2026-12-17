@@ -138,6 +138,18 @@ describe("createWebhookEndpoint: the request and the answer", () => {
 });
 
 describe("add an endpoint (AC-U2)", () => {
+  it("an API without the create call offers neither Add nor Replace", async () => {
+    const { api } = fake(() => Promise.reject(new Error("unused")));
+    const readOnly: WebhooksApi = {
+      listWebhookEndpoints: api.listWebhookEndpoints,
+      setWebhookEndpointActive: api.setWebhookEndpointActive,
+    };
+    render(<WebhookEndpoints api={readOnly} />);
+    await screen.findByRole("button", { name: /^Switch off / });
+    expect(screen.queryByRole("button", { name: "Add an endpoint" })).toBe(null);
+    expect(screen.queryByRole("button", { name: /^Replace / })).toBe(null);
+  });
+
   it("nothing is sent without a URL or without an event", async () => {
     const { api, calls } = fake(() => Promise.resolve({ endpoint: NEW_A, secret: SECRET_A }));
     render(<WebhookEndpoints api={api} />);

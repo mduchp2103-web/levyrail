@@ -66,6 +66,9 @@ export function WebhookEndpoints({ api }: { api: WebhooksApi }) {
     setAdding(null);
   }
 
+  /** Absent from the API: no "Add" and no "Replace" (AC-U2, AC-U3 need it). */
+  const create = api.createWebhookEndpoint;
+
   const reload = (initial: boolean) => {
     if (initial) update((s) => ({ ...s, load: "loading" }));
     return api.listWebhookEndpoints().then(
@@ -123,7 +126,7 @@ export function WebhookEndpoints({ api }: { api: WebhooksApi }) {
         Deliveries can arrive late, twice or not at all: the receiver should drop repeats by their{" "}
         <code>webhook-id</code>.
       </p>
-      {adding === null ? (
+      {create === undefined ? null : adding === null ? (
         <button
           type="button"
           onClick={() => {
@@ -135,7 +138,10 @@ export function WebhookEndpoints({ api }: { api: WebhooksApi }) {
       ) : (
         <AddWebhookEndpoint
           key={adding === "new" ? "new" : adding.id}
-          api={api}
+          api={{
+            createWebhookEndpoint: create,
+            setWebhookEndpointActive: api.setWebhookEndpointActive,
+          }}
           replacing={adding === "new" ? null : adding}
           onCreated={(created) => {
             update((s) => ({ ...s, endpoints: [created, ...s.endpoints] }));
@@ -221,7 +227,7 @@ export function WebhookEndpoints({ api }: { api: WebhooksApi }) {
                   >
                     {v.busy === e.id ? "Saving…" : e.active ? "Switch off" : "Switch on"}
                   </button>
-                  {e.active && adding === null && (
+                  {e.active && create !== undefined && adding === null && (
                     <button
                       type="button"
                       aria-label={`Replace ${hostOf(e.url)}`}

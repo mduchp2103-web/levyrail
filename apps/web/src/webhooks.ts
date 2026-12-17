@@ -42,8 +42,11 @@ export interface CreatedEndpoint {
 
 export interface WebhooksApi {
   listWebhookEndpoints: () => Promise<readonly WebhookEndpoint[]>;
-  /** Not idempotent (no `Idempotency-Key`, spec §1.6): one request, never resent (hard rule 5). */
-  createWebhookEndpoint: (
+  /**
+   * Not idempotent (no `Idempotency-Key`, spec §1.6): one request, never resent (hard rule 5).
+   * Absent: the page offers no "Add" and no "Replace".
+   */
+  createWebhookEndpoint?: (
     url: string,
     eventTypes: readonly WebhookEventType[],
   ) => Promise<CreatedEndpoint>;
@@ -101,7 +104,7 @@ function readList(x: unknown): readonly WebhookEndpoint[] {
   return list;
 }
 
-export function createWebhooksApi(client: ApiClient): WebhooksApi {
+export function createWebhooksApi(client: ApiClient): Required<WebhooksApi> {
   return {
     listWebhookEndpoints: async () =>
       readList(await client.request<unknown>("GET", route("/v1/webhooks/endpoints"))),
