@@ -92,6 +92,8 @@ const rpc = (o: AnchorChainOptions) => {
         redirect: "error",
       });
       if (res.status !== 200) throw new SourceError(`HTTP ${String(res.status)}`);
+      const declared = res.headers.get("content-length");
+      if (declared !== null && Number(declared) > MAX_BODY) throw new SourceError("too large");
       text = await res.text();
     } catch (e) {
       if (e instanceof SourceError) throw e;
@@ -159,6 +161,8 @@ const checkEvm = async (
   if (!HASH.test(blockHash)) throw new SourceError("not a block hash");
   const receipt = obj(await read("eth_getTransactionReceipt", [tx]));
   if (receipt === null) return { result: "not_final" };
+  if (String(receipt["transactionHash"]).toLowerCase() !== tx)
+    throw new SourceError("a receipt of another transaction");
   if (String(receipt["blockHash"]).toLowerCase() !== blockHash) return { result: "not_final" };
   const finalized = obj(await read("eth_getBlockByNumber", ["finalized", false]));
   if (finalized === null) throw new SourceError("no finalized block");
@@ -267,6 +271,15 @@ const checkSolana = async (
  * out of form is `wrong_data`. It never uses a URL from the receipt, and `chains[]` alone never
  * gives `anchored`.
  */
+/** Plain http lets anyone on the path answer for the RPC, so only a loopback host may use it. */
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const rpcUrlAllowed = (value: unknown): boolean => {
+  if (typeof value !== "string" || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  if (url.hostname === "") return false;
+  return url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname));
+};
+
 export const checkAnchorOnChain = async (
   anchor: unknown,
   chainEntry: unknown,
@@ -277,8 +290,8 @@ export const checkAnchorOnChain = async (
     until: options.until === undefined || options.until === null ? null : timeMs(options.until),
     address: options.expectedAnchorAddress,
   };
-  if (typeof options.rpcUrl !== "string" || !/^https?:\/\//.test(options.rpcUrl))
-    throw new TypeError("rpcUrl is an http or https URL");
+  if (!rpcUrlAllowed(options.rpcUrl))
+    throw new TypeError("rpcUrl is an https URL, or http for a loopback host");
   const a = parseAnchorEntry(anchor);
   if (a === null || !isChainEntry(chainEntry)) return { result: "wrong_data" };
   const c = chainEntry as { chain: string; tx: string | null };
