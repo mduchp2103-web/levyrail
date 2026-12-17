@@ -173,6 +173,20 @@ All of them run the shared cases of `tests/contract/fixtures/signed-receipts/`
 (`canonicalize.json`, `payloads.json`, `jws.json`, `receipts.json`), the same files the TypeScript
 SDK runs, so the two give the same answers.
 
+## Checking an anchor proof (off-line)
+
+`levyrail.verify_anchor_proof(jws, anchor)` checks one entry of a receipt's `anchors[]` (ADR-023
+§4.2): that the JWS, with the entry's secret `salt`, is a leaf of the RFC 9162 Merkle tree whose
+`root` the entry names. It returns a frozen `AnchorProofVerdict`: `result` (`included`,
+`not_included`, `label_mismatch` or `malformed`) and, for `included`, `root`, `period` and
+`tree_size`. Standard library only; bad input is a result, never an exception. It does not check
+the signature (use `verify_receipt`) and reads no chain: an anchor shows only that the JWS existed
+by the block's time once you have also checked the transaction on chain, and it never turns an
+invalid signature into a valid one. `tree_hash`, `inclusion_path` and `root_from_inclusion_path`
+are the RFC 9162 functions it uses. It runs the shared cases of
+`tests/contract/fixtures/receipt-anchors/anchors.json`, the same file the TypeScript SDK runs.
+Receipts carry `anchors[]` only once anchoring runs on production.
+
 ## Checks
 
 ```sh

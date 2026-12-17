@@ -360,6 +360,10 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         privilege: "EXECUTE",
       },
       {
+        what: "record_anchor_state(uuid,uuid,text,text,uuid,text,boolean,jsonb,bigint)",
+        privilege: "EXECUTE",
+      },
+      {
         what: "record_receipt_signature(uuid,uuid,bytea,bytea,text,bytea,timestamp with time zone)",
         privilege: "EXECUTE",
       },
