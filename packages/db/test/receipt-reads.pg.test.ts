@@ -491,6 +491,7 @@ describePg("receipt reads (0119, real Postgres)", () => {
       }
       return out;
     };
+    await pgx.admin.execute(sql`analyze`);
     const first = await measure();
     // The probes take the paths meant, and the counters do count: no early return, no empty
     // measurement passing as "nothing grew".
@@ -515,6 +516,7 @@ describePg("receipt reads (0119, real Postgres)", () => {
       }
     }
     for (const k of ["A", "B"] as const) await noSigningJob(probe[k].fresh);
+    await pgx.admin.execute(sql`analyze`);
     expect(await measure()).toEqual(first);
   });
 
