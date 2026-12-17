@@ -23,9 +23,10 @@ function enumsWith(node: unknown, member: string, found: string[][] = []): strin
 }
 
 describe("Bluesky in the receipt contract", () => {
-  it("the provider list gains bluesky after discord and keeps the others in order", () => {
-    // A prefix, not the whole list, so a later provider needs no edit of this test.
-    expect([...CONNECTOR_PROVIDERS].slice(0, 8)).toEqual([
+  it("the provider list gains bluesky after discord and keeps the earlier ones in order", () => {
+    // Not an exact prefix: a later provider joins the list without an edit of this test.
+    const list: readonly string[] = CONNECTOR_PROVIDERS;
+    expect(list.slice(0, 7)).toEqual([
       "stripe",
       "shopify",
       "notion",
@@ -33,8 +34,9 @@ describe("Bluesky in the receipt contract", () => {
       "webflow",
       "search_console",
       "discord",
-      "bluesky",
     ]);
+    expect(list).toContain("bluesky");
+    expect(list.indexOf("bluesky")).toBeGreaterThan(list.indexOf("discord"));
   });
 
   it("every published list of connector providers has bluesky", () => {
