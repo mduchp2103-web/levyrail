@@ -427,7 +427,7 @@ describePg("receipt reads (0119, real Postgres)", () => {
       return { reason: got, used };
     });
 
-  it("reads one action and one site, with no statistics and then fresh ones: the plans may change, what the reads fetch does not (0129)", async () => {
+  it("reads one action and one site, with no statistics and then fresh ones: the plans may change, what the reads fetch does not (0130)", async () => {
     const probe = {} as Record<"A" | "B", string>;
     for (const k of ["A", "B"] as const) {
       // Signed, then verified: the call builds the content (site lookup and latest verification).

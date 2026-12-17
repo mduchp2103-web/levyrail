@@ -2400,7 +2400,7 @@ export const actionEvents = pgTable(
       .on(t.recordedAt, t.orgId)
       .where(sql`${t.axis} = 'execution' AND ${t.toStatus} IN ('FAILED', 'UNKNOWN')`),
     // The receipt builder reads an action's latest verification event (0116). This index pins that
-    // read to that one event, whatever the statistics say (0129).
+    // read to that one event, whatever the statistics say (0130).
     index("action_events_verification_by_action")
       .on(t.actionId, t.seq)
       .where(sql`${t.axis} = 'verification'`),

@@ -15,7 +15,7 @@
 --      verification events, which makes the one-event read the cheapest path. The planner may still
 --      walk (action_id, seq) backward to the first verification event; either way the read stays
 --      within this action's own events.
--- The function bodies are 0116's and 0119's, except for the lines marked 0129. Their comments in
+-- The function bodies are 0116's and 0119's, except for the lines marked 0130. Their comments in
 -- 0116 and 0119 hold.
 -- Not CONCURRENTLY (the migration is one transaction): it holds a SHARE lock on action_events
 -- while it is built, which is short at this table's size.
@@ -56,7 +56,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
             ELSE jsonb_build_object('target', jsonb_build_object('host', h.host)) END
     FROM public.actions a
     LEFT JOIN LATERAL (
-      -- 0129: only the primary key drives this lookup; the org is a recheck on the one row.
+      -- 0130: only the primary key drives this lookup; the org is a recheck on the one row.
       SELECT CASE WHEN s.org_id = a.org_id THEN public.receipt_link_host(s.base_url) END AS host
         FROM public.cms_sites s
        WHERE s.id = a.site_id) h ON true
@@ -118,7 +118,7 @@ BEGIN
     END IF;
   END IF;
   IF latest IS NOT NULL THEN
-    -- 0129: the latest event by the (action_id, seq) index, read backward; max(seq) could become a
+    -- 0130: the latest event by the (action_id, seq) index, read backward; max(seq) could become a
     -- read of every event of the action, depending on the statistics.
     cur_seq := coalesce((SELECT e.seq FROM public.action_events e WHERE e.action_id = a.id
                           ORDER BY e.seq DESC LIMIT 1), 0);
