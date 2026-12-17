@@ -107,3 +107,55 @@ describe("classifyDelivery: Slack", () => {
     expect(classifyDelivery(sl(302, null)).result).toBe("unknown");
   });
 });
+
+describe("classifyDelivery: e-mail (ADR-027 §2.5, AC-D10)", () => {
+  const mail = (status: number, body: unknown, extra: object = {}): DeliveryAttempt => ({
+    provider: "email",
+    outcome: "response",
+    status,
+    body,
+    ...extra,
+  });
+  it("never connected is a retry; a timeout or a cut answer is unknown (rule 5)", () => {
+    expect(
+      classifyDelivery({ provider: "email", outcome: "network_error", stage: "connect" }).result,
+    ).toBe("retry");
+    expect(
+      classifyDelivery({ provider: "email", outcome: "network_error", stage: "after_connect" }),
+    ).toEqual({ result: "unknown", reason: "no_answer" });
+  });
+  it("a 2xx with the provider's message id is sent, and the id is kept as it is", () => {
+    expect(classifyDelivery(mail(200, { id: "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794" }))).toEqual({
+      result: "sent",
+      reason: "ok",
+      messageRef: "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794",
+    });
+    expect(classifyDelivery(mail(202, { id: "x".repeat(64) })).result).toBe("sent");
+  });
+  it("a 2xx without a usable id is unknown: an id of 65 characters, with a space, empty or missing", () => {
+    for (const id of ["x".repeat(65), "a b", "", undefined, 7, null, "é"])
+      expect(classifyDelivery(mail(200, { id })).result).toBe("unknown");
+    for (const body of [null, "ok", [], 42])
+      expect(classifyDelivery(mail(200, body)).result).toBe("unknown");
+  });
+  it("429 is a retry and carries the provider's wait", () => {
+    expect(
+      classifyDelivery(mail(429, { name: "rate_limit_exceeded" }, { retryAfterSeconds: 2 })),
+    ).toEqual({
+      result: "retry",
+      reason: "rate_limited",
+      retryAfterSeconds: 2,
+    });
+  });
+  it("another 4xx is a refusal (failed); a 5xx and anything else is unknown", () => {
+    for (const s of [400, 401, 403, 404, 422])
+      expect(classifyDelivery(mail(s, { name: "validation_error" }))).toEqual({
+        result: "failed",
+        reason: "refused",
+      });
+    for (const s of [500, 502, 503, 504])
+      expect(classifyDelivery(mail(s, null)).result).toBe("unknown");
+    for (const s of [100, 301, 302, 399])
+      expect(classifyDelivery(mail(s, { id: "abc" })).result).toBe("unknown");
+  });
+});
