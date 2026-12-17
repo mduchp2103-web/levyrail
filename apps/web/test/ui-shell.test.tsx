@@ -191,6 +191,57 @@ describe("TopBar", () => {
   });
 });
 
+describe("TopBar, spec v1", () => {
+  it("a breadcrumb: the trail as links, the current page last and marked", () => {
+    render(<TopBar title="Webhooks" breadcrumb={[{ href: "/settings", label: "Settings" }]} />);
+    const trail = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(trail).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe(
+      "/settings",
+    );
+    const items = within(trail).getAllByRole("listitem");
+    expect(items.at(-1)?.textContent).toBe("Webhooks");
+    expect(items.at(-1)?.querySelector("[aria-current='page']")).not.toBeNull();
+  });
+
+  it("the environment is a pill with its word", () => {
+    render(<TopBar title="Overview" environment={{ label: "Sandbox", tone: "info" }} />);
+    const pill = screen.getByText("Sandbox");
+    expect(pill.closest(".lr-badge")?.classList.contains("lr-badge--info")).toBe(true);
+  });
+
+  it("the kill switch is always a named danger button that asks the caller (a confirm sheet)", () => {
+    let pressed = 0;
+    render(
+      <TopBar
+        title="Overview"
+        killSwitch={{
+          onPress: () => {
+            pressed++;
+          },
+        }}
+      />,
+    );
+    const kill = screen.getByRole("button", { name: "Kill switch" });
+    expect(kill.className).toContain("lr-btn--danger");
+    expect(kill.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(kill);
+    expect(pressed).toBe(1);
+  });
+
+  it("when the kill switch is on, the button says so", () => {
+    render(<TopBar title="Overview" killSwitch={{ onPress: () => undefined, on: true }} />);
+    expect(screen.getByRole("button", { name: "Kill switch is on" })).toBeTruthy();
+  });
+
+  it("the account menu sits at the end", () => {
+    render(<TopBar title="Overview" account={<button type="button">Account</button>} />);
+    const bar = screen.getByRole("button", { name: "Account" }).closest(".lr-topbar");
+    expect(bar?.lastElementChild?.contains(screen.getByRole("button", { name: "Account" }))).toBe(
+      true,
+    );
+  });
+});
+
 describe.each(["shell.css"])("%s", (file) => {
   const css = read(file);
   it("reads tokens only: no raw colour", () => {
