@@ -172,8 +172,8 @@ Over a fake of Discord's server that records every request
    conversion is lost.
    4a. Content that Discord changes when it stores it (trailing whitespace, for example): hashed from the
    object Create Message returns, it passes; hashed from the sent text, it ends `mismatch` / `text`.
-   If a later `GET` returned content different from the Create Message object, the verdict would be
-   `unknown`, not `mismatch`.
+   The judge sees only the `GET`, so a content that differs from the Create Message object is
+   decided by check 5: `mismatch` / `text`.
 5. A `text_sha256` that is not 64 lower-case hex characters, or is the hash of the empty text:
    `invalid_text_hash`; a summary that is empty, longer than 200 or holds a control character:
    `invalid_summary`.

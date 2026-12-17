@@ -543,3 +543,54 @@ Two things to know about the hash:
 - **A short or guessable text can be recovered from its hash.** "ok" or "done" has a known SHA-256, so
   for such texts the hash hides nothing. Levyrail stores the hash and never the text; do not rely on
   the hash as a secret for text that can be guessed.
+
+## `discord.post_message` (planned)
+
+**Planned: `POST /v1/actions` does not accept this type yet, and no Discord server can be connected
+yet.** The payload below is the contract the adapter checks; the spec is
+[`docs/connectors/discord.md`](../connectors/discord.md) and the decision is ADR-029.
+
+```json
+{
+  "type": "discord.post_message",
+  "payload": {
+    "guild_id": "100000000000000001",
+    "channel_id": "200000000000000001",
+    "text_sha256": "<sha-256 of the message content as Discord returns it>",
+    "summary": "Weekly report announced"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-17T00:00:00Z"
+}
+```
+
+| Field         | Rule                                                                               |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `guild_id`    | A Discord server id (a snowflake: 17 to 20 digits), as a string.                   |
+| `channel_id`  | A text or announcement channel id of that server (not a thread), as a string.      |
+| `text_sha256` | 64 lower-case hex characters: the hash of the text, which Levyrail never receives. |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                          |
+| `account`     | Optional with one connected server, required with two or more (UUID).              |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_guild`, `invalid_channel`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The
+hash of the empty text is refused. The estimate is `0`.
+
+Your agent posts with its own bot and reports the message id. Levyrail would then read that one
+message back with its own verifier bot, and show `verified` only if the message is in that channel of
+your connected server, has the hash of your text, was made after your token and has not been edited.
+The evidence holds the message id and time, never the text.
+
+Two things to know about the hash:
+
+- **Which text is hashed.** Discord may strip characters from a message. The read hashes the content
+  **as Discord returns it**, so your agent must hash that stored form: the `content` of the message
+  object that Create Message returns. If it hashes what it sent and
+  Discord changed it, the message does not match: the action ends with a `text` mismatch, never a
+  false `verified`.
+- **A short or guessable text can be recovered from its hash.** Levyrail stores the hash and never
+  the text; do not rely on the hash as a secret for text that can be guessed.
+
+The verifier bot needs a **member overwrite in each channel that denies it Send Messages** and the
+other write permissions listed in ADR-029 §2.2; otherwise the read is not made and the receipt says
+`credential_can_write`. A post made of an embed or an attachment alone cannot be verified.
