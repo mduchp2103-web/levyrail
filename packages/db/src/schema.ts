@@ -4568,6 +4568,79 @@ export const ANCHOR_JOB_KINDS = ["anchor_build", "anchor_send", "anchor_check"] 
 const anchorChainCheck = (table: string, col: AnyPgColumn) =>
   oneOf(table, col, "chain", ANCHOR_CHAINS);
 
+/** One batch per UTC day (ADR-023 §2.3). Global: hashes and a count only. Append-only. */
+export const receiptAnchorBatches = pgTable(
+  "receipt_anchor_batches",
+  {
+    id: pk(),
+    /** The UTC date of the day before `cut_at`. */
+    period: date("period", { mode: "string" })
+      .notNull()
+      .unique("receipt_anchor_batches_period_key"),
+    /** Midnight UTC by the database clock. */
+    cutAt: tstz("cut_at").notNull(),
+    treeSize: integer("tree_size").notNull(),
+    root: bytea("root").notNull(),
+    builtAt: tstz("built_at").notNull().defaultNow(),
+    buildJobId: uuid("build_job_id")
+      .notNull()
+      .references((): AnyPgColumn => receiptAnchorJobs.id),
+  },
+  (t) => [
+    check(
+      "receipt_anchor_batches_tree_size",
+      sql`${t.treeSize} BETWEEN 16 AND 1048576 AND (${t.treeSize} & (${t.treeSize} - 1)) = 0`,
+    ),
+    check("receipt_anchor_batches_root_length", sql`octet_length(${t.root}) = 32`),
+    check(
+      "receipt_anchor_batches_cut",
+      sql`(${t.cutAt} AT TIME ZONE 'UTC') = date_trunc('day', ${t.cutAt} AT TIME ZONE 'UTC') AND ${t.period} = (${t.cutAt} AT TIME ZONE 'UTC')::date - 1`,
+    ),
+  ],
+);
+
+/**
+ * One leaf per stored signature (ADR-023 §2.1): its place in its batch's tree, its secret salt and
+ * its inclusion path. Tenant rows (RLS). Append-only; deleted only by erasure, before the signature.
+ */
+export const receiptAnchorLeaves = pgTable(
+  "receipt_anchor_leaves",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /**
+     * The signature (checked by a trigger, not a foreign key: one into `receipt_signatures` would
+     * change how PostgreSQL refuses a TRUNCATE of that append-only table; see migration 0122).
+     */
+    signatureId: uuid("signature_id").notNull().unique("receipt_anchor_leaves_signature_key"),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
+    leafIndex: integer("leaf_index").notNull(),
+    leafHash: bytea("leaf_hash").notNull(),
+    salt: bytea("salt").notNull(),
+    /** The sibling hashes from the leaf up, 32 bytes each: 32 × log2(tree_size) bytes. */
+    path: bytea("path").notNull(),
+  },
+  (t) => [
+    unique("receipt_anchor_leaves_batch_index_key").on(t.batchId, t.leafIndex),
+    check("receipt_anchor_leaves_leaf_index", sql`${t.leafIndex} >= 0`),
+    check("receipt_anchor_leaves_leaf_hash_length", sql`octet_length(${t.leafHash}) = 32`),
+    check("receipt_anchor_leaves_salt_length", sql`octet_length(${t.salt}) = 32`),
+    check(
+      "receipt_anchor_leaves_path_length",
+      sql`octet_length(${t.path}) BETWEEN 128 AND 640 AND octet_length(${t.path}) % 32 = 0`,
+    ),
+    index("receipt_anchor_leaves_org_idx").on(t.orgId),
+    index("receipt_anchor_leaves_action_idx").on(t.actionId),
+  ],
+);
+
 /**
  * One anchor transaction per attempt per chain (ADR-023 §5.3, §6), recorded before it is sent.
  * Global. Append-only, except `sent_at` and `fee_paid`, each set once from null.
@@ -4576,8 +4649,9 @@ export const receiptAnchorAttempts = pgTable(
   "receipt_anchor_attempts",
   {
     id: pk(),
-    /** The batch (its foreign key comes with receipt_anchor_batches, migration 0122). */
-    batchId: uuid("batch_id").notNull(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
     chain: text("chain").notNull(),
     attempt: integer("attempt").notNull(),
     fromAddress: text("from_address").notNull(),
@@ -4629,8 +4703,9 @@ export const receiptAnchorEvents = pgTable(
   "receipt_anchor_events",
   {
     id: pk(),
-    /** The batch (its foreign key comes with receipt_anchor_batches, migration 0122). */
-    batchId: uuid("batch_id").notNull(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => receiptAnchorBatches.id),
     chain: text("chain"),
     /** 1, 2, … per batch, across its chains. */
     seq: integer("seq").notNull(),
@@ -4697,8 +4772,7 @@ export const receiptAnchorJobs = pgTable(
   {
     id: pk(),
     kind: text("kind").notNull(),
-    /** The batch (its foreign key comes with receipt_anchor_batches, migration 0122). */
-    batchId: uuid("batch_id"),
+    batchId: uuid("batch_id").references((): AnyPgColumn => receiptAnchorBatches.id),
     chain: text("chain"),
     status: text("status").notNull().default("queued"),
     runAfter: tstz("run_after").notNull(),
