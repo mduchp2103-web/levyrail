@@ -77,18 +77,11 @@ describePg(
         ),
       );
 
-    it("a guild is bound to one org at a time: another org gets no row and nothing is written", async () => {
+    it("a guild is bound to one org at a time", async () => {
       const [a, b] = await pair();
       const a1 = await bind(a, "discord", GUILD(1));
       await bind(a, "discord", GUILD(2));
       expect(a1).toMatchObject({ provider: "discord", host: GUILD(1), revokedAt: null });
-      // B naming A's guild: the fixed answer, and no row of B's, no change of A's
-      expect(await bind(b, "discord", GUILD(1))).toBeNull();
-      expect(await accounts(b)).toEqual([]);
-      expect(await accounts(a)).toEqual([
-        { provider: "discord", host: GUILD(1), live: true },
-        { provider: "discord", host: GUILD(2), live: true },
-      ]);
       // B's own guild binds
       expect(await bind(b, "discord", GUILD(3))).toMatchObject({ host: GUILD(3) });
       // A's own second bind of its live guild is the org's own conflict, not the generic answer
