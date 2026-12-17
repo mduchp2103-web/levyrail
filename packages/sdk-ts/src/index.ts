@@ -49,6 +49,19 @@ export {
 } from "./anchor/merkle.js";
 export { ANCHOR_CHAINS, ANCHOR_TEST_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
 export type { AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";
+export { parseAnchorEntry } from "./anchor/proof.js";
+export type { AnchorEntry } from "./anchor/proof.js";
+export {
+  MEMO_PROGRAM,
+  checkAnchorOnChain,
+  evmAnchorData,
+  solanaAnchorMemo,
+} from "./anchor/onchain.js";
+export type {
+  AnchorChainOptions,
+  AnchorChainResult,
+  AnchorChainVerdict,
+} from "./anchor/onchain.js";
 export { AMOUNT_MICROS, LIST_FILTERS, MAX_REQUEST_MICROS, TOOL_INPUTS } from "./tool-inputs.js";
 export type {
   ToolFieldValue,
