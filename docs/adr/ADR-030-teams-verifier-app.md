@@ -1,9 +1,10 @@
 # ADR-030 — Teams: one verifier app with a read-only, per-team permission
 
-- Status: **Proposed** (C10 writes; C9 gates this docs-only PR, C4 gates the worker, the migration
-  and the connect route, as they concern a credential). The decisions D-t1 to D-t5 of §4 need
-  maintainer approval before the worker and connect PRs. The adapter and the receipt contract do not
-  depend on them.
+- Status: **Accepted** on 17/12/2026: the decisions D-t1 to D-t5 of §4 were approved as proposed
+  (levyrail-ops #1, 7808116204). C9 gates the docs, the receipt contract and the adapter, C4 the
+  worker, the migration and the connect route, as they concern a credential. **D-t3 (the `author`
+  check and the `failed` value) gates the receipt contract and the adapter**; D-t1, D-t2, D-t4 and
+  D-t5 gate the worker and connect PRs. The live checks of §2.2 remain conditions of the worker PR.
 - Date: 2026-12-17
 - Ticket: connector set B, Teams (`teams.post_message`). Spec: `docs/connectors/teams-post-message.md`.
 - Amends: `docs/connectors/TEMPLATE.md` §2 item 8 (the app secret has no `credential_ref`, §2.1)
@@ -180,7 +181,7 @@ spec and `docs/integrations/connectors.md` updated.
 - **Change notifications (subscriptions) as proof.** They tell a subscriber about new messages, but
   need a public endpoint, a subscription lifecycle and still a read to get the content.
 
-## 4. Decisions for the maintainer (need maintainer approval)
+## 4. Decisions (approved as proposed on 17/12/2026, levyrail-ops #1 7808116204)
 
 - **D-t1: RSC `ChannelMessage.Read.Group` (per team, consent at install), not tenant-wide.**
   Proposal: yes. Alternative: `ChannelMessage.Read.All`, only if RSC fails the live test.
