@@ -148,6 +148,13 @@ describe("Table", () => {
     expect(body[0]?.querySelectorAll("td .lr-skeleton[aria-hidden='true']")).toHaveLength(2);
   });
 
+  it("empty with no message of the caller's: a short default, never a blank body", () => {
+    render(<Table caption="Costs" columns={columns} rows={[]} rowKey={(r) => r.id} />);
+    expect(screen.getByRole("cell", { name: "Nothing here yet." }).getAttribute("colspan")).toBe(
+      "2",
+    );
+  });
+
   it("empty: one cell across every column says so", () => {
     render(
       <Table

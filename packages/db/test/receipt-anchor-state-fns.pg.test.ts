@@ -330,6 +330,55 @@ describePg("record_anchor_state (0128, real Postgres)", () => {
     expect((await events(c.b)).map((e) => e[2])).toEqual(["sent", "failed", "sent", "anchored"]);
   });
 
+  it("failed (Solana, included with an error; #1578): the reads, meta_err true and the fee; the attempt is final and a new send follows in 24 hours", async () => {
+    const c = await solanaChecking();
+    const FAILED_SOLANA = { ...ANCHORED_SOLANA, meta_err: true };
+    for (const evidence of [
+      { ...FAILED_SOLANA, meta_err: false },
+      { ...FAILED_SOLANA, meta_err: "true" },
+      { ...FAILED_SOLANA, meta_err: null },
+      ANCHORED_SOLANA,
+      { ...FAILED_SOLANA, receipt_status: 0 },
+      { ...FAILED_SOLANA, block_hash: `0x${"ab".repeat(32)}` },
+      { ...FAILED_SOLANA, sources: ["s1", "s1"] },
+      { meta_err: true },
+    ])
+      expect([evidence, await sqlstate(record(c.check, { state: "failed", attempt: c.id, evidence, fee: 5000n }))]).toEqual([evidence, "23514"]); // prettier-ignore
+    expect(await sqlstate(record(c.check, { state: "failed", attempt: c.id, evidence: FAILED_SOLANA }))).toBe("23514"); // prettier-ignore
+    expect(await sqlstate(record(c.check, { state: "failed", attempt: c.id, evidence: { ...FAILED_SOLANA, tx_id: b58(88) }, fee: 5000n }))).toBe("23514"); // prettier-ignore
+    expect((await events(c.b)).map((e) => e[2])).toEqual(["sent"]);
+    await record(c.check, { state: "failed", attempt: c.id, evidence: FAILED_SOLANA, fee: 5000n });
+    expect((await events(c.b)).at(-1)).toEqual([2, SOLANA, "failed", null, null]);
+    expect(await attemptRow(c.id)).toEqual({ sent: true, fee: "5000" });
+    expect((await jobs(c.b, SOLANA)).slice(-2)).toEqual([["anchor_check", "done", null], ["anchor_send", "queued", 1440]]); // prettier-ignore
+    // the attempt is final: nothing more is recorded about it, and a new attempt is accepted
+    const again = await claimed(c.b, SOLANA, "anchor_check");
+    expect(await sqlstate(record(again, { state: "anchored", attempt: c.id, evidence: ANCHORED_SOLANA, fee: 5000n }))).toBe("23514"); // prettier-ignore
+    await q("update receipt_anchor_jobs set status = 'done', lease_until = null, claim_token = null where batch_id = $1", [c.b]); // prettier-ignore
+    expect(await attempt(await claimed(c.b, SOLANA), SOLANA, { from: b58(44) })).toMatch(/^[0-9a-f-]{36}$/); // prettier-ignore
+    // Base still names its own key: meta_err is not a Base status
+    const base = await baseChecking();
+    expect(await sqlstate(record(base.check, { state: "failed", attempt: base.id, evidence: { ...ANCHORED, meta_err: true }, fee: 21000n }))).toBe("23514"); // prettier-ignore
+    expect(await sqlstate(record(base.check, { state: "failed", attempt: base.id, evidence: { ...REVERTED, meta_err: true }, fee: 21000n }))).toBe("23514"); // prettier-ignore
+    // anchored names no error, on either chain
+    expect(await sqlstate(record(base.check, { state: "anchored", attempt: base.id, evidence: REVERTED, fee: 21000n }))).toBe("23514"); // prettier-ignore
+    expect(await sqlstate(record(base.check, { state: "anchored", attempt: base.id, evidence: { ...ANCHORED, meta_err: false }, fee: 21000n }))).toBe("23514"); // prettier-ignore
+    const sol = await solanaChecking();
+    expect(await sqlstate(record(sol.check, { state: "anchored", attempt: sol.id, evidence: FAILED_SOLANA, fee: 5000n }))).toBe("23514"); // prettier-ignore
+    await record(sol.check, {
+      state: "anchored",
+      attempt: sol.id,
+      evidence: ANCHORED_SOLANA,
+      fee: 5000n,
+    });
+    await record(base.check, {
+      state: "anchored",
+      attempt: base.id,
+      evidence: ANCHORED,
+      fee: 21000n,
+    });
+  });
+
   it("failed, reverted, needs the same two reads as anchored; else nothing is written and no send is queued", async () => {
     const c = await baseChecking();
     const without = (k: string) => Object.fromEntries(Object.entries(REVERTED).filter(([x]) => x !== k)); // prettier-ignore

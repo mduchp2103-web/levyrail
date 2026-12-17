@@ -18,13 +18,16 @@ export interface TableProps<Row> {
   rowKey: (row: Row) => string;
   /** Rows of placeholders at the final row height while rows is undefined. */
   loadingRows?: number;
-  /** What an empty list says (an EmptyState), in one cell across the table. */
+  /** What an empty list says (an EmptyState), in one cell across the table. Default: a short line. */
   empty?: ReactNode;
 }
 
 /**
  * A data table. It takes the focus and scrolls sideways inside its frame on a narrow screen
- * (keyboard users scroll it with the arrow keys), so the page never widens.
+ * (keyboard users scroll it with the arrow keys), so the page never widens. Every table is a Tab
+ * stop, even one that fits (the app's rule for scrollable regions, a11y-scroll-regions.test.ts).
+ * While rows is undefined the placeholders are hidden from assistive technology: the screen says
+ * "Loading…" in its own status line.
  */
 export function Table<Row>({
   caption,
@@ -33,7 +36,7 @@ export function Table<Row>({
   rows,
   rowKey,
   loadingRows = 3,
-  empty,
+  empty = "Nothing here yet.",
 }: TableProps<Row>) {
   const id = useId();
   const loading = rows === undefined;
@@ -68,7 +71,7 @@ export function Table<Row>({
                 ))}
               </tr>
             ))}
-          {!loading && rows.length === 0 && empty !== undefined && (
+          {!loading && rows.length === 0 && (
             <tr>
               <td colSpan={columns.length} className="lr-table-empty">
                 {empty}

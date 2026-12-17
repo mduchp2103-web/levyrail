@@ -9,6 +9,7 @@ import { Button, buttonClass } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
 import { Skeleton } from "../ui/Skeleton.js";
 import { Table } from "../ui/Table.js";
+import { ToastProvider, useToast } from "../ui/Toast.js";
 
 /**
  * Development only (apps/web/gallery.html, served by `vite`, not part of the build): every core
@@ -44,6 +45,39 @@ const STATES = [
   "NOT_CHECKED",
   "INVALIDATED",
 ];
+
+function Toasts() {
+  const show = useToast();
+  return (
+    <div className="gallery-row">
+      <Button
+        onClick={() => {
+          show({
+            tone: "success",
+            title: "Key revoked",
+            description: "Agents using it stop at their next call.",
+          });
+        }}
+      >
+        Success toast
+      </Button>
+      <Button
+        onClick={() => {
+          show({ tone: "info", title: "Sandbox", description: "Nothing here is charged." });
+        }}
+      >
+        Info toast
+      </Button>
+      <Button
+        onClick={() => {
+          show({ tone: "danger", title: "Could not save the policy", description: "Try again." });
+        }}
+      >
+        Danger toast
+      </Button>
+    </div>
+  );
+}
 
 function Panel({ dark }: { dark: boolean }) {
   return (
@@ -109,10 +143,13 @@ const root = document.getElementById("root");
 if (import.meta.env.DEV && root !== null)
   createRoot(root).render(
     <StrictMode>
-      <main id="gallery" className="gallery">
-        <h1>Components</h1>
-        <Panel dark={false} />
-        <Panel dark />
-      </main>
+      <ToastProvider>
+        <main id="gallery" className="gallery">
+          <h1>Components</h1>
+          <Toasts />
+          <Panel dark={false} />
+          <Panel dark />
+        </main>
+      </ToastProvider>
     </StrictMode>,
   );
