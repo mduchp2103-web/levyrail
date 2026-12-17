@@ -175,6 +175,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "receipt_unsigned_reason(uuid, text)",
   "redeem_chat_link_code(text, text, text, text, text)",
   "record_provider_rejection(uuid, integer, text)",
+  "record_report_export(uuid, text, integer)",
   "record_usage(uuid, text, integer, integer)",
   "record_verification_mismatch(uuid, text[], integer)",
   "release_hold(uuid, text)",

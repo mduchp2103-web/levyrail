@@ -909,7 +909,7 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
     is recorded on an anchored (batch, chain). Its address is retired (§6.1, key alerts), so the
     open alert blocks nothing else.
 
-- **`anchor_job_input(job, claim)` (PR 4d, 0133): the one read of the send and check jobs.** The
+- **`anchor_job_input(job, claim)` (PR 4d, 0134): the one read of the send and check jobs.** The
   worker cannot read `receipt_anchor_attempts` (row-level security, no policy, no grant: first
   bullet), so this owner function, behind the live claim of an `anchor_send` or `anchor_check`
   job, returns the batch's record fields (`period`, `tree_size`, `root`), whether the
