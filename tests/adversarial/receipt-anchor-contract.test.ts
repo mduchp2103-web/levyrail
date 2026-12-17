@@ -1,12 +1,9 @@
 import { describe, it } from "vitest";
 
 // The DB batch and attempt suites cover membership, late receipts and one live attempt.
-// Enable the remaining ADR-023 (#1364) cases as the verifier, worker and API ship.
+// The SDK anchor suites share offline inclusion and tampering vectors.
+// Enable the remaining ADR-023 (#1364) cases as the integrated worker and API ship.
 describe("receipt anchor proofs (ADR-023)", () => {
-  it.todo("#1364 verifies the shared TS and Python vectors offline for every supported verdict");
-  it.todo("#1364 rejects a proof whose receipt leaf or sibling order was changed");
-  it.todo("#1364 rejects shorter and longer inclusion paths and an out-of-range leaf index");
-  it.todo("#1364 keeps leaf and internal-node hashing in distinct domains");
   it.todo("#1364 distinguishes not yet anchored from an invalid proof and a confirmed anchor");
   it.todo(
     "#1364 compares the same database root with independently finalized Base and Solana records",
