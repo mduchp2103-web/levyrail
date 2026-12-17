@@ -173,8 +173,11 @@ export async function connectConnectorAccount(
 /**
  * Binds a Discord guild or a Teams tenant and its teams to `orgId` as `userId` (own transaction;
  * issue #1570, ADR-029 §2.4, ADR-030 §2.4). No secret is stored: the verifier's credential is the
- * deploy's own. `null`: the guild or a team is bound to another org; nothing was written, and the
- * route answers the generic `oauth_failed` without telling which org. The org's own live account of
+ * deploy's own. `null`: the guild is bound to another org; nothing was written, and the route
+ * answers the generic `oauth_failed` without telling which org. A team live under another org's
+ * account is moved here instead (0139, ADR-030 D-t5): released `moved` there, one
+ * `connector.team_moved` event for that org, and its account revoked `moved` once it has no team
+ * left. A teams bind runs only in READ COMMITTED (`withOrg`'s). The org's own live account of
  * this guild or tenant is `ConnectorAccountExists`, a bad input `ConnectorAccountInvalid`.
  */
 export async function connectConnectorBinding(
