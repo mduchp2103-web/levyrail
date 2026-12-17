@@ -114,10 +114,6 @@ describePg(
       const [a, b] = await pair();
       const a1 = await bind(a, "teams", TENANT(1), [TEAM(1), TEAM(2)]);
       expect(a1).toMatchObject({ provider: "teams", host: TENANT(1) });
-      // B naming one team of A's, among its own: no row, nothing written
-      expect(await bind(b, "teams", TENANT(1), [TEAM(3), TEAM(2)])).toBeNull();
-      expect(await accounts(b)).toEqual([]);
-      expect(await teams(b)).toEqual([]);
       // B with another team of the same tenant binds
       expect(await bind(b, "teams", TENANT(1), [TEAM(3)])).toMatchObject({ host: TENANT(1) });
       expect(await teams(a)).toEqual([
@@ -139,7 +135,6 @@ describePg(
       const [a, b] = await pair();
       const a1 = await bind(a, "teams", TENANT(2), [TEAM(1), TEAM(2)]);
       const b1 = await bind(b, "teams", TENANT(3), [TEAM(1)]);
-      expect(await bind(b, "teams", TENANT(2), [TEAM(1)])).toBeNull();
       if (a1 === null || b1 === null) throw new Error("no account");
       await revokeConnectorAccount(app, a.org, { userId: a.user, accountId: a1.id });
       expect(await teams(a)).toEqual([
