@@ -34,8 +34,22 @@ export const WEBHOOK_EVENTS: readonly (readonly [WebhookEventType, string])[] = 
   ["kill_switch.changed", "The kill switch was turned on or off"],
 ];
 
+/** The create answer: the endpoint and its signing secret, shown this once (ADR-028 §2.4). */
+export interface CreatedEndpoint {
+  readonly endpoint: WebhookEndpoint;
+  readonly secret: string;
+}
+
 export interface WebhooksApi {
   listWebhookEndpoints: () => Promise<readonly WebhookEndpoint[]>;
+  /**
+   * Not idempotent (no `Idempotency-Key`, spec §1.6): one request, never resent (hard rule 5).
+   * Absent: the page offers no "Add" and no "Replace".
+   */
+  createWebhookEndpoint?: (
+    url: string,
+    eventTypes: readonly WebhookEventType[],
+  ) => Promise<CreatedEndpoint>;
   setWebhookEndpointActive: (id: string, active: boolean) => Promise<WebhookEndpoint>;
 }
 
@@ -55,6 +69,8 @@ const hasExactly = (x: Record<string, unknown>, keys: readonly string[]) =>
 const UUID =
   /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+/** `whsec_` and 32 bytes in base64, canonical last character (contract `WebhookSecret`). */
+const SECRET = /^whsec_[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/;
 
 export function isWebhookEndpoint(x: unknown): x is WebhookEndpoint {
   if (!isObject(x)) return false;
@@ -88,10 +104,26 @@ function readList(x: unknown): readonly WebhookEndpoint[] {
   return list;
 }
 
-export function createWebhooksApi(client: ApiClient): WebhooksApi {
+export function createWebhooksApi(client: ApiClient): Required<WebhooksApi> {
   return {
     listWebhookEndpoints: async () =>
       readList(await client.request<unknown>("GET", route("/v1/webhooks/endpoints"))),
+    createWebhookEndpoint: async (url, eventTypes) => {
+      const answer = await client.request<unknown>("POST", route("/v1/webhooks/endpoints"), {
+        url,
+        event_types: eventTypes,
+      });
+      // A 2xx the page cannot read says nothing about whether the endpoint exists: unknown.
+      if (
+        !isObject(answer) ||
+        !hasExactly(answer, ["endpoint", "secret"]) ||
+        !isWebhookEndpoint(answer["endpoint"]) ||
+        typeof answer["secret"] !== "string" ||
+        !SECRET.test(answer["secret"])
+      )
+        throw unreadable();
+      return { endpoint: answer["endpoint"], secret: answer["secret"] };
+    },
     setWebhookEndpointActive: async (id, active) => {
       const path = fillPath(route("/v1/webhooks/endpoints/{id}/state"), { id });
       const answer = await client.request<unknown>("POST", path, { active });
