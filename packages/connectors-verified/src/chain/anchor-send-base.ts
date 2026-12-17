@@ -42,6 +42,14 @@ const MAX_UINT256 = (1n << 256n) - 1n;
  * longer raw transaction is refused before it is decoded, which also bounds the decoder's nesting.
  */
 const MAX_RAW_BYTES = 512;
+/**
+ * The most gas an anchor may buy. A self-send with 44 bytes of calldata uses about 21 704; the
+ * port refuses more, so a worker bug cannot spend more than this times `maxFeePerGas`.
+ */
+export const MAX_ANCHOR_GAS = 100_000n;
+/** The tree sizes of ADR-023 (0122 and the SDKs): a power of two from 16 to 2^20. */
+const MIN_TREE_SIZE = 16;
+const MAX_TREE_SIZE = 1 << 20;
 
 // ---- bytes and RLP (strict: canonical forms only, nothing left over) ----
 
@@ -133,7 +141,7 @@ const quantity = (x: Rlp | undefined): bigint | null =>
 
 // ---- the record ----
 
-/** The 44 bytes of §5.1 when `data` is one: "LRA1", a real date, a size of at least 1. */
+/** The 44 bytes of §5.1 when `data` is one: "LRA1", a real date, a tree size of ADR-023. */
 const isAnchorRecord = (data: Uint8Array): boolean => {
   if (data.length !== RECORD_BYTES || RECORD_TAG.some((t, i) => data[i] !== t)) return false;
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -149,7 +157,8 @@ const isAnchorRecord = (data: Uint8Array): boolean => {
     t.getUTCFullYear() === y &&
     t.getUTCMonth() === m - 1 &&
     t.getUTCDate() === d;
-  return real && size >= 1;
+  const sized = size >= MIN_TREE_SIZE && size <= MAX_TREE_SIZE && (size & (size - 1)) === 0;
+  return real && sized;
 };
 
 // ---- keys, building, guarding ----
@@ -195,7 +204,8 @@ const unsignedFields = (chainId: bigint, f: BaseAnchorFields, to: Uint8Array): R
 /**
  * Builds and signs the anchor record as an EIP-1559 transaction of value 0 from the key's address
  * to itself (ADR-023 §5.1). Throws TypeError for fields out of form: a network that is not an
- * anchoring one, an amount that is not a uint256, or data that is not an anchor record.
+ * anchoring one, an amount that is not a uint256, a gas limit above
+ * MAX_ANCHOR_GAS, or data that is not an anchor record.
  */
 export const signBaseAnchor = (f: BaseAnchorFields, privateKey: Uint8Array): SignedBaseAnchor => {
   const chainId = ANCHOR_EVM_CHAIN_IDS[f.network];
@@ -205,6 +215,7 @@ export const signBaseAnchor = (f: BaseAnchorFields, privateKey: Uint8Array): Sig
     if (typeof v !== "bigint" || v < 0n || v > MAX_UINT256) throw new TypeError("not a uint256");
   if (f.nonce >= 1n << 64n) throw new TypeError("a nonce is below 2^64");
   if (f.maxPriorityFeePerGas > f.maxFeePerGas) throw new TypeError("the tip is above the fee cap");
+  if (f.gasLimit > MAX_ANCHOR_GAS) throw new TypeError("the gas limit is above MAX_ANCHOR_GAS");
   if (typeof f.data !== "string" || !DATA.test(f.data) || !isAnchorRecord(fromHex(f.data.slice(2))))
     throw new TypeError("data is not an anchor record");
   const from = baseAnchorAddress(privateKey);
@@ -243,9 +254,9 @@ export const isBaseAnchorTransaction = (
   const [id, nonce, tip, cap, gas, to, value, data, access, parity, r, s] = tx;
   const amounts = [id, nonce, tip, cap, gas, value, parity, r, s].map(quantity);
   if (amounts.some((x) => x === null)) return false;
-  const [cid, n, tipFee, capFee, , v, y, rr, ss] = amounts as bigint[];
+  const [cid, n, tipFee, capFee, gasLimit, v, y, rr, ss] = amounts as bigint[];
   if (cid !== chainId || (n ?? 0n) >= 1n << 64n || v !== 0n) return false;
-  if ((tipFee ?? 0n) > (capFee ?? 0n)) return false;
+  if ((tipFee ?? 0n) > (capFee ?? 0n) || (gasLimit ?? 0n) > MAX_ANCHOR_GAS) return false;
   if (!(to instanceof Uint8Array) || hex(to) !== anchorAddress.slice(2)) return false;
   if (!(data instanceof Uint8Array) || !isAnchorRecord(data)) return false;
   if (access instanceof Uint8Array || access === undefined || access.length !== 0) return false;
