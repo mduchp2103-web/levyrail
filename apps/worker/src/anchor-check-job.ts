@@ -46,12 +46,20 @@ export type AnchorRead =
     }
   /** Solana: `finalized_block_height` above the attempt's last valid one, signature on neither. */
   | { readonly outcome: "expired"; readonly evidence: AnchorEvidence }
-  /** Base: the address's nonce at `finalized` above the attempt's on both, and it is in no block. */
+  /**
+   * Base: the address's nonce at `finalized` above the attempt's on both, and this transaction is
+   * in no block. Also when another transaction on that nonce is (a person's cancel, ADR-023 §6.1):
+   * the attempt can never land, so it ends `failed` / `nonce_consumed`.
+   */
   | { readonly outcome: "nonce_used" }
   | { readonly outcome: "not_found" }
   | { readonly outcome: "sources_disagree" };
 
-/** One chain's reading side, built at start-up from the `chain_read` sources (ADR-019 §2.6). */
+/**
+ * One chain's reading side, built at start-up from the `chain_read` sources (ADR-019 §2.6). A read
+ * that throws leaves the job claimed until its lease ends and nothing is recorded (rule 5: it is
+ * read again by the next claim).
+ */
 export interface AnchorChainReader {
   readonly chain: string;
   readonly family: "evm" | "solana";
@@ -151,13 +159,18 @@ export async function runAnchorCheck(
   }
   if (reader.family === "evm") {
     if (reads.every((r) => r.read.outcome === "nonce_used")) {
-      line("anchor_alert reason=anchor_nonce_consumed");
       await recordAnchorState(db, claim, { state: "failed", reason: "nonce_consumed", attemptId: latest.attemptId }); // prettier-ignore
+      line("anchor_alert reason=anchor_nonce_consumed");
       return "nonce_consumed";
     }
     const age = now().getTime() - latest.recordedAt.getTime();
     if (age >= ANCHOR_UNKNOWN_AFTER_MS + ANCHOR_CLOCK_MARGIN_MS) {
-      if (latest.lastState !== "unknown") {
+      // `unknown` once per sending of the latest attempt: never again while it is the last event,
+      // and not before the attempt was sent at all (a person's replacement not yet broadcast).
+      // A person's rebroadcast writes `sent`, so if it is still not seen one more `unknown` and
+      // alert follow: intended, it says the rebroadcast did not land either. The read itself is
+      // never skipped, and a landing is `anchored` whatever the last event was.
+      if (latest.lastState !== "unknown" && latest.lastState !== null) {
         const disagree = reads.some((r) => r.read.outcome === "sources_disagree");
         await recordAnchorState(db, claim, { state: "unknown", reason: disagree ? "sources_disagree" : "not_found", attemptId: latest.attemptId }); // prettier-ignore
         line("anchor_alert reason=anchor_unknown");

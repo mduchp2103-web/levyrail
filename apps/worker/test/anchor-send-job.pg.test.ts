@@ -9,9 +9,6 @@ import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import {
-  ANCHOR_ADDRESS_BUSY_RETRY_MS,
-  ANCHOR_CHAIN_OFF_RETRY_MS,
-  ANCHOR_KEY_ALERT_RETRY_MS,
   type AnchorChainSender,
   type AnchorRecordFields,
   type SignedAnchorAttempt,
@@ -23,7 +20,6 @@ const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const b58 = (n: number) => Array.from(randomBytes(n), (x) => B58[x % B58.length]).join("");
 const hex = (n: number) => randomBytes(n).toString("hex");
-const HOUR = 3_600_000;
 const READS = { block: 12, block_hash: `0x${"ab".repeat(32)}`, block_time: "2026-12-17T00:16:04.000Z", read_at: "2026-12-17T00:17:00Z", sources: ["s1", "s2"] }; // prettier-ignore
 
 /** A fake chain: it answers from its fields and keeps what it was asked. */
@@ -35,6 +31,10 @@ class FakeSender implements AnchorChainSender {
   feeOk = true;
   finalized = 0n;
   sendFails = false;
+  /** The error send() throws: the node's own refusal is no different from no answer. */
+  sendError: Error = new Error("no answer");
+  /** An EVM chain that gives no finalized nonce (a sender bug). */
+  noFinalized = false;
   readonly calls: string[] = [];
   readonly signed: { record: AnchorRecordFields; nonce: bigint | null }[] = [];
   readonly sent: SignedAnchorAttempt[] = [];
@@ -54,24 +54,27 @@ class FakeSender implements AnchorChainSender {
   }
   finalizedNonce() {
     this.calls.push("nonce");
-    return Promise.resolve(this.family === "evm" ? this.finalized : null);
+    return Promise.resolve(this.family === "evm" && !this.noFinalized ? this.finalized : null);
   }
-  sign(record: AnchorRecordFields, nonce: bigint | null): Promise<SignedAnchorAttempt> {
+  /** Runs inside sign(): a concurrent worker can move the address's next nonce. */
+  beforeSign: () => Promise<void> = () => Promise.resolve();
+  async sign(record: AnchorRecordFields, nonce: bigint | null): Promise<SignedAnchorAttempt> {
     this.calls.push("sign");
+    await this.beforeSign();
     this.signed.push({ record, nonce });
     const evm = this.family === "evm";
-    return Promise.resolve({
+    return {
       rawTx: randomBytes(120),
       txId: evm ? `0x${hex(32)}` : b58(88),
       recentBlockhash: evm ? null : b58(44),
       lastValidBlockHeight: evm ? null : 1000n,
-    });
+    };
   }
   async send(s: SignedAnchorAttempt): Promise<void> {
     this.calls.push("send");
     await this.beforeSend(s);
     this.sent.push(s);
-    if (this.sendFails) throw new Error("no answer");
+    if (this.sendFails) throw this.sendError;
   }
 }
 
@@ -206,6 +209,41 @@ describePg("anchor send job (ADR-023 §5.3, real Postgres)", () => {
     expect(lines).toEqual([`anchor_sent_unknown chain=${SOLANA}`]);
   });
 
+  it("a node's refusal (a JSON-RPC error such as nonce too low) is not a known no-send: sent false, once", async () => {
+    const { b } = await batch();
+    const s = new FakeSender(BASE);
+    s.sendFails = true;
+    s.sendError = new Error("anchor rpc eth_sendRawTransaction: unusable (-32000 nonce too low)");
+    const job = await claimed(b, BASE);
+    expect(await run(s, job)).toBe("sent_unknown");
+    expect(s.calls.filter((c) => c === "send")).toHaveLength(1);
+    expect((await attempts(b, BASE)).map((a) => a.sent)).toEqual([false]);
+    expect(await events(b, BASE)).toEqual([["sent", null, null]]);
+    expect(await jobState(job.jobId)).toEqual(["done", null]);
+  });
+
+  it("a reclaimed job whose claim is gone is refused, and nothing is recorded or ended", async () => {
+    const { b } = await batch();
+    const first = await claimed(b, BASE);
+    await recordAnchorAttempt(pgx.worker, { jobId: first.jobId, claimToken: first.claimToken }, { fromAddress: `0x${hex(20)}`, rawTx: randomBytes(100), txId: `0x${hex(32)}`, nonce: 0n, finalizedNonce: 0n, recentBlockhash: null, lastValidBlockHeight: null }); // prettier-ignore
+    const second = await claimed(b, BASE);
+    await q("update receipt_anchor_jobs set claim_token = gen_random_uuid() where id = $1", [second.jobId]); // prettier-ignore
+    const s = new FakeSender(BASE);
+    await expect(run(s, second)).rejects.toThrow();
+    expect(s.calls).toEqual([]);
+    expect(await events(b, BASE)).toEqual([]);
+    expect((await jobState(second.jobId))[0]).toBe("claimed");
+  });
+
+  it("an EVM sender that gives no finalized nonce is a bug: nothing is signed or recorded", async () => {
+    const { b } = await batch();
+    const s = new FakeSender(BASE);
+    s.noFinalized = true;
+    await expect(run(s, await claimed(b, BASE))).rejects.toThrow("no finalized nonce");
+    expect(s.calls).toEqual(["balance", "fee", "nonce"]);
+    expect(await attempts(b, BASE)).toEqual([]);
+  });
+
   it("a job handed out again after recording its attempt records sent false and never signs or sends", async () => {
     const { b } = await batch();
     const s = new FakeSender(BASE);
@@ -255,7 +293,10 @@ describePg("anchor send job (ADR-023 §5.3, real Postgres)", () => {
     const s = new FakeSender(SOLANA);
     s.funds = 10n;
     s.feeOk = false;
-    expect(await run(s, await claimed(b, SOLANA))).toBe("fee_cap");
+    const capped = await claimed(b, SOLANA);
+    expect(await run(s, capped)).toBe("fee_cap");
+    const again = (await q<{ mins: number }>("select round(extract(epoch from run_after - clock_timestamp()) / 60)::int as mins from receipt_anchor_jobs where batch_id = $1 and kind = 'anchor_send' and status = 'queued'", [b])).rows; // prettier-ignore
+    expect(again.map((r) => r.mins)).toEqual([360]);
     expect(s.calls).toEqual(["balance", "fee"]);
     expect(await events(b, SOLANA)).toEqual([["pending", "fee_cap", null]]);
     expect(lines).toEqual([`anchor_alert reason=anchor_fee_cap chain=${SOLANA}`]);
@@ -269,7 +310,7 @@ describePg("anchor send job (ADR-023 §5.3, real Postgres)", () => {
     expect(await run(null, job)).toBe("chain_off");
     expect(await events(b, SOLANA)).toEqual([]);
     const [, mins] = await jobState(job.jobId);
-    expect(mins).toBe(ANCHOR_CHAIN_OFF_RETRY_MS / 60_000);
+    expect(mins).toBe(360);
     expect(lines).toEqual([`anchor_alert reason=anchor_chain_off chain=${SOLANA}`]);
   });
 
@@ -282,6 +323,8 @@ describePg("anchor send job (ADR-023 §5.3, real Postgres)", () => {
     expect(s.signed.map((x) => x.nonce)).toEqual([1n]);
     expect(s.sent).toEqual([]);
     expect(await events(b, BASE)).toEqual([["failed", "nonce_consumed", s.address]]);
+    const deferred = (await q<{ mins: number }>("select round(extract(epoch from run_after - clock_timestamp()) / 60)::int as mins from receipt_anchor_jobs where batch_id = $1 and kind = 'anchor_send' and status = 'queued'", [b])).rows; // prettier-ignore
+    expect(deferred.map((r) => r.mins)).toEqual([60]);
     expect(lines).toEqual([`anchor_alert reason=anchor_key_nonce_ahead chain=${BASE}`]);
     lines.length = 0;
     const next = await batch();
@@ -289,7 +332,7 @@ describePg("anchor send job (ADR-023 §5.3, real Postgres)", () => {
     expect(await run(s, job)).toBe("key_alert");
     expect(s.sent).toEqual([]);
     expect(await events(next.b, BASE)).toEqual([]);
-    expect((await jobState(job.jobId))[1]).toBe(ANCHOR_KEY_ALERT_RETRY_MS / 60_000);
+    expect((await jobState(job.jobId))[1]).toBe(60);
     expect(lines).toEqual([`anchor_send_waiting reason=anchor_key_alert chain=${BASE}`]);
   });
 
@@ -304,7 +347,24 @@ describePg("anchor send job (ADR-023 §5.3, real Postgres)", () => {
     expect(await run(s, job)).toBe("address_busy");
     expect(s.sent).toHaveLength(1);
     expect(await attempts(two.b, BASE)).toEqual([]);
-    expect((await jobState(job.jobId))[1]).toBe(ANCHOR_ADDRESS_BUSY_RETRY_MS / 60_000);
+    expect((await jobState(job.jobId))[1]).toBe(5);
+  });
+
+  it("Base, the next nonce moved while signing (a concurrent worker): nonce_stale, nothing sent, again in 1 minute", async () => {
+    const s = new FakeSender(BASE);
+    const { b } = await batch();
+    s.beforeSign = async () => {
+      s.beforeSign = () => Promise.resolve();
+      await anchoredFrom(s.address, 0n);
+    };
+    const job = await claimed(b, BASE);
+    expect(await run(s, job)).toBe("nonce_stale");
+    expect(s.signed.map((x) => x.nonce)).toEqual([0n]);
+    expect(s.sent).toEqual([]);
+    expect(await attempts(b, BASE)).toEqual([]);
+    expect(await events(b, BASE)).toEqual([]);
+    expect((await jobState(job.jobId))[1]).toBe(1);
+    expect(lines).toEqual([`anchor_send_waiting reason=anchor_nonce_stale chain=${BASE}`]);
   });
 
   it("a job of another kind is refused before any read", async () => {
@@ -313,6 +373,5 @@ describePg("anchor send job (ADR-023 §5.3, real Postgres)", () => {
     const job = await claimed(b, BASE, "anchor_check");
     await expect(run(s, job)).rejects.toThrow("not an anchor_send job");
     expect(s.calls).toEqual([]);
-    expect(HOUR).toBe(3_600_000);
   });
 });

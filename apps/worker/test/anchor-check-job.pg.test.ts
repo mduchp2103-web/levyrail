@@ -184,6 +184,7 @@ describePg("anchor check job (ADR-023 §5.3, real Postgres)", () => {
     expect([e?.state, e?.reason, e?.evidence]).toEqual(["failed", null, { ...BASE_READS, tx_id: s.txId, receipt_status: 0 }]); // prettier-ignore
     expect(await fee(s.id)).toBe("21000");
     expect(await jobs(s.b)).toEqual([["anchor_send", "queued", 0]]);
+    expect(lines).toEqual([`anchor_reverted chain=${BASE}`]);
   });
 
   it("Solana, included: anchored; included with an error: never anchored, an alert, read again in an hour", async () => {
@@ -217,6 +218,7 @@ describePg("anchor check job (ADR-023 §5.3, real Postgres)", () => {
     const e = (await events(s.b)).at(-1);
     expect([e?.state, e?.attempt_id, e?.evidence]).toEqual(["expired", s.id, EXPIRED]);
     expect(await jobs(s.b)).toEqual([["anchor_send", "queued", 0]]);
+    expect(lines).toEqual([`anchor_expired chain=${SOLANA}`]);
   });
 
   it("Base, the nonce used by something else: a key alert and nonce_consumed on the attempt's address; no send", async () => {
@@ -293,6 +295,54 @@ describePg("anchor check job (ADR-023 §5.3, real Postgres)", () => {
     expect(await run(r, await claimed(s.b, BASE, "anchor_check"))).toBe("reading");
     expect((await events(s.b)).map((e) => e.state)).toEqual(["sent"]);
     expect(lines).toEqual([]);
+  });
+
+  /** A person's replacement of `attempt` on its nonce; `sent` also records its replacement_sent. */
+  const replace = async (b: string, attempt: string, sentToo: boolean) => {
+    const tx = `0x${hex(32)}`;
+    const id = (await q<{ id: string }>("select record_anchor_manual($1, $2, 'replace', 'an operator', $3, null, $4, $5) as id", [b, BASE, attempt, randomBytes(90), tx])).rows[0]?.id ?? ""; // prettier-ignore
+    if (sentToo) await q("select record_anchor_manual($1, $2, 'replacement_sent', 'an operator', $3, null, null, null)", [b, BASE, id]); // prettier-ignore
+    return { id, tx };
+  };
+
+  it("Base, nonce_consumed needs every open attempt: the replacement's nonce_used alone settles nothing", async () => {
+    const s = await sent(BASE);
+    const rep = await replace(s.b, s.id, true);
+    const r = new FakeReader(BASE);
+    r.answers.set(rep.tx, { outcome: "nonce_used" });
+    expect(await run(r, await claimed(s.b, BASE, "anchor_check"))).toBe("reading");
+    r.answers.set(s.txId, { outcome: "sources_disagree" });
+    expect(await run(r, await claimed(s.b, BASE, "anchor_check"))).toBe("reading");
+    expect((await events(s.b)).map((e) => e.state)).toEqual(["sent", "sent"]);
+    expect(lines).toEqual([]);
+    r.answers.set(s.txId, { outcome: "nonce_used" });
+    expect(await run(r, await claimed(s.b, BASE, "anchor_check"))).toBe("nonce_consumed");
+    const e = (await events(s.b)).at(-1);
+    expect([e?.state, e?.reason, e?.attempt_id]).toEqual(["failed", "nonce_consumed", rep.id]);
+    expect(lines).toEqual([`anchor_alert reason=anchor_nonce_consumed chain=${BASE}`]);
+  });
+
+  it("Base, unknown is per sending of the latest attempt: not before a replacement is sent, once after, sources_disagree first", async () => {
+    const s = await sent(BASE);
+    const r = new FakeReader(BASE);
+    await backdate(s.id, "25 hours");
+    expect(await run(r, s.check)).toBe("unknown");
+    const rep = await replace(s.b, s.id, false);
+    await backdate(rep.id, "25 hours");
+    // the replacement is recorded but not sent yet: no unknown for it, read again within the hour
+    expect(await run(r, await claimed(s.b, BASE, "anchor_check", 9))).toBe("reading");
+    expect((await events(s.b)).map((e) => e.state)).toEqual(["sent", "unknown"]);
+    await q("select record_anchor_manual($1, $2, 'replacement_sent', 'an operator', $3, null, null, null)", [s.b, BASE, rep.id]); // prettier-ignore
+    r.answers.set(rep.tx, { outcome: "not_found" });
+    r.answers.set(s.txId, { outcome: "sources_disagree" });
+    lines.length = 0;
+    expect(await run(r, await claimed(s.b, BASE, "anchor_check", 10))).toBe("unknown");
+    const e = (await events(s.b)).at(-1);
+    expect([e?.state, e?.reason, e?.attempt_id]).toEqual(["unknown", "sources_disagree", rep.id]);
+    expect(lines).toEqual([`anchor_alert reason=anchor_unknown chain=${BASE}`]);
+    expect(await run(r, await claimed(s.b, BASE, "anchor_check", 11))).toBe("reading");
+    expect((await events(s.b)).filter((x) => x.state === "unknown")).toHaveLength(2);
+    expect(await jobs(s.b)).toEqual([["anchor_check", "queued", 60]]);
   });
 
   it("no reader for the chain: an alert, again in 6 hours; nothing open or anchored: the job ends", async () => {
