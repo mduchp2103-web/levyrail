@@ -14610,9 +14610,6 @@
                   "type": "string",
                   "maxLength": 254
                 },
-                "enabled": {
-                  "type": "boolean"
-                },
                 "events": {
                   "minItems": 1,
                   "maxItems": 3,
@@ -14621,9 +14618,12 @@
                     "type": "string",
                     "enum": ["anomaly_alert", "kill_switch_on", "verification_mismatch"]
                   }
+                },
+                "enabled": {
+                  "type": "boolean"
                 }
               },
-              "required": ["channel", "destination", "enabled", "events"],
+              "required": ["channel", "destination", "events", "enabled"],
               "additionalProperties": false
             }
           }
@@ -19980,25 +19980,20 @@
                   "type": "string",
                   "maxLength": 254
                 },
-                "enabled": {
-                  "type": "boolean"
-                },
                 "events": {
                   "minItems": 1,
-                  "maxItems": 4,
+                  "maxItems": 3,
                   "type": "array",
                   "items": {
                     "type": "string",
-                    "enum": [
-                      "anomaly_alert",
-                      "kill_switch_on",
-                      "verification_mismatch",
-                      "weekly_report"
-                    ]
+                    "enum": ["anomaly_alert", "kill_switch_on", "verification_mismatch"]
                   }
+                },
+                "enabled": {
+                  "type": "boolean"
                 }
               },
-              "required": ["id", "channel", "destination", "enabled", "events"]
+              "required": ["id", "channel", "destination", "events", "enabled"]
             }
           }
         },

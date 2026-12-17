@@ -58,15 +58,7 @@ export const ChatIdentityList = z.object({ identities: z.array(ChatIdentity).max
 export type ChatIdentityList = z.infer<typeof ChatIdentityList>;
 
 /** Events a destination can receive. `approval_pending` is not one: prompts go to identities. */
-const ALERT_EVENTS = ["anomaly_alert", "kill_switch_on", "verification_mismatch"] as const;
-const AlertEvent = z.enum(ALERT_EVENTS);
-/**
- * ADR-027 §2.1, §2.4 item 1 (`planned`): `weekly_report`, the weekly e-mail, for an `email`
- * destination only. An answer may hold it before a request may send it: the request accepts it
- * when the database does (C1's migration and C2's route), so no client meets a value it cannot
- * read, and no request reaches a database that refuses it.
- */
-const AnswerAlertEvent = z.enum([...ALERT_EVENTS, "weekly_report"]);
+const AlertEvent = z.enum(["anomaly_alert", "kill_switch_on", "verification_mismatch"]);
 
 /**
  * The form of a destination for its channel; whether it is one the org may use (a live identity's
@@ -81,34 +73,25 @@ const DESTINATION: Record<"telegram" | "slack" | "email", z.ZodType<string>> = {
   email: z.email().max(254),
 };
 
-const eventList = <T extends z.ZodType<string>>(event: T, max: number) =>
-  z
-    .array(event)
-    .min(1)
-    .max(max)
-    .refine((e) => new Set(e).size === e.length, { message: "each event at most once" });
-const destinationBase = {
+const destinationFields = {
   channel: z.enum(["telegram", "slack", "email"]),
   destination: z.string().max(254),
+  events: z
+    .array(AlertEvent)
+    .min(1)
+    .max(3)
+    .refine((e) => new Set(e).size === e.length, { message: "each event at most once" }),
   enabled: z.boolean(),
 };
 const destinationFits = (d: { channel: keyof typeof DESTINATION; destination: string }) =>
   DESTINATION[d.channel].safeParse(d.destination).success;
 const FITS = { message: "not a destination of this channel", path: ["destination"] };
-/** ADR-027 §2.1: the weekly e-mail goes to an `email` destination only. */
-const eventsFit = (d: { channel: keyof typeof DESTINATION; events: readonly string[] }) =>
-  d.channel === "email" || !d.events.includes("weekly_report");
-const EVENTS_FIT = { message: "weekly_report is for an email destination only", path: ["events"] };
 
-const RequestDestination = z
-  .object({ ...destinationBase, events: eventList(AlertEvent, 3) })
+const RequestDestination = z.object(destinationFields).strict().refine(destinationFits, FITS);
+const AnswerDestination = z
+  .object({ id: Uuid, ...destinationFields })
   .strict()
   .refine(destinationFits, FITS);
-const AnswerDestination = z
-  .object({ id: Uuid, ...destinationBase, events: eventList(AnswerAlertEvent, 4) })
-  .strict()
-  .refine(destinationFits, FITS)
-  .refine(eventsFit, EVENTS_FIT);
 
 /**
  * `PUT /v1/notifications/settings`: the whole object. Chat delivery is off by default and

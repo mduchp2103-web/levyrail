@@ -1421,8 +1421,8 @@ export interface components {
                 /** @enum {string} */
                 channel: "telegram" | "slack" | "email";
                 destination: string;
-                enabled: boolean;
                 events: ("anomaly_alert" | "kill_switch_on" | "verification_mismatch")[];
+                enabled: boolean;
             }[];
         };
         PutReportBrandingRequest: {
@@ -2576,8 +2576,8 @@ export interface components {
                 /** @enum {string} */
                 channel: "telegram" | "slack" | "email";
                 destination: string;
+                events: ("anomaly_alert" | "kill_switch_on" | "verification_mismatch")[];
                 enabled: boolean;
-                events: ("anomaly_alert" | "kill_switch_on" | "verification_mismatch" | "weekly_report")[];
             }[];
         };
         EmailCheckAccepted: {
