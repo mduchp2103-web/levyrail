@@ -179,10 +179,9 @@ export async function proposeManaged(
     dailyActionLimit: deps.dailyActionLimit,
     // No key made this proposal (#453): an operator did, from the worker group.
     apiKeyId: null,
-    refuseUnderKillSwitch: true,
   };
   const prepared = await withOrg(deps.db, args.org, (tx) =>
-    prepareProposal(tx, principal, input, t),
+    prepareProposal(tx, principal, { ...input, refuseUnderKillSwitch: true }, t),
   );
   const proposed =
     prepared.kind === "replay"
@@ -202,7 +201,14 @@ export async function proposeManaged(
           };
           const draft = await readProposalDraft(guarded, prepared);
           return withOrg(deps.db, args.org, (tx) =>
-            commitProposal(tx, principal, input, t, prepared, draft),
+            commitProposal(
+              tx,
+              principal,
+              { ...input, refuseUnderKillSwitch: true },
+              t,
+              prepared,
+              draft,
+            ),
           );
         })();
   return {
