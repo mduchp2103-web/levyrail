@@ -146,3 +146,14 @@ an anchor shows only that the JWS existed by the block's time once you have also
 transaction on chain, and it never turns an invalid signature into a valid one. `treeHash`,
 `inclusionPath` and `rootFromInclusionPath` are the RFC 9162 functions it uses. Receipts carry
 `anchors[]` only once anchoring runs on production.
+
+## Checking an anchor on chain
+
+`await checkAnchorOnChain(anchor, chainEntry, { rpcUrl, expectedAnchorAddress, from, until })`
+reads one entry of `anchor.chains[]` from a JSON-RPC endpoint you choose (ADR-023 §4.2) and checks,
+in order, that the transaction exists and is final, that the anchor address you trust sent it in
+a block inside that address's window (`from`, `until`: RFC 3339 times), that its data is exactly
+the record of the entry (`evmAnchorData` on Base, `solanaAnchorMemo` on Solana) and that it
+succeeded. It returns `anchored` (with `block_time` and `block`), `not_found`, `not_final`,
+`wrong_sender`, `wrong_data`, `failed_tx` or `source_error`. It only reads, never takes a URL from
+the receipt, and throws only for options out of form.
