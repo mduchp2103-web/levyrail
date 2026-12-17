@@ -299,6 +299,37 @@ def test_source_error(post: Any) -> None:
     assert on_base(base(), post=post) == "source_error"
 
 
+def _answers(edit: Callable[[dict[str, Any], bytes], bytes]) -> Any:
+    """A post that answers every call as the fake does, then lets `edit` change the answer."""
+    inner = fake_post(base())
+
+    def post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+        status, raw = inner(url, body, timeout)
+        return status, edit(json.loads(body), raw)
+
+    return post
+
+
+def test_an_answer_with_the_wrong_id_is_refused_though_its_result_is_right() -> None:
+    # Each method gets its own correct result; only the id is not the call's (C13 N1, #1565).
+    def next_id(call: dict[str, Any], raw: bytes) -> bytes:
+        return json.dumps({**json.loads(raw), "id": call["id"] + 1}).encode()
+
+    assert on_base(base(), post=_answers(next_id)) == "source_error"
+
+
+def test_a_valid_answer_over_the_body_cap_is_refused() -> None:
+    # Valid JSON with the right id and result, one byte over 4 MiB: only the cap refuses it
+    # (C13 N2, #1565); the real transport's own cap is the case of the local server below.
+    def padded(_call: dict[str, Any], raw: bytes) -> bytes:
+        head = raw[:-1] + b',"pad":"'
+        return head + b"a" * (4 * 1024 * 1024 + 1 - len(head) - 2) + b'"}'
+
+    assert len(padded({}, b'{"x":1}')) == 4 * 1024 * 1024 + 1
+    assert on_base(base(), post=_answers(padded)) == "source_error"
+    assert on_base(base(), post=_answers(lambda _c, raw: raw)) != "source_error"
+
+
 def test_source_error_quantity_and_answer_forms() -> None:
     assert on_base(base(eth_chainId="0x02105")) == "source_error"
     # an id of 1.0 is the number 1, as in JavaScript; a BOM is dropped, as `Response.text()` does
