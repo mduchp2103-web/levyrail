@@ -219,6 +219,53 @@ describePg("webhook delivery routes (§4.19, real Postgres)", () => {
     expect(await rows(b.t.org)).toEqual([]);
   });
 
+  it("resend finds its pair among 105 events written in one transaction (one timestamp), the lowest-sorting one too", async () => {
+    const a = await withEndpoint("ManyA");
+    const ids = Array.from({ length: 105 }, () => `execution:${randomUUID()}`);
+    await withOrg(pgx.app, a.t.org, async (tx) => {
+      for (const id of ids)
+        await enqueueEvent(
+          tx,
+          a.t.org,
+          { id, type: "action.execution", action_id: randomUUID() },
+          new Date("2026-12-17T10:00:00.123Z"), // what a producer using the transaction's now() leaves
+        );
+    });
+    const stamps = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select count(distinct created_at)::int as n from outbox_events where org_id = ${a.t.org}::uuid`,
+    );
+    expect(stamps[0]?.n).toBe(1);
+    const lowest = [...ids].sort()[0] ?? "";
+    await close(a.t.org, lowest, a.endpoint, "unknown", null);
+    const r = await call(a.p, "POST", resendPath(lowest), { endpoint_id: a.endpoint });
+    expect(r.status).toBe(202);
+    expect(WebhookDelivery.parse(await r.json())).toMatchObject({
+      event_id: lowest,
+      state: "pending",
+    });
+  });
+
+  it("resend: another org's event with one's own endpoint, and an event with no delivery to that endpoint, are the same 404", async () => {
+    const a = await withEndpoint("NfA");
+    const b = await withEndpoint("NfB");
+    const idA = await event(a.t.org);
+    await close(a.t.org, idA, a.endpoint, "unknown", null);
+    const foreignEvent = await call(b.p, "POST", resendPath(idA), { endpoint_id: b.endpoint });
+    expect([foreignEvent.status, await code(foreignEvent)]).toEqual([404, "not_found"]);
+
+    // B's event exists, but B's second endpoint was made after it: no delivery of that pair.
+    const idB = await event(b.t.org);
+    const second = await call(b.p, "POST", EP, {
+      url: "https://hooks.second.customer.io/in",
+      event_types: ["action.execution"],
+    });
+    const secondId = ((await second.json()) as { endpoint: { id: string } }).endpoint.id;
+    const none = await call(b.p, "POST", resendPath(idB), { endpoint_id: secondId });
+    expect([none.status, await code(none)]).toEqual([404, "not_found"]);
+    expect(await rows(a.t.org)).toHaveLength(2);
+  });
+
   it("list: newest first, paged without a repeat or a gap, errors closed, A's rows only; B cannot name A's endpoint", async () => {
     const a = await withEndpoint("LsA");
     const b = await withEndpoint("LsB");

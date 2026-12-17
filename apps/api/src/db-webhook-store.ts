@@ -3,7 +3,8 @@
 // functions read the org from the transaction setting, never from a value this store trusts. Creating
 // goes through `registerWebhookEndpoint` (the secret in the vault, then `create_webhook_endpoint()`
 // with its `created` event and the per-org caps) and switching through `set_webhook_endpoint_active()`;
-// this store adds no other writer. A refusal of the caps is `LRO01`; any other database error is left
+// the two person buttons go through `send_webhook_ping()` and `resend_webhook_delivery()`; this store
+// adds no other writer. A refusal of the caps is `LRO01`; any other database error is left
 // as an error (500), since the route has checked the same rules first.
 import {
   type Db,
@@ -22,6 +23,7 @@ import {
   TooManyWebhookEndpoints,
   WebhookEndpointInactive,
   WebhookRoleRefused,
+  type WebhookDeliveryCursor,
   type WebhookDeliveryStore,
   type WebhookStore,
 } from "./routes/webhook-store.js";
@@ -48,9 +50,13 @@ function hasMessage(e: unknown, text: string): boolean {
   return false;
 }
 
+/** The most pages `pairState` reads: 100 rows each, so one pair is searched among 5 000 events. */
+const PAIR_PAGES = 50;
+
 /**
- * The current row of one pair. The list is newest first by the event's time, so the page that holds
- * the pair starts just after that time (read from the org's own events).
+ * The current row of one pair. The list is newest first by the event's time, so the search starts
+ * just after that time (read from the org's own events) and pages on until the pair is found: many
+ * events can share one timestamp (one transaction writes them), so the pair may be on a later page.
  */
 async function pairState(
   tx: Db,
@@ -63,14 +69,23 @@ async function pairState(
        AND event ->> 'id' = ${eventId} LIMIT 1`);
   const first = rowsOf<{ created_at: Date | string }>(found)[0];
   if (first === undefined) return null;
+  const eventMs = new Date(first.created_at).getTime();
   // One millisecond past the event's time, since a JavaScript date has no microseconds.
-  const after = {
-    occurredAt: new Date(new Date(first.created_at).getTime() + 1),
+  let after: WebhookDeliveryCursor = {
+    occurredAt: new Date(eventMs + 1),
     eventId: "~",
     endpointId: "ffffffff-ffff-ffff-ffff-ffffffffffff",
   };
-  const rows = await webhookDeliveryStates(tx, { endpointId, limit: 20, after });
-  return rows.find((r) => r.eventId === eventId) ?? null;
+  for (let page = 0; page < PAIR_PAGES; page++) {
+    const rows = await webhookDeliveryStates(tx, { endpointId, limit: 100, after });
+    const hit = rows.find((r) => r.eventId === eventId);
+    if (hit !== undefined) return hit;
+    const last = rows[rows.length - 1];
+    // A short page is the end of the list; a row older than the event means the pair is not here.
+    if (rows.length < 100 || last === undefined || last.occurredAt.getTime() < eventMs) return null;
+    after = { occurredAt: last.occurredAt, eventId: last.eventId, endpointId: last.endpointId };
+  }
+  return null;
 }
 
 interface Row {
