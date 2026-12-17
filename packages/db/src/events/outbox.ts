@@ -146,21 +146,21 @@ export interface ClaimedDelivery {
   readonly attempt: number;
 }
 
-/** Seconds a claim holds a delivery before another worker may take it over. */
-export const CLAIM_LEASE_SECONDS = 300;
-
 /**
- * Takes up to `limit` due deliveries (FOR UPDATE SKIP LOCKED inside the database, across orgs),
- * so several workers never send the same one. Each claim is a new `claimed` row.
+ * Takes up to `limit` due deliveries across orgs (ADR-028 §2.5), so several workers never send the
+ * same one. Each claim is a new `claimed` row, committed before the request is made, and it is the
+ * record of the attempt: a claim whose lease (120 seconds, fixed in the function and not an
+ * argument) has ended is closed `unknown` / `lease_lost` and never claimed again. At most 20
+ * deliveries of one org are in flight; a delivery of an inactive endpoint is closed `failed` /
+ * `endpoint_inactive` with no request. Run it in a READ COMMITTED transaction (the default).
  */
 export async function claimDueDeliveries(
   db: Db,
   limit: number,
   now: Date,
-  leaseSeconds: number = CLAIM_LEASE_SECONDS,
 ): Promise<ClaimedDelivery[]> {
   const result: unknown = await db.execute(
-    sql`select * from claim_due_deliveries(${limit}::int, ${now.toISOString()}::timestamptz, ${leaseSeconds}::int)`,
+    sql`select * from claim_due_deliveries(${limit}::int, ${now.toISOString()}::timestamptz)`,
   );
   return (
     result as {
