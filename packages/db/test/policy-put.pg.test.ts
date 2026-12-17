@@ -124,7 +124,7 @@ describePg("PUT /v1/policy, the database part (ADR-026 §2.5, real Postgres)", (
       withOrg(app, a.org, (tx) =>
         insertPolicyVersionIf(tx, { ...input(a), createdByUserId: b.user, ifVersion: null }),
       ),
-    ).rejects.not.toBeInstanceOf(PolicyVersionConflict);
+    ).rejects.toThrow(/created_by_user_id/);
     expect(await versions(a)).toEqual([]);
   });
 
@@ -135,7 +135,17 @@ describePg("PUT /v1/policy, the database part (ADR-026 §2.5, real Postgres)", (
     const done = await withOrg(app, o.org, async (tx) => {
       const r = await first(tx);
       queued = second();
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      // Wait until the second connection is really blocked on a lock (up to 10 s), so this is not
+      // a race that passes by luck.
+      for (let i = 0; i < 400; i++) {
+        const [w] = await queryRows<{ n: number }>(
+          pgx.admin,
+          sql`select count(*)::int as n from pg_stat_activity
+               where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        if ((w?.n ?? 0) > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
       return r;
     });
     return { done, queued: await queued };

@@ -51,3 +51,13 @@ it("a stamped version one above the named one is stored, any other is a conflict
     ),
   ).rejects.toBeInstanceOf(PolicyVersionConflict);
 });
+
+it("a version that is not an integer of 1 or more, or null, is refused before anything is written", async () => {
+  for (const v of [0, -1, 1.5, Number.NaN]) {
+    const r = insertPolicyVersionIf(
+      fake(() => Promise.reject(new Error("must not be called"))),
+      { ...input, ifVersion: v },
+    );
+    await expect(r).rejects.toBeInstanceOf(RangeError);
+  }
+});
