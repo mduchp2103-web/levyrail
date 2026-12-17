@@ -219,6 +219,49 @@ describePg(
       expect(await forHost(b, "discord", GUILD(12))).toBeNull();
     });
 
+    it("erasure leaves nothing of the customer's in a set B account, in its provider's shape; the other tenant is untouched", async () => {
+      const [a, b] = await pair();
+      await connect(a, "hubspot", { providerAccountId: "12345678" });
+      await connect(a, "airtable", { allowedObjectIds: [BASE(1), BASE(2)] });
+      await connect(a, "mailchimp", mailchimp);
+      await bind(a, "discord", GUILD(1));
+      await bind(a, "teams", TENANT(1));
+      const bh = await connect(b, "hubspot", { providerAccountId: "12345678" });
+      const bd = await bind(b, "discord", GUILD(2));
+      const [p] = await admin<{ person: string }>(
+        sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`sb${n}@example.com`}) returning id)
+            insert into users (id, org_id, display_name, person_id)
+            select gen_random_uuid(), ${a.org}::uuid, 'Owner', p.id from p
+            returning person_id as person`,
+      );
+      if (p === undefined) throw new Error("no person");
+      await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [a.org]); // prettier-ignore
+      await pgx.adminPool.query("select * from erase_account($1::uuid, 'operator one', 'request #1', false)", [p.person]); // prettier-ignore
+      const rows = (o: string) =>
+        admin<Record<string, unknown>>(
+          sql`select provider, label, host, provider_account_id as acct, allowed_object_ids as ids, revoked_at is not null as revoked
+                from connector_accounts where org_id = ${o}::uuid order by provider`,
+        );
+      expect(await rows(a.org)).toEqual([
+        { provider: "airtable", label: "erased", host: null, acct: null, ids: ["app00000000000000"], revoked: true }, // prettier-ignore
+        { provider: "discord", label: "erased", host: "00000000000000000", acct: null, ids: null, revoked: true }, // prettier-ignore
+        { provider: "hubspot", label: "erased", host: null, acct: "0", ids: null, revoked: true },
+        { provider: "mailchimp", label: "erased", host: "zz0.api.mailchimp.com", acct: "0", ids: ["0"], revoked: true }, // prettier-ignore
+        { provider: "teams", label: "erased", host: "00000000-0000-0000-0000-000000000000", acct: null, ids: null, revoked: true }, // prettier-ignore
+      ]);
+      expect(await rows(b.org)).toEqual([
+        { provider: "discord", label: "Bot", host: GUILD(2), acct: null, ids: null, revoked: false },
+        { provider: "hubspot", label: "Main", host: null, acct: "12345678", ids: null, revoked: false },
+      ]);
+      expect(bh.providerAccountId).toBe("12345678");
+      expect(bd).toBeTruthy();
+      // outside an erasure the two fields never change, even on the revoke
+      await expectDbError(
+        admin(sql`update connector_accounts set provider_account_id = '1' where org_id = ${b.org}::uuid and provider = 'hubspot'`), // prettier-ignore
+        /the only change is the revoke/,
+      );
+    });
+
     it("connector_ids_ok: count, no null, distinct, each element's form, one dimension", async () => {
       const ok = async (ids: string) =>
       (await admin<{ r: boolean }>(sql.raw(`select connector_ids_ok(${ids}, '^[a-z]{1,3}$', 2) as r`)))[0]?.r; // prettier-ignore

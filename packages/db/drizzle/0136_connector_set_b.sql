@@ -12,6 +12,8 @@
 --   no secret and are bound by their own function (the next migration).
 -- * connector_secret_for(text, text) also returns the two fields: the worker reads the account's
 --   list from the row, never from a payload (rule 2).
+-- * Erasure: the new hosts get erased placeholders of their shape, and the erasure branch of
+--   the account guard replaces provider_account_id and allowed_object_ids as well.
 -- No new table, so no new RLS: the existing policies cover the new columns.
 CREATE FUNCTION connector_ids_ok(ids text[], pattern text, max int) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
@@ -132,3 +134,72 @@ $$;
 REVOKE ALL ON FUNCTION connector_secret_for(text, text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION connector_secret_for(text, text) TO levyrail_app;
+--> statement-breakpoint
+-- Erasure (0085, 0086): an erased account keeps nothing of the customer's and still has the shape
+-- its provider's CHECK asks for. Set B adds three hosts and two fields that name the customer's
+-- account at the provider (as the Slack workspace id of 0087 does).
+CREATE OR REPLACE FUNCTION connector_erased_host(p_provider text, p_id uuid, p_host text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT CASE WHEN p_host IS NULL THEN NULL
+              WHEN p_provider = 'search_console' THEN 'sc-domain:erased-' || p_id::text || '.invalid'
+              WHEN p_provider = 'mailchimp' THEN 'zz0.api.mailchimp.com'
+              WHEN p_provider = 'discord' THEN '00000000000000000'
+              WHEN p_provider = 'teams' THEN '00000000-0000-0000-0000-000000000000'
+              ELSE 'erased-' || p_id::text || '.myshopify.com' END
+$$;
+--> statement-breakpoint
+-- As in 0086; the erasure branch also replaces the account id and the allowed objects at the
+-- provider with placeholders of their provider's shape.
+CREATE OR REPLACE FUNCTION guard_connector_account() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'connector_accounts: a row is never deleted' USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.revoked_at IS NOT NULL THEN
+      RAISE EXCEPTION 'connector_accounts: a new account is live' USING ERRCODE = 'check_violation';
+    END IF;
+    IF (SELECT u.org_id FROM public.users u WHERE u.id = NEW.created_by_user_id) IS DISTINCT FROM NEW.org_id THEN
+      PERFORM public.reject_cross_org('created_by_user_id');
+    END IF;
+    NEW.created_at := clock_timestamp();
+    RETURN NEW;
+  END IF;
+  IF current_setting('levyrail.erasure', true) = 'on' THEN
+    IF EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = OLD.org_id)
+       AND NEW.label = 'erased'
+       AND NEW.host IS NOT DISTINCT FROM public.connector_erased_host(OLD.provider, OLD.id, OLD.host)
+       AND NEW.revoked_at IS NOT NULL
+       AND (OLD.revoked_at IS NULL
+            OR (NEW.revoked_at = OLD.revoked_at AND NEW.revoked_by_user_id = OLD.revoked_by_user_id))
+       AND (SELECT u.org_id FROM public.users u WHERE u.id = NEW.revoked_by_user_id) IS NOT DISTINCT FROM NEW.org_id
+       AND (to_jsonb(NEW) - 'label' - 'host' - 'revoked_at' - 'revoked_by_user_id')
+           = (to_jsonb(OLD) - 'label' - 'host' - 'revoked_at' - 'revoked_by_user_id') THEN
+      NEW.provider_account_id := CASE WHEN OLD.provider_account_id IS NOT NULL THEN '0' END;
+      NEW.allowed_object_ids := CASE WHEN OLD.allowed_object_ids IS NULL THEN NULL
+        WHEN OLD.provider = 'airtable' THEN ARRAY['app00000000000000'] ELSE ARRAY['0'] END;
+      RETURN NEW;
+    END IF;
+  END IF;
+  -- The one other change: a live search_console account is marked needs_reconnect, once, on
+  -- the database clock (ADR-011b §2.5). Nothing else of the row moves with it.
+  IF OLD.needs_reconnect_at IS NULL AND NEW.needs_reconnect_at IS NOT NULL
+     AND OLD.revoked_at IS NULL AND OLD.provider = 'search_console'
+     AND (to_jsonb(NEW) - 'needs_reconnect_at') = (to_jsonb(OLD) - 'needs_reconnect_at') THEN
+    NEW.needs_reconnect_at := clock_timestamp();
+    RETURN NEW;
+  END IF;
+  IF OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL
+     OR (to_jsonb(NEW) - 'revoked_at' - 'revoked_by_user_id')
+        IS DISTINCT FROM (to_jsonb(OLD) - 'revoked_at' - 'revoked_by_user_id') THEN
+    RAISE EXCEPTION 'connector_accounts: the only change is the revoke of a live account'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF (SELECT u.org_id FROM public.users u WHERE u.id = NEW.revoked_by_user_id) IS DISTINCT FROM NEW.org_id THEN
+    PERFORM public.reject_cross_org('revoked_by_user_id');
+  END IF;
+  NEW.revoked_at := clock_timestamp();
+  RETURN NEW;
+END
+$$;
