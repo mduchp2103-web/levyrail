@@ -1,5 +1,5 @@
 {
-  "id": "b5e57ee3-116a-4fa8-816f-6da1da0c133a",
+  "id": "b13dec57-0927-4e41-b0de-5fbe364465f2",
   "prevId": "2c5b548b-f4e3-418c-88d6-a3b51a6ef717",
   "version": "7",
   "dialect": "postgresql",
@@ -2420,7 +2420,7 @@
       "checkConstraints": {
         "auth_events_kind_known": {
           "name": "auth_events_kind_known",
-          "value": "\"auth_events\".\"kind\" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn', 'client_added', 'session_client_switched')"
+          "value": "\"auth_events\".\"kind\" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn', 'client_added', 'session_client_switched', 'user_linked')"
         },
         "auth_events_key_expiry_on_create": {
           "name": "auth_events_key_expiry_on_create",
@@ -2428,7 +2428,7 @@
         },
         "auth_events_kind_refs": {
           "name": "auth_events_kind_refs",
-          "value": "(\"auth_events\".\"kind\" NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched') OR \"auth_events\".\"user_id\" IS NOT NULL) AND (\"auth_events\".\"kind\" NOT IN ('api_key_created', 'api_key_revoked') OR \"auth_events\".\"api_key_id\" IS NOT NULL)"
+          "value": "(\"auth_events\".\"kind\" NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched', 'user_linked') OR \"auth_events\".\"user_id\" IS NOT NULL) AND (\"auth_events\".\"kind\" NOT IN ('api_key_created', 'api_key_revoked') OR \"auth_events\".\"api_key_id\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -10831,7 +10831,7 @@
         },
         "receipt_anchor_events_evidence": {
           "name": "receipt_anchor_events_evidence",
-          "value": "(\"receipt_anchor_events\".\"evidence\" IS NOT NULL) = (\"receipt_anchor_events\".\"state\" IN ('anchored', 'expired') OR (\"receipt_anchor_events\".\"state\" = 'failed' AND \"receipt_anchor_events\".\"reason\" IS NULL)) AND (\"receipt_anchor_events\".\"evidence\" IS NULL OR jsonb_typeof(\"receipt_anchor_events\".\"evidence\") = 'object')"
+          "value": "(\"receipt_anchor_events\".\"evidence\" IS NOT NULL) = (\"receipt_anchor_events\".\"state\" = 'anchored') AND (\"receipt_anchor_events\".\"evidence\" IS NULL OR jsonb_typeof(\"receipt_anchor_events\".\"evidence\") = 'object')"
         },
         "receipt_anchor_events_reason_state": {
           "name": "receipt_anchor_events_reason_state",

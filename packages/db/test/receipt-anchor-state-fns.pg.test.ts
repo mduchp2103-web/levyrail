@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0127 (ADR-023 PR 3b-ii(b), §5.3, §6, §6.1): record_anchor_state, the
+// REAL POSTGRES: migration 0128 (ADR-023 PR 3b-ii(b), §5.3, §6, §6.1): record_anchor_state, the
 // worker's changes of an anchor's state. Only levyrail_worker calls it, with a live claim of an
 // anchor_send or anchor_check job. The anchor tables are global and hold no tenant data; the
 // tenant case checks that an org's context (A and B) gives the API role nothing. Batches and
@@ -34,7 +34,7 @@ const sqlstate = async (p: Promise<unknown>): Promise<string> => {
   throw new Error("the call succeeded");
 };
 
-describePg("record_anchor_state (0127, real Postgres)", () => {
+describePg("record_anchor_state (0128, real Postgres)", () => {
   let pgx: FreshPostgres;
   const orgs = {} as Record<"A" | "B", string>;
   let day = 0;

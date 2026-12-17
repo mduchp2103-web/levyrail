@@ -1856,6 +1856,9 @@ export const AUTH_EVENT_KINDS = [
   // another client of the same account.
   "client_added",
   "session_client_switched",
+  // A person linked by an operator to an existing client org (packages/db/src/ops/link-person.ts):
+  // a user created outside sign-up, never an account of its own.
+  "user_linked",
 ] as const;
 
 /**
@@ -1883,10 +1886,11 @@ export const authEvents = pgTable(
       "auth_events_key_expiry_on_create",
       sql`${t.keyExpiresAt} IS NULL OR ${t.kind} = 'api_key_created'`,
     ),
-    // An event can be attributed: a sign-in or sign-out names its user, a key event its key.
+    // An event can be attributed: a sign-in, sign-out, client add or switch and a link name their
+    // user, a key event its key.
     check(
       "auth_events_kind_refs",
-      sql`(${t.kind} NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
+      sql`(${t.kind} NOT IN ('signed_in', 'signed_out', 'client_added', 'session_client_switched', 'user_linked') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
     ),
     index("auth_events_org_idx").on(t.orgId, t.occurredAt),
   ],
