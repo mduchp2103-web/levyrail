@@ -1,6 +1,6 @@
 // render.yaml and the managed proposal script (LEV-005, ADR-005 §2.10). Configuration only. Two-tenant data: N/A.
 // The script run from the worker's shell counts the org's daily actions against the API's own quota, so the
-// worker group must carry the same value as the API: if it did not, the script would use its default (100)
+// worker service must carry the same value as the API: if it did not, the script would use its default (100)
 // and a production org could exceed the 20 a day the API enforces. What is pinned: the entry exists on the
 // worker, is a literal the script accepts (`^[0-9]{1,6}$`), and equals the API's.
 import { readFileSync } from "node:fs";
