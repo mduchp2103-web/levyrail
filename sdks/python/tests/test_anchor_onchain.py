@@ -96,7 +96,7 @@ def base(**over: Any) -> Handler:
                 "status": "0x1",
                 "transactionHash": TX,
                 "blockHash": BLOCK_HASH,
-                "blockNumber": "0x64",
+                "blockNumber": tx["blockNumber"],
             }
         if method == "eth_getBlockByNumber":
             if params[0] == "finalized":
@@ -154,6 +154,7 @@ def test_base_anchored() -> None:
                     "status": "0x0",
                     "transactionHash": TX,
                     "blockHash": BLOCK_HASH,
+                    "blockNumber": "0x64",
                 }
             },
             "failed_tx",
@@ -215,9 +216,11 @@ def test_block_hash_string_and_year_9999() -> None:
             "status": "0x1",
             "transactionHash": TX,
             "blockHash": [BLOCK_HASH],
+            "blockNumber": "0x64",
         }
     )
-    assert on_base(as_list) == "not_final"
+    # a block hash out of shape is the source's fault (source_error), never "not final yet"
+    assert on_base(as_list) == "source_error"
 
     def late(ts: int) -> Handler:
         def handler(m: str, p: list[Any]) -> Any:
@@ -365,6 +368,7 @@ def solana(**over: Any) -> Handler:
         if method == "getTransaction":
             return {
                 "slot": 300,
+                "version": "legacy",
                 "transaction": {"signatures": [SIG], "message": message},
                 "meta": {"err": None, **over.get("meta", {})},
             }
@@ -532,3 +536,228 @@ def test_the_default_transport_posts_once_and_follows_no_redirect() -> None:
         "/moved application/json eth_chainId",
         "/down application/json eth_chainId",
     ]
+
+
+# The self-review of PR 2b (S1): each check below is pinned by a case that fails without it.
+def recording(handler: Handler, log: list[tuple[str, list[Any]]]) -> Handler:
+    def h(method: str, params: list[Any]) -> Any:
+        log.append((method, params))
+        return handler(method, params)
+
+    return h
+
+
+def sol_tx(patch: Callable[[dict[str, Any]], None]) -> Handler:
+    t = json.loads(json.dumps(solana()("getTransaction", [])))
+    patch(t)
+    return solana(getTransaction=t)
+
+
+def _msg(t: dict[str, Any]) -> dict[str, Any]:
+    message: dict[str, Any] = t["transaction"]["message"]
+    return message
+
+
+def _receipt(**over: Any) -> dict[str, Any]:
+    return {
+        "status": "0x1",
+        "transactionHash": TX,
+        "blockHash": BLOCK_HASH,
+        "blockNumber": "0x64",
+        **over,
+    }
+
+
+def _reread(block: dict[str, Any]) -> Handler:
+    def h(m: str, p: list[Any]) -> Any:
+        if m == "eth_getBlockByNumber" and p[0] != "finalized":
+            return block
+        return base()(m, p)
+
+    return h
+
+
+def test_calls_on_base() -> None:
+    log: list[tuple[str, list[Any]]] = []
+    assert on_base(recording(base(), log)) == "anchored"
+    assert log == [
+        ("eth_chainId", []),
+        ("eth_getTransactionByHash", [TX]),
+        ("eth_getTransactionReceipt", [TX]),
+        ("eth_getBlockByNumber", ["finalized", False]),
+        ("eth_getBlockByNumber", ["0x64", False]),
+    ]
+
+
+def test_calls_on_solana() -> None:
+    log: list[tuple[str, list[Any]]] = []
+    assert on_solana(recording(solana(), log)) == "anchored"
+    assert log == [
+        ("getGenesisHash", []),
+        (
+            "getTransaction",
+            [
+                SIG,
+                {
+                    "encoding": "jsonParsed",
+                    "commitment": "finalized",
+                    "maxSupportedTransactionVersion": 0,
+                },
+            ],
+        ),
+        ("getBlockTime", [300]),
+    ]
+    missing: list[tuple[str, list[Any]]] = []
+    gone = solana(getTransaction=None, getSignatureStatuses={"value": [None]})
+    assert on_solana(recording(gone, missing)) == "not_found"
+    assert missing[-1] == ("getSignatureStatuses", [[SIG], {"searchTransactionHistory": True}])
+
+
+@pytest.mark.parametrize(
+    ("handler", "want"),
+    [
+        (base(eth_getTransactionReceipt=_receipt(blockHash="0x" + "12" * 32)), "not_final"),
+        (base(eth_getTransactionReceipt=_receipt(blockNumber="0x65")), "source_error"),
+        (base(eth_getTransactionReceipt="x"), "source_error"),
+        (
+            base(
+                eth_getTransactionReceipt={
+                    "transactionHash": TX,
+                    "blockHash": BLOCK_HASH,
+                    "blockNumber": "0x64",
+                }
+            ),
+            "source_error",
+        ),
+        (_reread({"number": "0x999", "hash": BLOCK_HASH, "timestamp": hex(TIME)}), "source_error"),
+        (_reread({"number": "0x64", "timestamp": hex(TIME)}), "source_error"),
+        (base(tx={"from": 1}), "source_error"),
+        (base(tx={"value": "1"}), "source_error"),
+        (base(tx={"input": "0xzz"}), "source_error"),
+        # the order of ADR-023 §4.2: sender before data before success
+        (
+            base(
+                tx={"from": "0x" + "aa" * 20, "to": "0x" + "aa" * 20, "value": "0x1"},
+                eth_getTransactionReceipt=_receipt(status="0x0"),
+            ),
+            "wrong_sender",
+        ),
+        (
+            base(tx={"value": "0x1"}, eth_getTransactionReceipt=_receipt(status="0x0")),
+            "wrong_data",
+        ),
+    ],
+    ids=[
+        "receipt in another block",
+        "receipt of another block number",
+        "receipt a string",
+        "receipt without status",
+        "re-read block of another number",
+        "re-read block without hash",
+        "sender not a string",
+        "value not a quantity",
+        "data not hex",
+        "sender before data before success",
+        "data before success",
+    ],
+)
+def test_base_pinned(handler: Handler, want: str) -> None:
+    assert on_base(handler) == want
+
+
+def _set(path: str, value: Any) -> Callable[[dict[str, Any]], None]:
+    def patch(t: dict[str, Any]) -> None:
+        if path == "signatures":
+            t["transaction"]["signatures"] = value
+        elif path in ("version",):
+            t[path] = value
+        elif path == "meta":
+            t["meta"] = value
+        elif path == "inner":
+            t["meta"]["innerInstructions"] = value
+        elif path == "memo_accounts":
+            _msg(t)["instructions"][1]["accounts"] = value
+        elif path == "v0_lookups":
+            t["version"] = 0
+            _msg(t)["addressTableLookups"] = value
+        else:
+            _msg(t)[path] = value
+
+    return patch
+
+
+@pytest.mark.parametrize(
+    ("handler", "want"),
+    [
+        (sol_tx(_set("signatures", ["4" * 87])), "source_error"),
+        (
+            sol_tx(_set("accountKeys", [{"pubkey": SOL_ADDR, "signer": False, "writable": True}])),
+            "wrong_sender",
+        ),
+        (sol_tx(_set("accountKeys", [SOL_ADDR])), "source_error"),
+        (sol_tx(_set("instructions", {})), "source_error"),
+        (sol_tx(_set("meta", {})), "source_error"),
+        (sol_tx(_set("version", 7)), "source_error"),
+        (sol_tx(_set("version", True)), "source_error"),
+        (sol_tx(_set("v0_lookups", [{"accountKey": SOL_ADDR}])), "wrong_data"),
+        (sol_tx(_set("v0_lookups", [])), "anchored"),
+        (sol_tx(_set("memo_accounts", [SOL_ADDR])), "wrong_data"),
+        (sol_tx(_set("inner", [{"index": 1, "instructions": []}])), "wrong_data"),
+        (solana(getTransaction=None, getSignatureStatuses={"value": ["x"]}), "source_error"),
+    ],
+    ids=[
+        "another first signature",
+        "payer did not sign",
+        "keys as strings",
+        "instructions not a list",
+        "meta without err",
+        "version 7",
+        "version True",
+        "v0 with a lookup table",
+        "v0 without one",
+        "memo with account keys",
+        "inner instruction",
+        "status entry not an object",
+    ],
+)
+def test_solana_pinned(handler: Handler, want: str) -> None:
+    assert on_solana(handler) == want
+
+
+def test_solana_until() -> None:
+    until = datetime.fromtimestamp(TIME - 1, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    assert on_solana(solana(), until=until) == "wrong_sender"
+
+
+def test_source_error_jsonrpc_and_bytes() -> None:
+    def rewrite(edit: Callable[[bytes], bytes]) -> Any:
+        inner = fake_post(base())
+
+        def post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+            status, raw = inner(url, body, timeout)
+            return status, edit(raw)
+
+        return post
+
+    assert on_base(base(), post=rewrite(lambda b: b.replace(b'"2.0"', b'"1.0"'))) == "source_error"
+    assert on_base(base(), post=rewrite(lambda b: b[:-1] + b"\xff}")) == "source_error"
+
+
+def test_post_out_of_form_raises() -> None:
+    pending = {"chain": BASE, "tx": None, "status": "pending", "block": None, "block_time": None}
+    with pytest.raises(TypeError):
+        check_anchor_on_chain(
+            ANCHOR,
+            pending,
+            rpc_url="https://rpc.example",
+            expected_anchor_address=ADDR,
+            from_=FROM,
+            post="x",  # type: ignore[arg-type]
+        )
+
+
+def test_record_refuses_a_size_past_32_bits() -> None:
+    from dataclasses import replace
+
+    with pytest.raises(ValueError):
+        evm_anchor_data(replace(ENTRY, tree_size=2**32))
