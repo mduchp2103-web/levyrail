@@ -21,6 +21,8 @@ export type SignatureVerdict =
       readonly retired: boolean;
       /** An older version's only signature used a key since revoked. */
       readonly earlierRevoked?: boolean;
+      /** The receipt shows a target host that the signed payload does not hold. */
+      readonly hostUnsigned?: boolean;
     }
   | { readonly kind: "key_revoked"; readonly revokedOn: string }
   /** `invalid_signature`, `malformed`, `wrong_issuer`, `unknown_kid`, `payload_mismatch`. */
@@ -82,6 +84,12 @@ function words(v: SignatureVerdict) {
             <>
               {" "}
               <span>Note: an earlier version's signature used a revoked key.</span>
+            </>
+          )}
+          {v.hostUnsigned === true && (
+            <>
+              {" "}
+              <span>The target shown is not part of the signature.</span>
             </>
           )}
         </>

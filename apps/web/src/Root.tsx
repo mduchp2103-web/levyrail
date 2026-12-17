@@ -5,6 +5,7 @@ import { createApiClient } from "./api.js";
 import { PlanReservationPage } from "./PlanReservation.js";
 import { PublicMetricsPage } from "./PublicMetrics.js";
 import { PublicReceiptFrame, PublicReceiptPage } from "./PublicReceipt.js";
+import { receiptSignatureCheck } from "./receipt-check.js";
 import { usePath } from "./router.js";
 import { turnstileCheck } from "./turnstile.js";
 
@@ -79,7 +80,13 @@ function Screens({
     const encoded = /^\/r\/([^/]+)$/.exec(path)?.[1];
     try {
       if (encoded !== undefined)
-        return <PublicReceiptPage client={anonymous} publicId={decodeURIComponent(encoded)} />;
+        return (
+          <PublicReceiptPage
+            client={anonymous}
+            publicId={decodeURIComponent(encoded)}
+            signatureCheck={receiptSignatureCheck()}
+          />
+        );
     } catch {
       // A malformed escape is not an id.
     }
