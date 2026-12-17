@@ -589,7 +589,7 @@ counts and Levyrail's own transactions.
 | Table                     | `levyrail_api`               | `levyrail_worker`           | ops role (§6.1) |
 | ------------------------- | ---------------------------- | --------------------------- | --------------- |
 | `receipt_anchor_batches`  | `SELECT`                     | `SELECT`                    | owner (§6.1)    |
-| `receipt_anchor_leaves`   | `SELECT`, own org only (RLS) | none (owner functions only) | none            |
+| `receipt_anchor_leaves`   | `SELECT`, own org only (RLS) | own org, inherited (§6.1)   | none            |
 | `receipt_anchor_attempts` | none                         | none (owner functions only) | owner (§6.1)    |
 | `receipt_anchor_events`   | none (the receipt function)  | none (owner functions only) | owner (§6.1)    |
 
@@ -753,6 +753,13 @@ receipt field and nothing on chain.
   | `not_found`, `sources_disagree`            | `pending` or `unknown` |
   | `manual_rebroadcast`, `manual_replacement` | `sent`                 |
 
+- **The worker reads leaves as the API role does.** `levyrail_worker` is a member of `levyrail_app`
+  (0107) and inherits its `SELECT` on `receipt_anchor_leaves` under the same policy: the rows of the
+  org its transaction's context names, and none with no context. A grant cannot be taken from one
+  member only, and 0114 records the same for `receipt_signatures`. The worker's anchoring writes
+  still go through the owner functions only.
+- **`tree_size` is 16 to 2^20** (§2.2, §2.3: at most 2^20 leaves, padded to a power of two of at
+  least 16), so a path holds 4 to 20 hashes (128 to 640 bytes). The schema checks both bounds.
 - **`seq` counts per batch, across its chains**, so `record_anchor_state` locks the batch before it
   writes (PR 3b): the Base and Solana jobs of one batch may record at the same time.
 
