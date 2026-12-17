@@ -2003,11 +2003,13 @@ The **body** is at most 4 KiB, with these fields and no others:
   `FAILED` or `UNKNOWN`) and `action.verification` (`VERIFIED`, `FAILED` or `UNKNOWN`) add
   `action_id`, `action_type`, `state` and `receipt_url`.
 - `action.verification_mismatch` adds `action_id`, `claimed_by` (`report` or `dispatch`),
-  `failed_checks` (the closed ids of the checks that failed, never a value) and `receipt_url`.
+  `failed_checks` (1 to 32 closed ids of the checks that failed, each once, never a value) and
+  `receipt_url`.
 - `kill_switch.changed` adds `kill_switch_id`, `scope` (`org`, `api_key` or `global`) and `state`
   (`on` or `off`). A `global` switch reaches each covered org as its own event, with its own id.
 - `webhook.ping` adds nothing.
-- `receipt_url` is the dashboard address of the receipt and shows nothing without a sign-in. No
+- `receipt_url` is the dashboard address of the receipt (https with no user, query or fragment,
+  at most 512 characters) and shows nothing without a sign-in. No
   body holds a payload, content, title, target host or URL, cost, a person's name or address, an
   agent's name, a note or an error text.
 - Events are not ordered: a receiver orders by `occurred_at` and reads the action for its current

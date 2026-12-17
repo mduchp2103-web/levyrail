@@ -25,6 +25,7 @@ import {
 } from "./credentials.js";
 import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
+import { resendMailSender } from "./resend-mail.js";
 import { type ChatSendSettings, type WebhookSendSettings, runLoop } from "./loop.js";
 import { sendWebhooks, webhookPoster } from "./webhook-send.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
@@ -194,10 +195,20 @@ export async function main(
  * prompt whose action is decided (0103): it ends `channel_not_available`.
  */
 export function chatSendSettings(
-  config: Pick<WorkerConfig, "chatSender">,
+  config: Pick<WorkerConfig, "chatSender"> & Partial<Pick<WorkerConfig, "emailSender">>,
   fetchFn?: typeof fetch,
 ): ChatSendSettings {
   const c = config.chatSender;
+  const m = config.emailSender ?? null;
+  // Weekly report e-mails (ADR-027 §2.5): without a provider the row ends `channel_not_available`.
+  const email =
+    m === null
+      ? undefined
+      : resendMailSender({
+          apiKey: m.apiKey,
+          from: m.from,
+          ...(fetchFn === undefined ? {} : { fetch: fetchFn }),
+        });
   const telegram =
     c === null
       ? undefined
@@ -206,13 +217,14 @@ export function chatSendSettings(
     c === null
       ? undefined
       : telegramEditor(c.telegramBotToken, fetchFn === undefined ? {} : { fetch: fetchFn });
-  const dashboardOrigin = c?.appOrigin ?? "";
+  // Both come from LEVYRAIL_APP_ORIGIN (a config of the chat or the e-mail sender requires it).
+  const dashboardOrigin = c?.appOrigin ?? m?.appOrigin ?? "";
   // The edits of decided prompts (0103) ride in the same single-flight pass, after the sends:
   // they never fail the pass and log their own counts.
   return {
     run: async (db) => {
       try {
-        return await sendChatDeliveries({ db, telegram, dashboardOrigin });
+        return await sendChatDeliveries({ db, telegram, email, dashboardOrigin });
       } finally {
         await editPassLogged({ db, telegram: editor });
       }

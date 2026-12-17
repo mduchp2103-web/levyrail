@@ -62,6 +62,16 @@ the names an agent actually sees.
 
 - The six plain actions take the MCP tools' input schemas from one shared module, so the two cannot
   drift. A test runs both against the same mock and requires the same answers.
+  - The MCP server uses zod 4 and AgentKit zod 3, and a schema of one major is not a schema of the
+    other. So the module, `TOOL_INPUTS` in `@levyrail/sdk`, states each input once as **data**:
+    field names, types, patterns, bounds, whether optional, descriptions, and the object checks
+    (such as "items only with `state` `reported`"). It imports no zod.
+  - One builder per zod major turns that data into schemas with the `z` it is given: zod 4 in the
+    MCP server, zod 3 in this package.
+  - A test builds both from the module and requires that they accept and refuse the same table of
+    inputs, bounds included, and that their JSON Schemas are equal after a stable key sort. Money is
+    never a number in either builder: an amount is a decimal string of micro-units, and a JSON
+    number in its place is refused by both (rule 1).
 - `report_result` refuses an `x402.payment` action and names `pay_x402`. Such an action is reported
   only by `pay_x402`, which holds its token and sends the full `x402` block (ADR-009 §2.6).
 
