@@ -1,9 +1,19 @@
-/* The Webhooks page (WebhookEndpoints, WebhookDeliveries). A URL or an event id is one long word of
-   up to ~60 characters: unlike the table's short codes it breaks anywhere, so it never sets a
-   column's width and the state stays in view on a phone. */
+/* The Webhooks page (WebhookEndpoints, WebhookDeliveries). Cards carry no outer margin: the page
+   spaces them. */
+.webhooks {
+  display: grid;
+  gap: var(--lr-space-6);
+}
+/* A full URL is one long word: it breaks anywhere, so it never sets a column's width. An event id
+   breaks at its hyphens; a host stays on one line. */
 .webhooks .lr-table.lr-table td code {
   white-space: normal;
+}
+.webhooks .lr-table.lr-table td code.webhook-url {
   overflow-wrap: anywhere;
+}
+.webhooks .webhook-host {
+  white-space: nowrap;
 }
 .webhooks .lr-table.lr-table ul {
   margin: 0;

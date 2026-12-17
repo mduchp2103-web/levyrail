@@ -155,7 +155,7 @@ export function WebhookEndpoints({
           {e.url !== `https://${hostOf(e.url)}` && (
             <>
               <br />
-              <code>{e.url}</code>
+              <code className="webhook-url">{e.url}</code>
             </>
           )}
         </>

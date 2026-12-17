@@ -248,7 +248,11 @@ export function WebhookDeliveries({
         </>
       ),
     },
-    { key: "endpoint", header: "Endpoint", cell: (d) => hostFor(d.endpoint_id) },
+    {
+      key: "endpoint",
+      header: "Endpoint",
+      cell: (d) => <span className="webhook-host">{hostFor(d.endpoint_id)}</span>,
+    },
     {
       key: "state",
       header: "State",
