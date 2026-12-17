@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import type { Kek } from "../pii/crypto.js";
 import { readPii, storePii } from "../pii/vault.js";
-import { outboxDeliveries, outboxEvents, webhookEndpoints } from "../schema.js";
+import { type DeliveryError, outboxDeliveries, outboxEvents, webhookEndpoints } from "../schema.js";
 import { withOrg } from "../tenancy.js";
 
 /** A CloudEvent as stored: JSON with at least `id` and `type`. */
@@ -49,34 +49,43 @@ export interface RegisteredEndpoint {
   readonly secret: string;
 }
 
-/** Registers an https endpoint with a fresh Standard Webhooks secret. `*` = every event type. */
+/**
+ * Registers an https endpoint with a fresh Standard Webhooks secret, for `userId`, a user of the
+ * org (ADR-028 §2.5). The secret goes to the vault under `webhook:<id>`, then
+ * `create_webhook_endpoint()` stores the endpoint and its `created` event under the org's caps.
+ * Run it inside one transaction (`withOrg`), so a refusal leaves no secret behind.
+ */
 export async function registerWebhookEndpoint(
   db: Db,
   kek: Kek,
   orgId: string,
   url: string,
   eventTypes: readonly string[],
+  userId: string,
 ): Promise<RegisteredEndpoint> {
   if (!/^https:\/\/\S+$/.test(url)) throw new RangeError("webhook url must be https");
-  if (eventTypes.length === 0) throw new RangeError("at least one event type (or '*')");
+  if (eventTypes.length === 0) throw new RangeError("at least one event type");
   const id = uuidv7();
   const secret = `whsec_${randomBytes(32).toString("base64")}`;
   const secretPiiId = await storePii(db, kek, orgId, `webhook:${id}`, "webhook_secret", secret);
-  await db
-    .insert(webhookEndpoints)
-    .values({ id, orgId, url, secretPiiId, eventTypes: [...eventTypes] });
+  await db.execute(
+    sql`select create_webhook_endpoint(${id}::uuid, ${orgId}::uuid, ${userId}::uuid, ${url}, array(select jsonb_array_elements_text(${JSON.stringify(eventTypes)}::jsonb)), ${secretPiiId}::uuid)`,
+  );
   return { id, secret };
 }
 
-/** Turns an endpoint on or off (logged). Returns false if it was already in that state. */
+/**
+ * Turns an endpoint on or off for `userId`, a user of its org (logged with the database's time).
+ * Returns false if it was already in that state. A sixth active endpoint is refused (`LRH01`).
+ */
 export async function setWebhookEndpointActive(
   db: Db,
   endpointId: string,
+  userId: string,
   active: boolean,
-  at: Date = new Date(),
 ): Promise<boolean> {
   const result: unknown = await db.execute(
-    sql`select set_webhook_endpoint_active(${endpointId}::uuid, ${active}, ${at.toISOString()}::timestamptz) as changed`,
+    sql`select set_webhook_endpoint_active(${endpointId}::uuid, ${userId}::uuid, ${active}) as changed`,
   );
   return (result as { rows: { changed: boolean }[] }).rows[0]?.changed === true;
 }
@@ -237,12 +246,14 @@ export async function deliver(
     secrets: [prepared.secret],
   });
   let statusCode: number | null = null;
-  let error: string | null = null;
+  // A closed code only (ADR-028 §2.5; the CHECK of 0123), never the receiver's or the
+  // transport's text. The classification of §2.5 comes with the bounded sender (step 4).
+  let error: DeliveryError | null = null;
   try {
     statusCode = (await send({ url: prepared.ep.url, headers, body })).status;
-    if (statusCode < 200 || statusCode >= 300) error = `HTTP ${String(statusCode)}`;
+    if (statusCode < 200 || statusCode >= 300) error = "http";
   } catch (e) {
-    error = (e instanceof Error ? e.message : "send failed").slice(0, 200);
+    error = e instanceof Error && e.name === "TimeoutError" ? "timeout" : "connect";
   }
   let status: DeliveryOutcome = "delivered";
   let nextAttemptAt: Date | null = null;
