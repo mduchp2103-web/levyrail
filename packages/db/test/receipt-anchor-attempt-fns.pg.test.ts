@@ -297,6 +297,25 @@ describePg("receipt anchor nonce and attempt functions (0124, real Postgres)", (
     expect((await row(await attempt(j3, BASE, { from, nonce: 1n, finalized: 1n })))?.nonce).toBe("1"); // prettier-ignore
   });
 
+  it("Base: `expired` is not final (a Base transaction can land while its nonce is unused)", async () => {
+    const from = evm();
+    const b1 = await batch();
+    const j1 = await claimed(b1, BASE);
+    const a1 = await attempt(j1, BASE, { from, nonce: 0n, finalized: 0n });
+    const before = await nextNonce(await claimed(await batch(), BASE), from, 0n);
+    await event(b1, BASE, "expired", { attempt_id: a1 });
+    // LRA01 on its (batch, chain), LRA02 on its address, and the nonce does not move.
+    expect(await sqlstate(attempt(await claimed(b1, BASE), BASE, { from: evm(), nonce: 0n, finalized: 0n }))).toBe("LRA01"); // prettier-ignore
+    const j2 = await claimed(await batch(), BASE);
+    expect(await sqlstate(attempt(j2, BASE, { from, nonce: 1n, finalized: 0n }))).toBe("LRA02");
+    expect(await nextNonce(j2, from, 0n)).toBe(before);
+    // On Solana an `expired` attempt is final: a new attempt on that (batch, chain) is accepted.
+    const b2 = await batch();
+    const s1 = await attempt(await claimed(b2, SOLANA), SOLANA, { from: b58(44) });
+    await event(b2, SOLANA, "expired", { attempt_id: s1 });
+    expect(await attempt(await claimed(b2, SOLANA), SOLANA, { from: b58(44) })).not.toBe("");
+  });
+
   it("final: once a (batch, chain) is anchored, a person's replacement that did not land is final too", async () => {
     const from = evm();
     const b = await batch();

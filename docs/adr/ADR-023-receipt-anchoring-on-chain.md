@@ -752,7 +752,8 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   | `LRA03` | `anchor_key_alert`       | Base: a `nonce_consumed` of the address has no `key_alert_cleared` after it              |
   | `LRA05` | `anchor_nonce_stale`     | Base: `nonce` is not the next one (checked first, so a stale read never raises an alert) |
   | `LRA04` | `anchor_key_nonce_ahead` | Base: `finalized_nonce` is above the next one; nothing is inserted (§5.3 item 7)         |
-  - **An attempt is final** once an event about it is `anchored`, `expired` or `failed`; or its
+  - **An attempt is final** once an event about it is `anchored` or `failed`, or `expired` on
+    Solana only (a Base transaction has no expiry a read can prove, §5.3 item 4); or its
     `(batch, chain)` is `anchored`; or, on Base, another attempt on its nonce (chain, address,
     nonce) is `anchored` or `failed`, since the nonce is used and this one can never land. A
     `key_alert_cleared` is a person's acknowledgement, never an outcome, whatever attempt it names.
