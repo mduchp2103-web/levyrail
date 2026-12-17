@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
+import { Loading, LoadFailed } from "./PageState.js";
 import type { RenderedTemplate } from "./PolicyTemplates.js";
 import type { PolicyApi, PolicyVersion } from "./policy.js";
 import type { PolicyPreview, PolicyPreviewApi } from "./policy-preview.js";
@@ -220,13 +221,19 @@ export function TemplateReview({
     }
   };
 
-  if (phase.kind === "reading") return <p role="status">Reading the current policy…</p>;
+  if (phase.kind === "reading") return <Loading>Reading the current policy…</Loading>;
   if (phase.kind === "read_failed")
     return (
       <>
-        <p role="alert" ref={said as React.RefObject<HTMLParagraphElement>} tabIndex={-1}>
-          The current policy could not be read, so nothing can be compared or saved.
-        </p>
+        <div ref={said as React.RefObject<HTMLDivElement>} tabIndex={-1}>
+          <LoadFailed
+            onRetry={() => {
+              read(epoch.current);
+            }}
+          >
+            Could not read the current policy, so nothing can be compared or saved.
+          </LoadFailed>
+        </div>
         <button type="button" onClick={onBack}>
           Change the template
         </button>
@@ -283,7 +290,7 @@ export function TemplateReview({
         </>
       )}
       <h3>The last 30 days under the new policy</h3>
-      {draft.kind === "loading" && <p role="status">Reading the preview…</p>}
+      {draft.kind === "loading" && <Loading>Reading the preview…</Loading>}
       {draft.kind === "refused" && <p>{draft.words}</p>}
       {draft.kind === "ready" && (
         <>

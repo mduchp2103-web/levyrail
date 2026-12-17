@@ -469,4 +469,15 @@ describe("template review: independent review fixes at 7c8b41b", () => {
       }),
     ).toBe("a49b9ba1fa7025e35c31537c15c5fe1c547afe529ab9f5a5a6efe1421bff560e");
   });
+
+  it("a failed read of the policy: Try again reads it again and reaches the review", async () => {
+    const getPolicy = vi.fn<() => Promise<PolicyVersion>>();
+    getPolicy.mockRejectedValueOnce(new TypeError("network")).mockResolvedValue(v(7, ["a"]));
+    render(<TemplateReview {...props({ policy: { getPolicy } })} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not read the current policy");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await saveButton()).toBeTruthy();
+    expect(getPolicy).toHaveBeenCalledTimes(2);
+  });
 });
