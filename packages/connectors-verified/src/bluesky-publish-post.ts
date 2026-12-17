@@ -48,7 +48,7 @@ const HASH = /^[0-9a-f]{64}$/;
 /** SHA-256 of the empty text: a post with no text cannot be planned (spec §1). */
 const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\^@-\^_\u007f-\^_]/;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 const POST_URI = /^at:\/\/(did:[^/]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._:~-]{1,512})$/;
 
 /**
