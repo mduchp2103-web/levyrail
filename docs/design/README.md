@@ -40,3 +40,14 @@ but the tokens and `color-scheme`.
 5. No layout shift: reserve the space of anything that loads (Skeleton has the final size).
 6. A busy `Button` (`loading`) stays focusable and ignores presses; it is not announced by itself,
    so the screen says what is happening in its own status line (`role="status"`).
+
+## Components
+
+`apps/web/src/ui/`; the dev-only gallery is `apps/web/gallery.html` (`VITE_LEVYRAIL_FAKE_API=1 pnpm --filter @levyrail/web dev`).
+
+- **Table**: named by its `caption`; a Tab stop even when it fits (the app's rule for scrollable
+  regions). While `rows` is undefined its placeholder rows are hidden from assistive technology, so
+  the screen adds its own status line ("Loading…", `role="status"`). With no rows it shows `empty`,
+  by default "Nothing here yet.".
+- **Toast**: `useToast()` under one `ToastProvider`. A confirmation only; anything a person must act
+  on stays on the page. A danger toast stays until closed.
