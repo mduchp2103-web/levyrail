@@ -387,6 +387,7 @@ describePg("receipt signing jobs (0115, real Postgres)", () => {
       // A token that lapses at once; its expiry job ends the execution UNKNOWN.
       const s = await startDelegated(app, t, t.keys[1], { token: false });
       const name = `late${String(++n)}`;
+      const expiresAt = new Date(Math.floor(Date.now() / 1000) * 1000 + 2000);
       await withOrg(app, t.org, (tx) =>
         issueExecutionToken(tx, {
           actionId: s.action,
@@ -394,11 +395,11 @@ describePg("receipt signing jobs (0115, real Postgres)", () => {
           apiKeyId: s.key,
           kid: "k1",
           tokenHash: s.tokenHash,
-          expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 1000),
+          expiresAt,
           idempotencyKey: `issue:${name}`,
         }),
       );
-      await new Promise((r) => setTimeout(r, 1_100));
+      await new Promise((r) => setTimeout(r, Math.max(0, expiresAt.getTime() - Date.now()) + 100));
       await withOrg(app, t.org, (tx) =>
         tx.execute(sql`select expire_execution_token(${s.action}::uuid)`),
       );

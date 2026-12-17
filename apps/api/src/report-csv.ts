@@ -16,7 +16,7 @@
 /** A cell of the export. `null` is an empty field; a boolean is `true` or `false`. */
 export type CsvCell = string | boolean | null;
 
-const BOM = "\uFEFF";
+export const BOM = "\uFEFF";
 const REPLACEMENT = "\uFFFD";
 
 // U+0000-U+0008, U+000A-U+001F (tab U+0009 stays), U+007F-U+009F, U+061C, U+200E, U+200F,
@@ -51,12 +51,36 @@ export function csvField(cell: CsvCell): string {
  * that does not have as many cells as the header is a defect and throws, never a misaligned file.
  */
 export function writeCsv(header: readonly string[], rows: readonly (readonly CsvCell[])[]): string {
-  const line = (cells: readonly CsvCell[]): string => cells.map(csvField).join(",");
   rows.forEach((r, i) => {
     if (r.length !== header.length)
       throw new RangeError(
         `csv row ${String(i)} has ${String(r.length)} cells, the header ${String(header.length)}`,
       );
   });
-  return BOM + [line(header), ...rows.map(line)].join("\r\n");
+  return BOM + [csvLine(header), ...rows.map(csvLine)].join("\r\n");
+}
+
+/** One row, every field through `csvField`, without its line break. */
+export function csvLine(cells: readonly CsvCell[]): string {
+  return cells.map(csvField).join(",");
+}
+
+/**
+ * The two cost cells of a row: the amount (an integer string of micro-units) and its currency.
+ * `cost_currency` is empty exactly when the amount is (ADR-027 §2.8): an unknown cost is two empty
+ * cells beside `cost_state` `pending`, never `0` (hard rule 7), and an amount without a currency
+ * is a defect.
+ */
+export function costCells(
+  amountMicros: string | null,
+  currency: string | null,
+): readonly [string | null, string | null] {
+  if (amountMicros === null) {
+    if (currency !== null) throw new RangeError("a currency without an amount");
+    return [null, null];
+  }
+  if (!/^(0|[1-9][0-9]{0,29})$/.test(amountMicros))
+    throw new RangeError("an amount is a whole number of micro-units, as a string");
+  if (currency === null || currency === "") throw new RangeError("an amount without a currency");
+  return [amountMicros, currency];
 }
