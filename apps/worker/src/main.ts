@@ -27,12 +27,15 @@ import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { anchorSetup } from "./anchor-config.js";
 import { ANCHOR_PASS_EVERY_MS, anchorPassDeps, runAnchorPass } from "./anchor-pass.js";
+import { resendMailSender } from "./resend-mail.js";
 import {
   type AnchorLoopSettings,
   type ChatSendSettings,
+  type WeeklyQueueSettings,
   type WebhookSendSettings,
   runLoop,
 } from "./loop.js";
+import { queueWeeklyReports } from "./weekly-report.js";
 import { sendWebhooks, webhookPoster } from "./webhook-send.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
@@ -184,6 +187,8 @@ export async function main(
         // ...and so are the outbound webhooks (ADR-028 §2.5), once the process has the key that
         // opens the endpoints' signing secrets.
         ...optional("webhooks", webhookSendSettings(config, env)),
+        // ...and the weekly report is queued (ADR-027 §2.3) only when its e-mail can be sent.
+        ...optional("weekly", weeklyQueueSettings(config)),
         ...anchorLoopSettings(env),
       },
       stop.signal,
@@ -225,10 +230,20 @@ export function anchorLoopSettings(
  * prompt whose action is decided (0103): it ends `channel_not_available`.
  */
 export function chatSendSettings(
-  config: Pick<WorkerConfig, "chatSender">,
+  config: Pick<WorkerConfig, "chatSender"> & Partial<Pick<WorkerConfig, "emailSender">>,
   fetchFn?: typeof fetch,
 ): ChatSendSettings {
   const c = config.chatSender;
+  const m = config.emailSender ?? null;
+  // Weekly report e-mails (ADR-027 §2.5): without a provider the row ends `channel_not_available`.
+  const email =
+    m === null
+      ? undefined
+      : resendMailSender({
+          apiKey: m.apiKey,
+          from: m.from,
+          ...(fetchFn === undefined ? {} : { fetch: fetchFn }),
+        });
   const telegram =
     c === null
       ? undefined
@@ -237,18 +252,34 @@ export function chatSendSettings(
     c === null
       ? undefined
       : telegramEditor(c.telegramBotToken, fetchFn === undefined ? {} : { fetch: fetchFn });
-  const dashboardOrigin = c?.appOrigin ?? "";
+  // Both come from LEVYRAIL_APP_ORIGIN (a config of the chat or the e-mail sender requires it).
+  const dashboardOrigin = c?.appOrigin ?? m?.appOrigin ?? "";
   // The edits of decided prompts (0103) ride in the same single-flight pass, after the sends:
   // they never fail the pass and log their own counts.
   return {
     run: async (db) => {
       try {
-        return await sendChatDeliveries({ db, telegram, dashboardOrigin });
+        return await sendChatDeliveries({ db, telegram, email, dashboardOrigin });
       } finally {
         await editPassLogged({ db, telegram: editor });
       }
     },
   };
+}
+
+/**
+ * The queueing of the weekly report e-mails (ADR-027 §2.3). A row queued with no way to send it
+ * would end `failed/channel_not_available` days later, so without an e-mail sender nothing is
+ * queued (said once); a destination then keeps waiting for the next Monday after a sender is set.
+ */
+export function weeklyQueueSettings(
+  config: Partial<Pick<WorkerConfig, "emailSender">>,
+): WeeklyQueueSettings | undefined {
+  if (config.emailSender === undefined || config.emailSender === null) {
+    console.error("worker weekly report: off (no e-mail sender is configured)");
+    return undefined;
+  }
+  return { run: (db) => queueWeeklyReports(db) };
 }
 
 /** `{ key: value }`, or nothing when the value is absent (exactOptionalPropertyTypes). */
