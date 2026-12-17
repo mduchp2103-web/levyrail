@@ -394,7 +394,7 @@ export async function anchorNextNonce(
   const r = await call(fn, () =>
     db.execute(
       sql`select anchor_next_nonce(${claim.jobId}::uuid, ${claim.claimToken}::uuid, ${address},
-            ${finalizedNonce.toString()}::bigint)::text as n`,
+            ${quantity(finalizedNonce)}::bigint)::text as n`,
     ),
   );
   const n = bigintOrNull(fn, rowsOf(r)[0]?.n ?? null);
@@ -441,6 +441,7 @@ export async function recordAnchorAttempt(
 /**
  * The reads an outcome stores (§6.1): `block` an integer (block number or slot), `block_time` and
  * `read_at` UTC timestamps, `sources` two distinct labels (never a URL), `tx_id` the attempt's own;
+ * a number is a safe integer (a block or slot), checked before the call, so none loses precision;
  * on Base `block_hash`, and `receipt_status` 0 for a reverted transaction. `expired` stores
  * `finalized_block_height`, `signature_found` false and `sources`. The database checks each shape.
  */
@@ -453,7 +454,12 @@ export type AnchorStateRecord =
   // the send job
   | { readonly state: "sent"; readonly attemptId: string; readonly sent: boolean }
   | { readonly state: "pending"; readonly reason: "insufficient_funds" | "fee_cap" }
-  | { readonly state: "failed"; readonly reason: "nonce_consumed"; readonly fromAddress: string }
+  | {
+      readonly state: "failed";
+      readonly reason: "nonce_consumed";
+      readonly fromAddress: string;
+      readonly attemptId?: never;
+    }
   // the check job
   | {
       readonly state: "anchored";
@@ -469,7 +475,12 @@ export type AnchorStateRecord =
       readonly evidence: AnchorEvidence;
       readonly feePaid: bigint;
     }
-  | { readonly state: "failed"; readonly reason: "nonce_consumed"; readonly attemptId: string }
+  | {
+      readonly state: "failed";
+      readonly reason: "nonce_consumed";
+      readonly attemptId: string;
+      readonly fromAddress?: never;
+    }
   | {
       readonly state: "unknown";
       readonly reason: null | "not_found" | "sources_disagree";
@@ -491,6 +502,10 @@ export async function recordAnchorState(
   const attempt = "attemptId" in s ? s.attemptId : null;
   const from = "fromAddress" in s ? s.fromAddress : null;
   const sent = s.state === "sent" ? s.sent : null;
+  if ("evidence" in s)
+    for (const v of Object.values(s.evidence))
+      if (typeof v === "number" && !Number.isSafeInteger(v))
+        throw new TypeError(`${fn}: an evidence number is a safe integer`);
   const evidence = "evidence" in s ? JSON.stringify(s.evidence) : null;
   const fee = "feePaid" in s ? s.feePaid.toString() : null;
   const r = await call(fn, () =>
