@@ -1002,6 +1002,13 @@
       "when": 1797551178862,
       "tag": "0142_undo_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1797552104578,
+      "tag": "0143_undo_original",
+      "breakpoints": true
     }
   ]
 }
