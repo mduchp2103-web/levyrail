@@ -1,4 +1,4 @@
-// ADR-028 §2.5 and §2.6, step 3 (the rest), migration 0136: "send a test", a person's resend and the
+// ADR-028 §2.5 and §2.6, step 3 (the rest), migration 0137: "send a test", a person's resend and the
 // deliveries list. Two orgs (rules 2 and 16).
 import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -60,7 +60,7 @@ async function refusal(promise: Promise<unknown>): Promise<string> {
   throw new Error("expected the statement to be refused");
 }
 
-describePg("webhook test, resend and deliveries list (0136, real Postgres)", () => {
+describePg("webhook test, resend and deliveries list (0137, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   let n = 0;
