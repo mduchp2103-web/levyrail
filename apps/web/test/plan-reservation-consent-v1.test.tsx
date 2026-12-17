@@ -49,7 +49,8 @@ describe("/reserve: the approved consent wording, plan-reservation-v1", () => {
     const text = privacy()?.textContent ?? "";
     expect(text).not.toMatch(/no IP address/i);
     expect(text).toMatch(/one-way code made from your IP address/);
-    expect(text).toMatch(/at most one day/);
+    expect(text).toMatch(/for at most three days\./);
+    expect(text).not.toMatch(/one day/);
     expect(text).toMatch(/number of clients/);
   });
 

@@ -248,8 +248,8 @@ export function PlanReservationPage({
           Privacy: the human check (Cloudflare Turnstile) sends your IP address to Cloudflare.
           Levyrail keeps the email address, plan, number of clients, which wording you were shown
           and when, for up to 12 months. To limit abuse it keeps a one-way code made from your IP
-          address and one made from your email address for at most one day. Database backups keep a
-          deleted row until they expire. <a href={PRIVACY_URL}>How we handle a reservation</a>
+          address and one made from your email address for at most three days. Database backups keep
+          a deleted row until they expire. <a href={PRIVACY_URL}>How we handle a reservation</a>
         </p>
         <div id="human-check" />
         <button type="submit" disabled={sending}>
