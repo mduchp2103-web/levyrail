@@ -211,7 +211,8 @@ describePg("propose-managed (LEV-005, real Postgres)", () => {
         const [r] = await queryRows<{ n: number }>(
           pgx.admin,
           sql`select count(*)::int as n from pg_stat_activity
-               where usename = ${me?.who ?? ""} and state like 'idle in transaction%'`,
+               where usename = ${me?.who ?? ""} and state like 'idle in transaction%'
+                 and datname = current_database()`,
         );
         openDuringRead = r?.n ?? -1;
         throw new Error("connection reset by https://a.example with password secret");
