@@ -58,6 +58,7 @@
   --lr-color-surface-sunken: var(--lr-neutral-100);
   --lr-color-surface-hover: var(--lr-neutral-25);
   --lr-color-overlay: rgb(14 14 13 / 0.48);
+  --lr-color-shimmer: rgb(255 255 255 / 0.55); /* the band that crosses a skeleton */
   --lr-color-border: var(--lr-neutral-200);
   /* A control's own edge (field, checkbox, secondary button): 3:1 on the surface (WCAG 1.4.11). */
   --lr-color-border-strong: var(--lr-neutral-500);
@@ -153,6 +154,7 @@
   /* Two layers: a gap in the surface colour, then the focus colour, so the ring also shows
      around an accent-filled button. Declared again in .lr-dark (var() resolves where declared). */
   --lr-ring: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-focus);
+  --lr-ring-ink: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-text);
 
   /* Motion: transform and opacity only, short. With reduced motion every duration is 0ms
      (below), so a transition needs no media query of its own. A looping animation (a skeleton,
@@ -187,6 +189,7 @@
   --lr-color-surface: var(--lr-neutral-900);
   --lr-color-surface-sunken: var(--lr-neutral-950);
   --lr-color-surface-hover: var(--lr-neutral-850);
+  --lr-color-shimmer: rgb(255 255 255 / 0.06);
   --lr-color-border: var(--lr-neutral-800);
   --lr-color-border-strong: var(--lr-neutral-500);
   --lr-color-text: var(--lr-neutral-50);
@@ -220,10 +223,12 @@
   --lr-shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);
   --lr-shadow-lg: 0 16px 40px rgb(0 0 0 / 0.6);
   --lr-ring: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-focus);
+  --lr-ring-ink: 0 0 0 2px var(--lr-color-surface), 0 0 0 5px var(--lr-color-text);
   color-scheme: dark;
 }
 
-/* No motion asked: every transition that reads a duration token is instant. */
+/* No motion asked: every transition that reads a duration token is instant. Durations are
+   declared on :root only; a theme (.lr-dark) that declared its own would escape this reset. */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --lr-duration-instant: 0ms;

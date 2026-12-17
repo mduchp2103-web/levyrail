@@ -1,0 +1,118 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "../design/tokens.css";
+import "../ui/ui.css";
+import "../styles.css";
+import "./gallery.css";
+import { Badge, StatusBadge } from "../ui/Badge.js";
+import { Button, buttonClass } from "../ui/Button.js";
+import { Card } from "../ui/Card.js";
+import { Skeleton } from "../ui/Skeleton.js";
+import { Table } from "../ui/Table.js";
+
+/**
+ * Development only (apps/web/gallery.html, served by `vite`, not part of the build): every core
+ * component in each state, for the 390px and 1280px screenshots of a UI PR and C12's review.
+ * styles.css is loaded too, so the page shows the components winning over its global rules.
+ */
+interface Row {
+  id: string;
+  action: string;
+  state: string;
+  cost: string;
+}
+const ROWS: Row[] = [
+  { id: "a1", action: "cms.publish_post", state: "VERIFIED", cost: "0.004210 USD" },
+  { id: "a2", action: "cms.update_post", state: "PENDING", cost: "pending" },
+  { id: "a3", action: "teams.send_message", state: "UNKNOWN", cost: "0.001900 USD" },
+  { id: "a4", action: "discord.post", state: "FAILED", cost: "0.000000 USD" },
+];
+const COLUMNS = [
+  { key: "action", header: "Action", cell: (r: Row) => <code>{r.action}</code> },
+  { key: "state", header: "Verification", cell: (r: Row) => <StatusBadge status={r.state} /> },
+  { key: "cost", header: "Cost", align: "end" as const, cell: (r: Row) => r.cost },
+];
+const STATES = [
+  "VERIFIED",
+  "AUTHORIZED",
+  "SUCCEEDED",
+  "QUEUED",
+  "PENDING",
+  "UNKNOWN",
+  "FAILED",
+  "DENIED",
+  "NOT_CHECKED",
+  "INVALIDATED",
+];
+
+function Panel({ dark }: { dark: boolean }) {
+  return (
+    <div className={dark ? "lr-dark gallery-panel" : "gallery-panel"}>
+      <h2>{dark ? "Dark surface (.lr-dark)" : "Light"}</h2>
+      <div className="gallery-row">
+        <Button variant="primary">Approve</Button>
+        <Button>Reject</Button>
+        <Button variant="ghost">Details</Button>
+        <Button variant="danger">Revoke key</Button>
+        <Button variant="primary" loading>
+          Approve
+        </Button>
+        <Button disabled>Disabled</Button>
+        <Button size="sm">Small</Button>
+        <a className={buttonClass("secondary")} href="#gallery">
+          A link as a button
+        </a>
+      </div>
+      <div className="gallery-row">
+        {STATES.map((s) => (
+          <StatusBadge key={s} status={s} />
+        ))}
+        <Badge tone="info">Sandbox</Badge>
+      </div>
+      <div className="gallery-grid">
+        <Card
+          title="Actions today"
+          description="Across all clients"
+          actions={<Button size="sm">View all</Button>}
+        >
+          <p className="gallery-figure">128</p>
+        </Card>
+        <Card title="Loading" footer="Updated just now">
+          <Skeleton shape="title" width="1/2" />
+          <Skeleton />
+          <Skeleton width="3/4" />
+        </Card>
+      </div>
+      <Card title="Recent actions" padding="flush">
+        <Table
+          caption="Recent actions"
+          captionHidden
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(r) => r.id}
+        />
+      </Card>
+      <Card title="Loading table" padding="flush">
+        <Table
+          caption="Loading table"
+          captionHidden
+          columns={COLUMNS}
+          rows={undefined}
+          rowKey={(r) => r.id}
+        />
+      </Card>
+    </div>
+  );
+}
+
+const root = document.getElementById("root");
+if (import.meta.env.DEV && root !== null)
+  createRoot(root).render(
+    <StrictMode>
+      <main id="gallery" className="gallery">
+        <h1>Components</h1>
+        <Panel dark={false} />
+        <Panel dark />
+      </main>
+    </StrictMode>,
+  );
