@@ -18,6 +18,8 @@ describe("getSignatureStatuses", () => {
     expect(sent?.params).not.toBe(given.params);
     expect(sent?.params[0]).not.toBe(given.params[0]);
     expect(sent?.params[1]).not.toBe(given.params[1]);
+    expect(Object.isFrozen(sent)).toBe(true);
+    expect(Object.isFrozen(sent?.params)).toBe(true);
     expect(Object.isFrozen(sent?.params[0])).toBe(true);
     expect(Object.isFrozen(sent?.params[1])).toBe(true);
   });
@@ -49,10 +51,15 @@ describe("getSignatureStatuses", () => {
     const inherited = Object.create(HISTORY) as object;
     class Sigs extends Array<string> {}
     const sub = Sigs.from([SIG]);
+    // an own key on another prototype: only a plain object is a config
+    class Config {
+      searchTransactionHistory = true;
+    }
     for (const params of [
       [[SIG], getter],
       [[SIG], symbol],
       [[SIG], inherited],
+      [[SIG], new Config()],
       [sub, HISTORY],
     ])
       expect(callAllowed("solana", call("getSignatureStatuses", ...params))).toBe(false);
@@ -69,7 +76,22 @@ describe("getBlockHeight", () => {
     const sent = checkedCall("solana", given);
     expect(sent).toEqual({ method: "getBlockHeight", params: [FINALIZED] });
     expect(sent?.params[0]).not.toBe(given.params[0]);
+    expect(Object.isFrozen(sent?.params)).toBe(true);
     expect(Object.isFrozen(sent?.params[0])).toBe(true);
+  });
+
+  it("refuses a getter, a symbol key, an inherited key and a class instance", () => {
+    const getter = Object.defineProperty({}, "commitment", {
+      get: () => "finalized",
+      enumerable: true,
+    });
+    const symbol = { ...FINALIZED, [Symbol("x")]: 1 };
+    const inherited = Object.create(FINALIZED) as object;
+    class Config {
+      commitment = "finalized";
+    }
+    for (const config of [getter, symbol, inherited, new Config()])
+      expect(callAllowed("solana", call("getBlockHeight", config))).toBe(false);
   });
 
   it.each([
@@ -85,6 +107,42 @@ describe("getBlockHeight", () => {
 
   it("is a Solana read only", () => {
     expect(callAllowed("evm", call("getBlockHeight", FINALIZED))).toBe(false);
+  });
+});
+
+describe("a call whose reading throws", () => {
+  it("is refused, never thrown", () => {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const trap = new Proxy(
+      {},
+      {
+        ownKeys() {
+          throw new Error("trap");
+        },
+      },
+    );
+    const sigs = [SIG];
+    Object.defineProperty(sigs, Symbol.iterator, {
+      value: () => {
+        throw new Error("iterator");
+      },
+    });
+    const throwing = Object.defineProperty({}, "params", {
+      get: () => {
+        throw new Error("getter");
+      },
+    }) as ChainCall;
+    for (const given of [
+      call("getBlockHeight", proxy),
+      call("getBlockHeight", trap),
+      call("getSignatureStatuses", sigs, HISTORY),
+      { method: "getTransaction", params: proxy as unknown[] },
+      throwing,
+    ]) {
+      expect(() => checkedCall("solana", given)).not.toThrow();
+      expect(checkedCall("solana", given)).toBeNull();
+    }
   });
 });
 

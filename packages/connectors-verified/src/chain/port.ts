@@ -1,5 +1,5 @@
 // The read port of the on-chain check, `chain_read` (ADR-019 §2.6 and §2.7, ADR-019a §3.2, §3a.3,
-// §3a.8 and §4(c)). This package has no network code: it states what the worker's port may send,
+// §3a.8 and §4(c); ADR-023 §5.3 adds the anchor check's two Solana reads). This package has no network code: it states what the worker's port may send,
 // checks every call against that list before it leaves, and loads the sources from the worker's
 // environment with each URL kept out of every log, error, job payload and evidence. The worker
 // supplies the transport (POST, the configured origin only, no redirect, the `bounded-http` time
@@ -59,8 +59,17 @@ const onlyKey = (value: unknown, key: string): unknown => {
  * the check uses. The port sends only the returned call, never the one it was given, so a getter,
  * an inherited key or a `toJSON` cannot make what is sent differ from what was checked, and a bug
  * in a chain file cannot widen what the port sends. An unknown family is refused (default deny).
+ * A call whose reading throws (a revoked proxy, a throwing trap or getter) is refused as well.
  */
 export const checkedCall = (family: ChainFamily, given: ChainCall): ChainCall | null => {
+  try {
+    return rebuilt(family, given);
+  } catch {
+    return null;
+  }
+};
+
+const rebuilt = (family: ChainFamily, given: ChainCall): ChainCall | null => {
   // each field is read once; only those values are used below
   const method: unknown = given.method;
   const raw: unknown = given.params;
