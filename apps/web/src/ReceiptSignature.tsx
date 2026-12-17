@@ -7,6 +7,7 @@ import {
   type SignatureCheck,
   type SignatureLine,
 } from "./receipt-verdict.js";
+import { AnchorNote, anchorsBelong } from "./AnchorNote.js";
 import { SignatureNote } from "./SignatureNote.js";
 
 /**
@@ -56,12 +57,18 @@ export function ReceiptSignature({
   receipt,
   check,
   timeoutMs = VERIFY_TIMEOUT_MS,
+  anchors,
 }: {
   client: ApiClient;
   /** The receipt exactly as the API answered: the verifier checks this object. */
   receipt: unknown;
   check: SignatureCheck;
   timeoutMs?: number;
+  /**
+   * The receipt's `anchors[]` (ADR-023 §4.1), read as `unknown`: shown under the line only once the
+   * check has ended in a signature it may stand under (`anchorsBelong`).
+   */
+  anchors?: unknown;
 }) {
   const [state, setState] = useState<State>({ kind: "checking" });
   const [attempt, setAttempt] = useState(0);
@@ -122,31 +129,34 @@ export function ReceiptSignature({
   }, [client, receipt, attempt, limit]);
 
   return (
-    // The region takes the focus from "Try again", whose button goes away while checking.
-    <div aria-live="polite" data-region="signature" tabIndex={-1} ref={region}>
-      {state.kind === "checking" && <Frame warning={false}>Checking the signature…</Frame>}
-      {state.kind === "failed" && (
-        <Frame warning={false}>
-          The signature could not be checked right now.{" "}
-          <button
-            type="button"
-            onClick={() => {
-              region.current?.focus();
-              setAttempt((n) => n + 1);
-            }}
-          >
-            Try again
-          </button>
-        </Frame>
-      )}
-      {state.kind === "done" &&
-        (state.line.note === "standard" ? (
-          <SignatureNote verdict={state.line.verdict} />
-        ) : (
-          <Frame warning={extraWords(state.line.line).warning}>
-            {extraWords(state.line.line).text}
+    <>
+      {/* The region takes the focus from "Try again", whose button goes away while checking. */}
+      <div aria-live="polite" data-region="signature" tabIndex={-1} ref={region}>
+        {state.kind === "checking" && <Frame warning={false}>Checking the signature…</Frame>}
+        {state.kind === "failed" && (
+          <Frame warning={false}>
+            The signature could not be checked right now.{" "}
+            <button
+              type="button"
+              onClick={() => {
+                region.current?.focus();
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </button>
           </Frame>
-        ))}
-    </div>
+        )}
+        {state.kind === "done" &&
+          (state.line.note === "standard" ? (
+            <SignatureNote verdict={state.line.verdict} />
+          ) : (
+            <Frame warning={extraWords(state.line.line).warning}>
+              {extraWords(state.line.line).text}
+            </Frame>
+          ))}
+      </div>
+      {state.kind === "done" && anchorsBelong(state.line) && <AnchorNote anchors={anchors} />}
+    </>
   );
 }

@@ -125,7 +125,7 @@ describe("landing guides", () => {
     expect(t).toContain("The agent proposes each x402 payment first.");
     expect(t).toContain("Levyrail never moves money.");
     expect(t).not.toMatch(/until then|later|will move/i);
-    expect(t).toContain("Levyrail holds no keys and no funds, and signs nothing.");
+    expect(t).toContain("Levyrail holds no wallet keys and no funds, and signs no payment.");
     expect(t).toMatch(/a payment is always self-reported, never verified\./);
     expect(t).toMatch(/A limit binds an agent that asks first\./);
   });
