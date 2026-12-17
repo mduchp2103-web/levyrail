@@ -10,8 +10,8 @@ import { createOrg, createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 const DENIED = /not an admin or owner of the organization of this session/;
-/** After the erasure the person is gone, so the role check refuses first; the gate is behind it. */
-const DENIED_OR_ERASED = /not an admin or owner of the organization of this session|erased/;
+const ERASED =
+  /content_erased: the content of this organization was erased; report_export_events takes no new row/;
 const SHAPE = /a month YYYY-MM and 0 to 50000 rows/;
 
 describePg("report_export_events (0128, real Postgres)", () => {
@@ -98,10 +98,68 @@ describePg("report_export_events (0128, real Postgres)", () => {
       ["2026-1", 1],
       ["26-11", 1],
       ["2026-11 ", 1],
-      ["2026-11", -1],
-      ["2026-11", 50_001],
     ] as const)
       await expectDbError(record(org.A, owner.A, month, rows), SHAPE);
+    // The wrapper refuses a count before any query; the function refuses it as well.
+    for (const rows of [-1, 50_001, 1.5]) {
+      await expect(record(org.A, owner.A, "2026-11", rows)).rejects.toThrow(RangeError);
+      if (Number.isInteger(rows))
+        await expectDbError(
+          withOrg(pgx.app, org.A, (tx) =>
+            tx.execute(
+              sql`select * from record_report_export(${owner.A}::uuid, '2026-11', ${rows}::integer)`,
+            ),
+          ),
+          SHAPE,
+        );
+    }
+    // And the table's own check, under the function.
+    for (const [month, rows] of [
+      ["2026-13", 1],
+      ["2026-11", 50_001],
+    ] as const)
+      await expectDbError(
+        pgx.admin.execute(
+          sql`insert into report_export_events (id, org_id, user_id, month, rows, created_at)
+              values (${randomUUID()}::uuid, ${org.A}::uuid, ${owner.A}::uuid, ${month}, ${rows}, now())`,
+        ),
+        /report_export_events_shape/,
+      );
+  });
+
+  it("a demotion that commits first refuses the record that waited for it", async () => {
+    const before = await rowsOf(org.B);
+    const client = await pgx.adminPool.connect();
+    try {
+      await client.query("begin");
+      await client.query("update users set role = 'viewer' where id = $1", [admin.B]);
+      const write = record(org.B, admin.B);
+      const outcome = write.then(
+        () => "settled" as const,
+        () => "settled" as const,
+      );
+      // The record waits on the users row (FOR SHARE) ...
+      for (let waited = 0; ; waited += 25) {
+        const [w] = await queryRows<{ n: number }>(
+          pgx.admin,
+          sql`select count(*)::int as n from pg_locks l join pg_stat_activity a using (pid)
+              where l.locktype = 'transactionid' and not l.granted
+                and a.datname = current_database()`,
+        );
+        if ((w?.n ?? 0) > 0) break;
+        if (waited >= 10_000) throw new Error("the record never waited on the demoted user's row");
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      expect(await Promise.race([outcome, Promise.resolve("pending" as const)])).toBe("pending");
+      await client.query("commit");
+      // ... and sees the new role.
+      await expectDbError(write, DENIED);
+      expect(await rowsOf(org.B)).toEqual(before);
+    } finally {
+      await client.query("rollback").catch(() => undefined);
+      client.release();
+      await pgx.admin.execute(sql`update users set role = 'admin' where id = ${admin.B}::uuid`);
+    }
   });
 
   it("no runtime role holds a privilege on the table; levyrail_app runs the function", async () => {
@@ -169,6 +227,26 @@ describePg("report_export_events (0128, real Postgres)", () => {
 
   it("only the function writes it, and it refuses update, delete and truncate", async () => {
     await record(org.A, owner.A);
+    // The owner's own insert: the time is the database's, never the writer's.
+    const id = randomUUID();
+    await pgx.admin.execute(
+      sql`insert into report_export_events (id, org_id, user_id, month, rows, created_at)
+          values (${id}::uuid, ${org.A}::uuid, ${owner.A}::uuid, '2026-11', 1, '2000-01-01T00:00:00Z')`,
+    );
+    const stamped = await queryRows<{ recent: boolean }>(
+      pgx.admin,
+      sql`select created_at > now() - interval '1 minute' as recent
+            from report_export_events where id = ${id}::uuid`,
+    );
+    expect(stamped).toEqual([{ recent: true }]);
+    // The same-tenant check of the table, under the function's: another org's user is refused.
+    await expectDbError(
+      pgx.admin.execute(
+        sql`insert into report_export_events (id, org_id, user_id, month, rows, created_at)
+            values (${randomUUID()}::uuid, ${org.A}::uuid, ${owner.B}::uuid, '2026-11', 1, now())`,
+      ),
+      /cross-tenant reference: user_id belongs to another organization/,
+    );
     // Even with a grant (none exists), the writer guard refuses anyone but the table's owner.
     const p = await pgx.adminPool.connect();
     try {
@@ -234,6 +312,14 @@ describePg("report_export_events (0128, real Postgres)", () => {
     expect(await rowsOf(e)).toEqual([]);
     expect(await rowsOf(org.B)).toEqual(bBefore);
     expect(await rowsOf(org.A)).toEqual(aBefore);
-    await expectDbError(record(e, eOwner), DENIED_OR_ERASED);
+    await expectDbError(record(e, eOwner), ERASED);
+    // The erasure guard of the table, under the function's: even the owner cannot write it.
+    await expectDbError(
+      pgx.admin.execute(
+        sql`insert into report_export_events (id, org_id, user_id, month, rows, created_at)
+            values (${randomUUID()}::uuid, ${e}::uuid, ${eOwner}::uuid, '2026-11', 1, now())`,
+      ),
+      ERASED,
+    );
   });
 });

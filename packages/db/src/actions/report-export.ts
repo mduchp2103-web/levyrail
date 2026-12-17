@@ -12,16 +12,19 @@ export interface ReportExportRecordInput {
 }
 
 /**
- * Records one audit export (ADR-027 §2.7, AC-X4) in its own transaction. Run it under
- * `withOrg(orgId)` and await it: the first byte of the file is sent only after it resolves. It
- * throws, with nothing written, when the user is not an admin or owner of the session's org
- * (`insufficient_privilege`) or the month or the count is out of shape (`check_violation`); the
- * route checks both first, so either is a `500`.
+ * Records one audit export (ADR-027 §2.7, AC-X4). Run it alone in its own `withOrg(orgId)`
+ * transaction and await that: the first byte of the file is sent only after the transaction has
+ * committed. It throws, with nothing written, when the user is not an admin or owner of the
+ * session's org (`insufficient_privilege`) or the month is out of shape (`check_violation`), and
+ * a `RangeError` before any query when `rows` is not an integer from 0 to 50 000. The route checks
+ * all of them first, so any of them is a `500`.
  */
 export async function recordReportExport(
   tx: Db,
   input: ReportExportRecordInput,
 ): Promise<{ readonly id: string; readonly createdAt: Date }> {
+  if (!Number.isInteger(input.rows) || input.rows < 0 || input.rows > 50_000)
+    throw new RangeError("rows must be an integer from 0 to 50000");
   const result: unknown = await tx.execute(
     sql`select id, created_at from record_report_export(${input.userId}::uuid, ${input.month}, ${input.rows}::integer)`,
   );

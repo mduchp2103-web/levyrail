@@ -15,7 +15,8 @@ CREATE INDEX "report_export_events_org_idx" ON "report_export_events" USING btre
 -- Hand-written from here. ADR-027 §2.7: an audit export is recorded before its first byte leaves.
 -- * One function writes the table, as a user of the session's org: record_report_export(). It
 --   checks that the user is a person of exactly that org (not of its agency) with the role admin
---   or owner, and stamps the time from the database clock.
+--   or owner, holding that users row FOR SHARE until the record commits, and the table's guard
+--   stamps the time from the database clock.
 -- * No runtime role reads or writes the table directly; in v1 no route reads it (a view for the
 --   org is a later ADR). It has row-level security with no policy, so a grant added by mistake
 --   still shows no row.
@@ -78,11 +79,18 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp 
 DECLARE
   o uuid := public.app_current_org_id();
   r public.report_export_events%ROWTYPE;
+  actor_role text;
 BEGIN
-  IF o IS NULL OR p_user IS NULL
-     OR NOT EXISTS (SELECT 1 FROM public.users u
-                     WHERE u.id = p_user AND u.org_id = o AND u.person_id IS NOT NULL
-                       AND u.role IN ('admin', 'owner')) THEN
+  IF o IS NOT NULL AND p_user IS NOT NULL THEN
+    -- The org's erasure gate before the users row, the lock order of check_admin_actor (0111).
+    -- The row is taken FOR SHARE, so a demotion that commits first is seen, and a later one
+    -- waits for this record.
+    PERFORM public.erasure_pass(o);
+    SELECT u.role INTO actor_role FROM public.users u
+     WHERE u.id = p_user AND u.org_id = o AND u.person_id IS NOT NULL
+     FOR SHARE;
+  END IF;
+  IF actor_role IS NULL OR actor_role NOT IN ('admin', 'owner') THEN
     RAISE EXCEPTION 'record_report_export: the user is not an admin or owner of the organization of this session'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
