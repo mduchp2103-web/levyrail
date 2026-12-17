@@ -11,7 +11,9 @@ import {
   WEBHOOK_DELIVERY_ERRORS,
   WEBHOOK_EVENT_TYPES,
   WebhookDelivery,
+  WebhookDeliveryList,
   WebhookEndpoint,
+  WebhookEndpointList,
   WebhookEventId,
 } from "../../packages/contracts/src/api/webhook-endpoints.js";
 import { PROBLEMS } from "../../packages/contracts/src/problem.js";
@@ -128,10 +130,17 @@ describe("the answers", () => {
       "whsec_" + Buffer.alloc(31, 7).toString("base64"),
       "whsec_" + Buffer.alloc(33, 7).toString("base64"),
       Buffer.alloc(32, 7).toString("base64"),
+      // 32 bytes leave the last character's low 4 bits zero: `B` is not canonical base64
+      "whsec_" + Buffer.alloc(32, 7).toString("base64").slice(0, 42) + "B=",
     ])
       expect(CreatedWebhookEndpoint.safeParse({ endpoint, secret: bad }).success, bad).toBe(false);
     const doc = loadDoc().components.schemas as Record<string, unknown>;
-    for (const name of ["WebhookEndpoint", "WebhookEndpointList", "WebhookDeliveryList"])
+    for (const name of [
+      "WebhookEndpoint",
+      "WebhookEndpointList",
+      "WebhookDelivery",
+      "WebhookDeliveryList",
+    ])
       expect(text(doc[name]), name).not.toContain("secret");
   });
 
@@ -145,6 +154,52 @@ describe("the answers", () => {
       expect(WebhookDelivery.safeParse(d).success, state).toBe(false);
       expect(WebhookDelivery.safeParse({ ...d, next_attempt_at: null }).success, state).toBe(true);
     }
+  });
+
+  it("takes any three-digit status the receiver sent, and bounds attempt and the list", () => {
+    for (const status of [100, 599, 999, null])
+      expect(
+        WebhookDelivery.safeParse({ ...delivery, last_status: status }).success,
+        text(status),
+      ).toBe(true);
+    for (const status of [99, 1000, 200.5])
+      expect(
+        WebhookDelivery.safeParse({ ...delivery, last_status: status }).success,
+        text(status),
+      ).toBe(false);
+    expect(WebhookDelivery.safeParse({ ...delivery, attempt: -1 }).success).toBe(false);
+    expect(WebhookDelivery.safeParse({ ...delivery, type: "webhook.ping" }).success).toBe(true);
+    expect(WebhookDelivery.safeParse({ ...delivery, type: "webhook.other" }).success).toBe(false);
+    expect(WebhookDelivery.safeParse({ ...delivery, error: "other" }).success).toBe(true);
+    const list = { data: [delivery], next_cursor: null };
+    expect(WebhookDeliveryList.safeParse(list).success).toBe(true);
+    expect(WebhookDeliveryList.safeParse({ ...list, next_cursor: "a".repeat(512) }).success).toBe(
+      true,
+    );
+    expect(WebhookDeliveryList.safeParse({ ...list, next_cursor: "a".repeat(513) }).success).toBe(
+      false,
+    );
+    expect(WebhookDeliveryList.safeParse({ ...list, extra: 1 }).success).toBe(false);
+    expect(WebhookEndpointList.safeParse({ endpoints: [endpoint] }).success).toBe(true);
+    expect(WebhookEndpointList.safeParse({ endpoints: [endpoint], extra: 1 }).success).toBe(false);
+    expect(WebhookEndpoint.safeParse({ ...endpoint, event_types: ["*"] }).success).toBe(true);
+    expect(WebhookEndpoint.safeParse({ ...endpoint, event_types: ["action.other"] }).success).toBe(
+      false,
+    );
+  });
+
+  it("documents the endpoint types, delivery type and error as open sets (§1.9)", () => {
+    const doc = loadDoc().components.schemas as Record<
+      string,
+      { properties: Record<string, unknown> }
+    >;
+    const open = { type: "string", "x-levyrail-open-set": true };
+    expect(doc.WebhookEndpoint?.properties["event_types"]).toEqual({ type: "array", items: open });
+    expect(doc.WebhookDelivery?.properties["type"]).toEqual(open);
+    expect(doc.WebhookDelivery?.properties["error"]).toEqual({ anyOf: [open, { type: "null" }] });
+    const spec = loadSpec();
+    expect(spec).toContain("fifteen sets are open");
+    expect(spec).toContain("the `type` and `error` of a webhook");
   });
 
   it("shows a refused host, a refused address and DNS as destination_refused only (§2.6)", () => {
@@ -253,15 +308,19 @@ describe("the operations in the OpenAPI document", () => {
   });
 
   it("answer with the contract's components, and the secret only on creation", () => {
+    // the exact component, with its closing quote: `WebhookEndpoint` must not pass for the list
     const ref = (path: string, method: string, code: string) =>
       text(op(path, method)?.responses[code]?.["content"]);
-    expect(ref("/v1/webhooks/endpoints", "get", "200")).toContain("WebhookEndpointList");
-    expect(ref("/v1/webhooks/endpoints", "post", "201")).toContain("CreatedWebhookEndpoint");
-    expect(ref("/v1/webhooks/endpoints/{id}/state", "post", "200")).toContain("WebhookEndpoint");
-    expect(ref("/v1/webhooks/endpoints/{id}/test", "post", "202")).toContain("WebhookDelivery");
-    expect(ref("/v1/webhooks/deliveries", "get", "200")).toContain("WebhookDeliveryList");
+    const is = (name: string) => `"#/components/schemas/${name}"`;
+    expect(ref("/v1/webhooks/endpoints", "get", "200")).toContain(is("WebhookEndpointList"));
+    expect(ref("/v1/webhooks/endpoints", "post", "201")).toContain(is("CreatedWebhookEndpoint"));
+    expect(ref("/v1/webhooks/endpoints/{id}/state", "post", "200")).toContain(
+      is("WebhookEndpoint"),
+    );
+    expect(ref("/v1/webhooks/endpoints/{id}/test", "post", "202")).toContain(is("WebhookDelivery"));
+    expect(ref("/v1/webhooks/deliveries", "get", "200")).toContain(is("WebhookDeliveryList"));
     expect(ref("/v1/webhooks/deliveries/{event_id}/resend", "post", "202")).toContain(
-      "WebhookDelivery",
+      is("WebhookDelivery"),
     );
     const create = op("/v1/webhooks/endpoints", "post");
     expect(text(create?.parameters)).not.toContain("Idempotency-Key");
