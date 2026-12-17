@@ -137,6 +137,8 @@ describePg("record_anchor_manual (0127, real Postgres)", () => {
     await close(b);
     return { b, id, from };
   };
+  const ANCHORED = { block: 1, block_hash: `0x${"ab".repeat(32)}`, block_time: "2026-12-17T00:16:04Z", read_at: "2026-12-17T00:17:00Z", sources: ["s1", "s2"] }; // prettier-ignore
+  const REVERTED = { receipt_status: 0, block: 12, sources: ["s1", "s2"] };
   const sentAt = async (id: string) =>
     (await q<{ sent: boolean }>("select sent_at is not null as sent from receipt_anchor_attempts where id = $1", [id])).rows[0]?.sent; // prettier-ignore
 
@@ -175,9 +177,11 @@ describePg("record_anchor_manual (0127, real Postgres)", () => {
 
   it("the person is a short note and never the worker", async () => {
     const s = await baseSent();
-    for (const person of ["worker", " Worker ", "WOR KER", "", "x".repeat(201)])
+    for (const person of ["worker", " Worker ", "WOR KER", "wor-ker.", "", "x".repeat(201),
+      "worker\u200b", "worker\u00a0", "work\u00ader", "\ufeffworker", "w\u043erker", "op\none", "@op"]) // prettier-ignore
       expect([person, await sqlstate(manual(s.b, BASE, "rebroadcast", person, { attempt: s.id }))]).toEqual([person, "23514"]); // prettier-ignore
     expect(await events(s.b)).toHaveLength(1);
+    await manual(s.b, BASE, "rebroadcast", "ops.one@example-2", { attempt: s.id });
   });
 
   it("rebroadcast: the latest live attempt, no bytes; sent_at marked once; a check queued in a minute", async () => {
@@ -229,7 +233,7 @@ describePg("record_anchor_manual (0127, real Postgres)", () => {
     expect(await sqlstate(manual(s.b, BASE, "replacement_sent", "an operator", { attempt: r }))).toBe("23514"); // prettier-ignore
     // Both live: the check may record either as anchored; then nothing more.
     await close(s.b);
-    await record(await claimed(s.b, BASE, "anchor_check"), { state: "anchored", attempt: r, evidence: { block: 1, block_hash: `0x${"ab".repeat(32)}`, block_time: "2026-12-17T00:16:04Z", read_at: "2026-12-17T00:17:00Z", sources: ["s1", "s2"] }, fee: 5n }); // prettier-ignore
+    await record(await claimed(s.b, BASE, "anchor_check"), { state: "anchored", attempt: r, evidence: ANCHORED, fee: 5n }); // prettier-ignore
     for (const [action, m] of [
       ["rebroadcast", { attempt: s.id }],
       ["replace", { attempt: s.id, raw: randomBytes(90), tx: `0x${hex(32)}` }],
@@ -239,13 +243,100 @@ describePg("record_anchor_manual (0127, real Postgres)", () => {
     expect(await sqlstate(manual(s.b, SOLANA, "replace", "an operator", { attempt: s.id, raw: randomBytes(90), tx: b58(88) }))).toBe("23514"); // prettier-ignore
   });
 
-  it("rebroadcast and replace refuse a final attempt; rebroadcast refuses an older live one", async () => {
+  it("rebroadcast refuses an older live attempt, and one with no sent yet; another batch's attempt is refused", async () => {
     const s = await baseSent();
     const r = await manual(s.b, BASE, "replace", "an operator", { attempt: s.id, raw: randomBytes(90), tx: `0x${hex(32)}` }); // prettier-ignore
     expect(await sqlstate(manual(s.b, BASE, "rebroadcast", "an operator", { attempt: s.id }))).toBe("23514"); // prettier-ignore
+    expect(await sqlstate(manual(s.b, BASE, "rebroadcast", "an operator", { attempt: r }))).toBe("23514"); // prettier-ignore
+    await manual(s.b, BASE, "replacement_sent", "an operator", { attempt: r });
     await manual(s.b, BASE, "rebroadcast", "an operator", { attempt: r });
     const other = await baseSent();
     expect(await sqlstate(manual(s.b, BASE, "rebroadcast", "an operator", { attempt: other.id }))).toBe("23514"); // prettier-ignore
+  });
+
+  it("a final attempt on a batch that is not anchored: rebroadcast, replace and replacement_sent are refused", async () => {
+    const t = await baseSent();
+    const rt = await manual(t.b, BASE, "replace", "an operator", { attempt: t.id, raw: randomBytes(90), tx: `0x${hex(32)}` }); // prettier-ignore
+    // The worker's attempt was included and reverted: both on its nonce are final; the batch is not anchored.
+    await record(await claimed(t.b, BASE, "anchor_check"), { state: "failed", attempt: t.id, evidence: REVERTED, fee: 21000n }); // prettier-ignore
+    await close(t.b);
+    for (const [action, m] of [
+      ["rebroadcast", { attempt: t.id }],
+      ["replace", { attempt: t.id, raw: randomBytes(90), tx: `0x${hex(32)}` }],
+      ["replacement_sent", { attempt: rt }],
+    ] as const)
+      expect([action, await sqlstate(manual(t.b, BASE, action, "an operator", m))]).toEqual([action, "23514"]); // prettier-ignore
+    // Solana: replace and replacement_sent are Base only, even with Solana's own attempt.
+    const sb = await batch();
+    const send = await claimed(sb, SOLANA);
+    const sid = await attempt(send, SOLANA, { from: b58(44) });
+    await record(send, { state: "sent", attempt: sid, sent: true });
+    await close(sb);
+    expect(await sqlstate(manual(sb, SOLANA, "replace", "an operator", { attempt: sid, raw: randomBytes(90), tx: b58(88) }))).toBe("23514"); // prettier-ignore
+    expect(await sqlstate(manual(sb, SOLANA, "replacement_sent", "an operator", { attempt: sid }))).toBe("23514"); // prettier-ignore
+  });
+
+  it("while the worker's send is in flight: no person's step before its sent; then the check is never dropped", async () => {
+    const b = await batch();
+    const send = await claimed(b, BASE);
+    const from = evm();
+    const id = await attempt(send, BASE, { from, nonce: 0n, finalized: 0n });
+    for (const [action, m] of [
+      ["rebroadcast", { attempt: id }],
+      ["replace", { attempt: id, raw: randomBytes(90), tx: `0x${hex(32)}` }],
+    ] as const)
+      expect([action, await sqlstate(manual(b, BASE, action, "an operator", m))]).toEqual([action, "23514"]); // prettier-ignore
+    // The worker's sent still goes through, and its job ends.
+    await record(send, { state: "sent", attempt: id, sent: false });
+    expect(await jobs(b, BASE)).toEqual([["anchor_send", "done", null], ["anchor_check", "queued", 1]]); // prettier-ignore
+    // A claimed check covers the rebroadcast: no second check.
+    await q("update receipt_anchor_jobs set status = 'claimed', lease_until = now() + interval '5 minutes', claim_token = gen_random_uuid() where batch_id = $1 and kind = 'anchor_check'", [b]); // prettier-ignore
+    await manual(b, BASE, "rebroadcast", "an operator", { attempt: id });
+    expect((await jobs(b, BASE)).filter((j) => j[0] === "anchor_check")).toHaveLength(1);
+    // A queued send of the key (a claimed send, a queued check) becomes the check, due within a minute.
+    await close(b);
+    await q("insert into receipt_anchor_jobs (id, kind, batch_id, chain, status, run_after, lease_until, claim_token, claims) values (gen_random_uuid(), 'anchor_send', $1, $2, 'claimed', now(), now() + interval '5 minutes', gen_random_uuid(), 1)", [b, BASE]); // prettier-ignore
+    await q("insert into receipt_anchor_jobs (id, kind, batch_id, chain, status, run_after) values (gen_random_uuid(), 'anchor_send', $1, $2, 'queued', now() + interval '6 hours')", [b, BASE]); // prettier-ignore
+    await manual(b, BASE, "rebroadcast", "an operator", { attempt: id });
+    expect((await jobs(b, BASE)).filter((j) => j[1] === "queued")).toEqual([["anchor_check", "queued", 1]]); // prettier-ignore
+    // A queued check due later is brought forward.
+    await q("update receipt_anchor_jobs set run_after = now() + interval '30 minutes' where batch_id = $1 and status = 'queued'", [b]); // prettier-ignore
+    await manual(b, BASE, "rebroadcast", "an operator", { attempt: id });
+    expect((await jobs(b, BASE)).filter((j) => j[1] === "queued")).toEqual([["anchor_check", "queued", 1]]); // prettier-ignore
+  });
+
+  /** Holds an advisory lock in another session while `run` starts; returns whether `run` waited. */
+  const whileHeld = async (key: string, run: () => Promise<unknown>) => {
+    const holder = await pgx.adminPool.connect();
+    let done = false;
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+      const p = run().finally(() => {
+        done = true;
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      const waited = !done;
+      await holder.query("commit");
+      await p;
+      return waited;
+    } finally {
+      await holder.query("rollback").catch(() => undefined);
+      holder.release();
+    }
+  };
+
+  it("locks: Base waits on the attempt's address and on the batch; Solana on the batch", async () => {
+    const s = await baseSent();
+    expect(await whileHeld(`receipt_anchor_address:${BASE}:${s.from}`, () => manual(s.b, BASE, "rebroadcast", "an operator", { attempt: s.id }))).toBe(true); // prettier-ignore
+    expect(await whileHeld(`receipt_anchor_batch:${s.b}`, () => manual(s.b, BASE, "rebroadcast", "an operator", { attempt: s.id }))).toBe(true); // prettier-ignore
+    const sb = await batch();
+    const send = await claimed(sb, SOLANA);
+    const sid = await attempt(send, SOLANA, { from: b58(44) });
+    await record(send, { state: "sent", attempt: sid, sent: true });
+    expect(await whileHeld(`receipt_anchor_batch:${sb}`, () => manual(sb, SOLANA, "rebroadcast", "an operator", { attempt: sid }))).toBe(true); // prettier-ignore
+    const seqs = await q<{ seq: number }>("select seq from receipt_anchor_events where batch_id = $1 order by seq", [s.b]); // prettier-ignore
+    expect(seqs.rows.map((r) => r.seq)).toEqual([1, 2, 3]);
   });
 
   it("clear_key_alert: only an open alert, on its batch; a second clear is refused; the send goes on", async () => {
@@ -259,8 +350,8 @@ describePg("record_anchor_manual (0127, real Postgres)", () => {
     expect(await sqlstate(manual(b, SOLANA, "clear_key_alert", "an operator", { from: b58(44) }))).toBe("23514"); // prettier-ignore
     await manual(b, BASE, "clear_key_alert", "an operator", { from });
     expect((await events(b)).at(-1)).toEqual(["failed", "key_alert_cleared", from, null, "an operator"]); // prettier-ignore
-    // The deferred send is still queued: no second one.
-    expect((await jobs(b, BASE)).filter((j) => j[1] === "queued")).toEqual([["anchor_send", "queued", 60]]); // prettier-ignore
+    // The send job's 1-hour deferral is pulled forward: the send runs now, and no second one.
+    expect((await jobs(b, BASE)).filter((j) => j[1] === "queued")).toEqual([["anchor_send", "queued", 0]]); // prettier-ignore
     expect(await sqlstate(manual(b, BASE, "clear_key_alert", "another operator", { from }))).toBe("23514"); // prettier-ignore
     // The address sends again.
     const next = await claimed(await batch(), BASE);
@@ -275,5 +366,22 @@ describePg("record_anchor_manual (0127, real Postgres)", () => {
     await close(b2);
     await manual(b2, BASE, "clear_key_alert", "an operator", { from: from2 });
     expect((await jobs(b2, BASE)).at(-1)).toEqual(["anchor_send", "queued", 0]);
+  });
+
+  it("clear_key_alert: with two alerts on an address, only the latest's batch clears it; never on an anchored batch", async () => {
+    const from = evm();
+    const b1 = await batch();
+    await record(await claimed(b1, BASE), { state: "failed", reason: "nonce_consumed", from });
+    const b2 = await batch();
+    await record(await claimed(b2, BASE), { state: "failed", reason: "nonce_consumed", from });
+    expect(await sqlstate(manual(b1, BASE, "clear_key_alert", "an operator", { from }))).toBe("23514"); // prettier-ignore
+    await manual(b2, BASE, "clear_key_alert", "an operator", { from });
+    // An alert whose batch was anchored meanwhile (from another address) is not cleared there.
+    const x = evm();
+    const s = await baseSent();
+    await q("insert into receipt_anchor_events (id, batch_id, chain, seq, state, reason, from_address, made_by) select gen_random_uuid(), $1, $2, max(seq) + 1, 'failed', 'nonce_consumed', $3, 'worker' from receipt_anchor_events where batch_id = $1", [s.b, BASE, x]); // prettier-ignore
+    await close(s.b);
+    await record(await claimed(s.b, BASE, "anchor_check"), { state: "anchored", attempt: s.id, evidence: ANCHORED, fee: 5n }); // prettier-ignore
+    expect(await sqlstate(manual(s.b, BASE, "clear_key_alert", "an operator", { from: x }))).toBe("23514"); // prettier-ignore
   });
 });
