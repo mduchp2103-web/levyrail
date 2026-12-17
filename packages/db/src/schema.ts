@@ -111,6 +111,9 @@ export const organizations = pgTable("organizations", {
   parentOrgId: uuid("parent_org_id").references((): AnyPgColumn => organizations.id),
   name: text("name").notNull(),
   createdAt: createdAt(),
+  // ADR-022 §2.4: Levyrail's own demo account and staging seeds, left out of the public numbers.
+  // Set only by the table owner (guard trigger, 0131).
+  internal: boolean("internal").notNull().default(false),
 });
 
 export const jurisdictions = pgTable("jurisdictions", {
@@ -3990,7 +3993,16 @@ export const chatLinkThrottle = pgTable(
 export const NOTIFICATION_CHANNELS = ["telegram", "slack", "email"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 /** Events a destination can receive. `approval_pending` is not one: prompts go to identities. */
-export const ALERT_EVENTS = ["anomaly_alert", "kill_switch_on", "verification_mismatch"] as const;
+/**
+ * The events a destination can list. `weekly_report` (ADR-027 §2.4) is for an `email` destination
+ * only: the summary of the previous week, every Monday.
+ */
+export const ALERT_EVENTS = [
+  "anomaly_alert",
+  "kill_switch_on",
+  "verification_mismatch",
+  "weekly_report",
+] as const;
 export type AlertEvent = (typeof ALERT_EVENTS)[number];
 
 /**
@@ -4045,7 +4057,7 @@ export const notificationDestinations = pgTable(
     oneOf("notification_destinations", t.channel, "channel", NOTIFICATION_CHANNELS),
     check(
       "notification_destinations_shape",
-      sql`${t.destination} ~ '^[\x21-\x7e]{1,254}$' AND cardinality(${t.events}) BETWEEN 1 AND 3 AND ${t.events} <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch']::text[]`,
+      sql`${t.destination} ~ '^[\x21-\x7e]{1,254}$' AND cardinality(${t.events}) BETWEEN 1 AND 4 AND ${t.events} <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch', 'weekly_report']::text[] AND (${t.channel} = 'email' OR NOT 'weekly_report' = ANY (${t.events}))`,
     ),
   ],
 );
@@ -4341,6 +4353,7 @@ export const CHAT_DELIVERY_KINDS = [
   "kill_switch_on",
   "verification_mismatch",
   "chat_linked",
+  "weekly_report",
 ] as const;
 export type ChatDeliveryKind = (typeof CHAT_DELIVERY_KINDS)[number];
 export const CHAT_DELIVERY_STATUSES = ["pending", "sent", "retry", "failed", "unknown"] as const;
