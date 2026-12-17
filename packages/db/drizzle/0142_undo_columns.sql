@@ -3,7 +3,8 @@
 -- * undoes_action_id and proposed_by_user_id: parent references of exactly the row's org, set at
 --   insert and never changed (guard_actions of 0024 compares every column but the status ones);
 -- * a person's idempotency key lives in `user:<proposed_by_user_id>:`, an agent's never starts
---   with `user:` (actions_idempotency_key_namespace).
+--   with `user:` (actions_idempotency_key_namespace);
+-- * a person proposes only an undo: a forward action has no proposer (actions_proposer_only_on_undo).
 -- The checks against the original and the live-undo index follow in 0143.
 -- First, stop if a stored key already starts with `user:` (none is expected: no SDK makes one),
 -- so no stored agent key can collide with a person's.
@@ -12,6 +13,8 @@ DECLARE
   n_actions bigint;
   n_keys bigint;
 BEGIN
+  -- No key may be claimed while the stop counts; the lock is held until the migration commits.
+  LOCK TABLE public.idempotency_keys IN SHARE MODE;
   SELECT count(*) INTO n_actions FROM public.actions a WHERE starts_with(a.idempotency_key, 'user:');
   SELECT count(*) INTO n_keys FROM public.idempotency_keys k WHERE starts_with(k.key, 'user:');
   IF n_actions > 0 OR n_keys > 0 THEN
@@ -26,7 +29,8 @@ ALTER TABLE "actions" ADD COLUMN "proposed_by_user_id" uuid;--> statement-breakp
 ALTER TABLE "actions" ADD CONSTRAINT "actions_undoes_action_id_actions_id_fk" FOREIGN KEY ("undoes_action_id") REFERENCES "public"."actions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "actions" ADD CONSTRAINT "actions_proposed_by_user_id_users_id_fk" FOREIGN KEY ("proposed_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "actions" ADD CONSTRAINT "actions_idempotency_key_namespace" CHECK (CASE WHEN "actions"."proposed_by_user_id" IS NULL THEN NOT starts_with("actions"."idempotency_key", 'user:')
-        ELSE starts_with("actions"."idempotency_key", 'user:' || "actions"."proposed_by_user_id"::text || ':') END);
+        ELSE starts_with("actions"."idempotency_key", 'user:' || "actions"."proposed_by_user_id"::text || ':') END);--> statement-breakpoint
+ALTER TABLE "actions" ADD CONSTRAINT "actions_proposer_only_on_undo" CHECK ("actions"."proposed_by_user_id" IS NULL OR "actions"."undoes_action_id" IS NOT NULL);
 --> statement-breakpoint
 -- Both references name a row of exactly the action's org (strict since 0110). Its name sorts
 -- after actions_policy_current (0031), so an org the session cannot see is refused with the

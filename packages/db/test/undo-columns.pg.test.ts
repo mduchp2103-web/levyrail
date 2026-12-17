@@ -234,6 +234,16 @@ describePg("undo columns and key namespace (0142, real Postgres)", () => {
     }
   });
 
+  it("a forward action has no proposer: a person proposes only an undo", async () => {
+    for (const k of ["A", "B"]) {
+      const t = ten[k] as UndoTenant;
+      await expectDbError(
+        delegated(t, { proposedByUserId: t.user, idempotencyKey: `user:${t.user}:${key("f")}` }),
+        /actions_proposer_only_on_undo/,
+      );
+    }
+  });
+
   it("the catalog: the same-org trigger runs after the visibility check", async () => {
     const names = (
       await queryRows<{ name: string }>(
@@ -308,6 +318,8 @@ describePg("0142 stops on a stored `user:` key (real Postgres)", () => {
    */
   const upgrade = async (
     seed: (admin: Db, orgs: string[], ten: Awaited<ReturnType<typeof tenant>>[]) => Promise<void>,
+    /** Opened after `seed`, before the migration; its result is called 300 ms into the migration. */
+    meanwhile?: (dbUrl: string, orgs: string[]) => Promise<() => Promise<void>>,
   ) => {
     const name = `levyrail_test_${randomBytes(6).toString("hex")}`;
     const root = new pg.Client({ connectionString: url });
@@ -334,9 +346,15 @@ describePg("0142 stops on a stored `user:` key (real Postgres)", () => {
         tens.push(t);
       }
       await seed(admin, orgs, tens);
+      const release = await meanwhile?.(dbUrl.toString(), orgs);
       let error: string | null = null;
       try {
-        await migrate(admin as never, { migrationsFolder: MIGRATIONS_FOLDER });
+        const run = migrate(admin as never, { migrationsFolder: MIGRATIONS_FOLDER });
+        if (release !== undefined) {
+          await new Promise((r) => setTimeout(r, 300));
+          await release();
+        }
+        await run;
       } catch (e) {
         const out: string[] = [];
         for (let x: unknown = e; x instanceof Error; x = x.cause) out.push(x.message);
@@ -386,6 +404,33 @@ describePg("0142 stops on a stored `user:` key (real Postgres)", () => {
     const r = await upgrade(async (admin, orgs) => {
       await admin.insert(idempotencyKeys).values(storedKey(orgs[0] ?? "", "user:legacy"));
     });
+    expect(r.migrated).toBe(false);
+    expect(r.error).toMatch(
+      /0142: 0 actions and 1 idempotency_keys rows have a key that starts with user:/,
+    );
+  });
+
+  it("waits for a key being claimed while it counts, then stops on it (the lock)", async () => {
+    let claim: pg.Client | undefined;
+    const r = await upgrade(
+      () => Promise.resolve(),
+      async (dbUrl, orgs) => {
+        // A request claims a `user:` key in a transaction still open when the migration starts.
+        claim = new pg.Client({ connectionString: dbUrl });
+        claim.on("error", () => undefined);
+        await claim.connect();
+        await claim.query("begin");
+        await claim.query(
+          `insert into idempotency_keys (org_id, key, method, path, fingerprint, state, expires_at)
+           values ($1, 'user:claimed', 'POST', '/v1/actions', $2, 'in_flight', now() + interval '1 day')`,
+          [orgs[1], hex("user:claimed")],
+        );
+        return async () => {
+          await claim?.query("commit");
+        };
+      },
+    );
+    await claim?.end();
     expect(r.migrated).toBe(false);
     expect(r.error).toMatch(
       /0142: 0 actions and 1 idempotency_keys rows have a key that starts with user:/,

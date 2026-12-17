@@ -2252,6 +2252,11 @@ export const actions = pgTable(
       sql`CASE WHEN ${t.proposedByUserId} IS NULL THEN NOT starts_with(${t.idempotencyKey}, 'user:')
         ELSE starts_with(${t.idempotencyKey}, 'user:' || ${t.proposedByUserId}::text || ':') END`,
     ),
+    // ADR-020 §2.1: a person proposes only an undo; a forward action has no proposer (C4, #1641).
+    check(
+      "actions_proposer_only_on_undo",
+      sql`${t.proposedByUserId} IS NULL OR ${t.undoesActionId} IS NOT NULL`,
+    ),
     // ADR-014 §2.3: one key under a real and a sandbox key of one agent makes two actions. The
     // name is the one of 0013; 0090 only adds the column.
     unique("actions_org_id_agent_id_idempotency_key_key").on(

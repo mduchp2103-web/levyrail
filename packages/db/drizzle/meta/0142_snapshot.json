@@ -1,5 +1,5 @@
 {
-  "id": "69b30e98-5fb9-424c-9641-f31a73c17ff8",
+  "id": "b103504e-065d-454b-b0d3-12df7d58a750",
   "prevId": "3489798c-9714-4da1-bced-092554e26539",
   "version": "7",
   "dialect": "postgresql",
@@ -909,6 +909,10 @@
         "actions_idempotency_key_namespace": {
           "name": "actions_idempotency_key_namespace",
           "value": "CASE WHEN \"actions\".\"proposed_by_user_id\" IS NULL THEN NOT starts_with(\"actions\".\"idempotency_key\", 'user:')\n        ELSE starts_with(\"actions\".\"idempotency_key\", 'user:' || \"actions\".\"proposed_by_user_id\"::text || ':') END"
+        },
+        "actions_proposer_only_on_undo": {
+          "name": "actions_proposer_only_on_undo",
+          "value": "\"actions\".\"proposed_by_user_id\" IS NULL OR \"actions\".\"undoes_action_id\" IS NOT NULL"
         },
         "actions_type_format": {
           "name": "actions_type_format",
