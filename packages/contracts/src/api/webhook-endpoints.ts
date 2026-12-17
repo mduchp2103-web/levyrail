@@ -39,7 +39,8 @@ export const WebhookEventId = z
 /**
  * `POST /v1/webhooks/endpoints`. The URL's own checks (WHATWG parse, `https`, no userinfo or
  * fragment, port 443, a public host name; ADR-028 §2.1) are the route's, `400 validation_failed`
- * with `field: "url"`; the shape here bounds its length. `event_types`: one or more of the closed
+ * with `field: "url"`; the shape here bounds the raw length, and the route bounds the serialised
+ * `href` it stores at the same 2048. `event_types`: one or more of the closed
  * set, each once.
  */
 export const CreateWebhookEndpointRequest = z
@@ -75,7 +76,7 @@ export const WebhookEndpoint = z
   .object({
     id: Uuid,
     url: z.string().min(1).max(2048),
-    event_types: z.array(z.union([WebhookEventType, z.literal("*")])),
+    event_types: z.array(z.enum([...WEBHOOK_EVENT_TYPES, "*"])),
     active: z.boolean(),
     disabled_reason: z.enum(["person", "failing"]).nullable(),
     created_at: OutRfc3339,
@@ -95,7 +96,7 @@ export type WebhookEndpointList = z.infer<typeof WebhookEndpointList>;
  * The signing secret: `whsec_` and 32 random bytes in base64 (ADR-028 §2.4). Returned by the
  * create answer only, this once; it is stored nowhere in clear.
  */
-export const WebhookSecret = z.string().regex(/^whsec_[A-Za-z0-9+/]{43}=$/);
+export const WebhookSecret = z.string().regex(/^whsec_[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/);
 
 /** `201` of `POST /v1/webhooks/endpoints`: the endpoint and its secret. */
 export const CreatedWebhookEndpoint = z
@@ -134,8 +135,9 @@ export const WEBHOOK_DELIVERY_ERRORS = [
 
 /**
  * The current state of one (event, endpoint) pair: no body, no URL, no secret. `last_status` is
- * the receiver's last HTTP status, `null` when none arrived. `next_attempt_at` is set only for
- * `pending` and `retry`.
+ * the receiver's last HTTP status, `null` when none arrived: any three-digit status, since the
+ * receiver chooses it. `next_attempt_at` is set only for `pending` and `retry`; a `claimed`
+ * delivery's lease time is not shown (`null`).
  */
 export const WebhookDelivery = z
   .object({
@@ -144,7 +146,7 @@ export const WebhookDelivery = z
     endpoint_id: Uuid,
     state: z.enum(WEBHOOK_DELIVERY_STATES),
     attempt: z.number().int().nonnegative(),
-    last_status: z.number().int().min(100).max(599).nullable(),
+    last_status: z.number().int().min(100).max(999).nullable(),
     error: z.enum(WEBHOOK_DELIVERY_ERRORS).nullable(),
     occurred_at: OutRfc3339,
     next_attempt_at: OutRfc3339.nullable(),

@@ -234,13 +234,14 @@ reference (a shared response, parameter, header or request body), or a reference
 not in the document, makes it stop with an error instead of reading the target as empty; the
 document is written out in full until the checker is extended.
 
-**Open sets.** An enum cannot grow after the freeze, so twelve sets are open (eleven from the start, the twelfth added with §4.14a): the
+**Open sets.** An enum cannot grow after the freeze, so fifteen sets are open (eleven from the start, the twelfth added with §4.14a, three with §4.19): the
 problem `code`, the usage `plan`, the cost-line `kind`, the cost `basis`, the verification `check`,
 the action `type`, the `actor.kind` of a receipt event (`user`, `agent`, `system` today), the
 `snapshot_schema` of a proposal (`levyrail.action.v1` today), the `reason` of a receipt's `policy`
 (`no_policy`, `policy_unreadable` today), the `status` of a receipt signing key, the
-`unsigned_reason` of a receipt (§6.6d) and the `reason` of a `chain_payment` result (§4.14a,
-`planned`). Their documented values are listed, a new value is **not**
+`unsigned_reason` of a receipt (§6.6d), the `reason` of a `chain_payment` result (§4.14a,
+`planned`), and the `event_types` of a webhook endpoint and the `type` and `error` of a webhook
+delivery (§4.19, `planned`). Their documented values are listed, a new value is **not**
 a breaking change, and a client treats a value it does not know as "unknown" and never fails on it
 (a key `status` it does not know as `revoked`, and a key of another shape as absent; an
 `unsigned_reason` as the neutral "Not signed"). In OpenAPI they are plain strings. Every other enum
@@ -1914,7 +1915,8 @@ a secret. Creating, switching, testing and resending need the role **`admin` or 
 - **At most 5 active endpoints and 50 rows** per org. A sixth active endpoint, on creation or when
   one is switched on, and a 51st row are `409 too_many_endpoints`; nothing is written.
 - **The URL**, checked when it is saved on the parsed URL (WHATWG), and stored as its serialised
-  `href`: `https` only, at most 2048 characters, no userinfo, no fragment, the default port or
+  `href`: `https` only, at most 2048 characters in the request and again in the serialised `href`
+  (which can be longer, by percent-encoding or punycode), no userinfo, no fragment, the default port or
   `:443`, and a host name of at least two labels that is not an IP literal (`https://127.1/` and
   `https://0x7f.1/` parse to one) and not under `.localhost`, `.local`, `.internal`, `.arpa`,
   `.invalid`, `.test` or `.example`. Anything else is `400 validation_failed` with `field: "url"`
@@ -1940,10 +1942,14 @@ a secret. Creating, switching, testing and resending need the role **`admin` or 
   first by `occurred_at`, paged with `limit` and `cursor` (§1.9): `event_id`, `type`,
   `endpoint_id`, `state` (`pending`, `claimed`, `retry`, `delivered`, `failed` or `unknown`),
   `attempt`, `last_status`, `error`, `occurred_at` and `next_attempt_at`. It holds no body, URL or
-  secret. `error` is a closed code: `destination_refused` (a refused host or address, or DNS, shown
+  secret. `last_status` is the receiver's last HTTP status, any three-digit number, or `null`.
+  `next_attempt_at` is set only for `pending` and `retry`; a `claimed` delivery's lease time is not
+  shown (`null`). `error` is a closed code: `destination_refused` (a refused host or address, or DNS, shown
   as one, so the list says nothing about what Levyrail's resolver sees), `connect`, `tls`,
   `timeout`, `too_large`, `redirect`, `http`, `lease_lost`, `endpoint_inactive`, `erased`, or
-  `other` for an error recorded before the closed list (its text is never shown). An `endpoint_id`
+  `other` for an error recorded before the closed list (its text is never shown). The delivery
+  `type`, the endpoint's `event_types` and the delivery `error` are open sets (§1.9): a client shows
+  a value it does not know as it is, or as "other", and never fails on it. An `endpoint_id`
   of another org is the generic `404`.
 - **`unknown` is never sent again by Levyrail on its own** (hard rule 5): the request left and no
   answer said what happened. **`resend`** is the only way it is sent again: it queues the pair once
