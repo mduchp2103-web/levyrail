@@ -981,6 +981,13 @@
       "when": 1797534001443,
       "tag": "0139_connector_bindings",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1797539711980,
+      "tag": "0140_anchor_solana_failed",
+      "breakpoints": true
     }
   ]
 }
