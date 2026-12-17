@@ -92,6 +92,9 @@ export async function verifyWebhook(
   options: VerifyWebhookOptions,
 ): Promise<WebhookCheck> {
   if (options.secrets.length === 0) throw new RangeError("at least one secret is required");
+  const tolerance = options.toleranceSeconds ?? WEBHOOK_TOLERANCE_SECONDS;
+  if (!Number.isInteger(tolerance) || tolerance < 0)
+    throw new RangeError("toleranceSeconds must be a whole number of seconds, 0 or more");
   const keys = options.secrets.map(secretBytes);
   const id = header(headers, "webhook-id");
   const tsText = header(headers, "webhook-timestamp");
@@ -101,7 +104,7 @@ export async function verifyWebhook(
   if (!/^[0-9]{1,12}$/.test(tsText)) return { ok: false, reason: "bad_timestamp" };
   const timestamp = Number(tsText);
   const now = Math.floor((options.now ?? new Date()).getTime() / 1000);
-  if (Math.abs(now - timestamp) > (options.toleranceSeconds ?? WEBHOOK_TOLERANCE_SECONDS))
+  if (Math.abs(now - timestamp) > tolerance)
     return { ok: false, reason: "timestamp_out_of_tolerance" };
 
   const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;

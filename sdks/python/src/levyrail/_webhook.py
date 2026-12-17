@@ -30,8 +30,8 @@ WebhookReason = Literal[
     "bad_body",
 ]
 
-_B64 = re.compile(r"^[A-Za-z0-9+/]*={0,2}$")
-_TS = re.compile(r"^[0-9]{1,12}$")
+_B64 = re.compile(r"[A-Za-z0-9+/]*={0,2}")
+_TS = re.compile(r"[0-9]{1,12}")
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ class WebhookCheck:
 
 
 def _b64(text: str) -> bytes | None:
-    if not _B64.match(text) or len(text) % 4 != 0:
+    if not _B64.fullmatch(text) or len(text) % 4 != 0:
         return None
     try:
         return base64.b64decode(text, validate=True)
@@ -83,26 +83,33 @@ def verify_webhook(
     """Checks the three `webhook-*` headers against `body`, the exact bytes received. Accepts when
     the timestamp is within the tolerance of `now` (Unix seconds; default: the clock), one `v1`
     signature matches one of `secrets` (constant-time), and the body is a v1 event whose `id` is
-    the `webhook-id`. Raises `ValueError` only for a malformed secret.
+    the `webhook-id`. Raises `ValueError` only for a malformed secret, or a tolerance that is not a
+    whole number of seconds, 0 or more.
 
     Then drop a repeat by `id`: a retry keeps it, and two of your endpoints get the same id for one
     event. Order events by `occurred_at`, never by arrival."""
     if len(secrets) == 0:
         raise ValueError("at least one secret is required")
+    if not isinstance(tolerance_seconds, int) or tolerance_seconds < 0:
+        raise ValueError("tolerance_seconds must be a whole number of seconds, 0 or more")
     keys = [_secret_bytes(s) for s in secrets]
     wid = _header(headers, "webhook-id")
     ts_text = _header(headers, "webhook-timestamp")
     signatures = _header(headers, "webhook-signature")
     if wid is None or ts_text is None or signatures is None or wid == "":
         return WebhookCheck(ok=False, reason="missing_headers")
-    if not _TS.match(ts_text):
+    if not _TS.fullmatch(ts_text):
         return WebhookCheck(ok=False, reason="bad_timestamp")
     timestamp = int(ts_text)
     clock = int((time.time() if now is None else now) // 1)
     if abs(clock - timestamp) > tolerance_seconds:
         return WebhookCheck(ok=False, reason="timestamp_out_of_tolerance")
 
-    raw = body.encode("utf-8") if isinstance(body, str) else bytes(body)
+    if isinstance(body, str):
+        # a lone surrogate becomes U+FFFD, as TextEncoder does in the TypeScript SDK
+        raw = body.encode("utf-16", "surrogatepass").decode("utf-16", "replace").encode("utf-8")
+    else:
+        raw = bytes(body)
     signed = f"{wid}.{ts_text}.".encode() + raw
     given = [
         g

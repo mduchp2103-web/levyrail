@@ -82,3 +82,31 @@ def test_raises_only_for_a_bad_secret() -> None:
         verify_webhook(VALID["headers"], body_of(VALID), [short], now=VALID["now"])
     r = verify_webhook({"webhook-signature": "v1,@@@", "webhook-id": "x"}, "{", VALID["secrets"])
     assert (r.ok, r.reason) == (False, "missing_headers")
+
+
+def test_a_timestamp_with_a_trailing_newline_is_bad_like_in_typescript() -> None:
+    headers = {
+        **VALID["headers"],
+        "webhook-timestamp": VALID["headers"]["webhook-timestamp"] + "\n",
+    }
+    r = verify_webhook(headers, body_of(VALID), VALID["secrets"], now=VALID["now"])
+    assert (r.ok, r.reason) == (False, "bad_timestamp")
+
+
+def test_a_string_body_with_a_lone_surrogate_is_a_result_not_an_exception() -> None:
+    r = verify_webhook(
+        VALID["headers"], str(VALID["body"]) + "\ud800", VALID["secrets"], now=VALID["now"]
+    )
+    assert (r.ok, r.reason) == (False, "no_matching_signature")
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1, 1.5])
+def test_a_tolerance_that_is_not_a_whole_non_negative_number_is_refused(bad: float) -> None:
+    with pytest.raises(ValueError):
+        verify_webhook(
+            VALID["headers"],
+            body_of(VALID),
+            VALID["secrets"],
+            now=VALID["now"],
+            tolerance_seconds=bad,  # type: ignore[arg-type]
+        )

@@ -99,3 +99,27 @@ describe("verifyWebhook", () => {
     ).resolves.toEqual({ ok: false, reason: "missing_headers" });
   });
 });
+
+describe("review fixes", () => {
+  const valid = CASES.find((c) => c.name === "a v1 event signed with the secret");
+  if (valid === undefined) throw new Error("vector missing");
+
+  it("refuses a tolerance that is not a whole non-negative number", async () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5])
+      await expect(
+        verifyWebhook(valid.headers, bodyOf(valid), {
+          secrets: valid.secrets,
+          now: new Date(valid.now * 1000 + 99_999_000),
+          toleranceSeconds: bad,
+        }),
+      ).rejects.toThrow(RangeError);
+  });
+
+  it("a timestamp with a trailing newline is bad_timestamp", async () => {
+    const headers = {
+      ...valid.headers,
+      "webhook-timestamp": `${valid.headers["webhook-timestamp"]}\n`,
+    };
+    expect(await run(valid, headers)).toEqual({ ok: false, reason: "bad_timestamp" });
+  });
+});
