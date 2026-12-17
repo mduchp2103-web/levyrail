@@ -150,7 +150,8 @@ describe("the deliveries client (api-spec §4.19)", () => {
       "a failed delivery with a next attempt",
       { ...FAILED, next_attempt_at: PENDING.next_attempt_at },
     ],
-    ["an error outside the closed list", { ...FAILED, error: "blocked_host" }],
+    ["an error that is not a string", { ...FAILED, error: 7 }],
+    ["a status above 999", { ...FAILED, last_status: 1000 }],
     ["a body", { ...FAILED, body: "{}" }],
     ["a URL", { ...FAILED, url: "https://hooks.blog-a.example/in?token=abc" }],
     ["an event id of another form", { ...FAILED, event_id: "execution:1" }],
@@ -198,6 +199,19 @@ describe("the deliveries client (api-spec §4.19)", () => {
 });
 
 describe("the deliveries list (AC-U4)", () => {
+  it("a type or error this page does not know is read and shown as it is (open sets)", async () => {
+    const later = delivery(6, { type: "budget.exhausted", state: "failed", error: "quota" });
+    render(
+      <WebhookDeliveries
+        api={fake({ data: [later], next_cursor: null })}
+        endpoints={ENDPOINTS_A}
+      />,
+    );
+    await screen.findByText(later.event_id);
+    expect(rowOf(later.event_id).textContent).toContain("budget.exhausted");
+    expect(rowOf(later.event_id).textContent).toContain("quota");
+  });
+
   it("shows each state and closed error in words, and explains unknown", async () => {
     render(<WebhookDeliveries api={fake()} endpoints={ENDPOINTS_A} />);
     await screen.findByText(FAILED.event_id);

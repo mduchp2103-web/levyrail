@@ -52,6 +52,9 @@ export function errorWords(d: WebhookDelivery): string | null {
       return "The event was erased";
     case "other":
       return "Another error";
+    default:
+      // A code added after this page: shown as it is.
+      return d.error;
   }
 }
 

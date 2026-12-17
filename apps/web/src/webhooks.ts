@@ -172,7 +172,6 @@ const EVENT_ID = new RegExp(
   `^(?:(?:approval|authorization|execution|verification|mismatch|ping):${U}|kill_switch:${U}:${U})$`,
 );
 const CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
-const DELIVERY_TYPES = new Set<string>([...WEBHOOK_EVENTS.map(([t]) => t), "webhook.ping"]);
 export const DELIVERY_STATES: readonly WebhookDeliveryState[] = [
   "pending",
   "claimed",
@@ -181,19 +180,6 @@ export const DELIVERY_STATES: readonly WebhookDeliveryState[] = [
   "failed",
   "unknown",
 ];
-const ERRORS = new Set<string>([
-  "destination_refused",
-  "connect",
-  "tls",
-  "timeout",
-  "too_large",
-  "redirect",
-  "http",
-  "lease_lost",
-  "endpoint_inactive",
-  "erased",
-  "other",
-]);
 const DELIVERY_KEYS = [
   "event_id",
   "type",
@@ -214,8 +200,9 @@ export function isWebhookDelivery(x: unknown): x is WebhookDelivery {
   return (
     typeof id === "string" &&
     EVENT_ID.test(id) &&
+    // `type` and `error` are open sets (spec §1.9): a value this page does not know is shown as it is.
     typeof type === "string" &&
-    DELIVERY_TYPES.has(type) &&
+    type.length > 0 &&
     typeof ep === "string" &&
     UUID.test(ep) &&
     typeof state === "string" &&
@@ -223,8 +210,8 @@ export function isWebhookDelivery(x: unknown): x is WebhookDelivery {
     Number.isSafeInteger(attempt) &&
     (attempt as number) >= 0 &&
     (status === null ||
-      (Number.isSafeInteger(status) && (status as number) >= 100 && (status as number) <= 599)) &&
-    (error === null || (typeof error === "string" && ERRORS.has(error))) &&
+      (Number.isSafeInteger(status) && (status as number) >= 100 && (status as number) <= 999)) &&
+    (error === null || (typeof error === "string" && error.length > 0)) &&
     typeof at === "string" &&
     INSTANT.test(at) &&
     // Only a pending or retry delivery has a next attempt.
