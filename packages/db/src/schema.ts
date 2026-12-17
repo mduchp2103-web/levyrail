@@ -3390,6 +3390,12 @@ export const connectorAccounts = pgTable(
      * connect; to change it the person revokes and connects anew. Null for every other provider.
      */
     allowedObjectIds: text("allowed_object_ids").array(),
+    /**
+     * Teams and Discord only (ADR-030 D-t5, ADR-029 D-d4): `moved` when the account's last team, or
+     * its guild, was moved to another org by that org's connect; it is then revoked by no person.
+     * Null otherwise.
+     */
+    revokedReason: text("revoked_reason"),
   },
   (t) => [
     // One live account per org and provider. Search Console: one per site (ADR-011b §2.5); Discord
@@ -3455,9 +3461,12 @@ export const connectorAccounts = pgTable(
       "connector_accounts_read_scopes",
       sql`${t.readScopes} IS NULL OR (${t.provider} = 'shopify' AND ${t.readScopes} <@ ARRAY['read_orders', 'read_products', 'read_content']::text[] AND cardinality(${t.readScopes}) <= 3)`,
     ),
+    // live: neither; revoked: by a person, or (Teams, Discord) moved away with no person (D-t5, D-d4)
     check(
       "connector_accounts_revoked",
-      sql`(${t.revokedAt} IS NULL) = (${t.revokedByUserId} IS NULL)`,
+      sql`(${t.revokedAt} IS NULL AND ${t.revokedByUserId} IS NULL AND ${t.revokedReason} IS NULL)
+        OR (${t.revokedAt} IS NOT NULL AND ${t.revokedByUserId} IS NOT NULL AND ${t.revokedReason} IS NULL)
+        OR (${t.revokedAt} IS NOT NULL AND ${t.revokedByUserId} IS NULL AND ${t.revokedReason} = 'moved' AND ${t.provider} IN ('teams', 'discord'))`,
     ),
   ],
 );
@@ -3507,6 +3516,8 @@ export const connectorAccountObjects = pgTable(
     objectId: text("object_id").notNull(),
     createdAt: createdAt(),
     releasedAt: tstz("released_at"),
+    /** `revoked`: its account was revoked; `moved`: its owner connected it in another org (D-t5). */
+    releasedReason: text("released_reason"),
   },
   (t) => [
     primaryKey({ name: "connector_account_objects_pk", columns: [t.accountId, t.objectId] }),
@@ -3533,6 +3544,11 @@ export const connectorAccountObjects = pgTable(
     check(
       "connector_account_objects_released",
       sql`${t.releasedAt} IS NULL OR ${t.releasedAt} >= ${t.createdAt}`,
+    ),
+    check(
+      "connector_account_objects_released_reason",
+      sql`(${t.releasedAt} IS NULL AND ${t.releasedReason} IS NULL)
+        OR (${t.releasedAt} IS NOT NULL AND ${t.releasedReason} IN ('revoked', 'moved'))`,
     ),
   ],
 );
@@ -4263,8 +4279,16 @@ export const reportBranding = pgTable(
 );
 
 /** What can happen to a connector account besides connect and revoke, and why. */
-export const CONNECTOR_ACCOUNT_EVENT_KINDS = ["connector.needs_reconnect"] as const;
+export const CONNECTOR_ACCOUNT_EVENT_KINDS = [
+  "connector.needs_reconnect",
+  // ADR-030 §2.3 (D-t5): a team of this account was moved by its owner's connect in another org
+  "connector.moved",
+] as const;
 export const CONNECTOR_RECONNECT_REASONS = ["invalid_grant"] as const;
+export const CONNECTOR_ACCOUNT_EVENT_REASONS = [
+  ...CONNECTOR_RECONNECT_REASONS,
+  "owner_connect",
+] as const;
 export type ConnectorReconnectReason = (typeof CONNECTOR_RECONNECT_REASONS)[number];
 
 /**
@@ -4289,7 +4313,11 @@ export const connectorAccountEvents = pgTable(
   (t) => [
     index("connector_account_events_org_idx").on(t.orgId, t.occurredAt),
     oneOf("connector_account_events", t.kind, "kind", CONNECTOR_ACCOUNT_EVENT_KINDS),
-    oneOf("connector_account_events", t.reason, "reason", CONNECTOR_RECONNECT_REASONS),
+    oneOf("connector_account_events", t.reason, "reason", CONNECTOR_ACCOUNT_EVENT_REASONS),
+    check(
+      "connector_account_events_kind_reason",
+      sql`(${t.kind} = 'connector.moved') = (${t.reason} = 'owner_connect')`,
+    ),
   ],
 );
 
