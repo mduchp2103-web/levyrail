@@ -3,12 +3,12 @@
 // active one. The org and the author come from the credential (hard rule 2).
 import { jcs, jcsSha256 } from "@levyrail/contracts";
 import { PolicyDocument, PolicyVersion, PublishPolicyResponse } from "@levyrail/contracts/api";
-import { memberRole } from "@levyrail/db";
 import {
   PolicyVersionConflict,
   insertPolicyVersion,
   insertPolicyVersionIf,
   latestPolicyVersion,
+  memberRole,
   users,
   withOrg,
   withOrgSnapshot,
@@ -126,8 +126,8 @@ export function registerPolicyRoutes(app: Hono<Env>, deps: ApiDeps): void {
   );
 
   // A person publishes from the version they saw (ADR-026 §2.5). The order of refusals is part of the
-  // contract: credential, scope, role, CSRF (a session; both before the route), the body shape, the
-  // document, and last the version. A conflict rolls the row and the version number back.
+  // contract: credential, CSRF (a session; the shared check, made with the credential), scope, role,
+  // the body shape, the document, and last the version. A conflict rolls the row and the version number back.
   app.put(
     "/v1/policy",
     requireScopeFor(deps, (k) => (k.userId === undefined ? "actions:read" : "policies:write")),

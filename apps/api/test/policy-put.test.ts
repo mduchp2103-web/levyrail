@@ -114,6 +114,9 @@ describe("the publish (AC-V1 to AC-V4, AC-V7)", () => {
     expect(problem).toMatchObject({ code: "policy_version_conflict" });
     // The problem names no value of the stored policy.
     expect(JSON.stringify(problem)).not.toContain("allow-3");
+    // AC-V10: no version, hash or document member either.
+    for (const member of ["version", "document_hash", "document", "head", "rules"])
+      expect(problem).not.toHaveProperty(member);
     expect(await rowsOf(t.A.org)).toEqual([1, 2, 3]);
     const ok = await put(key, { if_version: 3, document: doc(4) });
     expect(ok.status).toBe(201);
@@ -200,6 +203,17 @@ describe("the order of refusals (§2.5)", () => {
     const owner = await member(t.A.org, "owner");
     expect((await putAsSession(owner, { if_version: 1, document: doc(2) })).status).toBe(201);
     expect(await rowsOf(t.A.org)).toEqual([1, 2]);
+  });
+
+  it("CSRF is checked with the credential, before the role: a viewer session without the header is csrf_failed", async () => {
+    const viewer = await member(t.A.org, "viewer");
+    const res = await putAsSession(viewer, { if_version: null, document: doc(1) }, false);
+    expect(res.status).toBe(403);
+    expect(await json(res)).toMatchObject({ code: "csrf_failed" });
+    // With the header it is the role that refuses.
+    const withCsrf = await putAsSession(viewer, { if_version: null, document: doc(1) });
+    expect(await json(withCsrf)).toMatchObject({ code: "insufficient_role" });
+    expect(await rowsOf(t.A.org)).toEqual([]);
   });
 
   it("AC-V6: a bad shape is 400 validation_failed and writes nothing", async () => {
