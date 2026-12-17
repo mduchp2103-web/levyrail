@@ -6,7 +6,14 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Db, createMagicLink, signInWithMagicLink } from "../src/index.js";
-import { LinkUsageError, NOT_LINKED, linkPerson, runLinkCli } from "../src/ops/link-person.js";
+import { normalizeEmail } from "../../../apps/api/src/auth/identity.js";
+import {
+  LinkUsageError,
+  NOT_LINKED,
+  linkPerson,
+  normalizeAddress,
+  runLinkCli,
+} from "../src/ops/link-person.js";
 import * as schema from "../src/schema.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
@@ -53,7 +60,7 @@ describePg("link-person: a new user of an org for a person who never signed in",
   const count = async (q: ReturnType<typeof sql>) =>
     (await queryRows<{ n: string }>(pgx.admin, q))[0]?.n;
 
-  it("the first sign-in of the linked address opens that org, as its new user, with role owner", async () => {
+  it("the first sign-in of the linked address opens that org, as its new user, with role approver by default", async () => {
     const linked = await linkPerson(pgx.admin, org.A, "  Approver@Example.TEST\n");
     expect(linked.orgId).toBe(org.A);
     const s = await signIn("approver@example.test");
@@ -62,7 +69,7 @@ describePg("link-person: a new user of an org for a person who never signed in",
       pgx.admin,
       sql`select role, org_id from users where id = ${linked.userId}::uuid`,
     );
-    expect(u).toEqual({ role: "owner", org_id: org.A });
+    expect(u).toEqual({ role: "approver", org_id: org.A });
     // No signup happened: org B and every other org are untouched; no sample workspace.
     expect(await count(sql`select count(*)::text as n from organizations`)).toBe("2");
     expect(await count(sql`select count(*)::text as n from users where org_id = ${org.B}::uuid`)).toBe("0"); // prettier-ignore
@@ -86,6 +93,12 @@ describePg("link-person: a new user of an org for a person who never signed in",
     await refused(org.B.toUpperCase());
     await refused(org.B, "not an address");
     await refused(org.B, "a@b.example\nc@d.example");
+    // An account (platform) org: its person would see every client of the account.
+    const account = await createOrg(pgx.admin, "Account", "platform");
+    await refused(account);
+    await expect(
+      linkPerson(pgx.admin, org.B, "x2@example.test", "viewer" as "approver"),
+    ).rejects.toBeInstanceOf(LinkUsageError);
     const locked = await createOrg(pgx.admin, "Locked");
     await pgx.adminPool.query("select lock_account($1::uuid, 'operator', 'test')", [locked]);
     await refused(locked);
@@ -100,6 +113,58 @@ describePg("link-person: a new user of an org for a person who never signed in",
     await refused(erased);
     expect(await people()).toBe(m);
     expect(Number(m) - Number(n)).toBe(1); // only the erasure fixture's own person
+  });
+
+  it("stores only what the API's normalizeEmail would present at sign-in, and refuses the rest", () => {
+    const inputs = [
+      "  Mixed@Example.TEST\n",
+      "a@b",
+      "ab",
+      "soft\u00adhyphen@example.test",
+      "iso\u2066late@example.test",
+      "fn\u2061@example.test",
+      "zero\u200bwidth@example.test",
+      "nul\u0000@example.test",
+      "two@@example.test",
+      "@example.test",
+      "x@",
+      "tab\t@example.test",
+      "J\u030c@example.test",
+      `${"a".repeat(250)}@b.c`,
+    ];
+    for (const raw of inputs) {
+      let ours: string | null;
+      try {
+        ours = normalizeAddress(raw);
+      } catch (e) {
+        expect(e).toBeInstanceOf(LinkUsageError);
+        ours = null;
+      }
+      expect([raw, ours]).toEqual([raw, normalizeEmail(raw)]);
+    }
+  });
+
+  it("a concurrent first sign-in of the same address wins, and the script refuses with nothing written", async () => {
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query(
+        "insert into people (id, email) values (gen_random_uuid(), 'race@example.test')",
+      );
+      const run = linkPerson(pgx.admin, org.B, "race@example.test");
+      for (let i = 0; i < 200; i++) {
+        const w = await pgx.adminPool.query(
+          "select count(*)::int as n from pg_locks where locktype = 'transactionid' and not granted",
+        );
+        if ((w.rows[0] as { n: number }).n > 0) break;
+        await new Promise((res) => setTimeout(res, 25));
+      }
+      await c.query("commit");
+      await expect(run).rejects.toBeInstanceOf(LinkUsageError);
+    } finally {
+      c.release();
+    }
+    expect(await count(sql`select count(*)::text as n from users where org_id = ${org.B}::uuid`)).toBe("0"); // prettier-ignore
   });
 
   it("the runtime roles cannot do it: a user with a person is the owner's to write", async () => {
@@ -117,10 +182,15 @@ describePg("link-person: a new user of an org for a person who never signed in",
       err: (l: string) => lines.push(`err ${l}`),
       ...(owner === null ? {} : { owner }),
     });
-    expect(await runLinkCli(io([org.B], "Cli-Person@example.test\n"))).toBe(0);
-    expect(lines.at(-1)).toMatch(new RegExp(`^out linked user=[0-9a-f-]{36} org=${org.B}$`));
+    expect(await runLinkCli(io([org.B, "owner"], "Cli-Person@example.test\n"))).toBe(0);
+    expect(lines.at(-1)).toMatch(
+      new RegExp(`^out linked user=[0-9a-f-]{36} org=${org.B} role=owner$`),
+    );
     expect(await runLinkCli(io([org.B], "cli-person@example.test"))).toBe(2);
     expect(await runLinkCli(io([org.B, "x@example.test"], ""))).toBe(2);
+    expect(await runLinkCli(io([org.B, "approver", "x"], ""))).toBe(2);
+    expect(await runLinkCli(io([], "x@example.test"))).toBe(2);
+    expect(await runLinkCli(io([org.B], ""))).toBe(2);
     expect(await runLinkCli(io([org.B], "y@example.test", null))).toBe(2);
     expect(await runLinkCli(io([org.B], "z@example.test", pgx.app))).toBe(1);
     expect(lines.at(-1)).toBe(`err ${NOT_LINKED}`);
