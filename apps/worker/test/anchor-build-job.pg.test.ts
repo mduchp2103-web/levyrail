@@ -4,7 +4,15 @@
 // A and B (an org, a site and an action each) sign on past days; signatures are written as the
 // owner with triggers off for that insert only (signed_at is otherwise the time of the write).
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
-import { AnchorDbError, AnchorRefused, type AnchorJob, withOrg } from "@levyrail/db";
+import {
+  AnchorDbError,
+  AnchorRefused,
+  type AnchorJob,
+  claimAnchorJobs,
+  finishAnchorJob,
+  queueAnchorBuild,
+  withOrg,
+} from "@levyrail/db";
 import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { action, tenant, workflow } from "../../../packages/db/test/action-fixtures.js";
@@ -14,15 +22,20 @@ import {
   ANCHOR_BUILD_RETRY_MS,
   type AnchorBuildDeps,
   nextBuildTime,
+  retryTime,
   runAnchorBuild,
 } from "../src/anchor-build-job.js";
 
-/** Makes the next record calls fail as given (a refusal the database would give). */
-const spy = vi.hoisted(() => ({ record: 0, fail: [] as Error[] }));
+/** Counts the reads and records, and makes the next record calls fail as given. */
+const spy = vi.hoisted(() => ({ input: 0, record: 0, fail: [] as Error[] }));
 vi.mock("@levyrail/db", async (importOriginal) => {
   const m = await importOriginal<typeof import("@levyrail/db")>();
   return {
     ...m,
+    anchorBatchInput: (...a: Parameters<typeof m.anchorBatchInput>) => {
+      spy.input++;
+      return m.anchorBatchInput(...a);
+    },
     recordAnchorBatch: (...a: Parameters<typeof m.recordAnchorBatch>) => {
       spy.record++;
       const f = spy.fail.shift();
@@ -35,17 +48,21 @@ const BASE = "eip155:8453";
 const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const DAY = 86_400_000;
 
-describe("nextBuildTime", () => {
-  it("is the next 00:15 UTC strictly after now", () => {
-    expect(nextBuildTime(new Date("2026-12-17T00:14:59.999Z")).toISOString()).toBe(
-      "2026-12-17T00:15:00.000Z",
-    );
-    expect(nextBuildTime(new Date("2026-12-17T00:15:00.000Z")).toISOString()).toBe(
-      "2026-12-18T00:15:00.000Z",
-    );
-    expect(nextBuildTime(new Date("2026-12-31T23:59:00.000Z")).toISOString()).toBe(
-      "2027-01-01T00:15:00.000Z",
-    );
+describe("the job's times", () => {
+  it("nextBuildTime: the first 00:15 UTC at least a minute after now", () => {
+    const at = (iso: string) => nextBuildTime(new Date(iso)).toISOString();
+    expect(at("2026-12-17T00:13:59.999Z")).toBe("2026-12-17T00:15:00.000Z");
+    // Within the minute's margin (a database clock a little ahead): the next day's.
+    expect(at("2026-12-17T00:14:30.000Z")).toBe("2026-12-18T00:15:00.000Z");
+    expect(at("2026-12-17T00:15:00.000Z")).toBe("2026-12-18T00:15:00.000Z");
+    expect(at("2026-12-31T23:59:00.000Z")).toBe("2027-01-01T00:15:00.000Z");
+  });
+
+  it("retryTime: never between 00:00 and 00:15 UTC", () => {
+    const at = (iso: string) => retryTime(new Date(iso), 3_600_000).toISOString();
+    expect(at("2026-12-17T23:05:00.000Z")).toBe("2026-12-18T00:15:00.000Z");
+    expect(at("2026-12-17T23:20:00.000Z")).toBe("2026-12-18T00:20:00.000Z");
+    expect(at("2026-12-17T10:00:00.000Z")).toBe("2026-12-17T11:00:00.000Z");
   });
 });
 
@@ -91,24 +108,17 @@ describePg("anchor build job (ADR-023 §3, real Postgres)", () => {
     );
     return id;
   };
-  /** A claimed build job, as claim_anchor_jobs hands it out. */
-  const claimed = async (leaseMs = 600_000): Promise<AnchorJob> => {
-    const token = randomUUID();
-    const lease = new Date(Date.now() + leaseMs);
-    const r = await q<{ id: string }>(
-      `insert into receipt_anchor_jobs (id, kind, status, run_after, lease_until, claim_token, claims)
-       values (gen_random_uuid(), 'anchor_build', 'claimed', now(), $2, $1, 1) returning id`,
-      [token, lease],
+  /** A build job queued by queue_anchor_build, made due, and claimed by claim_anchor_jobs. */
+  const claimed = async (leaseSeconds = 600): Promise<AnchorJob> => {
+    await queueAnchorBuild(pgx.worker);
+    await raw((c) =>
+      c.query(
+        "update receipt_anchor_jobs set run_after = now() where kind = 'anchor_build' and status = 'queued'",
+      ),
     );
-    return {
-      jobId: r.rows[0]?.id ?? "",
-      kind: "anchor_build",
-      batchId: null,
-      chain: null,
-      claims: 1,
-      claimToken: token,
-      leaseUntil: lease,
-    };
+    const [j] = await claimAnchorJobs(pgx.worker, 1, leaseSeconds, ["anchor_build"]);
+    if (j === undefined) throw new Error("fixture: no build job claimed");
+    return j;
   };
   const job = async (id: string) =>
     (
@@ -157,6 +167,7 @@ describePg("anchor build job (ADR-023 §3, real Postgres)", () => {
   });
   beforeEach(async () => {
     lines.length = 0;
+    spy.input = 0;
     spy.record = 0;
     spy.fail.length = 0;
     await q(
@@ -194,9 +205,32 @@ describePg("anchor build job (ADR-023 §3, real Postgres)", () => {
     expect(after?.status).toBe("queued");
     expect(after?.run_after.toISOString()).toBe(nextBuildTime(new Date()).toISOString());
     expect(lines.filter((l) => l.startsWith("anchor_batch_built"))).toHaveLength(2);
-    // No secret in the log: no salt, no JWS, no claim token.
-    expect(lines.join("\n")).not.toContain(j.claimToken);
-    expect(lines.join("\n")).not.toContain(kid);
+    // No secret in the log: each line is one of the fixed shapes, and no stored salt (hex or
+    // base64), no JWS and no claim token appears in it.
+    const SHAPE =
+      /^(anchor_batch_built cut=\d{4}-\d{2}-\d{2}T00:00:00\.000Z leaves=\d+ tree_size=\d+|anchor_alert reason=[a-z_]+|anchor_build_lease_short built=\d+)$/;
+    for (const l of lines) expect(l).toMatch(SHAPE);
+    const secrets = (
+      await q<{ salt: string; b64: string; jws: string }>(
+        `select encode(l.salt, 'hex') as salt, encode(l.salt, 'base64') as b64,
+                anchor_jws(s.kid, s.payload, s.signature) as jws
+           from receipt_anchor_leaves l join receipt_signatures s on s.id = l.signature_id`,
+      )
+    ).rows;
+    expect(secrets).toHaveLength(4);
+    const log = lines.join("\n");
+    for (const x of secrets) for (const v of [x.salt, x.b64, x.jws]) expect(log).not.toContain(v);
+    expect(log).not.toContain(j.claimToken);
+  });
+
+  it("finish_anchor_job ends a claimed job once; a second call finds no claim (55P03)", async () => {
+    const j = await claimed();
+    expect(j).toMatchObject({ kind: "anchor_build", batchId: null, chain: null, claims: 1 });
+    expect(j.leaseUntil.getTime()).toBeGreaterThan(Date.now() + 500_000);
+    await finishAnchorJob(pgx.worker, j);
+    expect((await job(j.jobId))?.status).toBe("done");
+    const err = await finishAnchorJob(pgx.worker, j).catch((e: unknown) => e);
+    expect((err as AnchorDbError).code).toBe("55P03");
   });
 
   it("a day with nothing to build stores nothing and waits for the next 00:15", async () => {
@@ -214,8 +248,24 @@ describePg("anchor build job (ADR-023 §3, real Postgres)", () => {
     spy.fail.push(new AnchorRefused("anchor_batch_mismatch"));
     expect(await runAnchorBuild(pgx.worker, deps(), j, () => new Date())).toBe("built");
     expect(spy.record).toBe(2);
+    // Three reads: the refused day, the fresh read after the refusal, and the empty one at the end.
+    expect(spy.input).toBe(3);
     expect(await batches()).toHaveLength(1);
     expect(lines.some((l) => l.startsWith("anchor_alert"))).toBe(false);
+  });
+
+  it("a tree too large to hand over (a RangeError while serialising) is handled as the cap", async () => {
+    await sign("A", 1);
+    const j = await claimed();
+    spy.fail.push(new RangeError("Invalid string length"));
+    const t0 = Date.now();
+    expect(await runAnchorBuild(pgx.worker, deps(), j, () => new Date())).toBe(
+      "deferred_too_large",
+    );
+    expect(lines).toContain("anchor_alert reason=anchor_batch_too_large");
+    const at = (await job(j.jobId))?.run_after.getTime() ?? 0;
+    expect(at).toBeGreaterThanOrEqual(t0 + ANCHOR_BUILD_RETRY_MS);
+    expect(at).toBeLessThanOrEqual(Date.now() + ANCHOR_BUILD_RETRY_MS + 16 * 60_000);
   });
 
   it("an erasure in flight (LRE01) is handled as a refusal: read again once, then alert and wait", async () => {
@@ -254,6 +304,9 @@ describePg("anchor build job (ADR-023 §3, real Postgres)", () => {
     const after = await job(j.jobId);
     expect(after?.status).toBe("queued");
     expect(after?.run_after.getTime()).toBeGreaterThanOrEqual(t0 + ANCHOR_BUILD_RETRY_MS);
+    expect(after?.run_after.getTime()).toBeLessThanOrEqual(
+      Date.now() + ANCHOR_BUILD_RETRY_MS + 16 * 60_000,
+    );
     expect(await batches()).toEqual([]);
   });
 
@@ -272,14 +325,14 @@ describePg("anchor build job (ADR-023 §3, real Postgres)", () => {
     expect(lines).toContain("anchor_alert reason=anchor_batch_too_large");
     expect(spy.record).toBe(0);
     expect(await batches()).toEqual([]);
-    expect((await job(j.jobId))?.run_after.getTime()).toBeGreaterThanOrEqual(
-      t0 + ANCHOR_BUILD_RETRY_MS,
-    );
+    const at = (await job(j.jobId))?.run_after.getTime() ?? 0;
+    expect(at).toBeGreaterThanOrEqual(t0 + ANCHOR_BUILD_RETRY_MS);
+    expect(at).toBeLessThanOrEqual(Date.now() + ANCHOR_BUILD_RETRY_MS + 16 * 60_000);
   });
 
   it("a day starts only if it fits the lease; the job is left claimed for the next hand-out", async () => {
     await sign("A", 1);
-    const j = await claimed(2_000);
+    const j = await claimed(2);
     expect(
       await runAnchorBuild(pgx.worker, deps({ dayBudgetMs: 5_000 }), j, () => new Date()),
     ).toBe("lease_short");

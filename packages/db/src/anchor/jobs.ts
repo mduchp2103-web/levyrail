@@ -4,7 +4,7 @@ import { sqlStateOf } from "../receipt-signer.js";
 
 /**
  * The worker's side of the anchor queue and the daily build (ADR-023 §3, §6, §6.1; migrations 0123
- * and 0125). Every function here runs as `levyrail_worker` on the worker's own pool, outside any
+ * and 0126). Every function here runs as `levyrail_worker` on the worker's own pool, outside any
  * org: the queue and the batches are Levyrail's, not a tenant's, and each database function is a
  * SECURITY DEFINER owner function that checks the claim itself.
  *
@@ -18,7 +18,7 @@ import { sqlStateOf } from "../receipt-signer.js";
  *   calling again with the same tree.
  */
 
-/** The refusal classes of ADR-023 §6.1, one fixed SQLSTATE each (0124, 0125). */
+/** The refusal classes of ADR-023 §6.1, one fixed SQLSTATE each (0125, 0126). */
 export type AnchorRefusal =
   | "anchor_attempt_live"
   | "anchor_address_busy"
@@ -185,7 +185,7 @@ export interface AnchorBatchInput {
 }
 
 /**
- * `anchor_batch_input` (0125): the next cut and its eligible signatures, oldest first, or null
+ * `anchor_batch_input` (0126): the next cut and its eligible signatures, oldest first, or null
  * when nothing is to be built now. More than the cap raises `AnchorRefused("anchor_batch_too_large")`.
  */
 export async function anchorBatchInput(
@@ -233,7 +233,7 @@ export interface AnchorBatchRecord {
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
 /**
- * `record_anchor_batch` (0125): stores the batch after rebuilding every leaf and path, with its
+ * `record_anchor_batch` (0126): stores the batch after rebuilding every leaf and path, with its
  * events and one send job per chain, in one statement. Returns the batch id. A tree that does not
  * check raises `AnchorRefused("anchor_batch_mismatch")`; nothing is stored then.
  */
