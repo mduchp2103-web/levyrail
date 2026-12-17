@@ -29,6 +29,7 @@ import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { ReceiptPage } from "./Receipt.js";
+import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { createReportApi, type ReportApi } from "./report.js";
@@ -319,8 +320,10 @@ export function App({ client, humanCheck }: AppProps) {
       await planned.deleteSession();
     } catch (err) {
       if (!(err instanceof ApiProblem && err.problem.status === 401)) {
-        // Not confirmed by the server: the session may still be live, so do not pretend.
+        // Not confirmed by the server: the session may still be live, so do not pretend. On a
+        // phone the drawer closes, so the alert in the header is not under it.
         setSignOutFailed(true);
+        if (menu.open) menu.dismiss();
         return;
       }
     }
@@ -330,6 +333,15 @@ export function App({ client, humanCheck }: AppProps) {
   }
 
   const menu = useMobileMenu(path);
+  // The page itself does not depend on the ☰ menu: kept as the same element while the menu opens
+  // and closes, React leaves the page as it is instead of rendering it again.
+  const page = useMemo(
+    () =>
+      state.kind === "signed-in" && path !== CLIENT_REPORT_PATH
+        ? route(path, screens, state.session)
+        : null,
+    [path, screens, state],
+  );
 
   // Every page outside the signed-in screens still has one landmark and one heading (axe).
   if (state.kind === "loading")
@@ -421,6 +433,9 @@ export function App({ client, humanCheck }: AppProps) {
             <Logo size={28} />
             Levyrail
           </Link>
+          {/* On a phone the account line is in the drawer: the closed header still names the client
+              this session acts for (spec §6.3a). A wider screen shows it in the account line. */}
+          <span className="current-client">{session.org.name}</span>
           {/* On a phone the sections open from here (styles.css hides it on a wider screen). */}
           <button
             type="button"
@@ -431,7 +446,7 @@ export function App({ client, humanCheck }: AppProps) {
             aria-controls="sections"
             onClick={menu.toggle}
           >
-            <span aria-hidden="true">☰</span>
+            <span aria-hidden="true">{menu.open ? "✕" : "☰"}</span>
           </button>
           <nav
             id="sections"
@@ -498,6 +513,9 @@ export function App({ client, humanCheck }: AppProps) {
               <Link to="/usage">Usage and kill switch</Link>
             </p>
           </nav>
+          {/* On a phone, the dim layer behind the open drawer: a tap on it closes the drawer and
+              goes no further (styles.css shows it only there). */}
+          {menu.open && <div className="menu-scrim" aria-hidden="true" onClick={menu.dismiss} />}
           <div className="account">
             <span>
               Signed in as {session.user.email} · {session.org.name}
@@ -516,7 +534,12 @@ export function App({ client, humanCheck }: AppProps) {
                 load(true);
               }}
             />
-            <button type="button" onClick={() => void signOut()}>
+            <button
+              type="button"
+              className="sign-out"
+              ref={menu.after}
+              onClick={() => void signOut()}
+            >
               Sign out
             </button>
           </div>
@@ -524,7 +547,7 @@ export function App({ client, humanCheck }: AppProps) {
         </header>
         {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
         <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
-          {route(path, screens, session)}
+          {page}
         </main>
       </div>
     </>
@@ -590,7 +613,17 @@ function route(
   if (id !== undefined) {
     try {
       const actionId = decodeURIComponent(id);
-      if (receipt !== undefined) return <ReceiptPage key={actionId} api={api} id={actionId} />;
+      if (receipt !== undefined)
+        // The same signature check as the public receipt (Root.tsx): none unless the build names
+        // this deployment's issuer, so the dashboard never says "signed" on its own.
+        return (
+          <ReceiptPage
+            key={actionId}
+            api={api}
+            id={actionId}
+            signatureCheck={receiptSignatureCheck()}
+          />
+        );
       return <ActionDetail key={actionId} api={api} id={actionId} />;
     } catch {
       // A malformed escape is not an action id: fall through to "not found".
