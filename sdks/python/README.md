@@ -156,9 +156,22 @@ canonicalizer and the payload check need no crypto library; checking the signatu
   Python before 3.12, `kid` may be None for a header nested beyond about 1000 levels; the result
   is `malformed` either way.
 
-All three run the shared cases of `tests/contract/fixtures/signed-receipts/` (`canonicalize.json`,
-`payloads.json`, `jws.json`), the same files the TypeScript SDK runs, so the two give the same
-answers.
+- `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
+  whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version
+  decides, and its payload is compared with the receipt shown. It returns a frozen
+  `ReceiptVerdict`: `result` (`unsigned`, a `verify_receipt` result, `payload_mismatch` or
+  `older_version_signed`), the deciding `receipt_version`, the receipt's `unsigned_reason`, and
+  where they apply `signed_result`, `payload`, `fields` (what differs), `kid` and
+  `earlier_revoked`. `valid` covers only the compared fields: show nothing else on the receipt
+  (cost, approval, the evidence link) as signed, and a host as signed only from
+  `payload["target"]`. Bad input is a result, never an exception.
+- `levyrail.compare_receipt(payload, receipt, fixed_only=False)` is that compare alone, for a
+  payload you hold already; `levyrail.instant_ms(t)` reads an RFC 3339 time as whole
+  milliseconds, as the compare does.
+
+All of them run the shared cases of `tests/contract/fixtures/signed-receipts/`
+(`canonicalize.json`, `payloads.json`, `jws.json`, `receipts.json`), the same files the TypeScript
+SDK runs, so the two give the same answers.
 
 ## Checks
 
