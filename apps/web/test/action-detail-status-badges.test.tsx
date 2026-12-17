@@ -81,6 +81,8 @@ describe("action page: the three states as badges (C12 components)", () => {
     await screen.findByText("Verification", { selector: "dt" });
     const { dd, badge } = row("Verification");
     expect(badge?.classList.contains(tone)).toBe(true);
+    // The pill carries the state word only; a reason sits outside it (C12 V1: no sideways scroll).
+    expect(badge?.textContent).toMatch(/^[A-Z_]+$/);
     if (typeof text === "string") expect(dd.textContent).toBe(text);
     else expect(dd.textContent).toMatch(text);
   });
