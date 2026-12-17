@@ -1,5 +1,5 @@
 {
-  "id": "c49c4640-7986-485b-a033-06cc3309b447",
+  "id": "269739c2-1b5f-40de-8e9f-444f5347b115",
   "prevId": "b0ffed08-9f70-4273-adb9-beb3ff08859a",
   "version": "7",
   "dialect": "postgresql",
@@ -8288,6 +8288,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "internal": {
+          "name": "internal",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {},
@@ -11874,109 +11881,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.report_export_events": {
-      "name": "report_export_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "month": {
-          "name": "month",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rows": {
-          "name": "rows",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "report_export_events_org_idx": {
-          "name": "report_export_events_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "report_export_events_org_id_organizations_id_fk": {
-          "name": "report_export_events_org_id_organizations_id_fk",
-          "tableFrom": "report_export_events",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "report_export_events_user_id_users_id_fk": {
-          "name": "report_export_events_user_id_users_id_fk",
-          "tableFrom": "report_export_events",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "report_export_events_shape": {
-          "name": "report_export_events_shape",
-          "value": "\"report_export_events\".\"month\" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND \"report_export_events\".\"rows\" BETWEEN 0 AND 50000"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.rule_packs": {
