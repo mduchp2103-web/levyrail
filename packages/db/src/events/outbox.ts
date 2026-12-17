@@ -246,7 +246,7 @@ export async function deliver(
     secrets: [prepared.secret],
   });
   let statusCode: number | null = null;
-  // A closed code only (ADR-028 §2.5; the CHECK of 0123), never the receiver's or the
+  // A closed code only (ADR-028 §2.5; the CHECK of 0124), never the receiver's or the
   // transport's text. The classification of §2.5 comes with the bounded sender (step 4).
   let error: DeliveryError | null = null;
   let thrown = false;

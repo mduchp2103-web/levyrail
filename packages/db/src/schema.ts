@@ -1430,7 +1430,7 @@ export const webhookEndpointEvents = pgTable(
     recordedAt: recordedAt(),
     /**
      * The person who created or switched the endpoint, a user of the same org (ADR-028 §2.5);
-     * null for `auto_deactivated` (the system). Rows written before 0123 have none.
+     * null for `auto_deactivated` (the system). Rows written before 0124 have none.
      */
     userId: uuid("user_id").references(() => users.id),
   },

@@ -1,4 +1,4 @@
-// ADR-028 §2.1 and §2.5, step 3 (first half), migration 0123: who creates and switches an
+// ADR-028 §2.1 and §2.5, step 3 (first half), migration 0124: who creates and switches an
 // endpoint, the caps, the state `unknown` and the closed error codes. Two orgs (rules 2 and 16).
 import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -47,7 +47,7 @@ async function sqlState(promise: Promise<unknown>): Promise<string> {
   throw new Error("expected the statement to be refused");
 }
 
-describePg("webhook endpoints: people, caps and closed codes (0123, real Postgres)", () => {
+describePg("webhook endpoints: people, caps and closed codes (0124, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   const org = { A: "", B: "" };
@@ -457,7 +457,7 @@ describePg("webhook endpoints: people, caps and closed codes (0123, real Postgre
       await add("auto_deactivated", null);
     });
 
-    it("the two checks of 0123 that rows written before may break are NOT VALID; the others are validated", async () => {
+    it("the two checks of 0124 that rows written before may break are NOT VALID; the others are validated", async () => {
       const rows = await queryRows<{ conname: string; convalidated: boolean }>(
         pgx.admin,
         sql`select conname, convalidated from pg_constraint

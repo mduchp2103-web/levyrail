@@ -150,16 +150,16 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
-    // The free-text error below is a row of before 0123 (ADR-028 §2.5): its closed-code CHECK is
-    // NOT VALID, so such rows stay. Written without it, then the CHECK is back as 0123 adds it.
-    // 0123's own text, so the re-added CHECK cannot drift from the migration.
+    // The free-text error below is a row of before 0124 (ADR-028 §2.5): its closed-code CHECK is
+    // NOT VALID, so such rows stay. Written without it, then the CHECK is back as 0124 adds it.
+    // 0124's own text, so the re-added CHECK cannot drift from the migration.
     const [errorCheck] = await queryRows<{ def: string }>(
       pgx.admin,
       sql`select pg_get_constraintdef(oid) as def from pg_constraint
           where conname = 'outbox_deliveries_error_known'`,
     );
     const errorCheckDef = (errorCheck?.def ?? "").replace(/ NOT VALID$/, "");
-    if (!errorCheckDef.startsWith("CHECK")) throw new Error("0123's CHECK is missing");
+    if (!errorCheckDef.startsWith("CHECK")) throw new Error("0124's CHECK is missing");
     await pgx.admin.execute(
       sql`alter table outbox_deliveries drop constraint outbox_deliveries_error_known`,
     );
