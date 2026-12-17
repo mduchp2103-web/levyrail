@@ -118,7 +118,17 @@ export function projectPublicReceipt(r: ActionReceiptV1): PublicReceiptV1 | null
   if (checks.length === 0) return null;
 
   const target = (): PublicReceiptV1["target"] | undefined => {
-    if (cms)
+    if (cms) {
+      // The host that was signed (ADR-018a §2.5), when the receipt has one: the same value as the
+      // signature and the private receipt. The link stays a link, shown only while it is on that host
+      // (the contract requires it); an unsigned receipt keeps showing the host of its link.
+      const signed = r.target.kind === "cms_post" ? r.target.host : undefined;
+      if (signed !== undefined)
+        return {
+          host: signed,
+          ...(postId === undefined ? {} : { post_id: postId }),
+          ...(link !== null && link.host === signed ? { link: link.link } : {}),
+        };
       return link === null
         ? undefined
         : {
@@ -126,6 +136,7 @@ export function projectPublicReceipt(r: ActionReceiptV1): PublicReceiptV1 | null
             ...(postId === undefined ? {} : { post_id: postId }),
             link: link.link,
           };
+    }
     const t = r.target;
     return t.kind === "generic" && t.host !== undefined
       ? { host: hostWithoutPort(t.host) }
