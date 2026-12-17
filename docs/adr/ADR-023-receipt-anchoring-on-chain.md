@@ -825,6 +825,30 @@ receipt field and nothing on chain.
   - A job put back while one of its queue key is queued ends as done; a new job is not queued when
     one of its key is.
 
+- **`record_anchor_manual` (PR 3b-ii(c)): a person's steps.**
+  `record_anchor_manual(batch, chain, action, person, attempt, from_address, raw_tx, tx_id) → uuid`,
+  run by the ops script as the tables' owner. No runtime role may execute it (no `EXECUTE` grant;
+  `PUBLIC` revoked). `person` is the operator's name (`kill_switch_note_ok`, at most 200
+  characters, never `worker` in any case or spacing) and becomes the event's or attempt's
+  `made_by`. It takes the same locks as `record_anchor_state` and is refused once the (batch, chain)
+  is `anchored`. Each call is one transaction (rule 3). Anything not in this table is
+  `check_violation`:
+
+  | Action             | Chain | Needs                                                                                | Writes                                                           | Jobs                    |
+  | ------------------ | ----- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ----------------------- |
+  | `clear_key_alert`  | Base  | `from_address` with an uncleared `nonce_consumed`, of this batch's latest such event | event `failed`, `key_alert_cleared`                              | a send queued now       |
+  | `rebroadcast`      | both  | the latest non-final attempt; no bytes (the stored `raw_tx` is sent again)           | event `sent`, `manual_rebroadcast`; `sent_at` if null            | a check queued in 1 min |
+  | `replace`          | Base  | a non-final attempt; `raw_tx`, and a `tx_id` no attempt uses (23505 otherwise)       | a new attempt with the stored `from_address` and nonce; no event | none                    |
+  | `replacement_sent` | Base  | an attempt made by a person, with no event about it yet                              | event `sent`, `manual_replacement`; `sent_at`                    | a check queued in 1 min |
+  - A job is not queued when a send or check of the same key is queued or claimed.
+  - `replace` returns the new attempt's id; the others return the event's id.
+  - **The database cannot check that `tx_id` is the hash of `raw_tx`** (keccak256 is not in
+    PostgreSQL). The ops script checks it before the call. The check job records `anchored` only
+    from reads of a recorded `tx_id`, so a wrong pair can never be `anchored`: at worst its check
+    finds nothing and the attempt reaches `unknown`, for a person again.
+  - A replacement shares the nonce, so at most one of the attempts can land; reconciliation reads
+    every recorded hash of the nonce (§5.3 item 4).
+
 ## 7. Rejected
 
 - **One transaction per receipt.** The cost grows with volume, and it would put one hash per
