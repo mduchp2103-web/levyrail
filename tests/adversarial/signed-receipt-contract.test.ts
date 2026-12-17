@@ -17,7 +17,7 @@ const { jwks } = JSON.parse(
   readFileSync(new URL(fixture + "jws.json", import.meta.url), "utf8"),
 ) as { jwks: Record<string, unknown> };
 
-// The SDK tests cover the complete verdict table. These cases also check the execution
+// The TypeScript and Python SDK suites run the same signature and receipt verdict vectors. These cases also check the execution
 // and verification status that a consumer actually receives with the verdict.
 describe("signed receipt versions (ADR-018)", () => {
   it.each([
@@ -46,10 +46,6 @@ describe("signed receipt versions (ADR-018)", () => {
       payload: { execution: { status: execution }, verification: { status: verification } },
     });
   });
-
-  it.todo(
-    "#1317 compares shared offline signature and receipt verdicts when the Python verifier ships",
-  );
 });
 
 // See the SDK verdict, receipt projection, worker signing job and critical receipt suites
