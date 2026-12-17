@@ -117,15 +117,16 @@ The decision is ADR-030; this is its summary for the type.
   `.default` scope, client-credentials grant) and caches it only in memory until it expires. Never
   per tenant, never in the database, never in a log, an error, an event, evidence or a receipt.
 - **Binding a tenant to an org.** The connect step records the tenant id (`host` = `tenant_id`) and
-  the allowed `team_id` list of the account; a tenant belongs to one org (a global unique index on
-  live `(provider, host)`, ADR-030 §2.4). The app-only token above does **not** prove who connects
+  the allowed teams of the account; a **team** belongs to one org (a global unique index on live
+  `(provider, host, team_id)`, ADR-030 §2.4), and several orgs may hold different teams of one
+  tenant. The app-only token above does **not** prove who connects
   (Levyrail can get one for any tenant where the app is installed), so the connect step is a
   **delegated sign-in of a user of the tenant** (authorization code, `state` bound to the session
   and the org, ADR-030 §2.3): `tid` comes only from the validated ID token, a team enters the list
   only if that user owns it and the app is installed there (both read by Levyrail; the calls and the
   smallest delegated permissions are "to check", a condition of the connect PR), and the user's
-  tokens are dropped at once. A new connect by an owner of a team of the tenant moves the binding
-  (D-t5); the old org gets an event that names no person.
+  tokens are dropped at once. A new connect by an owner of a team moves that team only (D-t5); the
+  old org gets an event that names no person.
 - **The app registration.** It lists **no Graph application permission** and no write permission of
   any kind; the manifest is not the only source (ADR-030 §2.1). The live check (§10) and the runbook
   both check the registration.
@@ -165,9 +166,10 @@ A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `ap
 - **D-t4: publishing the Teams app.** The app must be installed per team; sideloaded for the demo,
   published in a tenant's catalogue or the Teams store for customers (store review is outside
   Levyrail's control). Proposal: sideload for the demo; the store later.
-- **D-t5: how a tenant is released.** A new delegated connect by an owner of a team of the tenant
-  moves the binding (the old account is revoked and its org gets an event that names no person);
-  the alternative is release when the app is no longer installed in any listed team (ADR-030 §2.3).
+- **D-t5: how a team is released.** A new delegated connect by an owner of the team moves that team
+  only (its old org gets an event that names no person); the alternatives are release when the app
+  is no longer installed in the team, or a checked tenant administrator role for a move (ADR-030
+  §2.3).
 
 ## 9. Tests (written first)
 

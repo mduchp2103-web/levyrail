@@ -105,32 +105,41 @@ the worker PR: the form of `body.content` Graph returns for a post made with `co
      broader than that is a change to this ADR;
   4. the user's access and refresh tokens are **dropped at once**: never stored, never logged, as
      for Discord (ADR-029 §2.3).
-- A tenant connects to **one org**: a second org naming a connected tenant gets the same generic
-  answer as a tenant that has not installed the app, with nothing of the first org in it. An org may
-  connect several tenants, and the payload's `account` is then required (template §2 item 4).
+- **The isolation is per team, not per tenant.** In a default Microsoft 365 tenant any user can
+  create a team and so own one, so a tenant-wide binding would let one ordinary employee cut off
+  the verifier of the whole company. A **team** connects to **one org**: a second org naming a team
+  that is already bound gets the same generic answer as a team where the app is not installed, with
+  nothing of the first org in it. Several orgs may hold **different teams of one tenant**. A connect
+  adds only the teams the person owns (point 3). An org may connect several tenants, and the
+  payload's `account` is then required (template §2 item 4).
 - **Lifecycle.** If the app is removed from a team, reads there end `scope_missing` or
   `item_not_found` (Graph answers `403` or `404`), so nothing is read and nothing is learned. The
   account row stays live until its org revokes it.
-- **Release (D-t5).** A binding must not be squattable (the case of ADR-029 D-d4): an org connects
-  tenant T while one of its people is an owner of a team there, that person later loses the role or
-  leaves, and T's real owner, in another org, would get `oauth_failed` forever. So a new successful
-  delegated connect for T by a person who owns a team of T **moves the binding**: the old account
-  is revoked and the old org gets an event that names no person, and the new account is stored, in
-  one transaction (the unique index is on live rows, so the revoke and the insert are one
-  statement group; the migration issue of §2.4 carries it). The alternative, release when the app
-  is no longer installed in any listed team, is D-t5's other option.
+- **Release (D-t5).** A binding must not be squattable (the case of ADR-029 D-d4): an org lists
+  team X while one of its people owns X, that person later loses the role or leaves, and X's real
+  owner, in another org, would get `oauth_failed` forever. So a new successful delegated connect by
+  a person who **owns X** **moves X only**: X leaves the old account's list, the old org gets an
+  event that names no person (it names the team id), and X joins the new account's list, in one
+  transaction. The rest of the old account is untouched, and an account left with no team is
+  revoked. A person can therefore move only the teams they own, which they could already remove the
+  app from (and which a team owner can already do anything to). The alternatives, release when the
+  app is no longer installed in the team, or require a checked tenant administrator role (a `wids`
+  value in the ID token) for a move, are D-t5's other options.
 
 ### 2.4 What is stored
 
 - An account with provider `teams`, the **tenant id** as its `host`, the allowed `team_id` list
   (each team only as §2.3 point 3 allows), and **no secret of its own** (the app secret is §2.1's). This differs from F1 §5a, where `host` is
   null except for Shopify and one sealed secret row backs every live account.
-- **One live account per tenant across all orgs** needs a global unique index on live
-  `(provider, host)`, which the tenant role cannot read. A second org's insert must fail with the
-  generic answer of §2.3, not a database error that names the first. Stated here so C1 can size it.
+- **One live org per team across all orgs** needs the allowed teams to be rows of their own with a
+  global unique index on live `(provider, host, team_id)`, which the tenant role cannot read. An
+  org's account for a tenant is still one per `(org, provider, host)`; two orgs may each hold an
+  account with the same `host` and disjoint teams. A second org's insert of a bound team must fail
+  with the generic answer of §2.3, not a database error that names the first, and the move of
+  §2.3 is one statement group. Stated here so C1 can size it.
 - Provider `teams` is added to the database's closed provider list by a migration (a
   `need-migration` issue for C1 with the exact schema, written when this ADR is accepted). Where the
-  allowed `team_id` list lives (a column or child rows) is C1's choice, subject to RLS and a
+  allowed teams live (child rows, as the index above needs) is C1's design, subject to RLS and a
   two-tenant test.
 - The evidence holds ids and times only, as for every connector: `object_id`
   (`<channel_id>/<message id>`), `posted_at`, `failed`, `error`, `fetched_at`. No text, no hash, no
@@ -161,6 +170,9 @@ spec and `docs/integrations/connectors.md` updated.
 - **The tenant id from the app-only token, with no sign-in of a person.** It proves the app is
   installed, not who connects: a second org that knows a tenant id could bind it first and lock its
   owner out, and could ask about messages in teams it does not own (§2.3).
+- **One org per tenant.** Any user of a default tenant can own a team, so the one who moves a
+  tenant-wide binding could be any employee, and would cut off the company's verifier. The unit is
+  the team (§2.3, §2.4).
 - **The agent's delegated token as the reader.** It can write by definition, and Levyrail would
   hold the agent's refresh token.
 - **A per-tenant verifier app.** Each customer would register an application and paste a secret.
@@ -176,9 +188,9 @@ spec and `docs/integrations/connectors.md` updated.
   an unstable form for plain text makes the text check `unknown`, never a pass.
 - **D-t3: the `author` check and the new `failed` value.** Proposal: yes.
 - **D-t4: how the Teams app is distributed.** Proposal: sideloaded for the demo; the store later.
-- **D-t5: how a tenant is released** (§2.3). Proposal: a new delegated connect by an owner of a
-  team of that tenant moves the binding. Alternative: release when the app is no longer installed
-  in any listed team.
+- **D-t5: how a team is released** (§2.3). Proposal: a new delegated connect by an owner of the
+  team moves that team only. Alternatives: release when the app is no longer installed in the
+  team; or require a checked tenant administrator role for a move.
 
 ## 5. Consequences
 
