@@ -11,7 +11,6 @@ import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 const BASE = "eip155:8453";
-const SEPOLIA = "eip155:84532";
 const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const b58 = (n: number) => Array.from(randomBytes(n), (x) => B58[x % B58.length]).join("");
@@ -103,13 +102,6 @@ describePg("record_anchor_manual (0127, real Postgres)", () => {
         [b, chain],
       )
     ).rows.map((r) => [r.kind, r.status, r.status === "queued" ? Math.max(r.mins, 0) : null]);
-  const attemptRow = async (id: string) =>
-    (
-      await q<{ sent: boolean; fee: string | null }>(
-        "select sent_at is not null as sent, fee_paid::text as fee from receipt_anchor_attempts where id = $1",
-        [id],
-      )
-    ).rows[0];
   type M = {
     attempt?: string | null;
     from?: string | null;
@@ -237,7 +229,7 @@ describePg("record_anchor_manual (0127, real Postgres)", () => {
     expect(await sqlstate(manual(s.b, BASE, "replacement_sent", "an operator", { attempt: r }))).toBe("23514"); // prettier-ignore
     // Both live: the check may record either as anchored; then nothing more.
     await close(s.b);
-    await record(await claimed(s.b, BASE, "anchor_check"), { state: "anchored", attempt: r, evidence: { block: 1 }, fee: 5n }); // prettier-ignore
+    await record(await claimed(s.b, BASE, "anchor_check"), { state: "anchored", attempt: r, evidence: { block: 1, block_hash: `0x${"ab".repeat(32)}`, block_time: "2026-12-17T00:16:04Z", read_at: "2026-12-17T00:17:00Z", sources: ["s1", "s2"] }, fee: 5n }); // prettier-ignore
     for (const [action, m] of [
       ["rebroadcast", { attempt: s.id }],
       ["replace", { attempt: s.id, raw: randomBytes(90), tx: `0x${hex(32)}` }],
