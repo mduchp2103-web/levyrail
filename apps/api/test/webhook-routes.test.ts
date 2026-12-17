@@ -55,6 +55,15 @@ class FakeStore implements WebhookStore {
     this.rows.set(orgId, [endpoint, ...(this.rows.get(orgId) ?? [])]);
     return Promise.resolve({ endpoint, secret: SECRET_VALUE });
   }
+  deliveries() {
+    return Promise.resolve([]);
+  }
+  ping() {
+    return Promise.resolve(null);
+  }
+  resend() {
+    return Promise.resolve(null);
+  }
   setActive(orgId: string, userId: string, id: string, active: boolean) {
     this.calls.push(`state:${orgId}:${userId}:${id}:${String(active)}`);
     if (this.roleRefused) return Promise.reject(new WebhookRoleRefused());
