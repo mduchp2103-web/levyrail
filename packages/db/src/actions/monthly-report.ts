@@ -4,7 +4,8 @@ import { type BudgetReading, readBudget } from "../cost/budget-read.js";
 import type { Db } from "../db.js";
 
 /**
- * One calendar month (UTC) of an org, counted by the database (docs/api-spec-v1.md §4.12;
+ * One calendar month (UTC), or any window of at most 31 days (`readReportWindow`, ADR-027 §2.6), of
+ * an org, counted by the database (docs/api-spec-v1.md §4.12;
  * docs/debut/f3-whitelabel-report-spec.md §2, §4). Run under `withOrgSnapshot(orgId)`: every
  * number and every row come from one snapshot, and RLS keeps the read to the org.
  *
@@ -175,11 +176,39 @@ const costed = (m0: string, m1: string) => sql`
      GROUP BY k.action_id, k.self_reported, ce.amount_den
   )`;
 
-/** `[den, num]` parts of the `amounts` rows that pass `filter`, as JSON (NULL-safe: `[]`). */
-const partsOf = (filter: ReturnType<typeof sql>) => sql`
-  coalesce((SELECT json_agg(json_build_array(z.den::text, z.num::text))
-              FROM (SELECT am.den, sum(am.num) AS num FROM amounts am
-                     WHERE ${filter} GROUP BY am.den) z), '[]'::json)`;
+/**
+ * The `[den, num]` parts of each action's amounts, as JSON, computed once for all actions: `per`
+ * has every part and `self_parts` only the self-reported ones. A correlated subquery per row over
+ * the unindexed `amounts` costs the square of the window's size, which an export of 50 000 rows
+ * cannot afford (ADR-027 §2.7).
+ */
+const perAction = sql`
+  per AS (
+    SELECT p.action_id,
+           json_agg(json_build_array(p.den::text, p.num::text)) AS parts,
+           coalesce(json_agg(json_build_array(p.den::text, p.self_num::text))
+                      FILTER (WHERE p.self_num <> 0), '[]'::json) AS self_parts
+      FROM (SELECT am.action_id, am.den, sum(am.num) AS num,
+                   coalesce(sum(am.num) FILTER (WHERE am.self_reported), 0) AS self_num
+              FROM amounts am GROUP BY am.action_id, am.den) p
+     GROUP BY p.action_id
+  )`;
+
+/**
+ * The same parts per (currency, state) group of actions, for the totals: `cnt` counts the groups,
+ * `grp` has their amounts by denominator and source, each amount joined to its action once.
+ */
+const perGroup = sql`
+  cnt AS (
+    SELECT st.currency, st.state, count(*)::int AS actions, max(st.currencies) AS currencies
+      FROM st WHERE st.state <> 'not_applicable' GROUP BY st.currency, st.state
+  ),
+  grp AS (
+    SELECT st.currency, st.state, am.den, am.self_reported, sum(am.num) AS num
+      FROM amounts am JOIN st ON st.action_id = am.action_id
+     WHERE st.state <> 'not_applicable'
+     GROUP BY st.currency, st.state, am.den, am.self_reported
+  )`;
 
 type Parts = readonly (readonly [string, string])[];
 /** The exact sum of `[den, num]` parts, rounded up to the micro-unit. Never negative. */
@@ -273,15 +302,20 @@ export async function readReportWindow(
     currencies: number | string;
   }>(
     await tx.execute(sql`
-      WITH ${costed(m0, m1)}
-      SELECT st.currency, st.state, count(*)::int AS actions,
-             ${partsOf(sql`EXISTS (SELECT 1 FROM st s2 WHERE s2.action_id = am.action_id
-                                     AND s2.currency = st.currency AND s2.state = st.state)`)} AS parts,
-             ${partsOf(sql`am.self_reported AND EXISTS (SELECT 1 FROM st s2 WHERE s2.action_id = am.action_id
-                                     AND s2.currency = st.currency AND s2.state = st.state)`)} AS self_parts,
-             max(st.currencies) AS currencies
-        FROM st WHERE st.state <> 'not_applicable'
-       GROUP BY st.currency, st.state ORDER BY st.currency`),
+      WITH ${costed(m0, m1)}, ${perGroup}
+      SELECT cnt.currency, cnt.state, cnt.actions,
+             coalesce((SELECT json_agg(json_build_array(z.den::text, z.num::text))
+                         FROM (SELECT g.den, sum(g.num) AS num FROM grp g
+                                WHERE g.currency = cnt.currency AND g.state = cnt.state
+                                GROUP BY g.den) z), '[]'::json) AS parts,
+             coalesce((SELECT json_agg(json_build_array(z.den::text, z.num::text))
+                         FROM (SELECT g.den, sum(g.num) AS num FROM grp g
+                                WHERE g.currency = cnt.currency AND g.state = cnt.state
+                                  AND g.self_reported
+                                GROUP BY g.den) z), '[]'::json) AS self_parts,
+             cnt.currencies
+        FROM cnt
+       ORDER BY cnt.currency`),
   );
   interface Sum {
     metered: bigint;
@@ -334,7 +368,7 @@ export async function readReportWindow(
   }
   const raw = rowsOf<Raw>(
     await tx.execute(sql`
-      WITH ${costed(m0, m1)}
+      WITH ${costed(m0, m1)}, ${perAction}
       SELECT a.id, a.created_at, a.type, a.target_kind,
              (SELECT s.content -> 'target' ->> 'host' FROM action_snapshots s WHERE s.action_id = a.id) AS target_host,
              (SELECT cs.base_url FROM cms_sites cs WHERE cs.id = a.site_id) AS base_url,
@@ -347,9 +381,9 @@ export async function readReportWindow(
                         AND e.source = 'operator' AND e.actor_kind = 'user') AS settled,
              a.policy_version, a.policy_matched_rules,
              st.state, st.currency, st.currencies,
-             ${partsOf(sql`am.action_id = a.id`)} AS parts,
-             ${partsOf(sql`am.action_id = a.id AND am.self_reported`)} AS self_parts
-        FROM a LEFT JOIN st ON st.action_id = a.id
+             coalesce(per.parts, '[]'::json) AS parts,
+             coalesce(per.self_parts, '[]'::json) AS self_parts
+        FROM a LEFT JOIN st ON st.action_id = a.id LEFT JOIN per ON per.action_id = a.id
        ORDER BY a.created_at DESC, a.id DESC
        LIMIT ${input.limit}`),
   );

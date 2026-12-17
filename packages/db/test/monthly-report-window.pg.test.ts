@@ -130,6 +130,12 @@ describePg("the windowed report read (ADR-027 §2.6, real Postgres)", () => {
     await expect(run(d("2027-03-06"), d("2027-03-05"), 10)).rejects.toBeInstanceOf(RangeError);
     await expect(run(d("2027-03-01"), d("2027-04-02"), 10)).rejects.toBeInstanceOf(RangeError); // 32 days
     await expect(run(new Date(Number.NaN), d("2027-03-05"), 10)).rejects.toBeInstanceOf(RangeError);
+    for (const bad of ["2027-03-01", 1_800_000_000_000, null, undefined])
+      await expect(
+        withOrgSnapshot(pgx.app, a.org, (tx) =>
+          readReportWindow(tx, { from: bad as never, to: d("2027-03-05"), limit: 10 }),
+        ),
+      ).rejects.toBeInstanceOf(RangeError);
     for (const limit of [0, -1, 1.5, 50_002, Number.NaN])
       await expect(run(d("2027-03-01"), d("2027-03-05"), limit)).rejects.toBeInstanceOf(RangeError);
     // 31 days exactly is the largest window.
