@@ -20,18 +20,18 @@
   z-index: var(--lr-z-sheet);
 }
 .lr-sheet[open] {
-  animation: lr-sheet-up var(--lr-duration-slow) var(--lr-ease-enter);
+  animation: lr-sheet-from-bottom var(--lr-duration-slow) var(--lr-ease-enter);
 }
 .lr-sheet::backdrop {
   background: var(--lr-color-overlay);
   animation: lr-sheet-fade var(--lr-duration-slow) var(--lr-ease-enter);
 }
-@keyframes lr-sheet-up {
+@keyframes lr-sheet-from-bottom {
   from {
     transform: translateY(100%);
   }
 }
-@keyframes lr-sheet-left {
+@keyframes lr-sheet-from-end {
   from {
     transform: translateX(100%);
   }
@@ -51,7 +51,7 @@
     border-left: 1px solid var(--lr-color-border);
   }
   .lr-sheet[open] {
-    animation-name: lr-sheet-left;
+    animation-name: lr-sheet-from-end;
   }
 }
 /* A drawer from the left, at every width. After the wide-screen rule, with more weight. */
@@ -65,9 +65,9 @@
   border-right: 1px solid var(--lr-color-border);
 }
 .lr-sheet--start[open].lr-sheet--start {
-  animation-name: lr-sheet-right;
+  animation-name: lr-sheet-from-start;
 }
-@keyframes lr-sheet-right {
+@keyframes lr-sheet-from-start {
   from {
     transform: translateX(-100%);
   }
