@@ -74,6 +74,12 @@ BEGIN
   IF p_user IS NULL OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_user AND u.org_id = p_org) THEN
     RAISE EXCEPTION 'cross-organization reference refused: user_id' USING ERRCODE = 'foreign_key_violation';
   END IF;
+  -- ADR-028 §2.1 "Who": a signed-in person with role admin or owner, held here as well as in the route.
+  IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_user AND u.person_id IS NOT NULL
+                   AND u.role IN ('admin', 'owner')) THEN
+    RAISE EXCEPTION 'webhook endpoints are changed only by a person with role admin or owner'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
   -- The secret is this endpoint's own vault value (§2.4): kind, org and subject `webhook:<id>`.
   IF NOT EXISTS (SELECT 1 FROM public.pii_values v JOIN public.pii_subject_keys k ON k.id = v.subject_key_id
                  WHERE v.id = p_secret_pii_id AND v.org_id = p_org AND v.kind = 'webhook_secret'
@@ -120,6 +126,12 @@ BEGIN
   END IF;
   IF p_user IS NULL OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_user AND u.org_id = o) THEN
     RAISE EXCEPTION 'cross-organization reference refused: user_id' USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  -- ADR-028 §2.1 "Who": a signed-in person with role admin or owner, held here as well as in the route.
+  IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_user AND u.person_id IS NOT NULL
+                   AND u.role IN ('admin', 'owner')) THEN
+    RAISE EXCEPTION 'webhook endpoints are changed only by a person with role admin or owner'
+      USING ERRCODE = 'insufficient_privilege';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('webhook_endpoints:' || o::text, 0));
   SELECT * INTO e FROM public.webhook_endpoints w WHERE w.id = p_id FOR UPDATE;

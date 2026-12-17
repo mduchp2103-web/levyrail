@@ -76,7 +76,7 @@ export async function registerWebhookEndpoint(
 
 /**
  * Turns an endpoint on or off for `userId`, a user of its org (logged with the database's time).
- * Returns false if it was already in that state. A sixth active endpoint is refused (`LRH01`).
+ * Returns false if it was already in that state. A sixth active endpoint is refused (`LRO01`).
  */
 export async function setWebhookEndpointActive(
   db: Db,

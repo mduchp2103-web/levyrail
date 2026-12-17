@@ -128,6 +128,29 @@ describePg("webhook endpoints: people, caps and closed codes (0124, real Postgre
       expect(await activeCount("A")).toBe("1");
     });
 
+    it("only a person with role admin or owner creates or switches, in either org (§2.1 Who)", async () => {
+      for (const o of ["A", "B"] as const) {
+        const before = await activeCount(o);
+        const own = await register(o, user[o], `${o}-who-own`);
+        const admin = await createUser(pgx.admin, org[o], "admin", { role: "admin" });
+        const refused = [
+          await createUser(pgx.admin, org[o], "viewer", { role: "viewer" }),
+          await createUser(pgx.admin, org[o], "approver", { role: "approver" }),
+          await createUser(pgx.admin, org[o], "no person", { person: false }),
+        ];
+        for (const [i, u] of refused.entries()) {
+          expect(await sqlState(register(o, u, `${o}-who-${String(i)}`))).toBe("42501");
+          expect(await sqlState(setActive(o, own.id, u, false))).toBe("42501");
+          // Also when nothing would change.
+          expect(await sqlState(setActive(o, own.id, u, true))).toBe("42501");
+        }
+        const byAdmin = await register(o, admin, `${o}-who-admin`);
+        expect(await setActive(o, byAdmin.id, admin, false)).toBe(true);
+        expect(await setActive(o, own.id, admin, false)).toBe(true);
+        expect(await activeCount(o)).toBe(before);
+      }
+    });
+
     it("the org comes from the caller: creating for another org is not found", async () => {
       const id = uuidv7();
       const state = await sqlState(

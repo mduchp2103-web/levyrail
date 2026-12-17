@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   type Db,
   agents,
@@ -7,12 +8,14 @@ import {
   observations,
   organizations,
   parties,
+  people,
   partyTaxIds,
   rawEvents,
   taxDeterminations,
   taxRegistrations,
   transactions,
   users,
+  type MemberRole,
 } from "../src/index.js";
 import { first, sha } from "./pglite.js";
 
@@ -36,13 +39,27 @@ export async function createOrg(
   return first(await db.insert(organizations).values({ name, kind, parentOrgId }).returning()).id;
 }
 
-/** A user of `orgId`, e.g. the person who registers a webhook endpoint (ADR-028 §2.5). */
+/**
+ * A user of `orgId`, e.g. the person who registers a webhook endpoint (ADR-028 §2.5). By default a
+ * signed-in person (its own `people` row) with role `owner`; `person: false` gives a user with no
+ * person, like the seeded demo users.
+ */
 export async function createUser(
   db: Db,
   orgId: string,
   displayName = "Fixture user",
+  { role = "owner", person = true }: { role?: MemberRole; person?: boolean } = {},
 ): Promise<string> {
-  return first(await db.insert(users).values({ orgId, displayName }).returning()).id;
+  const personId = person
+    ? first(
+        await db
+          .insert(people)
+          .values({ email: `fixture-${randomUUID()}@example.com` })
+          .returning(),
+      ).id
+    : null;
+  return first(await db.insert(users).values({ orgId, displayName, personId, role }).returning())
+    .id;
 }
 
 /** One row in every tenant-owned table for `orgId`. */
