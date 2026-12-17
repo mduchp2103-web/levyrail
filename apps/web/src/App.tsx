@@ -29,6 +29,7 @@ import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { ReceiptPage } from "./Receipt.js";
+import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { createReportApi, type ReportApi } from "./report.js";
@@ -590,7 +591,17 @@ function route(
   if (id !== undefined) {
     try {
       const actionId = decodeURIComponent(id);
-      if (receipt !== undefined) return <ReceiptPage key={actionId} api={api} id={actionId} />;
+      if (receipt !== undefined)
+        // The same signature check as the public receipt (Root.tsx): none unless the build names
+        // this deployment's issuer, so the dashboard never says "signed" on its own.
+        return (
+          <ReceiptPage
+            key={actionId}
+            api={api}
+            id={actionId}
+            signatureCheck={receiptSignatureCheck()}
+          />
+        );
       return <ActionDetail key={actionId} api={api} id={actionId} />;
     } catch {
       // A malformed escape is not an action id: fall through to "not found".
