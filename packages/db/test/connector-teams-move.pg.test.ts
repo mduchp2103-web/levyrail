@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0140, the move (issue #1570 part C; ADR-030 D-t5, ADR-029 D-d4), under
+// REAL POSTGRES: migration 0141, the move (issue #1570 part C; ADR-030 D-t5, ADR-029 D-d4), under
 // role levyrail_app. A team or a guild live under another org's account moves to the org that
 // binds it: the team row released `moved` there (the guild's account revoked `moved`), one
 // `connector.moved` event for that org, and a Teams account revoked `moved` once it has no team
@@ -10,7 +10,7 @@ import { type Db, connectConnectorBinding, revokeConnectorAccount, withOrg } fro
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
-describePg("connector bindings: the Teams and Discord move (0140, real Postgres)", () => {
+describePg("connector bindings: the Teams and Discord move (0141, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   let n = 0;
