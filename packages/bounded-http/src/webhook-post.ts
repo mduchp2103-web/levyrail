@@ -35,9 +35,12 @@ export interface WebhookHeaders {
   readonly signature: string;
 }
 
-/** The failures that are the sender's to name; the worker adds `http`, `redirect` and the rest. */
+/**
+ * The failures that are the sender's to name; the worker adds `http`, `redirect` and the rest.
+ * There is no `too_large`: once a status line has arrived, a long answer body changes nothing.
+ */
 export type WebhookFailure =
-  "blocked_host" | "blocked_address" | "dns" | "connect" | "tls" | "timeout" | "too_large";
+  "blocked_host" | "blocked_address" | "dns" | "connect" | "tls" | "timeout";
 
 /** No URL, no address and no body of the receiver is in a result (ADR-028 §2.5a). */
 export type WebhookPost =
@@ -85,6 +88,15 @@ export async function boundedPostWebhook(
   const development = env.LEVYRAIL_ENV === "development";
   if ((opts.ca !== undefined || opts.port !== undefined) && !development)
     throw new Error("dev_option_outside_development");
+  // A header value the sender would send must be one it can send: Node refuses CR, LF and wide
+  // characters inside the request constructor, which would read as a connection failure and be
+  // retried for a day. It is a programming error of the caller, like a dev option in production.
+  if (
+    !/^[A-Za-z0-9:_-]{1,255}$/.test(headers.id) ||
+    !/^[0-9]{1,12}$/.test(headers.timestamp) ||
+    !/^v1,[A-Za-z0-9+/=]{1,512}( v1,[A-Za-z0-9+/=]{1,512}){0,3}$/.test(headers.signature)
+  )
+    throw new Error("invalid_webhook_header");
   const signal = AbortSignal.timeout(opts.timeoutMs ?? 10_000);
   const maxBytes = opts.maxBytes ?? 64 * 1024;
   const lookup = opts.lookup ?? ((h: string) => dnsLookup(h, { all: true }));
@@ -106,9 +118,11 @@ export async function boundedPostWebhook(
     // The lookup counts against the same deadline as everything after it. A lookup that fails is
     // `dns`; one that outlasts the deadline is `timeout`; neither has sent anything.
     const addresses = await Promise.race([
-      lookup(host).catch(() => {
-        throw new Stop("dns");
-      }),
+      Promise.resolve()
+        .then(() => lookup(host))
+        .catch(() => {
+          throw new Stop("dns");
+        }),
       new Promise<never>((_, reject) => {
         if (signal.aborted) reject(new Stop("timeout"));
         signal.addEventListener(

@@ -66,7 +66,11 @@ describe("boundedPostWebhook", () => {
           return; // never answers: the request has left
         else if (path === "/cut")
           req.socket.destroy(); // the connection ends after the request
-        else res.writeHead(200, { "content-type": "application/json" }).end("{}");
+        else if (path === "/cut-after-status") {
+          res.writeHead(200, { "content-length": "100" });
+          res.write("par");
+          setTimeout(() => res.destroy(), 20); // the body is cut after the status line
+        } else res.writeHead(200, { "content-type": "application/json" }).end("{}");
       });
     });
     server.listen(0, "127.0.0.1");
@@ -147,17 +151,54 @@ describe("boundedPostWebhook", () => {
     expect(JSON.stringify(await post("/boom"))).not.toContain("secret-internal-trace");
   });
 
-  it("a result carries no URL, host or address", async () => {
-    for (const r of [
-      await post("/ok"),
-      await post("/ok", dev("10.0.0.7")),
-      await boundedPostWebhook("http://x", dev(), H, body),
-    ]) {
+  it("a result carries no URL, host, address, path or query (AC-N4)", async () => {
+    const link = (path: string) => `https://${HOST}${path}`;
+    const marked = "/p-MARKER1?token=MARKER2";
+    const answer = await boundedPostWebhook(link(marked), dev(), H, body);
+    const refused = await boundedPostWebhook(link(marked), dev("10.0.0.7"), H, body);
+    const refusedProd = await boundedPostWebhook(
+      link(marked),
+      {
+        devPrivateHosts: new Set<string>(),
+        env: {},
+        lookup: () => Promise.resolve([{ address: "10.0.0.7", family: 4 }]),
+      },
+      H,
+      body,
+    );
+    const silent = { ...dev(), timeoutMs: 300 };
+    const timeout = await boundedPostWebhook(link("/silent?token=MARKER2"), silent, H, body);
+    const bad = await boundedPostWebhook("http://x/p-MARKER1?token=MARKER2", dev(), H, body);
+    for (const r of [answer, refused, refusedProd, timeout, bad]) {
       const text = JSON.stringify(r);
-      expect(text).not.toContain(HOST);
-      expect(text).not.toContain("127.0.0.1");
-      expect(text).not.toContain("http");
+      for (const leak of [HOST, "127.0.0.1", "10.0.0.7", "MARKER1", "MARKER2", "http"])
+        expect(text).not.toContain(leak);
     }
+  });
+
+  it("a header value that cannot be sent is refused as a programming error, before anything leaves", async () => {
+    for (const bad of [
+      { ...H, id: "a\r\nx-evil: 1" },
+      { ...H, id: "has.dot" },
+      { ...H, id: "" },
+      { ...H, timestamp: "17e9" },
+      { ...H, timestamp: "1\u0100" },
+      { ...H, signature: "v2,abc" },
+      { ...H, signature: "v1,abc\r\nx: y" },
+    ])
+      await expect(boundedPostWebhook(url("/ok"), dev(), bad, body)).rejects.toThrow(
+        "invalid_webhook_header",
+      );
+    expect(seen).toHaveLength(0);
+  });
+
+  it("a 2xx whose body is cut after the status line is still the status (AC-N6)", async () => {
+    expect(await post("/cut-after-status")).toEqual({
+      kind: "response",
+      status: 200,
+      requestSent: true,
+      retryAfter: null,
+    });
   });
 
   it("no answer after the request left is a timeout with requestSent true", async () => {
@@ -242,6 +283,17 @@ describe("boundedPostWebhook", () => {
   it("a lookup that fails is `dns` and one that outlasts the deadline is `timeout`, neither sent", async () => {
     const failing = { ...dev(), lookup: () => Promise.reject(new Error("ENOTFOUND")) };
     expect(await post("/ok", failing)).toEqual({ kind: "error", error: "dns", requestSent: false });
+    const throwing = {
+      ...dev(),
+      lookup: (): Promise<never> => {
+        throw new Error("sync");
+      },
+    };
+    expect(await post("/ok", throwing)).toEqual({
+      kind: "error",
+      error: "dns",
+      requestSent: false,
+    });
     const empty = { ...dev(), lookup: () => Promise.resolve([]) };
     expect(await post("/ok", empty)).toEqual({ kind: "error", error: "dns", requestSent: false });
     const slow = { ...dev(), timeoutMs: 100, lookup: () => new Promise<never>(() => undefined) };
