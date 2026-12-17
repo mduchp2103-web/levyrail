@@ -94,7 +94,7 @@ const base = (over: Partial<Record<string, unknown>> = {}): Handler => {
       case "eth_getTransactionByHash":
         return tx;
       case "eth_getTransactionReceipt":
-        return { status: "0x1", blockHash: BLOCK_HASH, blockNumber: "0x64" };
+        return { status: "0x1", transactionHash: TX, blockHash: BLOCK_HASH, blockNumber: "0x64" };
       case "eth_getBlockByNumber":
         return params[0] === "finalized"
           ? { number: "0x70", hash: `0x${"11".repeat(32)}`, timestamp: "0x1" }
@@ -148,7 +148,7 @@ describe("checkAnchorOnChain on Base", () => {
     ["one byte more", { tx: { input: `${evmAnchorData(ENTRY)}00` } }, "wrong_data"],
     [
       "reverted",
-      { eth_getTransactionReceipt: { status: "0x0", blockHash: BLOCK_HASH } },
+      { eth_getTransactionReceipt: { status: "0x0", transactionHash: TX, blockHash: BLOCK_HASH } },
       "failed_tx",
     ],
     ["another chain", { eth_chainId: "0x1" }, "source_error"],
@@ -197,7 +197,9 @@ describe("checkAnchorOnChain on Base", () => {
   });
 
   it("reads a block hash only from a string, and a block time only up to year 9999", async () => {
-    const asArray = base({ eth_getTransactionReceipt: { status: "0x1", blockHash: [BLOCK_HASH] } });
+    const asArray = base({
+      eth_getTransactionReceipt: { status: "0x1", transactionHash: TX, blockHash: [BLOCK_HASH] },
+    });
     expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(asArray))).result).toBe(
       "not_final",
     );
@@ -233,6 +235,12 @@ describe("checkAnchorOnChain on Base", () => {
       () => Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1 }))),
       () => Promise.reject(new TypeError("network")),
     ];
+    // a valid answer that declares a length over the cap is refused before the body is read
+    bad.push(async (url, init) => {
+      const res = await fakeFetch(base())(url, init);
+      const headers = { "content-length": String(4 * 1024 * 1024 + 1) };
+      return new Response(await res.text(), { headers });
+    });
     for (const f of bad)
       expect(
         (await checkAnchorOnChain(ANCHOR, baseEntry, { ...baseOpts(base()), fetch: f })).result,
@@ -241,6 +249,23 @@ describe("checkAnchorOnChain on Base", () => {
       (await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base({ eth_chainId: "0x02105" }))))
         .result,
     ).toBe("source_error");
+  });
+
+  it.each([
+    ["a receipt of another transaction", { transactionHash: `0x${"01".repeat(32)}` }],
+    ["a receipt without a transaction hash", {}],
+  ])("is source_error for %s", async (_name, txHash) => {
+    const handler = base({
+      eth_getTransactionReceipt: {
+        status: "0x1",
+        blockHash: BLOCK_HASH,
+        blockNumber: "0x64",
+        ...txHash,
+      },
+    });
+    expect((await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(handler))).result).toBe(
+      "source_error",
+    );
   });
 
   it("reads nothing for a chain entry without a transaction, and refuses an entry out of form", async () => {
@@ -264,6 +289,27 @@ describe("checkAnchorOnChain on Base", () => {
     await expect(
       checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), { rpcUrl: "file:///x" })),
     ).rejects.toThrow(TypeError);
+    // plain http lets anyone on the path answer for the RPC: only a loopback host may use it
+    for (const rpcUrl of [
+      "http://rpc.example",
+      "http://127.0.0.1.example",
+      "http://localhost.example:8545",
+      "http://10.0.0.1:8545",
+      "https://",
+      "not a url",
+    ])
+      await expect(
+        checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), { rpcUrl })),
+      ).rejects.toThrow(TypeError);
+    for (const rpcUrl of [
+      "http://127.0.0.1:8545",
+      "http://localhost:8545",
+      "http://[::1]:8545",
+      "HTTPS://rpc.example/v1",
+    ])
+      expect(
+        (await checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), { rpcUrl }))).result,
+      ).toBe("anchored");
     await expect(
       checkAnchorOnChain(ANCHOR, baseEntry, baseOpts(base(), { expectedAnchorAddress: SOL_ADDR })),
     ).rejects.toThrow(TypeError);

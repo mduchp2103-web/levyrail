@@ -253,7 +253,9 @@ receipt-level helper below does.
 
 - **Inputs.**
   - It reads the transaction from an RPC URL the caller passes. There is no default URL, and it
-    never uses a URL from the anchor.
+    never uses a URL from the anchor. The URL is `https`; plain `http` is accepted only for a
+    loopback host (`localhost`, `127.0.0.1`, `[::1]`), since over plain HTTP anyone on the path
+    can answer for the RPC.
   - It compares the transaction with `expectedAnchorAddress`, which is **required**, as
     `expectedIssuer` is in ADR-018 §6. Levyrail publishes its addresses (§5.4), and the caller
     chooses to trust them.
@@ -288,7 +290,7 @@ receipt-level helper below does.
 - **Edges, decided in the library PR (ADR-023 PR 2b, 16/12/2026; amends this section).**
   - A chain entry without a transaction (`pending`, `unknown`) is `not_found`, with no call made;
     an entry or anchor out of the shape of §4.1 is `wrong_data`, with no call made.
-  - Options out of form (no `http(s)` RPC URL, an address not of the entry's chain family, a
+  - Options out of form (no `https` RPC URL, or `http` for a host that is not loopback, an address not of the entry's chain family, a
     `from` or `until` that is not an RFC 3339 time from 1970 on, a timeout not above 0 or above
     one day) are the caller's error and throw; the receipt's data never does. A time takes `Z` or
     an offset and an upper-case `T`; a fraction is cut to milliseconds. Both SDKs read the same
