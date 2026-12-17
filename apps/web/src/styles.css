@@ -41,8 +41,12 @@ a {
   color: inherit;
   text-underline-offset: 3px;
 }
-a:hover {
-  color: var(--accent);
+/* Hover styles only where a pointer can hover: a phone keeps :hover on the last element
+   tapped, which then looks chosen beside the real current page (7787472954 item 3). */
+@media (hover: hover) {
+  a:hover {
+    color: var(--accent);
+  }
 }
 /* A link that stands on its own (way back, way on, a row's name) and the toggle of a <details>:
    a 44px touch target, like the buttons. A link inside a sentence keeps the line's height. */
@@ -138,8 +142,10 @@ header > a:first-child {
   letter-spacing: -0.01em;
   text-decoration: none;
 }
-header > a:first-child:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  header > a:first-child:hover {
+    color: var(--ink);
+  }
 }
 header nav {
   order: 3;
@@ -163,9 +169,11 @@ header nav a {
   text-decoration: none;
   color: var(--muted);
 }
-header nav a:hover {
-  background: var(--bg);
-  color: var(--ink);
+@media (hover: hover) {
+  header nav a:hover {
+    background: var(--bg);
+    color: var(--ink);
+  }
 }
 header nav a[aria-current="page"] {
   background: var(--ink);
@@ -195,6 +203,15 @@ header nav .nav-pinned {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* The client of the session, beside the logo on a phone only (the account line names it on a
+   wider screen). */
+.current-client {
+  display: none;
+}
+/* The Clients sheet's own Close: a phone only, where the sheet is fixed at the bottom. */
+.sheet-close {
+  display: none;
+}
 /* The ☰ button of a phone (mobile-menu.ts); a wider screen shows the sections themselves. */
 .menu-toggle {
   display: none;
@@ -208,6 +225,13 @@ header .account {
 }
 /* The agency's clients (ClientPicker): the toggle, then the list and the add form when open. */
 .client-picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* What the open picker shows: in the row on a wider screen, a bottom sheet on a phone. */
+.client-sheet {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -248,19 +272,60 @@ header > [role="alert"] {
   header nav:not([data-open]) {
     display: none;
   }
+  /* Open, the sections are a drawer from the left over a dim backdrop (7787472954): fixed, so
+     nothing under it moves, and it scrolls on its own. ☰ (now ✕) stays above it to close it;
+     who is signed in and Sign out sit at its foot. */
   header nav[data-open] {
-    position: absolute;
-    top: 100%;
+    position: fixed;
+    top: 0;
+    bottom: 0;
     left: 0;
-    right: 0;
-    z-index: 10;
+    z-index: 30;
+    width: var(--drawer);
+    box-sizing: border-box;
     flex-direction: column;
+    flex-wrap: nowrap;
     margin: 0;
-    padding: 8px 12px 12px;
-    overflow: visible;
+    padding: calc(64px + env(safe-area-inset-top)) 12px calc(136px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: var(--card);
-    border-bottom: 1px solid var(--line);
-    box-shadow: 0 12px 24px rgb(0 0 0 / 12%);
+    border-right: 1px solid var(--line);
+    box-shadow: 8px 0 24px rgb(0 0 0 / 16%);
+    animation: drawer-in 0.18s ease-out;
+  }
+  .menu-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    background: rgb(0 0 0 / 40%);
+    touch-action: none;
+  }
+  /* Opaque strips at the drawer's top (under ✕) and foot (under who is signed in and Sign out):
+     the sections scroll under them instead of showing through. */
+  header nav[data-open]::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    width: var(--drawer);
+    height: calc(64px + env(safe-area-inset-top));
+    background: var(--card);
+  }
+  header nav[data-open]::after {
+    content: "";
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
+    width: var(--drawer);
+    height: calc(136px + env(safe-area-inset-bottom));
+    background: var(--card);
+  }
+  .menu-toggle[aria-expanded="true"] {
+    position: relative;
+    z-index: 32;
   }
   header nav[data-open] a {
     border-radius: 8px;
@@ -290,23 +355,52 @@ header > [role="alert"] {
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
-  /* The sign-out stays beside the logo; who is signed in, and where, goes under the sections. */
+  /* The header keeps ☰, the logo and Clients. Who is signed in, and where, and Sign out are in
+     the drawer: shown at its foot only while it is open. */
   header .account {
     display: contents;
   }
-  header .account > button {
+  header nav:not([data-open]) ~ .account > span,
+  header nav:not([data-open]) ~ .account > .sign-out {
+    display: none;
+  }
+  header nav[data-open] ~ .account > span {
+    position: fixed;
+    left: 0;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    z-index: 31;
+    width: var(--drawer);
+    box-sizing: border-box;
+    padding: 12px 24px 0;
+    border-top: 1px solid var(--line);
+    background: var(--card);
+  }
+  header nav[data-open] ~ .account > .sign-out {
+    position: fixed;
+    left: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    z-index: 31;
+    width: calc(var(--drawer) - 24px);
+    margin: 0;
+  }
+  header .client-picker > :first-child {
     margin-left: auto;
   }
-  header .account span {
-    order: 5;
-    flex: 1 0 100%;
-    padding-bottom: 8px;
+  header .current-client {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 13px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
-  /* ☰, the logo, Clients and Sign out on one row down to 360px (#278 7667927629): with the
-     wider gaps and buttons they needed about 416px, so Sign out went to a second row. */
+  /* ☰, the logo, the client's name and Clients on one row down to 360px: tight gaps and buttons
+     (#278 7667927629; Sign out moved into the drawer, 7787472954). */
   header {
     column-gap: 8px;
-    padding: 8px 12px 0;
+    padding: 8px 12px;
   }
   header > a:first-child {
     gap: 8px;
@@ -315,15 +409,50 @@ header > [role="alert"] {
   header .client-picker > button {
     padding: 10px 12px;
   }
-  /* An open Clients list goes on lines under the row, so Sign out stays on it (#278 7667927629).
-     Tab still goes Clients → list → Sign out, the DOM order; that keeps the meaning (WCAG 2.4.3),
-     so leave the DOM as it is. */
+  /* An open Clients list is a sheet from the bottom of the screen (7787472954), over the page,
+     its buttons in one row of equal width. Tab still goes Clients → the sheet, the DOM order. */
   header .client-picker {
     display: contents;
   }
-  header .client-picker > :not(:first-child) {
-    order: 6;
+  header .client-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+    background: var(--card);
+    border-top: 1px solid var(--line);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -12px 24px rgb(0 0 0 / 16%);
+    animation: sheet-in 0.18s ease-out;
+  }
+  header .sheet-close {
+    display: inline-flex;
+    align-self: flex-end;
+  }
+  header .client-sheet label,
+  header .client-sheet select,
+  header .client-sheet input {
+    display: block;
+    width: 100%;
+  }
+  header .client-sheet form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  header .client-sheet form > label {
     flex: 1 0 100%;
+  }
+  header .client-sheet form > button {
+    flex: 1 1 0;
+    min-height: 44px;
   }
   /* A filter that wraps under its name would keep the margin meant for beside it: one line each. */
   .filters label {
@@ -509,18 +638,22 @@ button {
   line-height: 1.2;
   cursor: pointer;
 }
-button:hover:not(:disabled) {
-  background: var(--ink);
-  color: var(--bg);
+@media (hover: hover) {
+  button:hover:not(:disabled) {
+    background: var(--ink);
+    color: var(--bg);
+  }
 }
 button[type="submit"] {
   background: var(--ink);
   color: var(--bg);
 }
-button[type="submit"]:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+@media (hover: hover) {
+  button[type="submit"]:hover:not(:disabled) {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
 }
 /* A button whose effect cannot be undone (revoke, cancel). */
 button[data-variant="danger"] {
@@ -531,10 +664,12 @@ button[data-variant="danger"] {
 button[data-variant="danger"]:focus-visible {
   outline-color: var(--ink); /* the accent ring is too close to the danger red */
 }
-button[data-variant="danger"]:hover:not(:disabled) {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: #fff;
+@media (hover: hover) {
+  button[data-variant="danger"]:hover:not(:disabled) {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #fff;
+  }
 }
 button:disabled {
   opacity: 0.45;
@@ -905,10 +1040,12 @@ main.auth-card {
   color: var(--ink);
   border-color: #8a887f;
 }
-.auth-card .provider:hover:not(:disabled) {
-  background: var(--bg);
-  color: var(--ink);
-  border-color: var(--ink);
+@media (hover: hover) {
+  .auth-card .provider:hover:not(:disabled) {
+    background: var(--bg);
+    color: var(--ink);
+    border-color: var(--ink);
+  }
 }
 /* "Or continue with" between the e-mail form and the providers: a rule on each side. */
 .auth-or {
@@ -1171,7 +1308,8 @@ html.no-splash #splash {
 }
 /* The reservation form: each field's label above its box, the box the form's width; each plan and
    the consent box a whole row of at least 44px, the text beside the control, so a tap on the words
-   picks it and two choices never run together. The form is capped at 34rem, so on a wide screen a
+   picks it (this holds because each control sits inside its label: keep it there) and two
+   choices never run together. The form is capped at 34rem, so on a wide screen a
    box stays the width of an address, not of the page. */
 .reserve-form {
   max-width: 34rem;
@@ -1205,4 +1343,25 @@ html.no-splash #splash {
 .member-status {
   margin: 4px 0 0;
   min-height: 1.55em;
+}
+
+/* The phone drawer and sheet slide in; with no motion asked they just appear. */
+:root {
+  --drawer: min(320px, 85vw);
+}
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  header nav[data-open],
+  header .client-sheet {
+    animation: none;
+  }
 }
