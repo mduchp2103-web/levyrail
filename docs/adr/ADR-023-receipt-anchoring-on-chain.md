@@ -514,6 +514,10 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
        `pending` on Base, and Solana is not affected.
    - **Base, included but reverted** (`status` `0x0`, e.g. out of gas): `failed`, a known outcome.
      A new attempt with a new nonce is allowed.
+   - **Solana, included with an error** (`meta.err` set on both sources; a well-formed memo never
+     fails): `failed`, a known outcome, with an alert. The transaction can no longer land or
+     expire, so a new attempt is allowed, 24 hours later: a repeated failure is a fault for a
+     person, and costs at most one fee a day (issue #1578).
 5. **Balance.** Before sending, `anchor_send` reads the wallet's balance. If it is below the
    configured floor (`LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>`, in the chain's smallest unit, parsed as
    `bigint`; a value that does not parse turns anchoring off for that chain, as in §5.1), it does
@@ -881,12 +885,15 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   | check | `anchored`                                            | a non-final attempt (any, after a replacement), `evidence` of the two reads (below), `fee_paid`                                       | `fee_paid`        | check done                                |
   | check | `expired` (Solana)                                    | the latest non-final attempt; `evidence.finalized_block_height` above its `last_valid_block_height`, `evidence.signature_found` false | –                 | check done; a send queued now             |
   | check | `failed`, no reason (Base, reverted)                  | a non-final attempt (any, after a replacement); the reads of `anchored` (below) and `evidence.receipt_status` 0 from both, `fee_paid` | `fee_paid`        | check done; a send queued now             |
+  | check | `failed`, no reason (Solana, included with an error)  | a non-final attempt; the reads of `anchored` (below) and `evidence.meta_err` true from both, `fee_paid` (#1578)                       | `fee_paid`        | check done; a send queued in 24 h         |
   | check | `failed`, `nonce_consumed` (Base)                     | the latest non-final attempt; the event takes its address                                                                             | –                 | check done; no send (waits for a person)  |
   | check | `unknown` (Base), none/`not_found`/`sources_disagree` | the latest non-final attempt, recorded 24 h or more ago                                                                               | –                 | check again in 1 h                        |
   - `sent` false is a send job reclaimed after a crash: its outcome is unknown, so it is never sent
     again (rule 5) and `sent_at` stays null.
-  - A new send follows only an attempt that can never land: `expired` and a reverted `failed`, each
-    with its reads stored. So the events' evidence check widens: evidence comes with `anchored`,
+  - A new send follows only an attempt that can never land: `expired` and a `failed` with no reason
+    (Base reverted, Solana included with an error), each with its reads stored. Each chain names
+    its own key, `receipt_status` on Base and `meta_err` on Solana, never the other's, and
+    `anchored` names neither. So the events' evidence check widens: evidence comes with `anchored`,
     `expired` and a `failed` with no reason, and only with those.
   - `fee_paid` is an integer of at least 1 in the chain's smallest unit (wei, lamports), written once
     per attempt: no included transaction is free. An attempt without it has an unknown fee, never 0
@@ -894,9 +901,10 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
   - `anchored` stores the two reads (§6, rule 6): `evidence.block` (an integer: the block number, or
     the slot), `evidence.block_time` and `evidence.read_at` (UTC timestamps), `evidence.sources`
     (two distinct labels, never a URL), and on Base `evidence.block_hash` (absent on Solana). A
-    reverted `failed` stores the same reads, so one wrong read can never queue a second send.
-  - With `anchored` and a reverted `failed`, `evidence.tx_id` is the named attempt's own `tx_id`:
-    the reads are of that transaction, never of another one on the same nonce, and so is its fee.
+    `failed` with no reason stores the same reads, so one wrong read can never queue a second send.
+  - With `anchored` and a `failed` with no reason, `evidence.tx_id` is the named attempt's own
+    `tx_id`: the reads are of that transaction, never of another one on the same nonce, and so is
+    its fee.
   - `block_time` is stored as the reads gave it (0 to 6 fractional digits); the receipt's
     `anchors[]` reader normalises it to an ADR-018 §2 instant (#1504).
   - After a person's replacement, either transaction on the nonce may be the one included, so
@@ -1049,7 +1057,8 @@ address, finalized_nonce) → bigint`. The batch and chain come from the live cl
    - The fee is recorded once per landed transaction, reverted included, as a `bigint`, and never
      in a tenant's usage or budget.
    - A manual replacement on the same nonce is reconciled across both hashes.
-   - A failed Solana transaction (`meta.err` set) is never `anchored`.
+   - A failed Solana transaction (`meta.err` set) is never `anchored`: it becomes `failed`, with
+     an alert, and a new attempt follows 24 hours later (#1578).
    - A worker stopped between recording and sending: the 24 hours count from `recorded_at`.
    - `insufficient_funds` and `fee_cap` send nothing.
 7. **Ports.**
