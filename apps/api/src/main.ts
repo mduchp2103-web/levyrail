@@ -27,6 +27,7 @@ import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
+import { dbReportExportStore } from "./db-report-export-store.js";
 import { dbSlackInstallStore } from "./db-slack-install-store.js";
 import {
   ConnectConfigError,
@@ -477,6 +478,8 @@ async function startApi(
     ...(auth.clientAddressDiag === null ? {} : { clientAddressDiag: auth.clientAddressDiag }),
     // The report branding (F3 §3, api-spec §4.12a): two session routes over migration 0079.
     branding: dbBrandingStore(db),
+    // The audit export (ADR-027 §2.7, api-spec §4.12b): one month as a CSV file for an admin.
+    reportExport: dbReportExportStore(db),
     maxLiveKeys: auth.limits.maxLiveKeys,
     // The client routes (ADR-005 §12, migration 0089): only with the sign-in pool (they replace sessions).
     ...(authDb === null ? {} : { clients: dbClientsStore(db, authDb) }),

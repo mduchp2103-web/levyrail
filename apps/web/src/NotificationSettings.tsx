@@ -12,13 +12,17 @@ import { refocus } from "./focus.js";
 import { formatMicros } from "./money.js";
 import {
   ALERT_EVENTS,
-  type AlertEvent,
   type Destination,
   type NotificationSettings as Settings,
   type NotificationsApi,
   type ChatApi,
   type ChatIdentity,
+  toggleEvent,
   toMicros,
+  WEEKLY_REPORT,
+  WEEKLY_WORDS,
+  weeklyAsSaved,
+  weeklyOn,
 } from "./notifications.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
@@ -75,6 +79,8 @@ export function NotificationSettings({
   const [settled, setSettled] = useState(false);
   if (!settled && load !== "loading") setSettled(true);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // The destinations as last read or saved: a refused save puts the weekly report back to these.
+  const saved = useRef<readonly Destination[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{
     alert: boolean;
@@ -126,6 +132,7 @@ export function NotificationSettings({
     return api.getNotificationSettings().then(
       (s) => {
         if (mine !== latest.current) return;
+        saved.current = s.destinations;
         setDraft(draftOf(s));
         setLoad("ready");
       },
@@ -161,7 +168,13 @@ export function NotificationSettings({
       return;
     }
     if (draft.destinations.some((d) => d.events.length === 0)) {
-      setMessage({ alert: true, text: "Each destination needs at least one alert." });
+      // Never an empty list (a 400): keep one event, or stop the destination with its On switch.
+      setMessage({
+        alert: true,
+        text: weeklyOn()
+          ? "Each destination needs at least one alert or report. Keep one on it; to stop all messages to it, turn its On switch off, or remove it."
+          : "Each destination needs at least one alert.",
+      });
       return;
     }
     pressed.current = "save";
@@ -169,16 +182,23 @@ export function NotificationSettings({
     setMessage(null);
     setChatNote(null);
     try {
-      const saved = await api.putNotificationSettings({
+      const answer = await api.putNotificationSettings({
         chat_enabled: draft.chatEnabled,
         chat_ceiling: micros === null ? null : { amount_micros: micros, currency },
         destinations: draft.destinations,
       });
-      setDraft(draftOf(saved));
+      saved.current = answer.destinations;
+      setDraft(draftOf(answer));
       setLoad("ready");
       setMessage({ alert: false, text: "Saved." });
     } catch (err) {
       if (isDefiniteRefusal(err)) {
+        // ADR-027 AC-S2: after a 400 or a 403 the weekly report shows its saved value again.
+        const { status } = err.problem;
+        if (status === 400 || status === 403)
+          setDraft((d) =>
+            d === null ? d : { ...d, destinations: weeklyAsSaved(d.destinations, saved.current) },
+          );
         setMessage({
           alert: true,
           text:
@@ -311,10 +331,8 @@ export function NotificationSettings({
     return `${own.destination_label} (chat ${d.destination}, ${why}: remove it before saving)`;
   };
 
-  const toggle = (events: readonly AlertEvent[], event: AlertEvent, on: boolean) =>
-    on
-      ? ALERT_EVENTS.map(([e]) => e).filter((e) => e === event || events.includes(e))
-      : events.filter((e) => e !== event);
+  const toggle = toggleEvent;
+  const weekly = weeklyOn();
 
   return (
     <section aria-labelledby="notifications-title">
@@ -389,6 +407,7 @@ export function NotificationSettings({
               <h2 id="alerts-title" ref={alertsTitle} tabIndex={-1}>
                 Where alerts go
               </h2>
+              {weekly && <p>Weekly report, e-mail only: {WEEKLY_WORDS}</p>}
               {draft.destinations.length === 0 && (
                 <EmptyState>
                   <p>No destinations yet.</p>
@@ -408,6 +427,11 @@ export function NotificationSettings({
                           {label}
                         </th>
                       ))}
+                      {weekly && (
+                        <th role="columnheader" scope="col">
+                          Weekly report
+                        </th>
+                      )}
                       <th role="columnheader" scope="col">
                         On
                       </th>
@@ -438,6 +462,26 @@ export function NotificationSettings({
                             />
                           </td>
                         ))}
+                        {weekly && (
+                          <td role="cell" data-label="Weekly report">
+                            {d.channel === "email" ? (
+                              <input
+                                type="checkbox"
+                                aria-label={`Weekly report to ${labelOf(d)}`}
+                                checked={d.events.includes(WEEKLY_REPORT)}
+                                onChange={(ev) => {
+                                  const on = ev.target.checked;
+                                  editDestination(i, (x) => ({
+                                    ...x,
+                                    events: toggle(x.events, WEEKLY_REPORT, on),
+                                  }));
+                                }}
+                              />
+                            ) : (
+                              "Not offered on chat"
+                            )}
+                          </td>
+                        )}
                         <td role="cell" data-label="On">
                           <input
                             type="checkbox"

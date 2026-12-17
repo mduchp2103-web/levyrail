@@ -3,9 +3,10 @@
 - Status: **Spec for the gate**, scope decided by the coordinator (levyrail-ops #1, 7780276991) and
   the contract questions answered by C3 (7781667168). Gates (7783121718): C9 for this spec and
   ADR-030 (docs only); C4 for the worker read, the migration and the connect route (a sealed
-  credential). Decisions D-t1 to D-t5 of §8 need maintainer approval before the worker and connect
-  PRs; the adapter PR does not depend on them. No code before the spec and tests are agreed (hard
-  rule 8).
+  credential). Decisions D-t1 to D-t5 of §8 were approved as proposed on
+  17/12/2026 (levyrail-ops #1, 7808116204). D-t3 (the `author` check and the `failed` value) gates
+  the receipt contract and the adapter; the others gate the worker and connect PRs. No code before
+  the spec and tests are agreed (hard rule 8).
 - Owner: C10 (spec, ADR-030, adapter, judge, fake, tests, worker read). The connect route is C2's.
   The receipt contract change allowed by ADR-030 is made in its own PR; a database provider value
   goes through a `need-migration` issue for C1.
@@ -155,7 +156,7 @@ posted after the execution token and not edited."
 
 A sandbox key gets `422 sandbox_type_unsupported`. Default policy (ADR-008): `approval_required`.
 
-## 8. Open decisions (need maintainer approval)
+## 8. Decisions (approved as proposed on 17/12/2026, levyrail-ops #1 7808116204)
 
 - **D-t1: RSC `ChannelMessage.Read.Group` or tenant-wide `ChannelMessage.Read.All`.** Proposal:
   RSC, per team, consent at install. Alternative: the tenant-wide permission (admin consent,

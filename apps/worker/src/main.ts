@@ -3,9 +3,12 @@ import pg from "pg";
 import {
   ConnectorKeyError,
   type Db,
+  type Kek,
   RoleGuardError,
+  type SendWebhook,
   connectorKeyFromEnv,
   createPinnedPool,
+  kekFromEnv,
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { type RuntimeEnv, RuntimeEnvError } from "@levyrail/contracts";
@@ -24,7 +27,13 @@ import { editPassLogged, telegramEditor } from "./chat-edit.js";
 import { sendChatDeliveries, telegramSender } from "./chat-send.js";
 import { anchorSetup } from "./anchor-config.js";
 import { ANCHOR_PASS_EVERY_MS, anchorPassDeps, runAnchorPass } from "./anchor-pass.js";
-import { type AnchorLoopSettings, type ChatSendSettings, runLoop } from "./loop.js";
+import {
+  type AnchorLoopSettings,
+  type ChatSendSettings,
+  type WebhookSendSettings,
+  runLoop,
+} from "./loop.js";
+import { sendWebhooks, webhookPoster } from "./webhook-send.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
 import { boundedViesClient } from "./vat.js";
@@ -172,6 +181,9 @@ export async function main(
         housekeeping: {},
         anomaly: {},
         chat: chatSendSettings(config),
+        // ...and so are the outbound webhooks (ADR-028 §2.5), once the process has the key that
+        // opens the endpoints' signing secrets.
+        ...optional("webhooks", webhookSendSettings(config, env)),
         ...anchorLoopSettings(env),
       },
       stop.signal,
@@ -237,6 +249,32 @@ export function chatSendSettings(
       }
     },
   };
+}
+
+/** `{ key: value }`, or nothing when the value is absent (exactOptionalPropertyTypes). */
+function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
+  return value === undefined ? {} : ({ [key]: value } as { [P in K]?: V });
+}
+
+/**
+ * The webhook sender of this process (ADR-028 §2.5). It needs LEVYRAIL_PII_KEK, which opens the
+ * signing secret of an endpoint; without a usable key the sender is off, said once, and deliveries
+ * wait (nothing is sent without a signature, and nothing is closed for a key that may be set later).
+ */
+export function webhookSendSettings(
+  config: Pick<WorkerConfig, "devPrivateHosts">,
+  env: Readonly<Record<string, string | undefined>>,
+  post?: SendWebhook,
+): WebhookSendSettings | undefined {
+  let kek: Kek;
+  try {
+    kek = kekFromEnv(env);
+  } catch {
+    console.error("worker webhook send: off (LEVYRAIL_PII_KEK is not set or not usable)");
+    return undefined;
+  }
+  const send = post ?? webhookPoster({ devPrivateHosts: new Set(config.devPrivateHosts), env });
+  return { run: (db) => sendWebhooks({ db, kek, send }) };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */
