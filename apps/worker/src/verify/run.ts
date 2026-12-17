@@ -33,7 +33,8 @@ export interface VerifyDeps {
    * The key of the connector secrets (F1 spec §5a). Without it a `connector_read` check still
    * runs and ends `unknown` / `no_credential`.
    */
-  readonly connector?: Pick<ConnectorReadDeps, "key" | "devPort" | "google" | "log"> | undefined;
+  readonly connector?:
+    Pick<ConnectorReadDeps, "key" | "devPort" | "google" | "discord" | "log"> | undefined;
 }
 
 /** The `connector_read` port of one job: the org is the job's own. */
@@ -48,6 +49,7 @@ export const connectorPortFor = (
       read: deps.publicCheck,
       ...(deps.connector?.devPort === undefined ? {} : { devPort: deps.connector.devPort }),
       ...(deps.connector?.google === undefined ? {} : { google: deps.connector.google }),
+      ...(deps.connector?.discord === undefined ? {} : { discord: deps.connector.discord }),
       ...(deps.connector?.log === undefined ? {} : { log: deps.connector.log }),
     },
     orgId,

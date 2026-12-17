@@ -199,7 +199,7 @@ export function discordReader(deps: DiscordReadDeps) {
     // 1. the channel: a text channel of this guild, or one answer for every other case
     const channelRead = await call(`/channels/${channel}`, token, guild);
     if (channelRead.status === 403 || channelRead.status === 404) {
-      noteRefusal(guild, channelRead.status === 403);
+      if (channelRead.status === 403) noteRefusal(guild, true);
       throw new Stop("account_mismatch");
     }
     if (channelRead.status !== 200) throw new Stop("read_failed");
@@ -234,7 +234,7 @@ export function discordReader(deps: DiscordReadDeps) {
       guild,
     );
     if (guard.status === 403 || guard.status === 404) {
-      noteRefusal(guild, guard.status === 403);
+      if (guard.status === 403) noteRefusal(guild, true);
       throw new Stop("scope_missing");
     }
     if (guard.status !== 200) throw new Stop("read_failed");
@@ -291,4 +291,51 @@ export function discordReader(deps: DiscordReadDeps) {
       }
     },
   };
+}
+
+/** A start-up refusal. Its messages name the variable and the rule, never a value. */
+export class DiscordReadConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DiscordReadConfigError";
+  }
+}
+
+const TOKEN_VAR = "LEVYRAIL_DISCORD_BOT_TOKEN";
+const BOT_ID_VAR = "LEVYRAIL_DISCORD_BOT_USER_ID";
+
+/**
+ * The worker's Discord reader from its environment (ADR-029 §2.1): neither variable set (absent
+ * or blank) is off, `null`, and every Discord read ends `no_credential`; one without the other, a
+ * token that is not a header-safe token (printable, no space, 20 to 200 characters) or a bot user
+ * id that is not a snowflake stops the start-up. One reader per process, so its budget is the
+ * process's.
+ */
+export function discordReaderFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  read: DiscordReadDeps["read"],
+  extra: Pick<DiscordReadDeps, "devPort"> = {},
+): ReturnType<typeof discordReader> | null {
+  const token = env[TOKEN_VAR];
+  const botId = env[BOT_ID_VAR];
+  if ((token ?? "").trim() === "" && (botId ?? "").trim() === "") return null;
+  for (const [name, value, other] of [
+    [TOKEN_VAR, token, BOT_ID_VAR],
+    [BOT_ID_VAR, botId, TOKEN_VAR],
+  ] as const) {
+    if ((value ?? "").trim() === "")
+      throw new DiscordReadConfigError(`${name} is required with ${other}`);
+  }
+  if (!/^[!-~]{20,200}$/.test(token as string))
+    throw new DiscordReadConfigError(
+      `${TOKEN_VAR} must be 20 to 200 printable characters, no spaces`,
+    );
+  if (!SNOWFLAKE.test(botId as string))
+    throw new DiscordReadConfigError(`${BOT_ID_VAR} must be a Discord id (digits only)`);
+  return discordReader({
+    botToken: token as string,
+    botUserId: botId as string,
+    read,
+    ...extra,
+  });
 }
