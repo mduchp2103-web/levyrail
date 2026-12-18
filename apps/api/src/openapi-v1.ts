@@ -707,7 +707,7 @@ const CLIENT_ROUTE_429 =
 // asks for the CSRF token, as does the endpoint list.
 const WEBHOOKS_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
-const WEBHOOKS_WRITE_403 = `${WEBHOOKS_403}, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)`;
+const WEBHOOKS_WRITE_403 = `${WEBHOOKS_403}, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)`;
 const WEBHOOK_ENDPOINT_ID = pathParam("id", undefined, "The endpoint's id.");
 const WEBHOOK_EVENT_ID = pathParam(
   "event_id",
@@ -1075,7 +1075,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/webhooks/endpoints",
     id: "listWebhookEndpoints",
-    status: "planned",
+    status: "implemented",
     summary:
       "Every webhook endpoint of the session's org, newest first; the full URL for admin and owner only, never a secret (session; spec §4.19)",
     credential: "session",
@@ -1088,7 +1088,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/webhooks/endpoints",
     id: "createWebhookEndpoint",
-    status: "planned",
+    status: "implemented",
     summary:
       "Add a webhook endpoint; the answer holds its signing secret, this once (session, admin; spec §4.19)",
     credential: "session",
@@ -1105,7 +1105,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/webhooks/endpoints/{id}/state",
     id: "setWebhookEndpointState",
-    status: "planned",
+    status: "implemented",
     summary:
       "Switch a webhook endpoint on or off; nothing else of it changes (session, admin; spec §4.19)",
     credential: "session",
@@ -1129,7 +1129,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/webhooks/endpoints/{id}/test",
     id: "testWebhookEndpoint",
-    status: "planned",
+    status: "implemented",
     summary:
       "Queue one `webhook.ping` delivery to this endpoint; the answer is the queued delivery, not the receiver's answer (session, admin; spec §4.19)",
     credential: "session",
@@ -1147,7 +1147,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/webhooks/deliveries",
     id: "listWebhookDeliveries",
-    status: "planned",
+    status: "implemented",
     summary:
       "The current state of each delivery of the org, newest first, paged; no body, URL or secret (session; spec §4.19)",
     credential: "session",
@@ -1162,7 +1162,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/webhooks/deliveries/{event_id}/resend",
     id: "resendWebhookDelivery",
-    status: "planned",
+    status: "implemented",
     summary:
       "Send a failed or unknown delivery again, with the same webhook-id; the only way an unknown one is sent again (session, admin; spec §4.19)",
     credential: "session",
