@@ -25,7 +25,7 @@ function check(headers: Map<string, string>, referrerPolicy: string) {
 }
 
 describe("deployed security header configuration", () => {
-  it.each(["/", "/r/:public_id"])("applies the dashboard policy to %s", () => {
+  it("applies the dashboard policy to all paths, including public receipts", () => {
     check(headersFor("levyrail-web"), "no-referrer");
   });
 

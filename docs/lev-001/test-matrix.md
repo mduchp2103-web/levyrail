@@ -267,7 +267,7 @@ The largest audit gap is the uninterrupted two-tenant agency journey from sign-u
 
 Data erasure is also a cross-cutting audit dependency. [RLS smoke](../../infra/test/rls-smoke.pg.test.ts) checks policy shape, fixture visibility and append-only grants. It does not populate and exercise a write for every table. Once the erasure migrations are on main, verify receipt, outbox, webhook, idempotency and reports together with stable snapshot hash and verification status.
 
-## Release audit pack · 22 December 2026
+## Release audit pack · 18 December 2026
 
 Coverage inventory against `041cd980`. A linked suite identifies coverage in the tree. The PostgreSQL release rehearsal used the green baseline `bc1713dd`. Open items below still require evidence.
 
