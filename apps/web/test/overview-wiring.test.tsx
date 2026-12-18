@@ -76,7 +76,7 @@ describe("Overview, the home page", () => {
     });
   });
 
-  it("flag on, a second workspace: only its own actions, nothing of the first", async () => {
+  it("a second workspace: only its own actions, nothing of the first", async () => {
     open("/overview", "a");
     await screen.findAllByRole("link", { name: "wordpress.update_post" });
     cleanup();
