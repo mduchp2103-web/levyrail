@@ -74,6 +74,8 @@ describe("Mailchimp account read", () => {
       [`${HEX.toUpperCase()}-us19`, "upper case hex"],
       [`${HEX.slice(1)}-us19`, "31 hex characters"],
       [`${HEX}0-us19`, "33 hex characters"],
+      [`${HEX}-us\u0661\u0669`, "Arabic-Indic digits"],
+      [`${HEX}-us\uff11`, "a full-width digit"],
       [`${HEX}-us19.evil.example`, "a host after the suffix"],
       [`${HEX}-us19@evil.example`, "userinfo"],
       [`${HEX}-us19/x`, "a path"],
@@ -114,6 +116,17 @@ describe("Mailchimp account read", () => {
       expect(Buffer.from(basic.slice(6), "base64").toString("utf8")).toBe(`levyrail:${KEY_19}`);
     });
 
+    it("the key is in the Authorization header and in no other header or place", async () => {
+      dc19.replies.set(READ, ok());
+      await readAccount(KEY_19, net(dc19));
+      const [seen] = dc19.seen;
+      for (const [name, value] of Object.entries(seen?.headers ?? {})) {
+        if (name === "authorization") continue;
+        expect(`${name}: ${String(value)}`).not.toContain(HEX);
+      }
+      expect(seen?.url).not.toContain(HEX);
+    });
+
     it("a key reaches the data center it names and no other", async () => {
       dc19.replies.set(READ, ok("one"));
       dc2.replies.set(READ, ok("two"));
@@ -123,6 +136,17 @@ describe("Mailchimp account read", () => {
       });
       expect(dc19.seen.map((s) => s.headers.host)).toEqual([`${HOST_19}:${String(dc19.port)}`]);
       expect(dc2.seen.map((s) => s.headers.host)).toEqual([`${HOST_2}:${String(dc2.port)}`]);
+    });
+
+    it("outside development nothing resolves to loopback, whatever the lookup says", async () => {
+      const r = await readAccount(KEY_19, {
+        devPrivateHosts: new Set(),
+        env: { LEVYRAIL_ENV: "production" },
+        timeoutMs: 1_500,
+        lookup: () => Promise.resolve([{ address: "127.0.0.1", family: 4 }]),
+      });
+      expect(r).toEqual({ ok: false, code: "provider_unavailable" });
+      expect(dc19.seen).toHaveLength(0);
     });
 
     it("a development port is refused outside development, before anything is sent", async () => {
@@ -144,6 +168,27 @@ describe("Mailchimp account read", () => {
 
     it.each([429, 500, 502, 503, 504])("a %i is the provider's, not the key's", async (status) => {
       dc19.replies.set(READ, { status, body: "{}" });
+      expect(await readAccount(KEY_19, net(dc19))).toEqual({
+        ok: false,
+        code: "provider_unavailable",
+      });
+    });
+
+    it.each([300, 304, 301])("a %i without a Location is the provider's", async (status) => {
+      dc19.replies.set(READ, { status, body: "{}" });
+      expect(await readAccount(KEY_19, net(dc19))).toEqual({
+        ok: false,
+        code: "provider_unavailable",
+      });
+    });
+
+    it("a 201 with a usable account_id is read, a 204 is not an answer", async () => {
+      dc19.replies.set(READ, { status: 201, body: JSON.stringify({ account_id: "ok1" }) });
+      expect(await readAccount(KEY_19, net(dc19))).toMatchObject({
+        ok: true,
+        value: { accountId: "ok1" },
+      });
+      dc19.replies.set(READ, { status: 204 });
       expect(await readAccount(KEY_19, net(dc19))).toEqual({
         ok: false,
         code: "provider_unavailable",

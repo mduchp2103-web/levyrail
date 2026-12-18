@@ -73,7 +73,8 @@ const origin = (host: string, network: MailchimpNetwork): string => {
  * - a 2xx JSON object without a usable `account_id`: `credential_refused`;
  * - a timeout, a network error, a 429, a 5xx, a redirect (never followed), or an answer that is cut
  *   off, too large or not JSON: `provider_unavailable`.
- * Nothing in the result holds the key or a part of it.
+ * A 2xx body that is valid JSON but not an object (an array, a string) is `provider_unavailable`: the
+ * answer is not Mailchimp's. Nothing in the result holds the key or a part of it.
  */
 export async function readAccount(
   secret: unknown,

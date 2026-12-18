@@ -122,7 +122,7 @@ claimed about consent of the recipients, deliverability, or whether the audience
      `GET https://<data center>.api.mailchimp.com/3.0/?fields=account_id`, with Basic authentication, the user
      name `levyrail` and the key as the password. The data center is the key's suffix (`^[0-9a-f]{32}-(us[0-9]{1,2})$`)
      and nothing else in the request, the call follows no redirect, and its `account_id` (`^[0-9a-z]{1,64}$`) is
-     the account id that is stored. It is in the allowlist for connect only, and guard 2's test covers it. The
+     the account id that is stored. It is in the allowlist for connect only; the route's PR adds it to guard 2's test. The
      OAuth token exchange of the first draft does not apply: Mailchimp connects by a pasted key.
   2. **A CI test** that goes red on any `POST`, `PUT`, `PATCH` or `DELETE`, on a path outside the
      allowlist, on a query key or value outside the fixed one, and on a host outside the allowlist of guard 1
