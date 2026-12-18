@@ -18,6 +18,9 @@ import {
   toBranding,
 } from "./branding.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { buttonClass } from "./ui/Button.js";
+import { Card } from "./ui/Card.js";
+import "./branding.css";
 
 type Loaded =
   | { readonly kind: "loading" | "failed" | "unavailable" }
@@ -147,9 +150,8 @@ export function BrandingSettings({
 
   const stored = loaded.kind === "ready" ? loaded.branding : undefined;
   return (
-    <section aria-labelledby="branding-title">
-      <h2 id="branding-title">Your brand on the client version</h2>
-      <p>
+    <Card title="Your brand on the client version">
+      <p className="report-prose">
         The client version of this report will carry your name, not Levyrail&apos;s. Your logo will
         be shown from its own address and is never fetched by Levyrail.
       </p>
@@ -174,7 +176,7 @@ export function BrandingSettings({
         </p>
       )}
       {stored !== undefined && form !== null && (
-        <form noValidate onSubmit={(e) => void save(e)}>
+        <form className="branding-form" noValidate onSubmit={(e) => void save(e)}>
           <fieldset disabled={busy}>
             <legend>Branding</legend>
             <label>
@@ -241,10 +243,12 @@ export function BrandingSettings({
               Saving replaces the whole branding. Another person&apos;s save made since you opened
               this page will be replaced by yours.
             </p>
-            <button type="submit">Save the branding</button>
+            <button type="submit" className={buttonClass("primary")}>
+              Save the branding
+            </button>
           </fieldset>
         </form>
       )}
-    </section>
+    </Card>
   );
 }

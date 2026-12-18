@@ -20,8 +20,18 @@
 .report-prose {
   max-width: 70ch;
 }
-.report-counts {
-  max-width: 70ch;
+/* The counts: label left, number right in tabular figures, two columns at every width (C12 on
+   #1714). The class is doubled to win over the global dl rules, the phone one included. */
+.report-counts.report-counts {
+  max-width: 48ch;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--lr-space-2) var(--lr-space-6);
+  margin: 0 0 var(--lr-space-4);
+}
+.report-counts.report-counts dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .report-more {
   margin: 0 var(--lr-space-5) var(--lr-space-3);

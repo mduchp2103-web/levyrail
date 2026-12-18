@@ -1077,7 +1077,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/agents/verified-rate",
     id: "getAgentVerifiedRates",
-    status: "planned",
+    status: "implemented",
     summary:
       "Each agent's verified rate over a window, with its counts; never a trust score (session; spec §4.18; ADR-016)",
     credential: "session",

@@ -1,0 +1,86 @@
+/* Timeline (C12): markers on a thin rail, each step's text beside its marker. */
+.lr-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lr-timeline-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--lr-space-3);
+  padding-bottom: var(--lr-space-5);
+}
+.lr-timeline-step:last-child {
+  padding-bottom: 0;
+}
+/* The rail from this marker to the next; none after the last step. */
+.lr-timeline-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 24px;
+  bottom: 4px;
+  left: 9.5px;
+  width: 1px;
+  background: var(--lr-color-border);
+}
+.lr-timeline-step[data-state="done"]:not(:last-child)::before {
+  background: var(--lr-color-border-strong);
+}
+.lr-timeline-marker {
+  fill: var(--lr-color-surface);
+  stroke: var(--lr-color-border-strong);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  margin-top: 2px;
+}
+.lr-timeline-step[data-state="done"] .lr-timeline-marker {
+  stroke: var(--lr-color-success);
+}
+.lr-timeline-step[data-state="current"] .lr-timeline-marker {
+  stroke: var(--lr-color-accent);
+}
+.lr-timeline-step[data-state="current"] .lr-timeline-dot {
+  fill: var(--lr-color-accent);
+  stroke: none;
+}
+.lr-timeline-step[data-state="failed"] .lr-timeline-marker {
+  stroke: var(--lr-color-danger);
+}
+.lr-timeline-step[data-state="unknown"] .lr-timeline-marker {
+  stroke: var(--lr-color-warning);
+}
+.lr-timeline-step[data-state="pending"] .lr-timeline-marker {
+  stroke: var(--lr-color-border);
+  stroke-dasharray: 3 3;
+}
+.lr-timeline-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--lr-space-3);
+  margin: 0;
+}
+.lr-timeline-label {
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-timeline-step[data-state="pending"] .lr-timeline-label {
+  color: var(--lr-color-text-muted);
+  font-weight: var(--lr-weight-medium);
+}
+.lr-timeline-time {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-timeline-detail {
+  max-width: 60ch;
+  margin: var(--lr-space-1) 0 0;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-timeline-evidence {
+  margin-top: var(--lr-space-2);
+  font-size: var(--lr-text-sm);
+}
