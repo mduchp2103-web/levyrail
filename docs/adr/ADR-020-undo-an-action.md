@@ -1,6 +1,7 @@
 # ADR-020 — Undo an action
 
-- Status: **Proposed** (wave 2, undo)
+- Status: **Accepted** on 18/12/2026: the decisions D-u1 to D-u4 of §7 were approved as proposed
+  (levyrail-ops #4, 7835113051). Wave 2, undo.
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -282,7 +283,7 @@ is `404 not_found`, never `not_undoable` (§2.1).
 
 `POST /v1/actions/{id}/undo`
 
-- **Who may call it (D-u1, proposed):**
+- **Who may call it (D-u1, approved):**
   - an **agent key**, for the agent's **own** actions only (`agent_id` of the original equals the
     key's agent; another agent's action of the same org is `404`). The agent then executes a
     delegated undo as any delegated action (execution token, report, read-back);
@@ -441,23 +442,24 @@ numbered from 20):
 5. C3: the route of §3.5 and the SDK and MCP methods; C2/C5: the button (managed) and the receipt
    link.
 
-## 7. Open questions for the founder (Đức)
+## 7. Decisions of the maintainer
 
-- **D-u1 (C3, §3.5): who may propose an undo.** Proposal: the agent, for its own actions; a person
-  with the approver role, for managed types only.
-- **D-u2 (§2.4, §2.6): does the kill switch, the budget or a policy DENY also block an undo?**
-  Proposal: yes in v1. An undo is a mutating external call like any other, and the switch means
-  "Levyrail makes no external call for this org". While it is on, the person undoes by hand in the
-  target system, and the dashboard says so. The alternative, an undo exempt from the switch, would
-  let a compromised agent key act during the stop.
-- **D-u3 (§2.4): may the person who proposed an undo also approve it?** Proposal: yes in v1, because
-  many orgs have one person. The action view, next to the receipt (not in the signed body), shows
-  that the proposer and the approver were the same person. A per-org "four eyes" option comes in a
-  later ADR.
+D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 7835113051).
+
+- **D-u1 (C3, §3.5): who may propose an undo.** The agent, for its own actions; a person with the
+  approver role, for managed types only.
+- **D-u2 (§2.4, §2.6): the kill switch, the budget and a policy DENY also block an undo** in v1. An
+  undo is a mutating external call like any other, and the switch means "Levyrail makes no external
+  call for this org". While it is on, the person undoes by hand in the target system, and the
+  dashboard says so. An undo exempt from the switch would let a compromised agent key act during
+  the stop.
+- **D-u3 (§2.4): the person who proposed an undo may also approve it** in v1, because many orgs have
+  one person. The action view, next to the receipt (not in the signed body), shows that the proposer
+  and the approver were the same person. A per-org "four eyes" option comes in a later ADR.
 - **D-u4 (§2.3): an undo that executed but was not verified** (verification `FAILED` or `UNKNOWN`)
-  stays live and blocks a second undo. Proposal: a person (admin or owner, ADR-017 §2.6) checks the
-  target and records the result. That needs a new manual resolution on the undo's verification axis
-  (its state, role check, event, and whether it frees `actions_one_live_undo`). It is **not** part
-  of this ADR or of §6 item 1: it gets its own ADR after D-u4 is answered. Until then such an undo
-  stays live, a second undo is refused, and the person reverses by hand in the target system; there
-  is no automatic second reverse call (rule 5).
+  stays live and blocks a second undo. A person (admin or owner, ADR-017 §2.6) will check the target
+  and record the result. That needs a new manual resolution on the undo's verification axis (its
+  state, role check, event, and whether it frees `actions_one_live_undo`). It is **not** part of
+  this ADR or of §6 item 1: it gets its own later ADR. Until then such an undo stays live, a second
+  undo is refused, and the person reverses by hand in the target system; there is no automatic
+  second reverse call (rule 5).
