@@ -3,6 +3,7 @@
 // stored no `verification_mismatches` row and no `action.verification_mismatch` outbox event.
 // `recordVerification` runs as levyrail_worker (0107). Two tenants, each with its own actions
 // and verify jobs; the execution's SUCCEEDED event carries the source the claim rule reads.
+import { WebhookVerificationMismatch } from "@levyrail/contracts/api";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -142,15 +143,18 @@ describePg("the verifier's run records its mismatch (real Postgres)", () => {
     expect(row?.failedChecks).toEqual(["rest_readback"]);
     const [ev] = await events(a);
     expect(ev?.orgId).toBe(ten.A.org);
-    expect(ev?.event).toMatchObject({
+    expect(ev?.event).toEqual({
+      schema: "levyrail.webhook.v1",
       id: `mismatch:${a}`,
       type: "action.verification_mismatch",
+      occurred_at: row?.recordedAt.toISOString(),
       action_id: a,
       claimed_by: "dispatch",
       failed_checks: ["rest_readback"],
     });
-    // ADR-028: the dashboard address is added by the sender, never stored by the verifier.
-    expect(ev?.event).not.toHaveProperty("receipt_url");
+    // ADR-028 §2.3: the stored body plus the address the sender adds is the strict v1 body.
+    const sent = { ...(ev?.event as object), receipt_url: `https://app.levyrail.test/actions/${a}/receipt` }; // prettier-ignore
+    expect(WebhookVerificationMismatch.safeParse(sent).success).toBe(true);
     // B's action has no run yet: nothing of A's run is B's.
     expect(await mismatches(b)).toEqual([]);
     expect(await events(b)).toEqual([]);

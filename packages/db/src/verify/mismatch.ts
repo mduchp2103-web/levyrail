@@ -11,30 +11,6 @@ export interface VerificationMismatchInput {
   readonly failedChecks: readonly string[];
   /** `seq` of the verification event the run has just written. */
   readonly verificationEventSeq: number;
-  /**
-   * The PRIVATE dashboard address of the receipt. Omitted by the verifier: ADR-028 §2.3 and the
-   * webhook body contract have the sender add it at send time, so it is not stored. When given it
-   * is checked and stored as before.
-   */
-  readonly receiptUrl?: string;
-}
-
-/**
- * The receipt address goes out in a webhook that customers forward: https (or http://localhost
- * in development), with no user, password, query or fragment that could carry a credential.
- */
-function assertReceiptUrl(value: string): void {
-  let u: URL;
-  try {
-    u = new URL(value);
-  } catch {
-    throw new RangeError("receiptUrl is not a URL");
-  }
-  const local = u.protocol === "http:" && u.hostname === "localhost";
-  if (u.protocol !== "https:" && !local) throw new RangeError("receiptUrl must be https");
-  // The raw text is checked too: `https://host/x?` and `https://@host/x` parse to empty parts.
-  if (u.username !== "" || u.password !== "" || /[?#@]/.test(value))
-    throw new RangeError("receiptUrl must carry no user, query or fragment");
 }
 
 /**
@@ -48,7 +24,6 @@ export async function recordVerificationMismatch(
   tx: Db,
   input: VerificationMismatchInput,
 ): Promise<"recorded" | "already_recorded" | "not_a_mismatch"> {
-  if (input.receiptUrl !== undefined) assertReceiptUrl(input.receiptUrl);
   if (input.failedChecks.length === 0) throw new RangeError("at least one failed check");
   if (!Number.isInteger(input.verificationEventSeq))
     throw new RangeError("verificationEventSeq must be an integer");
@@ -66,14 +41,16 @@ export async function recordVerificationMismatch(
   await enqueueEvent(
     tx,
     row.orgId,
+    // ADR-028 §2.3: the stored body is the `levyrail.webhook.v1` body without `receipt_url`,
+    // which the sender adds at send from its own configuration (AC-B2); a URL is never stored.
     {
+      schema: "levyrail.webhook.v1",
       id: `mismatch:${row.actionId}`,
       type: "action.verification_mismatch",
+      occurred_at: row.recordedAt.toISOString(),
       action_id: row.actionId,
       claimed_by: row.claimedBy,
       failed_checks: row.failedChecks,
-      recorded_at: row.recordedAt.toISOString(),
-      ...(input.receiptUrl === undefined ? {} : { receipt_url: input.receiptUrl }),
     },
     row.recordedAt,
   );
