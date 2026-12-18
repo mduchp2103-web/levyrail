@@ -240,8 +240,12 @@ export async function proposeUndo(
   if (o.type !== "cms.publish_post") throw new UndoRefused("type_has_no_undo");
   // §2.2 item 4 before item 5: a live undo is named even when the target is no longer known
   // (an org erased after its undo). The index of 0146 decides races at insert.
-  if (await hasLiveUndo(db, orgId, o.id))
+  if (await hasLiveUndo(db, orgId, o.id)) {
+    // The live undo may be this key's, committed since the first look: its answer, as at insert.
+    const raced = await replay();
+    if (raced !== undefined) return raced;
     throw new ActionError("undo_exists", "the action has a live undo");
+  }
   const target = await readUndoTarget(db, orgId, o.id);
   if (target === null) throw new UndoRefused("no_known_target");
   // A cms_post original has these (actions_target_shape); their absence is a broken invariant.
