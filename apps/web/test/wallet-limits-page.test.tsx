@@ -217,7 +217,7 @@ describe("wallet limits page (api-spec §4.14)", () => {
       join(dirname(fileURLToPath(import.meta.url)), "..", "src", "App.tsx"),
       "utf8",
     );
-    expect(app).toContain("<Link to={WALLETS_PATH}>Wallets</Link>");
+    expect(app).toContain('item(WALLETS_PATH, "Wallets"');
     expect(app).toContain("if (path === WALLETS_PATH) return <WalletLimits api={api} />;");
   });
 });
