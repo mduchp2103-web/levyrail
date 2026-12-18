@@ -19,3 +19,15 @@
   margin: 0;
   padding-inline-start: var(--lr-space-4);
 }
+/* On a phone a row with nothing to send again shows no "Send again" label over an empty cell (C12's
+   nit on #1629). The status line stays in place, empty, so an answer is still announced. */
+@media (max-width: 640px) {
+  .webhooks .lr-table.lr-table.lr-table--stack td:has(> .webhook-again-note:only-child:empty) {
+    padding-block: 0;
+  }
+  .webhooks
+    .lr-table.lr-table.lr-table--stack
+    td:has(> .webhook-again-note:only-child:empty)::before {
+    content: none;
+  }
+}
