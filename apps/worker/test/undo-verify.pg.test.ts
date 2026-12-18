@@ -217,6 +217,22 @@ describePg("the verify job of an undo (real Postgres)", () => {
     expect([b.outcome, evidenceOf(b.rows)["error"]]).toEqual(["UNKNOWN", "incomplete_readback"]);
   });
 
+  it("with nothing to compare (no valid target hash) the check is unknown and nothing is read", async () => {
+    const u = await dispatched(ten.B);
+    // Tampering as the superuser, with the append-only triggers off for this transaction only.
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update action_snapshots
+               set content = jsonb_set(content, '{target_state,content_hash}', '"not-a-hash"')
+             where action_id = ${u.id}::uuid`,
+      );
+    });
+    const v = await verify(u, post({ postId: u.postId ?? "", status: "draft", version: at(3) }));
+    expect([v.outcome, v.sites]).toEqual(["UNKNOWN", []]);
+    expect(evidenceOf(v.rows)).toMatchObject({ error: "no_undo_target" });
+  });
+
   it("test 28: the evidence of an undo holds no title, no text and no content hash", async () => {
     const u = await dispatched(ten.A);
     const v = await verify(u, post({ postId: u.postId ?? "", status: "draft", version: at(2) }));
