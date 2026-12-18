@@ -1896,8 +1896,8 @@ The agents of a client org never appear in the agency's answer, nor the reverse.
 The answer is computed when asked; nothing is stored. A later class or field is an additive change
 (§1.9), and a client ignores a field it does not know. No new problem code: §1.7 and §6.7.
 
-This section is the agreed shape. The route joins the §2 endpoint index together with its contract
-schema and OpenAPI operation (`planned`), so the index and the OpenAPI document stay one list.
+This section is the agreed shape. The route is in the §2 endpoint index together with its contract
+schema and OpenAPI operation (`implemented`), so the index and the OpenAPI document stay one list.
 
 ### 4.19 Outbound webhooks (ADR-028, `implemented`)
 
