@@ -2,7 +2,7 @@
 // a proposal is no longer refused as an unknown action type, plans the one `connector_read`, and is
 // delegated. Their payload is checked by their adapters, so a bad one is `422 invalid_payload`.
 // PGlite, all migrations. Tenants A and B, two sites each, one budget each (USD).
-import { actions, budgets } from "@levyrail/db";
+import { actions, budgets, costReservations } from "@levyrail/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HOUR, T0, call, setupActions } from "./actions-harness.js";
@@ -65,6 +65,12 @@ describe("proposing a WooCommerce refund or product", () => {
       expect(a?.orgId).toBe(t.A.org);
     }
     expect(await rows(t.A)).toHaveLength(2);
+    // The refund's money is a payload field, never the cost: nothing is held for it (rule 7).
+    const held = await t.db
+      .select()
+      .from(costReservations)
+      .where(eq(costReservations.orgId, t.A.org));
+    expect(held.every((h) => h.amountMicros === 0n)).toBe(true);
     expect(await rows(t.B)).toEqual([]);
     for (const type of TYPES)
       expect((await propose(t.B, type, `b-${type}`)).status, type).toBe(201);
@@ -75,7 +81,7 @@ describe("proposing a WooCommerce refund or product", () => {
   it("a bad payload is 422 invalid_payload and stores nothing", async () => {
     for (const [type, over] of [
       ["woocommerce.refund_order", { store: "https://shop.example.com" }],
-      ["woocommerce.refund_order", { amount: { amount_micros: 25.5, currency: "EUR" } }],
+      ["woocommerce.refund_order", { amount: { amount_micros: "-1", currency: "EUR" } }],
       ["woocommerce.create_product", { name: " Blue Mug" }],
       ["woocommerce.create_product", { status: "archived" }],
     ] as const) {
