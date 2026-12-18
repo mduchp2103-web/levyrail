@@ -2,7 +2,7 @@
 
 - Status: **Accepted** on 18/12/2026: the decisions D-u1 to D-u4 of §7 were approved as proposed
   (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) was accepted on 18/12/2026
-  (levyrail-ops #4, 7843798518).
+  (levyrail-ops #4, 7843798518). Amendment A2 (§9) is proposed, not yet accepted.
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -487,3 +487,36 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   `detail` `undo_only_type`.
 - **When.** The refusal is written with the propose route's reverse-type check (§6 item 5). Until
   then nothing changes on the wire.
+
+## 9. Amendment A2 (proposed 18/12/2026): the time of a Shopify unpublish
+
+- Status: **Proposed, needs maintainer approval.** Raised by the independent review of §6 item 4
+  (Shopify), levyrail-ops #4: C3 7845933802, C1 7846219664.
+- **Why (hard rule 6).** §3.2 proves `shopify.unpublish_product` and `shopify.unpublish_article`
+  by `updated_at` after the undo's token. Shopify moves `updated_at` on **any** change of the object
+  (an inventory sync, a variant, tag or metafield edit, an article edit). An object that a person
+  hid before the token, and that any later write touched, would pass as this undo's reversal. The
+  limits paragraph of §3.2 says Shopify does not have limit (d); with `updated_at` it would have a
+  worse one.
+- **Decision.** The read-back of both Shopify reverses needs a time of the unpublish itself, from
+  Shopify's events of that object:
+  - the object, read by id, is unpublished as §3.2 says (`published_at` null; a product also
+    `draft`), and
+  - an event of that object (`subject_id`, `subject_type` `Product` or `Article`) with verb
+    `unpublished` exists **after the undo's token, by the second**. The port reads
+    `GET …/events.json?filter=Product|Article&verb=unpublished` for that object from the token's
+    second on, and gives the latest such time, in UTC, or none.
+  - No such event is `unknown` / `no_unpublish_event` (missing evidence, never a pass and never a
+    fail); an event before the token's second is `mismatch` / `object_older_than_token`; one in the
+    token's second is `unknown` / `same_second_as_token`, as F1. `updated_at` is no longer part of
+    the proof.
+  - The evidence key is `<id>@<event time>`, so one unpublish verifies one undo.
+- **To check (manual, needs maintainer approval, as Webflow's `lastUpdated` in §3.2):** on a
+  development store, that setting a product to `draft`, and hiding an article, each emit an
+  `unpublished` event with the object's id. Until that is checked, neither Shopify reverse is in a
+  worker registry (C1). If Shopify emits no such event, every correct undo ends `unknown` (fails
+  closed); the stated-limit alternative (a limit "(e)" for an object hidden by a person between the
+  propose read and the token) is then the maintainer's to choose, by another amendment.
+- **Reading of this ADR.** In the §3.2 table, "`updated_at` after the undo's token" of both Shopify
+  rows reads as the event of this amendment; the limits paragraph's "(`cms`, Shopify, Notion) do not
+  have this limit" holds for Shopify only with this amendment.
