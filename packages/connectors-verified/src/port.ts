@@ -16,6 +16,10 @@ export const CONNECTOR_READ_ERRORS = [
   // docs/connectors/discord.md §5: the shared verifier bot holds a write permission in the channel,
   // so the port does not read with it; never a pass
   "credential_can_write",
+  // docs/connectors/woocommerce.md §3: the parent the read starts from does not exist (a refund's
+  // order), so no refund can be looked up; unknown, never a pass. A reported id does not change
+  // that, so the receipt says the same with or without one (issue #1697)
+  "item_not_found",
 ] as const;
 export type ConnectorReadError = (typeof CONNECTOR_READ_ERRORS)[number];
 
@@ -354,8 +358,10 @@ export interface SearchConsoleSitemapReadParams {
  * is not trusted, so the judge corrects the object's time by the store's offset, `Date − sent_at`:
  * the store writes `Date` after the request was sent and before the answer arrived, so reading the
  * offset from the arrival would credit the store with the read's own latency (spec §4). An order
- * the store does not have is an `ok` read with no objects (`item_not_found`, or
- * `reported_not_in_payment` when an id was reported); the order's currency is carried by each refund.
+ * the store does not have is an `unavailable` read with code `item_not_found`, whether or not an id
+ * was reported; a reported refund that is not this order's (a `404` of the refund's own path) is an
+ * `ok` read with no objects, which the judge says is `reported_not_in_payment`. The order's currency
+ * is carried by each refund.
  */
 export interface WooRefundObject {
   readonly id: string;
