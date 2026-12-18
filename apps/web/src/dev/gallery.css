@@ -29,3 +29,8 @@
   font-weight: var(--lr-weight-bold);
   letter-spacing: var(--lr-tracking-tight);
 }
+.gallery-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--lr-space-4);
+}
