@@ -71,7 +71,7 @@ describe("the recent actions table", () => {
     const body = within(table).getAllByRole("row").slice(1);
     expect(body).toHaveLength(2);
     expect(body[0]?.querySelectorAll(".lr-badge")).toHaveLength(1);
-    within(body[0] as HTMLElement).getByText("VERIFIED");
+    within(body[0] as HTMLElement).getByText("Verified");
     expect(body[0]?.querySelector("time")?.getAttribute("dateTime")).toBe("2026-12-18T01:00:00Z");
     within(body[1] as HTMLElement).getByText("open");
     expect(table.textContent).not.toContain(SITE_A);
