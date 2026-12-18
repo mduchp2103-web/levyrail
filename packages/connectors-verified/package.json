@@ -16,6 +16,7 @@
     "@levyrail/actions-core": "workspace:*",
     "@levyrail/assets": "workspace:*",
     "@levyrail/contracts": "workspace:*",
+    "@levyrail/money": "workspace:*",
     "@noble/curves": "1.9.7",
     "@noble/hashes": "1.8.0"
   },
