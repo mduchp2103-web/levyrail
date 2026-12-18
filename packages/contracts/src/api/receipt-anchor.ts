@@ -251,12 +251,14 @@ export type AnchorAddressListRefusal =
   | "list_invalid";
 
 /**
- * `LEVYRAIL_ANCHOR_ADDRESSES` (ADR-023 §5.4), the one parser of the API and the worker (#1651): a
- * JSON array of {@link AnchorAddressEntry}, at most {@link MAX_ANCHOR_ADDRESSES_LENGTH} characters.
+ * `LEVYRAIL_ANCHOR_ADDRESSES` (ADR-023 §5.4), to become the one parser of the API and the worker
+ * (#1651 step 2): a JSON array of {@link AnchorAddressEntry}, at most
+ * {@link MAX_ANCHOR_ADDRESSES_LENGTH} UTF-16 code units.
  * `env` is `LEVYRAIL_ENV`: `production` names mainnets only, `staging` and `development` test
  * networks only, anything else names none. The entries come back sorted by chain, then `from`, and
  * checked as the `addresses` of {@link AnchorAddressesResponse}. A list is never trimmed: one entry
- * the contract refuses refuses the whole list.
+ * the contract refuses refuses the whole list. The issuer is not checked here: a caller that
+ * publishes the list still parses the whole {@link AnchorAddressesResponse}.
  */
 export function parseAnchorAddressList(
   raw: string,

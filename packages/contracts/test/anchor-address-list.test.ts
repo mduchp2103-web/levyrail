@@ -116,4 +116,29 @@ describe("parseAnchorAddressList (ADR-023 §5.4, #1651)", () => {
   it("an empty list is valid (nothing anchored yet)", () => {
     expect(parseAnchorAddressList("[]", "staging")).toEqual({ ok: true, addresses: [] });
   });
+
+  it("checks in a fixed order: environment, length, JSON, array, each entry, network, list", () => {
+    expect(parseAnchorAddressList(" ".repeat(40_000), "prod")).toEqual(
+      refused("environment_unknown"),
+    );
+    expect(parseAnchorAddressList("{", undefined)).toEqual(refused("environment_unknown"));
+    expect(parseAnchorAddressList(`{${" ".repeat(40_000)}`, "production")).toEqual(
+      refused("too_long"),
+    );
+    const testEntry = e(BASE_TEST, EVM_A, T1, null);
+    expect(parseAnchorAddressList(JSON.stringify([null, testEntry]), "production")).toEqual(
+      refused("entry_invalid"),
+    );
+    // a test entry in production with overlapping windows: the network word, not the list word
+    const both = list(e(BASE_TEST, EVM_A, T1, T3), e(BASE_TEST, EVM_B, T2, null));
+    expect(parseAnchorAddressList(both, "production")).toEqual(refused("network_not_allowed"));
+  });
+
+  it("returns every entry as given, whole; a list already sorted comes back unchanged", () => {
+    const sorted = [e(BASE, EVM_A, T1, T2), e(BASE, EVM_B, T2, null), e(SOL, SOL_A, T1, null)];
+    expect(parseAnchorAddressList(JSON.stringify(sorted), "production")).toEqual({
+      ok: true,
+      addresses: sorted,
+    });
+  });
 });
