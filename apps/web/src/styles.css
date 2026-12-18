@@ -1042,6 +1042,30 @@ html.no-splash #splash {
   gap: var(--lr-space-4);
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
 }
+/* Activity (redesign spec v1): the filters, then the tabs over one table. */
+.activity {
+  display: grid;
+  gap: var(--lr-space-5);
+}
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--lr-space-3);
+}
+.activity-filters label {
+  display: grid;
+  gap: var(--lr-space-1);
+  font-size: var(--lr-text-sm);
+}
+/* The form's gap spaces its controls: the global `label > input` margin would push the input off
+   its label and the page heading (C12 S1 on #1745). Same specificity as that rule, and later. */
+.activity-filters > label > input:not([type="checkbox"]) {
+  margin: 0;
+}
+.activity-more {
+  margin-top: var(--lr-space-4);
+}
 .overview {
   display: grid;
   gap: var(--lr-space-6);
