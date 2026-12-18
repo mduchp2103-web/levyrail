@@ -1406,3 +1406,11 @@ html.no-splash #splash {
     grid-template-columns: minmax(0, 1fr) 20rem;
   }
 }
+
+/* The receipt's meta line (C12 B3 on #1666): its ids in monospace, muted, broken anywhere rather than past the edge. */
+.receipt-meta {
+  color: var(--lr-color-text-muted);
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  overflow-wrap: anywhere;
+}

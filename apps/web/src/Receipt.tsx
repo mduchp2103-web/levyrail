@@ -170,7 +170,7 @@ export function ReceiptPage({
   return (
     <article>
       <h1>Receipt</h1>
-      <p>
+      <p className="receipt-meta">
         {receipt.type}
         {isSandboxFlag(receipt.sandbox) && ` · ${SANDBOX}`} · action {receipt.action_id} · snapshot{" "}
         {receipt.snapshot.hash}

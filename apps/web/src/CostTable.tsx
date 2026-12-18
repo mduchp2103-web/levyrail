@@ -2,6 +2,7 @@ import { useId } from "react";
 import type { ReceiptCost } from "./levyrail-api.js";
 import { formatMicros } from "./money.js";
 import type { Exact, ReceiptAmount } from "./planned.js";
+import { StatusBadge } from "./ui/Badge.js";
 
 const NOT_REPORTED = "not reported";
 const BASIS: Readonly<Record<string, string>> = {
@@ -91,7 +92,8 @@ export function CostTable({ cost }: { cost: ReceiptCost }) {
                 {line.kind}
               </td>
               <td role="cell" data-label={COLUMNS[1]}>
-                {line.cost_status}
+                {/* The API's word as given; the tone never carries the meaning alone. */}
+                <StatusBadge status={line.cost_status} label={line.cost_status} />
               </td>
               {[line.estimated, line.reserved, line.metered, line.reconciled, line.amount].map(
                 (value, column) => (

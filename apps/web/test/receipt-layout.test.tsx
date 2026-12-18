@@ -2,6 +2,9 @@
 // public link; cost and events run the full width under both, as the four cost values stay one
 // table (hard rule 7), each part a C12 card surface. Two tenants.
 import { cleanup, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeApi } from "../src/fake-api.js";
 import { ReceiptPage } from "../src/Receipt.js";
@@ -43,4 +46,37 @@ it("without a public link to offer, there is no empty side panel", async () => {
   await screen.findByRole("region", { name: "Execution" });
   expect(screen.queryByRole("complementary")).toBeNull();
   expect(document.querySelector(".receipt-layout--side")).toBeNull();
+});
+
+describe("receipt page: C12's part B notes on #1666", () => {
+  it.each([
+    [ORG_A, ACTION_A1],
+    [ORG_B, ACTION_B1],
+  ])("org %s: each cost status is a pill with the API's word (B1)", async (org, id) => {
+    const fake = createFakeApi(twoOrgs());
+    fake.signInAs(org);
+    render(<ReceiptPage api={fake} id={id} />);
+    const cost = await screen.findByRole("region", { name: "Cost" });
+    const statuses = [...cost.querySelectorAll('td[data-label="Status"]')];
+    expect(statuses.length).toBeGreaterThan(0);
+    for (const cell of statuses) {
+      const pill = cell.querySelector(".lr-badge");
+      expect(pill?.textContent).toBe(cell.textContent);
+    }
+  });
+
+  it("the ids sit in a muted monospace line that breaks anywhere, not past a phone's edge (B3)", async () => {
+    const fake = createFakeApi(twoOrgs());
+    fake.signInAs(ORG_A);
+    render(<ReceiptPage api={fake} id={ACTION_A1} />);
+    const meta = (await screen.findByText(new RegExp(`action ${ACTION_A1}`))).closest("p");
+    expect(meta?.className).toBe("receipt-meta");
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "src", "styles.css"),
+      "utf8",
+    );
+    expect(css).toMatch(
+      /\n\.receipt-meta \{[^}]*color: var\(--lr-color-text-muted\);[^}]*font-family: var\(--lr-font-mono\);[^}]*overflow-wrap: anywhere/,
+    );
+  });
 });
