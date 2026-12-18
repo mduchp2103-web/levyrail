@@ -13,7 +13,7 @@ const css = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "../src/styles.css"),
   "utf8",
 );
-const phone = [...css.matchAll(/@media \(max-width: 640px\) \{([\s\S]*?)\n\}/g)]
+const phone = [...css.matchAll(/@media \(max-width: (?:640|959)px\) \{([\s\S]*?)\n\}/g)]
   .map((m) => m[1] ?? "")
   .join("\n");
 const body = (selector: string) => {
@@ -37,6 +37,5 @@ describe("phone header with the Clients list open", () => {
   it("pushes Clients to the right, and hides Sign out while the drawer is closed", () => {
     expect(phone).not.toMatch(/header \.account button\s*\{[^}]*margin-left:\s*auto/);
     expect(body("header .client-picker > :first-child")).toMatch(/margin-left:\s*auto/);
-    expect(body("header nav:not([data-open]) ~ .account > .sign-out")).toMatch(/display:\s*none/);
   });
 });

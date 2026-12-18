@@ -13,6 +13,7 @@ import { Skeleton } from "../ui/Skeleton.js";
 import { Sparkline } from "../ui/Sparkline.js";
 import { StatCard } from "../ui/StatCard.js";
 import { Table } from "../ui/Table.js";
+import { Time } from "../ui/Time.js";
 import { Sheet } from "../ui/Sheet.js";
 import { ToastProvider, useToast } from "../ui/Toast.js";
 
@@ -26,17 +27,20 @@ interface Row {
   action: string;
   state: string;
   cost: string;
+  at: string;
 }
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const ROWS: Row[] = [
-  { id: "a1", action: "cms.publish_post", state: "VERIFIED", cost: "0.004210 USD" },
-  { id: "a2", action: "cms.update_post", state: "PENDING", cost: "pending" },
-  { id: "a3", action: "teams.send_message", state: "UNKNOWN", cost: "0.001900 USD" },
-  { id: "a4", action: "discord.post", state: "FAILED", cost: "0.000000 USD" },
+  { id: "a1", action: "cms.publish_post", state: "VERIFIED", cost: "0.004210 USD", at: ago(0) },
+  { id: "a2", action: "cms.update_post", state: "PENDING", cost: "pending", at: ago(12) },
+  { id: "a3", action: "teams.send_message", state: "UNKNOWN", cost: "0.001900 USD", at: ago(190) },
+  { id: "a4", action: "discord.post", state: "FAILED", cost: "0.000000 USD", at: ago(60 * 30) },
 ];
 const COLUMNS = [
   { key: "action", header: "Action", cell: (r: Row) => <code>{r.action}</code> },
   { key: "state", header: "Verification", cell: (r: Row) => <StatusBadge status={r.state} /> },
   { key: "cost", header: "Cost", align: "end" as const, cell: (r: Row) => r.cost },
+  { key: "at", header: "When", align: "end" as const, cell: (r: Row) => <Time at={r.at} /> },
 ];
 const STATES = [
   "VERIFIED",
@@ -228,6 +232,16 @@ function Panel({ dark }: { dark: boolean }) {
           columns={COLUMNS}
           rows={ROWS}
           rowKey={(r) => r.id}
+        />
+      </Card>
+      <Card title="Reading again (busy, rows kept)" padding="flush">
+        <Table
+          caption="Reading again"
+          captionHidden
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(r) => r.id}
+          busy
         />
       </Card>
       <Card title="Stacked on a phone" padding="flush">

@@ -22,6 +22,8 @@ import { isSandboxFlag, SANDBOX, SandboxNote } from "./SandboxNote.js";
 import { SignatureNote, unsignedVerdict } from "./SignatureNote.js";
 import { anchorsOf } from "./anchor-lines.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { StatusBadge } from "./ui/Badge.js";
+import { VerificationBadge } from "./StateBadge.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
 type State =
@@ -214,7 +216,10 @@ export function ReceiptPage({
 
       <section aria-label="Authorization">
         <h2>Authorization</h2>
-        <p>{authorization.status}</p>
+        {/* The API's word as given; the tone never carries the meaning alone. */}
+        <p>
+          <StatusBadge status={authorization.status} label={authorization.status} />
+        </p>
         {authorization.approval !== null && (
           <p>
             {authorization.approval.decision} by{" "}
@@ -226,7 +231,9 @@ export function ReceiptPage({
 
       <section aria-label="Execution">
         <h2>Execution</h2>
-        <p>{execution.status}</p>
+        <p>
+          <StatusBadge status={execution.status} label={execution.status} />
+        </p>
         {execution.closed_at !== null && <p>Closed at {execution.closed_at}</p>}
         {execution.manual_check_required && (
           <p>The outcome is unknown: a manual check is required.</p>
@@ -246,7 +253,9 @@ export function ReceiptPage({
 
       <section aria-label="Verification">
         <h2>Verification</h2>
-        <p>{verificationShown}</p>
+        <p>
+          <VerificationBadge status={verification.status} label={verificationShown} />
+        </p>
         <ul>
           {verification.results.map((r) => (
             <li key={r.result_id}>
@@ -258,7 +267,7 @@ export function ReceiptPage({
                     : "No evidence is stored for this check."}
                 </p>
               ) : r.check === "connector_read" ? (
-                <ConnectorRead evidence={r.evidence} result={r.result} />
+                <ConnectorRead evidence={r.evidence} result={r.result} type={receipt.type} />
               ) : (
                 <pre role="region" tabIndex={0} aria-label="Evidence">
                   {JSON.stringify(r.evidence, null, 2)}

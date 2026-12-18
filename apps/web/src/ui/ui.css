@@ -304,6 +304,13 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
+/* Rows kept while they are read again: dimmed by opacity alone, so nothing moves. */
+.lr-table tbody {
+  transition: opacity var(--lr-duration-fast) var(--lr-ease-standard);
+}
+.lr-table.lr-table--busy tbody {
+  opacity: 0.55;
+}
 .lr-table.lr-table tbody td {
   height: 50px; /* one row, loaded or a placeholder: nothing moves when the rows arrive */
 }
@@ -387,5 +394,19 @@
   }
   .lr-skeleton::after {
     display: none;
+  }
+}
+
+/* Time: relative words; the exact time on hover. Tabular figures so a column of times aligns. */
+.lr-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The hover hint only where hover exists; on touch the exact time is in the hidden text. */
+@media (hover: hover) {
+  time.lr-time {
+    text-decoration: underline dotted var(--lr-color-border-strong, currentColor);
+    text-underline-offset: 3px;
+    cursor: help;
   }
 }

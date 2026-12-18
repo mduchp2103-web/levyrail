@@ -313,6 +313,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/session/client`                         | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `GET /v1/members`                                 | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
 | `PUT /v1/members/{user_id}/role`                  | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
+| `GET /v1/agents/verified-rate`                    | session | –                   | `planned`     | C3 contract · ADR-016 (§4.18)        |
 | `GET /v1/api-keys`                                | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                               | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                   | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -524,7 +525,8 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
     one the approval named); the provider `mailchimp` is added for `mailchimp.create_campaign`
-    (docs/connectors/mailchimp.md §6), with no new error or `failed` value): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    (docs/connectors/mailchimp.md §6), with no new error or `failed` value; ADR-011c adds the provider `woocommerce` and the error `clock_skew`, the store's own
+    clock and the time of the read being too far apart to trust the time of an object): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
@@ -2082,6 +2084,7 @@ those operations carry `x-levyrail-audience: dashboard` (§0) and SDKs do not ex
 | `GET /v1/session`, `DELETE /v1/session`, `/v1/api-keys/**`, `…/publication` | session only                |
 | `/v1/clients`, `POST /v1/session/client`                                    | session only                |
 | `/v1/members/**` (§6.3b)                                                    | session only                |
+| `GET /v1/agents/verified-rate` (§4.18)                                      | session only                |
 | `/v1/webhooks/**` (§4.19)                                                   | session only                |
 | `GET /v1/usage`                                                             | session or any API key      |
 | every route a human key may call (§3.4, §4.5–§4.8)                          | session or human key        |
