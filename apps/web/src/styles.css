@@ -1026,6 +1026,28 @@ html.no-splash #splash {
   font-size: var(--lr-text-sm);
 }
 
+/* Overview (redesign spec v1): the KPI row, then lists with one action per line. */
+.overview-stats {
+  display: grid;
+  gap: var(--lr-space-4);
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}
+.overview {
+  display: grid;
+  gap: var(--lr-space-6);
+}
+.overview-lists {
+  display: grid;
+  gap: var(--lr-space-6);
+  /* Each card is as tall as its own rows, not its neighbour's (C12 O2 on #1718). */
+  align-items: start;
+}
+@media (min-width: 1100px) {
+  .overview-lists {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* The private receipt (redesign spec v1): the record in the main column, a side panel with the
    public link. One column under 1100px; the side panel then follows
    the record. Each part is a C12 card surface; the sections keep their own headings. */
