@@ -216,6 +216,15 @@ describePg("proposing the undo of a published post (real Postgres)", () => {
     ).toBe(0);
   });
 
+  it("the undo stores its type's plan, rest_readback only; a forward publish keeps the default", async () => {
+    for (const t of [ten.A, ten.B]) {
+      const o = await published(t);
+      const r = await undo(t, agent(t), input(o, `plan-${t.org}`));
+      expect((await fx.read(r.actionId)).plannedChecks).toEqual(["rest_readback"]);
+      expect((await fx.read(o.id)).plannedChecks).toBeNull();
+    }
+  });
+
   it("a closed undo that is still live: its own index (0146) answers undo_exists", async () => {
     const t = await fx.undoTenant("PuLive");
     const o = await published(t);

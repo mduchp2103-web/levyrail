@@ -1,5 +1,10 @@
 import { cmsUnpublishSnapshot, jcsSha256, normalizeText, uuidv7 } from "@levyrail/contracts";
-import { type PolicyDecision, type PolicyResult, evaluateStored } from "@levyrail/actions-core";
+import {
+  type PolicyDecision,
+  type PolicyResult,
+  cmsUnpublishAdapter,
+  evaluateStored,
+} from "@levyrail/actions-core";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { takeActionQuota } from "../api/limits.js";
 import { offerChatApproval } from "../chat/prompts.js";
@@ -322,6 +327,9 @@ export async function proposeUndo(
           sourceDraftDigest,
           snapshotSchema: snapshot.schema,
           snapshotHash: hash,
+          // The type's own plan (ADR-020 §3.2): `rest_readback` only, so the verification needs
+          // that one check and never the `public_url` of a published post (0106).
+          plannedChecks: cmsUnpublishAdapter.verification_plan(snapshot).map((c) => c.check),
           expiresAt: input.expiresAt,
           undoesActionId: o.id,
           proposedByUserId: principal.kind === "person" ? principal.userId : null,
