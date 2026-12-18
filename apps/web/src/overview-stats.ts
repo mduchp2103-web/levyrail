@@ -5,7 +5,7 @@
  * available yet" on the card), never 0 (hard rule 7).
  */
 import type { BudgetStatus } from "./budget.js";
-import { formatMicros } from "./money.js";
+import { formatMicrosToCents } from "./money.js";
 import { MIN_FINISHED, type RateWindow, type VerifiedRates } from "./verified-rate.js";
 
 const DAY = 86_400_000;
@@ -36,9 +36,11 @@ export interface WeekSummary {
   readonly daily: readonly bigint[];
   /** Verified share of the finished, in basis points; null below MIN_FINISHED (ADR-016 §2.3). */
   readonly verifiedBp: number | null;
-  /** Each day's verified share in basis points, oldest first; a day with nothing finished is left out, not 0. */
-  /** One position per day, oldest first: null for a day without finished actions (a gap, never
-   * 0), so the sparkline keeps the days where they are (Codex V6, #1779). */
+  /**
+   * Each day's verified share in basis points, one position per day, oldest first: null for a day
+   * without finished actions (a gap, never 0), so the sparkline keeps the days where they are
+   * (Codex V6, #1779).
+   */
   readonly dailyBp: readonly (bigint | null)[];
 }
 
@@ -67,10 +69,11 @@ export const formatBp = (bp: number): string =>
 export const formatWaiting = (count: number, more: boolean): string =>
   more ? `${String(count)}+` : String(count);
 
-/** "12.5 of 50 USD"; null when an amount is unreadable, so the card says "Pending", not 0. */
+/** "12.50 of 50.00 USD"; null when an amount is unreadable, so the card says "Pending", not 0. */
 export function formatSpend(b: BudgetStatus): { value: string; hint: string } | null {
-  const spent = formatMicros(b.spent_micros);
-  const limit = formatMicros(b.limit_micros);
+  // Cents on the card (C12): the spend rounded up, the limit down, so neither flatters the budget.
+  const spent = formatMicrosToCents(b.spent_micros, "up");
+  const limit = formatMicrosToCents(b.limit_micros, "down");
   if (spent === null || limit === null) return null;
   return { value: `${spent} ${b.currency}`, hint: `of ${limit} ${b.currency} budget` };
 }
