@@ -304,6 +304,13 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
+/* Rows kept while they are read again: dimmed by opacity alone, so nothing moves. */
+.lr-table tbody {
+  transition: opacity var(--lr-duration-fast) var(--lr-ease-standard);
+}
+.lr-table.lr-table--busy tbody {
+  opacity: 0.55;
+}
 .lr-table.lr-table tbody td {
   height: 50px; /* one row, loaded or a placeholder: nothing moves when the rows arrive */
 }
@@ -325,6 +332,59 @@
 }
 .lr-table.lr-table .lr-table-empty {
   padding: var(--lr-space-8) var(--lr-space-5);
+}
+
+/* A stacked table on a phone: each row a block, each value under its column's name (data-label).
+   The header row stays for readers; the first cell names the row and needs no name before it. */
+@media (max-width: 640px) {
+  .lr-table.lr-table.lr-table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lr-table.lr-table.lr-table--stack tbody,
+  .lr-table.lr-table.lr-table--stack tr,
+  .lr-table.lr-table.lr-table--stack td {
+    display: block;
+  }
+  .lr-table.lr-table.lr-table--stack tr {
+    padding: var(--lr-space-3) 0;
+    border-bottom: 1px solid var(--lr-color-border);
+  }
+  .lr-table.lr-table.lr-table--stack tbody td {
+    height: auto;
+    padding: var(--lr-space-1) var(--lr-space-5);
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .lr-table.lr-table.lr-table--stack td code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .lr-table.lr-table.lr-table--stack td::before {
+    content: attr(data-label);
+    /* Empty alternative text: a reader already says the column's name. */
+    content: attr(data-label) / "";
+    display: block;
+    color: var(--lr-color-text-muted);
+    font-size: var(--lr-text-xs);
+    font-weight: var(--lr-weight-semibold);
+  }
+  .lr-table.lr-table.lr-table--stack td:first-child {
+    font-weight: var(--lr-weight-semibold);
+  }
+  .lr-table.lr-table.lr-table--stack td:first-child::before,
+  .lr-table.lr-table.lr-table--stack .lr-table-empty::before {
+    content: none;
+  }
+  .lr-table.lr-table.lr-table--stack [data-align="end"] > .lr-skeleton {
+    margin-left: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

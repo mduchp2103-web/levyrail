@@ -2,6 +2,7 @@ import type { Db } from "@levyrail/db";
 import type { ApiKeyOptions } from "@levyrail/db";
 import type { AdapterRegistry, TokenKeys } from "@levyrail/actions-core";
 import type { CmsReader } from "@levyrail/contracts";
+import type { AnchorAddressesResult } from "./anchor-addresses.js";
 import type { RateLimitDeps } from "./auth/rate-limit.js";
 import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
@@ -9,7 +10,7 @@ import type { ErrorCounter } from "./error-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
 import type { PlanReservationDeps } from "./routes/plan-reservations.js";
 import type { BrandingStore } from "./routes/report-branding.js";
-import type { WebhookStore } from "./routes/webhooks.js";
+import type { WebhookDeliveryStore, WebhookStore } from "./routes/webhooks.js";
 import type { ExportStore } from "./routes/report-export.js";
 import type { ClientsStore } from "./routes/clients.js";
 import type { OAuthLoginDeps } from "./auth/oauth-login.js";
@@ -107,6 +108,11 @@ export interface ApiDeps {
    * at `/.well-known/levyrail-receipt-keys.json`. Absent → that route answers 503.
    */
   readonly receiptIssuer?: string;
+  /**
+   * The checked `LEVYRAIL_ANCHOR_ADDRESSES` (ADR-023 §5.4), served at
+   * `/.well-known/levyrail-anchor-addresses.json`. Absent or refused → that route answers 503.
+   */
+  readonly anchorAddresses?: AnchorAddressesResult;
   /** Currency of receipt cost lines (LEVYRAIL_COST_CURRENCY at wiring); default USD. */
   readonly costCurrency?: string;
   /**
@@ -165,6 +171,8 @@ export interface ApiDeps {
    * registered; `main.ts` gives it only when `LEVYRAIL_PII_KEK` opens the vault that keeps the secrets.
    */
   readonly webhooks?: WebhookStore;
+  /** The deliveries half (list, test, resend); the routes exist only with both halves. */
+  readonly webhookDeliveries?: WebhookDeliveryStore;
   /**
    * The connect buttons (ADR-011 §2.5, §2.7): the providers that are on, the flow store, the calls
    * to the providers and the web's origin. The session gate, the sealing key and the reader are

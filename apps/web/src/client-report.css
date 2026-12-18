@@ -1,0 +1,269 @@
+/* The client version of the report: one column, summary first, definitions as footnotes, and an A4
+   portrait page in print. The print rules that tests read (.screen-only, h2 breaks) stay in
+   styles.css; these add the layout. */
+.client-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lr-space-4);
+  margin-bottom: var(--lr-space-6);
+}
+.client-controls-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-3);
+}
+/* On a phone the controls take two rows, not three (C12's N1 on #1654): Back and the print
+   button share the first, the month sits under them. */
+@media screen and (max-width: 640px) {
+  .client-controls {
+    gap: var(--lr-space-3);
+  }
+  .client-controls-end {
+    display: contents;
+  }
+  .client-controls-end label {
+    order: 2;
+    flex-basis: 100%;
+  }
+}
+.client-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-5);
+  padding-bottom: var(--lr-space-4);
+}
+.client-head h1 {
+  margin: 0;
+}
+.client-head p {
+  margin: var(--lr-space-1) 0 0;
+  color: var(--lr-color-text-muted);
+}
+.client-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--lr-space-4);
+  margin: var(--lr-space-6) 0;
+}
+.client-tile {
+  background: var(--lr-color-surface);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  padding: var(--lr-space-4);
+  min-width: 0;
+}
+.client-tile p {
+  margin: var(--lr-space-1) 0 0;
+}
+.client-tile p:first-child {
+  margin: 0;
+}
+.client-tile-label {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+  font-weight: var(--lr-weight-medium);
+}
+.client-tile-value {
+  font-size: var(--lr-text-2xl);
+  font-weight: var(--lr-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.client-tile-line {
+  font-size: var(--lr-text-md);
+  font-weight: var(--lr-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.client-tile-note {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+}
+.client-report table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--lr-text-sm);
+}
+.client-report th,
+.client-report td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.client-report thead th {
+  color: var(--lr-color-text-muted);
+  font-weight: var(--lr-weight-medium);
+}
+.client-report .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.client-report .nowrap {
+  white-space: nowrap;
+}
+.client-target {
+  overflow-wrap: break-word;
+}
+/* Eight columns fit the page's width at 1440 without a sideways scroll: tighter cells than the
+   app's tables. */
+@media screen and (min-width: 641px) {
+  .client-report .lr-table.lr-table th,
+  .client-report .lr-table.lr-table td {
+    padding: var(--lr-space-3);
+  }
+  /* The cost's kind wraps at most once (C12's N3 on #1654). An action type and a host stay on
+     one line here (C12's V4 on #1663); on a phone the stacked table wraps them. */
+  .client-report .lr-table.lr-table td[data-align="end"] {
+    min-width: 16ch;
+  }
+  .client-report .client-oneline {
+    white-space: nowrap;
+  }
+  .client-report .client-decision {
+    display: inline-block;
+    min-width: 13ch;
+  }
+  .client-report .lr-table.lr-table th,
+  .client-report .lr-table.lr-table td {
+    padding-inline: var(--lr-space-2);
+  }
+  /* Eight columns, two lines at most a row: a size between the table-meta and table-cell steps. */
+  .client-report .lr-table.lr-table {
+    font-size: calc((var(--lr-text-xs) + var(--lr-text-sm)) / 2);
+  }
+}
+/* A value on its own line, what kind of value it is under it, small and muted. */
+.client-amount {
+  display: block;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.client-sub {
+  display: block;
+  white-space: normal;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+}
+/* The cost table fills its frame (styles.css draws a bare table as a block that keeps its own
+   width). It keeps its row header, which ui/Table has no column for. */
+.client-report table.client-cost {
+  display: table;
+  width: 100%;
+}
+/* On a phone the cost table stacks like ui/Table's stack: one block per currency, each value
+   under its column's name. Screen only: the printed page keeps the table. */
+@media screen and (max-width: 640px) {
+  .client-report table.client-cost thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .client-report table.client-cost,
+  .client-report table.client-cost tbody,
+  .client-report table.client-cost tr,
+  .client-report table.client-cost th,
+  .client-report table.client-cost td {
+    display: block;
+  }
+  .client-report table.client-cost td {
+    border: 0;
+    text-align: left;
+    padding: var(--lr-space-1) var(--lr-space-3);
+  }
+  .client-report table.client-cost td::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    display: block;
+    color: var(--lr-color-text-muted);
+    font-size: var(--lr-text-xs);
+    font-weight: var(--lr-weight-semibold);
+  }
+}
+.client-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 var(--lr-space-6);
+  margin: 0;
+}
+.client-counts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-2) 0;
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.client-counts > div:last-child {
+  grid-column: 1 / -1;
+}
+.client-counts dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.client-notes {
+  margin-top: var(--lr-space-8);
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+}
+.client-notes h2 {
+  font-size: var(--lr-text-sm);
+}
+@page client-report {
+  size: A4 portrait;
+  margin: 14mm 12mm;
+}
+@media print {
+  /* The page name sits on the body, not on the report: a name that changes mid-document would
+     start a new sheet before the report. */
+  body:has(.client-report) {
+    page: client-report;
+    background: #fff;
+  }
+  .client-summary {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 3mm;
+    margin: 4mm 0;
+  }
+  .client-tile {
+    border-color: #999;
+    padding: 3mm;
+    break-inside: avoid;
+  }
+  .client-tile-value {
+    font-size: 16pt;
+  }
+  .client-report table,
+  .client-report .lr-table-frame {
+    overflow: visible;
+  }
+  .client-report table,
+  .client-report .lr-table.lr-table {
+    font-size: 8pt;
+  }
+  .client-report .lr-table.lr-table th,
+  .client-report .lr-table.lr-table td {
+    height: auto;
+    padding: 4px 6px;
+  }
+  .client-report th,
+  .client-report td {
+    border-color: #bbb;
+  }
+  .client-report thead {
+    display: table-header-group;
+  }
+  .client-notes {
+    color: #333;
+    font-size: 7.5pt;
+  }
+  .client-report .lr-badge {
+    border: 1px solid #999;
+    print-color-adjust: exact;
+  }
+}

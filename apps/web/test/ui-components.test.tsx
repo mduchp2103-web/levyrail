@@ -170,6 +170,86 @@ describe("Table", () => {
   });
 });
 
+describe("Table, stacked on a phone", () => {
+  const stacked = [
+    { key: "name", header: "Action", cell: (r: Row) => r.name },
+    {
+      key: "cost",
+      header: <span>Cost</span>,
+      label: "Cost",
+      align: "end" as const,
+      cell: (r: Row) => r.cost,
+    },
+  ];
+
+  it("keeps the table's roles when its rows become blocks, so a reader still hears the columns", () => {
+    render(
+      <Table
+        caption="Costs"
+        columns={stacked}
+        rows={[{ id: "1", name: "a", cost: "1.00 USD" }]}
+        rowKey={(r) => r.id}
+        stack
+      />,
+    );
+    const table = screen.getByRole("table", { name: "Costs" });
+    expect(table.classList.contains("lr-table--stack")).toBe(true);
+    expect(table.getAttribute("role")).toBe("table");
+    expect(table.getAttribute("tabindex")).toBe("0");
+    expect(table.querySelectorAll("[role='rowgroup']")).toHaveLength(2);
+    expect(table.querySelectorAll("tr[role='row']")).toHaveLength(2);
+    // As attributes: jsdom gives th and td their implicit roles, which display: block can drop.
+    expect(table.querySelectorAll("th[role='columnheader']")).toHaveLength(2);
+    expect(table.querySelectorAll("tbody td[role='cell']")).toHaveLength(2);
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual(["Action", "Cost"]);
+    expect(within(table).getByRole("cell", { name: "1.00 USD" })).toBeTruthy();
+  });
+
+  it("each cell carries its column's name: the header text, or the column's label", () => {
+    render(
+      <Table
+        caption="Costs"
+        columns={stacked}
+        rows={[{ id: "1", name: "a", cost: "1.00 USD" }]}
+        rowKey={(r) => r.id}
+        stack
+      />,
+    );
+    const cells = screen.getByRole("table").querySelectorAll("tbody td");
+    expect([...cells].map((c) => c.getAttribute("data-label"))).toEqual(["Action", "Cost"]);
+  });
+
+  it("without stack nothing changes: no class, no data-label", () => {
+    render(
+      <Table
+        caption="Costs"
+        columns={columns}
+        rows={[{ id: "1", name: "a", cost: "1.00 USD" }]}
+        rowKey={(r) => r.id}
+      />,
+    );
+    const table = screen.getByRole("table");
+    expect(table.classList.contains("lr-table--stack")).toBe(false);
+    expect(table.querySelector("[data-label]")).toBeNull();
+  });
+
+  it("ui.css stacks it at 640 px or less, hides the header row only visually, and names each value", () => {
+    const at = css.indexOf("@media (max-width: 640px)");
+    expect(at).toBeGreaterThan(-1);
+    const phone = css.slice(at);
+    expect(phone).toMatch(/\.lr-table--stack[^{]*thead\s*\{[^}]*clip-path:\s*inset\(50%\)/);
+    expect(phone).toMatch(/\.lr-table--stack[^{]*tr\s*[,{][^}]*display:\s*block/);
+    expect(phone).toMatch(
+      /\.lr-table--stack[^{]*td::before\s*\{[^}]*content:\s*attr\(data-label\)\s*\/\s*""/,
+    );
+    expect(phone).toMatch(/\.lr-table--stack[^{]*tbody td\s*\{[^}]*height:\s*auto/);
+  });
+});
+
 describe("Skeleton", () => {
   it("is hidden from assistive technology", () => {
     const { container } = render(<Skeleton shape="title" width="1/2" />);

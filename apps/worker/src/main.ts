@@ -9,6 +9,7 @@ import {
   connectorKeyFromEnv,
   createPinnedPool,
   kekFromEnv,
+  stopFailingEndpoint,
 } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { type RuntimeEnv, RuntimeEnvError } from "@levyrail/contracts";
@@ -38,7 +39,9 @@ import {
 import { queueWeeklyReports } from "./weekly-report.js";
 import { sendWebhooks, webhookPoster } from "./webhook-send.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
+import { DiscordReadConfigError, discordReaderFromEnv } from "./verify/discord-read.js";
 import { GoogleConnectClientError, googleConnectClientFromEnv } from "./verify/google-client.js";
+import { TeamsReadConfigError, teamsReaderFromEnv } from "./verify/teams-read.js";
 import { boundedViesClient } from "./vat.js";
 import { wordPressFactory } from "./wordpress.js";
 
@@ -55,7 +58,9 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof RoleGuardError ||
     // Its messages name the variable and the rule, never a value (connector-seal.ts).
     e instanceof ConnectorKeyError ||
-    e instanceof GoogleConnectClientError
+    e instanceof GoogleConnectClientError ||
+    e instanceof DiscordReadConfigError ||
+    e instanceof TeamsReadConfigError
   )
     return `${e.name}: ${e.message}`;
   return "worker stopped: unexpected error (details withheld)";
@@ -160,7 +165,15 @@ export async function main(
         publicCheck: publicCheckSettings(config, env),
         // Absent key: nothing is decrypted and a connector check ends `no_credential`.
         // Absent Google pair: a Search Console read ends `no_credential` too (ADR-011b §2.2).
-        connector: { key: connectorKey, google: googleConnectClientFromEnv(env) },
+        // Absent Discord pair: a Discord read ends `no_credential` (ADR-029 §2.1). One reader for
+        // the process, so that its per-org budget is the process's; never a development port.
+        connector: {
+          key: connectorKey,
+          google: googleConnectClientFromEnv(env),
+          discord: discordReaderFromEnv(env, publicCheckSettings(config, env)),
+          // Absent Teams pair: a Teams read ends `no_credential` (ADR-030 §2.1).
+          teams: teamsReaderFromEnv(env, publicCheckSettings(config, env)),
+        },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
         // VAT information (ADR-012 §2.4): VIES at its fixed host, the table shipped in the package.
@@ -305,7 +318,16 @@ export function webhookSendSettings(
     return undefined;
   }
   const send = post ?? webhookPoster({ devPrivateHosts: new Set(config.devPrivateHosts), env });
-  return { run: (db) => sendWebhooks({ db, kek, send }) };
+  const stop = async (db: Db, endpointId: string): Promise<boolean> => {
+    const off = await stopFailingEndpoint(db, endpointId);
+    // Counts and a fixed line only: no endpoint id, no URL.
+    if (off)
+      console.error(
+        "worker webhook send: an endpoint's last 50 deliveries ended failed or unknown and it was switched off",
+      );
+    return off;
+  };
+  return { run: (db) => sendWebhooks({ db, kek, send, stop }) };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */

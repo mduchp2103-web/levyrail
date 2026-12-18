@@ -89,7 +89,7 @@ export function teamsReader(deps: TeamsReadDeps) {
   const port = deps.devPort === undefined ? "" : `:${String(deps.devPort)}`;
   const tokens = new Map<string, { value: string; expiresAt: number }>();
   const reads = new Map<string, number[]>();
-  const refused = new Map<string, { count: number; until: number }>();
+  const refused = new Map<string, { count: number; until: number; code: ConnectorReadError }>();
 
   const options = (host: string): Omit<BoundedGetOptions, "maxRedirects" | "headers"> => ({
     ...deps.read,
@@ -128,7 +128,7 @@ export function teamsReader(deps: TeamsReadDeps) {
     if (r.status === 429) throw new Stop("provider_unavailable");
     // The tenant has not installed the app, or a secret is wrong: a person can fix the connection.
     if (r.status !== 200 || r.body === null) {
-      noteRefusal(key, true);
+      noteRefusal(key, "no_credential");
       throw new Stop("no_credential");
     }
     let parsed: unknown;
@@ -146,8 +146,9 @@ export function teamsReader(deps: TeamsReadDeps) {
     return value;
   }
 
-  function noteRefusal(key: string, refusedNow: boolean): void {
-    if (!refusedNow) {
+  /** A refusal (with its code, which the cool-off answers with), or `null`: a good read ends the run. */
+  function noteRefusal(key: string, code: ConnectorReadError | null): void {
+    if (code === null) {
       refused.delete(key);
       return;
     }
@@ -156,6 +157,7 @@ export function teamsReader(deps: TeamsReadDeps) {
     refused.set(key, {
       count,
       until: count >= refusalsBeforeStop ? now() + coolOffMs : (prev?.until ?? 0),
+      code,
     });
   }
 
@@ -165,6 +167,9 @@ export function teamsReader(deps: TeamsReadDeps) {
     if (recent.length >= perMinute) throw new Stop("provider_unavailable");
     recent.push(t);
     reads.set(orgId, recent);
+    // An org that has not read for a minute is forgotten, so the map does not grow with every org.
+    if (reads.size > 256)
+      for (const [k, v] of reads) if ((v[v.length - 1] ?? 0) <= t - 60_000) reads.delete(k);
   }
 
   async function read(
@@ -187,7 +192,7 @@ export function teamsReader(deps: TeamsReadDeps) {
 
     const key = `${account.tenantId}/${team}`;
     const stopped = refused.get(key);
-    if (stopped !== undefined && stopped.until > now()) throw new Stop("scope_missing");
+    if (stopped !== undefined && stopped.until > now()) throw new Stop(stopped.code);
     spend(ctx.orgId);
 
     const url = `https://${TEAMS_GRAPH_HOST}${port}/v1.0/teams/${team}/channels/${channel}/messages/${ctx.reported}`;
@@ -212,21 +217,21 @@ export function teamsReader(deps: TeamsReadDeps) {
       }
       if (r.status === 429 || r.status >= 500) throw new Stop("provider_unavailable");
       if (r.status === 404) {
-        noteRefusal(key, false);
+        // Not a good read, so it does not end a run of refusals.
         // A `404` after a successful post is never a failure: nothing found, the judge says why.
         return { result: "ok", context, objects: [], truncated: false };
       }
       if (r.status === 401) {
         tokens.delete(account.tenantId);
-        noteRefusal(key, true);
+        noteRefusal(key, "no_credential");
         throw new Stop("no_credential");
       }
       if (r.status === 403) {
-        noteRefusal(key, true);
+        noteRefusal(key, "scope_missing");
         throw new Stop("scope_missing");
       }
       if (r.status !== 200 || r.body === null) throw new Stop("read_failed");
-      noteRefusal(key, false);
+      noteRefusal(key, null);
       return { result: "ok", context, objects: [teamsMessage(r.body)], truncated: false };
     }
   }
@@ -292,4 +297,44 @@ export function teamsMessage(body: Buffer): TeamsMessageObject {
     body_type: type,
     content_sha256: hash,
   };
+}
+
+/** A start-up refusal. Its messages name the variable and the rule, never a value. */
+export class TeamsReadConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TeamsReadConfigError";
+  }
+}
+
+const CLIENT_ID_VAR = "LEVYRAIL_TEAMS_CLIENT_ID";
+const CLIENT_SECRET_VAR = "LEVYRAIL_TEAMS_CLIENT_SECRET";
+
+/**
+ * The worker's Teams reader from its environment (ADR-030 §2.1): neither variable set (absent or
+ * blank) is off, `null`, and every Teams read ends `no_credential`; one without the other, a client
+ * id that is not a GUID, or a secret that is not 8 to 512 printable characters without spaces stops
+ * the start-up. One reader per process, so its tokens and budget are the process's.
+ */
+export function teamsReaderFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  read: TeamsReadDeps["read"],
+): ReturnType<typeof teamsReader> | null {
+  const id = env[CLIENT_ID_VAR];
+  const secret = env[CLIENT_SECRET_VAR];
+  if ((id ?? "").trim() === "" && (secret ?? "").trim() === "") return null;
+  for (const [name, value, other] of [
+    [CLIENT_ID_VAR, id, CLIENT_SECRET_VAR],
+    [CLIENT_SECRET_VAR, secret, CLIENT_ID_VAR],
+  ] as const) {
+    if ((value ?? "").trim() === "")
+      throw new TeamsReadConfigError(`${name} is required with ${other}`);
+  }
+  if (!GUID.test(id as string))
+    throw new TeamsReadConfigError(`${CLIENT_ID_VAR} must be a lower-case GUID`);
+  if (!/^[!-~]{8,512}$/.test(secret as string))
+    throw new TeamsReadConfigError(
+      `${CLIENT_SECRET_VAR} must be 8 to 512 printable characters, no spaces`,
+    );
+  return teamsReader({ clientId: id as string, clientSecret: secret as string, read });
 }
