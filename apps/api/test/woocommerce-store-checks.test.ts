@@ -3,13 +3,7 @@
 // HTTPS stores with a test certificate. Two stores run side by side, so a key of one can be shown to
 // reach that store only. Hosts resolve through an injected lookup; loopback is allowed only as a
 // development host, as for every other bounded read.
-import { execFileSync } from "node:child_process";
-import { once } from "node:events";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
-import type { IncomingHttpHeaders } from "node:http";
-import { type Server, createServer } from "node:https";
-import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -20,60 +14,20 @@ import {
   parseStoreUrl,
   verifyReadOnlyKey,
 } from "../src/woocommerce-connect/store-checks.js";
-
-const HOST_A = "shop-a.test";
-const HOST_B = "shop-b.test";
-const KEY = {
-  consumerKey: `ck_${"a1".repeat(20)}`,
-  consumerSecret: `cs_${"b2".repeat(20)}`,
-};
-const BASIC = `Basic ${Buffer.from(`${KEY.consumerKey}:${KEY.consumerSecret}`).toString("base64")}`;
-
-interface Seen {
-  method: string;
-  url: string;
-  headers: IncomingHttpHeaders;
-}
-type Reply = { status: number; body?: string; type?: string; location?: string; hang?: boolean };
-
-/** One store: answers by `method path`, as set by the test; records every request it gets. */
-class Store {
-  readonly seen: Seen[] = [];
-  replies = new Map<string, Reply>();
-  server!: Server;
-  port = 0;
-  constructor(
-    private readonly cert: string,
-    private readonly key: string,
-  ) {}
-  async start() {
-    this.server = createServer({ cert: this.cert, key: this.key }, (req, res) => {
-      const method = req.method ?? "";
-      const url = req.url ?? "/";
-      this.seen.push({ method, url, headers: req.headers });
-      req.resume();
-      const r = this.replies.get(`${method} ${url}`) ?? { status: 404, body: "{}" };
-      if (r.hang === true) return;
-      res.writeHead(r.status, {
-        "content-type": r.type ?? "application/json",
-        ...(r.location === undefined ? {} : { location: r.location }),
-      });
-      res.end(r.body ?? "");
-    });
-    this.server.listen(0, "127.0.0.1");
-    await once(this.server, "listening");
-    this.port = (this.server.address() as AddressInfo).port;
-  }
-  stop() {
-    this.server.closeAllConnections();
-    this.server.close();
-  }
-}
-
-const INDEX = "GET /wp-json/?_fields=namespaces";
-const PRODUCTS = "GET /wp-json/wc/v3/products?per_page=1&_fields=id";
-const PROBE = "DELETE /wp-json/wc/v3/products/0";
-const AUTH_ERROR = JSON.stringify({ code: "woocommerce_rest_authentication_error", message: "x" });
+import {
+  AUTH_ERROR,
+  BASIC,
+  HOST_A,
+  HOST_B,
+  INDEX,
+  KEY,
+  PROBE,
+  PRODUCTS,
+  type Reply,
+  Store,
+  devNetwork,
+  makeCert,
+} from "./woo-store-harness.js";
 
 describe("WooCommerce store checks", () => {
   let cert = "";
@@ -81,37 +35,10 @@ describe("WooCommerce store checks", () => {
   let b: Store;
 
   beforeAll(async () => {
-    const dir = mkdtempSync(join(tmpdir(), "levyrail-woo-"));
-    let key: string;
-    try {
-      execFileSync(
-        "openssl",
-        [
-          "req",
-          "-x509",
-          "-newkey",
-          "rsa:2048",
-          "-nodes",
-          "-days",
-          "1",
-          "-subj",
-          "/CN=levyrail-test",
-          "-addext",
-          `subjectAltName=DNS:${HOST_A},DNS:${HOST_B}`,
-          "-keyout",
-          join(dir, "key.pem"),
-          "-out",
-          join(dir, "cert.pem"),
-        ],
-        { stdio: "ignore" },
-      );
-      cert = readFileSync(join(dir, "cert.pem"), "utf8");
-      key = readFileSync(join(dir, "key.pem"), "utf8");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-    a = new Store(cert, key);
-    b = new Store(cert, key);
+    const made = makeCert();
+    cert = made.cert;
+    a = new Store(made.cert, made.key);
+    b = new Store(made.cert, made.key);
     await a.start();
     await b.start();
   });
@@ -126,16 +53,8 @@ describe("WooCommerce store checks", () => {
     b.replies = new Map();
   });
 
-  /** Development settings that let the test hosts resolve to loopback. */
-  const net = (store: Store, over: Partial<StoreNetwork> = {}): StoreNetwork => ({
-    devPrivateHosts: new Set([HOST_A, HOST_B]),
-    env: { LEVYRAIL_ENV: "development" },
-    ca: cert,
-    timeoutMs: 3_000,
-    lookup: () => Promise.resolve([{ address: "127.0.0.1", family: 4 }]),
-    devPort: store.port,
-    ...over,
-  });
+  const net = (store: Store, over: Partial<StoreNetwork> = {}): StoreNetwork =>
+    devNetwork(store, cert, over);
   /** Production settings: no development CA, no development host, whatever the address. */
   const prodNet = (_store: Store, lookup: NonNullable<StoreNetwork["lookup"]>): StoreNetwork => ({
     devPrivateHosts: new Set(),
@@ -144,9 +63,7 @@ describe("WooCommerce store checks", () => {
     lookup,
   });
   const readOnlyStore = (s: Store) => {
-    s.replies.set(INDEX, { status: 200, body: '{"namespaces":["wp/v2","wc/v3","wc/store"]}' });
-    s.replies.set(PRODUCTS, { status: 200, body: '[{"id":7}]' });
-    s.replies.set(PROBE, { status: 401, body: AUTH_ERROR });
+    s.readOnly();
   };
 
   describe("parseStoreUrl", () => {
