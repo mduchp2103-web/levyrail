@@ -113,6 +113,10 @@ function adapterFor(kind: Kind): Adapter {
   const adapter: Adapter = {
     types: [kind === "product" ? "shopify.unpublish_product" : "shopify.unpublish_article"],
     modes: ["delegated"],
+    // A reverse type (ADR-020 §3.1, A1): only the undo path builds its payload, from the
+    // original's evidence; `POST /v1/actions` refuses it through `registry.undoOnly`, before
+    // `resolve`, as `undo_only_type`.
+    undo_only: true,
     capabilities: { execute: false, observe: true, verify: true, report_cost: false },
     prepare: (payload) => prepareFor(kind, payload),
     estimate: (_prepared, declared) => zeroCostEstimate(declared),

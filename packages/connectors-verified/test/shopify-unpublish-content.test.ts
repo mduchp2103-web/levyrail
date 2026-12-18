@@ -145,6 +145,15 @@ const productPlan = () => (productAdapter.verification_plan(productSnap())[0] ??
 const articlePlan = () => (articleAdapter.verification_plan(articleSnap())[0] ?? never()).params;
 
 describe("plan and registry", () => {
+  it("both are undo-only (A1): the registry names them so, and still resolves them", () => {
+    const reg = createRegistry([shopifyPublishProductAdapter, productAdapter, articleAdapter]);
+    expect(reg.undoOnly("shopify.unpublish_product")).toBe(true);
+    expect(reg.undoOnly("shopify.unpublish_article")).toBe(true);
+    expect(reg.undoOnly("shopify.publish_product")).toBe(false);
+    expect(reg.resolve("shopify.unpublish_product", "delegated")).toBe(productAdapter);
+    expect(reg.resolve("shopify.unpublish_article", "delegated")).toBe(articleAdapter);
+  });
+
   it("reads the payload's object by id, and the article's blog", () => {
     expect(productAdapter.verification_plan(productSnap())).toEqual([
       {
