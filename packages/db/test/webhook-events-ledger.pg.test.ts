@@ -2,11 +2,13 @@
 // stored by the database in the transaction that writes the ledger row. Two orgs with endpoints and
 // one without; an endpoint that lists the type is the only one that gets a delivery; every state of
 // §2.2 is a row, and a state that is not on the list is none.
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { WebhookBody } from "@levyrail/contracts/api";
 import {
   type Db,
+  enqueueEvent,
   actionEvents,
   apiKeys,
   type CheckOutcome,
@@ -240,6 +242,13 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
             from action_events where action_id = ${a.id}::uuid and axis = 'authorization'`,
     );
     const [e] = await stored("A", [a.id]);
+    // The sender adds receipt_url; with a test one added, the stored body is a valid contract body.
+    expect(
+      WebhookBody.safeParse({
+        ...e?.event,
+        receipt_url: `https://app.example/actions/${a.id}/receipt`,
+      }).success,
+    ).toBe(true);
     expect(e?.event).toEqual({
       schema: "levyrail.webhook.v1",
       id: `authorization:${row?.id ?? ""}`,
@@ -428,6 +437,54 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
     expect((await deliveries("D", [row?.id ?? ""])).map((d) => d.endpoint)).toEqual([
       ep["d-auth-appr"],
     ]);
+  });
+
+  it("AC-E3: an approval_requested event stored first under the same id stays the only one: no second event, no second delivery set, and the ledger insert succeeds", async () => {
+    const t = ten.D;
+    const id = randomUUID();
+    const first = await withOrg(app, t.org, (tx) =>
+      enqueueEvent(
+        tx,
+        t.org,
+        {
+          schema: "levyrail.webhook.v1",
+          id: `approval:${id}`,
+          type: "action.approval_requested",
+          occurred_at: "2027-03-04T09:00:00.000Z",
+          action_id: id,
+          action_type: "cms.publish_post",
+          state: "PENDING",
+        },
+        T0,
+      ),
+    );
+    expect(first).toEqual({ status: "queued", deliveries: 1 });
+    const w = await workflow(app, t, `w-${String(++n)}`);
+    await withOrg(app, t.org, (tx) =>
+      tx.insert(actions).values({
+        id,
+        orgId: t.org,
+        workflowId: w.id,
+        type: "cms.publish_post",
+        agentId: t.agent,
+        idempotencyKey: `k-${String(n)}`,
+        fingerprint: "f".repeat(64),
+        siteId: t.site,
+        postId: w.postId,
+        draftVersion: "2027-03-04T09:00:00",
+        sourceDraftDigest: "d".repeat(64),
+        snapshotSchema: "levyrail.cms_publish.v1",
+        snapshotHash: "e".repeat(64),
+        policyVersion: 1,
+        policyDecision: "REQUIRE_APPROVAL",
+        expiresAt: new Date(T0.getTime() + 3_600_000),
+      }),
+    );
+    const got = await stored("D", [id]);
+    expect(got.map((g) => g.event["id"])).toEqual([`approval:${id}`]);
+    // The first, enqueued event's body is kept as it was written.
+    expect(got[0]?.event["occurred_at"]).toBe("2027-03-04T09:00:00.000Z");
+    expect((await deliveries("D", [id])).map((d) => d.endpoint)).toEqual([ep["d-auth-appr"]]);
   });
 
   it("a switched-off endpoint, and one that lists another type, get nothing; a later endpoint gets no earlier event", async () => {

@@ -25,7 +25,6 @@ DECLARE
   a_type text;
   sbx boolean;
   act uuid;
-  ev uuid;
   at timestamptz := statement_timestamp();
 BEGIN
   IF TG_TABLE_NAME = 'action_events' THEN
@@ -71,25 +70,28 @@ BEGIN
   IF sbx IS DISTINCT FROM false THEN
     RETURN NULL;
   END IF;
-  INSERT INTO public.outbox_events (id, org_id, event, created_at)
-    VALUES (gen_random_uuid(), NEW.org_id, jsonb_build_object(
-      'schema', 'levyrail.webhook.v1',
-      'id', eid,
-      'type', typ,
-      'occurred_at', to_char(occurred AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-      'action_id', act,
-      'action_type', a_type,
-      'state', st), at)
-    ON CONFLICT (org_id, ((event ->> 'id'))) DO NOTHING
-    RETURNING id INTO ev;
-  IF ev IS NULL THEN
-    RETURN NULL;
-  END IF;
+  -- One statement for the event and its deliveries: one snapshot of the endpoints, so an endpoint
+  -- switched off meanwhile cannot leave an event with no delivery. A repeat (the same id) stores
+  -- nothing and gives no deliveries.
+  WITH t AS (
+    SELECT w.id FROM public.webhook_endpoints w
+     WHERE w.org_id = NEW.org_id AND w.active AND typ = ANY (w.event_types)),
+  e AS (
+    INSERT INTO public.outbox_events (id, org_id, event, created_at)
+      SELECT gen_random_uuid(), NEW.org_id, jsonb_build_object(
+        'schema', 'levyrail.webhook.v1',
+        'id', eid,
+        'type', typ,
+        'occurred_at', to_char(occurred AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'action_id', act,
+        'action_type', a_type,
+        'state', st), at
+       WHERE EXISTS (SELECT 1 FROM t)
+      ON CONFLICT (org_id, ((event ->> 'id'))) DO NOTHING
+      RETURNING id)
   INSERT INTO public.outbox_deliveries (id, org_id, outbox_event_id, endpoint_id, seq, attempt,
       status, next_attempt_at, recorded_at)
-    SELECT gen_random_uuid(), NEW.org_id, ev, w.id, 0, 0, 'pending', at, at
-      FROM public.webhook_endpoints w
-     WHERE w.org_id = NEW.org_id AND w.active AND typ = ANY (w.event_types);
+    SELECT gen_random_uuid(), NEW.org_id, e.id, t.id, 0, 0, 'pending', at, at FROM e CROSS JOIN t;
   RETURN NULL;
 END
 $$;
@@ -97,7 +99,12 @@ $$;
 REVOKE ALL ON FUNCTION webhook_event_from_ledger() FROM PUBLIC;
 --> statement-breakpoint
 CREATE TRIGGER action_events_webhook AFTER INSERT ON "action_events"
-  FOR EACH ROW EXECUTE FUNCTION webhook_event_from_ledger();
+  FOR EACH ROW WHEN (
+    (NEW.axis = 'authorization' AND NEW.to_status IN
+       ('AUTHORIZED', 'DENIED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'INVALIDATED'))
+    OR (NEW.axis IN ('execution', 'verification')
+        AND NEW.to_status IN ('SUCCEEDED', 'VERIFIED', 'FAILED', 'UNKNOWN')))
+  EXECUTE FUNCTION webhook_event_from_ledger();
 --> statement-breakpoint
 CREATE TRIGGER actions_webhook_approval AFTER INSERT ON "actions"
   FOR EACH ROW WHEN (NEW.policy_decision = 'REQUIRE_APPROVAL' AND NOT NEW.sandbox)
