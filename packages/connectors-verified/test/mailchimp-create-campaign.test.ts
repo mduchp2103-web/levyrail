@@ -159,6 +159,9 @@ describe("mailchimp.create_campaign verification plan and registry", () => {
     expect(adapter.verification_plan({ ...snap(), payload_schema: "levyrail.custom.v1" })).toEqual(
       [],
     );
+    expect(adapter.verification_plan({ ...snap(), schema: "levyrail.other.v1" } as never)).toEqual(
+      [],
+    );
   });
 
   it("registers as a delegated-only adapter next to the others", () => {
@@ -292,6 +295,13 @@ describe("what a read of the reported campaign proves (spec §4)", () => {
     expect((await read(one({ create_time: "2026-12-18T12:00:41+02:00" }))).result).toBe("pass");
   });
 
+  it("a campaign created in the very second the token was issued, to the millisecond, passes", async () => {
+    const r = await read(one({ create_time: "2026-12-18T10:00:40+00:00" }), {
+      issued: "2026-12-18T10:00:40.000Z",
+    });
+    expect(r.result).toBe("pass");
+  });
+
   it("a definite mismatch is named before a skewed clock can hide it", async () => {
     const r = await read(one({ create_time: "2026-12-18T10:00:40+00:00", subject_line: "x" }));
     expect(r.evidence).toMatchObject({ failed: "title" });
@@ -309,6 +319,11 @@ describe("what a read of the reported campaign proves (spec §4)", () => {
       object_id: null,
     });
     expect(none.calls).toEqual([]);
+    const empty = one();
+    expect((await read(empty, { reported: "" })).evidence).toMatchObject({
+      error: "reported_missing",
+    });
+    expect(empty.calls).toEqual([]);
     for (const bad of ["../lists", "a/b", "a b", "x".repeat(21), "é", "a?fields=x"]) {
       const f = one();
       const r = await read(f, { reported: bad });
@@ -378,7 +393,7 @@ describe("what a read of the reported campaign proves (spec §4)", () => {
   it("an unreadable token time is unknown invalid_plan, never a pass", async () => {
     const r = await read(one(), { issued: "not a time" });
     expect(r.result).toBe("unknown");
-    expect(r.evidence).toMatchObject({ error: "invalid_plan" });
+    expect(r.evidence).toMatchObject({ error: "invalid_plan", failed: null });
   });
 
   it("no answer is unknown with the port's reason, never a fail", async () => {

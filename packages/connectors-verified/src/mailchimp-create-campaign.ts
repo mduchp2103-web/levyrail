@@ -25,7 +25,11 @@ import {
 
 export const MAILCHIMP_CREATE_CAMPAIGN_PAYLOAD_SCHEMA = "levyrail.mailchimp_create_campaign.v1";
 
-/** Closed list (spec §1). The API answers each with `422 invalid_payload`. */
+/**
+ * Closed list (spec §1). The API answers each with `422 invalid_payload`. `account_mismatch` (an audience
+ * that is not on the account's stored list) is raised by the API, which holds the account row; the
+ * adapter sees the payload only, so it is not in this list.
+ */
 export const MAILCHIMP_CREATE_CAMPAIGN_ERROR_CODES = [
   "unknown_field",
   "missing_field",
@@ -192,7 +196,7 @@ export function judgeMailchimpCampaign(
   if (o.id !== reported) return unknown("malformed");
   // An unreadable token time proves nothing about when the campaign was made (#1053, hard rule 6).
   const issuedMs = parseTime(read.context.token_issued_at);
-  if (!Number.isFinite(issuedMs)) return unknown("invalid_plan");
+  if (!Number.isFinite(issuedMs)) return unknown("invalid_plan", o);
   const mismatch = (failed: string): ConnectorCheckRead => ({
     result: "fail",
     evidence: evidence("mismatch", o, { failed }),
