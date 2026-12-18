@@ -90,8 +90,10 @@ const checkHosts = (v: unknown, errors: PolicyTemplateError[]): readonly string[
     errors.push({ param: "hosts", reason: "out_of_bounds" });
     return null;
   }
-  // the copy reads each hole as undefined, which is an invalid host
-  const hosts = Array.from(v as unknown[]);
+  // copy by index up to the bounded length: never the iterator or a second length (what is
+  // copied is what was bounded); a hole reads as undefined, which is an invalid host
+  const hosts: unknown[] = [];
+  for (let i = 0; i < length; i++) hosts.push((v as unknown[])[i]);
   const seen = new Set<string>();
   const before = errors.length;
   hosts.forEach((h, index) => {

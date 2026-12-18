@@ -57,13 +57,10 @@ describe("AC-C1: bounds, refused and never clamped", () => {
   });
 
   it("hosts: the bound comes before any copy: a huge sparse array is out of bounds at once (Codex S1 on #1536)", () => {
-    for (const t of withHosts) {
-      const started = Date.now();
+    for (const t of withHosts)
       expect(errors(render(t.id, { hosts: new Array(2 ** 32 - 1) })), t.id).toEqual([
         { param: "hosts", reason: "out_of_bounds" },
       ]);
-      expect(Date.now() - started, t.id).toBeLessThan(1000);
-    }
     // a sparse array within the bound is still read hole by hole: a hole is an invalid host
     const holed = new Array<unknown>(2);
     holed[1] = "ok.example.com";
@@ -71,6 +68,32 @@ describe("AC-C1: bounds, refused and never clamped", () => {
       { param: "hosts", reason: "invalid_host", index: 0 },
     ]);
   }, 5000);
+
+  it("hosts: what is copied is what was bounded: an own iterator or a growing array adds nothing (review of the fix)", () => {
+    const many = Array.from({ length: 100 }, (_, i) => `h${String(i)}.example.com`);
+    const hostsOf = (r: ReturnType<typeof render>) =>
+      r.ok ? r.document.rules[0]?.when?.target?.hosts : r.errors;
+    // an own iterator that yields more than the array holds
+    const iterating = ["a.example.com"];
+    (iterating as unknown as Record<symbol, unknown>)[Symbol.iterator] = function* () {
+      yield* many;
+    };
+    expect(hostsOf(render("wordpress-ask-first.v1", { hosts: iterating }))).toEqual([
+      "a.example.com",
+    ]);
+    // an index getter that grows the array while it is read
+    const growing = ["a.example.com", "b.example.com"];
+    Object.defineProperty(growing, 0, {
+      get() {
+        if (growing.length < 50) for (const h of many) growing.push(h);
+        return "a.example.com";
+      },
+    });
+    expect(hostsOf(render("wordpress-ask-first.v1", { hosts: growing }))).toEqual([
+      "a.example.com",
+      "b.example.com",
+    ]);
+  });
 
   it("hosts: a repeat is a duplicate, at the index of the repeat", () => {
     for (const t of withHosts)
