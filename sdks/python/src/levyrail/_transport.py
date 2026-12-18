@@ -280,6 +280,9 @@ class Transport:
             key = self._new_key() if call.idempotency_key is None else call.idempotency_key
         if key is not None and not (isinstance(key, str) and _IDEMPOTENCY_KEY.fullmatch(key)):
             raise ValueError("idempotency_key must be 1 to 255 printable ASCII characters")
+        # ADR-020 2.1: a key that starts with "user:" is a person's; the API refuses an agent's.
+        if key is not None and key.startswith("user:"):
+            raise ValueError("idempotency_key must not start with user: (a person's keys only)")
         pairs = [(k, _query_value(v)) for k, v in (call.query or {}).items()]
         safe = "-_.!~*'()"  # what encodeURIComponent leaves
         query = "&".join(f"{quote(k, safe)}={quote(v, safe)}" for k, v in pairs if v is not None)

@@ -18,6 +18,7 @@ export const PROVIDERS: Readonly<Record<string, string>> = {
   discord: "Discord",
   bluesky: "Bluesky",
   teams: "Microsoft Teams",
+  mailchimp: "Mailchimp",
   woocommerce: "WooCommerce",
 };
 

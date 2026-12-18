@@ -60,3 +60,21 @@
   gap: var(--lr-space-3);
   margin-top: var(--lr-space-4);
 }
+.template-compare {
+  display: grid;
+  gap: var(--lr-space-4);
+  margin: var(--lr-space-4) 0;
+}
+@media (min-width: 960px) {
+  .template-compare {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}
+/* A policy card's text starts one small step below its title (C12's nit on #1699). */
+.template-compare .lr-card-body {
+  padding-top: var(--lr-space-3);
+}
+.template-compare .lr-card-body > :first-child {
+  margin-top: 0;
+}

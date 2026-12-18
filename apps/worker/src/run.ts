@@ -18,6 +18,7 @@ import {
 import {
   discordPostMessageAdapter,
   gmailSendMessageAdapter,
+  mailchimpCreateCampaignAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
@@ -28,6 +29,8 @@ import {
   slackPostMessageAdapter,
   stripeRefundAdapter,
   teamsPostMessageAdapter,
+  woocommerceCreateProductAdapter,
+  woocommerceRefundOrderAdapter,
 } from "@levyrail/connectors-verified";
 import {
   type ClaimedJob,
@@ -137,6 +140,9 @@ export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   discordPostMessageAdapter,
   teamsPostMessageAdapter,
   gmailSendMessageAdapter,
+  mailchimpCreateCampaignAdapter,
+  woocommerceRefundOrderAdapter,
+  woocommerceCreateProductAdapter,
   customAdapter,
 ]);
 

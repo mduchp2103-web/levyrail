@@ -3,7 +3,7 @@
 // work (`reportExecutionResult`: one report per action, the token redeemed, the execution ended,
 // the cost metered once per provider request id); this file checks the token, maps the answer
 // and keeps every "not yours" the one generic 404. No kill switch check: a report is always taken.
-import { type ProblemCode, jcsSha256, parseIdempotencyKey } from "@levyrail/contracts";
+import { type ProblemCode, jcsSha256, parseAgentIdempotencyKey } from "@levyrail/contracts";
 import { ReportResultRequest, type ReportResultResponse } from "@levyrail/contracts/api";
 import { parseExecutionToken, verifyExecutionToken } from "@levyrail/actions-core";
 import {
@@ -37,7 +37,7 @@ export function registerExecutionResultRoute(app: Hono<Env>, deps: ApiDeps): voi
     const id = c.req.param("id");
     const body = await parseBody(c, ReportResultRequest);
     if (body instanceof Response) return body;
-    const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
+    const idem = parseAgentIdempotencyKey(c.req.header("Idempotency-Key"));
     if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);
     // A wrong, foreign, malformed or oversized token, an unknown id and another agent's action are
     // the same 404 (spec §4.3). Without signing keys no token can exist.

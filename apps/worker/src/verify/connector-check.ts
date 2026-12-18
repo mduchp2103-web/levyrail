@@ -8,6 +8,7 @@ import {
   type ConnectorReadRequest,
   CONNECTOR_CHECK,
   judgeDiscordMessage,
+  judgeMailchimpCampaign,
   judgeNotionCreatedPage,
   judgeNotionPage,
   judgeSearchConsoleSitemap,
@@ -17,6 +18,8 @@ import {
   judgeStripeRefund,
   judgeTeamsMessage,
   judgeWebflowItem,
+  judgeWooProduct,
+  judgeWooRefund,
 } from "@levyrail/connectors-verified";
 import type { CheckOutcome } from "@levyrail/db";
 
@@ -27,8 +30,10 @@ const OPERATION = {
   slack: "channel_history",
   discord: "channel_message",
   teams: "channel_message",
+  mailchimp: "campaign",
   webflow: "live_item",
   search_console: "sitemap",
+  woocommerce: "refunds_for_order",
 } as const;
 type Provider = keyof typeof OPERATION;
 
@@ -42,12 +47,18 @@ const providerOf = (params: unknown): Provider | null => {
 /**
  * The F1c plans (a page the agent created; a product or article it published) share their
  * provider with an F1 plan and differ in shape: a Notion plan with a `parent`, a Shopify plan
- * with a `kind`. Plans are written by the adapters' `verification_plan`, never by a payload.
+ * with a `kind`. A WooCommerce product plan has a `slug`, a refund plan an `order`
+ * (docs/connectors/woocommerce.md §3). Plans are written by the adapters' `verification_plan`,
+ * never by a payload.
  */
-const f1c = (provider: Provider | null, params: unknown): "created_page" | "content" | null => {
+const f1c = (
+  provider: Provider | null,
+  params: unknown,
+): "created_page" | "content" | "product_by_slug" | null => {
   const p = params as Record<string, unknown>;
   if (provider === "notion" && Object.hasOwn(p, "parent")) return "created_page";
   if (provider === "shopify" && Object.hasOwn(p, "kind")) return "content";
+  if (provider === "woocommerce" && Object.hasOwn(p, "slug")) return "product_by_slug";
   return null;
 };
 
@@ -74,6 +85,8 @@ export function judgeConnectorRead(
     return judgeNotionCreatedPage(params, read as Parameters<typeof judgeNotionCreatedPage>[1]);
   if (content === "content")
     return judgeShopifyContent(params, read as Parameters<typeof judgeShopifyContent>[1]);
+  if (content === "product_by_slug")
+    return judgeWooProduct(params, read as Parameters<typeof judgeWooProduct>[1]);
   switch (provider) {
     case "stripe":
       return judgeStripeRefund(params, read as Parameters<typeof judgeStripeRefund>[1]);
@@ -87,6 +100,8 @@ export function judgeConnectorRead(
       return judgeDiscordMessage(params, read as Parameters<typeof judgeDiscordMessage>[1]);
     case "teams":
       return judgeTeamsMessage(params, read as Parameters<typeof judgeTeamsMessage>[1]);
+    case "mailchimp":
+      return judgeMailchimpCampaign(params, read as Parameters<typeof judgeMailchimpCampaign>[1]);
     case "webflow":
       return judgeWebflowItem(params, read as Parameters<typeof judgeWebflowItem>[1]);
     case "search_console":
@@ -94,6 +109,8 @@ export function judgeConnectorRead(
         params,
         read as Parameters<typeof judgeSearchConsoleSitemap>[1],
       );
+    case "woocommerce":
+      return judgeWooRefund(params, read as Parameters<typeof judgeWooRefund>[1]);
     default:
       return { result: "unknown", evidence: { provider: null, verdict: "unknown", error: "invalid_plan" } }; // prettier-ignore
   }

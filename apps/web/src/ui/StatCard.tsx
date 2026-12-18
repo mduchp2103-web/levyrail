@@ -13,10 +13,15 @@ export interface StatCardProps {
   hint?: ReactNode;
   /** A Sparkline of the last days. */
   trend?: ReactNode;
+  /**
+   * The card shows a trend once its data is in: its row is kept from the first paint, so the card
+   * does not grow when the data arrives (no layout shift).
+   */
+  reserveTrend?: boolean;
 }
 
 /** One KPI of the Overview row: its name, its figure, a line of context and a trend. */
-export function StatCard({ label, value, hint, trend }: StatCardProps) {
+export function StatCard({ label, value, hint, trend, reserveTrend = false }: StatCardProps) {
   const id = useId();
   const loading = value === undefined;
   return (
@@ -27,8 +32,10 @@ export function StatCard({ label, value, hint, trend }: StatCardProps) {
       <p className="lr-stat-value">
         {loading ? <Skeleton shape="title" width="1/2" /> : (value ?? "Pending")}
       </p>
-      {hint !== undefined && <p className="lr-stat-hint">{hint}</p>}
-      {trend !== undefined && <div className="lr-stat-trend">{trend}</div>}
+      {/* The hint line always takes its room, filled or not: the card keeps its height when the
+          data arrives (no layout shift). */}
+      <p className="lr-stat-hint">{hint}</p>
+      {(trend !== undefined || reserveTrend) && <div className="lr-stat-trend">{trend}</div>}
     </div>
   );
 }

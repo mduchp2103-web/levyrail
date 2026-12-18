@@ -312,7 +312,9 @@ export function WebhookDeliveries({
                 {v.busy === key ? "Sending…" : "Send again"}
               </button>
             )}
-            <p role="status">{v.notes[key] ?? ""}</p>
+            <p role="status" className="webhook-again-note">
+              {v.notes[key] ?? ""}
+            </p>
           </>
         );
       },
