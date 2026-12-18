@@ -10,6 +10,7 @@ import {
   type ClaimedJob,
   actionEvents,
   actionSnapshots,
+  beginDispatch,
   beginDispatchWithRead,
   claimJobs,
   jobs,
@@ -42,15 +43,23 @@ describePg("dispatching the undo of a published post (real Postgres)", () => {
   });
 
   /** An approved, queued undo of a published original of `t`, with its stored snapshot. */
-  const queuedUndo = async (t: UndoTenant, over: { draftVersion?: string } = {}) => {
+  const queuedUndo = async (
+    t: UndoTenant,
+    over: {
+      draftVersion?: string;
+      postId?: string;
+      originalHash?: string;
+      stored?: (s: Record<string, unknown>) => unknown;
+    } = {},
+  ) => {
     const o = await fx.cmsOriginal(t, "SUCCEEDED");
     const { snapshot, hash } = cmsUnpublishSnapshot({
       org_id: t.org,
       agent_id: o.agentId,
       site_id: o.siteId ?? "",
-      post_id: o.postId ?? "",
+      post_id: over.postId ?? o.postId ?? "",
       undoes_action_id: o.id,
-      original_snapshot_hash: o.snapshotHash,
+      original_snapshot_hash: over.originalHash ?? o.snapshotHash,
       target_state: { status: "publish", modified_gmt: VERSION, content_hash: HASH },
       summary: null,
       expires_at: new Date(T0.getTime() + HOUR).toISOString(),
@@ -64,9 +73,10 @@ describePg("dispatching the undo of a published post (real Postgres)", () => {
         orgId: t.org,
         actionId: u.id,
         schemaVersion: snapshot.schema,
-        content: snapshot,
+        content: over.stored?.({ ...snapshot }) ?? snapshot,
         hash,
       });
+      // An approval bound to another hash is refused by the database (check_approval).
       await authorize(tx, t, u);
       await queue(tx, t, u);
     });
@@ -126,6 +136,59 @@ describePg("dispatching the undo of a published post (real Postgres)", () => {
     expect(await attempts(u.id)).toBe(0);
   });
 
+  it("an undo stops before any read unless its stored snapshot, approval and original are its own", async () => {
+    let reads = 0;
+    const reader = (): Promise<CmsPost> => {
+      reads++;
+      return Promise.resolve(read());
+    };
+    const cases: [string, UndoTenant, Parameters<typeof queuedUndo>[1], string][] = [
+      ["extra stored key", ten.A, { stored: (x) => ({ ...x, note: "added" }) }, "content_changed"],
+      [
+        "not an undo's shape",
+        ten.B,
+        { stored: (x) => ({ ...x, target_state: null }) },
+        "content_changed",
+      ],
+      ["another post", ten.B, { postId: "999" }, "target_changed"],
+      ["another original snapshot", ten.A, { originalHash: "e".repeat(64) }, "target_changed"],
+    ];
+    for (const [name, t, over, reason] of cases) {
+      const { u } = await queuedUndo(t, over);
+      const job = await claim(u, "dispatch");
+      const d = await withOrg(pgx.app, t.org, (tx) =>
+        beginDispatch(tx, { readPost: reader }, job, NOW),
+      );
+      expect([name, d]).toEqual([name, { outcome: "stopped", reason }]);
+      expect([name, (await fx.read(u.id)).authorizationStatus]).toEqual([name, "INVALIDATED"]);
+      expect(await attempts(u.id)).toBe(0);
+    }
+    expect(reads).toBe(0);
+  });
+
+  it("another org's credential cannot run the job: nothing is written", async () => {
+    const { u } = await queuedUndo(ten.A);
+    const job = await claim(u, "dispatch");
+    await expect(
+      withOrg(pgx.app, ten.B.org, (tx) => beginDispatchWithRead(tx, job, read(), NOW)),
+    ).rejects.toThrow();
+    expect((await fx.read(u.id)).executionStatus).toBe("QUEUED");
+    expect(await attempts(u.id)).toBe(0);
+  });
+
+  it("a forward publish still records its link", async () => {
+    const o = await fx.cmsOriginal(ten.B, "DISPATCHING");
+    const job = await claim(o, "dispatch");
+    await withOrg(pgx.worker, ten.B.org, (tx) =>
+      recordDispatchOutcome(tx, job, 1, { kind: "succeeded", post: read() }, NOW),
+    );
+    const [ev] = await pgx.admin
+      .select()
+      .from(actionEvents)
+      .where(and(eq(actionEvents.actionId, o.id), eq(actionEvents.toStatus, "SUCCEEDED")));
+    expect(ev?.data).toMatchObject({ post_status: "publish", link: read().link });
+  });
+
   it("a matching read: one attempt before the call, the undo's snapshot handed on; the outcome keeps no draft link", async () => {
     for (const t of [ten.A, ten.B]) {
       const { o, u, snapshot } = await queuedUndo(t);
@@ -179,6 +242,7 @@ describePg("dispatching the undo of a published post (real Postgres)", () => {
     // Still published, a draft at the version found, a draft with other text: not settled.
     let at = NOW;
     for (const r of [
+      null,
       read(),
       read({ status: "draft" }),
       read({ status: "draft", version: "2027-03-04T10:01:00", content: "Edited" }),

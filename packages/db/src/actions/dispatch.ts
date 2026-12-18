@@ -3,10 +3,12 @@ import {
   type CmsPost,
   type CmsReader,
   type CmsSiteRef,
+  CMS_UNPUBLISH_SCHEMA,
   type CmsUnpublishSnapshot,
   cmsContentHash,
   cmsPublishSnapshot,
   cmsUnpublishSnapshot,
+  jcsSha256,
 } from "@levyrail/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
@@ -183,7 +185,7 @@ async function beginDispatchWith(
     if ((await contentErasedAt(tx, a.orgId)) !== null) return stop("INVALIDATED", "content_erased");
     let content: Record<string, unknown>;
     if (a.type === "cms.unpublish_post") {
-      const undo = await checkUndo(a, ap, snap.content as CmsUnpublishSnapshot, site, readDraft);
+      const undo = await checkUndo(tx, a, ap, snap.content, site, readDraft);
       if (undo.stop !== null) return stop("INVALIDATED", undo.stop);
       content = undo.content;
     } else {
@@ -254,19 +256,49 @@ async function beginDispatchWith(
   });
 }
 
+/** The stored snapshot read as an undo's, or null when its shape is not one (no guess). */
+function undoSnapshot(v: unknown): CmsUnpublishSnapshot | null {
+  const u = v as Partial<Record<keyof CmsUnpublishSnapshot, unknown>> | null;
+  if (typeof u !== "object" || u === null || u.schema !== CMS_UNPUBLISH_SCHEMA) return null;
+  const s = (x: unknown) => typeof x === "string";
+  const t = u.target_state as Partial<Record<string, unknown>> | null | undefined;
+  if (
+    ![
+      u.agent_id,
+      u.site_id,
+      u.post_id,
+      u.undoes_action_id,
+      u.original_snapshot_hash,
+      u.expires_at,
+    ].every(s) ||
+    !(u.summary === null || s(u.summary)) ||
+    typeof t !== "object" ||
+    t === null ||
+    ![t.status, t.modified_gmt, t.content_hash].every(s)
+  )
+    return null;
+  return u as CmsUnpublishSnapshot;
+}
+
 /**
- * The checks of an undo before its write (ADR-020 §2.4, §3.2, §6 item 2a): its stored snapshot is
- * the one approved and names this action's original, site, post and version; a fresh read of the
- * post finds it as the original's evidence left it: published, at `expected_version`, with the
- * same text. Anything else stops it (rule 4) with no attempt and no write.
+ * The checks of an undo before its write (ADR-020 §2.4, §3.2, §6 item 2a): the row is an undo; its
+ * stored snapshot is exactly the one built for it (rebuilt from its fields, and its own bytes) and
+ * the one approved; it names this action's original (with the original's snapshot hash), site,
+ * post and version; and a fresh read of the post finds it as the original's evidence left it:
+ * published, at `expected_version`, with the same text. Anything else stops it (rule 4) with no
+ * attempt and no write.
  */
 async function checkUndo(
+  tx: Db,
   a: typeof actions.$inferSelect,
   ap: { snapshotHash: string } | undefined,
-  u: CmsUnpublishSnapshot,
+  stored: unknown,
   site: { id: string; baseUrl: string; credentialRef: string },
   readPost: (site: CmsSiteRef, postId: string) => Promise<CmsPost>,
 ): Promise<{ stop: string; content?: never } | { stop: null; content: Record<string, unknown> }> {
+  if (a.undoesActionId === null) return { stop: "target_changed" };
+  const u = undoSnapshot(stored);
+  if (u === null) return { stop: "content_changed" };
   const { snapshot, hash } = cmsUnpublishSnapshot({
     org_id: a.orgId,
     agent_id: u.agent_id,
@@ -278,9 +310,19 @@ async function checkUndo(
     summary: u.summary,
     expires_at: u.expires_at,
   });
-  if (ap === undefined || hash !== ap.snapshotHash || hash !== a.snapshotHash)
-    return { stop: "content_changed" };
   if (
+    ap === undefined ||
+    jcsSha256(stored) !== hash ||
+    hash !== ap.snapshotHash ||
+    hash !== a.snapshotHash
+  )
+    return { stop: "content_changed" };
+  const [original] = await tx
+    .select({ snapshotHash: actions.snapshotHash })
+    .from(actions)
+    .where(and(eq(actions.orgId, a.orgId), eq(actions.id, a.undoesActionId)));
+  if (
+    original?.snapshotHash !== u.original_snapshot_hash ||
     u.site_id !== a.siteId ||
     u.post_id !== a.postId ||
     u.undoes_action_id !== a.undoesActionId ||

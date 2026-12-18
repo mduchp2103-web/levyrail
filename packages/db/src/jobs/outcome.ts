@@ -1,5 +1,4 @@
 import {
-  CMS_UNPUBLISH_SCHEMA,
   type CmsPost,
   type CmsUnpublishSnapshot,
   type CmsWriteResult,
@@ -74,7 +73,7 @@ export async function recordDispatchOutcome(
             outcome: "succeeded",
             post_status: result.post.status,
             // An undo leaves a draft: its link may be a preview, and is not kept (ADR-020 §3.2).
-            ...(act?.type === "cms.unpublish_post" ? {} : { link: result.post.link }),
+            ...(act?.type === "cms.publish_post" ? { link: result.post.link } : {}),
           }
         : result.kind === "failed"
           ? {
@@ -127,7 +126,11 @@ export async function recordReconcile(
   return underClaim(db, job, "reconcile", now, async (tx) => {
     await lockAction(tx, job.actionId);
     const [a] = await tx
-      .select({ exec: actions.executionStatus, snap: actionSnapshots.content })
+      .select({
+        exec: actions.executionStatus,
+        type: actions.type,
+        snap: actionSnapshots.content,
+      })
       .from(actions)
       .innerJoin(actionSnapshots, eq(actionSnapshots.actionId, actions.id))
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId)));
@@ -141,7 +144,8 @@ export async function recordReconcile(
       await finish(tx, job);
       return "manual_check" as const;
     }
-    const undo = (a.snap as { schema?: unknown }).schema === CMS_UNPUBLISH_SCHEMA;
+    // The same discriminator as the dispatch: the action's type (its snapshot was checked there).
+    const undo = a.type === "cms.unpublish_post";
     if (undo && read !== null && unpublished(a.snap as CmsUnpublishSnapshot, read)) {
       // A draft carries no public link; nothing of the read is kept on the event.
       await transition(
@@ -205,7 +209,8 @@ export async function recordReconcile(
 function unpublished(u: CmsUnpublishSnapshot, read: CmsPost): boolean {
   return (
     read.status === "draft" &&
-    read.version !== u.expected_version &&
+    // The same second as the evidence never settles: UNKNOWN stays for a person (the safe side).
+    read.version !== u.target_state.modified_gmt &&
     cmsContentHash(read.title, read.content) === u.target_state.content_hash
   );
 }
