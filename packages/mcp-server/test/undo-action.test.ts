@@ -38,13 +38,14 @@ const json = (r: Result): Record<string, unknown> =>
   JSON.parse(r.content[0]?.text ?? "") as Record<string, unknown>;
 
 /** A client whose `actions.undo` is `undo`, recording each call. */
-function stub(undo: Undo) {
+/** Any reply, of any shape: the tool must hand back what it receives. */
+function stub(undo: (...args: Parameters<Undo>) => Promise<unknown>) {
   const calls: Parameters<Undo>[] = [];
   const sdk = {
     actions: {
       undo: (...args: Parameters<Undo>) => {
         calls.push(args);
-        return undo(...args);
+        return undo(...args) as ReturnType<Undo>;
       },
     },
   } as unknown as LevyrailClient;
@@ -71,7 +72,7 @@ describe("undo_action", () => {
   it("is listed with a strict input of action_id, summary and idempotency_key", async () => {
     const { tools } = await (await connect(stub(() => Promise.resolve(pending)).sdk)).listTools();
     const t = tools.find((x) => x.name === "undo_action");
-    const input = t?.inputSchema as {
+    const input = t?.inputSchema as unknown as {
       properties: object;
       required: string[];
       additionalProperties: unknown;
