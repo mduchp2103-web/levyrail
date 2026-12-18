@@ -687,9 +687,9 @@ the hash as a secret. A post with images or links is verified on its text only.
 
 ## WooCommerce: `woocommerce.create_product` and `woocommerce.refund_order` (planned)
 
-**Planned: `POST /v1/actions` accepts both types, but no WooCommerce store can be connected yet
-(the connect routes of ADR-011c are not built), so Levyrail cannot read a store and these actions
-cannot reach `verified` yet.** The payloads below are the contract the adapters check; the spec is
+**Planned: `POST /v1/actions` accepts both types, but no WooCommerce store can be connected yet (the
+connect routes of ADR-011c are not built), so Levyrail cannot read a store and these actions cannot
+reach `verified` yet.** The payloads below are the contract the adapters check; the spec is
 [`docs/connectors/woocommerce.md`](../connectors/woocommerce.md) and the decision is ADR-011c.
 
 A WooCommerce store is a self-hosted WordPress site, so an org connects **one account per store**,
@@ -697,7 +697,7 @@ and `store` picks it. `store` is the store's **host name**: lower case, at most 
 least two labels, no scheme, port, path, user info or IP address; an international name is given in
 punycode (`xn--…`). The store is always reached as `https://<store>`. Your read-only key only ever
 goes to the store of your connected account: a `store` that is not your account's, or an `account`
-that is not that store's, is refused at propose (`422 invalid_payload`, `account_mismatch`) and
+that is not that store's, will be refused at propose (`422 invalid_payload`, `account_mismatch`) and
 again when the read is made, and then nothing is sent.
 
 ### `woocommerce.create_product`
@@ -773,12 +773,13 @@ order's currency, then that refund of that order (without an id, the order's ref
 one made after your token with the approved amount must exist), and shows `verified` only if the
 currency and the amount match to the micro-unit, the refund was made after your token, WooCommerce
 asked the payment gateway to refund (`refunded_payment`; a refund only noted in the store is a
-`mismatch`), and no other action used it. Two possible refunds are `unknown`, never a pass. A
-reported id that is not a refund of that order is `unknown` (`reported_not_in_payment`); an id that
-is not plain digits without a leading zero is `unknown` (`malformed`). A person who refunds the
-order by hand through the gateway after your token, for the approved amount, also passes: `verified`
-is not proof that your agent made the refund. The receipt says "WooCommerce recorded a gateway
-refund", never that the customer was paid: a gateway plugin can report success without moving money.
+`mismatch`), and no other action used it. Two possible refunds are `unknown`, never a pass. Whether
+a reported id that is a refund of another order is caught (`unknown`, `reported_not_in_payment`) is
+still to check on a live store (issue #1700); an id that is not plain digits without a leading zero
+is `unknown` (`malformed`). A person who refunds the order by hand through the gateway after your
+token, for the approved amount, also passes: `verified` is not proof that your agent made the
+refund. The receipt says "WooCommerce recorded a gateway refund", never that the customer was paid:
+a gateway plugin can report success without moving money.
 
 ### Time on a self-hosted store
 
