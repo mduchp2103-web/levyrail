@@ -1,6 +1,6 @@
 # ADR-026 — Policy templates
 
-- Status: **Proposed** (wave 2, policy templates)
+- Status: **Accepted** on 18/12/2026, as written (levyrail-ops #4, 7835787166). Wave 2, policy templates.
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 1, 2, 5, 8, 10 and 16
 - Follows: ADR-008 (the versioned policy, `POST /v1/policy/versions`), spec §4.5 and §4.5a,
