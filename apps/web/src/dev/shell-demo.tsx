@@ -11,6 +11,7 @@ import { Sheet } from "../ui/Sheet.js";
 import { type NavSection, Sidebar } from "../ui/Sidebar.js";
 import { Table } from "../ui/Table.js";
 import { TopBar } from "../ui/TopBar.js";
+import { AccountMenu } from "../ui/AccountMenu.js";
 import { WorkspaceSwitcher } from "../ui/WorkspaceSwitcher.js";
 
 /**
@@ -95,9 +96,15 @@ function Demo() {
             },
           }}
           account={
-            <Button size="sm" variant="ghost">
-              Account
-            </Button>
+            <AccountMenu
+              name="Sample person"
+              detail="person@example.test"
+              links={[
+                { href: "/settings", label: "Settings" },
+                { href: "/keys", label: "API keys" },
+              ]}
+              onSignOut={() => undefined}
+            />
           }
         />
         <Sheet

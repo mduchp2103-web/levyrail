@@ -124,6 +124,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@levyrail/money':
         specifier: workspace:*
         version: link:../../packages/money
@@ -242,6 +245,12 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk-ts
     devDependencies:
+      '@levyrail/connectors-verified':
+        specifier: workspace:*
+        version: link:../../packages/connectors-verified
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       esbuild:
         specifier: 0.28.2
         version: 0.28.2

@@ -231,7 +231,7 @@ describe("the client version of the report (F3 §2, §6)", () => {
     expect(legend).toMatch(/Verified:.*independent read/);
     expect(legend).toMatch(/Observed:.*read-only check/);
     expect(legend).toMatch(/Self-reported:.*not checked/);
-    expect(legend).toMatch(/not an audit by Agency A/);
+    expect(legend).toMatch(/they are not an audit\./);
   });
 
   it("prints that an outcome was settled by the customer, but never the note", async () => {
