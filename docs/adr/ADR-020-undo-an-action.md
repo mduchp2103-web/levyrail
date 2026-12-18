@@ -509,7 +509,8 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     "target_state": {
       "object_id": "<as in the evidence>",
       "object_status": "<as in the evidence, or null>"
-    }
+    },
+    "summary": "<the proposer's words of §3.5, normalised, or null>"
   }
   ```
 
@@ -523,7 +524,7 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     block that is not an object (`null` included), or a field that is missing or malformed, is
     refused (`invalid_field`).
   - Only the propose path of an undo (§3.5) sets the key; the generic propose (`POST /v1/actions`)
-    has no input for it, and nothing of a request body reaches it (test 21).
+    has no input for it, and nothing of a request body reaches it but `summary` (test 21).
   - **The database refuses a snapshot whose `undo` key does not match its action.** The snapshot
     builder cannot see the action row, so the check is where both are: at insert into
     `action_snapshots`, a generic snapshot (its action row's `snapshot_schema` or its content's
@@ -535,6 +536,11 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     hash are each refused at insert.
   - `object_status` is `null` when the evidence's own `object_status` is `null`; that is a valid
     block. A missing `object_status` or an empty string is `invalid_field`.
+  - `summary` is the request's `summary` (§3.5), normalised as the managed undo's
+    (`levyrail.cms_unpublish.v1`), or `null` when none was sent; it is the only field that comes
+    from the request. `levyrail.action.v1` has no other place for the proposer's words, and they
+    are shown to the approver (§3.1), so they are bound by the hash like the rest. A missing key,
+    an empty string, a string over 500 characters or one with a line break is `invalid_field`.
   - The block is part of the hash, so the approval is bound to the original and its target
     (rule 4). It is shown to the approver with the rest of the snapshot.
   - No new schema id, no receipt change: the receipt carries the snapshot as stored and gains
