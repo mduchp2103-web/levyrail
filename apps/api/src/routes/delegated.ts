@@ -9,6 +9,7 @@ import type {
 import {
   customAdapter,
   cmsPublishAdapter,
+  cmsUnpublishAdapter,
   createRegistry,
   httpRequestAdapter,
 } from "@levyrail/actions-core";
@@ -52,6 +53,9 @@ import { agentPrincipal } from "./agent-principal.js";
 /** ADR-006 §2.1: the worker's built-in adapters, plus `x402.payment`, which is delegated only. */
 const DEFAULT_REGISTRY = createRegistry([
   cmsPublishAdapter,
+  // ADR-020 §3.1: the reverse of `cms.publish_post`, managed and `undo_only`: listed so that
+  // `POST /v1/actions` names it `undo_only_type` (amendment A1) and never resolves it.
+  cmsUnpublishAdapter,
   httpRequestAdapter,
   customAdapter,
   stripeRefundAdapter,

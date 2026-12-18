@@ -1,6 +1,6 @@
 // ADR-020 amendment A1 (§6 item 5, acceptance test 22): a reverse type is proposed only by the
-// undo path. `POST /v1/actions` with `notion.archive_page`, which the API registry lists and marks
-// `undo_only`, is 422 `invalid_payload` with detail `undo_only_type` for an agent's real key,
+// undo path. `POST /v1/actions` with `notion.archive_page` or `cms.unpublish_post`, which the API registry
+// lists and marks `undo_only`, is 422 `invalid_payload` with detail `undo_only_type` for an agent's real key,
 // whatever the payload (also one that fails canonicalisation) or the mode, before the kill switch,
 // and stores nothing. A sandbox key keeps ADR-014 §2.4 (`sandbox_type_unsupported`). The forward
 // type is still proposable.
@@ -42,6 +42,21 @@ const propose = async (o: Org, type: string, idem: string, body: Record<string, 
 const rows = (o: Org) => t.db.select().from(actions).where(eq(actions.orgId, o.org));
 
 describe("a reverse type at POST /v1/actions (ADR-020 A1)", () => {
+  it("cms.unpublish_post, the managed reverse type, is 422 undo_only_type in each org; nothing is stored", async () => {
+    for (const o of [t.A, t.B])
+      for (const mode of ["managed", "delegated"]) {
+        const r = await propose(o, "cms.unpublish_post", crypto.randomUUID(), {
+          payload: { post_id: "1" },
+          execution_mode: mode,
+        });
+        expect(r.status, mode).toBe(422);
+        const problem = await json(r);
+        expect([problem.code, problem.detail]).toEqual(["invalid_payload", "undo_only_type"]);
+      }
+    expect(await rows(t.A)).toEqual([]);
+    expect(await rows(t.B)).toEqual([]);
+  });
+
   it("notion.archive_page is 422 undo_only_type for any payload or mode, in each org; nothing is stored", async () => {
     for (const o of [t.A, t.B])
       for (const body of [
