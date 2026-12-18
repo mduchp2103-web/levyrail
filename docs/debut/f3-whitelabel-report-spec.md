@@ -46,8 +46,13 @@ For one org and one calendar month (UTC, chosen from a list of the last 12):
    Under the agency's name "verified" must not read as the agency's own audit.
 6. **Footer:** the agency's own text (≤ 300 characters, plain text) and a fixed line:
    "Generated from the action records of this account. Not an invoice or a tax document."
-   No Levyrail name or logo anywhere on the page, but the footer states the report is generated
-   from system records, so no claim is made about who produced the records.
+   On a **paid plan** there is no Levyrail name or logo anywhere on the page, but the footer states
+   the report is generated from system records, so no claim is made about who produced the records.
+   On the **free plan** the footer ends with one more fixed line, "Generated with Levyrail", after
+   the two above; it is the only place the name appears (not in the header, the logo or the tab
+   title). The plan is the org's, as `GET /v1/usage` gives it (`plan`, api-spec §6.5). The page fails
+   closed to white-label: a plan it cannot read, or any value other than `free`, shows no line
+   (decision of 18/12/2026, §8 item 5).
 
 Not in version 1: several clients in one report, custom colours beyond one accent, scheduled
 e-mail, a signed PDF, a public link (public receipts are after the debut, #278 7413430256).
@@ -104,6 +109,10 @@ the totals equal the receipts (a property test over a seeded ledger).
 3. **Delivery: enough.** The browser's "Save as PDF" (print stylesheet), as §5 says. (E-mail and a
    share link stay out of version 1, §2.)
 4. **One org per report: fine.**
+5. **Branding by plan (levyrail-ops #4 7843798518 item 1, 18 Dec 2026).** The free plan shows a
+   small "Generated with Levyrail" line in the footer; paid plans stay fully white-label (only the
+   org's own name and logo). §2 item 6 says where the line goes and that the page fails closed to
+   white-label. This changes the page only: no API, contract or receipt meaning changes.
 
 Nothing else in §2 to §6 changes. Next steps, in order: C1 and C3 agree to §7 (read, branding
 table, contract, api-spec amendment); then the tests of §6 first; code only after the staging
