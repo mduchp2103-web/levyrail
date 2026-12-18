@@ -28,12 +28,12 @@ posts by itself.
 
 ## 2. What is stored, and where
 
-| Data                       | Where                                               | Kept                         |
-| -------------------------- | --------------------------------------------------- | ---------------------------- |
-| Raw results of §1 (JSON)   | C2's choice (an artifact of the scheduled run)      | 30 days                      |
-| The weekly report          | `docs/marketing/seo/YYYY-WW.md`, through a draft PR | In the repository            |
-| Anything in the product DB | Nothing                                             | —                            |
-| The service account key    | The secret store, set by the maintainer             | Never in a session or a file |
+| Data                       | Where                                                                                               | Kept                         |
+| -------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Raw results of §1 (JSON)   | The Render cron run's log; for now C2 posts the summary on the ops tracker each week (agreed 18/12) | 30 days                      |
+| The weekly report          | `docs/marketing/seo/YYYY-WW.md`, through a draft PR                                                 | In the repository            |
+| Anything in the product DB | Nothing                                                                                             | —                            |
+| The service account key    | The secret store, set by the maintainer                                                             | Never in a session or a file |
 
 The report holds: the failed checks with the page and the line, the Search Console summary (top 20
 queries and pages, coverage counts), the "recheck" rows, and C6's proposed fixes. It names no person
@@ -54,13 +54,13 @@ that changes `infra/landing/public/**` is reviewed by C7, and by C9 when it edit
 
 ## 4. Parts and owners
 
-| Part                                                          | Owner                                                                    |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| The schedule (a Render cron job or a GitHub Actions schedule) | C2; a workflow change needs maintainer approval (rule 15)                |
-| The live checks of §1.1 (a script, read only)                 | C2 builds, C6 writes the rules list (this file)                          |
-| The Search Console read of §1.2                               | C2; the service account and its read-only role are set by the maintainer |
-| The stale-claim scan of §1.3                                  | C6 (a script under `docs/marketing/` tooling or `infra/`, C2 decides)    |
-| The report and the draft PR                                   | C6                                                                       |
+| Part                                                                          | Owner                                                                    |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| The schedule: a Render cron job (agreed 18/12; no workflow change)            | C2                                                                       |
+| The live checks of §1.1 (a script, read only; C2's `infra/seo/live-check.ts`) | C2 builds, C6 writes the rules list (this file)                          |
+| The Search Console read of §1.2                                               | C2; the service account and its read-only role are set by the maintainer |
+| The stale-claim scan of §1.3                                                  | C6 (a script under `docs/marketing/` tooling or `infra/`, C2 decides)    |
+| The report and the draft PR                                                   | C6                                                                       |
 
 ## 5. Not in scope
 
