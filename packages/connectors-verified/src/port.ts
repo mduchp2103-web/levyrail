@@ -528,8 +528,8 @@ export interface WooProductReadRequest {
   readonly params: WooProductReadParams;
   readonly action_id: string;
 }
-// `BlueskyReadRequest`, `WooRefundReadRequest` and `WooProductReadRequest` join this union in the PR that gives the worker
-// its read: until then the worker's exhaustive switch over the providers has no case for them.
+// `BlueskyReadRequest` joins this union in the PR that gives the worker its read: until then the
+// worker's exhaustive switch over the providers has no case for it.
 export type ConnectorReadRequest =
   | StripeReadRequest
   | ShopifyReadRequest
@@ -540,7 +540,9 @@ export type ConnectorReadRequest =
   | DiscordReadRequest
   | TeamsReadRequest
   | WebflowReadRequest
-  | SearchConsoleReadRequest;
+  | SearchConsoleReadRequest
+  | WooRefundReadRequest
+  | WooProductReadRequest;
 
 export type ConnectorRead<O = StripeRefundObject> =
   | {
