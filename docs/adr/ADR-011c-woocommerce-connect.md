@@ -81,14 +81,17 @@ were read from WooCommerce's REST API reference on 17/12/2026 (`woocommerce.gith
    the worker's read port, and a test fails if the port can send any other method. Alternative
    **(a)**: the template §2 item 1 exception with its five conditions, storing a key that may write.
 6. **Time on a store.** The judge reads only `date_created_gmt`, as UTC. A read whose HTTP `Date`
-   header is missing or more than 5 seconds from Levyrail's `sent_at` (when the request was sent) ends `unknown` /
-   `clock_skew` (a new code). Otherwise the object time is **corrected by the measured offset**
-   (`Date − sent_at`: the store writes `Date` after the send and before the arrival, so a slow read can only make a refund look older) and compared with the token inside a **2-second window** (1 second of
-   `Date` resolution plus the object's whole second): older than the window is a mismatch, inside
-   it `unknown` / `same_second_as_token`, later passes. This differs from the merged judges, which
-   compare millisecond times from one clock. The residual for a store with a true `Date` is 2
-   seconds, not 5 (a stated limit, spec §4); an agent that acts within 2 seconds of its token gets
-   `unknown`.
+   header is missing or more than 5 seconds from Levyrail's `sent_at` (when the request was sent)
+   ends `unknown` / `clock_skew` (a new code). Otherwise the object time is **corrected by the
+   measured offset** `e = Date − sent_at`, giving `t_c`, and compared with the token inside a
+   **2-second window** (1 second of `Date` resolution plus the object's whole second). The store
+   wrote `Date` between the send and the arrival, so the object's true time lies in
+   `[t_c, t_c + rtt]` with `rtt = fetched_at − sent_at`. The whole interval older than the window
+   is a mismatch, `t_c` later than the window passes, anything else is `unknown` /
+   `same_second_as_token`. A slow read can therefore never make an object pass, and cannot make a
+   genuine one a mismatch. This differs from the merged judges, which compare millisecond times
+   from one clock. The residual for a store with a true `Date` is 2 seconds, not 5 (a stated limit,
+   spec §4); an agent that acts within 2 seconds of its token gets `unknown`.
 7. **Money in micros.** Refund amounts are read with `dp=6` and compared as micros with a strict
    parser in `packages/money`; no rounding anywhere (hard rule 1).
 

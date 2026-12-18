@@ -85,9 +85,9 @@ reports (`POST /v1/actions/{id}/result`) → the worker reads → receipt. No ne
   (`?per_page=100&dp=6&_fields=…`) and exactly one refund made after the token with the approved
   amount passes (`matched_by: "search"`); none is `unknown` / `item_not_found`; two or more
   candidates that are not provably older (a second gateway refund, but also a manual one, a tie or a
-  stamp the clock makes doubtful) are `unknown` / `ambiguous`, never a pass for either. The order's
-  currency is the order's and is judged before any candidate (`mismatch` / `currency`). A refund id
-  that is not plain digits (1 to 20, no leading zero) is `unknown` / `malformed` and is never part
+  stamp the clock makes doubtful) are `unknown` / `ambiguous`, never a pass for either. The currency
+  is read from the order (refunds carry none) and is judged before any candidate (`mismatch` /
+  `currency`). A refund id that is not plain digits (1 to 20, no leading zero) is `unknown` / `malformed` and is never part
   of a key. `X-WP-TotalPages` greater than 1 (or missing) sets the port's
   `truncated`: `unknown` / `list_truncated`, never a pass on a partial list.
 
@@ -107,21 +107,27 @@ the store's `Date` header, and:
 - `Date` missing or unreadable, or more than **5 seconds** from Levyrail's `sent_at` (when the
   request was sent; the store clock is too far off to trust) → `unknown` / `clock_skew` (new code);
 - the store's offset is `e = Date − sent_at`, and the **corrected object time** is
-  `t_c = date_created_gmt − e`, on Levyrail's clock. It is uncertain by up to 1 second from the
+  `t_c = date_created_gmt − e`, on Levyrail's clock. The store wrote `Date` somewhere between the
+  send and the arrival, so the true offset lies in `[Date − fetched_at, Date − sent_at]` and the
+  object's true time on Levyrail's clock lies in `[t_c, t_c + rtt]`, where `rtt = fetched_at −
+sent_at` (the read's own latency). The corrected time is uncertain by up to 1 second from the
   `Date` header's resolution and 1 second from the object's own whole second, so the comparison
-  with the execution token's time `T` has a window of **2 seconds**:
-  - `t_c` earlier than `T − 2 s` → `mismatch` / `object_older_than_token`;
-  - `t_c` within `T − 2 s` and `T + 2 s` → `unknown` / `same_second_as_token` (the clocks cannot
-    tell which came first);
-  - `t_c` later than `T + 2 s` → this check passes;
+  with the execution token's time `T` has a window of **2 seconds**, applied to that interval:
+  - the whole interval earlier than `T − 2 s` (`t_c + rtt < T − 2 s`) → `mismatch` /
+    `object_older_than_token` (provably older: a slow read alone never causes this);
+  - `t_c` later than `T + 2 s` (the whole interval later) → this check passes;
+  - anything else → `unknown` / `same_second_as_token` (the clocks cannot tell which came first);
 - `t_c` later than `fetched_at + 2 s` (`fetched_at` is when the answer arrived) → `unknown` /
   `clock_skew`.
 
 The offset is read from the **send** time, not the arrival: the store writes `Date` after the request
 was sent and before the answer arrives, so a slow read makes the store look later than it is and the
-object's corrected time earlier, which is the safe direction. Read from the arrival it would credit
-the store with the read's own latency, and a refund made before the token could pass (found in the
-review of the adapter, 18/12). A read slower than the 5-second bound is `clock_skew`.
+object's corrected time earlier. Read from the arrival it would credit the store with the read's own
+latency, and an object made before the token could pass (found in the review of the adapter,
+18/12). Because a slow read only moves `t_c` earlier by up to `rtt`, it can never cause a pass, and
+it is not allowed to cause a `mismatch` either: a mismatch needs the object to be older than the
+window even after adding `rtt` back. A read whose `Date` is more than 5 seconds after `sent_at`
+(slow, or a fast store clock) is `clock_skew`.
 
 Stated costs: an agent that acts within 2 seconds of its token gets `unknown`, not a pass. The
 residual for an object made before the token on a store whose `Date` is true is at most 2 seconds
@@ -212,7 +218,7 @@ ADR-011c (C4 gate) with this section as its decision, and no route is coded befo
 **Proving the key cannot write.** WooCommerce keys are Read, Write or Read/Write, and no read-only
 endpoint tells a key's permission (to check). The `key_permissions` of the callback body is a claim
 in an unauthenticated POST: whoever holds the state could send a Read/Write key with
-`key_permissions: "read"`. So the claim proves nothing, and **D-w1** decides between:
+`key_permissions: "read"`. So the claim proves nothing, and **D-w1** chose (b); (a) was the alternative:
 
 - **(b) decided: one refused-write probe at connect.** Before the key is stored, Levyrail sends
   `DELETE /wp-json/wc/v3/products/0` with it. A read key is refused by WooCommerce's authentication
@@ -342,8 +348,11 @@ the #1311 kit when merged), in `packages/connectors-verified` and `packages/mone
    org B's store with the same id; a `store` of another account is refused at prepare and nothing
    is sent; an org with two stores reads each action's own store only.
 7. Time (the window of §4): an object more than 2 seconds before the token, after the correction by
-   `Date − fetched_at` → `object_older_than_token`; one within ±2 seconds → `same_second_as_token`;
-   one later passes; a store whose `Date` runs 3 seconds ahead and whose object is 1 second before
+   `Date − sent_at` and with the read's latency added back → `object_older_than_token`; one within
+   ±2 seconds → `same_second_as_token`; one later passes. A slow read (for example `Date` written
+   3 seconds after `sent_at`) of an object made just before the token on the store's clock does not
+   pass (the correction from the arrival would let it); a slow read (latency 4 seconds) of a refund
+   made 1 second after the token is `same_second_as_token`, never `object_older_than_token`. A store whose `Date` runs 3 seconds ahead and whose object is 1 second before
    the token on its own clock is **not** a pass (the correction shows it older); a
    `date_created_gmt` with an offset or none → `malformed`; the local `date_created` is ignored even
    when it would pass; a `Date` header 6 seconds off, missing or unreadable → `clock_skew`; a
@@ -353,7 +362,11 @@ the #1311 kit when merged), in `packages/connectors-verified` and `packages/mone
    0 decimals when `dp` is missing shows the read sends `dp=6` (a refund of 10.49 never passes an
    approved 10.00); another currency → `currency`.
 9. Matching: a reported refund of another order → `reported_not_in_payment`; no id and two refunds
-   after the token with the approved amount → `ambiguous`; `X-WP-TotalPages: 2` → `list_truncated`;
+   after the token with the approved amount → `ambiguous`; a gateway refund and a manual refund of
+   the same amount → `ambiguous`; two candidates whose times the clock cannot order (a tie, or one
+   inside the window) → `ambiguous`; a wrong currency → `currency` even when no candidate matches
+   (currency is judged first); a refund id of `"012"`, `"abc"` or 21 digits → `malformed`, never
+   part of a key; `X-WP-TotalPages: 2` → `list_truncated`;
    `refunded_payment: false` → `status`; two drafts with one slug → `ambiguous`; the same product id
    with another `date_created_gmt` → `object_reused`.
 10. Bad answers: malformed body, oversized body, time-out, 5xx each give `unknown` with their code;
