@@ -145,9 +145,13 @@ describe.each(["a", "b"])("the phone drawer (workspace %s)", (org) => {
   it("the button shows a close mark while open, and keeps its name", async () => {
     const { toggle } = await opened(org);
     expect(toggle.getAttribute("aria-label")).toBe("Menu");
-    expect(toggle.textContent).toBe("✕");
+    // The mark C12's TopBar draws (#1683): a cross while open, three lines while shut.
+    const mark = () => toggle.querySelector("svg path")?.getAttribute("d");
+    expect(toggle.hasAttribute("data-open")).toBe(true);
+    expect(mark()).toBe("M5 5l10 10M15 5L5 15");
     fireEvent.click(toggle);
-    expect(toggle.textContent).toBe("☰");
+    expect(toggle.hasAttribute("data-open")).toBe(false);
+    expect(mark()).toBe("M3 5h14M3 10h14M3 15h14");
   });
 });
 
