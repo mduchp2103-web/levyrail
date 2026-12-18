@@ -211,6 +211,11 @@ export const PROBLEMS = {
     title: "The provider did not answer the check",
     retryable: true,
   },
+  rest_unavailable: {
+    status: 422,
+    title: "The store does not serve the WooCommerce REST API (wc/v3 under /wp-json/)",
+    retryable: false,
+  },
   // Chat links and e-mail checks (docs/api-spec-v1.md §4.15; docs/debut/f2-chat-approval-spec.md §2, §5).
   too_many_open_codes: {
     status: 409,
