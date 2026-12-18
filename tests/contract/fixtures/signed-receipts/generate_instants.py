@@ -7,8 +7,10 @@ one. Run from the repository root (no dependency):
 
 Each valid case's value is computed here with `datetime`, independently of both SDKs. The edges
 are the ones the SDKs must agree on: years 0001-0099, which are read as written (`Date.UTC`
-would read them as 1901-1999), year 0000, which both refuse (Python's datetime has no year 0), hour 24, a second 60 (no leap second), a date that does not exist, an offset
-out of range, digits past the millisecond, and values that are not strings.
+would read them as 1900-1999), year 0000, which both refuse (Python's datetime has no year 0),
+hour 24, a second 60 (no leap second), a date that does not exist, an offset out of range, an
+offset that moves the instant past year 0001 or 9999, digits past the millisecond, and values
+that are not strings.
 """
 
 import json
@@ -52,6 +54,13 @@ VALID = [
     ("0001-01-01T00:00:00Z", ms(1, 1, 1)),
     ("0004-02-29T00:00:00Z", ms(4, 2, 29)),
     ("9999-12-31T23:59:59.999Z", ms(9999, 12, 31, 23, 59, 59, 999)),
+    ("0096-02-29T00:00:00Z", ms(96, 2, 29)),
+    ("2026-12-16T14:00:00-00:00", ms(2026, 12, 16, 14)),
+    ("1969-12-31T23:59:59.9999Z", -1),
+    ("1969-12-31T23:59:58.0015Z", -1999),
+    # past the range of datetime once the offset is applied: one minute either side, by hand
+    ("0001-01-01T00:00:00+00:01", ms(1, 1, 1) - 60_000),
+    ("9999-12-31T23:59:59.999-00:01", ms(9999, 12, 31, 23, 59, 59, 999) + 60_000),
 ]
 INVALID = [
     "2026-12-16 14:00:00Z",
@@ -74,6 +83,7 @@ INVALID = [
     "2016-12-31T23:59:60Z",
     "0000-01-01T00:00:00Z",
     "0100-02-29T00:00:00Z",
+    "0099-02-29T00:00:00Z",
     "2026-12-16T14:00:00+24:00",
     "2026-12-16T14:00:00+01:60",
     "2026-12-16T14:00:00+0100",
