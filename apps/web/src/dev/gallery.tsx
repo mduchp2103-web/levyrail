@@ -7,6 +7,8 @@ import "./gallery.css";
 import { Badge, StatusBadge } from "../ui/Badge.js";
 import { Button, buttonClass } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
+import { Checklist } from "../ui/Checklist.js";
+import { EmptyState } from "../ui/EmptyState.js";
 import { Skeleton } from "../ui/Skeleton.js";
 import { Sparkline } from "../ui/Sparkline.js";
 import { StatCard } from "../ui/StatCard.js";
@@ -177,6 +179,33 @@ function Panel({ dark }: { dark: boolean }) {
         <StatCard label="Waiting for you" value="3" hint="oldest 2 hours ago" />
         <StatCard label="Spent" value={null} hint="of 50.00 USD budget" />
         <StatCard label="Loading" value={undefined} />
+      </div>
+      <div className="gallery-grid">
+        <Checklist
+          title="Set up"
+          steps={[
+            { id: "key", label: "Create an API key", done: true },
+            {
+              id: "site",
+              label: "Connect a WordPress site",
+              done: false,
+              action: (
+                <a className={buttonClass("primary", "sm")} href="#connect">
+                  Connect
+                </a>
+              ),
+            },
+            { id: "policy", label: "Choose who approves", done: false },
+            { id: "action", label: "Send a first action", done: false },
+          ]}
+        />
+        <Card title="Recent receipts">
+          <EmptyState
+            art="receipt"
+            message="No receipts yet. The first appears when an agent's action has ended and been checked."
+            action={<Button>Connect an agent</Button>}
+          />
+        </Card>
       </div>
       <div className="gallery-grid">
         <Card
