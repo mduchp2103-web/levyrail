@@ -4,6 +4,7 @@
 // UNKNOWN with no evidence key, never VERIFIED. Two tenants, two sites each; nothing is sent.
 import { randomBytes } from "node:crypto";
 import { actionSnapshot } from "@levyrail/actions-core";
+import type { BoundedRead } from "@levyrail/bounded-http";
 import type { Json } from "@levyrail/contracts";
 import {
   type ClaimedJob,
@@ -13,6 +14,8 @@ import {
   apiKeys,
   budgets,
   claimJobs,
+  connectConnectorBinding,
+  connectorAccounts,
   costReservations,
   issueExecutionToken,
   modelOperations,
@@ -23,6 +26,8 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { DEFAULT_REGISTRY } from "../src/index.js";
+import { discordReader } from "../src/verify/discord-read.js";
+import { teamsReader } from "../src/verify/teams-read.js";
 import { runVerify } from "../src/verify/index.js";
 import {
   T0,
@@ -49,6 +54,34 @@ describePg("verify job of a delegated Discord or Teams message: no binding (real
   const ten = {} as Record<K, Tenant & { budget: string; key: string }>;
   const registry = DEFAULT_REGISTRY;
   const key = { id: "k1", key: randomBytes(32) };
+  /** Every request a configured reader would make: a bound org's read must reach it, an unbound one never. */
+  const sent: string[] = [];
+  const down = (url: string): Promise<BoundedRead> => {
+    sent.push(url);
+    return Promise.resolve({
+      url: null,
+      redirects: [],
+      addressClass: "public",
+      classified: true,
+      kind: "error",
+      error: "http_error",
+      finalUrl: "x",
+      status: 500,
+    });
+  };
+  // The verifier is configured, so a missing binding, not a missing bot, is what the tests exercise.
+  const discord = discordReader({
+    botToken: "bot-token-for-tests-only-0000",
+    botUserId: "555555555555555555",
+    read: { devPrivateHosts: new Set() },
+    get: down,
+  });
+  const teams = teamsReader({
+    clientId: "app-id",
+    clientSecret: "app-secret-for-tests",
+    read: { devPrivateHosts: new Set() },
+    http: { postForm: down, get: down },
+  });
   let n = 0;
 
   beforeAll(async () => {
@@ -74,12 +107,33 @@ describePg("verify job of a delegated Discord or Teams message: no binding (real
         .returning();
       ten[k] = { ...t, budget: b?.id ?? "", key: apiKey?.id ?? "" };
     }
+    // Org A is bound, but to a guild and a team the plans below do not name: a bound org is not a
+    // licence to read another's, and B has no binding at all.
+    const id = crypto.randomUUID();
+    await pgx.admin.insert(connectorAccounts).values({
+      id,
+      orgId: ten.A.org,
+      provider: "discord",
+      label: "Guild",
+      host: "999999999999999999",
+      credentialRef: `connector/${id}`,
+      createdByUserId: ten.A.user,
+    });
+    await connectConnectorBinding(pgx.app, ten.A.org, {
+      id: crypto.randomUUID(),
+      userId: ten.A.user,
+      provider: "teams",
+      label: "Tenant",
+      host: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      objectIds: ["eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"],
+    });
   });
   afterAll(async () => {
     await site.close();
     await pgx.close();
   });
   beforeEach(() => {
+    sent.length = 0;
     site.seen.length = 0;
     site.routes.clear();
   });
@@ -89,7 +143,7 @@ describePg("verify job of a delegated Discord or Teams message: no binding (real
     reader: null as never, // a generic action never reads a CMS
     now: () => new Date(),
     registry,
-    connector: { key, devPort: site.port },
+    connector: { key, devPort: site.port, discord, teams },
     publicCheck: {
       devPrivateHosts: new Set<string>(PROVIDER_HOSTS),
       ca: site.ca,
@@ -249,7 +303,7 @@ describePg("verify job of a delegated Discord or Teams message: no binding (real
       }
   });
 
-  it("no bound guild or tenant: UNKNOWN with no_credential, no evidence key, nothing sent, in both orgs", async () => {
+  it("no binding for the plan's guild or team: UNKNOWN with no_credential, no evidence key, nothing sent, in both orgs", async () => {
     for (const k of ["A", "B"] as const)
       for (const [type, payload] of Object.entries(PAYLOADS)) {
         const id = await proposed(k, type, payload, ["connector_read"]);
@@ -264,6 +318,8 @@ describePg("verify job of a delegated Discord or Teams message: no binding (real
         expect(row?.evidence).toMatchObject({ verdict: "unknown", error: "no_credential" });
         expect(await state(id)).toEqual({ v: "UNKNOWN", level: "self_reported" });
       }
+    // Neither the verifier bot nor the verifier app made one request for any of the four actions.
+    expect(sent).toEqual([]);
     expect(site.seen).toEqual([]);
     expect(await keys(ten.A.org)).toEqual([]);
     expect(await keys(ten.B.org)).toEqual([]);
