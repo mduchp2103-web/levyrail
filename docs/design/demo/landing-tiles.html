@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- Design demo only (C12), not served: the section 4 tile component with sample tiles, for
+     screenshots and review. Words are placeholders; C6 takes each tile's line from
+     docs/marketing/differentiators.md and shows a tile only when its gate is met. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiles demo</title>
+    <link rel="stylesheet" href="../../../infra/landing/public/tokens.css" />
+    <link rel="stylesheet" href="../../../infra/landing/public/styles.css" />
+  </head>
+  <body>
+    <main>
+      <section class="sec white" aria-labelledby="apart-h">
+        <div class="wrap">
+          <h2 id="apart-h">Built so you do not have to take an agent's word for it.</h2>
+          <ul class="tiles">
+            <li class="tile">
+              <div class="tile-art" aria-hidden="true">
+                <span class="tile-step">GET blog.example.test/new-post</span>
+                <span class="tile-step">200 · 14 KB read</span>
+                <span class="tile-step">expected text found ✓</span>
+              </div>
+              <h3>Checked at the source</h3>
+              <p>Sample line: Levyrail reads the result back where it happened.</p>
+            </li>
+            <li class="tile">
+              <div class="tile-art" aria-hidden="true">
+                <span class="tile-step"><span class="badge b-ok">VERIFIED</span></span>
+                <span class="tile-step">evidence: page body, 14 KB</span>
+                <span class="tile-step">read at 10:42:07 UTC</span>
+              </div>
+              <h3>Verified means evidence</h3>
+              <p>Sample line: no evidence, no VERIFIED.</p>
+            </li>
+            <li class="tile">
+              <div class="tile-art" aria-hidden="true">
+                <span class="tile-step">Report · March · North Studio</span>
+                <span class="tile-step">42 actions · 39 verified</span>
+                <span class="tile-step">under your agency's name</span>
+              </div>
+              <h3>Reports for your clients</h3>
+              <p>Sample line: a monthly report of what the agents did.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
