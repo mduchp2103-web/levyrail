@@ -1,6 +1,5 @@
 import {
   type CSSProperties,
-  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -72,25 +71,6 @@ function CostCell({ cost }: { cost: Row["cost"] }) {
   );
 }
 
-/** A dotted name ("wordpress.post.publish", a host) may break after a dot, never mid-word. */
-function Dotted({ text }: { text: string }) {
-  const parts = text.split(".");
-  return (
-    <>
-      {parts.map((p, i) => (
-        <Fragment key={i}>
-          {p}
-          {i < parts.length - 1 && (
-            <>
-              .<wbr />
-            </>
-          )}
-        </Fragment>
-      ))}
-    </>
-  );
-}
-
 /** The actions table: on a phone each action is a block with its column names (ui/Table stack). */
 const ACTION_COLUMNS: readonly Column<Row>[] = [
   {
@@ -98,18 +78,18 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
     header: "Time (UTC)",
     cell: (r) => <span className="nowrap">{minute(r.created_at)}</span>,
   },
-  { key: "type", header: "Action", cell: (r) => <Dotted text={r.type} /> },
+  { key: "type", header: "Action", cell: (r) => <span className="client-oneline">{r.type}</span> },
   {
     key: "target",
     header: "Target",
-    cell: (r) => (
-      <span className="client-target">
-        {r.target === null ? "none" : <Dotted text={r.target} />}
-      </span>
-    ),
+    cell: (r) => <span className="client-target client-oneline">{r.target ?? "none"}</span>,
   },
   { key: "agent", header: "Agent", cell: (r) => <span className="nowrap">{r.agent_name}</span> },
-  { key: "decision", header: "Decision", cell: (r) => decision(r) },
+  {
+    key: "decision",
+    header: "Decision",
+    cell: (r) => <span className="client-decision">{decision(r)}</span>,
+  },
   {
     key: "outcome",
     header: "Outcome",

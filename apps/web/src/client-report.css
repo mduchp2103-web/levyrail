@@ -114,9 +114,25 @@
   .client-report .lr-table.lr-table td {
     padding: var(--lr-space-3);
   }
-  /* The cost's kind wraps at most once (C12's N3 on #1654); Action and Target give the room. */
+  /* The cost's kind wraps at most once (C12's N3 on #1654). An action type and a host stay on
+     one line here (C12's V4 on #1663); on a phone the stacked table wraps them. */
   .client-report .lr-table.lr-table td[data-align="end"] {
-    min-width: 18ch;
+    min-width: 16ch;
+  }
+  .client-report .client-oneline {
+    white-space: nowrap;
+  }
+  .client-report .client-decision {
+    display: inline-block;
+    min-width: 13ch;
+  }
+  .client-report .lr-table.lr-table th,
+  .client-report .lr-table.lr-table td {
+    padding-inline: var(--lr-space-2);
+  }
+  /* Eight columns, two lines at most a row: a size between the table-meta and table-cell steps. */
+  .client-report .lr-table.lr-table {
+    font-size: calc((var(--lr-text-xs) + var(--lr-text-sm)) / 2);
   }
 }
 /* A value on its own line, what kind of value it is under it, small and muted. */
