@@ -126,7 +126,9 @@ export const verifyReceiptSignatures = async (
     receipt,
     jwks,
     options?.expectedIssuer === undefined ? null : { expectedIssuer: options.expectedIssuer },
-    options?.anchors === undefined ? [] : anchoredBeforeOf(options.anchors, receipt, jwks),
+    options?.anchors === undefined
+      ? []
+      : anchoredBeforeOf(options.anchors, receipt, jwks, options.expectedIssuer ?? null),
   );
 
 /**

@@ -76,28 +76,60 @@ export interface ReceiptAnchorsVerdict {
   readonly signatures: readonly SignatureAnchors[];
 }
 
-/** The verdicts this library made, with the receipt and JWKS each was made for. */
+/**
+ * The verdicts this library made, with the receipt and JWKS each was made for and a snapshot of
+ * what decides a raise: the receipt's `signatures` and `anchors`, the JWKS and the issuer.
+ */
 const issued = new WeakMap<
   ReceiptAnchorsVerdict,
-  { receipt: unknown; jwks: unknown; raised: boolean[] }
+  { receipt: unknown; jwks: unknown; snapshot: string | null; raised: boolean[] }
 >();
+
+/**
+ * Canonical JSON (keys sorted) of the inputs a raise rests on; `null` when they cannot be written
+ * (a cycle, a BigInt, too deep), and then nothing is raised.
+ */
+const snapshotOf = (receipt: unknown, jwks: unknown, issuer: string | null): string | null => {
+  const canon = (x: unknown, depth: number): unknown => {
+    if (depth > 64) throw new RangeError("too deep");
+    if (Array.isArray(x)) return x.map((y) => canon(y, depth + 1));
+    if (typeof x === "object" && x !== null) {
+      const o = x as Loose;
+      return Object.fromEntries(
+        Object.keys(o)
+          .sort()
+          .map((k) => [k, canon(o[k], depth + 1)]),
+      );
+    }
+    return x;
+  };
+  try {
+    const r = obj(receipt);
+    return JSON.stringify(canon([own(r, "signatures"), own(r, "anchors"), jwks, issuer], 0));
+  } catch {
+    return null;
+  }
+};
 
 /**
  * For `verifyReceiptSignatures`: which entries of `signatures[]` are `key_revoked_anchored_before`.
  * The verdict must be one `verifyReceiptAnchors` made for this same receipt and JWKS object; any
- * other value is the caller's error.
+ * other value is the caller's error. If the receipt's signatures or anchors, the JWKS or the issuer
+ * changed since, the evidence is stale and nothing is raised (Codex CX15-1664).
  */
 export const anchoredBeforeOf = (
   anchors: unknown,
   receipt: unknown,
   jwks: unknown,
+  expectedIssuer: string | null = null,
 ): readonly boolean[] => {
   const made = issued.get(anchors as ReceiptAnchorsVerdict);
   if (made === undefined || made.receipt !== receipt || made.jwks !== jwks)
     throw new TypeError(
       "anchors is the result of verifyReceiptAnchors for this same receipt and jwks",
     );
-  return made.raised;
+  const now = snapshotOf(receipt, jwks, expectedIssuer);
+  return now !== null && now === made.snapshot ? made.raised : [];
 };
 
 /** The results whose signature checked out: only their anchors say when Levyrail's bytes existed. */
@@ -204,6 +236,9 @@ export const verifyReceiptAnchors = async (
   options?: ReceiptAnchorsOptions | null,
 ): Promise<ReceiptAnchorsVerdict> => {
   const trust = trustOf(options);
+  const issuer = options?.expectedIssuer ?? null;
+  // what a raise rests on, before any read: changed by the end of this call, nothing is raised
+  const start = snapshotOf(receipt, jwks, issuer);
   const r = obj(receipt);
   const rawSignatures = own(r, "signatures");
   const rawAnchors = own(r, "anchors");
@@ -296,6 +331,8 @@ export const verifyReceiptAnchors = async (
     });
   });
   const verdict: ReceiptAnchorsVerdict = { signatures: out };
-  issued.set(verdict, { receipt, jwks, raised });
+  const after = snapshotOf(receipt, jwks, issuer);
+  const snapshot = start !== null && start === after ? start : null;
+  issued.set(verdict, { receipt, jwks, snapshot, raised });
   return verdict;
 };
