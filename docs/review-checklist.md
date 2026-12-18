@@ -167,6 +167,9 @@ finding. Items grow from `docs/escapes.md`.
       only what its claim means (direct grants, not inherited privilege; roles it created), and was
       it run together with the db suite, not only on its own (escape of #1438,
       docs/escapes/2026-12-18-1438-privileges-inherited-grant-race.md)?
+- [ ] Does a boundary test built from the wall clock keep at least one whole unit of its coarsest
+      format (a second for an HTTP date) between its value and the bound, or pin the clock (escape
+      of 18/12/2026, #1698)?
 
 ## 10. Known bug patterns
 
