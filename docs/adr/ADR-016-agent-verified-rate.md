@@ -1,6 +1,7 @@
 # ADR-016 — An agent's verified rate
 
-- Status: **Proposed** (wave 2, agent trust score)
+- Status: **Accepted** on 18/12/2026, as written (levyrail-ops #4, 7835113051). Wave 2, agent trust
+  score.
 - Date: 2026-12-12
 - Ticket: wave 2 · hard rules 2, 6, 10 and 16
 - Agreed so far, on issue #278:
