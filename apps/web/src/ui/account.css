@@ -1,0 +1,111 @@
+/* AccountMenu.tsx. Tokens only; two classes where styles.css styles every button and link. */
+.lr-account {
+  position: relative;
+}
+.lr-avatar--round {
+  border-radius: var(--lr-radius-full);
+  width: 32px;
+  height: 32px;
+}
+.lr-account-button.lr-account-button {
+  display: inline-grid;
+  place-items: center;
+  width: var(--lr-tap-target);
+  height: var(--lr-tap-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--lr-radius-full);
+  background: transparent;
+}
+/* styles.css paints every hovered button dark; the account button keeps its quiet surfaces. */
+@media (hover: hover) {
+  .lr-account-button.lr-account-button:hover {
+    background: var(--lr-color-surface-sunken);
+  }
+}
+.lr-account-button.lr-account-button[aria-expanded="true"] {
+  background: var(--lr-color-surface-sunken);
+}
+.lr-account-button.lr-account-button:focus-visible,
+.lr-account-item.lr-account-item:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--lr-ring);
+}
+.lr-account-panel {
+  position: absolute;
+  top: calc(100% + var(--lr-space-1));
+  right: 0;
+  z-index: var(--lr-z-overlay);
+  width: 260px;
+  padding: var(--lr-space-1);
+  background: var(--lr-color-surface);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  box-shadow: var(--lr-shadow-lg);
+  animation: lr-account-in var(--lr-duration-normal) var(--lr-ease-enter);
+}
+.lr-account-panel[hidden] {
+  display: none;
+}
+@keyframes lr-account-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.lr-account-who.lr-account-who {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 var(--lr-space-1);
+  padding: var(--lr-space-2) var(--lr-space-3) var(--lr-space-3);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.lr-account-name {
+  overflow: hidden;
+  font-weight: var(--lr-weight-semibold);
+  font-size: var(--lr-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lr-account-detail {
+  overflow: hidden;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lr-account-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lr-account-item.lr-account-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--lr-tap-target);
+  padding: 0 var(--lr-space-3);
+  border: 0;
+  border-radius: var(--lr-radius-md);
+  background: transparent;
+  color: var(--lr-color-text);
+  font: var(--lr-weight-medium) var(--lr-text-sm) / 1.3 var(--lr-font-sans);
+  text-align: left;
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .lr-account-item.lr-account-item:hover {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+}
+.lr-account-signout.lr-account-signout {
+  margin-top: var(--lr-space-1);
+  border-top: 1px solid var(--lr-color-border);
+  border-radius: 0 0 var(--lr-radius-md) var(--lr-radius-md);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lr-account-panel {
+    animation: none;
+  }
+}
