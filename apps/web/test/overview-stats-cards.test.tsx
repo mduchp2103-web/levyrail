@@ -58,7 +58,9 @@ describe("Overview KPI cards", () => {
     for (const label of ["Actions, 7 days", "Verified, 7 days"]) {
       const c = card(label);
       expect(await within(c).findByText("—")).toBeTruthy();
-      expect(within(c).getByText("Not measured").getAttribute("title")).toMatch(/does not give/);
+      expect(within(c).getByText("Not available").getAttribute("title")).toBe(
+        "This figure could not be read just now.",
+      );
       expect(within(c).queryByText("0")).toBeNull();
     }
   });
@@ -96,5 +98,20 @@ describe("Overview KPI cards", () => {
     expect(await within(card("Actions, 7 days")).findByText("14")).toBeTruthy();
     within(card("Verified, 7 days")).getByText("50.0 %");
     within(card("Verified, 7 days")).getByRole("img", { name: /50.0 %/ });
+  });
+
+  it("a failed budget or queue read says it could not be read, not that the API lacks it (C9 S2)", async () => {
+    const api: OverviewStatsApi = {
+      ...orgApi(0, false, "0"),
+      listActions: () => Promise.reject(new Error("offline")),
+      getBudget: () => Promise.reject(new Error("offline")),
+    };
+    render(<OverviewStats api={api} now={now} />);
+    for (const label of ["Waiting for you", "Spent"]) {
+      const c = card(label);
+      const why = await within(c).findByText("Not available");
+      expect(why.getAttribute("title")).toBe("This figure could not be read just now.");
+      expect(within(c).queryByText("0")).toBeNull();
+    }
   });
 });

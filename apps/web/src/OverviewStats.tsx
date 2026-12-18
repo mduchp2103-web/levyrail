@@ -19,10 +19,10 @@ export type OverviewStatsApi = Pick<PlannedApi, "listActions"> & BudgetApi & Ver
 type Read<T> = T | undefined | "failed";
 
 const PAGE = 50;
-const NOT_MEASURED = "The API does not give this figure yet.";
+const NOT_READ = "This figure could not be read just now.";
 
 /** "—" with the reason as its tooltip, for a figure that could not be read (coordinator 7829085833). */
-const dash = <abbr title={NOT_MEASURED}>Not measured</abbr>;
+const dash = <abbr title={NOT_READ}>Not available</abbr>;
 
 /**
  * The Overview's four KPI cards (redesign spec v1, data plan 7828338696). Each card has its own

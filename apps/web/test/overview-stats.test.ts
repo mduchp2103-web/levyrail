@@ -32,13 +32,18 @@ const day = (...agents: AgentRate[]): VerifiedRates => ({
 });
 
 describe("Overview KPI row", () => {
+  it("asks today's window in whole seconds, so the echoed window matches (C9 S1)", () => {
+    const w = lastSevenDays(new Date("2026-12-18T03:20:05.678Z"));
+    expect(w[6]?.until.toISOString()).toBe("2026-12-18T03:20:05.000Z");
+  });
+
   it("cuts seven UTC days, today's ending now", () => {
     const now = new Date("2026-12-18T03:20:00Z");
     const w = lastSevenDays(now);
     expect(w).toHaveLength(7);
     expect(w[0]?.since.toISOString()).toBe("2026-12-12T00:00:00.000Z");
     expect(w[5]?.until.toISOString()).toBe("2026-12-18T00:00:00.000Z");
-    expect(w[6]?.until).toBe(now);
+    expect(w[6]?.until.getTime()).toBe(now.getTime());
   });
 
   it("sums every agent's answers per day and over the week", () => {
