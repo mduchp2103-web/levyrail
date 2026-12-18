@@ -48,6 +48,7 @@ import {
   Problem,
   type ProblemCode,
   normalizeText,
+  parseAgentIdempotencyKey,
   parseIdempotencyKey,
   problem,
   requestFingerprint,
@@ -417,7 +418,10 @@ export class MockLevyrail {
     body: unknown,
   ): [number, unknown] {
     const idem = (): string => {
-      const p = parseIdempotencyKey(idemHeader?.toString());
+      // ADR-020 §2.1: an agent key's key must not start with `user:` (a person's namespace).
+      const p = (kind === "agent" ? parseAgentIdempotencyKey : parseIdempotencyKey)(
+        idemHeader?.toString(),
+      );
       if (p.ok) return p.key;
       throw new Refusal(p.problem.code, p.problem.errors && { errors: p.problem.errors });
     };
