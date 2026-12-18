@@ -83,9 +83,10 @@ describe("receipt page of an erased action", () => {
     show(fakeWith(verifiedWith(undefined)));
     await screen.findByRole("region", { name: "Execution" });
     const verification = region("Verification");
-    expect(verification.getByText(/UNKNOWN/).textContent).toMatch(
-      /does not carry passing evidence/,
+    expect(verification.getByText("UNKNOWN", { selector: ".lr-badge" }).classList).toContain(
+      "lr-badge--warning",
     );
+    verification.getByText(/does not carry passing evidence/, { selector: ".lr-state-reason" });
     expect(document.body.textContent).not.toMatch(/erased/i);
     expect(document.body.textContent).not.toMatch(/\bnull\b/);
     verification.getByText("No evidence is stored for this check.");

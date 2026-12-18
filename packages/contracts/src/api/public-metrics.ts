@@ -78,11 +78,11 @@ export const RESERVABLE_PLANS = ["plan_1", "plan_2", "plan_3"] as const;
 /**
  * The ids of the consent wording and privacy text a submitter was shown (ADR-022 §4): a closed
  * list in the repo; an unknown id is `400 validation_failed`. Each id names one text:
- * `plan-reservation-v0` is the placeholder wording of ADR-022 §4, kept only until the form sends
- * the approved one; `plan-reservation-v1` is the approved consent sentence and privacy section
- * (maintainer decision of 17/12, ADR-022 §7).
+ * `plan-reservation-v1` is the approved consent sentence and privacy section (maintainer decision
+ * of 17/12, ADR-022 §7). The placeholder `plan-reservation-v0` of ADR-022 §4 left the list once the
+ * form sent v1 (#1600, #1584); a stored row that names it keeps its value.
  */
-export const CONSENT_TEXT_VERSIONS = ["plan-reservation-v0", "plan-reservation-v1"] as const;
+export const CONSENT_TEXT_VERSIONS = ["plan-reservation-v1"] as const;
 /** The format `reserve_plan` checks in the database (ADR-022 §2.7); every listed id matches it. */
 export const CONSENT_TEXT_VERSION_FORMAT = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
