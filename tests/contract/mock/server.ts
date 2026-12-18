@@ -33,6 +33,8 @@ import {
   slackPostMessageAdapter,
   stripeRefundAdapter,
   teamsPostMessageAdapter,
+  woocommerceCreateProductAdapter,
+  woocommerceRefundOrderAdapter,
   type ConnectorRead,
   type StripeRefundObject,
 } from "../../../packages/connectors-verified/src/index.js";
@@ -125,6 +127,8 @@ const registry = createRegistry([
   slackPostMessageAdapter,
   discordPostMessageAdapter,
   teamsPostMessageAdapter,
+  woocommerceRefundOrderAdapter,
+  woocommerceCreateProductAdapter,
   gmailSendMessageAdapter,
 ]);
 const money = (m: bigint, basis: string) => ({ state: "known", amount_micros: String(m), basis });
