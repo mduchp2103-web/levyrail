@@ -147,7 +147,7 @@ describe("Members: states", () => {
 
   it("uses the table-to-cards pattern, each value under its column's name", async () => {
     await shown(fake(orgA()));
-    expect(screen.getByRole("table").className).toBe("cards");
+    expect(screen.getByRole("table").classList.contains("lr-table--stack")).toBe(true);
     expect(
       within(rowOf("Viewer A"))
         .getAllByRole("cell")

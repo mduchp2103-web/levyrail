@@ -1051,95 +1051,85 @@ pre code {
     animation: hero-verified 420ms var(--lr-ease-enter, ease-out) 2050ms both;
   }
   .fn1 {
-    animation: lit1 10s infinite;
+    animation: lit1 10s 1 both;
   }
   .fn2 {
-    animation: lit2 10s infinite;
+    animation: lit2 10s 1 both;
   }
   .fn3 {
-    animation: lit3 10s infinite;
+    animation: lit3 10s 1 both;
   }
   .fn4 {
-    animation: lit4 10s infinite;
+    animation: lit4 10s 1 both;
   }
   .fn4 .badge {
-    animation: stamp 10s infinite;
+    animation: stamp 10s 1 both;
   }
   .is1 {
-    animation: lit2 10s infinite;
+    animation: lit2 10s 1 both;
   }
   .is2 {
-    animation: lit3 10s infinite;
+    animation: lit3 10s 1 both;
   }
   .is3 {
-    animation: lit4 10s infinite;
+    animation: lit4 10s 1 both;
   }
   .is1 .mock-chip {
-    animation: show1 10s infinite;
+    animation: show1 10s 1 both;
   }
   .is2 .mock-dots {
-    animation: dots 10s infinite;
+    animation: dots 10s 1 both;
   }
   .is2 .mock-chip {
-    animation: show2 10s infinite;
+    animation: show2 10s 1 both;
   }
   .is3 .mock-chip {
-    animation: show3 10s infinite;
+    animation: show3 10s 1 both;
   }
   .is3 .mock-btn {
-    animation: press 10s infinite;
+    animation: press 10s 1 both;
   }
 }
-/* A card is dim until its turn, then stays lit to the end of the loop. */
+/* One pass: a card is dim until its turn, then stays lit. Nothing loops. Dim is 0.9, so every label
+   keeps at least 5:1 contrast on the dark and the white section even while dim. Reduced motion
+   shows the final state at once. */
 @keyframes lit1 {
   0% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   4%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0.6;
+    opacity: 1;
   }
 }
 @keyframes lit2 {
   0%,
   22% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   26%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0.6;
+    opacity: 1;
   }
 }
 @keyframes lit3 {
   0%,
   44% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   48%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0.6;
+    opacity: 1;
   }
 }
 @keyframes lit4 {
   0%,
   66% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   70%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0.6;
+    opacity: 1;
   }
 }
 @keyframes stamp {
@@ -1149,12 +1139,9 @@ pre code {
     transform: scale(1.4);
   }
   76%,
-  92% {
+  100% {
     opacity: 1;
     transform: scale(1);
-  }
-  100% {
-    opacity: 0;
   }
 }
 @keyframes show1 {
@@ -1163,11 +1150,8 @@ pre code {
     opacity: 0;
   }
   40%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0;
+    opacity: 1;
   }
 }
 @keyframes dots {
@@ -1190,11 +1174,8 @@ pre code {
     opacity: 0;
   }
   63%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0;
+    opacity: 1;
   }
 }
 @keyframes press {
@@ -1216,11 +1197,8 @@ pre code {
     opacity: 0;
   }
   84%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0;
+    opacity: 1;
   }
 }
 @media (max-width: 900px) {
@@ -1303,5 +1281,111 @@ pre code {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+/* Section 4: differentiator tiles (C12; C6's outline docs/marketing/landing-sections.md).
+   Markup: <ul class="tiles"><li class="tile"><div class="tile-art" aria-hidden="true">
+   <span class="tile-step">…</span> (up to 4 steps)</div><h3>…</h3><p>…</p></li></ul>.
+   A tile is added or removed per gate with no other change. The art box has a fixed height, so
+   nothing shifts. Motion: once when the tile scrolls into view (CSS scroll-driven, where the
+   browser has it), and again on hover or keyboard focus; opacity and transform only; none under
+   reduced motion. With fewer than three tiles the grid stays one row. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.tile:focus-within {
+  border-color: var(--ink);
+}
+.tile h3 {
+  margin: 8px 0 0;
+  font-size: 18px;
+  line-height: 1.3;
+}
+.tile p {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--muted);
+}
+.tile-art {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  height: 120px;
+  padding: 12px 14px;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  font: 500 13px/1.4 var(--mono);
+  color: var(--ink);
+}
+.tile-step {
+  display: block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Once on scroll into view; the steps then stay shown. */
+  @supports (animation-timeline: view()) {
+    /* The tile's own view timeline: view() on a step would take the art box (overflow: hidden)
+       as its scroller, which never scrolls. */
+    .tile {
+      view-timeline: --tile block;
+    }
+    .tile .tile-step {
+      animation: tile-step linear both;
+      animation-timeline: --tile;
+    }
+    .tile .tile-step:nth-child(1) {
+      animation-range: entry 10% entry 40%;
+    }
+    .tile .tile-step:nth-child(2) {
+      animation-range: entry 30% entry 60%;
+    }
+    .tile .tile-step:nth-child(3) {
+      animation-range: entry 50% entry 80%;
+    }
+    .tile .tile-step:nth-child(4) {
+      animation-range: entry 70% entry 100%;
+    }
+  }
+  /* Again on hover or keyboard focus: a second keyframes name restarts the steps. */
+  .tile:is(:hover, :focus-within) .tile-step {
+    animation: tile-step-again var(--lr-duration-slower, 560ms) var(--lr-ease-enter, ease-out) both;
+    animation-timeline: auto;
+  }
+  .tile:is(:hover, :focus-within) .tile-step:nth-child(2) {
+    animation-delay: 160ms;
+  }
+  .tile:is(:hover, :focus-within) .tile-step:nth-child(3) {
+    animation-delay: 320ms;
+  }
+  .tile:is(:hover, :focus-within) .tile-step:nth-child(4) {
+    animation-delay: 480ms;
+  }
+}
+@keyframes tile-step {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes tile-step-again {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }

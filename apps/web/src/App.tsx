@@ -77,8 +77,6 @@ import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
 
-/** Only this page carries the contract package (its catalog and `describePolicy`). */
-const PolicyTemplatesPage = lazy(() => import("./PolicyTemplatesPage.js"));
 import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
 import { WebhookEndpoints } from "./WebhookEndpoints.js";
@@ -97,6 +95,9 @@ import {
   VERIFIED_RATE_PAGE,
   verifiedRateOn,
 } from "./verified-rate.js";
+
+/** Only this page carries the contract package (its catalog and `describePolicy`). */
+const PolicyTemplatesPage = lazy(() => import("./PolicyTemplatesPage.js"));
 
 const CHANNEL = "levyrail-session";
 
