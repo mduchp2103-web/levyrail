@@ -1,12 +1,13 @@
 -- WooCommerce, the account (issue #1669, part A; ADR-011c §2 items 1 and 3; F1 §5).
 -- * `woocommerce` is a provider of connector_accounts and connector_evidence_keys.
 -- * Its host is the store's host name: lower case, at least two labels, no port, scheme or path,
---   at most 200 bytes. The database is the last line; the API and the bounded read refuse an IP
---   literal, a private address and Levyrail's own hosts (ADR-011c §2 item 4).
+--   at most 200 bytes, and a last label that is not a number (no IPv4 literal in any of its
+--   forms: `127.0.0.1`, `127.1`, `0x7f.0.0.1`). The database is the last line; the API and the
+--   bounded read also refuse a private address and Levyrail's own hosts (ADR-011c §2 item 4).
 -- * An org holds one live account per store, as per Search Console site; there is NO uniqueness
 --   of a store across orgs (ADR-011c §2 item 3): two orgs may each hold their own key.
--- * connector_secret_for() selects a woocommerce account by host, as for Search Console; with no
---   host it finds none.
+-- * connector_secret_for(provider, host) selects a woocommerce account by host, as for Search
+--   Console; with no host it finds none. The older one-argument form never returns one.
 -- * An erased woocommerce account gets a host of its own shape.
 -- * connect_connector_account() refuses woocommerce: a store's key arrives only through the
 --   store-called hand-off (part B), never from a form (ADR-011c §2 item 1).
@@ -30,7 +31,7 @@ ALTER TABLE "connector_accounts" ADD CONSTRAINT "connector_accounts_host" CHECK 
         WHEN 'teams'
         THEN "connector_accounts"."host" IS NOT NULL AND "connector_accounts"."host" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         WHEN 'woocommerce'
-        THEN "connector_accounts"."host" IS NOT NULL AND octet_length("connector_accounts"."host") <= 200 AND "connector_accounts"."host" ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+        THEN "connector_accounts"."host" IS NOT NULL AND octet_length("connector_accounts"."host") <= 200 AND "connector_accounts"."host" ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' AND "connector_accounts"."host" !~ '\.(0x[0-9a-f]*|[0-9]+)$'
         ELSE "connector_accounts"."host" IS NULL END);--> statement-breakpoint
 ALTER TABLE "connector_evidence_keys" ADD CONSTRAINT "connector_evidence_keys_provider_known" CHECK ("connector_evidence_keys"."provider" IN ('stripe', 'shopify', 'notion', 'gmail', 'slack', 'webflow', 'search_console', 'hubspot', 'airtable', 'mailchimp', 'discord', 'teams', 'woocommerce'));
 --> statement-breakpoint
@@ -47,6 +48,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
    WHERE a.org_id = public.app_current_org_id() AND a.provider = p_provider AND a.revoked_at IS NULL
      AND (a.provider NOT IN ('search_console', 'woocommerce') OR a.host = p_host)
      AND a.needs_reconnect_at IS NULL;
+$$;
+--> statement-breakpoint
+-- As in 0085, and never a woocommerce account either: an org has several, so its read names the store.
+CREATE OR REPLACE FUNCTION connector_secret_for(p_provider text)
+RETURNS TABLE (account_id uuid, org_id uuid, provider text, host text, key_id text, nonce bytea,
+               ciphertext bytea, read_scopes text[])
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT a.id, a.org_id, a.provider, a.host, s.key_id, s.nonce, s.ciphertext, a.read_scopes
+    FROM public.connector_accounts a
+    JOIN public.connector_secrets s ON s.account_id = a.id AND s.org_id = a.org_id
+   WHERE a.org_id = public.app_current_org_id() AND a.provider = p_provider AND a.revoked_at IS NULL
+     AND a.provider NOT IN ('search_console', 'woocommerce');
 $$;
 --> statement-breakpoint
 -- As in 0138, plus a woocommerce placeholder of the store host's shape.

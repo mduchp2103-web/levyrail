@@ -3437,7 +3437,7 @@ export const connectorAccounts = pgTable(
         WHEN 'teams'
         THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         WHEN 'woocommerce'
-        THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 200 AND ${t.host} ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+        THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 200 AND ${t.host} ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' AND ${t.host} !~ '\\.(0x[0-9a-f]*|[0-9]+)$'
         ELSE ${t.host} IS NULL END`,
     ),
     check(
