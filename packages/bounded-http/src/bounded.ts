@@ -181,12 +181,30 @@ export function boundedPostJson(
   return bounded(link, { ...opts, maxRedirects: 0 }, "application/json", json, "application/json");
 }
 
+/**
+ * One bounded `DELETE` with no body (ADR-011c §2 item 5: the refused-write probe of a WooCommerce
+ * key, at connect only), under the checks of `boundedGet`: allowed host, checked and pinned
+ * address, verified certificate, one deadline, the size cap. It never follows a redirect
+ * (`redirect_limit`), so the caller's credential header reaches one URL only. A final answer of any
+ * status is a `response` with its status and body: the caller tells one refusal from another.
+ * Never retried here, and no read port may import it (a test of the worker's port lists its
+ * methods).
+ */
+export function boundedDelete(
+  link: string,
+  opts: Omit<BoundedGetOptions, "maxRedirects" | "errorBodyBytes">,
+  accept = "application/json",
+): Promise<BoundedRead> {
+  return bounded(link, { ...opts, maxRedirects: 0 }, accept, null, undefined, "DELETE");
+}
+
 async function bounded(
   link: string,
   opts: BoundedGetOptions,
   accept: string,
   form: string | null,
   bodyType = "application/x-www-form-urlencoded",
+  method: "GET" | "POST" | "DELETE" = form === null ? "GET" : "POST",
 ): Promise<BoundedRead> {
   const env = opts.env ?? process.env;
   const development = env.LEVYRAIL_ENV === "development";
@@ -244,7 +262,7 @@ async function bounded(
         const req = request(
           target,
           {
-            method: form === null ? "GET" : "POST",
+            method,
             signal,
             agent: false,
             headers: {
@@ -281,7 +299,7 @@ async function bounded(
         url = next;
         continue;
       }
-      if (form === null && (status < 200 || status >= 300)) {
+      if (method === "GET" && (status < 200 || status >= 300)) {
         let body: { body?: Buffer | null } = {};
         if (cap !== undefined) {
           // Never more than the size cap of a read, whatever the caller asked.

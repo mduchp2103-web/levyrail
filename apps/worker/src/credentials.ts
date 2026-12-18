@@ -1,6 +1,7 @@
 import type {
   CmsPost,
   CmsPublishRequest,
+  CmsUnpublishRequest,
   CmsReader,
   CmsSiteRef,
   CmsWriteResult,
@@ -77,6 +78,24 @@ export function envCredentialResolver(
   };
 }
 
+/**
+ * The undo's write through a client that may not have one (ADR-020 §3.2): nothing is sent then,
+ * so `failed` is true.
+ */
+function unpublishWith(
+  client: CmsWriter,
+  site: CmsSiteRef,
+  r: CmsUnpublishRequest,
+): Promise<CmsWriteResult> {
+  if (client.unpublishPost === undefined)
+    return Promise.resolve({
+      kind: "failed",
+      errorClass: "adapter_misconfigured",
+      httpStatus: null,
+    });
+  return client.unpublishPost(site, r);
+}
+
 /** Builds the CMS client of one site with its credential (the adapter, #77, once merged). */
 export type CmsFactory = (site: CmsSiteRef, credential: SiteCredential) => CmsReader & CmsWriter;
 
@@ -94,6 +113,8 @@ export function siteCms(resolver: CredentialResolver, factory: CmsFactory): CmsR
       client(site).readPost(site, postId),
     publishPost: async (site: CmsSiteRef, r: CmsPublishRequest): Promise<CmsWriteResult> =>
       client(site).publishPost(site, r),
+    unpublishPost: async (site: CmsSiteRef, r: CmsUnpublishRequest): Promise<CmsWriteResult> =>
+      unpublishWith(client(site), site, r),
   };
 }
 
@@ -159,6 +180,10 @@ export function cmsForJob(source: SiteCredentialSource, factory: CmsFactory): Cm
         same(s);
         return client.publishPost(s, r);
       },
+      unpublishPost: async (s: CmsSiteRef, r: CmsUnpublishRequest): Promise<CmsWriteResult> => {
+        same(s);
+        return unpublishWith(client, s, r);
+      },
     };
   };
 }
@@ -188,6 +213,6 @@ export async function cmsOfJob(
     // no verify result is stored for a blip.
     if (!(e instanceof CredentialError)) throw e;
     const fail = () => Promise.reject(e);
-    return { reader: { readPost: fail }, writer: { publishPost: fail } };
+    return { reader: { readPost: fail }, writer: { publishPost: fail, unpublishPost: fail } };
   }
 }
