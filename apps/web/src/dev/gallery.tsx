@@ -8,6 +8,8 @@ import { Badge, StatusBadge } from "../ui/Badge.js";
 import { Button, buttonClass } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
 import { Skeleton } from "../ui/Skeleton.js";
+import { Sparkline } from "../ui/Sparkline.js";
+import { StatCard } from "../ui/StatCard.js";
 import { Table } from "../ui/Table.js";
 import { Sheet } from "../ui/Sheet.js";
 import { ToastProvider, useToast } from "../ui/Toast.js";
@@ -148,6 +150,33 @@ function Panel({ dark }: { dark: boolean }) {
           <StatusBadge key={s} status={s} />
         ))}
         <Badge tone="info">Sandbox</Badge>
+      </div>
+      <div className="gallery-stats">
+        <StatCard
+          label="Actions"
+          value="128"
+          hint="last 7 days"
+          trend={
+            <Sparkline
+              values={[9n, 14n, 12n, 20n, 18n, 25n, 30n]}
+              label="Actions, last 7 days: 9 to 30"
+            />
+          }
+        />
+        <StatCard
+          label="Verified"
+          value="94%"
+          hint="checked at the source"
+          trend={
+            <Sparkline
+              values={[90n, 92n, 91n, 95n, 93n, 94n, 94n]}
+              label="Verified, last 7 days: 90% to 94%"
+            />
+          }
+        />
+        <StatCard label="Waiting for you" value="3" hint="oldest 2 hours ago" />
+        <StatCard label="Spent" value={null} hint="of 50.00 USD budget" />
+        <StatCard label="Loading" value={undefined} />
       </div>
       <div className="gallery-grid">
         <Card
