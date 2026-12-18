@@ -204,25 +204,39 @@ export const verifyReceiptAnchors = async (
     rows.push({ signature: v.result, kid: v.kid, bytes, proof, chains });
   }
 
+  /**
+   * Whether `c`, an anchor of `other`'s entry, can raise a revoked key's signature over the same
+   * bytes: `other`'s key was trusted at that block. A revoked key lends only an anchor from before
+   * its own `untrusted_from`; from then on its holder may have made the bytes (review B1).
+   */
+  const lends = (other: (typeof rows)[number], c: AnchorChainCheck): boolean => {
+    if (other.signature !== "key_revoked") return true;
+    const own = untrustedFrom(jwks, other.kid);
+    const at = c.block_time === undefined ? null : rfc3339Ms(c.block_time);
+    return own !== null && at !== null && at < own;
+  };
   const out: SignatureAnchors[] = [];
   const raised: boolean[] = [];
   rows.forEach((row, index) => {
     // "existed by": the earliest anchored block over the signatures with the same payload bytes
+    // that checked out; `trusted` is the earliest of those whose own key was trusted then
     let existed: AnchorChainCheck | null = null;
+    let trusted: AnchorChainCheck | null = null;
+    const earlier = (c: AnchorChainCheck, than: AnchorChainCheck | null) =>
+      c.block_time !== undefined &&
+      (than?.block_time === undefined || c.block_time < than.block_time);
     for (const other of rows)
       if (row.bytes !== null && other.bytes === row.bytes && SIGNED.has(other.signature))
         for (const c of other.chains)
-          if (
-            c.result === "anchored" &&
-            c.block_time !== undefined &&
-            (existed?.block_time === undefined || c.block_time < existed.block_time)
-          )
-            existed = c;
+          if (c.result === "anchored") {
+            if (earlier(c, existed)) existed = c;
+            if (lends(other, c) && earlier(c, trusted)) trusted = c;
+          }
     const from = row.signature === "key_revoked" ? untrustedFrom(jwks, row.kid) : null;
     const before =
-      existed?.block_time !== undefined &&
+      trusted?.block_time !== undefined &&
       from !== null &&
-      (rfc3339Ms(existed.block_time) ?? Number.POSITIVE_INFINITY) < from;
+      (rfc3339Ms(trusted.block_time) ?? Number.POSITIVE_INFINITY) < from;
     raised.push(before);
     out.push({
       index,

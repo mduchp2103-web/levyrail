@@ -111,7 +111,7 @@ const anchored = async (receipt: Record<string, unknown>, which: readonly number
 
 /** A fake Base RPC whose record is the given anchor's, sent by ADDR in a block at `blockTime`. */
 const baseRpc =
-  (anchor: unknown, blockTime: string): typeof fetch =>
+  (anchor: unknown, blockTime: string, tx = TX): typeof fetch =>
   (_url, init) => {
     const req = JSON.parse(init?.body as string) as {
       id: number;
@@ -123,7 +123,7 @@ const baseRpc =
     const results: Record<string, unknown> = {
       eth_chainId: "0x2105",
       eth_getTransactionByHash: {
-        hash: TX,
+        hash: tx,
         from: ADDR,
         to: ADDR,
         value: "0x0",
@@ -133,7 +133,7 @@ const baseRpc =
       },
       eth_getTransactionReceipt: {
         status: "0x1",
-        transactionHash: TX,
+        transactionHash: tx,
         blockHash: BLOCK_HASH,
         blockNumber: "0x64",
       },
@@ -264,21 +264,24 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
       }
       const before = seen.length;
       // an entry naming its own RPC or addresses is out of form: nothing is read for it
-      const hostile = {
-        ...receipt,
-        anchors: [
-          {
-            ...first,
-            chains: (first?.["chains"] as Record<string, unknown>[]).map((c) => ({
-              ...c,
-              rpc_url: WELL_KNOWN,
-            })),
-          },
-          { ...first, anchor_addresses: WELL_KNOWN },
-        ],
-      };
-      const h = await verifyReceiptAnchors(hostile, MAIN, trust(spy));
-      expect(h.signatures.map((x) => [x.chains, x.existed_by])).toEqual([[[], null]]);
+      const hostileEntries = [
+        {
+          ...first,
+          chains: (first?.["chains"] as Record<string, unknown>[]).map((c) => ({
+            ...c,
+            rpc_url: WELL_KNOWN,
+          })),
+        },
+        { ...first, anchor_addresses: WELL_KNOWN },
+      ];
+      // each alone: two entries with the same labels would be malformed for that reason only
+      for (const entry of hostileEntries) {
+        const h = await verifyReceiptAnchors({ ...receipt, anchors: [entry] }, MAIN, trust(spy));
+        expect(
+          h.signatures.map((x) => [x.proof?.result, x.chains, x.existed_by]),
+          JSON.stringify(Object.keys(entry)),
+        ).toEqual([["malformed", [], null]]);
+      }
       // without chains in the options nothing is read, even with a fetch given
       await verifyReceiptAnchors(receipt, MAIN, { fetch: spy });
       await verifyReceiptAnchors(receipt, MAIN);
@@ -314,6 +317,166 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
     expect(g.signatures.map((s) => [s.signature, s.existed_by])).toEqual([
       ["key_revoked", null],
       ["invalid_signature", null],
+    ]);
+  });
+
+  it("a revoked key lends its anchor only from before its own untrusted_from (review B1)", async () => {
+    // entry 0 by the revoked key (untrusted_from 12-10), entry 1 by a second key revoked here
+    // with untrusted_from 12-01; only entry 1 is anchored, at 12-05: whoever held key 1 from 12-01
+    // could have made and anchored those bytes, so entry 0 is not raised by that anchor
+    const both = byName("valid beside revoked anchored: valid").receipt;
+    const sigs = both["signatures"] as { kid: string }[];
+    const second = sigs[1]?.kid;
+    const keys = (MAIN as { keys: Record<string, unknown>[] }).keys.map((k) =>
+      k["kid"] === second
+        ? {
+            ...k,
+            status: "revoked",
+            untrusted_from: "2026-12-01T00:00:00.000Z",
+            revoked_at: "2026-12-20T00:00:00.000Z",
+          }
+        : k,
+    );
+    const jwks = { ...(MAIN as Record<string, unknown>), keys };
+    const receipt = await anchored(both, [1]);
+    const at = async (t: string) =>
+      verifyReceiptAnchors(
+        receipt,
+        jwks,
+        trust(baseRpc((receipt.anchors as unknown[])[0], t), [
+          { address: ADDR, from: "2026-11-01T00:00:00Z" },
+        ]),
+      );
+    const late = await at("2026-12-05T00:00:00Z");
+    expect(late.signatures.map((s) => [s.signature, s.existed_by])).toEqual([
+      ["key_revoked", "2026-12-05T00:00:00.000Z"],
+      ["key_revoked", "2026-12-05T00:00:00.000Z"],
+    ]);
+    expect((await verifyReceiptSignatures(receipt, jwks, { anchors: late })).result).toBe(
+      "key_revoked",
+    );
+    // the same anchor before key 1's own untrusted_from is lent, and raises both
+    const early = await at("2026-11-30T00:00:00Z");
+    expect(early.signatures.map((s) => [s.signature, s.existed_by])).toEqual([
+      ["key_revoked_anchored_before", "2026-11-30T00:00:00.000Z"],
+      ["key_revoked_anchored_before", "2026-11-30T00:00:00.000Z"],
+    ]);
+  });
+
+  it("fails closed: an on-chain answer that is not a final, matching record from a trusted sender raises nothing", async () => {
+    const receipt = await anchored(revoked, [0]);
+    const anchor = (receipt.anchors as unknown[])[0];
+    const good = baseRpc(anchor, "2026-12-05T00:00:00Z");
+    const patched =
+      (patch: (method: string, result: unknown) => unknown): typeof fetch =>
+      async (url, init) => {
+        const req = JSON.parse(init?.body as string) as { id: number; method: string };
+        const res = (await (await good(url, init)).json()) as { result: unknown };
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: req.id, result: patch(req.method, res.result) }),
+        );
+      };
+    const tx = (over: Record<string, unknown>) =>
+      patched((m, r) => (m === "eth_getTransactionByHash" ? { ...(r as object), ...over } : r));
+    const cases: [string, typeof fetch, string][] = [
+      ["HTTP 500", () => Promise.resolve(new Response("", { status: 500 })), "source_error"],
+      ["a broken answer", patched(() => "0xnot"), "source_error"],
+      ["not final yet", patched((m, r) => (m === "eth_getBlockByNumber" && (r as { number: string }).number === "0x70" ? { number: "0x10" } : r)), "not_final"], // prettier-ignore
+      ["a failed transaction", patched((m, r) => (m === "eth_getTransactionReceipt" ? { ...(r as object), status: "0x0" } : r)), "failed_tx"], // prettier-ignore
+      ["another record", tx({ input: `0x4c524131${"00".repeat(40)}` }), "wrong_data"],
+      ["another sender", tx({ from: OTHER_ADDR }), "wrong_sender"],
+    ];
+    for (const [name, f, result] of cases) {
+      const a = await verifyReceiptAnchors(receipt, MAIN, trust(f));
+      const s = a.signatures[0];
+      expect([s?.chains[0]?.result, s?.signature, s?.existed_by], name).toEqual([
+        result,
+        "key_revoked",
+        null,
+      ]);
+      expect((await verifyReceiptSignatures(receipt, MAIN, { anchors: a })).result, name).toBe(
+        "key_revoked",
+      );
+    }
+  });
+
+  it("raises nothing for a revoked key without a usable untrusted_from", async () => {
+    const receipt = await anchored(revoked, [0]);
+    const f = baseRpc((receipt.anchors as unknown[])[0], "2026-12-05T00:00:00Z");
+    const kid = (revoked["signatures"] as { kid: string }[])[0]?.kid;
+    for (const untrusted of [undefined, null, "2026-12-10", "not a time", 7]) {
+      const keys = (MAIN as { keys: Record<string, unknown>[] }).keys.map((k) => {
+        if (k["kid"] !== kid) return k;
+        const rest = Object.fromEntries(Object.entries(k).filter(([n]) => n !== "untrusted_from"));
+        return untrusted === undefined ? rest : { ...rest, untrusted_from: untrusted };
+      });
+      const jwks = { ...(MAIN as Record<string, unknown>), keys };
+      const a = await verifyReceiptAnchors(receipt, jwks, trust(f));
+      expect([a.signatures[0]?.signature, a.signatures[0]?.existed_by], String(untrusted)).toEqual([
+        "key_revoked",
+        "2026-12-05T00:00:00.000Z",
+      ]);
+    }
+  });
+
+  it("counts a trusted address from its from (inclusive) until its until (exclusive)", async () => {
+    const receipt = await anchored(revoked, [0]);
+    const at = (t: string) => baseRpc((receipt.anchors as unknown[])[0], t);
+    const window = [{ address: ADDR, from: "2026-12-03T00:00:00Z", until: "2026-12-06T00:00:00Z" }];
+    const cases: [string, string][] = [
+      ["2026-12-03T00:00:00Z", "anchored"],
+      ["2026-12-05T23:59:59Z", "anchored"],
+      ["2026-12-06T00:00:00Z", "wrong_sender"],
+      ["2026-12-02T23:59:59Z", "wrong_sender"],
+    ];
+    for (const [t, result] of cases) {
+      const a = await verifyReceiptAnchors(receipt, MAIN, trust(at(t), window));
+      expect([a.signatures[0]?.chains[0]?.result, a.signatures[0]?.signature], t).toEqual([
+        result,
+        result === "anchored" ? "key_revoked_anchored_before" : "key_revoked",
+      ]);
+    }
+  });
+
+  it("takes the earliest anchored block over equal payloads; a failing one is skipped", async () => {
+    // entries 0 (revoked key) and 1 (active key), same payload, each with its own anchor entry
+    const both = byName("valid beside revoked anchored: valid").receipt;
+    const made = await anchored(both, [0, 1]);
+    const [a0, first1] = made.anchors as Record<string, unknown>[];
+    // another period: another record on chain (the same tree, so the proof still holds)
+    const TX1 = `0x${"ce".repeat(32)}`;
+    const a1 = {
+      ...first1,
+      period: "2026-12-03",
+      chains: (first1?.["chains"] as Record<string, unknown>[]).map((c) => ({ ...c, tx: TX1 })),
+    };
+    const receipt = { ...made, anchors: [a0, a1] };
+    // one RPC for both records: the calls of one check run in turn, so a call that names no
+    // transaction (the block reads) belongs to the last one named
+    const f = (fail: string | null): typeof fetch => {
+      let current = TX;
+      return (url, init) => {
+        const call = JSON.parse(init?.body as string) as { params: unknown[] };
+        if (call.params.includes(TX1)) current = TX1;
+        else if (call.params.includes(TX)) current = TX;
+        const one = current;
+        if (one === fail) return Promise.resolve(new Response("", { status: 500 }));
+        return one === TX1
+          ? baseRpc(a1, "2026-12-04T00:00:00Z", TX1)(url, init)
+          : baseRpc(a0, "2026-12-08T00:00:00Z")(url, init);
+      };
+    };
+    const earliest = await verifyReceiptAnchors(receipt, MAIN, trust(f(null)));
+    expect(earliest.signatures.map((s) => [s.signature, s.existed_by])).toEqual([
+      ["key_revoked_anchored_before", "2026-12-04T00:00:00.000Z"],
+      ["valid", "2026-12-04T00:00:00.000Z"],
+    ]);
+    const oneFails = await verifyReceiptAnchors(receipt, MAIN, trust(f(TX1)));
+    expect(
+      oneFails.signatures.map((s) => [s.signature, s.existed_by, s.chains[0]?.result]),
+    ).toEqual([
+      ["key_revoked_anchored_before", "2026-12-08T00:00:00.000Z", "anchored"],
+      ["valid", "2026-12-08T00:00:00.000Z", "source_error"],
     ]);
   });
 
