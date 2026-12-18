@@ -1,11 +1,9 @@
 # VAT information on a receipt
 
-> **Status: implemented on `main`, not yet confirmed on production.** The contract is spec §4.13. A
-> delegated proposal that carries `vat` stores it in the snapshot, so the approval binds it by the
-> snapshot hash. After the action settles, the worker's `vat.info` job computes the block from the
-> rates table shipped with Levyrail and, when a rule row needs it, asks VIES. The receipt shows
-> `vat` as `null`, `{ "status": "pending" }` or the block. This page changes to "live" once a
-> production receipt shows the block.
+> **Status: partly implemented, not live.** The database, worker and receipt parts are on `main`
+> (spec §4.13), but `POST /v1/actions` does not yet pass `vat` on: today a delegated proposal that
+> carries it is accepted and the object is ignored, so every receipt shows `vat: null`. Do not rely
+> on it. This page changes to "live" once a production receipt shows the block.
 
 When an action carries a sale, you can tell Levyrail the facts of that sale and the receipt will
 show, as **information**, which VAT rule row applies and what the tax would be at the rate in a
@@ -63,7 +61,7 @@ without `vat` keeps the snapshot hash it always had.
 
 `receipt.vat` has three shapes, and an older receipt has none (read absent as `null`):
 
-- `null`: the action has no facts, or never executed.
+- `null`: the action has no facts, never executed, or the org's content was erased.
 - `{ "status": "pending" }`: settled, the information block is not made yet. A pending result is
   never shown as a result; show "being worked out", not a rate.
 - A block, the latest version: `outcome` (`domestic`, `reverse_charge`,
