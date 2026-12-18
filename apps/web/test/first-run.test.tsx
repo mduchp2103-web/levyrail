@@ -308,6 +308,7 @@ describe("first run: magic link → workspace → key → first action → recei
     const second = world([B]);
     render(<App client={second.client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as ben@b.example · Sample workspace");
+    fireEvent.click(screen.getAllByRole("link", { name: "Approvals" })[0] as HTMLElement);
     await screen.findByText(/New here\?/);
     fireEvent.click(screen.getAllByRole("link", { name: "Get started" })[0] as HTMLElement);
     await screen.findByRole("heading", { name: "Get started" });
