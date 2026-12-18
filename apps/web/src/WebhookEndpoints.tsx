@@ -272,6 +272,7 @@ export function WebhookEndpoints({
         )}
         {v.load === "ready" && v.endpoints.length > 0 && (
           <Table
+            stack
             caption="Endpoints"
             captionHidden
             columns={columns}

@@ -371,7 +371,14 @@ export function WebhookDeliveries({
         </EmptyState>
       )}
       {v.load === "ready" && v.rows.length > 0 && (
-        <Table caption="Deliveries" captionHidden columns={columns} rows={v.rows} rowKey={keyOf} />
+        <Table
+          stack
+          caption="Deliveries"
+          captionHidden
+          columns={columns}
+          rows={v.rows}
+          rowKey={keyOf}
+        />
       )}
       {v.load === "ready" && v.next !== null && (
         <button
