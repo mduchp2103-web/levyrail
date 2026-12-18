@@ -143,6 +143,16 @@ header .account {
   align-items: center;
   gap: 8px;
 }
+/* In the drawer's foot the Clients toggle is as wide as Sign out under it, not a pill at the
+   end of the row (C12 nit on #1711). */
+.lr-sidebar-foot .client-picker > :first-child {
+  margin-left: 0;
+}
+@media (min-width: 641px) {
+  .lr-sidebar-foot .client-picker > :first-child {
+    flex: 1 1 auto;
+  }
+}
 /* What the open picker shows: in the row on a wider screen, a bottom sheet on a phone. */
 .client-sheet {
   display: inline-flex;
@@ -1042,6 +1052,10 @@ html.no-splash #splash {
   /* Each card is as tall as its own rows, not its neighbour's (C12 O2 on #1718). */
   align-items: start;
 }
+/* The grid gap alone spaces the setup line: a paragraph's own margin would add to it. */
+.overview-setup-failed {
+  margin: 0;
+}
 @media (min-width: 1100px) {
   .overview-lists {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1230,5 +1244,22 @@ html.no-splash #splash {
   #root > .dev-notice {
     position: relative;
     z-index: calc(var(--lr-z-drawer) + 2);
+  }
+  /* Here too the notice is one 40px line, so the drawer can count on its height. */
+  :root:has(#root > .dev-notice) {
+    --lr-above-app: 40px;
+  }
+  #root > .dev-notice > [role="note"] {
+    box-sizing: border-box;
+    height: var(--lr-above-app);
+    overflow: hidden;
+    line-height: 24px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* The open drawer starts under the bar and the notice, so its brand row is whole (C12 S1 on
+     #1725). Without the notice (production) the variable is unset: the bar's height alone. */
+  .lr-app-side:has(nav[data-open]) {
+    padding-top: calc(var(--lr-topbar-height) + var(--lr-above-app, 0px));
   }
 }
