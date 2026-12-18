@@ -1,5 +1,10 @@
 import { cmsUnpublishSnapshot, jcsSha256, normalizeText, uuidv7 } from "@levyrail/contracts";
-import { type PolicyDecision, type PolicyResult, evaluateStored } from "@levyrail/actions-core";
+import {
+  type PolicyDecision,
+  type PolicyResult,
+  cmsUnpublishAdapter,
+  evaluateStored,
+} from "@levyrail/actions-core";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { takeActionQuota } from "../api/limits.js";
 import { offerChatApproval } from "../chat/prompts.js";
@@ -235,8 +240,12 @@ export async function proposeUndo(
   if (o.type !== "cms.publish_post") throw new UndoRefused("type_has_no_undo");
   // §2.2 item 4 before item 5: a live undo is named even when the target is no longer known
   // (an org erased after its undo). The index of 0146 decides races at insert.
-  if (await hasLiveUndo(db, orgId, o.id))
+  if (await hasLiveUndo(db, orgId, o.id)) {
+    // The live undo may be this key's, committed since the first look: its answer, as at insert.
+    const raced = await replay();
+    if (raced !== undefined) return raced;
     throw new ActionError("undo_exists", "the action has a live undo");
+  }
   const target = await readUndoTarget(db, orgId, o.id);
   if (target === null) throw new UndoRefused("no_known_target");
   // A cms_post original has these (actions_target_shape); their absence is a broken invariant.
@@ -322,6 +331,9 @@ export async function proposeUndo(
           sourceDraftDigest,
           snapshotSchema: snapshot.schema,
           snapshotHash: hash,
+          // The type's own plan (ADR-020 §3.2): `rest_readback` only, so the verification needs
+          // that one check and never the `public_url` of a published post (0106).
+          plannedChecks: cmsUnpublishAdapter.verification_plan(snapshot).map((c) => c.check),
           expiresAt: input.expiresAt,
           undoesActionId: o.id,
           proposedByUserId: principal.kind === "person" ? principal.userId : null,
