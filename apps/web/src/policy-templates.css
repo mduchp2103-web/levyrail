@@ -60,3 +60,14 @@
   gap: var(--lr-space-3);
   margin-top: var(--lr-space-4);
 }
+.template-compare {
+  display: grid;
+  gap: var(--lr-space-4);
+  margin: var(--lr-space-4) 0;
+}
+@media (min-width: 960px) {
+  .template-compare {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}
