@@ -250,7 +250,12 @@ const accountColumns = {
 };
 
 /** The providers of which an org holds one live account per host: a site, a guild, a tenant, a store. */
-const PER_HOST: readonly ConnectorProvider[] = ["search_console", "discord", "teams", "woocommerce"];
+const PER_HOST: readonly ConnectorProvider[] = [
+  "search_console",
+  "discord",
+  "teams",
+  "woocommerce",
+];
 
 /**
  * The live account of `orgId` at `provider`, or null. `tx` is inside `withOrg(orgId)`. For
