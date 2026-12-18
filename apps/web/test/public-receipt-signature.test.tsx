@@ -7,7 +7,7 @@
 // - While checking, and after a failure, the line keeps its place; a failure claims nothing and
 //   offers to try again.
 // Two tenants (rule 16): receipts of two orgs on two sites.
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiClient } from "../src/api.js";
@@ -315,8 +315,9 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
       release(keys);
       await Promise.resolve();
     });
-    await settle();
-    expect(note()?.textContent).toBe("This signature does not check out");
+    await waitFor(() => {
+      expect(note()?.textContent).toBe("This signature does not check out");
+    });
     expect(note()?.parentElement).toBe(region);
   });
 
