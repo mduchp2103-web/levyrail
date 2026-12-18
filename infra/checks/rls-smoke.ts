@@ -217,6 +217,12 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "wallet_recheck(uuid)",
   "webhook_delivery_states(uuid, text, integer, timestamp with time zone, text, uuid)",
   "worker_heartbeat(text, text)",
+  "woocommerce_abort_connect(text)",
+  "woocommerce_begin_connect(uuid, uuid, text, text, interval)",
+  "woocommerce_complete_connect(text, uuid, uuid, text, text, bytea, bytea)",
+  "woocommerce_find_connect(text)",
+  "woocommerce_store_pending(text, uuid, text, bytea, bytea)",
+  "woocommerce_take_pending(text)",
 ];
 
 /** The shapes of row-level-security policy text that were reviewed (as PostgreSQL prints them). */
