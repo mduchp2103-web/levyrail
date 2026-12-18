@@ -313,7 +313,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/session/client`                         | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `GET /v1/members`                                 | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
 | `PUT /v1/members/{user_id}/role`                  | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
-| `GET /v1/agents/verified-rate`                    | session | –                   | `planned`     | C3 contract · ADR-016 (§4.18)        |
+| `GET /v1/agents/verified-rate`                    | session | –                   | `implemented` | C3 contract · ADR-016 (§4.18)        |
 | `GET /v1/api-keys`                                | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                               | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                   | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -1823,7 +1823,7 @@ own reads; it never shows a step as done from a guess. An agent that will connec
 (ADR-011a, proposed) holds OAuth tokens rather than an API key: `agent_key` is revisited when that
 lands.
 
-### 4.18 `GET /v1/agents/verified-rate` — each agent's verified rate (ADR-016, `planned`)
+### 4.18 `GET /v1/agents/verified-rate` — each agent's verified rate (ADR-016, `implemented`)
 
 The private dashboard's per-agent numbers (ADR-016). Session only, any person of the org; no CSRF (a
 read). Without a session it is `401`. A key is refused as on the other session routes: an agent key

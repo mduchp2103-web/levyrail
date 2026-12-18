@@ -4352,7 +4352,7 @@
       "get": {
         "operationId": "getAgentVerifiedRates",
         "summary": "Each agent's verified rate over a window, with its counts; never a trust score (session; spec §4.18; ADR-016)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
