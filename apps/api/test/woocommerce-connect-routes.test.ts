@@ -159,7 +159,7 @@ describe("WooCommerce connect routes", () => {
         body: '{"namespaces":["wp/v2"]}',
       });
       const noRest = await start(HOST_A);
-      expect(noRest.status).toBe(503);
+      expect(noRest.status).toBe(422);
       expect(await noRest.text()).toContain("pretty permalinks");
 
       stores.of(HOST_A).readOnly();

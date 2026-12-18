@@ -91,6 +91,13 @@ export function createClient(options: ClientOptions) {
       /** No key (cancel is idempotent by its action): so no automatic resend. */
       cancel: (actionId: string, body?: Body<"cancelAction">) =>
         post<Reply<"cancelAction">>("/v1/actions/{id}/cancel", body, actionId),
+      /**
+       * Propose the undo of an action (spec §4.1b, ADR-020; `planned`): a new action that reverses
+       * it, through approval and verification like any other. An agent key, for its own actions; a
+       * person's key for managed ones. `summary` is shown to the approver. Takes a key, like propose.
+       */
+      undo: (actionId: string, body?: Body<"undoAction">, options: CallOptions = {}) =>
+        post<Reply<"undoAction">>("/v1/actions/{id}/undo", body, actionId, options),
       /** A human key. Approve or reject the snapshot hash the approver was shown. */
       decide: (actionId: string, body: Body<"decideApproval">) =>
         post<Reply<"decideApproval">>("/v1/approvals/{id}/decision", body, actionId),

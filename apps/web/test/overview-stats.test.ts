@@ -55,7 +55,7 @@ describe("Overview KPI row", () => {
     expect(s.finished).toBe(8);
     expect(s.daily).toEqual([6n, 0n, 2n]);
     expect(s.verifiedBp).toBe(7500);
-    expect(s.dailyBp).toEqual([8333n, 5000n]);
+    expect(s.dailyBp).toEqual([8333n, null, 5000n]);
     expect(formatBp(s.verifiedBp ?? 0)).toBe("75.0 %");
   });
 
