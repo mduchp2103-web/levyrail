@@ -181,6 +181,10 @@ RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/prob
 | `internal`                 | 500    | yes       | Unexpected error; no detail is revealed.                          |
 | `cms_unavailable`          | 502    | yes       | `internal`: the CMS draft read failed; nothing was written.       |
 
+**Proposed** (ADR-020 §8, needs maintainer approval): a client may branch on `detail` for two
+values of `invalid_payload` only, `account_mismatch` (F1 §5) and `undo_only_type` (ADR-020 §3.1);
+every other `detail` is text.
+
 Codes of delegated mode (policy, budget, execution token, result report, kill switch, quota) are
 added with their ADRs. Tax-era codes (`quote_*`, `tax_quote_unavailable`, `idempotency_key_reused`,
 …) are not part of v1.

@@ -463,3 +463,19 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   this ADR or of §6 item 1: it gets its own later ADR. Until then such an undo stays live, a second
   undo is refused, and the person reverses by hand in the target system; there is no automatic
   second reverse call (rule 5).
+
+## 8. Amendment A1 (proposed 18/12/2026): the wire form of `undo_only_type`
+
+- Status: **Proposed, needs maintainer approval.** Raised while writing the contract of §6 item 3
+  (levyrail-ops #4: C3 7840958714, C4 7841159602).
+- **Why.** §3.1 says `POST /v1/actions` with a reverse type answers "`422 invalid_payload`, code
+  `undo_only_type`", but the API has no place on the wire where a client may read such a code.
+  `invalid_payload` is answered bare, except `account_mismatch` (F1 §5), which is the problem's
+  `detail`. Api-spec §1.7 says clients never branch on `detail`.
+- **Decision.** `undo_only_type` is carried the way `account_mismatch` is: `422 invalid_payload`
+  whose `detail` is exactly `undo_only_type`. Api-spec §1.7 gains one sentence: "A client may branch
+  on `detail` for two values of `invalid_payload` only: `account_mismatch` (F1 §5) and
+  `undo_only_type` (ADR-020 §3.1); every other `detail` is text." No new problem code, and no second
+  mechanism (`errors[]` stays for `validation_failed`).
+- **When.** The refusal is written with the first reverse type (§6 items 4 and 5), after this
+  amendment is accepted. Until then no type is a reverse type, so nothing changes on the wire.
