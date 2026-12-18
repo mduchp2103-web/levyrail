@@ -99,6 +99,7 @@ async function recordMismatchOfRun(tx: Db, jobId: string): Promise<void> {
           coalesce((select array_agg(distinct v."check" order by v."check")
                       from verification_results v
                      where v.action_id = e.action_id and v.org_id = e.org_id and v.result = 'fail'
+                       and v.job_id = j.id
                        and v.id::text in (select jsonb_array_elements_text(e.data->'results'))),
                    '{}'::text[]) as failed
           from jobs j

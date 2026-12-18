@@ -14,6 +14,7 @@ import {
   outboxEvents,
   recordVerification,
   verificationMismatches,
+  verificationResults,
   withOrg,
 } from "../src/index.js";
 import {
@@ -212,5 +213,40 @@ describePg("the verifier's run records its mismatch (real Postgres)", () => {
     expect([ev?.orgId, (ev?.event as { claimed_by?: string }).claimed_by]).toEqual([da.org, "report"]); // prettier-ignore
     expect(await mismatches(sb.action)).toEqual([]);
     expect(await events(sb.action)).toEqual([]);
+  });
+
+  it("if the mismatch step fails, nothing of the run is stored and the job stays claimed (hard rule 3)", async () => {
+    const a = await succeeded("A");
+    // Test only: the mismatch insert of this one action raises.
+    await pgx.admin.execute(
+      sql.raw(`create function pg_temp_fail_mismatch() returns trigger language plpgsql as $$
+        begin if new.action_id = '${a}'::uuid then raise exception 'injected'; end if; return new; end $$;
+        create trigger fail_mismatch before insert on verification_mismatches
+          for each row execute function pg_temp_fail_mismatch()`),
+    );
+    try {
+      await expect(verify("A", a, [rest("fail"), page("pass")])).rejects.toThrow();
+    } finally {
+      await pgx.admin.execute(
+        sql.raw(
+          "drop trigger fail_mismatch on verification_mismatches; drop function pg_temp_fail_mismatch()",
+        ),
+      );
+    }
+    const results = await pgx.admin
+      .select()
+      .from(verificationResults)
+      .where(eq(verificationResults.actionId, a));
+    const runs = await pgx.admin
+      .select()
+      .from(actionEvents)
+      .where(and(eq(actionEvents.actionId, a), eq(actionEvents.axis, "verification")));
+    const verifyJobs = await pgx.admin
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.actionId, a), eq(jobs.kind, "verify")));
+    expect([results, runs, await mismatches(a), await events(a)]).toEqual([[], [], [], []]);
+    expect(verifyJobs.map((j) => j.status)).toEqual(["claimed"]);
+    expect(await status(a)).not.toBe("FAILED");
   });
 });
