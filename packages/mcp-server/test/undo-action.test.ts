@@ -126,11 +126,16 @@ describe("undo_action", () => {
     expect(calls[1]?.[2]?.idempotencyKey).toBe(f.idempotency_key);
   });
 
-  it("names DENY, and a reply of no known decision is not allowed", async () => {
+  it("names DENY, and a reply of no known decision, or ALLOW, is not allowed", async () => {
     const deny = { ...pending, policy: { version: 3, decision: "DENY" } };
     for (const [reply, note] of [
       [deny, "DENY: do not do this action."],
       [{ action_id: UNDO }, "no decision known: treat as not allowed"],
+      // an undo is never allowed without a person (ADR-020 §2.4): ALLOW is no known decision
+      [
+        { ...pending, policy: { version: 3, decision: "ALLOW" } },
+        "no decision known: treat as not allowed",
+      ],
     ] as const) {
       const r = await call(await connect(stub(() => Promise.resolve(reply)).sdk), {
         action_id: ID,
@@ -138,6 +143,13 @@ describe("undo_action", () => {
       expect(r.isError).toBeFalsy();
       expect(r.content[1]?.text).toContain(note);
     }
+  });
+
+  it("takes the key out of a reply that echoes it", async () => {
+    const echo = { ...pending, echo: AGENT };
+    const r = await call(await connect(stub(() => Promise.resolve(echo)).sdk), { action_id: ID });
+    expect(JSON.stringify(r)).not.toContain(AGENT);
+    expect(r.content[0]?.text).toContain("[redacted]");
   });
 
   it("carries the reason of a not_undoable refusal from the API", async () => {

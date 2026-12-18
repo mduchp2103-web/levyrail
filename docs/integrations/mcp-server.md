@@ -240,9 +240,9 @@ from the tool's input; it goes through approval, execution and verification like
 ADR-020 names the tool `levyrail_undo_action`; it is `undo_action` here, like the six shipped tools,
 which carry no prefix (an MCP client already shows the server's name next to a tool's).
 
-| Tool          | Calls                                              | Input                                                                                                                                                               | Result                                                                                       |
-| ------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `undo_action` | `POST /v1/actions/{id}/undo` (`undoAction`, §4.1b) | `action_id` (UUID), optional `summary` (one line, no control character; 1–500 characters after NFC, which the API checks), optional `idempotency_key`; nothing else | the API's `UndoActionResponse` as JSON, untouched (`action_id`, `policy.decision`, `undoes`) |
+| Tool          | Calls                                              | Input                                                                                                                                                                                                                                 | Result                                                                                       |
+| ------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `undo_action` | `POST /v1/actions/{id}/undo` (`undoAction`, §4.1b) | `action_id` (UUID), optional `summary` (one line: no C0 control character, DEL, U+2028 or U+2029 here; the API checks the rest of its text rule and the length, 1–500 characters after NFC), optional `idempotency_key`; nothing else | the API's `UndoActionResponse` as JSON, untouched (`action_id`, `policy.decision`, `undoes`) |
 
 Rules:
 
@@ -251,7 +251,8 @@ Rules:
    outcome (repeat the same call with the same `idempotency_key`). A key that starts with `user:` is
    a person's, and the SDK refuses it before anything is sent (`invalid_request`).
 2. **Never allowed without a person.** The API's decision for an undo is `REQUIRE_APPROVAL` or
-   `DENY`, never `ALLOW` (ADR-020 §2.4); the note says a person must still decide.
+   `DENY`, never `ALLOW` (ADR-020 §2.4); the note says a person must still decide, and an `ALLOW`
+   reply would get the note for no known decision (treat as not allowed).
 3. **A refusal says why.** `409 not_undoable` carries `reason` (`execution_not_succeeded`, `is_undo`,
    `type_has_no_undo`, `no_known_target`, `agent_must_propose`), and the error JSON of the tool
    carries it too, so the agent can tell its user.

@@ -244,10 +244,12 @@ def _failure(e: Exception, key: str | None) -> dict[str, Any]:
     }
 
 
-def _decision_note(reply: object) -> str:
+def _decision_note(reply: object, undo: bool = False) -> str:
+    """An undo is never allowed without a person (ADR-020 2.4): for one, ALLOW is no decision."""
     policy = reply.get("policy") if isinstance(reply, dict) else None
     decision = policy.get("decision") if isinstance(policy, dict) else None
-    note = _DECISION_NOTE.get(decision) if isinstance(decision, str) else None
+    known = isinstance(decision, str) and not (undo and decision == "ALLOW")
+    note = _DECISION_NOTE.get(decision) if known and isinstance(decision, str) else None
     return f"A proposal is not permission. {note or _NO_DECISION}"
 
 
@@ -399,5 +401,5 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
     # received: whatever its shape, it is the answer, never a failure (the action may exist)
     lines = [_dumps(reply)]
     if name in ("propose_action", "undo_action"):
-        lines.append(_decision_note(reply))
+        lines.append(_decision_note(reply, undo=name == "undo_action"))
     return ToolResult("\n".join(lines), False)

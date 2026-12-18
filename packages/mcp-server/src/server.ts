@@ -52,12 +52,17 @@ const NO_DECISION =
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The note next to a proposal's reply: only one of the three decisions is ever named. */
-function decisionNote(reply: unknown): string {
+/**
+ * The note next to a proposal's reply: only one of the three decisions is ever named. An undo is
+ * never allowed without a person (ADR-020 §2.4), so for one an `ALLOW` is no decision known.
+ */
+function decisionNote(reply: unknown, undo = false): string {
   const policy = isRecord(reply) ? reply.policy : undefined;
   const decision = isRecord(policy) ? policy.decision : undefined;
   const note =
-    typeof decision === "string" && Object.hasOwn(DECISION_NOTE, decision)
+    typeof decision === "string" &&
+    Object.hasOwn(DECISION_NOTE, decision) &&
+    !(undo && decision === "ALLOW")
       ? DECISION_NOTE[decision]
       : undefined;
   return `A proposal is not permission. ${note ?? NO_DECISION}`;
@@ -346,7 +351,7 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
           client.actions.undo(action_id, summary === undefined ? {} : { summary }, {
             idempotencyKey: key,
           }),
-        (reply) => [decisionNote(reply)],
+        (reply) => [decisionNote(reply, true)],
         key,
       );
     },
