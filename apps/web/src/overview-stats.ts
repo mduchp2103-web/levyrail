@@ -12,14 +12,20 @@ const DAY = 86_400_000;
 
 /**
  * The seven UTC days that end with today's, oldest first; today's ends at `now` in whole seconds:
- * the window is echoed back and compared, and §4.18 writes instants in seconds (as #1695).
+ * the window is echoed back and compared, and §4.18 writes instants in seconds (as #1695). In the
+ * first second of a UTC day today's window would be empty (`since == until`), which the API
+ * refuses: the seven days are then the seven whole days before it (Codex V6, #1779).
  */
 export function lastSevenDays(at: Date): RateWindow[] {
   const now = new Date(Math.floor(at.getTime() / 1000) * 1000);
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const today = midnight === now.getTime() ? midnight - DAY : midnight;
   return Array.from({ length: 7 }, (_, i) => {
     const since = today - (6 - i) * DAY;
-    return { since: new Date(since), until: i === 6 ? now : new Date(since + DAY) };
+    return {
+      since: new Date(since),
+      until: i === 6 ? now : new Date(since + DAY),
+    };
   });
 }
 
@@ -31,20 +37,22 @@ export interface WeekSummary {
   /** Verified share of the finished, in basis points; null below MIN_FINISHED (ADR-016 §2.3). */
   readonly verifiedBp: number | null;
   /** Each day's verified share in basis points, oldest first; a day with nothing finished is left out, not 0. */
-  readonly dailyBp: readonly bigint[];
+  /** One position per day, oldest first: null for a day without finished actions (a gap, never
+   * 0), so the sparkline keeps the days where they are (Codex V6, #1779). */
+  readonly dailyBp: readonly (bigint | null)[];
 }
 
 /** Sums the seven daily answers over every agent. */
 export function summarizeWeek(days: readonly VerifiedRates[]): WeekSummary {
   let finished = 0;
   let verified = 0;
-  const dailyBp: bigint[] = [];
+  const dailyBp: (bigint | null)[] = [];
   const daily = days.map((d) => {
     const f = d.agents.reduce((n, a) => n + a.finished, 0);
     const v = d.agents.reduce((n, a) => n + a.verified, 0);
     finished += f;
     verified += v;
-    if (f > 0) dailyBp.push(BigInt(Math.floor((v * 10_000) / f)));
+    dailyBp.push(f > 0 ? BigInt(Math.floor((v * 10_000) / f)) : null);
     return BigInt(f);
   });
   const verifiedBp = finished < MIN_FINISHED ? null : Math.floor((verified * 10_000) / finished);
