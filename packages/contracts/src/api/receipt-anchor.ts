@@ -233,3 +233,60 @@ export const AnchorAddressesResponse = z
   })
   .strict();
 export type AnchorAddressesResponse = z.infer<typeof AnchorAddressesResponse>;
+
+/** `LEVYRAIL_ANCHOR_ADDRESSES`'s size limit, in UTF-16 code units: 100 entries of ~250 characters, with room for spacing. */
+export const MAX_ANCHOR_ADDRESSES_LENGTH = 32_768;
+
+/**
+ * Why a list of anchor addresses is refused. A fixed word, never a value of the list or a parser
+ * message: a log line names only this.
+ */
+export type AnchorAddressListRefusal =
+  | "environment_unknown"
+  | "too_long"
+  | "not_json"
+  | "not_an_array"
+  | "entry_invalid"
+  | "network_not_allowed"
+  | "list_invalid";
+
+/**
+ * `LEVYRAIL_ANCHOR_ADDRESSES` (ADR-023 §5.4), the one parser of the API and the worker (#1651): a
+ * JSON array of {@link AnchorAddressEntry}, at most {@link MAX_ANCHOR_ADDRESSES_LENGTH} characters.
+ * `env` is `LEVYRAIL_ENV`: `production` names mainnets only, `staging` and `development` test
+ * networks only, anything else names none. The entries come back sorted by chain, then `from`, and
+ * checked as the `addresses` of {@link AnchorAddressesResponse}. A list is never trimmed: one entry
+ * the contract refuses refuses the whole list.
+ */
+export function parseAnchorAddressList(
+  raw: string,
+  env: string | undefined,
+):
+  | { readonly ok: true; readonly addresses: AnchorAddressEntry[] }
+  | { readonly ok: false; readonly reason: AnchorAddressListRefusal } {
+  const bad = (reason: AnchorAddressListRefusal) => ({ ok: false, reason }) as const;
+  if (env !== "production" && env !== "staging" && env !== "development")
+    return bad("environment_unknown");
+  if (raw.length > MAX_ANCHOR_ADDRESSES_LENGTH) return bad("too_long");
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return bad("not_json");
+  }
+  if (!Array.isArray(json)) return bad("not_an_array");
+  const entries: AnchorAddressEntry[] = [];
+  for (const item of json as unknown[]) {
+    const e = AnchorAddressEntry.safeParse(item);
+    if (!e.success) return bad("entry_invalid");
+    entries.push(e.data);
+  }
+  // production names mainnets only; every other environment test networks only
+  if (entries.some((e) => ANCHOR_TEST_CHAINS.includes(e.chain) === (env === "production")))
+    return bad("network_not_allowed");
+  entries.sort((a, b) =>
+    a.chain < b.chain ? -1 : a.chain > b.chain ? 1 : Date.parse(a.from) - Date.parse(b.from),
+  );
+  const list = AnchorAddressesResponse.shape.addresses.safeParse(entries);
+  return list.success ? { ok: true, addresses: list.data } : bad("list_invalid");
+}
