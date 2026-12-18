@@ -402,8 +402,11 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-time.lr-time {
-  text-decoration: underline dotted var(--lr-color-border-strong, currentColor);
-  text-underline-offset: 3px;
-  cursor: help;
+/* The hover hint only where hover exists; on touch the exact time is in the hidden text. */
+@media (hover: hover) {
+  time.lr-time {
+    text-decoration: underline dotted var(--lr-color-border-strong, currentColor);
+    text-underline-offset: 3px;
+    cursor: help;
+  }
 }

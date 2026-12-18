@@ -12,6 +12,10 @@ const DAY = 24 * HOUR;
 const words = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n: number) => String(n).padStart(2, "0");
+// What the API sends (RFC 3339, as in packages/contracts/src/events.ts). Date.parse alone also
+// takes "1", "Dec 18" or a time with no zone, and would show them as confident wrong dates.
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const readable = (iso: string) => RFC3339.test(iso) && !Number.isNaN(Date.parse(iso));
 
 const day = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 
@@ -36,11 +40,17 @@ export function relative(iso: string, now: number): string {
   return day(new Date(t));
 }
 
+/**
+ * The exact time is in `title` for mouse users and in visually hidden text for everyone else
+ * (keyboard, touch, screen readers), so "3 hours ago" never stands without its instant.
+ */
 export function Time({ at, now = Date.now() }: { at: string; now?: number }) {
-  if (Number.isNaN(Date.parse(at))) return <span className="lr-time">time unknown</span>;
+  if (!readable(at)) return <span className="lr-time">time unknown</span>;
+  const exact = absoluteUtc(at);
   return (
-    <time className="lr-time" dateTime={at} title={absoluteUtc(at)}>
+    <time className="lr-time" dateTime={at} title={exact}>
       {relative(at, now)}
+      <span className="lr-visually-hidden">, {exact}</span>
     </time>
   );
 }

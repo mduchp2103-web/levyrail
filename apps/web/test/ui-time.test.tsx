@@ -36,17 +36,35 @@ describe("absoluteUtc(): one fixed form, in UTC", () => {
 describe("<Time>", () => {
   it("shows the relative words; the exact time is in dateTime and on hover", () => {
     render(<Time at="2026-12-18T03:41:00Z" now={NOW} />);
-    const t = screen.getByText("3 hours ago");
+    const t = screen.getByText("3 hours ago", { exact: false });
     expect(t.tagName).toBe("TIME");
     expect(t.getAttribute("dateTime")).toBe("2026-12-18T03:41:00Z");
     expect(t.getAttribute("title")).toBe("18 Dec 2026, 03:41 UTC");
     expect(t.className).toContain("lr-time");
   });
 
-  it("an unreadable time says so instead of showing a wrong one", () => {
-    render(<Time at="not a time" now={NOW} />);
-    const t = screen.getByText("time unknown");
-    expect(t.tagName).toBe("SPAN");
-    expect(t.getAttribute("title")).toBeNull();
+  it("keyboard, touch and screen-reader users get the exact time too, not only mouse hover", () => {
+    render(<Time at="2026-12-18T03:41:00Z" now={NOW} />);
+    const t = screen.getByText("3 hours ago", { exact: false });
+    expect(t.textContent).toBe("3 hours ago, 18 Dec 2026, 03:41 UTC");
+    const hidden = t.querySelector(".lr-visually-hidden");
+    expect(hidden?.textContent).toBe(", 18 Dec 2026, 03:41 UTC");
+  });
+
+  it.each(["not a time", "1", "12", "Dec 18", "2026-12-18 06:41", "2026-12-18"])(
+    "%j is not an RFC 3339 time: it says so instead of showing a wrong one",
+    (bad) => {
+      render(<Time at={bad} now={NOW} />);
+      const t = screen.getByText("time unknown");
+      expect(t.tagName).toBe("SPAN");
+      expect(t.getAttribute("title")).toBeNull();
+    },
+  );
+
+  it("offsets other than Z are read as written", () => {
+    render(<Time at="2026-12-18T05:41:00+02:00" now={NOW} />);
+    expect(screen.getByText("3 hours ago", { exact: false }).getAttribute("title")).toBe(
+      "18 Dec 2026, 03:41 UTC",
+    );
   });
 });
