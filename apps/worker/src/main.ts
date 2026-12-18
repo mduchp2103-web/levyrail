@@ -7,6 +7,7 @@ import {
   RoleGuardError,
   type SendWebhook,
   connectorKeyFromEnv,
+  isAppOrigin,
   createPinnedPool,
   kekFromEnv,
   stopFailingEndpoint,
@@ -306,7 +307,7 @@ function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]
  * wait (nothing is sent without a signature, and nothing is closed for a key that may be set later).
  */
 export function webhookSendSettings(
-  config: Pick<WorkerConfig, "devPrivateHosts">,
+  config: Pick<WorkerConfig, "devPrivateHosts"> & Partial<Pick<WorkerConfig, "appOrigin">>,
   env: Readonly<Record<string, string | undefined>>,
   post?: SendWebhook,
 ): WebhookSendSettings | undefined {
@@ -315,6 +316,18 @@ export function webhookSendSettings(
     kek = kekFromEnv(env);
   } catch {
     console.error("worker webhook send: off (LEVYRAIL_PII_KEK is not set or not usable)");
+    return undefined;
+  }
+  // No sender without an address to build `receipt_url` from (AC-B2): like a missing key, said once,
+  // and the deliveries wait. A delivery closed `retry` for it would run out its 24 hours and count
+  // toward switching a customer's endpoint off for a fault that is the operator's.
+  if (
+    config.appOrigin !== undefined &&
+    (config.appOrigin === null || !isAppOrigin(config.appOrigin))
+  ) {
+    console.error(
+      "worker webhook send: off (LEVYRAIL_APP_ORIGIN is not set or is not https://<host>, no path and no trailing slash)",
+    );
     return undefined;
   }
   const send = post ?? webhookPoster({ devPrivateHosts: new Set(config.devPrivateHosts), env });
@@ -327,7 +340,10 @@ export function webhookSendSettings(
       );
     return off;
   };
-  return { run: (db) => sendWebhooks({ db, kek, send, stop }) };
+  // `appOrigin` is set by `loadConfig` (a string or `null`); a caller that leaves it out (tests of
+  // the stop check) gets the stored event as it is.
+  const appOrigin = config.appOrigin === undefined ? {} : { appOrigin: config.appOrigin };
+  return { run: (db) => sendWebhooks({ db, kek, send, stop, ...appOrigin }) };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */
