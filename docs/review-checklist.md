@@ -161,6 +161,10 @@ finding. Items grow from `docs/escapes.md`.
       day, month, window) pin its clock, or read the database clock and derive the expectation,
       and was it run with the clock at each edge of the window (escape of #1619,
       docs/escapes/2026-12-18-1619-anchor-pass-midnight-window.md)?
+- [ ] Does a test that reads cluster-wide state (`pg_roles`, memberships, grants, databases) read
+      only what its claim means (direct grants, not inherited privilege; roles it created), and was
+      it run together with the db suite, not only on its own (escape of #1438,
+      docs/escapes/2026-12-18-1438-privileges-inherited-grant-race.md)?
 
 ## 10. Known bug patterns
 
