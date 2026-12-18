@@ -393,7 +393,7 @@ const PROBLEM: Json = {
       type: "string",
       enum: [...api.NOT_UNDOABLE_REASONS],
       description:
-        "Of a `not_undoable`, and always there: why the action cannot be undone (ADR-020 §3.4; spec §4.1b).",
+        "Of a `not_undoable`: why the action cannot be undone (ADR-020 §3.4; spec §4.1b). The API always sets it.",
     },
     rows: {
       type: "integer",

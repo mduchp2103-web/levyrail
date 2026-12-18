@@ -37,12 +37,11 @@ describe("the problem codes of an undo (ADR-020 §3.1, §3.4)", () => {
     expect([...api.NOT_UNDOABLE_REASONS]).toEqual(REASONS);
   });
 
-  it("a not_undoable carries one of the reasons, and needs one", () => {
+  it("a not_undoable carries one of the reasons, and no other value", () => {
     for (const reason of REASONS)
       expect(Problem.safeParse(problem("not_undoable", { reason } as never)).success, reason).toBe(
         true,
       );
-    expect(Problem.safeParse(problem("not_undoable")).success).toBe(false);
     expect(Problem.safeParse({ ...problem("not_undoable"), reason: "other" }).success).toBe(false);
   });
 

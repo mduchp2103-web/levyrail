@@ -1344,7 +1344,7 @@ export interface components {
             /** @description Of a `wallet_limit_exceeded`: which limit the payment broke, `per_payment`, `per_day` or `per_month`. */
             limit?: string;
             /**
-             * @description Of a `not_undoable`, and always there: why the action cannot be undone (ADR-020 §3.4; spec §4.1b).
+             * @description Of a `not_undoable`: why the action cannot be undone (ADR-020 §3.4; spec §4.1b). The API always sets it.
              * @enum {string}
              */
             reason?: "execution_not_succeeded" | "is_undo" | "type_has_no_undo" | "no_known_target" | "agent_must_propose";
