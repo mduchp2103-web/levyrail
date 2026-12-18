@@ -630,6 +630,29 @@ settles nothing.
   id, the address, `from` and `until`. The same list is in the spec document and the libraries'
   README. The libraries never fetch it on their own (as ADR-018 §6).
 
+  **Where the list comes from (amendment, PR 5b, agreed with C4 in 7785509986).** From the
+  environment, not a table: it changes a few times a year, and a table would be a migration for
+  that. `LEVYRAIL_ANCHOR_ADDRESSES` is a JSON array of `{chain, address, from, until}`, with the
+  **same value on the API and the worker**. It is not a secret and not a trust input: the libraries
+  take the addresses they trust only from their options.
+  1. **Entries are never removed.** A receipt anchored from a retired address must stay explainable,
+     so a closed entry keeps its `from` and `until` for ever, and the runbook says "never delete an
+     entry; close it with `until`". The API serves the list sorted by chain, then `from`, and
+     refuses it whole (503, `no-store`, a log line with a reason and no value) when it does not
+     meet the contract: windows of one chain overlapping, a second open entry for a chain, an
+     address of the wrong family, `until` not after `from`, a chain off the closed list, or a key
+     the contract does not name. It never trims a list to what looks right.
+  2. **The worker's check is the gate.** The worker anchors on a chain only when the address derived
+     from that chain's key equals that chain's open entry. A test has them differ; the log line
+     names the chain only, never an address or anything of the key. (C1, with the worker start-up
+     check of PR 4.) The API does not try to detect a mismatch with the worker.
+  3. **Network by environment, on both services.** With `LEVYRAIL_ENV` exactly `production` only
+     mainnet CAIP-2 ids are accepted; with `staging` or `development` only the test networks; any
+     other value serves nothing. An unknown CAIP-2 id is refused. The API does this in PR 5b; the
+     worker's half is C1's (the worker does not read the variable before that PR).
+  4. **Setting the same value on both services is a deploy step of the maintainer** (Render), in the
+     numbered steps of `docs/runbook/anchor-wallets.md` §6.
+
 ## 6. Database (a `need-migration` for C1)
 
 The exact shape is C1's. This is what the rest of this ADR relies on.
