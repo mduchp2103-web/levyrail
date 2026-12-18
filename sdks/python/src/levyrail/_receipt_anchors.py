@@ -119,12 +119,81 @@ class _Absent:
 _ABSENT: Any = _Absent()
 
 
-def _snapshot_of(receipt: Any, jwks: Any, issuer: str | None) -> str | None:
-    """Canonical JSON (keys sorted) of the inputs a raise rests on; None when they cannot be
-    written (a cycle, a value JSON has no form for, too deep), and then nothing is raised."""
+class _Uncopyable(Exception):
+    pass
+
+
+_SCALARS = (str, int, float, bool, type(None))
+
+
+def _copy(x: Any, depth: int = 0, memo: dict[int, Any] | None = None) -> Any:
+    """A private copy of a decoded JSON value, of exact built-in types only; a cycle is kept as a
+    cycle. Anything else (a subclass, a set, an object with its own methods) or deeper than 64
+    raises `_Uncopyable`: no caller code runs while the copy is read."""
+    if depth > 64:
+        raise _Uncopyable
+    t = type(x)
+    if t in _SCALARS or x is _ABSENT:
+        return x
+    memo = {} if memo is None else memo
+    if id(x) in memo:
+        return memo[id(x)]
+    if t is list:
+        items: list[Any] = []
+        memo[id(x)] = items
+        items.extend(_copy(y, depth + 1, memo) for y in list.__iter__(x))
+        return items
+    if t is tuple:
+        return tuple(_copy(y, depth + 1, memo) for y in tuple.__iter__(x))
+    if t is dict:
+        out: dict[str, Any] = {}
+        memo[id(x)] = out
+        for k, v in dict.items(x):
+            if type(k) is not str:
+                raise _Uncopyable
+            out[k] = _copy(v, depth + 1, memo)
+        return out
+    raise _Uncopyable
+
+
+@dataclass(frozen=True)
+class FrozenInputs:
+    """A private copy of what a check reads, taken once at entry: the receipt's `signatures` and
+    `anchors`, and the JWKS. Every later step reads only this copy, so caller code that runs
+    meanwhile (a `post` callback, another thread) cannot change what is checked (Codex
+    CX15-1664). A part that cannot be copied reads as absent, and `complete` is False: then
+    nothing is raised."""
+
+    signatures: Any
+    anchors: Any
+    jwks: Any
+    complete: bool
+
+
+def frozen_inputs(receipt: Any, jwks: Any) -> FrozenInputs:
+    complete = True
+
+    def copy(x: Any) -> Any:
+        nonlocal complete
+        try:
+            return _copy(x)
+        except (_Uncopyable, RecursionError):
+            complete = False
+            return _ABSENT
+
+    return FrozenInputs(
+        copy(_own(receipt, "signatures")), copy(_own(receipt, "anchors")), copy(jwks), complete
+    )
+
+
+def _snapshot_of(inputs: FrozenInputs, issuer: str | None) -> str | None:
+    """Canonical JSON (keys sorted) of the copied inputs a raise rests on; None when they are not
+    complete or cannot be written (a value JSON has no form for), and then nothing is raised."""
+    if not inputs.complete:
+        return None
     try:
         return json.dumps(
-            [_own(receipt, "signatures"), _own(receipt, "anchors"), jwks, issuer],
+            [inputs.signatures, inputs.anchors, inputs.jwks, issuer],
             sort_keys=True,
             default=lambda x: None if x is _ABSENT else _unwritable(x),
         )
@@ -137,19 +206,24 @@ def _unwritable(x: Any) -> Any:
 
 
 def anchored_before_of(
-    anchors: Any, receipt: Any, jwks: Any, expected_issuer: str | None = LEVYRAIL_ISSUER
+    anchors: Any,
+    receipt: Any,
+    jwks: Any,
+    expected_issuer: str | None = LEVYRAIL_ISSUER,
+    inputs: FrozenInputs | None = None,
 ) -> tuple[bool, ...]:
     """For `verify_receipt_signatures`: which entries of `signatures[]` are
     `key_revoked_anchored_before`. `anchors` must be what `verify_receipt_anchors` returned for this
-    same receipt and JWKS object; anything else raises TypeError (the caller's error). If the
-    receipt's signatures or anchors, the JWKS or the issuer changed since, the evidence is stale and
-    nothing is raised (Codex CX15-1664)."""
+    same receipt and JWKS object; anything else raises TypeError (the caller's error). `inputs` is
+    the copy the verdict reads (by default one taken now): if it differs from what the check read
+    (the receipt's signatures or anchors, the JWKS or the issuer changed since), the evidence is
+    stale and nothing is raised (Codex CX15-1664)."""
     made = _ISSUED.get(anchors) if isinstance(anchors, ReceiptAnchorsVerdict) else None
     if made is None or made[0] is not receipt or made[1] is not jwks:
         raise TypeError(
             "anchors is the result of verify_receipt_anchors for this same receipt and jwks"
         )
-    now = _snapshot_of(receipt, jwks, expected_issuer)
+    now = _snapshot_of(frozen_inputs(receipt, jwks) if inputs is None else inputs, expected_issuer)
     return made[3] if now is not None and now == made[2] else ()
 
 
@@ -294,10 +368,12 @@ def verify_receipt_anchors(
     `key_revoked_anchored_before`. Raises ImportError without `levyrail[verify]`, as
     `verify_receipt` does."""
     trust = _trust_of(chains, post, timeout)
-    # what a raise rests on, before any read: changed by the end of this call, nothing is raised
-    start = _snapshot_of(receipt, jwks, expected_issuer)
+    # one private copy at entry; every step below reads it, never the caller's objects
+    inputs = frozen_inputs(receipt, jwks)
+    snapshot = _snapshot_of(inputs, expected_issuer)
+    keys = inputs.jwks if inputs.jwks is not _ABSENT else None
     cache: dict[str, AnchorChainVerdict] = {}
-    raw_signatures, raw_anchors = _own(receipt, "signatures"), _own(receipt, "anchors")
+    raw_signatures, raw_anchors = inputs.signatures, inputs.anchors
     signatures = raw_signatures[:1000] if isinstance(raw_signatures, list) else []
     anchors = raw_anchors[:1000] if isinstance(raw_anchors, list) else []
 
@@ -305,7 +381,7 @@ def verify_receipt_anchors(
     for raw in signatures:
         jws = _own(raw, "jws")
         v = verify_receipt(
-            jws if isinstance(jws, str) else "", jwks, expected_issuer=expected_issuer
+            jws if isinstance(jws, str) else "", keys, expected_issuer=expected_issuer
         )
         version, kid = _own(raw, "receipt_version"), _own(raw, "kid")
         mine = [
@@ -332,9 +408,6 @@ def verify_receipt_anchors(
         part = jws.split(".")[1] if isinstance(jws, str) and v.kid is not None else None
         rows.append(_Row(v.result, v.kid, part, proof, tuple(checks)))
 
-    # every read is done: changed since the start, or not writable, and nothing is raised
-    end = _snapshot_of(receipt, jwks, expected_issuer)
-    snapshot = start if start is not None and start == end else None
     out: list[SignatureAnchors] = []
     raised: list[bool] = []
 
@@ -344,7 +417,7 @@ def verify_receipt_anchors(
         from before its own `untrusted_from`; from then on its holder may have made the bytes."""
         if other.signature != "key_revoked":
             return True
-        start = _untrusted_from(jwks, other.kid)
+        start = _untrusted_from(keys, other.kid)
         at = _rfc3339_ms(c.block_time) if c.block_time is not None else None
         return start is not None and at is not None and at < start
 
@@ -370,7 +443,7 @@ def verify_receipt_anchors(
                     existed = c
                 if lends(other, c) and earlier(c, trusted):
                     trusted = c
-        untrusted = _untrusted_from(jwks, row.kid) if row.signature == "key_revoked" else None
+        untrusted = _untrusted_from(keys, row.kid) if row.signature == "key_revoked" else None
         trusted_ms = _rfc3339_ms(trusted.block_time) if trusted is not None else None
         before = (
             snapshot is not None

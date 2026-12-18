@@ -788,7 +788,8 @@ def _move_untrusted_from(_r: dict[str, Any], j: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("change", [_move_untrusted_from, _replace_jws, _drop_anchors])
 def test_stale_evidence_raises_nothing(change: Any) -> None:
-    """Codex CX15-1664: inputs changed after, or during, the check raise nothing."""
+    """Codex CX15-1664: the result is bound to the inputs at entry. Inputs changed after the
+    check raise nothing; a change during the check, or during the verdict, is not read."""
 
     def fresh() -> tuple[dict[str, Any], dict[str, Any]]:
         return copy.deepcopy(anchored(REVOKED, [0])), copy.deepcopy(MAIN)
@@ -816,9 +817,74 @@ def test_stale_evidence_raises_nothing(change: Any) -> None:
         return got
 
     a = verify_receipt_anchors(receipt, jwks, chains=trust(), post=mutating)
-    # the result itself is not raised either (C13 delta read of #1664)
-    assert "key_revoked_anchored_before" not in [x.signature for x in a.signatures]
+    assert done, "the change ran between the reads"
+    # the result is the one for the inputs at entry: the change is not read
+    u_receipt, u_jwks = fresh()
+    untouched = verify_receipt_anchors(
+        u_receipt,
+        u_jwks,
+        chains=trust(),
+        post=base_rpc(u_receipt["anchors"][0], "2026-12-05T00:00:00Z"),
+    )
+    assert a.signatures == untouched.signatures
+    # and the verdict on the changed inputs does not take it
     assert verify_receipt_signatures(receipt, jwks, anchors=a).result != (
+        "key_revoked_anchored_before"
+    )
+
+
+@pytest.mark.parametrize("change", [_move_untrusted_from, _replace_jws, _drop_anchors])
+def test_the_verdict_reads_its_copy_from_entry(
+    change: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex CX15-1664: caller code that changes the inputs while the verdict runs (another
+    thread, here a wrapped `verify_receipt`) is not read: the verdict is the one for the inputs
+    at entry, never a mix of before and after."""
+    import levyrail._receipt_verdict as rv
+    from levyrail._verify_receipt import verify_receipt as real
+
+    def fresh() -> tuple[dict[str, Any], dict[str, Any]]:
+        return copy.deepcopy(anchored(REVOKED, [0])), copy.deepcopy(MAIN)
+
+    u_receipt, u_jwks = fresh()
+    post = base_rpc(u_receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    ua = verify_receipt_anchors(u_receipt, u_jwks, chains=trust(), post=post)
+    untouched = verify_receipt_signatures(u_receipt, u_jwks, anchors=ua)
+    assert untouched.result == "key_revoked_anchored_before"
+
+    receipt, jwks = fresh()
+    a = verify_receipt_anchors(receipt, jwks, chains=trust(), post=post)
+    done: list[bool] = []
+
+    def changing(*args: Any, **kwargs: Any) -> Any:
+        if not done:
+            done.append(True)
+            change(receipt, jwks)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(rv, "verify_receipt", changing)
+    assert verify_receipt_signatures(receipt, jwks, anchors=a) == untouched
+    assert done
+
+
+class _Loud(dict):  # type: ignore[type-arg]
+    """A mapping with its own methods: caller code the copy must not run."""
+
+    def items(self) -> Any:
+        raise AssertionError("caller code ran")
+
+
+def test_inputs_that_cannot_be_copied_raise_nothing_and_never_throw() -> None:
+    receipt, jwks = copy.deepcopy(anchored(REVOKED, [0])), copy.deepcopy(MAIN)
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    odd = {**receipt, "signatures": [_Loud(receipt["signatures"][0])]}
+    a = verify_receipt_anchors(odd, jwks, chains=trust(), post=post)
+    assert a.signatures == ()
+    assert verify_receipt_signatures(odd, jwks, anchors=a).result == "malformed"
+    keys = {**jwks, "extra": {1, 2}}
+    k = verify_receipt_anchors(receipt, keys, chains=trust(), post=post)
+    assert "key_revoked_anchored_before" not in [x.signature for x in k.signatures]
+    assert verify_receipt_signatures(receipt, keys, anchors=k).result != (
         "key_revoked_anchored_before"
     )
 

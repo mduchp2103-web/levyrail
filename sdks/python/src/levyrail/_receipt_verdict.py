@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Hashable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Literal
 
@@ -21,7 +21,10 @@ from levyrail._canonical import canonical_bytes
 from levyrail._receipt_anchors import (
     AnchoredSignatureResult,
     ReceiptAnchorsVerdict,
+    _copy,
+    _Uncopyable,
     anchored_before_of,
+    frozen_inputs,
 )
 from levyrail._receipt_payload import SIGNED_RECEIPT_V2
 from levyrail._verify_receipt import LEVYRAIL_ISSUER, verify_receipt
@@ -363,6 +366,10 @@ def _best_of(xs: list[_Checked]) -> _Checked:
     return best
 
 
+#: A receipt that could not be copied.
+_ABSENT_RECEIPT: Any = object()
+
+
 def verify_receipt_signatures(
     receipt: Any,
     jwks: Any,
@@ -384,16 +391,29 @@ def verify_receipt_signatures(
     it, a revoked key's signature whose payload was anchored before the key's `untrusted_from` is
     `key_revoked_anchored_before` (ADR-023 §4.3); without it, that signature stays `key_revoked`.
     Any other value raises TypeError."""
-    raised = () if anchors is None else anchored_before_of(anchors, receipt, jwks, expected_issuer)
-    verdict = _verdict_with(receipt, jwks, expected_issuer, raised)
-    # stale by the end of the verdict (inputs changed meanwhile): nothing is raised
-    if (
-        any(raised)
-        and anchors is not None
-        and not any(anchored_before_of(anchors, receipt, jwks, expected_issuer))
-    ):
-        return _verdict_with(receipt, jwks, expected_issuer, ())
-    return verdict
+    # one private copy at entry, which the whole verdict reads: caller code running meanwhile
+    # (another thread) cannot change it (Codex CX15-1664). A receipt that cannot be copied is out
+    # of form; a JWKS that cannot be copied gives no key.
+    try:
+        r: Any = _copy(receipt)
+    except (_Uncopyable, RecursionError):
+        r = _ABSENT_RECEIPT
+    try:
+        j: Any = _copy(jwks)
+    except (_Uncopyable, RecursionError):
+        j = None
+    # the raise holds only if the copy is what `verify_receipt_anchors` read for this receipt
+    inputs = frozen_inputs(r, j)
+    if r is _ABSENT_RECEIPT or (j is None and jwks is not None):
+        inputs = replace(inputs, complete=False)
+    raised = (
+        ()
+        if anchors is None
+        else anchored_before_of(anchors, receipt, jwks, expected_issuer, inputs)
+    )
+    if r is _ABSENT_RECEIPT:
+        return ReceiptVerdict("malformed", None, None)
+    return _verdict_with(r, j, expected_issuer, raised)
 
 
 def _verdict_with(
