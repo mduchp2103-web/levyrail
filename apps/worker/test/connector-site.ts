@@ -19,6 +19,8 @@ export const PROVIDER_HOSTS = [
   "a-shop.myshopify.com",
   "b-shop.myshopify.com",
   "evil.myshopify.com",
+  "us19.api.mailchimp.com",
+  "us2.api.mailchimp.com",
 ] as const;
 
 export type Answer =
