@@ -18,14 +18,17 @@ export interface BoundedGetOptions {
   readonly headers?: Readonly<Record<string, string>>;
   /**
    * Response headers to return, by lower-case name, from the final answer (2xx or not). Only these
-   * are returned, each as one string; a header that is absent or repeated is left out. Default:
+   * are returned, each as one string; a header that is absent or sent more than once is left out
+   * (never joined). Default:
    * none, and the result has no `headers` field.
    */
   readonly keepHeaders?: readonly string[];
   /**
    * A `GET` only: read at most this many bytes of a final answer outside 200–299 and return them as
-   * `body` of its `http_error` (a provider's error code tells one refusal from another). A longer
-   * body is not returned (`body: null`) and is not an error. Default: the body is not read.
+   * `body` of its `http_error` (a provider's error code tells one refusal from another), never more
+   * than `maxBytes`. A longer body, or one cut off or still arriving at the deadline, is not
+   * returned (`body: null`) and is not an error: the status stands. A whole number, 0 or more, else
+   * the call throws. Default: the body is not read.
    */
   readonly errorBodyBytes?: number;
   /** Development CA (tests, local stack); refused outside LEVYRAIL_ENV=development. */
@@ -125,8 +128,10 @@ function kept(res: IncomingMessage, names: readonly string[] | undefined) {
   if (names === undefined) return {};
   const headers: Record<string, string> = {};
   for (const name of names) {
-    const v = res.headers[name.toLowerCase()];
-    if (typeof v === "string") headers[name.toLowerCase()] = v;
+    // `headersDistinct`: Node joins a repeated header into one string ("1, 999") in `headers`, and a
+    // caller reading the first number of it would read a value the server did not send alone.
+    const v = res.headersDistinct[name.toLowerCase()];
+    if (v?.length === 1 && v[0] !== undefined) headers[name.toLowerCase()] = v[0];
   }
   return { headers };
 }
@@ -188,6 +193,9 @@ async function bounded(
   if (opts.ca !== undefined && !development) throw new Error("dev_ca_outside_development");
   if (opts.headers !== undefined && opts.maxRedirects !== 0)
     throw new Error("headers_need_no_redirect");
+  const cap = opts.errorBodyBytes;
+  if (cap !== undefined && !(Number.isSafeInteger(cap) && cap >= 0))
+    throw new Error("error_body_bytes_invalid");
   const signal = AbortSignal.timeout(opts.timeoutMs ?? 10_000);
   const maxBytes = opts.maxBytes ?? 2 * 1024 * 1024;
   const lookup = opts.lookup ?? ((h: string) => dnsLookup(h, { all: true }));
@@ -274,17 +282,23 @@ async function bounded(
         continue;
       }
       if (form === null && (status < 200 || status >= 300)) {
-        const cap = opts.errorBodyBytes;
         let body: { body?: Buffer | null } = {};
         if (cap !== undefined) {
+          // Never more than the size cap of a read, whatever the caller asked.
+          const limit = Math.min(cap, maxBytes);
           const chunks: Buffer[] = [];
           let bytes = 0;
-          for await (const chunk of res as AsyncIterable<Buffer>) {
-            bytes += chunk.length;
-            if (bytes > cap) break;
-            chunks.push(chunk);
+          try {
+            for await (const chunk of res as AsyncIterable<Buffer>) {
+              bytes += chunk.length;
+              if (bytes > limit) break;
+              chunks.push(chunk);
+            }
+          } catch {
+            // A body cut off or stalled to the deadline: the status is known, the body is not.
+            bytes = Number.POSITIVE_INFINITY;
           }
-          body = { body: bytes > cap ? null : Buffer.concat(chunks) };
+          body = { body: bytes > limit ? null : Buffer.concat(chunks) };
         }
         res.destroy();
         return {

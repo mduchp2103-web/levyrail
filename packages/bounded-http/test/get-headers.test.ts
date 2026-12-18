@@ -65,7 +65,16 @@ describe("boundedGet: kept headers and the error body", () => {
       else if (path === "/denied")
         res.writeHead(401, { date: DATE }).end('{"code":"woocommerce_rest_authentication_error"}');
       else if (path === "/long") res.writeHead(403).end("x".repeat(40));
-      else if (path === "/endless") {
+      else if (path === "/twice")
+        res.writeHead(200, { date: DATE, "x-wp-totalpages": ["1", "999"] }).end("[]");
+      else if (path === "/stalled") {
+        // The headers and a part of the body, then nothing until the reader gives up.
+        res.writeHead(401);
+        res.write('{"code":');
+      } else if (path === "/reset") {
+        res.writeHead(403);
+        res.write('{"code":', () => res.destroy());
+      } else if (path === "/endless") {
         // A body that never ends: only a reader that stops at its cap returns.
         res.writeHead(403);
         const tick = setInterval(() => res.write("x".repeat(64)), 5);
@@ -150,5 +159,42 @@ describe("boundedGet: kept headers and the error body", () => {
       "application/json",
     );
     expect(r).toMatchObject({ kind: "error", error: "http_error", status: 403, body: null });
+  });
+
+  it("leaves out a header sent twice, never joined", async () => {
+    const r = await boundedGet(
+      url("/twice"),
+      { ...dev, ca: cert, keepHeaders: ["date", "x-wp-totalpages"] },
+      "application/json",
+    );
+    expect(r.kind === "response" ? r.headers : "not a response").toEqual({ date: DATE });
+  });
+
+  it("keeps the status of an error whose body stalls or is cut off", async () => {
+    const stalled = await boundedGet(
+      url("/stalled"),
+      { ...dev, ca: cert, timeoutMs: 500, errorBodyBytes: 4096 },
+      "application/json",
+    );
+    expect(stalled).toMatchObject({ kind: "error", error: "http_error", status: 401, body: null });
+    const reset = await boundedGet(
+      url("/reset"),
+      { ...dev, ca: cert, errorBodyBytes: 4096 },
+      "application/json",
+    );
+    expect(reset).toMatchObject({ kind: "error", error: "http_error", status: 403, body: null });
+  });
+
+  it("refuses a cap that is not a whole number, and never reads past the read's size cap", async () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5])
+      await expect(
+        boundedGet(url("/long"), { ...dev, ca: cert, errorBodyBytes: bad }, "application/json"),
+      ).rejects.toThrow("error_body_bytes_invalid");
+    const capped = await boundedGet(
+      url("/long"),
+      { ...dev, ca: cert, maxBytes: 39, errorBodyBytes: 4096 },
+      "application/json",
+    );
+    expect(capped).toMatchObject({ kind: "error", error: "http_error", status: 403, body: null });
   });
 });
