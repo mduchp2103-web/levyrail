@@ -45,9 +45,9 @@ export interface PolicyTemplateCatalog {
 export const TEMPLATES_PATH = "/policy/templates";
 
 /**
- * `PUT /v1/policy` is `planned` (spec §4.5b): the screen, its link and its title exist only when
- * the build flag `VITE_POLICY_TEMPLATES` is "1", so the route is never asked while it is off.
- * Read on each call, not at import.
+ * `PUT /v1/policy` is implemented (spec §4.5b). The screen, its link and its title still exist only
+ * when the build flag `VITE_POLICY_TEMPLATES` is "1", until the maintainer turns it on; while it is
+ * off the route is never asked. Read on each call, not at import.
  */
 export const templatesOn = (): boolean => import.meta.env.VITE_POLICY_TEMPLATES === "1";
 
