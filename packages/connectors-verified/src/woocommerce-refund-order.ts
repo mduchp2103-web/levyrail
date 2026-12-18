@@ -114,7 +114,9 @@ export const woocommerceRefundOrderAdapter: Adapter = {
     const amount = p.amount;
     if (!isObj(amount) || typeof amount.currency !== "string") return [];
     if (microsToMinor(amount.amount_micros, amount.currency) === null) return [];
-    if (typeof p.store !== "string" || typeof p.order_id !== "string") return [];
+    // Both end up in a URL: re-check their form here, as prepare did.
+    if (typeof p.store !== "string" || !isWooStore(p.store)) return [];
+    if (typeof p.order_id !== "string" || !WOO_ORDER_ID.test(p.order_id)) return [];
     const params: WooRefundReadParams = {
       provider: "woocommerce",
       store: p.store,
@@ -173,7 +175,9 @@ const validPlan = (p: Partial<WooRefundReadParams> | null): p is WooRefundReadPa
   typeof p === "object" &&
   p.provider === "woocommerce" &&
   typeof p.store === "string" &&
+  isWooStore(p.store) &&
   typeof p.order?.id === "string" &&
+  WOO_ORDER_ID.test(p.order.id) &&
   typeof p.amount_micros === "string" &&
   typeof p.currency === "string" &&
   microsToMinor(p.amount_micros, p.currency) !== null;
@@ -263,6 +267,9 @@ export function judgeWooRefund(
 
   const reported = read.context.reported_object_id;
   if (reported !== null) {
+    // The id came from the agent and is a path segment of the read: a form that is not a refund id
+    // is never looked up (the port refuses to send it, and this answers the same).
+    if (!WOO_REFUND_ID.test(reported)) return unknown("malformed");
     const o = read.objects.find((x) => x.id === reported);
     // The agent named a refund that is not among this order's: say so.
     return o === undefined ? unknown("reported_not_in_payment") : result(judge(o), o, "reported");
@@ -272,12 +279,18 @@ export function judgeWooRefund(
   // amount, can be this one. A refund of another amount or an older one is not a candidate; it is not
   // a mismatch of this action either. The order's currency is the order's, not a refund's: it is
   // judged first, so a refund list of another currency is a mismatch, not "not found".
-  const mine = read.objects.filter((o) => o.order_id === p.order.id);
+  // The list is read by the order's own path, so a refund of another order in it, or an id of the
+  // wrong form, means the store's answer is broken: unknown, never "not found" and never a currency
+  // mismatch built on an object that cannot be named in evidence.
+  for (const o of read.objects) {
+    if (o.order_id !== p.order.id || !WOO_REFUND_ID.test(o.id))
+      return unknown("malformed", o, "search");
+  }
+  const mine = read.objects;
   const other = mine.find((o) => o.order_currency !== p.currency);
   if (other !== undefined) return result({ kind: "mismatch", failed: "currency" }, other, "search");
   const candidates: [WooRefundObject, Verdict][] = [];
   for (const o of mine) {
-    if (!WOO_REFUND_ID.test(o.id)) return unknown("malformed", o, "search");
     const amount = parseMicrosStrict(o.amount);
     if (amount === null) return unknown("malformed", o, "search");
     if (amount !== approved) continue;

@@ -97,6 +97,32 @@ describe("the WooCommerce judge's evidence is a valid receipt result", () => {
     }
   });
 
+  it("search mode: a bad id or another order's refund is malformed, whatever else is wrong with it", () => {
+    const search = (objects: WooRefundObject[]) =>
+      judgeWooRefund(params, {
+        result: "ok",
+        context: { token_issued_at: T0, reported_object_id: null },
+        objects,
+        truncated: false,
+      });
+    const cases = [
+      // wrong currency AND an id of the wrong form: the evidence must still parse (it names no object)
+      search([refund({ id: "012", order_currency: "USD" })]),
+      search([refund({ id: "9001", order_id: "999" })]),
+      judgeWooRefund(params, {
+        result: "ok",
+        context: { token_issued_at: T0, reported_object_id: "../../products/1" },
+        objects: [refund()],
+        truncated: false,
+      }),
+    ];
+    for (const j of cases) {
+      expect(j.result).toBe("unknown");
+      expect(j.evidence.error).toBe("malformed");
+      expect(Result.safeParse(item(j)).success, JSON.stringify(j.evidence)).toBe(true);
+    }
+  });
+
   it("a value the contract does not know is refused (the test can fail)", () => {
     const j = judge(refund({ store_date: null }));
     const good = item(j);

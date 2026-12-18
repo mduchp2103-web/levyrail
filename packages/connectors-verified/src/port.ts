@@ -437,7 +437,10 @@ export interface SearchConsoleReadRequest {
 /**
  * `GET …/orders/{id}` then `GET …/orders/{id}/refunds/{reported id}` (or the list, `per_page=100`)
  * of the account's store, `dp=6` (docs/connectors/woocommerce.md §3). `X-WP-TotalPages` above 1 or
- * missing sets `truncated`.
+ * missing sets `truncated`. The reported refund id comes from the agent and is a path segment of the
+ * read: a port MUST send it only if it is 1 to 20 digits without a leading zero (`WOO_REFUND_ID`),
+ * and otherwise send nothing and answer `malformed`; the judge refuses the same form, so a port that
+ * skipped the check still ends `unknown` / `malformed`, but would already have sent the read.
  */
 export interface WooRefundReadRequest {
   readonly provider: "woocommerce";

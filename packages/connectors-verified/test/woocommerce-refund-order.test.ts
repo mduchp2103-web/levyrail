@@ -181,6 +181,20 @@ describe("woocommerce.refund_order verification plan and registry", () => {
     );
   });
 
+  it("a plan is built only for a store and an order id of the right form (both end up in a URL)", () => {
+    for (const bad of [
+      { store: "shop.example.com/x" },
+      { store: "SHOP.example.com" },
+      { store: "127.0.0.1" },
+      { order_id: "../1" },
+      { order_id: "0123" },
+    ])
+      expect(
+        adapter.verification_plan({ ...snap(), payload: { ...snap().payload, ...bad } }),
+        JSON.stringify(bad),
+      ).toEqual([]);
+  });
+
   it("registers next to shopify.refund_order as a delegated-only adapter", () => {
     const reg = createRegistry([shopifyRefundAdapter, adapter]);
     expect(reg.resolve("woocommerce.refund_order", "delegated")).toBe(adapter);
