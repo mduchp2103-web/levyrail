@@ -50,6 +50,7 @@ const undo = (over: Record<string, unknown> = {}): UndoOfSnapshot => ({
   undoes_action_id: ORIGINAL_A,
   original_snapshot_hash: "a".repeat(64),
   target_state: { object_id: `${PAGE}@2026-12-10T09:58:00.000Z`, object_status: "active" },
+  summary: "Wrong page",
   ...over,
 });
 const code = (fn: () => unknown): string => {
@@ -79,6 +80,7 @@ describe("actionSnapshot of an undo", () => {
       undoes_action_id: ORIGINAL_A,
       original_snapshot_hash: "a".repeat(64),
       target_state: { object_id: `${PAGE}@2026-12-10T09:58:00.000Z`, object_status: "active" },
+      summary: "Wrong page",
     });
     expect(hash).not.toBe(HASH_WITHOUT_UNDO);
     expect(actionSnapshot(base({ undo: undo() })).hash).toBe(hash);
@@ -151,5 +153,21 @@ describe("actionSnapshot of an undo", () => {
     expect(code(() => actionSnapshot(base({ undo: undo({ target_state: { object_id: "p", object_status: 3 } }) })))).toBe(
       "invalid_field:undo.target_state.object_status",
     ); // prettier-ignore
+  });
+  it("A3: the summary is part of the block, normalised, bound by the hash; null is valid; a bad one is refused", () => {
+    const h = (summary: unknown) => actionSnapshot(base({ undo: undo({ summary }) }));
+    expect(h(null).snapshot.undo?.summary).toBeNull();
+    // NFC: the decomposed and the composed form are one summary, one hash.
+    expect(h("Cafe\u0301").snapshot.undo?.summary).toBe("Caf\u00e9");
+    expect(h("Cafe\u0301").hash).toBe(h("Caf\u00e9").hash);
+    expect(new Set([h(null).hash, h("Wrong page").hash, h("Wrong day").hash]).size).toBe(3);
+    expect(Array.from(h("x".repeat(500)).snapshot.undo?.summary ?? "")).toHaveLength(500);
+    const missing: Record<string, unknown> = { ...undo() };
+    delete missing.summary;
+    for (const bad of [undefined, "", "x".repeat(501), "two\nlines", "two\r\nlines", 7])
+      expect(code(() => h(bad))).toBe("invalid_field:undo.summary");
+    expect(code(() => actionSnapshot(base({ undo: missing as never })))).toBe(
+      "invalid_field:undo.summary",
+    );
   });
 });
