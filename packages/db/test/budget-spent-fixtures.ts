@@ -1,8 +1,9 @@
 // Fixtures of the running total of a budget's month (0112, ADR-004c), shared by
 // budget-spent-months.pg.test.ts and budget-spent-months-upgrade.pg.test.ts.
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import {
   type Db,
-  actions,
   costEntries,
   costEvents,
   costReservations,
@@ -10,6 +11,7 @@ import {
   withOrg,
 } from "../src/index.js";
 import { T0, type Tenant, hex } from "./action-fixtures.js";
+import { queryRows } from "./pg.js";
 
 const HOUR = 3_600_000;
 
@@ -25,21 +27,18 @@ export function spentKit<K extends string>(
   const hold = (k: K, cap: bigint) =>
     withOrg(db().app, ten[k].org, async (tx) => {
       const key = `s${String(++n)}`;
-      const [a] = await tx
-        .insert(actions)
-        .values({
-          orgId: ten[k].org,
-          type: "http.request",
-          agentId: ten[k].agent,
-          idempotencyKey: key,
-          fingerprint: hex(key),
-          targetKind: "generic",
-          executionMode: "delegated",
-          snapshotSchema: "levyrail.action.v1",
-          snapshotHash: hex(`snap:${key}`),
-          expiresAt: new Date(T0.getTime() + HOUR),
-        })
-        .returning();
+      // Raw SQL naming only the columns set here: the upgrade test runs this on a schema stopped
+      // before 0112, which lacks the columns later migrations add to actions (ADR-020's 0145).
+      const [a] = await queryRows<{ id: string }>(
+        tx,
+        sql`
+        insert into actions (id, org_id, type, agent_id, idempotency_key, fingerprint, target_kind,
+          execution_mode, snapshot_schema, snapshot_hash, expires_at)
+        values (${randomUUID()}, ${ten[k].org}, 'http.request', ${ten[k].agent}, ${key}, ${hex(key)}, 'generic',
+          'delegated', 'levyrail.action.v1', ${hex(`snap:${key}`)},
+          ${new Date(T0.getTime() + HOUR).toISOString()}::timestamptz)
+        returning id`,
+      );
       const [op] = await tx
         .insert(modelOperations)
         .values({
