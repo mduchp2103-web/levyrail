@@ -1,0 +1,115 @@
+/* Toasts (Toast.tsx): bottom right from 641px, across the bottom on a phone, clear of the home bar.
+   Enter by transform and opacity; still under reduced motion (the duration tokens are 0ms). */
+.lr-toasts {
+  position: fixed;
+  right: var(--lr-space-4);
+  bottom: calc(var(--lr-space-4) + env(safe-area-inset-bottom));
+  left: var(--lr-space-4);
+  z-index: var(--lr-z-toast);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--lr-space-2);
+  pointer-events: none; /* the empty region never covers the page */
+}
+.lr-toasts-live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-2);
+}
+@media (min-width: 641px) {
+  .lr-toasts {
+    left: auto;
+    width: 380px;
+  }
+}
+/* Two classes: a danger toast has role="alert", which styles.css styles globally. */
+.lr-toast.lr-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-3) var(--lr-space-2) var(--lr-space-3) var(--lr-space-4);
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  box-shadow: var(--lr-shadow-lg);
+  pointer-events: auto;
+  animation: lr-toast-in var(--lr-duration-normal) var(--lr-ease-enter);
+}
+@keyframes lr-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.lr-toast-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 8px;
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-toast-ink);
+}
+.lr-toast--success {
+  --lr-toast-ink: var(--lr-color-success);
+}
+.lr-toast--warning {
+  --lr-toast-ink: var(--lr-color-warning);
+}
+.lr-toast--info {
+  --lr-toast-ink: var(--lr-color-info);
+}
+.lr-toast.lr-toast--danger {
+  --lr-toast-ink: var(--lr-color-danger);
+  border-color: var(--lr-color-danger-border);
+}
+.lr-toast--neutral {
+  --lr-toast-ink: var(--lr-color-neutral);
+}
+.lr-toast-text {
+  flex: 1;
+  min-width: 0;
+}
+.lr-toast-title.lr-toast-title {
+  margin: 0;
+  font-size: var(--lr-text-sm);
+  font-weight: var(--lr-weight-semibold);
+  line-height: var(--lr-leading-normal);
+}
+.lr-toast-desc.lr-toast-desc {
+  margin: var(--lr-space-0-5) 0 0;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+/* Two classes: outranks styles.css's global button rules. */
+.lr-toast-close.lr-toast-close {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--lr-tap-target);
+  min-height: var(--lr-tap-target);
+  margin: calc(-1 * var(--lr-space-2)) 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--lr-radius-md);
+  background: transparent;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xl);
+  line-height: 1;
+}
+.lr-toast-close.lr-toast-close:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--lr-ring);
+}
+@media (hover: hover) {
+  .lr-toast-close.lr-toast-close:hover {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lr-toast.lr-toast {
+    animation: none;
+  }
+}

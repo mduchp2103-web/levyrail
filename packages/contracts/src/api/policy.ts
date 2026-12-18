@@ -153,7 +153,7 @@ export type PublishPolicyRequest = z.infer<typeof PublishPolicyRequest>;
  * `PUT /v1/policy` (ADR-026 §2.5, spec §4.5b): publish only if the org's active version is still
  * `if_version`, the version the person saw; `null` means "the org has no policy". Both members are
  * required and the object is closed. The answer is `PublishPolicyResponse`; a mismatch is
- * `409 policy_version_conflict`. `planned` until C1's route serves it.
+ * `409 policy_version_conflict`.
  */
 export const PutPolicyRequest = z
   .object({ if_version: z.number().int().min(1).nullable(), document: PolicyDocument })

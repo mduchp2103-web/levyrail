@@ -1,12 +1,13 @@
 /**
  * The audit export of one month (ADR-027 §2.7, §3.5): `GET /v1/report/export?month=YYYY-MM`, a
  * session read of `admin` and above that asks for the CSRF token and answers with one CSV file.
- * The route is planned; the screen is built against `ReportExportApi`, and the real call (a fetch
- * of the client with the CSRF header) is wired once the route is on main. An answer is read by
- * `readExportResponse` into one of a closed set of outcomes; nothing here says that anyone
- * received the file (AC-S4).
+ * `createReportExportApi` makes the call through the session's client (`file: "text/csv"`: the
+ * CSRF header, the session checks and the timeout of every request, the bytes kept as sent). An
+ * answer is read into one of a closed set of outcomes; nothing here says that anyone received the
+ * file (AC-S4).
  */
-import type { MemberRole } from "./members.js";
+import { ApiProblem, type ApiClient, type FileAnswer } from "./api.js";
+import { isMemberRole, type MemberRole } from "./members.js";
 
 /** The roles the export is offered to (ADR-027 §2.7); the server still decides (AC-S3). */
 export const EXPORT_ROLES: readonly MemberRole[] = ["admin", "owner"];
@@ -92,6 +93,55 @@ function wait(seconds: number): string {
   if (seconds < 60) return seconds === 1 ? "1 second" : `${String(seconds)} seconds`;
   const minutes = Math.ceil(seconds / 60);
   return minutes === 1 ? "1 minute" : `${String(minutes)} minutes`;
+}
+
+/** A failed request in the same closed set as `readExportResponse`. Never throws. */
+export function exportAnswerOf(err: unknown): ExportAnswer {
+  // A timeout, no answer, another session's answer: nothing was downloaded.
+  if (!(err instanceof ApiProblem)) return { kind: "failed" };
+  const { status, code, retryAfterSeconds, rows } = err.problem;
+  if (status === 429) return { kind: "rate_limited", retryAfterSeconds: retryAfterSeconds ?? null };
+  if (status < 400 || status >= 500) return { kind: "failed" };
+  if (status === 422 && code === "export_too_large" && rows !== undefined && rows > 0)
+    return { kind: "too_large", rows };
+  if (code !== "unknown") return { kind: "refused", status, code };
+  return { kind: "failed" };
+}
+
+/** `GET /v1/report/export?month=YYYY-MM` (spec §4.12b) through the session's client. */
+export function createReportExportApi(client: ApiClient): ReportExportApi {
+  return {
+    exportMonth: async (month) => {
+      if (!MONTH.test(month)) return { kind: "failed" };
+      try {
+        const file = await client.request<FileAnswer>(
+          "GET",
+          `/v1/report/export?month=${month}`,
+          undefined,
+          { file: "text/csv" },
+        );
+        return {
+          kind: "file",
+          blob: new Blob([file.bytes], { type: file.type }),
+          filename: exportFilename(month),
+        };
+      } catch (err) {
+        return exportAnswerOf(err);
+      }
+    },
+  };
+}
+
+/**
+ * The signed-in person's role as the session answer gives it (`user.role`, spec §6.2), or null
+ * when it gives none: the button is then not shown, and the server still decides (AC-S3).
+ */
+export function sessionRole(session: unknown): MemberRole | null {
+  if (typeof session !== "object" || session === null) return null;
+  const user = (session as { user?: unknown }).user;
+  if (typeof user !== "object" || user === null) return null;
+  const role = (user as { role?: unknown }).role;
+  return isMemberRole(role) ? role : null;
 }
 
 /** What the page says for an outcome other than a file (AC-S3, AC-S4). */
