@@ -20,6 +20,9 @@ Each must be checked on staging on the day; a "no" cuts the beat or the video as
    server).
 6. The "pending, not 0" cost is visible before the check; otherwise the overlay only.
 7. No caption gives a number of minutes to install until a measured time exists.
+8. Receipt signing runs on staging with staging's own key (`docs/runbook/receipt-signing-keys.md`;
+   never the production key), and the receipt shows a signature with a `kid`. Only then record the
+   optional beat 79a of Script B.
 
 ## 0. Rules for both videos
 
@@ -155,6 +158,7 @@ approval".
 | 52–68 | Receipt (`/actions/{id}/receipt`): approved by Demo approver on snapshot …, Execution `SUCCEEDED`, Verification **VERIFIED**, `http_check: pass at …`, evidence: url, `http_status` 200, checks true.                | **Levyrail reads the live page itself. VERIFIED, with evidence.** | "Levyrail reads the public page itself and keeps the evidence."  |
 | 68–74 | Browser: the live post on Demo site, title visible.                                                                                                                                                                  | **The page the check read.**                                      | —                                                                |
 | 74–79 | Receipt header: type, action id, snapshot hash.                                                                                                                                                                      | **One action. One receipt.**                                      | "One receipt: the rule, the person, the result, the check."      |
+| 79a   | Optional, only with open item 8: the receipt's signature line (`kid`, "Signed by Levyrail"), then the verify-offline control if the Receipt page has it, showing `valid`.                                            | **Signed. Anyone can check it, without us.**                      | "The receipt is signed. Anyone can check it, without asking us." |
 | 79–85 | Optional: **Usage and kill switch** (`/usage`), type a short reason ("Demo") and press **Switch on: refuse new proposals and tokens** → terminal: next propose `403 kill_switch_active`. Switch off after. End card. | **Kill switch: new actions refused.**                             | "And one switch stops new actions."                              |
 
 ### Feature check before recording
@@ -179,5 +183,10 @@ approval".
 - Pending cost not caught on screen: cut beat 48–52 to the overlay "'Published' from the agent is
   not proof." Never show a pending cost as 0.
 - Kill switch beat fails or is slow: end at 79 s on the receipt.
+- Beat 79a: no signature on the receipt (`unsigned_reason` set, or signing off on staging): cut the
+  beat. Never caption a take "signed" unless the receipt shows a signature, and never say "verified"
+  for the signature: signed is not verified (`docs/integrations/receipt-standard.md` §1). If the
+  verify-offline control is not on the Receipt page that day, show the signature line only. No
+  anchoring caption until anchoring runs (`docs/marketing/differentiators.md` A1).
 - Optional public receipt link (`apps/web/src/PublicLink.tsx`, `apps/api/src/public-receipt.ts`):
   add only if it works on staging that day.
