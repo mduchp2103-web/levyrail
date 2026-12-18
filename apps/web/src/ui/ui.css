@@ -304,6 +304,13 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
+/* Rows kept while they are read again: dimmed by opacity alone, so nothing moves. */
+.lr-table tbody {
+  transition: opacity var(--lr-duration-fast) var(--lr-ease-standard);
+}
+.lr-table.lr-table--busy tbody {
+  opacity: 0.55;
+}
 .lr-table.lr-table tbody td {
   height: 50px; /* one row, loaded or a placeholder: nothing moves when the rows arrive */
 }

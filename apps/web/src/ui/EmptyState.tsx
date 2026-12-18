@@ -36,7 +36,11 @@ const ART: Record<EmptyArt, ReactNode> = {
 
 /**
  * A view with nothing in it yet: a quiet picture, one sentence and the action that fills it.
- * Inside a Card or a page; it centres itself and keeps its sentence under 60 characters wide.
+ * Inside a Card or a page; it centres itself and keeps its sentence to 60ch (inside the spec's
+ * 70ch cap, which the test pins).
+ *
+ * New screens and screens moving to the spec v1 shell use this one. apps/web/src/EmptyState.tsx
+ * (a different API) stays only for the screens not moved yet, and goes once they have moved.
  */
 export function EmptyState({ message, action, art = "list" }: EmptyStateProps) {
   return (
