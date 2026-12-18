@@ -157,7 +157,8 @@ cancel are idempotent by their natural key (the action): they take no `Idempoten
 RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/problems/<code>`),
 `title`, `status`, `code`, `retryable`, optional `detail`, `instance`, `remediation`,
 `errors[]` (`{path, message}`, for `validation_failed`) and `required_role` (for
-`insufficient_role`, §6.3b). Clients branch on `code`, never on `title` or `detail`.
+`insufficient_role`, §6.3b). Clients branch on `code`, never on `title` or `detail`, except as
+below.
 
 | Code                       | Status | Retryable | Meaning                                                           |
 | -------------------------- | ------ | --------- | ----------------------------------------------------------------- |
@@ -181,10 +182,9 @@ RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/prob
 | `internal`                 | 500    | yes       | Unexpected error; no detail is revealed.                          |
 | `cms_unavailable`          | 502    | yes       | `internal`: the CMS draft read failed; nothing was written.       |
 
-**Proposed** (ADR-020 §8, needs maintainer approval; on acceptance the rule above reads "never on
-`title` or `detail`, except as below"): for `invalid_payload`, a client may branch on `detail` for
-two values only, `account_mismatch` (F1 §5) and `undo_only_type` (ADR-020 §3.1); every other
-`detail` of `invalid_payload` is text.
+For `invalid_payload`, a client may branch on `detail` for two values only, `account_mismatch`
+(F1 §5) and `undo_only_type` (ADR-020 §3.1, amendment A1 of §8); every other `detail` of
+`invalid_payload` is text. `undo_only_type` is answered only once a reverse type is registered.
 
 Codes of delegated mode (policy, budget, execution token, result report, kill switch, quota) are
 added with their ADRs. Tax-era codes (`quote_*`, `tax_quote_unavailable`, `idempotency_key_reused`,
