@@ -83,6 +83,13 @@ const EVIDENCE_TONES: Readonly<Record<NonNullable<ReportRow["evidence_level"]>, 
   self_reported: "neutral",
 };
 
+/** What the policy decided, in words, not its codes (C12 on #1714); an unknown code shows as is. */
+const POLICY_WORDS: Readonly<Record<string, string>> = {
+  ALLOW: "Allowed",
+  DENY: "Denied",
+  REQUIRE_APPROVAL: "Ask a person",
+};
+
 /** One action per row; on a phone each row is a block, each value under its column's name. */
 const ROW_COLUMNS: readonly Column<ReportRow>[] = [
   {
@@ -113,7 +120,11 @@ const ROW_COLUMNS: readonly Column<ReportRow>[] = [
     header: "Agent",
     cell: (r) => r.agent_name,
   },
-  { key: "policy", header: "Policy", cell: (r) => r.policy_decision },
+  {
+    key: "policy",
+    header: "Policy",
+    cell: (r) => POLICY_WORDS[r.policy_decision] ?? r.policy_decision,
+  },
   { key: "approval", header: "Approval", cell: (r) => r.approval ?? "not needed" },
   {
     key: "outcome",
@@ -339,15 +350,12 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
               <dd>{totals[key]}</dd>
             </div>
           ))}
-          <div>
-            <dt>Succeeded, by evidence</dt>
-            <dd>
-              {totals.succeeded_by_evidence.verified} verified by an independent read,{" "}
-              {totals.succeeded_by_evidence.observed} observed,{" "}
-              {totals.succeeded_by_evidence.self_reported} self-reported
-            </dd>
-          </div>
         </dl>
+        <p className="report-prose">
+          Succeeded, by evidence: {totals.succeeded_by_evidence.verified} verified by an independent
+          read, {totals.succeeded_by_evidence.observed} observed,{" "}
+          {totals.succeeded_by_evidence.self_reported} self-reported.
+        </p>
         <p className="report-prose">
           Evidence: <em>verified</em> means Levyrail checked the outcome with an independent read
           and stored the evidence; <em>observed</em> means Levyrail saw it through a read-only
