@@ -14,8 +14,8 @@ import {
   recordVerification,
   withOrg,
 } from "@levyrail/db";
-import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { statusOf } from "../src/receipt-json.js";
 import { HOUR, T0, call, setupActions } from "./actions-harness.js";
 
@@ -34,10 +34,10 @@ const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
 const HASH = "c".repeat(64);
 
 /** A managed publish of `o`, approved, dispatched and verified on stored evidence. */
-async function published(o: Org, key: string) {
+async function published(o: Org, key: string, site: 0 | 1 = 0) {
   const agent = await t.agentKey(o);
   const w = (await (
-    await call(t.app, "POST", "/v1/workflows", agent, { site_id: o.sites[0] }, `w-${key}`)
+    await call(t.app, "POST", "/v1/workflows", agent, { site_id: o.sites[site] }, `w-${key}`)
   ).json()) as { workflow_id: string; post_id: string };
   const body = { workflow_id: w.workflow_id, title: "Title", content: "Body" };
   const a = (await (
@@ -173,5 +173,55 @@ describe("the undo fields of the action object (ADR-020 §3.6)", () => {
     expect(() => statusOf({ ...row, undoesActionId: id }, { undo: u, undoneBy: null })).toThrow(
       /does not match its contract/,
     );
+  });
+
+  it("undone_by through the routes once the undo is VERIFIED, on the second site of each org", async () => {
+    const pair = async (o: Org) => {
+      const id = await published(o, "p2", 1);
+      return { o: id, u: (await undo(o, id)).actionId };
+    };
+    const a = await pair(t.A);
+    const b = await pair(t.B);
+    // Only A's undo reaches VERIFIED (its read path is the worker's; the state is what counts here).
+    await t.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(actions)
+        .set({
+          authorizationStatus: "AUTHORIZED",
+          executionStatus: "SUCCEEDED",
+          verificationStatus: "VERIFIED",
+          evidenceLevel: "verified",
+        })
+        .where(eq(actions.id, a.u));
+    });
+    const keyA = await t.agentKey(t.A);
+    expect(links(await one(keyA, a.o))).toEqual([null, a.u, a.u]);
+    const byId = new Map((await list(keyA)).map((s) => [s.action_id, links(s)]));
+    expect(byId.get(a.o)).toEqual([null, a.u, a.u]);
+    const keyB = await t.agentKey(t.B);
+    expect(links(await one(keyB, b.o))).toEqual([null, b.u, null]);
+    expect(new Map((await list(keyB)).map((s) => [s.action_id, links(s)])).get(b.o)).toEqual([
+      null,
+      b.u,
+      null,
+    ]);
+  });
+
+  it("the rows and their undo links are read in one repeatable-read snapshot", async () => {
+    const id = await published(t.A, "p");
+    const key = await t.agentKey(t.A);
+    const spy = vi.spyOn(t.db, "transaction");
+    try {
+      await one(key, id);
+      await list(key);
+      const modes = spy.mock.calls.map(
+        (c) => (c[1] as { isolationLevel?: string } | undefined)?.isolationLevel,
+      );
+      expect(modes.length).toBeGreaterThanOrEqual(2);
+      expect(modes.every((m) => m === "repeatable read")).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

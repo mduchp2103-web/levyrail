@@ -7,7 +7,6 @@ import {
   findOwnedAction,
   listOwnedActions,
   readUndoLinks,
-  withOrg,
   withOrgSnapshot,
 } from "@levyrail/db";
 import type { Hono } from "hono";
@@ -49,8 +48,10 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
       return problemResponse(c, "validation_failed", { detail: "invalid query parameter" });
     const q = query.data;
     try {
-      // The rows and their live undos in one transaction (ADR-020 §3.6).
-      const { page, links } = await withOrg(deps.db, key.orgId, async (tx) => {
+      // The rows and their live undos in one read-only snapshot (ADR-020 §3.6): at READ COMMITTED a
+      // verification committed between the two reads could show an undo as `undone_by` while its
+      // own row on the same page is still unverified.
+      const { page, links } = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
         const page = await listOwnedActions(tx, principal, {
           limit: q.limit === undefined ? 25 : Number(q.limit),
           filters: {
@@ -86,10 +87,10 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
     const id = c.req.param("id");
     const principal = principalOf(key);
     if (principal === null || !UUID.test(id)) return notFound();
-    const found = await withOrg(deps.db, key.orgId, async (tx) => {
+    const found = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
       const a = await findOwnedAction(tx, principal, id);
       if (a === undefined) return undefined;
-      // Its live undo, read in the same transaction (ADR-020 §3.6).
+      // Its live undo, read in the same snapshot (ADR-020 §3.6).
       return { a, link: (await readUndoLinks(tx, key.orgId, [a.id])).get(a.id) };
     });
     // One shape for a CMS and a generic target (docs/lev-012/spec-generic-read.md).
