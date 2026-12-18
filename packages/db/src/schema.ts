@@ -2233,7 +2233,7 @@ export const actions = pgTable(
     sandbox: boolean("sandbox").notNull().default(false),
     /**
      * The action this one reverses (ADR-020 §2.1): set at insert for an undo, null for every
-     * forward action. Same org, scope equal to the original's, checked by insert triggers;
+     * forward action. Same org, scope equal to the original's, checked by insert triggers (0145);
      * immutable (actions_guard).
      */
     undoesActionId: uuid("undoes_action_id").references((): AnyPgColumn => actions.id),

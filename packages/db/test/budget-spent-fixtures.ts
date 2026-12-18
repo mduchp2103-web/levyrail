@@ -28,7 +28,7 @@ export function spentKit<K extends string>(
     withOrg(db().app, ten[k].org, async (tx) => {
       const key = `s${String(++n)}`;
       // Raw SQL naming only the columns set here: the upgrade test runs this on a schema stopped
-      // before 0112, which lacks the columns later migrations add to actions (ADR-020's 0142).
+      // before 0112, which lacks the columns later migrations add to actions (ADR-020's 0144).
       const [a] = await queryRows<{ id: string }>(
         tx,
         sql`
