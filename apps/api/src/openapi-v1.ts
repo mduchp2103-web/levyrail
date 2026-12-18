@@ -820,7 +820,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/actions/{id}/undo",
     id: "undoAction",
-    status: "planned",
+    status: "implemented",
     summary:
       "Propose the undo of an action (ADR-020 §3.5, spec §4.1b): an agent key for its own actions; a session or human key of an approver for managed actions",
     credential: "any",
