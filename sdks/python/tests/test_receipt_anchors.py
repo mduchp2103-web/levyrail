@@ -886,6 +886,26 @@ def test_subclasses_are_read_as_their_base_type_and_run_no_caller_code() -> None
     assert verify_receipt_signatures(odd, jwks, anchors=o) == plain
 
 
+class _ClassProperty:
+    """A value whose `__class__` runs caller code: the copy must not read it."""
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        raise RuntimeError("caller code ran")
+
+
+def test_the_copy_dispatches_on_the_actual_type() -> None:
+    """Codex 4973959218: an unreadable value is never asked for its `__class__`."""
+    receipt, jwks = copy.deepcopy(anchored(REVOKED, [0])), copy.deepcopy(MAIN)
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    a = verify_receipt_anchors(receipt, jwks, chains=trust(), post=post)
+    plain = verify_receipt_signatures(receipt, jwks, anchors=a)
+    odd = {**receipt, "extra": _ClassProperty()}
+    o = verify_receipt_anchors(odd, jwks, chains=trust(), post=post)
+    assert verify_receipt_signatures(odd, jwks, anchors=o) == plain
+    assert verify_receipt_signatures({"extra": _ClassProperty()}, {}).result == "unsigned"
+
+
 def test_inputs_that_cannot_be_copied_raise_nothing_and_never_throw() -> None:
     receipt, jwks = copy.deepcopy(anchored(REVOKED, [0])), copy.deepcopy(MAIN)
     post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")

@@ -140,25 +140,28 @@ class _Copier:
         self._memo: dict[int, Any] = {}
 
     def copy(self, x: Any, depth: int = 0) -> Any:
-        if x is None or x is _ABSENT or type(x) is bool:
+        # dispatch on the actual type, never on the instance (`isinstance` would read a
+        # `__class__` the value defines itself; Codex 4973959218)
+        t = type(x)
+        if x is None or x is _ABSENT or t is bool:
             return x
-        if isinstance(x, str):
+        if issubclass(t, str):
             return str.__getitem__(x, slice(None))
-        if isinstance(x, int) and not isinstance(x, bool):
+        if issubclass(t, int):
             return int.__int__(x)
-        if isinstance(x, float):
+        if issubclass(t, float):
             return float.__float__(x)
-        if depth > 64 or not isinstance(x, (list, tuple, dict)):
+        if depth > 64 or not issubclass(t, (list, tuple, dict)):
             self.complete = False
             return _UNREADABLE
         if id(x) in self._memo:
             return self._memo[id(x)]
-        if isinstance(x, list):
+        if issubclass(t, list):
             items: list[Any] = []
             self._memo[id(x)] = items
             items.extend(self.copy(y, depth + 1) for y in list.__iter__(x))
             return items
-        if isinstance(x, tuple):
+        if issubclass(t, tuple):
             return tuple(self.copy(y, depth + 1) for y in tuple.__iter__(x))
         out: dict[Any, Any] = {}
         self._memo[id(x)] = out
