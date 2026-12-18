@@ -95,3 +95,30 @@ describe("go()", () => {
     expect(window.location.pathname).toBe("/keys");
   });
 });
+
+describe.each(["a", "b"])(
+  "the open drawer's keyboard ring (workspace %s, C9 S1 on #1693)",
+  (org) => {
+    it("Tab from the last section reaches Clients, then Sign out; Shift+Tab goes back", async () => {
+      width(true);
+      render(<App client={client(session(org))} humanCheck={noHumanCheck} />);
+      const signOut = await screen.findByRole("button", { name: "Sign out" });
+      const banner = within(screen.getByRole("banner"));
+      fireEvent.click(banner.getByRole("button", { name: "Menu" }));
+      const clients = banner.getByRole("button", { name: "Clients" });
+      const last = within(banner.getByRole("navigation")).getAllByRole("link").at(-1);
+      const tab = (shiftKey = false) => {
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Tab", shiftKey });
+      };
+      last?.focus();
+      tab();
+      expect(document.activeElement).toBe(clients);
+      tab();
+      expect(document.activeElement).toBe(signOut);
+      tab(true);
+      expect(document.activeElement).toBe(clients);
+      tab(true);
+      expect(document.activeElement).toBe(last);
+    });
+  },
+);
