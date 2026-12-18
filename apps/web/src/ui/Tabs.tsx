@@ -27,9 +27,14 @@ export function Tabs({
   children: ReactNode;
 }) {
   const base = useId();
-  const list = useRef<HTMLDivElement>(null);
-  const tabId = (id: string) => `${base}-tab-${id}`;
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  // DOM ids from the index, not the caller's id: any string is safe as a tab id.
+  const tabId = (index: number) => `${base}-tab-${String(index)}`;
   const panelId = `${base}-panel`;
+  // A selected id that is not a tab falls back to the first, so one tab is always in the Tab
+  // order and the panel is always labelled.
+  const found = tabs.findIndex((t) => t.id === selected);
+  const current = found === -1 ? 0 : found;
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const last = tabs.length - 1;
@@ -51,18 +56,21 @@ export function Tabs({
     if (tab === undefined) return;
     e.preventDefault();
     onSelect(tab.id);
-    list.current?.querySelector<HTMLButtonElement>(`[id="${tabId(tab.id)}"]`)?.focus();
+    buttons.current[to ?? 0]?.focus();
   };
 
   return (
     <div className="lr-tabs">
-      <div ref={list} role="tablist" aria-label={label} className="lr-tabs-list">
+      <div role="tablist" aria-label={label} className="lr-tabs-list">
         {tabs.map((t, i) => {
-          const on = t.id === selected;
+          const on = i === current;
           return (
             <button
               key={t.id}
-              id={tabId(t.id)}
+              ref={(el) => {
+                buttons.current[i] = el;
+              }}
+              id={tabId(i)}
               type="button"
               role="tab"
               className="lr-tab"
@@ -92,7 +100,7 @@ export function Tabs({
       <div
         id={panelId}
         role="tabpanel"
-        aria-labelledby={tabId(selected)}
+        aria-labelledby={tabId(current)}
         tabIndex={0}
         className="lr-tabs-panel"
       >
