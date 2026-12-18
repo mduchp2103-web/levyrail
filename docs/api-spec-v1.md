@@ -2410,7 +2410,7 @@ from the body.
 | `POST /v1/connectors/accounts`        | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                        |
 | `DELETE /v1/connectors/accounts/{id}` | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. |
 
-`ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify`, `notion` today), `label`,
+`ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify` and `notion` among others), `label`,
 `host` (the account's host or site as its provider defines it, such as the Shopify shop host or
 the Search Console property, at most 2048 characters; `null` for a provider without one),
 `created_at`, `revoked_at` (null while live). **No

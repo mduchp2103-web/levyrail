@@ -1,7 +1,10 @@
 // Issue #1688: an account answer carries every host the database accepts. The largest bound is
 // Search Console's (2048 bytes, migration 0085); a WooCommerce store host may be 200 (0142).
 import { describe, expect, it } from "vitest";
-import { CONNECTOR_ACCOUNT_HOST_MAX, ConnectorAccount } from "../../packages/contracts/src/api/index.js";
+import {
+  CONNECTOR_ACCOUNT_HOST_MAX,
+  ConnectorAccount,
+} from "../../packages/contracts/src/api/index.js";
 
 const account = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -18,8 +21,8 @@ describe("ConnectorAccount host bound (#1688)", () => {
   });
 
   it("answers a 200-character store host and a 2048-character Search Console property", () => {
-    const store = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.example`;
-    expect(store.length).toBeGreaterThan(80);
+    const store = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.examples`;
+    expect(store.length).toBe(200);
     expect(ConnectorAccount.safeParse({ ...account, host: store }).success).toBe(true);
     const property = `https://example.com/${"p".repeat(2048 - "https://example.com/".length - 1)}/`;
     expect(property.length).toBe(2048);
