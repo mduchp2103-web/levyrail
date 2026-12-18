@@ -1009,6 +1009,13 @@
       "when": 1797572448424,
       "tag": "0143_woocommerce_connect",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1797588393558,
+      "tag": "0144_undo_columns",
+      "breakpoints": true
     }
   ]
 }
