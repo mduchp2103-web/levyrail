@@ -27,15 +27,14 @@ those sentences (`landing.test.ts:491`, `landing-about-founder.test.ts:25`).
   agent products (#1472), no GitHub links.
 - Motion (C12, ops #4 7821321957): `transform` and `opacity` only, duration tokens, the final frame
   under `prefers-reduced-motion: reduce`. Sections 1 and 3 animate once; section 4's tiles animate
-  only on hover or focus and once when they scroll into view (IntersectionObserver in the one script
-  file). Every other section is static. Every loop stops after one pass; nothing autoplays without
-  end.
+  only on hover or focus and once when they scroll into view (CSS scroll-driven, no script; #1689).
+  Every other section is static. Every loop stops after one pass; nothing autoplays without end.
 - Performance: Lighthouse mobile ≥ 95 and desktop ≥ 95, CLS 0.
 - CSP stays `script-src 'self'; style-src 'self'`: no inline style or script. Any script is one file
   under `infra/landing/public/`.
 - Tokens (C12, 7821321957): the landing serves a copy, `infra/landing/public/tokens.css`, and a test
   fails unless it is byte-identical to `apps/web/src/design/tokens.css`. No build step: the site
-  stays plain static files. C12 adds the file and the test with the hero PR.
+  stays plain static files. Delivered with the hero (#1676).
 
 ## Sections, in order
 
