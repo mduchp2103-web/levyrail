@@ -687,9 +687,9 @@ the hash as a secret. A post with images or links is verified on its text only.
 
 ## WooCommerce: `woocommerce.create_product` and `woocommerce.refund_order` (planned)
 
-**Planned: no WooCommerce store can be connected yet (the connect routes of ADR-011c are not
-built), so these actions cannot be verified yet; `POST /v1/actions` accepts the types only once
-their registration lands.** The payloads below are the contract the adapters check; the spec is
+**Planned: `POST /v1/actions` accepts both types, but no WooCommerce store can be connected yet
+(the connect routes of ADR-011c are not built), so Levyrail cannot read a store and these actions
+cannot reach `verified` yet.** The payloads below are the contract the adapters check; the spec is
 [`docs/connectors/woocommerce.md`](../connectors/woocommerce.md) and the decision is ADR-011c.
 
 A WooCommerce store is a self-hosted WordPress site, so an org connects **one account per store**,
