@@ -7,8 +7,14 @@ import "./gallery.css";
 import { Badge, StatusBadge } from "../ui/Badge.js";
 import { Button, buttonClass } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
+import { Checklist } from "../ui/Checklist.js";
+import { EmptyState } from "../ui/EmptyState.js";
 import { Skeleton } from "../ui/Skeleton.js";
+import { Sparkline } from "../ui/Sparkline.js";
+import { StatCard } from "../ui/StatCard.js";
 import { Table } from "../ui/Table.js";
+import { Tabs } from "../ui/Tabs.js";
+import { Time } from "../ui/Time.js";
 import { Sheet } from "../ui/Sheet.js";
 import { ToastProvider, useToast } from "../ui/Toast.js";
 
@@ -22,17 +28,20 @@ interface Row {
   action: string;
   state: string;
   cost: string;
+  at: string;
 }
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const ROWS: Row[] = [
-  { id: "a1", action: "cms.publish_post", state: "VERIFIED", cost: "0.004210 USD" },
-  { id: "a2", action: "cms.update_post", state: "PENDING", cost: "pending" },
-  { id: "a3", action: "teams.send_message", state: "UNKNOWN", cost: "0.001900 USD" },
-  { id: "a4", action: "discord.post", state: "FAILED", cost: "0.000000 USD" },
+  { id: "a1", action: "cms.publish_post", state: "VERIFIED", cost: "0.004210 USD", at: ago(0) },
+  { id: "a2", action: "cms.update_post", state: "PENDING", cost: "pending", at: ago(12) },
+  { id: "a3", action: "teams.send_message", state: "UNKNOWN", cost: "0.001900 USD", at: ago(190) },
+  { id: "a4", action: "discord.post", state: "FAILED", cost: "0.000000 USD", at: ago(60 * 30) },
 ];
 const COLUMNS = [
   { key: "action", header: "Action", cell: (r: Row) => <code>{r.action}</code> },
   { key: "state", header: "Verification", cell: (r: Row) => <StatusBadge status={r.state} /> },
   { key: "cost", header: "Cost", align: "end" as const, cell: (r: Row) => r.cost },
+  { key: "at", header: "When", align: "end" as const, cell: (r: Row) => <Time at={r.at} /> },
 ];
 const STATES = [
   "VERIFIED",
@@ -46,6 +55,35 @@ const STATES = [
   "NOT_CHECKED",
   "INVALIDATED",
 ];
+
+function TabsDemo() {
+  const [tab, setTab] = useState("all");
+  const rows = tab === "all" ? ROWS : ROWS.filter((r) => r.state.toLowerCase() === tab);
+  return (
+    <Card title="Activity" padding="flush">
+      <Tabs
+        label="Activity"
+        tabs={[
+          { id: "all", label: "All" },
+          { id: "pending", label: "Waiting", count: 1 },
+          { id: "verified", label: "Verified" },
+          { id: "failed", label: "Failed", count: 1 },
+        ]}
+        selected={tab}
+        onSelect={setTab}
+      >
+        <Table
+          caption="Activity"
+          captionHidden
+          columns={COLUMNS}
+          rows={rows}
+          rowKey={(r) => r.id}
+          stack
+        />
+      </Tabs>
+    </Card>
+  );
+}
 
 function SheetDemo() {
   const [open, setOpen] = useState(false);
@@ -149,6 +187,60 @@ function Panel({ dark }: { dark: boolean }) {
         ))}
         <Badge tone="info">Sandbox</Badge>
       </div>
+      <div className="gallery-stats">
+        <StatCard
+          label="Actions"
+          value="128"
+          hint="last 7 days"
+          trend={
+            <Sparkline
+              values={[9n, 14n, 12n, 20n, 18n, 25n, 30n]}
+              label="Actions, last 7 days: 9 to 30"
+            />
+          }
+        />
+        <StatCard
+          label="Verified"
+          value="94%"
+          hint="checked at the source"
+          trend={
+            <Sparkline
+              values={[90n, 92n, 91n, 95n, 93n, 94n, 94n]}
+              label="Verified, last 7 days: 90% to 94%"
+            />
+          }
+        />
+        <StatCard label="Waiting for you" value="3" hint="oldest 2 hours ago" />
+        <StatCard label="Spent" value={null} hint="of 50.00 USD budget" />
+        <StatCard label="Loading" value={undefined} />
+      </div>
+      <div className="gallery-grid">
+        <Checklist
+          title="Set up"
+          steps={[
+            { id: "key", label: "Create an API key", done: true },
+            {
+              id: "site",
+              label: "Connect a WordPress site",
+              done: false,
+              action: (
+                <a className={buttonClass("primary", "sm")} href="#connect">
+                  Connect
+                </a>
+              ),
+            },
+            { id: "policy", label: "Choose who approves", done: false },
+            { id: "action", label: "Send a first action", done: false },
+          ]}
+        />
+        <Card title="Recent receipts">
+          <EmptyState
+            art="receipt"
+            message="No receipts yet. The first appears when an agent's action has ended and been checked."
+            action={<Button>Connect an agent</Button>}
+          />
+        </Card>
+      </div>
       <div className="gallery-grid">
         <Card
           title="Actions today"
@@ -163,6 +255,7 @@ function Panel({ dark }: { dark: boolean }) {
           <Skeleton width="3/4" />
         </Card>
       </div>
+      <TabsDemo />
       <Card title="Recent actions" padding="flush">
         <Table
           caption="Recent actions"
@@ -170,6 +263,16 @@ function Panel({ dark }: { dark: boolean }) {
           columns={COLUMNS}
           rows={ROWS}
           rowKey={(r) => r.id}
+        />
+      </Card>
+      <Card title="Reading again (busy, rows kept)" padding="flush">
+        <Table
+          caption="Reading again"
+          captionHidden
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(r) => r.id}
+          busy
         />
       </Card>
       <Card title="Stacked on a phone" padding="flush">

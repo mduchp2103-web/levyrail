@@ -1,0 +1,113 @@
+/* The monthly report (/report) on the design system (spec v1, Reports): the month and the export
+   at the top, a row of summary cards, then each section in a Card, 24 px apart. */
+.report-page {
+  display: grid;
+  gap: var(--lr-space-6);
+  align-content: start;
+}
+.report-page > * {
+  margin: 0;
+}
+.report-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--lr-space-4);
+}
+.report-counted {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.report-prose {
+  max-width: 70ch;
+}
+.report-counts {
+  max-width: 70ch;
+}
+.report-more {
+  margin: 0 var(--lr-space-5) var(--lr-space-3);
+}
+.report-cost td,
+.report-cost th[scope="row"] {
+  font-variant-numeric: tabular-nums;
+}
+.report-cost td {
+  text-align: right;
+}
+/* The cost table's headers wrap, so its six columns fit the card. */
+.report-cost th[scope="col"] {
+  white-space: normal;
+  vertical-align: bottom;
+}
+/* Above a phone, the nine action columns fit the card at 1440: compact cells, a size between the
+   table-meta and table-cell steps, the action type and the host on one line, the cost unwrapped. */
+@media screen and (min-width: 641px) {
+  .report-page .lr-table.lr-table th,
+  .report-page .lr-table.lr-table td {
+    padding-inline: var(--lr-space-2);
+  }
+  .report-page .lr-table.lr-table {
+    font-size: calc((var(--lr-text-xs) + var(--lr-text-sm)) / 2);
+  }
+  .report-page .report-oneline {
+    white-space: nowrap;
+  }
+}
+/* A row's cost: the amount on one line, what kind of amount it is under it, small and muted. */
+.report-page .report-amount {
+  display: block;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.report-page .report-sub {
+  display: block;
+  white-space: normal;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+}
+@media screen and (min-width: 641px) {
+  .report-page .lr-table.lr-table td[data-align="end"] {
+    min-width: 14ch;
+    white-space: normal;
+  }
+}
+/* On a phone the cost table stacks like ui/Table's stack: one block per currency, each value under
+   its column's name, so nothing sits off-screen. */
+@media screen and (max-width: 640px) {
+  .report-cost thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .report-cost,
+  .report-cost tbody,
+  .report-cost tr,
+  .report-cost th,
+  .report-cost td {
+    display: block;
+  }
+  .report-cost.report-cost td {
+    border: 0;
+    text-align: left;
+    padding: var(--lr-space-1) var(--lr-space-3);
+  }
+  .report-cost td::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    display: block;
+    color: var(--lr-color-text-muted);
+    font-size: var(--lr-text-xs);
+    font-weight: var(--lr-weight-semibold);
+  }
+}
+
+/* On a phone (640px and below) the summary cards stack one per row, as on Overview, so no
+   card sits alone at half width and no value wraps. */
+@media screen and (max-width: 640px) {
+  .report-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lr-space-3);
+  }
+}

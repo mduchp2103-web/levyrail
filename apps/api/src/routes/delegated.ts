@@ -13,7 +13,9 @@ import {
   httpRequestAdapter,
 } from "@levyrail/actions-core";
 import {
+  discordPostMessageAdapter,
   gmailSendMessageAdapter,
+  mailchimpCreateCampaignAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
@@ -23,6 +25,9 @@ import {
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
+  teamsPostMessageAdapter,
+  woocommerceCreateProductAdapter,
+  woocommerceRefundOrderAdapter,
 } from "@levyrail/connectors-verified";
 import {
   ActionError,
@@ -54,9 +59,15 @@ const DEFAULT_REGISTRY = createRegistry([
   webflowPublishItemAdapter,
   searchConsoleSubmitSitemapAdapter,
   notionCreatePageAdapter,
+  // docs/connectors/mailchimp.md: a campaign draft, delegated; the worker reads it back (#1672).
+  mailchimpCreateCampaignAdapter,
   shopifyPublishProductAdapter,
   shopifyPublishArticleAdapter,
   slackPostMessageAdapter,
+  discordPostMessageAdapter,
+  teamsPostMessageAdapter,
+  woocommerceRefundOrderAdapter,
+  woocommerceCreateProductAdapter,
   gmailSendMessageAdapter,
   // api-spec §4.14, ADR-009: the proposal takes the wallet hold in the database (`wallet_hold()`).
   x402PaymentAdapter,

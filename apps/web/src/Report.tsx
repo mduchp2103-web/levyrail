@@ -10,6 +10,11 @@ import { Loading, LoadFailed } from "./PageState.js";
 import type { MemberRole } from "./members.js";
 import { EXPORT_ROLES, type ReportExportApi } from "./report-export.js";
 import { ReportExport } from "./ReportExport.js";
+import { Badge, StatusBadge, type Tone } from "./ui/Badge.js";
+import { Card } from "./ui/Card.js";
+import { StatCard } from "./ui/StatCard.js";
+import { type Column, Table } from "./ui/Table.js";
+import "./report.css";
 
 export const REPORT_PATH = "/report";
 /** The client version of the report (ClientReport.tsx); kept here so the two files do not import each other. */
@@ -23,16 +28,138 @@ type State =
 export const money = (micros: string, currency: string) =>
   `${formatMicros(micros) ?? "unreadable amount"} ${currency}`;
 
-export function rowCost(cost: ReportRow["cost"]): string {
-  // A cost that is not known yet is "pending", never 0 (hard rule 7).
-  if (cost.state === "pending") return "pending";
-  if (cost.state === "not_applicable" || cost.amount === null) return "none";
+/**
+ * A row's cost as its amount and what kind of amount it is: "pending" and "none" have no kind. A
+ * cost that is not known yet is "pending", never 0 (hard rule 7).
+ */
+export function rowCostParts(cost: ReportRow["cost"]): {
+  readonly amount: string;
+  readonly kind: string | null;
+} {
+  if (cost.state === "pending") return { amount: "pending", kind: null };
+  if (cost.state === "not_applicable" || cost.amount === null)
+    return { amount: "none", kind: null };
   const { amount_micros, currency, self_reported_micros } = cost.amount;
-  const total = money(amount_micros, currency);
-  if (cost.state === "reconciled") return `${total}, checked against a provider's bill`;
+  const amount = money(amount_micros, currency);
+  if (cost.state === "reconciled") return { amount, kind: "checked against a provider's bill" };
   return self_reported_micros === "0"
-    ? `${total}, metered`
-    : `${total}, metered (${money(self_reported_micros, currency)} self-reported)`;
+    ? { amount, kind: "metered" }
+    : { amount, kind: `metered (${money(self_reported_micros, currency)} self-reported)` };
+}
+
+/** An amount beside actions whose cost is not known yet never reads as the whole (hard rule 7). */
+export const withPending = (amount: string, pending: number) =>
+  pending > 0 ? `${amount} + ${String(pending)} pending` : amount;
+
+/**
+ * The verified share of the successes, rounded down so it never reads higher than it is: 199 of
+ * 200 is 99 %, not 100 %.
+ */
+export function verifiedShare(verified: number, succeeded: number): string {
+  if (succeeded === 0) return "no action succeeded";
+  return `${String(Math.floor((verified * 100) / succeeded))} % of the successful actions`;
+}
+
+/** The cost table's columns: checked and metered are apart, neither part of the other. */
+const COST_COLUMNS = [
+  "Currency",
+  "Checked against a provider's bill",
+  "Metered, not yet checked",
+  "of the metered: self-reported",
+  "of the metered: not self-reported",
+  "Actions with cost still pending",
+] as const;
+
+/** "2026-12-03T10:00:00Z" → "2026-12-03 10:00"; anything else is shown as given. */
+const minuteOf = (iso: string) => {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso);
+  return m === null ? iso : `${m[1] ?? ""} ${m[2] ?? ""}`;
+};
+
+/** Only an independent read is green (the app's rule for evidence); observed is info. */
+const EVIDENCE_TONES: Readonly<Record<NonNullable<ReportRow["evidence_level"]>, Tone>> = {
+  verified: "success",
+  observed: "info",
+  self_reported: "neutral",
+};
+
+/** One action per row; on a phone each row is a block, each value under its column's name. */
+const ROW_COLUMNS: readonly Column<ReportRow>[] = [
+  {
+    key: "created",
+    header: "Created (UTC)",
+    cell: (r) => (
+      <time dateTime={r.created_at} title={r.created_at}>
+        {minuteOf(r.created_at)}
+      </time>
+    ),
+  },
+  {
+    key: "type",
+    header: "Action",
+    cell: (r) => (
+      <Link className="go" to={`/actions/${encodeURIComponent(r.action_id)}`}>
+        <span className="report-oneline">{r.type}</span>
+      </Link>
+    ),
+  },
+  {
+    key: "target",
+    header: "Target",
+    cell: (r) => <span className="report-oneline">{r.target ?? "none"}</span>,
+  },
+  {
+    key: "agent",
+    header: "Agent",
+    cell: (r) => r.agent_name,
+  },
+  { key: "policy", header: "Policy", cell: (r) => r.policy_decision },
+  { key: "approval", header: "Approval", cell: (r) => r.approval ?? "not needed" },
+  {
+    key: "outcome",
+    header: "Outcome",
+    cell: (r) => (
+      <>
+        {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} label={r.outcome} />}
+        {r.settled_by_customer && " (settled by the customer, self-reported)"}
+      </>
+    ),
+  },
+  {
+    key: "evidence",
+    header: "Evidence",
+    cell: (r) =>
+      r.evidence_level === null ? (
+        "none"
+      ) : (
+        <Badge tone={EVIDENCE_TONES[r.evidence_level]}>{r.evidence_level.replace("_", "-")}</Badge>
+      ),
+  },
+  {
+    key: "cost",
+    header: "Cost",
+    align: "end",
+    // The amount on its line, its kind under it; the cell reads as rowCost(), word for word.
+    cell: (r) => {
+      const { amount, kind } = rowCostParts(r.cost);
+      return (
+        <>
+          <span className="report-amount">{amount}</span>
+          {kind !== null && (
+            <span className="report-sub">
+              <span className="lr-visually-hidden">, </span>
+              {kind}
+            </span>
+          )}
+        </>
+      );
+    },
+  },
+];
+
+export function rowCost(cost: ReportRow["cost"]): string {
+  const { amount, kind } = rowCostParts(cost);
+  return kind === null ? amount : `${amount}, ${kind}`;
 }
 
 export const COUNTS: readonly (readonly [
@@ -117,9 +244,9 @@ export function Report({
   }, [read, month]);
 
   return (
-    <section aria-labelledby="report-title">
+    <section aria-labelledby="report-title" className="report-page">
       <h1 id="report-title">Monthly report</h1>
-      <label>
+      <label className="report-month">
         Month (UTC){" "}
         <select
           value={month}
@@ -163,109 +290,162 @@ export function Report({
   );
 }
 
+function Summary({ report, current }: { report: MonthlyReport; current: boolean }) {
+  const { totals, cost, budget } = report;
+  const verified = totals.succeeded_by_evidence.verified;
+  return (
+    <div className="report-summary" data-testid="report-summary">
+      <StatCard label="Actions" value={String(totals.proposed)} hint="proposed this month" />
+      <StatCard
+        label="Verified"
+        value={`${String(verified)} of ${String(totals.succeeded)}`}
+        hint={verifiedShare(verified, totals.succeeded)}
+      />
+      <StatCard
+        label="Measured cost"
+        value={
+          cost.length === 0
+            ? "none"
+            : cost
+                .map((c) => withPending(money(c.measured_micros, c.currency), c.pending_actions))
+                .join(" · ")
+        }
+        hint="checked and self-reported below"
+      />
+      {budget !== null && current && (
+        <StatCard
+          label="Budget"
+          value={`${money(budget.available_micros, budget.currency)} available`}
+          hint={`of ${money(budget.limit_micros, budget.currency)} this month`}
+        />
+      )}
+    </div>
+  );
+}
+
 function ReportBody({ report, current }: { report: MonthlyReport; current: boolean }) {
   const { totals, cost, x402_payments: x402, budget, rows } = report;
   return (
     <>
-      <p>
+      <p className="report-counted">
         {report.month}, counted at {report.generated_at}.
       </p>
-      <h2>Actions</h2>
-      <dl>
-        {COUNTS.map(([key, label]) => (
-          <div key={key}>
-            <dt>{label}</dt>
-            <dd>{totals[key]}</dd>
+      <Summary report={report} current={current} />
+      <Card title="Actions">
+        <dl className="report-counts">
+          {COUNTS.map(([key, label]) => (
+            <div key={key}>
+              <dt>{label}</dt>
+              <dd>{totals[key]}</dd>
+            </div>
+          ))}
+          <div>
+            <dt>Succeeded, by evidence</dt>
+            <dd>
+              {totals.succeeded_by_evidence.verified} verified by an independent read,{" "}
+              {totals.succeeded_by_evidence.observed} observed,{" "}
+              {totals.succeeded_by_evidence.self_reported} self-reported
+            </dd>
           </div>
-        ))}
-        <div>
-          <dt>Succeeded, by evidence</dt>
-          <dd>
-            {totals.succeeded_by_evidence.verified} verified by an independent read,{" "}
-            {totals.succeeded_by_evidence.observed} observed,{" "}
-            {totals.succeeded_by_evidence.self_reported} self-reported
-          </dd>
-        </div>
-      </dl>
+        </dl>
+        <p className="report-prose">
+          Evidence: <em>verified</em> means Levyrail checked the outcome with an independent read
+          and stored the evidence; <em>observed</em> means Levyrail saw it through a read-only
+          check; <em>self-reported</em> means the customer said so and Levyrail did not check.
+        </p>
+      </Card>
 
-      <p>
-        Evidence: <em>verified</em> means Levyrail checked the outcome with an independent read and
-        stored the evidence; <em>observed</em> means Levyrail saw it through a read-only check;{" "}
-        <em>self-reported</em> means the customer said so and Levyrail did not check.
-      </p>
-      <h2 id="report-cost">Cost</h2>
-      {cost.length === 0 ? (
-        <EmptyState>
-          <p>No cost this month.</p>
-        </EmptyState>
-      ) : (
-        <table tabIndex={0} aria-labelledby="report-cost">
-          <thead>
-            <tr>
-              <th scope="col">Currency</th>
-              <th scope="col">Checked against a provider&apos;s bill</th>
-              <th scope="col">Metered, not yet checked</th>
-              <th scope="col">of the metered: self-reported</th>
-              <th scope="col">of the metered: not self-reported</th>
-              <th scope="col">Actions with cost still pending</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cost.map((c) => (
-              <tr key={c.currency}>
-                <th scope="row">{c.currency}</th>
-                <td>{money(c.reconciled_micros, c.currency)}</td>
-                <td>{money(c.metered_micros, c.currency)}</td>
-                <td>{money(c.self_reported_micros, c.currency)}</td>
-                <td>{money(c.measured_micros, c.currency)}</td>
-                <td>{c.pending_actions}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <p>
-        The checked and the metered figures cover different actions: neither is part of the other.
-        Self-reported: what your agent reported, or a person who settled an unknown outcome;
-        Levyrail did not measure or check it. A cost still pending is counted as an action, not as
-        zero.
-      </p>
-
-      <h2 id="report-x402">Payments made by your agent (x402)</h2>
-      {x402.length === 0 ? (
-        <EmptyState>
-          <p>No x402 payments this month.</p>
-        </EmptyState>
-      ) : (
-        <>
-          <table tabIndex={0} aria-labelledby="report-x402">
-            <thead>
-              <tr>
-                <th scope="col">Network</th>
-                <th scope="col">Token contract</th>
-                <th scope="col">Amount, in the token&apos;s smallest unit</th>
-                <th scope="col">Payments</th>
-              </tr>
-            </thead>
-            <tbody>
-              {x402.map((p) => (
-                <tr key={`${p.network} ${p.asset}`}>
-                  <td>{p.network}</td>
-                  <td>
-                    <code>{p.asset}</code>
-                  </td>
-                  <td>{p.amount}</td>
-                  <td>{p.payments}</td>
+      <Card title="Cost">
+        {cost.length === 0 ? (
+          <EmptyState>
+            <p>No cost this month.</p>
+          </EmptyState>
+        ) : (
+          <div className="lr-table-frame">
+            <table tabIndex={0} aria-label="Cost" className="report-cost" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  {COST_COLUMNS.map((c) => (
+                    <th key={c} scope="col" role="columnheader">
+                      {c}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <p>
-            All self-reported: your agent paid and said so; Levyrail holds no funds and checks no
-            chain. These payments are not part of the cost above.
-          </p>
-        </>
-      )}
+              </thead>
+              <tbody role="rowgroup">
+                {cost.map((c) => (
+                  <tr key={c.currency} role="row">
+                    <th scope="row" role="rowheader">
+                      {c.currency}
+                    </th>
+                    {/* On a phone each value shows its column's name (report.css). */}
+                    <td role="cell" data-label={COST_COLUMNS[1]}>
+                      {money(c.reconciled_micros, c.currency)}
+                    </td>
+                    <td role="cell" data-label={COST_COLUMNS[2]}>
+                      {money(c.metered_micros, c.currency)}
+                    </td>
+                    <td role="cell" data-label={COST_COLUMNS[3]}>
+                      {money(c.self_reported_micros, c.currency)}
+                    </td>
+                    <td role="cell" data-label={COST_COLUMNS[4]}>
+                      {money(c.measured_micros, c.currency)}
+                    </td>
+                    <td role="cell" data-label={COST_COLUMNS[5]}>
+                      {c.pending_actions}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="report-prose">
+          The checked and the metered figures cover different actions: neither is part of the other.
+          Self-reported: what your agent reported, or a person who settled an unknown outcome;
+          Levyrail did not measure or check it. A cost still pending is counted as an action, not as
+          zero.
+        </p>
+      </Card>
+
+      <Card title="Payments made by your agent (x402)">
+        {x402.length === 0 ? (
+          <EmptyState>
+            <p>No x402 payments this month.</p>
+          </EmptyState>
+        ) : (
+          <>
+            <div className="lr-table-frame">
+              <table tabIndex={0} aria-label="Payments made by your agent (x402)">
+                <thead>
+                  <tr>
+                    <th scope="col">Network</th>
+                    <th scope="col">Token contract</th>
+                    <th scope="col">Amount, in the token&apos;s smallest unit</th>
+                    <th scope="col">Payments</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {x402.map((p) => (
+                    <tr key={`${p.network} ${p.asset}`}>
+                      <td>{p.network}</td>
+                      <td>
+                        <code>{p.asset}</code>
+                      </td>
+                      <td>{p.amount}</td>
+                      <td>{p.payments}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="report-prose">
+              All self-reported: your agent paid and said so; Levyrail holds no funds and checks no
+              chain. These payments are not part of the cost above.
+            </p>
+          </>
+        )}
+      </Card>
 
       {budget === null && current && (
         <p>
@@ -273,9 +453,8 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
         </p>
       )}
       {budget !== null && (
-        <>
-          <h2 id="report-budget">Budget this month</h2>
-          <p>
+        <Card title="Budget this month">
+          <p className="report-prose">
             Limit {money(budget.limit_micros, budget.currency)}; spent (metered so far){" "}
             {money(budget.spent_micros, budget.currency)}; held (reserved by actions in flight, not
             spent) {money(budget.held_micros, budget.currency)}; available{" "}
@@ -287,56 +466,30 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
               {budget.blocked_reason === null ? "." : `: ${budget.blocked_reason}.`}
             </p>
           )}
-        </>
+        </Card>
       )}
 
-      <h2 id="report-rows">Each action</h2>
-      {rows.length === 0 ? (
-        <EmptyState>
-          <p>No actions this month.</p>
-        </EmptyState>
-      ) : (
-        <>
-          {report.more && <p>Showing the newest actions only: more exist this month.</p>}
-          <table tabIndex={0} aria-labelledby="report-rows">
-            <thead>
-              <tr>
-                <th scope="col">Created</th>
-                <th scope="col">Action</th>
-                <th scope="col">Target</th>
-                <th scope="col">Agent</th>
-                <th scope="col">Policy</th>
-                <th scope="col">Approval</th>
-                <th scope="col">Outcome</th>
-                <th scope="col">Evidence</th>
-                <th scope="col">Cost</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.action_id}>
-                  <td>{r.created_at}</td>
-                  <td>
-                    <Link className="go" to={`/actions/${encodeURIComponent(r.action_id)}`}>
-                      {r.type}
-                    </Link>
-                  </td>
-                  <td>{r.target ?? "none"}</td>
-                  <td>{r.agent_name}</td>
-                  <td>{r.policy_decision}</td>
-                  <td>{r.approval ?? "not needed"}</td>
-                  <td>
-                    {r.outcome ?? "not ended"}
-                    {r.settled_by_customer && " (settled by the customer, self-reported)"}
-                  </td>
-                  <td>{r.evidence_level?.replace("_", "-") ?? "none"}</td>
-                  <td>{rowCost(r.cost)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+      <Card title="Each action" padding="flush">
+        {rows.length === 0 ? (
+          <EmptyState>
+            <p>No actions this month.</p>
+          </EmptyState>
+        ) : (
+          <>
+            {report.more && (
+              <p className="report-more">Showing the newest actions only: more exist this month.</p>
+            )}
+            <Table
+              caption="Each action"
+              captionHidden
+              stack
+              columns={ROW_COLUMNS}
+              rows={rows}
+              rowKey={(r) => r.action_id}
+            />
+          </>
+        )}
+      </Card>
     </>
   );
 }

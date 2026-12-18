@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { AddWebhookEndpoint } from "./AddWebhookEndpoint.js";
+import "./webhooks.css";
 import { isDefiniteRefusal } from "./api.js";
 import { EmptyState } from "./EmptyState.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { Badge, type Tone } from "./ui/Badge.js";
+import { Card } from "./ui/Card.js";
+import { buttonClass } from "./ui/Button.js";
+import { type Column, Table } from "./ui/Table.js";
 import { WebhookDeliveries } from "./WebhookDeliveries.js";
 import {
   hostOf,
@@ -37,6 +42,12 @@ export function stateWords(e: WebhookEndpoint): string {
   if (e.disabled_reason === "person") return "Off: switched off by a person";
   if (e.disabled_reason === "failing") return "Off: stopped after repeated failures";
   return "Off";
+}
+
+/** The tone of an endpoint's state: on is info (a switch, not a check), off by failures danger. */
+function stateTone(e: WebhookEndpoint): Tone {
+  if (e.active) return "info";
+  return e.disabled_reason === "failing" ? "danger" : "neutral";
 }
 
 /** What the server said, in words (ADR-028 §2.6); the switch keeps its saved state. */
@@ -132,133 +143,144 @@ export function WebhookEndpoints({
     }));
   }
 
+  const columns: readonly Column<WebhookEndpoint>[] = [
+    {
+      key: "endpoint",
+      header: "Endpoint",
+      cell: (e) => (
+        <>
+          {/* The URL as the server gave it: whole for an admin or owner, host only for others
+              (ADR-028 §2.1). The page never adds to it. */}
+          <strong>{hostOf(e.url)}</strong>
+          {e.url !== `https://${hostOf(e.url)}` && (
+            <>
+              <br />
+              <code className="webhook-url">{e.url}</code>
+            </>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "events",
+      header: "Events",
+      cell: (e) => (
+        <ul>
+          {e.event_types.map((t) => (
+            <li key={t}>
+              {t === "*" ? "Every event (set before this page existed)" : (EVENT_WORDS[t] ?? t)}
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    {
+      key: "state",
+      header: "State",
+      cell: (e) => <Badge tone={stateTone(e)}>{stateWords(e)}</Badge>,
+    },
+    {
+      key: "switch",
+      header: "Switch",
+      cell: (e) => (
+        <>
+          <button
+            type="button"
+            className={buttonClass("secondary", "sm")}
+            // Not `disabled`: a disabled button drops the focus of the person who pressed it.
+            aria-disabled={v.busy !== null}
+            aria-label={`${e.active ? "Switch off" : "Switch on"} ${hostOf(e.url)}`}
+            onClick={() => {
+              void flip(e);
+            }}
+          >
+            {v.busy === e.id ? "Saving…" : e.active ? "Switch off" : "Switch on"}
+          </button>
+          {e.active && create !== undefined && adding === null && (
+            <button
+              type="button"
+              className={buttonClass("ghost", "sm")}
+              aria-label={`Replace ${hostOf(e.url)}`}
+              onClick={() => {
+                setAdding(e);
+              }}
+            >
+              Replace
+            </button>
+          )}
+          <p role="status">{v.notes[e.id] ?? ""}</p>
+        </>
+      ),
+    },
+  ];
+
   return (
-    <section aria-labelledby="webhooks-title">
+    <section aria-labelledby="webhooks-title" className="webhooks">
       <h1 id="webhooks-title">Webhooks</h1>
       <p>
         Levyrail sends a signed message to each endpoint that is on, for the events it lists.
         Deliveries can arrive late, twice or not at all: the receiver should drop repeats by their{" "}
         <code>webhook-id</code>.
       </p>
-      {create === undefined ? null : adding === null ? (
-        <button
-          type="button"
-          onClick={() => {
-            setAdding("new");
-          }}
-        >
-          Add an endpoint
-        </button>
-      ) : (
-        <AddWebhookEndpoint
-          key={adding === "new" ? "new" : adding.id}
-          api={{
-            createWebhookEndpoint: create,
-            setWebhookEndpointActive: api.setWebhookEndpointActive,
-          }}
-          replacing={adding === "new" ? null : adding}
-          onCreated={(created) => {
-            update((s) => ({ ...s, endpoints: [created, ...s.endpoints] }));
-          }}
-          onOldSwitchedOff={(old) => {
-            update((s) => ({
-              ...s,
-              endpoints: s.endpoints.map((x) => (x.id === old.id ? old : x)),
-            }));
-          }}
-          onUnclear={() => void reload(false)}
-          onClose={() => {
-            setAdding(null);
-          }}
-        />
-      )}
-      {v.load === "loading" && <Loading />}
-      {v.load === "failed" && (
-        <LoadFailed onRetry={() => void reload(true)}>Could not load the endpoints.</LoadFailed>
-      )}
-      {v.load === "ready" && v.endpoints.length === 0 && (
-        <EmptyState>
-          <p>No endpoint yet.</p>
-        </EmptyState>
-      )}
-      {v.load === "ready" && v.endpoints.length > 0 && (
-        // Cards on a phone (styles.css, table.cards): the roles are explicit, so WebKit keeps a
-        // table in its tree when the display changes; each cell names its column.
-        <table role="table" className="cards" tabIndex={0} aria-labelledby="webhooks-title">
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader" scope="col">
-                Endpoint
-              </th>
-              <th role="columnheader" scope="col">
-                Events
-              </th>
-              <th role="columnheader" scope="col">
-                State
-              </th>
-              <th role="columnheader" scope="col">
-                Switch
-              </th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {v.endpoints.map((e) => (
-              <tr role="row" key={e.id}>
-                <td role="cell" data-label="Endpoint">
-                  {/* The URL as the server gave it: whole for an admin or owner, host only for
-                      others (ADR-028 §2.1). The page never adds to it. */}
-                  <strong>{hostOf(e.url)}</strong>
-                  {e.url !== `https://${hostOf(e.url)}` && (
-                    <>
-                      <br />
-                      <code>{e.url}</code>
-                    </>
-                  )}
-                </td>
-                <td role="cell" data-label="Events">
-                  <ul>
-                    {e.event_types.map((t) => (
-                      <li key={t}>
-                        {t === "*"
-                          ? "Every event (set before this page existed)"
-                          : (EVENT_WORDS[t] ?? t)}
-                      </li>
-                    ))}
-                  </ul>
-                </td>
-                <td role="cell" data-label="State">
-                  {stateWords(e)}
-                </td>
-                <td role="cell" data-label="Switch">
-                  <button
-                    type="button"
-                    // Not `disabled`: a disabled button drops the focus of the person who pressed it.
-                    aria-disabled={v.busy !== null}
-                    aria-label={`${e.active ? "Switch off" : "Switch on"} ${hostOf(e.url)}`}
-                    onClick={() => {
-                      void flip(e);
-                    }}
-                  >
-                    {v.busy === e.id ? "Saving…" : e.active ? "Switch off" : "Switch on"}
-                  </button>
-                  {e.active && create !== undefined && adding === null && (
-                    <button
-                      type="button"
-                      aria-label={`Replace ${hostOf(e.url)}`}
-                      onClick={() => {
-                        setAdding(e);
-                      }}
-                    >
-                      Replace
-                    </button>
-                  )}
-                  <p role="status">{v.notes[e.id] ?? ""}</p>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <Card
+        title="Endpoints"
+        actions={
+          create !== undefined && adding === null ? (
+            <button
+              type="button"
+              className={buttonClass("primary")}
+              onClick={() => {
+                setAdding("new");
+              }}
+            >
+              Add an endpoint
+            </button>
+          ) : undefined
+        }
+      >
+        {create !== undefined && adding !== null && (
+          <AddWebhookEndpoint
+            key={adding === "new" ? "new" : adding.id}
+            api={{
+              createWebhookEndpoint: create,
+              setWebhookEndpointActive: api.setWebhookEndpointActive,
+            }}
+            replacing={adding === "new" ? null : adding}
+            onCreated={(created) => {
+              update((s) => ({ ...s, endpoints: [created, ...s.endpoints] }));
+            }}
+            onOldSwitchedOff={(old) => {
+              update((s) => ({
+                ...s,
+                endpoints: s.endpoints.map((x) => (x.id === old.id ? old : x)),
+              }));
+            }}
+            onUnclear={() => void reload(false)}
+            onClose={() => {
+              setAdding(null);
+            }}
+          />
+        )}
+        {v.load === "loading" && <Loading />}
+        {v.load === "failed" && (
+          <LoadFailed onRetry={() => void reload(true)}>Could not load the endpoints.</LoadFailed>
+        )}
+        {v.load === "ready" && v.endpoints.length === 0 && (
+          <EmptyState>
+            <p>No endpoint yet.</p>
+          </EmptyState>
+        )}
+        {v.load === "ready" && v.endpoints.length > 0 && (
+          <Table
+            stack
+            caption="Endpoints"
+            captionHidden
+            columns={columns}
+            rows={v.endpoints}
+            rowKey={(e) => e.id}
+          />
+        )}
+      </Card>
       {deliveries !== undefined && v.load === "ready" && (
         <WebhookDeliveries api={deliveries} endpoints={v.endpoints} />
       )}
