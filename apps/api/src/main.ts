@@ -30,6 +30,8 @@ import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
+import { dbWoocommerceConnectStore } from "./db-woocommerce-connect-store.js";
+import { woocommerceConnectEnabled } from "./woocommerce-connect/config.js";
 import { dbReportExportStore } from "./db-report-export-store.js";
 import { dbSlackInstallStore } from "./db-slack-install-store.js";
 import { dbWebhookStore } from "./db-webhook-store.js";
@@ -377,6 +379,8 @@ async function startApi(
   const slackSigningSecret = slackSigningSecretOf(env, slackOtherSecretsOf(env));
   // The connect buttons (ADR-011 §2.5, §2.7): checked before anything is opened, as sign-in's.
   const connectClients = connectClientsFromEnv(env);
+  // The WooCommerce connect (spec §5): off until the live-store run is recorded; checked here too.
+  const woocommerceConnect = woocommerceConnectEnabled(env);
   // The Slack app (api-spec §4.15), by the same rule: half a pair stops the start-up here.
   const slackClient = slackClientFromEnv(env);
   // The pair set but the install routes absent (no sign-in, or in app.ts no connector key): one
@@ -490,6 +494,16 @@ async function startApi(
             providers: connectClients,
             flows: dbConnectFlowStore(db),
             fetch: boundedConnectFetch,
+            appOrigin: signIn.appOrigin,
+          },
+        }),
+    // The WooCommerce connect ends on the same connectors page: without sign-in settings (its origin)
+    // or with the switch off, the three routes are not there.
+    ...(signIn === null || !woocommerceConnect
+      ? {}
+      : {
+          woocommerceConnect: {
+            store: dbWoocommerceConnectStore(db),
             appOrigin: signIn.appOrigin,
           },
         }),

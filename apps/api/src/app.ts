@@ -53,6 +53,8 @@ import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerAnchorAddressesRoute } from "./routes/anchor-addresses.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
+import { woocommerceLimits } from "./woocommerce-connect/limits.js";
+import { registerWoocommerceConnectRoutes } from "./woocommerce-connect/routes.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
 /** The Levyrail HTTP API v1. Every error is `application/problem+json` (RFC 9457). */
@@ -241,6 +243,25 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       signedIn: { deps },
       key,
       get,
+      ...(deps.logger === undefined ? {} : { logger: deps.logger }),
+    });
+  }
+  // The WooCommerce connect (spec docs/connectors/woocommerce.md §5): a store's key by the store's own
+  // approve screen. A store of the deployment itself is refused; no private address is allowed.
+  if (deps.woocommerceConnect !== undefined) {
+    const { store, appOrigin } = deps.woocommerceConnect;
+    registerWoocommerceConnectRoutes(app, {
+      store,
+      key: deps.connectors?.key ?? connectorKeyFromEnv() ?? null,
+      appOrigin,
+      network: { devPrivateHosts: new Set() },
+      ownHosts: new Set([new URL(appOrigin).host]),
+      signedIn: { deps },
+      // Without rate-limit settings (unit tests of routes) there is no limiting, as for every route.
+      limits:
+        deps.rateLimit === undefined
+          ? { start: () => Promise.resolve(null), callback: async (_c, next) => next() }
+          : woocommerceLimits(deps.db, deps.rateLimit),
       ...(deps.logger === undefined ? {} : { logger: deps.logger }),
     });
   }
