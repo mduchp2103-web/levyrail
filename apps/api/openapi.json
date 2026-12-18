@@ -20083,7 +20083,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 80
+                "maxLength": 2048
               },
               {
                 "type": "null"
@@ -20138,7 +20138,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "maxLength": 80
+                      "maxLength": 2048
                     },
                     {
                       "type": "null"
