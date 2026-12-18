@@ -53,6 +53,13 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* A value alone between two gaps: a round dot, wide enough to see beside the 1.5px line. */
+.lr-sparkline-dot {
+  fill: none;
+  stroke: var(--lr-color-accent);
+  stroke-width: 5px;
+  stroke-linecap: round;
+}
 .lr-sparkline-area {
   fill: var(--lr-color-accent-soft);
   stroke: none;

@@ -2051,6 +2051,24 @@ export const killSwitchGates = pgTable(
   ],
 );
 
+/**
+ * Where the worker is in writing the webhook events of one kill switch change (ADR-028 §2.2,
+ * amended 18/12): one row per `kill_switches` row, made by `store_kill_switch_events()` and moved
+ * only by it, in the transaction that writes a batch of events. `last_org` is the last org of the
+ * batch (a global switch is written in ascending org id); `done` closes the switch. It holds org
+ * ids, so RLS is on with no policy and no runtime role has any privilege: the function (owner)
+ * is the only way in. Neither id has a foreign key on purpose: a reference to an org would take
+ * a lock on its row, in an order the erasure of that org does not expect, and one to
+ * `kill_switches` would make `TRUNCATE kill_switches` fail on the key before it reaches the
+ * append-only trigger that must refuse it.
+ */
+export const killSwitchEventsProgress = pgTable("kill_switch_events_progress", {
+  switchId: uuid("switch_id").primaryKey(),
+  lastOrg: uuid("last_org"),
+  done: boolean("done").notNull().default(false),
+  startedAt: tstz("started_at").notNull().defaultNow(),
+});
+
 export const cmsSites = pgTable(
   "cms_sites",
   {
