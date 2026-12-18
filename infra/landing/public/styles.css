@@ -1051,95 +1051,85 @@ pre code {
     animation: hero-verified 420ms var(--lr-ease-enter, ease-out) 2050ms both;
   }
   .fn1 {
-    animation: lit1 10s infinite;
+    animation: lit1 10s 1 both;
   }
   .fn2 {
-    animation: lit2 10s infinite;
+    animation: lit2 10s 1 both;
   }
   .fn3 {
-    animation: lit3 10s infinite;
+    animation: lit3 10s 1 both;
   }
   .fn4 {
-    animation: lit4 10s infinite;
+    animation: lit4 10s 1 both;
   }
   .fn4 .badge {
-    animation: stamp 10s infinite;
+    animation: stamp 10s 1 both;
   }
   .is1 {
-    animation: lit2 10s infinite;
+    animation: lit2 10s 1 both;
   }
   .is2 {
-    animation: lit3 10s infinite;
+    animation: lit3 10s 1 both;
   }
   .is3 {
-    animation: lit4 10s infinite;
+    animation: lit4 10s 1 both;
   }
   .is1 .mock-chip {
-    animation: show1 10s infinite;
+    animation: show1 10s 1 both;
   }
   .is2 .mock-dots {
-    animation: dots 10s infinite;
+    animation: dots 10s 1 both;
   }
   .is2 .mock-chip {
-    animation: show2 10s infinite;
+    animation: show2 10s 1 both;
   }
   .is3 .mock-chip {
-    animation: show3 10s infinite;
+    animation: show3 10s 1 both;
   }
   .is3 .mock-btn {
-    animation: press 10s infinite;
+    animation: press 10s 1 both;
   }
 }
-/* A card is dim until its turn, then stays lit to the end of the loop. */
+/* One pass: a card is dim until its turn, then stays lit. Nothing loops. Dim is 0.9, so every label
+   keeps at least 5:1 contrast on the dark and the white section even while dim. Reduced motion
+   shows the final state at once. */
 @keyframes lit1 {
   0% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   4%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0.6;
+    opacity: 1;
   }
 }
 @keyframes lit2 {
   0%,
   22% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   26%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0.6;
+    opacity: 1;
   }
 }
 @keyframes lit3 {
   0%,
   44% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   48%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0.6;
+    opacity: 1;
   }
 }
 @keyframes lit4 {
   0%,
   66% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   70%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0.6;
+    opacity: 1;
   }
 }
 @keyframes stamp {
@@ -1149,12 +1139,9 @@ pre code {
     transform: scale(1.4);
   }
   76%,
-  92% {
+  100% {
     opacity: 1;
     transform: scale(1);
-  }
-  100% {
-    opacity: 0;
   }
 }
 @keyframes show1 {
@@ -1163,11 +1150,8 @@ pre code {
     opacity: 0;
   }
   40%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0;
+    opacity: 1;
   }
 }
 @keyframes dots {
@@ -1190,11 +1174,8 @@ pre code {
     opacity: 0;
   }
   63%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0;
+    opacity: 1;
   }
 }
 @keyframes press {
@@ -1216,11 +1197,8 @@ pre code {
     opacity: 0;
   }
   84%,
-  92% {
-    opacity: 1;
-  }
   100% {
-    opacity: 0;
+    opacity: 1;
   }
 }
 @media (max-width: 900px) {
