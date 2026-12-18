@@ -50,6 +50,7 @@ const ROWS: Row[] = [
 
 function Demo() {
   const [menu, setMenu] = useState(false);
+  const [kill, setKill] = useState(false);
   const nav = (inDrawer: boolean) => (
     <Sidebar
       id={inDrawer ? "sections-drawer" : "sections"}
@@ -78,8 +79,47 @@ function Demo() {
             },
             controls: "sections-drawer",
           }}
-          title="Approvals"
-          actions={<Button size="sm">Sign out</Button>}
+          title="Waiting"
+          breadcrumb={[{ href: "/", label: "Activity" }]}
+          environment={{ label: "Sandbox", tone: "info" }}
+          killSwitch={{
+            onPress: () => {
+              setKill(true);
+            },
+          }}
+          account={
+            <Button size="sm" variant="ghost">
+              Account
+            </Button>
+          }
+        />
+        <Sheet
+          open={kill}
+          onClose={() => {
+            setKill(false);
+          }}
+          title="Turn the kill switch on?"
+          description="Every agent in this workspace stops. Actions already sent are not undone."
+          footer={
+            <>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setKill(false);
+                }}
+              >
+                Turn it on
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setKill(false);
+                }}
+              >
+                Cancel
+              </Button>
+            </>
+          }
         />
         <Sheet
           open={menu}
