@@ -1,4 +1,4 @@
-import { type Json, jcsSha256 } from "@levyrail/contracts";
+import { type Json, jcsSha256, normalizeText } from "@levyrail/contracts";
 import { VatFacts } from "@levyrail/contracts/api";
 import { canonicalPayload, canonicalValue } from "./payload.js";
 
@@ -51,6 +51,8 @@ export interface UndoOfSnapshot {
   /** Lowercase hex SHA-256. */
   readonly original_snapshot_hash: string;
   readonly target_state: { readonly object_id: string; readonly object_status: string | null };
+  /** The proposer's words (§3.5), shown to the approver; `null` when none were sent (A3). */
+  readonly summary: string | null;
 }
 
 /** What an approver approves for a generic action (ADR-006 §2.8). `client_id` = `org_id`. */
@@ -211,6 +213,17 @@ function checkedUndo(u: UndoOfSnapshot | undefined): UndoOfSnapshot | undefined 
     throw new SnapshotError("invalid_field", "undo.target_state");
   if (t.object_status !== null && (typeof t.object_status !== "string" || t.object_status === ""))
     throw new SnapshotError("invalid_field", "undo.target_state.object_status");
+  // A3: the request's summary, normalised as the managed undo's; 1 to 500 code points, one line.
+  const rawSummary = (u as { summary?: unknown }).summary;
+  let summary: string | null = null;
+  if (rawSummary !== null) {
+    if (typeof rawSummary !== "string") throw new SnapshotError("invalid_field", "undo.summary");
+    summary = normalizeText(rawSummary);
+    const n = Array.from(summary).length;
+    if (n === 0 || n > 500 || /[\r\n\u2028\u2029]/.test(summary))
+      throw new SnapshotError("invalid_field", "undo.summary");
+    summary = str(summary, "undo.summary");
+  }
   return {
     undoes_action_id: v.undoes_action_id,
     original_snapshot_hash: v.original_snapshot_hash,
@@ -219,6 +232,7 @@ function checkedUndo(u: UndoOfSnapshot | undefined): UndoOfSnapshot | undefined 
       object_status:
         t.object_status === null ? null : str(t.object_status, "undo.target_state.object_status"),
     },
+    summary,
   };
 }
 
