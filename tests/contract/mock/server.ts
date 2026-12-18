@@ -28,11 +28,14 @@ import {
   discordPostMessageAdapter,
   gmailSendMessageAdapter,
   judgeStripeRefund,
+  mailchimpCreateCampaignAdapter,
   notionUpdatePageAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
   teamsPostMessageAdapter,
+  woocommerceCreateProductAdapter,
+  woocommerceRefundOrderAdapter,
   type ConnectorRead,
   type StripeRefundObject,
 } from "../../../packages/connectors-verified/src/index.js";
@@ -45,6 +48,7 @@ import {
   Problem,
   type ProblemCode,
   normalizeText,
+  parseAgentIdempotencyKey,
   parseIdempotencyKey,
   problem,
   requestFingerprint,
@@ -122,9 +126,12 @@ const registry = createRegistry([
   stripeRefundAdapter,
   shopifyRefundAdapter,
   notionUpdatePageAdapter,
+  mailchimpCreateCampaignAdapter,
   slackPostMessageAdapter,
   discordPostMessageAdapter,
   teamsPostMessageAdapter,
+  woocommerceRefundOrderAdapter,
+  woocommerceCreateProductAdapter,
   gmailSendMessageAdapter,
 ]);
 const money = (m: bigint, basis: string) => ({ state: "known", amount_micros: String(m), basis });
@@ -411,7 +418,10 @@ export class MockLevyrail {
     body: unknown,
   ): [number, unknown] {
     const idem = (): string => {
-      const p = parseIdempotencyKey(idemHeader?.toString());
+      // ADR-020 §2.1: an agent key's key must not start with `user:` (a person's namespace).
+      const p = (kind === "agent" ? parseAgentIdempotencyKey : parseIdempotencyKey)(
+        idemHeader?.toString(),
+      );
       if (p.ok) return p.key;
       throw new Refusal(p.problem.code, p.problem.errors && { errors: p.problem.errors });
     };

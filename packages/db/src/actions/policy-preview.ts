@@ -62,7 +62,11 @@ export async function readActionsForPreview(
         ? r.baseUrl === null
           ? // No site row: nothing to decide from. A snapshot that is not one is unreadable.
             { kind: "generic", snapshot: null }
-          : { kind: "managed_cms", site_base_url: r.baseUrl }
+          : {
+              kind: "managed_cms",
+              site_base_url: r.baseUrl,
+              action_type: r.type === "cms.unpublish_post" ? r.type : "cms.publish_post",
+            }
         : { kind: "generic", snapshot: r.content ?? null },
   }));
 }

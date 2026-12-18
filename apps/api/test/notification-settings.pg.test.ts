@@ -258,6 +258,27 @@ describePg("notification settings routes (§4.15, real Postgres)", () => {
     expect(await events(pa.org)).toEqual([]);
   });
 
+  it("AC-W2 (ADR-027): weekly_report is for an e-mail destination only; on a chat one it is a 400 that writes nothing", async () => {
+    const { pa, pb } = await tenants();
+    const chat = await liveChat(pa);
+    await verified(pa, "ops@example.com");
+    const bad = dest("telegram", chat, ["weekly_report"]);
+    const p = await problemOf(await send(pa, "PUT", { ...OFF, destinations: [bad] }));
+    expect([p.status, p.code]).toEqual([400, "validation_failed"]);
+    expect(await events(pa.org)).toEqual([]);
+    expect(await read(pa)).toEqual(OFF);
+    // On an e-mail destination it is kept, with the other events, and only for this org.
+    const ok = await send(pa, "PUT", {
+      ...OFF,
+      destinations: [dest("email", "ops@example.com", ["weekly_report", "anomaly_alert"])],
+    });
+    expect(ok.status).toBe(200);
+    expect((await read(pa)).destinations[0]?.events).toEqual(["anomaly_alert", "weekly_report"]);
+    expect(await read(pb)).toEqual(OFF);
+    // Without it in the list, an org has no weekly e-mail: the default is off.
+    expect((await read(pb)).destinations).toEqual([]);
+  });
+
   it("refuses a body that names an org or a user, or an amount that is not a canonical string", async () => {
     const { pa, pb } = await tenants();
     for (const body of [

@@ -141,6 +141,12 @@ ASCII characters, e.g. `Idempotency-Key: "8e03978e-40d5-43e8-bc93-6894a57f9324"`
 | Same key, other input                           | `409 idempotency_key_mismatch`; nothing is written           |
 | Header missing, empty or not an RFC 9651 string | `400 idempotency_key_missing` / `400 validation_failed`      |
 
+A key sent with an **agent key** must not start with `user:`; such a key is
+`400 validation_failed` on every route that takes `Idempotency-Key`. That prefix is reserved for
+keys sent by a person (a dashboard session or a human key), which Levyrail stores as
+`user:<user id>:<key>` (ADR-020 §2.1). The match is exact and case-sensitive (`User:x` is an
+ordinary key).
+
 A key is scoped to (org, agent, route); the route of §4.2 and §4.3 names the action, so there a key
 is one action's. A replay is answered from the stored resource before any
 business check, so it still returns the original body after the offer has expired. Decision and
@@ -313,7 +319,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/session/client`                         | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `GET /v1/members`                                 | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
 | `PUT /v1/members/{user_id}/role`                  | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
-| `GET /v1/agents/verified-rate`                    | session | –                   | `planned`     | C3 contract · ADR-016 (§4.18)        |
+| `GET /v1/agents/verified-rate`                    | session | –                   | `implemented` | C3 contract · ADR-016 (§4.18)        |
 | `GET /v1/api-keys`                                | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                               | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                   | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -1824,7 +1830,7 @@ own reads; it never shows a step as done from a guess. An agent that will connec
 (ADR-011a, proposed) holds OAuth tokens rather than an API key: `agent_key` is revisited when that
 lands.
 
-### 4.18 `GET /v1/agents/verified-rate` — each agent's verified rate (ADR-016, `planned`)
+### 4.18 `GET /v1/agents/verified-rate` — each agent's verified rate (ADR-016, `implemented`)
 
 The private dashboard's per-agent numbers (ADR-016). Session only, any person of the org; no CSRF (a
 read). Without a session it is `401`. A key is refused as on the other session routes: an agent key
@@ -1897,8 +1903,8 @@ The agents of a client org never appear in the agency's answer, nor the reverse.
 The answer is computed when asked; nothing is stored. A later class or field is an additive change
 (§1.9), and a client ignores a field it does not know. No new problem code: §1.7 and §6.7.
 
-This section is the agreed shape. The route joins the §2 endpoint index together with its contract
-schema and OpenAPI operation (`planned`), so the index and the OpenAPI document stay one list.
+This section is the agreed shape. The route is in the §2 endpoint index together with its contract
+schema and OpenAPI operation (`implemented`), so the index and the OpenAPI document stay one list.
 
 ### 4.19 Outbound webhooks (ADR-028, `implemented`)
 
@@ -2411,8 +2417,10 @@ from the body.
 | `POST /v1/connectors/accounts`        | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                        |
 | `DELETE /v1/connectors/accounts/{id}` | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. |
 
-`ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify`, `notion` today), `label`,
-`host` (the Shopify shop host, else `null`), `created_at`, `revoked_at` (null while live). **No
+`ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify` and `notion` among others), `label`,
+`host` (the account's host or site as its provider defines it, such as the Shopify shop host or
+the Search Console property, at most 2048 characters; `null` for a provider without one),
+`created_at`, `revoked_at` (null while live). **No
 answer, log line, event or error holds the secret or a part of it, nor its `credential_ref` name.**
 
 `POST` body, closed (an unknown field is `400 validation_failed`): `provider` (`stripe`, `shopify` or
