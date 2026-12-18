@@ -66,6 +66,7 @@ export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
     tx
       .select({
         targetKind: actions.targetKind,
+        type: actions.type,
         erased: sql<boolean>`exists (select 1 from org_content_erasures e where e.org_id = ${actions.orgId})`,
       })
       .from(actions)
@@ -77,6 +78,10 @@ export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
     if (ended !== false) return ended === true ? ("skipped" as const) : ended;
   }
   if (kind?.targetKind === "generic") return runGenericVerify(deps, job);
+  // The read-back of an undo is judged as a draft after its token (ADR-020 §3.2, §6 item 2a,
+  // part iii). Until it is here nothing is read or recorded: the job stays for that judgement,
+  // never the publish one, which would record a correct undo as a fail (rule 6).
+  if (kind?.type === "cms.unpublish_post") return "skipped" as const;
   const [t] = await withOrg(deps.db, job.orgId, (tx) =>
     tx
       .select({
