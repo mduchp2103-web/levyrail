@@ -171,6 +171,11 @@ export async function proposeGenericAction(
   const before = await replay();
   if (before !== undefined) return before;
 
+  // ADR-020 §3.1, amendment A1: a reverse type is built only by the undo path, from the original's
+  // evidence; proposed here it is refused before any other check, whatever its mode or payload.
+  if (input.registry.undoOnly(input.type))
+    throw new ActionError("invalid_payload", "undo_only_type");
+
   const covering = await killSwitchCovers(db, principal.orgId, input.apiKeyId);
   if (covering !== null) throw new KillSwitchActive(covering);
 

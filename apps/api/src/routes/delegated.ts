@@ -17,6 +17,7 @@ import {
   gmailSendMessageAdapter,
   mailchimpCreateCampaignAdapter,
   notionCreatePageAdapter,
+  notionArchivePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
   shopifyPublishArticleAdapter,
@@ -59,6 +60,9 @@ const DEFAULT_REGISTRY = createRegistry([
   webflowPublishItemAdapter,
   searchConsoleSubmitSitemapAdapter,
   notionCreatePageAdapter,
+  // ADR-020 §3.1: the reverse of `notion.create_page`, marked `undo_only`. Listed so the undo path
+  // can resolve it; `POST /v1/actions` refuses it as `undo_only_type` (amendment A1).
+  notionArchivePageAdapter,
   // docs/connectors/mailchimp.md: a campaign draft, delegated; the worker reads it back (#1672).
   mailchimpCreateCampaignAdapter,
   shopifyPublishProductAdapter,
@@ -194,8 +198,11 @@ export async function proposeDelegated(
       case "expired":
         return fail(c, "invalid_expiry");
       case "invalid_payload":
-        // F1 §5: the one refusal whose reason is not in the payload itself is named.
-        return e.message === "account_mismatch" ? fail(c, e.code, e.message) : fail(c, e.code);
+        // The refusals whose reason is not in the payload itself are named: F1 §5, and a reverse
+        // type, which only the undo path proposes (ADR-020 amendment A1).
+        return e.message === "account_mismatch" || e.message === "undo_only_type"
+          ? fail(c, e.code, e.message)
+          : fail(c, e.code);
       case "unknown_action_type":
       case "execution_mode_not_allowed":
       case "budget_unavailable":
