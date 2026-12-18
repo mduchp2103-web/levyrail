@@ -4352,7 +4352,7 @@
       "get": {
         "operationId": "listWebhookEndpoints",
         "summary": "Every webhook endpoint of the session's org, newest first; the full URL for admin and owner only, never a secret (session; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -4533,7 +4533,7 @@
       "post": {
         "operationId": "createWebhookEndpoint",
         "summary": "Add a webhook endpoint; the answer holds its signing secret, this once (session, admin; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -4639,7 +4639,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4757,7 +4757,7 @@
       "post": {
         "operationId": "setWebhookEndpointState",
         "summary": "Switch a webhook endpoint on or off; nothing else of it changes (session, admin; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -4873,7 +4873,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5013,7 +5013,7 @@
       "post": {
         "operationId": "testWebhookEndpoint",
         "summary": "Queue one `webhook.ping` delivery to this endpoint; the answer is the queued delivery, not the receiver's answer (session, admin; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -5119,7 +5119,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5289,7 +5289,7 @@
       "get": {
         "operationId": "listWebhookDeliveries",
         "summary": "The current state of each delivery of the org, newest first, paged; no body, URL or secret (session; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -5524,7 +5524,7 @@
       "post": {
         "operationId": "resendWebhookDelivery",
         "summary": "Send a failed or unknown delivery again, with the same webhook-id; the only way an unknown one is sent again (session, admin; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -5640,7 +5640,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14138,7 +14138,7 @@
       "get": {
         "operationId": "getAnchorAddresses",
         "summary": "The addresses that anchor receipts on chain, each with its validity window (spec §6.6e; ADR-023 §5.4)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "security": [],
         "responses": {
@@ -14190,6 +14190,26 @@
                 }
               },
               "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment has no list of anchor addresses, or its list was refused at start: no list is guessed or trimmed)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1

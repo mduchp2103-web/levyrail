@@ -105,6 +105,7 @@
   padding: var(--lr-space-5);
 }
 .lr-sheet-foot {
+  margin-top: auto; /* at the foot of a full-height panel, with or without a body */
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -143,4 +144,8 @@
   .lr-sheet::backdrop {
     animation: none;
   }
+}
+/* The drawer holds a Sidebar, which brings its own padding and ground. */
+.lr-sheet--start .lr-sheet-body {
+  padding: 0;
 }
