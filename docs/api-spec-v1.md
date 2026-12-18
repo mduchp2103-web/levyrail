@@ -62,10 +62,10 @@ needs no key. The version in the path changes only for a change of meaning (§1.
 
 There are two kinds of key:
 
-| Kind          | Held by                                     | Can                                                                                                                         |
-| ------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| **agent key** | An AI agent (or a script acting for it).    | Propose actions, read, cancel and undo **its own** actions.                                                                 |
-| **human key** | An approver (a person of the client's org). | Decide approvals, cancel and read **any** action of the client's org; propose the undo of a managed one (§4.1b, `planned`). |
+| Kind          | Held by                                     | Can                                                                                                              |
+| ------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **agent key** | An AI agent (or a script acting for it).    | Propose actions, read, cancel and undo **its own** actions.                                                      |
+| **human key** | An approver (a person of the client's org). | Decide approvals, cancel and read **any** action of the client's org; propose the undo of a managed one (§4.1b). |
 
 A route that needs the other kind answers `403 wrong_principal_kind`, checked after the scope.
 Agent keys never hold `approvals:decide`.
@@ -74,13 +74,13 @@ Agent keys never hold `approvals:decide`.
 
 A key holds a set of scopes; a route needs one. Missing scope → `403 forbidden_scope`.
 
-| Scope              | Allows                                                                     | Status        |
-| ------------------ | -------------------------------------------------------------------------- | ------------- |
-| `workflows:write`  | `POST /v1/workflows` (managed demo)                                        | `internal`    |
-| `actions:write`    | propose and cancel (agent keys); propose an undo (§4.1b, `planned`)        | `implemented` |
-| `actions:read`     | read an action's status                                                    | `implemented` |
-| `receipts:read`    | read a receipt                                                             | `implemented` |
-| `approvals:decide` | approve or reject; cancel (human keys); propose an undo (§4.1b, `planned`) | `implemented` |
+| Scope              | Allows                                                          | Status        |
+| ------------------ | --------------------------------------------------------------- | ------------- |
+| `workflows:write`  | `POST /v1/workflows` (managed demo)                             | `internal`    |
+| `actions:write`    | propose and cancel (agent keys); propose an undo (§4.1b)        | `implemented` |
+| `actions:read`     | read an action's status                                         | `implemented` |
+| `receipts:read`    | read a receipt                                                  | `implemented` |
+| `approvals:decide` | approve or reject; cancel (human keys); propose an undo (§4.1b) | `implemented` |
 
 Delegated mode reuses these scopes (§4). Two more arrive with migration 0036 (`0036_person_only_scopes`, ADR-008 §6) and
 need a **human** key, like `approvals:decide`: `policies:write` and `kill_switch:write`. The
@@ -274,7 +274,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/actions/{id}`                            | any     | `actions:read`      | `implemented` | C1 · lev-002 §2.3                    |
 | `GET /v1/actions/{id}/receipt`                    | any     | `receipts:read`     | `implemented` | C1 · lev-002 §2.4, §4                |
 | `POST /v1/actions/{id}/cancel`                    | any     | see §3.3            | `implemented` | C1 · lev-002 §2.5                    |
-| `POST /v1/actions/{id}/undo`                      | any     | see §4.1b           | `planned`     | C3 · ADR-020 §3.5 (§4.1b)            |
+| `POST /v1/actions/{id}/undo`                      | any     | see §4.1b           | `implemented` | C3 · ADR-020 §3.5 (§4.1b)            |
 | `POST /v1/approvals/{action_id}/decision`         | human   | `approvals:decide`  | `implemented` | C1 · lev-002 §2.6                    |
 | `POST /v1/workflows`                              | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
 | `POST /v1/actions` (managed `cms.publish_post`)   | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
@@ -735,7 +735,7 @@ replay of the original action, never a `409`.
 | 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                            |
 | 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`; `sandbox_type_unsupported` (§4.16) |
 
-### 4.1b `POST /v1/actions/{id}/undo` — propose the undo of an action (`planned`, ADR-020)
+### 4.1b `POST /v1/actions/{id}/undo` — propose the undo of an action (ADR-020)
 
 Proposes a **new action** that reverses `{id}`. It goes through policy, approval, execution and
 independent verification like any action, and has its own receipt. It never edits, hides or reopens
