@@ -6,6 +6,10 @@
 --   with `user:` (actions_idempotency_key_namespace);
 -- * a person proposes only an undo: a forward action has no proposer (actions_proposer_only_on_undo).
 -- The checks against the original and the live-undo index follow in 0145.
+-- Order: the API's refusal of an agent's `user:` key (ADR-020 §2.1, #1647) is on main before this
+-- migration, so an agent never reaches the CHECK below as a raw 23514; `idempotency_keys` holds a
+-- person's `user:` key legitimately and has no proposer column, so its namespace is that refusal's,
+-- and the stop below is repeated in the migration that brings propose_undo.
 -- First, stop if a stored key already starts with `user:` (none is expected: no SDK makes one),
 -- so no stored agent key can collide with a person's.
 DO $$

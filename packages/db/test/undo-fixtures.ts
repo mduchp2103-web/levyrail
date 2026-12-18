@@ -1,6 +1,6 @@
 // Shared fixtures of the undo tests (ADR-020 §5): tenants with two sites, two users and two keys,
 // cms_post originals brought to a given execution state, and delegated actions as the product
-// writes them. Used by undo-columns (0142) and undo-original (0143).
+// writes them. Used by undo-columns (0144) and undo-original (0145).
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import {
