@@ -13,6 +13,7 @@ import {
   httpRequestAdapter,
 } from "@levyrail/actions-core";
 import {
+  discordPostMessageAdapter,
   gmailSendMessageAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
@@ -23,6 +24,7 @@ import {
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
+  teamsPostMessageAdapter,
 } from "@levyrail/connectors-verified";
 import {
   ActionError,
@@ -57,6 +59,8 @@ const DEFAULT_REGISTRY = createRegistry([
   shopifyPublishProductAdapter,
   shopifyPublishArticleAdapter,
   slackPostMessageAdapter,
+  discordPostMessageAdapter,
+  teamsPostMessageAdapter,
   gmailSendMessageAdapter,
   // api-spec §4.14, ADR-009: the proposal takes the wallet hold in the database (`wallet_hold()`).
   x402PaymentAdapter,
