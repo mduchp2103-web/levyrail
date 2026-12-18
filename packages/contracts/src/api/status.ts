@@ -99,6 +99,14 @@ export const ActionStatusV1 = z
     snapshot_hash: Hash,
     expires_at: OutRfc3339,
     closed_at: OutRfc3339.nullable(),
+    /**
+     * Undo (ADR-020 §3.6): the id of the action this one reverses; the id of this action's live
+     * undo (§2.3); and that undo's id once it is VERIFIED. `undo` and `undone_by` are read live,
+     * never signed (§2.7). Optional until the reads fill them (ADR-020 §6 item 2), then required.
+     */
+    undoes: Uuid.nullable().optional(),
+    undo: Uuid.nullable().optional(),
+    undone_by: Uuid.nullable().optional(),
   })
   .strict()
   // A CMS target is a site and a post together (actions_target_shape).
@@ -115,6 +123,12 @@ export const ActionStatusV1 = z
   .superRefine((a, ctx) => {
     for (const problem of evidenceProblems(a.status, a.evidence_level))
       ctx.addIssue({ code: "custom", ...problem });
+    // `undone_by` is the live undo once VERIFIED (ADR-020 §3.6), so it is that undo's id or null.
+    if (a.undone_by != null && a.undone_by !== a.undo)
+      ctx.addIssue({ code: "custom", path: ["undone_by"], message: "undone_by is the id in undo" });
+    // An undo is never undone (ADR-020 §2.2 item 2).
+    if (a.undoes != null && (a.undo != null || a.undone_by != null))
+      ctx.addIssue({ code: "custom", path: ["undo"], message: "an undo has no undo of its own" });
   });
 export type ActionStatusV1 = z.infer<typeof ActionStatusV1>;
 

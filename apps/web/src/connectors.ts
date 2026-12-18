@@ -25,8 +25,6 @@ export interface ConnectorAccountPage {
 }
 
 export const CONNECTORS_PATH = "/connectors";
-/** Hand-written: the route is in docs/connectors/woocommerce.md, not yet in the OpenAPI document. */
-export const WOOCOMMERCE_START_PATH = "/v1/connectors/woocommerce/start";
 
 export interface ConnectorsApi {
   listConnectorAccounts: () => Promise<ConnectorAccountPage>;
@@ -124,7 +122,9 @@ export async function startNotionConnect(client: ApiClient): Promise<string> {
 }
 
 export async function startWooCommerceConnect(client: ApiClient, store: string): Promise<string> {
-  return readStart(await client.request<unknown>("POST", WOOCOMMERCE_START_PATH, { store }));
+  return readStart(
+    await client.request<unknown>("POST", route("/v1/connectors/woocommerce/start"), { store }),
+  );
 }
 
 export function createConnectorsApi(client: ApiClient): ConnectorsApi {
@@ -183,6 +183,22 @@ export type ConnectResult =
   | { readonly kind: "connected"; readonly sentence: string }
   | { readonly kind: "error"; readonly sentence: string };
 
+const connectedSentence = (provider: string): string => `Connected: ${providerName(provider)}.`;
+
+/**
+ * Whether the list backs a "connected" address: a link such as `/connectors?connected=notion` can be
+ * typed by anyone, so the page says "Connected" only when a live account of that provider is listed.
+ */
+export function connectBackedByList(
+  result: ConnectResult,
+  accounts: readonly { provider: string; revoked_at: string | null }[],
+): boolean {
+  return (
+    result.kind === "connected" &&
+    accounts.some((a) => a.revoked_at === null && connectedSentence(a.provider) === result.sentence)
+  );
+}
+
 /** The sentence for `?connected=` and `?error=`; an error wins, an unknown provider says nothing. */
 export function connectResultOf(search: string): ConnectResult | null {
   const q = new URLSearchParams(search);
@@ -194,7 +210,7 @@ export function connectResultOf(search: string): ConnectResult | null {
     };
   const connected = q.get("connected");
   if (connected !== null && Object.hasOwn(PROVIDERS, connected))
-    return { kind: "connected", sentence: `Connected: ${providerName(connected)}.` };
+    return { kind: "connected", sentence: connectedSentence(connected) };
   return null;
 }
 
@@ -217,4 +233,19 @@ export function takeConnectResult(owner: object): ConnectResult | null {
 /** Shown once: a later visit of the page starts without it. */
 export function forgetConnectResult(): void {
   held = null;
+}
+
+const owners = new Map<string, object>();
+/**
+ * The owner of a connect result (`takeConnectResult`): one stable object per org and user. The API
+ * client does not change when a person switches workspace in a tab, so the session decides.
+ */
+export function connectResultOwner(orgId: string, userId: string): object {
+  const key = JSON.stringify([orgId, userId]);
+  let owner = owners.get(key);
+  if (owner === undefined) {
+    owner = {};
+    owners.set(key, owner);
+  }
+  return owner;
 }

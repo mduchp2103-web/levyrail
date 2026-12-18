@@ -316,6 +316,8 @@ describe("the Idempotency-Key header (should-fix 5): an RFC 9651 string", () => 
         "reportActionResult",
         // ADR-005 §12 item 9: adding a client is a replay after a retry, never a second org
         "createClient",
+        // ADR-020 §3.5: an undo is an action
+        "undoAction",
       ].sort(),
     );
   });
@@ -534,7 +536,7 @@ describe("the checks of a verification are open in fact, not only in name (secon
 
 describe("what a 403 and a 503 say, per operation (second review, findings 7 and 8)", () => {
   it("names kill_switch_active on the operations a kill switch stops, and only on those (§4.6)", () => {
-    const stopped = new Set(["proposeAction", "issueExecutionToken"]);
+    const stopped = new Set(["proposeAction", "issueExecutionToken", "undoAction"]);
     for (const o of ops) {
       const id = String(o.op.operationId);
       const forbidden = (o.op.responses as Record<string, Obj>)["403"];

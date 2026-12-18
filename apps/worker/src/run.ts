@@ -20,6 +20,7 @@ import {
   discordPostMessageAdapter,
   gmailSendMessageAdapter,
   mailchimpCreateCampaignAdapter,
+  notionArchivePageAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
@@ -145,6 +146,8 @@ export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   mailchimpCreateCampaignAdapter,
   woocommerceRefundOrderAdapter,
   woocommerceCreateProductAdapter,
+  // Reverse types (ADR-020 §3.1): proposed only through the undo route, verified here as any other.
+  notionArchivePageAdapter,
   customAdapter,
 ]);
 

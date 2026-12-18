@@ -52,6 +52,7 @@ class _ProblemOptional(TypedDict, total=False):
     scope: str
     required_role: str
     limit: str
+    reason: Literal["execution_not_succeeded", "is_undo", "type_has_no_undo", "no_known_target", "agent_must_propose"]
     rows: int
     held: str
 
@@ -217,6 +218,9 @@ class X402Report(TypedDict):
     amount: str
     transaction: str
 
+class UndoActionRequest(TypedDict, total=False):
+    summary: str
+
 class ProposeGenericActionResponsePolicy(TypedDict):
     version: int | None
     decision: Literal["ALLOW", "DENY", "REQUIRE_APPROVAL"]
@@ -229,6 +233,20 @@ class ProposeGenericActionResponse(TypedDict):
     snapshot_hash: str
     expires_at: str
     policy: ProposeGenericActionResponsePolicy
+
+class UndoActionResponsePolicy(TypedDict):
+    version: int | None
+    decision: Literal["REQUIRE_APPROVAL", "DENY"]
+
+class UndoActionResponse(TypedDict):
+    action_id: str
+    type: str
+    execution_mode: Literal["managed", "delegated"]
+    snapshot_schema: str
+    snapshot_hash: str
+    expires_at: str
+    policy: UndoActionResponsePolicy
+    undoes: str
 
 class ExecutionTokenResponseX402(TypedDict):
     nonce: str
@@ -899,7 +917,7 @@ class ActionStatusV1Status(TypedDict):
     execution: Literal["NOT_STARTED", "QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"]
     verification: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
 
-class ActionStatusV1(TypedDict):
+class _ActionStatusV1Required(TypedDict):
     action_id: str
     type: str
     execution_mode: Literal["managed", "delegated"]
@@ -912,6 +930,14 @@ class ActionStatusV1(TypedDict):
     snapshot_hash: str
     expires_at: str
     closed_at: str | None
+
+class _ActionStatusV1Optional(TypedDict, total=False):
+    undoes: str | None
+    undo: str | None
+    undone_by: str | None
+
+class ActionStatusV1(_ActionStatusV1Required, _ActionStatusV1Optional):
+    pass
 
 class MoneyAmountV1Option0Exact(TypedDict):
     num: str
