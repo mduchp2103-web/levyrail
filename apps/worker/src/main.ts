@@ -303,7 +303,7 @@ export function weeklyQueueSettings(
 
 /** The writer of the `kill_switch.changed` events (ADR-028 §2.2, amended 18/12): always on. */
 export function killSwitchEventsSettings(): KillSwitchEventsSettings {
-  return { run: (db) => storeKillSwitchEvents(db) };
+  return { run: (db, stopped) => storeKillSwitchEvents(db, stopped) };
 }
 
 /** `{ key: value }`, or nothing when the value is absent (exactOptionalPropertyTypes). */

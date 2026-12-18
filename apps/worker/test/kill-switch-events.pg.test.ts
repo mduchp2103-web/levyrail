@@ -96,8 +96,11 @@ describePg("the worker pass writes the kill switch events (real Postgres)", () =
   });
 
   it("the app role cannot run the function: only the worker's pass writes these events", async () => {
-    await expect(
-      app.execute(sql`select store_kill_switch_events(100::integer)`),
-    ).rejects.toMatchObject({});
+    const err: unknown = await app
+      .execute(sql`select store_kill_switch_events(100::integer)`)
+      .then(() => null)
+      .catch((e: unknown) => e);
+    // 42501: insufficient_privilege (not "function does not exist", not a connection error).
+    expect((err as { cause?: { code?: string } } | null)?.cause?.code).toBe("42501");
   });
 });

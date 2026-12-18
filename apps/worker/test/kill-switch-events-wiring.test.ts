@@ -6,12 +6,12 @@ import { killSwitchEventsSettings } from "../src/main.js";
 it("is on with no configuration, and its run is the real pass over the given database", async () => {
   const s = killSwitchEventsSettings();
   const execute = vi.fn(() => Promise.resolve({ rows: [{ worked: false }] }));
-  expect(await s.run({ execute } as never)).toEqual({ calls: 0 });
+  expect(await s.run({ execute } as never, () => false)).toEqual({ calls: 0 });
   expect(execute).toHaveBeenCalledTimes(1);
 });
 
 it("the process hands that setting to the loop", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
-  expect(src).toContain("killSwitchEvents: killSwitchEventsSettings(),");
+  expect(src).toMatch(/^\s*killSwitchEvents: killSwitchEventsSettings\(\),/m);
 });

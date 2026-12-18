@@ -53,3 +53,16 @@ it("an error is not swallowed: the loop says it, and the stored cursor is where 
   const { db } = dbOf((i) => (i === 1 ? Promise.reject(boom) : Promise.resolve(true)));
   await expect(storeKillSwitchEvents(db)).rejects.toBe(boom);
 });
+
+it("makes no call once told to stop, and none after a stop that came between two calls", async () => {
+  const none = dbOf(() => Promise.resolve(true));
+  expect(await storeKillSwitchEvents(none.db, () => true)).toEqual({ calls: 0 });
+  expect(none.execute).not.toHaveBeenCalled();
+  let stopped = false;
+  const { db, execute } = dbOf(() => {
+    stopped = true;
+    return Promise.resolve(true);
+  });
+  expect(await storeKillSwitchEvents(db, () => stopped)).toEqual({ calls: 1 });
+  expect(execute).toHaveBeenCalledTimes(1);
+});

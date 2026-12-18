@@ -54,6 +54,7 @@ const drive = async (
   steps: readonly number[],
   run: (at: number) => Promise<Report>,
   batches: readonly unknown[][] = [],
+  opts: { jobMs?: number; stopWaitMs?: number } = {},
 ) => {
   let t = START;
   let poll = 0;
@@ -66,6 +67,11 @@ const drive = async (
     await new Promise((r) => setTimeout(r, 0));
     return batch;
   });
+  // A job takes `jobMs` of the (fake) clock.
+  runJob.mockImplementation(() => {
+    t += opts.jobMs ?? 0;
+    return Promise.resolve("ok");
+  });
   const db = { marker: "db" };
   const out = await runLoop(
     { db, now: () => new Date(t) } as unknown as Deps,
@@ -74,6 +80,7 @@ const drive = async (
       pollMs: POLL,
       batch: 10,
       killSwitchEvents: {
+        stopWaitMs: opts.stopWaitMs ?? 0,
         run: (given) => {
           expect(given).toBe(db);
           startedAt.push(t - START);
@@ -122,4 +129,75 @@ it("a pass that never returns delays no claim and starts no second pass", async 
   );
   expect(startedAt).toEqual([0]);
   expect(out.jobs).toBe(2);
+});
+
+it("a slow batch does not push the start past one poll interval: the pass starts between the jobs", async () => {
+  // Two jobs of 2.5 polls each in one claimed batch; the pass ran at 0 and finished at once.
+  const { out, startedAt } = await drive(
+    [0, 0],
+    () => Promise.resolve(quiet),
+    [[job("j1", "org-a"), job("j2", "org-b")], []],
+    { jobMs: POLL * 2.5 },
+  );
+  expect(out.jobs).toBe(2);
+  // At the top (0), before the first job (0: within the interval, no start), before the second
+  // job (2.5 polls later: a start). Never stuck at [0] until the batch ends.
+  expect(startedAt).toEqual([0, POLL * 2.5]);
+});
+
+it("a clock that stepped backwards starts the pass at once", async () => {
+  const { startedAt } = await drive([0, -5 * POLL, 0], () => Promise.resolve(quiet));
+  expect(startedAt).toEqual([0, -5 * POLL]);
+});
+
+it("on stop, a pass in flight is awaited up to stopWaitMs and no longer; the loop is told it was stopped", async () => {
+  let finished = false;
+  let wasStopped = false;
+  const stop = new AbortController();
+  claimJobs.mockImplementation(() => {
+    stop.abort();
+    return Promise.resolve([]);
+  });
+  const t0 = Date.now();
+  await runLoop(
+    { db: {}, now: () => new Date(START) } as unknown as Deps,
+    {
+      leaseSeconds: 60,
+      pollMs: POLL,
+      batch: 10,
+      killSwitchEvents: {
+        stopWaitMs: 500,
+        run: async (_db, stopped) => {
+          await new Promise((r) => setTimeout(r, 30));
+          wasStopped = stopped();
+          finished = true;
+          return quiet;
+        },
+      },
+    },
+    stop.signal,
+    () => Promise.resolve(),
+  );
+  expect(finished).toBe(true);
+  expect(wasStopped).toBe(true);
+  // A pass that never returns is left after stopWaitMs (50 ms here), not waited for ever.
+  const stop2 = new AbortController();
+  claimJobs.mockImplementation(() => {
+    stop2.abort();
+    return Promise.resolve([]);
+  });
+  const t1 = Date.now();
+  await runLoop(
+    { db: {}, now: () => new Date(START) } as unknown as Deps,
+    {
+      leaseSeconds: 60,
+      pollMs: POLL,
+      batch: 10,
+      killSwitchEvents: { stopWaitMs: 50, run: () => new Promise<Report>(() => undefined) },
+    },
+    stop2.signal,
+    () => Promise.resolve(),
+  );
+  expect(Date.now() - t1).toBeLessThan(1000);
+  expect(t1 - t0).toBeGreaterThanOrEqual(0);
 });
