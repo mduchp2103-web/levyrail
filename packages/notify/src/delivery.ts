@@ -11,7 +11,7 @@
 //   failed   the provider refused for a reason that a retry cannot change (a bad chat, a revoked
 //            token, a blocked bot)
 
-export type DeliveryProvider = "telegram" | "slack";
+export type DeliveryProvider = "telegram" | "slack" | "email";
 export type DeliveryResult = "sent" | "retry" | "unknown" | "failed";
 
 export type DeliveryAttempt =
@@ -37,7 +37,8 @@ export interface DeliveryVerdict {
   /** A closed code for the log and the dashboard. */
   reason: string;
   retryAfterSeconds?: number;
-  /** What an edit needs later: Telegram `message_id`, Slack `ts`. Only when `sent`. */
+  /** What an edit needs later: Telegram `message_id`, Slack `ts`; for e-mail, the provider's
+   * message id (1 to 64 printable ASCII characters, the queue's own check). Only when `sent`. */
   messageRef?: string;
 }
 
@@ -64,12 +65,33 @@ export function classifyDelivery(a: DeliveryAttempt): DeliveryVerdict {
     typeof a.retryAfterSeconds === "number" &&
     Number.isFinite(a.retryAfterSeconds) &&
     a.retryAfterSeconds >= 0
-      ? { retryAfterSeconds: Math.ceil(a.retryAfterSeconds) }
+      ? // At most a day: the queue refuses a longer wait, and the row would stay `unknown`.
+        { retryAfterSeconds: Math.min(86_400, Math.ceil(a.retryAfterSeconds)) }
       : {};
   if (a.status === 429) return { result: "retry", reason: "rate_limited", ...retryAfter };
   if (a.status >= 500) return { result: "unknown", reason: "server_error" };
 
   const body = obj(a.body);
+  if (a.provider === "email") {
+    // The message was accepted only on a 2xx that names it. An answer that cannot be read, or an id
+    // the queue would refuse, is `unknown`: the mail may exist, so it is never sent again and the
+    // id is never cut (ADR-027 §2.5).
+    if (a.status >= 200 && a.status < 300) {
+      const id = body?.["id"];
+      if (typeof id !== "string") return { result: "unknown", reason: "unreadable_answer" };
+      return /^[\x21-\x7e]{1,64}$/.test(id)
+        ? { result: "sent", reason: "ok", messageRef: id }
+        : { result: "unknown", reason: "bad_reference" };
+    }
+    // A 4xx says the request was refused before a message was made (a bad address, a bad key, a
+    // domain that is not verified): a retry changes nothing. 1xx and 3xx are not an answer.
+    // Not 408 (the request timed out: the mail may have been taken) and not 409 (a request with
+    // this idempotency key is in progress or was done: the mail may exist): those say nothing
+    // about the message, so they are `unknown`.
+    if (a.status >= 400 && a.status < 500 && a.status !== 408 && a.status !== 409)
+      return { result: "failed", reason: "refused" };
+    return { result: "unknown", reason: "unreadable_answer" };
+  }
   if (a.provider === "telegram") {
     if (a.status === 200 && body?.["ok"] === true) {
       const id = obj(body["result"])?.["message_id"];

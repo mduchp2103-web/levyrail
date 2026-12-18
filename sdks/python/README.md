@@ -173,6 +173,22 @@ All of them run the shared cases of `tests/contract/fixtures/signed-receipts/`
 (`canonicalize.json`, `payloads.json`, `jws.json`, `receipts.json`), the same files the TypeScript
 SDK runs, so the two give the same answers.
 
+## Checking a webhook
+
+`verify_webhook(headers, body, secrets)` checks a webhook from Levyrail (ADR-028; spec §4.19),
+signed as Standard Webhooks: the `webhook-timestamp` must be within 5 minutes of your clock (`now=`
+takes Unix seconds), one `v1` signature of `webhook-signature` must match one of `secrets` (the
+endpoint's `whsec_…`; give two while you replace an endpoint), and the body must be a
+`levyrail.webhook.v1` event whose `id` is the `webhook-id`. Pass the raw bytes or text you received,
+never a re-serialised object.
+
+It returns a `WebhookCheck`: `ok` with `id`, `timestamp` and `event`, or not `ok` with a `reason`
+(`missing_headers`, `bad_timestamp`, `timestamp_out_of_tolerance`, `no_matching_signature` or
+`bad_body`). It raises `ValueError` only for a malformed secret. Drop a repeat by `id`, order by
+`event["occurred_at"]`, and read the action with your own key when you need its state: a webhook is
+a notification, never evidence, and can arrive late, twice or not at all. It runs the shared cases
+of `tests/contract/fixtures/webhooks/vectors.json`, as the TypeScript SDK does.
+
 ## Checking an anchor proof (off-line)
 
 `levyrail.verify_anchor_proof(jws, anchor)` checks one entry of a receipt's `anchors[]` (ADR-023

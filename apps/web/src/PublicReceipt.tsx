@@ -30,6 +30,8 @@ export interface PublicReceipt {
    */
   readonly signatures?: unknown;
   readonly unsigned_reason?: unknown;
+  /** Spec §6.6e, `planned` (ADR-023 §4.1): read as `unknown` by `anchorLines`. */
+  readonly anchors?: unknown;
 }
 
 /**
@@ -181,7 +183,12 @@ export function PublicReceiptPage({
       {signatureCheck !== undefined &&
         Array.isArray(receipt.signatures) &&
         receipt.signatures.length > 0 && (
-          <ReceiptSignature client={client} receipt={receipt} check={signatureCheck} />
+          <ReceiptSignature
+            client={client}
+            receipt={receipt}
+            check={signatureCheck}
+            anchors={receipt.anchors}
+          />
         )}
       <h2>Checks that passed</h2>
       <ul>

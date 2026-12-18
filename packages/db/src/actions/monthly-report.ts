@@ -4,7 +4,8 @@ import { type BudgetReading, readBudget } from "../cost/budget-read.js";
 import type { Db } from "../db.js";
 
 /**
- * One calendar month (UTC) of an org, counted by the database (docs/api-spec-v1.md §4.12;
+ * One calendar month (UTC), or any window of at most 31 days (`readReportWindow`, ADR-027 §2.6), of
+ * an org, counted by the database (docs/api-spec-v1.md §4.12;
  * docs/debut/f3-whitelabel-report-spec.md §2, §4). Run under `withOrgSnapshot(orgId)`: every
  * number and every row come from one snapshot, and RLS keeps the read to the org.
  *
@@ -41,6 +42,10 @@ export interface MonthlyReportRow {
   readonly evidenceLevel: string | null;
   /** A person of the org settled an UNKNOWN end. Their note is not read at all. */
   readonly settledByCustomer: boolean;
+  /** The policy version that decided the action (ADR-027 §2.7 export column); null when none. */
+  readonly policyVersion: number | null;
+  /** The ids of the rules that matched, in evaluation order; empty when none (ADR-027 §2.7). */
+  readonly matchedRules: readonly string[];
   readonly cost:
     | { readonly state: "pending" | "not_applicable" }
     | {
@@ -59,6 +64,25 @@ export interface MonthlyReportX402 {
   readonly amount: bigint;
   /** How many `succeeded` reports carried a payment. */
   readonly payments: number;
+}
+
+/**
+ * A window of an org's actions, `from` inclusive to `to` exclusive (UTC), read in one snapshot
+ * (ADR-027 §2.6): the same totals, cost and x402 figures as a month, and a page of rows.
+ */
+export interface ReportWindow {
+  readonly from: Date;
+  readonly to: Date;
+  readonly generatedAt: Date;
+  readonly totals: MonthlyReport["totals"];
+  readonly cost: MonthlyReport["cost"];
+  readonly x402Payments: readonly MonthlyReportX402[];
+  /** The number of the window's rows, all of them, read in the same snapshot as `rows`. */
+  readonly rowCount: number;
+  /** Newest first, at most `limit`. */
+  readonly rows: readonly MonthlyReportRow[];
+  /** `rowCount` is more than `limit`. */
+  readonly more: boolean;
 }
 
 export interface MonthlyReport {
@@ -152,11 +176,39 @@ const costed = (m0: string, m1: string) => sql`
      GROUP BY k.action_id, k.self_reported, ce.amount_den
   )`;
 
-/** `[den, num]` parts of the `amounts` rows that pass `filter`, as JSON (NULL-safe: `[]`). */
-const partsOf = (filter: ReturnType<typeof sql>) => sql`
-  coalesce((SELECT json_agg(json_build_array(z.den::text, z.num::text))
-              FROM (SELECT am.den, sum(am.num) AS num FROM amounts am
-                     WHERE ${filter} GROUP BY am.den) z), '[]'::json)`;
+/**
+ * The `[den, num]` parts of each action's amounts, as JSON, computed once for all actions: `per`
+ * has every part and `self_parts` only the self-reported ones. A correlated subquery per row over
+ * the unindexed `amounts` costs the square of the window's size, which an export of 50 000 rows
+ * cannot afford (ADR-027 §2.7).
+ */
+const perAction = sql`
+  per AS (
+    SELECT p.action_id,
+           json_agg(json_build_array(p.den::text, p.num::text)) AS parts,
+           coalesce(json_agg(json_build_array(p.den::text, p.self_num::text))
+                      FILTER (WHERE p.self_num <> 0), '[]'::json) AS self_parts
+      FROM (SELECT am.action_id, am.den, sum(am.num) AS num,
+                   coalesce(sum(am.num) FILTER (WHERE am.self_reported), 0) AS self_num
+              FROM amounts am GROUP BY am.action_id, am.den) p
+     GROUP BY p.action_id
+  )`;
+
+/**
+ * The same parts per (currency, state) group of actions, for the totals: `cnt` counts the groups,
+ * `grp` has their amounts by denominator and source, each amount joined to its action once.
+ */
+const perGroup = sql`
+  cnt AS (
+    SELECT st.currency, st.state, count(*)::int AS actions, max(st.currencies) AS currencies
+      FROM st WHERE st.state <> 'not_applicable' GROUP BY st.currency, st.state
+  ),
+  grp AS (
+    SELECT st.currency, st.state, am.den, am.self_reported, sum(am.num) AS num
+      FROM amounts am JOIN st ON st.action_id = am.action_id
+     WHERE st.state <> 'not_applicable'
+     GROUP BY st.currency, st.state, am.den, am.self_reported
+  )`;
 
 type Parts = readonly (readonly [string, string])[];
 /** The exact sum of `[den, num]` parts, rounded up to the micro-unit. Never negative. */
@@ -186,18 +238,35 @@ function host(url: string | null): string | null {
   }
 }
 
-export async function readMonthlyReport(
+/** The most days one window may span: a calendar month. */
+const MAX_WINDOW_MS = 31 * 86_400_000;
+/** The most rows one window returns: the export's 50 000 plus the one that proves "more". */
+const MAX_WINDOW_ROWS = 50_001;
+
+/**
+ * {@link MonthlyReport}'s figures for any window of at most 31 days (ADR-027 §2.6). Run under
+ * `withOrgSnapshot(orgId)`: every number and every row come from one snapshot, so `rowCount` is
+ * exact even when it is more than `limit`. `from` is inclusive and `to` exclusive, both UTC.
+ */
+export async function readReportWindow(
   tx: Db,
-  input: { readonly month: string; readonly limit: number },
-): Promise<MonthlyReport> {
-  const m = MONTH.exec(input.month);
-  if (m === null) throw new RangeError("month must be YYYY-MM");
-  if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 1000)
-    throw new RangeError("limit must be an integer from 1 to 1000");
-  const year = Number(m[1]);
-  const month = Number(m[2]);
-  const m0 = new Date(Date.UTC(year, month - 1, 1)).toISOString();
-  const m1 = new Date(Date.UTC(year, month, 1)).toISOString();
+  input: { readonly from: Date; readonly to: Date; readonly limit: number },
+): Promise<ReportWindow> {
+  const { from, to } = input;
+  if (
+    !(from instanceof Date) ||
+    !(to instanceof Date) ||
+    Number.isNaN(from.getTime()) ||
+    Number.isNaN(to.getTime())
+  )
+    throw new RangeError("from and to must be valid dates");
+  if (to.getTime() <= from.getTime()) throw new RangeError("to must be after from");
+  if (to.getTime() - from.getTime() > MAX_WINDOW_MS)
+    throw new RangeError("a window is at most 31 days");
+  if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > MAX_WINDOW_ROWS)
+    throw new RangeError("limit must be an integer from 1 to 50001");
+  const m0 = from.toISOString();
+  const m1 = to.toISOString();
 
   const [t] = rowsOf<Record<string, number | string | boolean>>(
     await tx.execute(sql`
@@ -208,7 +277,6 @@ export async function readMonthlyReport(
            AND NOT x.sandbox
       )
       SELECT now() AS generated_at,
-             (now() >= ${m0}::timestamptz AND now() < ${m1}::timestamptz) AS current,
              count(*)::int AS proposed,
              (SELECT count(*)::int FROM approvals p JOIN a ON a.id = p.action_id WHERE p.decision = 'approve') AS approved,
              (SELECT count(*)::int FROM approvals p JOIN a ON a.id = p.action_id WHERE p.decision = 'reject') AS refused,
@@ -234,15 +302,20 @@ export async function readMonthlyReport(
     currencies: number | string;
   }>(
     await tx.execute(sql`
-      WITH ${costed(m0, m1)}
-      SELECT st.currency, st.state, count(*)::int AS actions,
-             ${partsOf(sql`EXISTS (SELECT 1 FROM st s2 WHERE s2.action_id = am.action_id
-                                     AND s2.currency = st.currency AND s2.state = st.state)`)} AS parts,
-             ${partsOf(sql`am.self_reported AND EXISTS (SELECT 1 FROM st s2 WHERE s2.action_id = am.action_id
-                                     AND s2.currency = st.currency AND s2.state = st.state)`)} AS self_parts,
-             max(st.currencies) AS currencies
-        FROM st WHERE st.state <> 'not_applicable'
-       GROUP BY st.currency, st.state ORDER BY st.currency`),
+      WITH ${costed(m0, m1)}, ${perGroup}
+      SELECT cnt.currency, cnt.state, cnt.actions,
+             coalesce((SELECT json_agg(json_build_array(z.den::text, z.num::text))
+                         FROM (SELECT g.den, sum(g.num) AS num FROM grp g
+                                WHERE g.currency = cnt.currency AND g.state = cnt.state
+                                GROUP BY g.den) z), '[]'::json) AS parts,
+             coalesce((SELECT json_agg(json_build_array(z.den::text, z.num::text))
+                         FROM (SELECT g.den, sum(g.num) AS num FROM grp g
+                                WHERE g.currency = cnt.currency AND g.state = cnt.state
+                                  AND g.self_reported
+                                GROUP BY g.den) z), '[]'::json) AS self_parts,
+             cnt.currencies
+        FROM cnt
+       ORDER BY cnt.currency`),
   );
   interface Sum {
     metered: bigint;
@@ -285,6 +358,8 @@ export async function readMonthlyReport(
     execution_status: string;
     evidence_level: string | null;
     settled: boolean;
+    policy_version: number | null;
+    policy_matched_rules: string[] | null;
     state: ReportCostState | null;
     currency: string | null;
     currencies: number | string | null;
@@ -293,7 +368,7 @@ export async function readMonthlyReport(
   }
   const raw = rowsOf<Raw>(
     await tx.execute(sql`
-      WITH ${costed(m0, m1)}
+      WITH ${costed(m0, m1)}, ${perAction}
       SELECT a.id, a.created_at, a.type, a.target_kind,
              (SELECT s.content -> 'target' ->> 'host' FROM action_snapshots s WHERE s.action_id = a.id) AS target_host,
              (SELECT cs.base_url FROM cms_sites cs WHERE cs.id = a.site_id) AS base_url,
@@ -304,14 +379,15 @@ export async function readMonthlyReport(
              EXISTS (SELECT 1 FROM action_events e
                       WHERE e.action_id = a.id AND e.axis = 'execution' AND e.from_status = 'UNKNOWN'
                         AND e.source = 'operator' AND e.actor_kind = 'user') AS settled,
+             a.policy_version, a.policy_matched_rules,
              st.state, st.currency, st.currencies,
-             ${partsOf(sql`am.action_id = a.id`)} AS parts,
-             ${partsOf(sql`am.action_id = a.id AND am.self_reported`)} AS self_parts
-        FROM a LEFT JOIN st ON st.action_id = a.id
+             coalesce(per.parts, '[]'::json) AS parts,
+             coalesce(per.self_parts, '[]'::json) AS self_parts
+        FROM a LEFT JOIN st ON st.action_id = a.id LEFT JOIN per ON per.action_id = a.id
        ORDER BY a.created_at DESC, a.id DESC
-       LIMIT ${input.limit + 1}`),
+       LIMIT ${input.limit}`),
   );
-  const rows = raw.slice(0, input.limit).map((r): MonthlyReportRow => {
+  const rows = raw.map((r): MonthlyReportRow => {
     const state = r.state ?? "not_applicable";
     let cost: MonthlyReportRow["cost"];
     if (state === "pending" || state === "not_applicable") cost = { state };
@@ -347,6 +423,8 @@ export async function readMonthlyReport(
       outcome: outcome ?? null,
       evidenceLevel: r.evidence_level,
       settledByCustomer: r.settled,
+      policyVersion: r.policy_version,
+      matchedRules: r.policy_matched_rules ?? [],
       cost,
     };
   });
@@ -361,18 +439,16 @@ export async function readMonthlyReport(
         JOIN actions x ON x.id = xr.action_id
        WHERE x.org_id = nullif(current_setting('app.org_id', true), '')::uuid
          AND x.created_at >= ${m0}::timestamptz AND x.created_at < ${m1}::timestamptz
+         AND NOT x.sandbox
          AND er.outcome = 'succeeded'
        GROUP BY xr.network, xr.asset ORDER BY xr.network, xr.asset`),
   );
 
-  let budget: BudgetReading | null = null;
-  if (t.current === true) {
-    const reading = await readBudget(tx);
-    if (typeof reading !== "string") budget = reading;
-  }
   const n = (k: string) => Number(t[k]);
+  const rowCount = n("proposed");
   return {
-    month: input.month,
+    from,
+    to,
     generatedAt: new Date(t.generated_at as string),
     totals: {
       proposed: n("proposed"),
@@ -397,14 +473,45 @@ export async function readMonthlyReport(
       reconciledMicros: c.reconciled,
       pendingActions: c.pending,
     })),
-    budget,
     x402Payments: x402.map((x) => ({
       network: x.network,
       asset: x.asset,
       amount: BigInt(x.amount),
       payments: x.payments,
     })),
+    rowCount,
     rows,
-    more: raw.length > input.limit,
+    more: rowCount > input.limit,
+  };
+}
+
+export async function readMonthlyReport(
+  tx: Db,
+  input: { readonly month: string; readonly limit: number },
+): Promise<MonthlyReport> {
+  const m = MONTH.exec(input.month);
+  if (m === null) throw new RangeError("month must be YYYY-MM");
+  if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 1000)
+    throw new RangeError("limit must be an integer from 1 to 1000");
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const from = new Date(Date.UTC(year, month - 1, 1));
+  const to = new Date(Date.UTC(year, month, 1));
+  const w = await readReportWindow(tx, { from, to, limit: input.limit });
+  // The budget is the current month's only, and only when the org has exactly one budget.
+  let budget: BudgetReading | null = null;
+  if (w.generatedAt.getTime() >= from.getTime() && w.generatedAt.getTime() < to.getTime()) {
+    const reading = await readBudget(tx);
+    if (typeof reading !== "string") budget = reading;
+  }
+  return {
+    month: input.month,
+    generatedAt: w.generatedAt,
+    totals: w.totals,
+    cost: w.cost,
+    budget,
+    x402Payments: w.x402Payments,
+    rows: w.rows,
+    more: w.more,
   };
 }

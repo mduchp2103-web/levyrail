@@ -141,6 +141,12 @@ class Policy(_Routes):
         """A human key with ``policies:write``. No key: a second publish is a second version."""
         return cast("s.PublishPolicyResponse", self._post("/v1/policy/versions", body))
 
+    def put(self, body: s.PutPolicyRequest) -> s.PublishPolicyResponse:
+        """Publish only if the org is still at ``if_version`` (``None``: no policy yet); a person
+        only (spec 4.5b, planned). A ``409 policy_version_conflict`` wrote nothing: read the policy
+        and decide again. Never sent again by itself."""
+        return cast("s.PublishPolicyResponse", self._put("/v1/policy", body))
+
 
 class KillSwitch(_Routes):
     def get(self) -> s.KillSwitchStatus:

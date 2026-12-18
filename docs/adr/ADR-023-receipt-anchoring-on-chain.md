@@ -148,6 +148,9 @@ the grant applications (7685784813). The method:
   label.
 - **A chain added later.** A chain added to `LEVYRAIL_ANCHOR_CHAINS` anchors only batches built
   after it was added. Older batches are never anchored there afterwards.
+- **A chain listed but off.** A chain in `LEVYRAIL_ANCHOR_CHAINS` that a missing or refused setting
+  turns off is still in each batch. Its sends and checks wait with `anchor_chain_off`, and it
+  anchors those batches once it is on, so no day is dropped while a setting is fixed.
 
 ## 4. The proof on the receipt
 
@@ -253,7 +256,9 @@ receipt-level helper below does.
 
 - **Inputs.**
   - It reads the transaction from an RPC URL the caller passes. There is no default URL, and it
-    never uses a URL from the anchor.
+    never uses a URL from the anchor. The URL is `https`; plain `http` is accepted only for a
+    loopback host (`localhost`, `127.0.0.1`, `[::1]`), since over plain HTTP anyone on the path
+    can answer for the RPC.
   - It compares the transaction with `expectedAnchorAddress`, which is **required**, as
     `expectedIssuer` is in ADR-018 §6. Levyrail publishes its addresses (§5.4), and the caller
     chooses to trust them.
@@ -288,13 +293,22 @@ receipt-level helper below does.
 - **Edges, decided in the library PR (ADR-023 PR 2b, 16/12/2026; amends this section).**
   - A chain entry without a transaction (`pending`, `unknown`) is `not_found`, with no call made;
     an entry or anchor out of the shape of §4.1 is `wrong_data`, with no call made.
-  - Options out of form (no `http(s)` RPC URL, an address not of the entry's chain family, a
-    `from` or `until` that is not an RFC 3339 time from 1970 on, a timeout not above 0 or above
-    one day) are the caller's error and throw; the receipt's data never does. A time takes `Z` or
-    an offset and an upper-case `T`; a fraction is cut to milliseconds. Both SDKs read the same
+  - Options out of form are the caller's error and throw; the receipt's data never does. They
+    are: an RPC URL that is not `https`, or `http` for a host other than `localhost`,
+    `127.0.0.1` and `[::1]`; a timeout that is not a whole number of milliseconds above 0 and at
+    most one day; a `fetch` that is not a function; an address not of the entry's chain family;
+    and a `from` or `until` that is not an RFC 3339 time from 1970 on. A time takes `Z` or an
+    offset and an upper-case `T`, and a fraction is cut to milliseconds. Both SDKs read the same
     form (Python: `check_anchor_on_chain`, `from_`, `until`, `timeout` in seconds).
-  - A block hash is read only from a string. A block time after the end of year 9999 is
-    `source_error`.
+  - The address is checked against the entry's chain family, so an entry out of form is
+    `wrong_data` before the address is looked at.
+  - An answer out of shape is `source_error`, never a fact about the anchor. This covers a
+    receipt, block, sender, recipient, value, data or status not of the JSON-RPC form, a receipt
+    or re-read block of another block number, Solana account keys that are not parsed objects,
+    instructions that are not objects, `meta` without `err`, and a transaction version other than
+    `legacy` or `0`. A recipient may be `null` (a contract creation, so `wrong_data`) but not
+    absent. A quantity has at most 64 hex digits (256 bits). A body is read up to 4 MiB, counted in bytes. A block hash is read only from
+    a string. A block time after the end of year 9999 is `source_error`.
   - A source whose `eth_chainId`, or whose genesis hash (`solana:` and its first 32 characters), is
     not the entry's chain is `source_error`, as is an answer for another transaction.
   - Base: a transaction outside a block, without a receipt, above `finalized`, or whose block
@@ -303,7 +317,8 @@ receipt-level helper below does.
   - Solana: `getTransaction` at `finalized` returning nothing is `not_found` or `not_final` by
     `getSignatureStatuses` (with history); a transaction version above 0 (error -32015) is
     `wrong_data`; no `getBlockTime` yet is `not_final`. The anchor key is the fee payer and the
-    only signer; another signer is `wrong_data`.
+    only signer; another signer is `wrong_data`. So are an address lookup table, an inner
+    instruction, and a memo instruction with account keys (§5.1).
   - The order of the checks is that of the list above: exists and final, sender and window, data,
     success. The first that fails gives the result.
 
@@ -424,8 +439,21 @@ that Levyrail has not changed it since, because any change gives another leaf.
     check runs at start-up on `LEVYRAIL_ENV`, matched exactly (`production`, `staging`,
     `development`; docs/review-checklist.md §7). Only `production` may anchor on a mainnet, and it
     may anchor only there. An unset or unknown value turns anchoring off. A refused configuration
-    turns anchoring off, with a log line and a `/ready` detail; it never falls back to another
-    network.
+    turns anchoring off, with a log line; it never falls back to another network. The worker logs
+    its notes at start (`anchor_off`, `anchor_chain_off`, `anchor_source_refused`,
+    `anchor_chain_on`; never a key, an address or a URL). The worker serves no `/ready`, so a
+    `/ready` detail waits for an API-side read (issue #1624).
+  - **The worker anchors only from a published address** (#1628, C4's condition 2 for PR 5b). It
+    reads `LEVYRAIL_ANCHOR_ADDRESSES`, the list the API serves (§5.4), with the API's checks: the
+    contract, and the network rule above. An unset list (`anchor_off reason=addresses_unset`) or
+    a refused one (`anchor_off reason=addresses_refused`, refused whole, never trimmed) turns
+    anchoring off. A chain is on only when its key's derived address equals that chain's open
+    entry (`until` null) and that entry's `from` has passed at start-up. Otherwise it reads
+    `anchor_chain_off chain=<id> reason=address_not_published`, with no address. The check runs
+    once, at start-up. A rotation therefore publishes the new entry, with its `from` at or before
+    the restart, on the API and the worker (the same value on both, runbook anchor-wallets.md),
+    then restarts the worker with the new key. A rotation published ahead of time leaves the chain
+    off until a restart after its `from` (it fails closed).
   - A proof names its chain by CAIP-2, so a test-network anchor is never shown as mainnet.
 
 ### 5.2 Sources and finality (reused from ADR-019 §2.4, §2.6 and ADR-019a §3)
@@ -471,7 +499,8 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
 4. **Outcomes:**
    - **Final with the right data:** `anchored`.
    - **Solana, never landed:** the recorded `lastValidBlockHeight` is below the `finalized` block
-     height on both sources, and neither source knows the signature. The transaction can then
+     height on both sources, and neither source knows the signature in a status answer whose slot
+     is at or above that finalized block's slot. The transaction can then
      never land, so the outcome is known: `expired`. With one usable source the state stays as it
      is and the read is repeated. A **new** attempt, with a new blockhash, is
      allowed, because this is not a resend of an unknown outcome.
@@ -501,6 +530,10 @@ Sending a transaction is a mutating external call. **Rule 5 applies in full:**
        `pending` on Base, and Solana is not affected.
    - **Base, included but reverted** (`status` `0x0`, e.g. out of gas): `failed`, a known outcome.
      A new attempt with a new nonce is allowed.
+   - **Solana, included with an error** (`meta.err` set on both sources; a well-formed memo never
+     fails): `failed`, a known outcome, with an alert. The transaction can no longer land or
+     expire, so a new attempt is allowed, 24 hours later: a repeated failure is a fault for a
+     person, and costs at most one fee a day (issue #1578).
 5. **Balance.** Before sending, `anchor_send` reads the wallet's balance. If it is below the
    configured floor (`LEVYRAIL_ANCHOR_MIN_BALANCE_<CHAIN>`, in the chain's smallest unit, parsed as
    `bigint`; a value that does not parse turns anchoring off for that chain, as in §5.1), it does
@@ -566,8 +599,12 @@ only. It sends the anchor wallet's own signed transactions, and nothing else.
     transfer.
   - The bounded-http limits and the origin rules of ADR-019 §2.7 apply.
 
-`chain_read` (ADR-019 §2.7) gains `eth_getTransactionByHash` for EVM, and `getSignatureStatuses`
-and `getBlockHeight` for Solana. All three are reads; the methods it refuses stay refused.
+`chain_read` (ADR-019 §2.7) gains `eth_getTransactionByHash` for EVM, and `getSignatureStatuses`,
+`getBlockHeight` and `getEpochInfo` (the finalized bank's slot and height, each at `finalized`
+only) for Solana. All four are reads; the methods it refuses stay refused. Slots and heights are
+different counters (skipped slots have no block), so the status answer of item 4 is held to the
+finalized slot from `getEpochInfo`: its `context.slot` must be at or above it, or the read
+settles nothing.
 
 ### 5.4 Keys, wallets and the published addresses
 
@@ -593,6 +630,29 @@ and `getBlockHeight` for Solana. All three are reads; the methods it refuses sta
   id, the address, `from` and `until`. The same list is in the spec document and the libraries'
   README. The libraries never fetch it on their own (as ADR-018 §6).
 
+  **Where the list comes from (amendment, PR 5b, agreed with C4 in 7785509986).** From the
+  environment, not a table: it changes a few times a year, and a table would be a migration for
+  that. `LEVYRAIL_ANCHOR_ADDRESSES` is a JSON array of `{chain, address, from, until}`, with the
+  **same value on the API and the worker**. It is not a secret and not a trust input: the libraries
+  take the addresses they trust only from their options.
+  1. **Entries are never removed.** A receipt anchored from a retired address must stay explainable,
+     so a closed entry keeps its `from` and `until` for ever, and the runbook says "never delete an
+     entry; close it with `until`". The API serves the list sorted by chain, then `from`, and
+     refuses it whole (503, `no-store`, a log line with a reason and no value) when it does not
+     meet the contract: windows of one chain overlapping, a second open entry for a chain, an
+     address of the wrong family, `until` not after `from`, a chain off the closed list, or a key
+     the contract does not name. It never trims a list to what looks right.
+  2. **The worker's check is the gate.** The worker anchors on a chain only when the address derived
+     from that chain's key equals that chain's open entry. A test has them differ; the log line
+     names the chain only, never an address or anything of the key. (C1, with the worker start-up
+     check of PR 4.) The API does not try to detect a mismatch with the worker.
+  3. **Network by environment, on both services.** With `LEVYRAIL_ENV` exactly `production` only
+     mainnet CAIP-2 ids are accepted; with `staging` or `development` only the test networks; any
+     other value serves nothing. An unknown CAIP-2 id is refused. The API does this in PR 5b; the
+     worker's half is C1's (the worker does not read the variable before that PR).
+  4. **Setting the same value on both services is a deploy step of the maintainer** (Render), in the
+     numbered steps of `docs/runbook/anchor-wallets.md` §6.
+
 ## 6. Database (a `need-migration` for C1)
 
 The exact shape is C1's. This is what the rest of this ADR relies on.
@@ -611,7 +671,7 @@ counts and Levyrail's own transactions.
 | Table                     | `levyrail_api`               | `levyrail_worker`           | ops role (§6.1) |
 | ------------------------- | ---------------------------- | --------------------------- | --------------- |
 | `receipt_anchor_batches`  | `SELECT`                     | `SELECT`                    | owner (§6.1)    |
-| `receipt_anchor_leaves`   | `SELECT`, own org only (RLS) | none (owner functions only) | none            |
+| `receipt_anchor_leaves`   | `SELECT`, own org only (RLS) | own org, inherited (§6.1)   | none            |
 | `receipt_anchor_attempts` | none                         | none (owner functions only) | owner (§6.1)    |
 | `receipt_anchor_events`   | none (the receipt function)  | none (owner functions only) | owner (§6.1)    |
 
@@ -711,7 +771,8 @@ checked as in ADR-018a §2.4.
 - **`anchor_next_nonce(job, claim, address, finalized_nonce)`** is a plain read: the next nonce
   after the last one Levyrail recorded for that Base address, or `finalized_nonce` when Levyrail
   has recorded none (the first send from a new address). The worker signs with it.
-- **`record_anchor_attempt(job, claim, batch, chain, raw_tx, tx_id, nonce, finalized_nonce, …)`**
+- **`record_anchor_attempt(job, claim, from_address, raw_tx, tx_id, nonce, finalized_nonce, …)`**
+  (the batch and chain from the job; as built in §6.1)
   enforces §5.3 item 7 in the database, in one insert, under an advisory lock on the anchor
   address (Base and Solana alike; the function alone enforces "one live attempt", and the schema
   backs only the worker's nonces, §6.1):
@@ -720,7 +781,7 @@ checked as in ADR-018a §2.4.
   - on Base, it refuses unless `nonce` is still the next one, so a nonce read before a concurrent
     insert is refused, and the worker reads again;
   - on Base, it refuses while an uncleared `nonce_consumed` failure exists for the address;
-  - on Base, when `finalized_nonce` is above `nonce`, it returns `anchor_key_nonce_ahead` without
+  - on Base, when `finalized_nonce` is above the next nonce, it returns `anchor_key_nonce_ahead` without
     inserting. A refusal rolls back, so the worker raises the key alert and records the
     `nonce_consumed` event through `record_anchor_state`, in its own transaction.
 - **`record_anchor_state`** and the ops function **`record_anchor_manual(batch, chain, action,
@@ -759,6 +820,34 @@ receipt field and nothing on chain.
   attempts with the same nonce from one Base address** (a partial unique index on
   `(chain, from_address, nonce)` where `made_by = 'worker'`). A person's replacement on the same
   nonce stays possible.
+- **`record_anchor_attempt` and `anchor_next_nonce` (PR 3b-ii(a)), as built.**
+  `record_anchor_attempt(job, claim, from_address, raw_tx, tx_id, nonce, finalized_nonce,
+recent_blockhash, last_valid_block_height) → attempt id` and `anchor_next_nonce(job, claim,
+address, finalized_nonce) → bigint`. The batch and chain come from the live claim of an
+  `anchor_send` job, never from a parameter, and `made_by` is always `worker`. It takes the
+  address lock, then the batch lock. Refusals have their own SQLSTATE:
+
+  | Code    | Name                     | When                                                                                     |
+  | ------- | ------------------------ | ---------------------------------------------------------------------------------------- |
+  | `LRA01` | `anchor_attempt_live`    | the `(batch, chain)` has an attempt that is not final, or is `anchored`                  |
+  | `LRA02` | `anchor_address_busy`    | Base: an attempt from the address, on any batch, is not final                            |
+  | `LRA03` | `anchor_key_alert`       | Base: a `nonce_consumed` of the address has no `key_alert_cleared` after it              |
+  | `LRA05` | `anchor_nonce_stale`     | Base: `nonce` is not the next one (checked first, so a stale read never raises an alert) |
+  | `LRA04` | `anchor_key_nonce_ahead` | Base: `finalized_nonce` is above the next one; nothing is inserted (§5.3 item 7)         |
+  - **An attempt is final** once an event about it is `anchored` or `failed`, or `expired` on
+    Solana only (a Base transaction has no expiry a read can prove, §5.3 item 4); or its
+    `(batch, chain)` is `anchored`; or, on Base, another attempt on its nonce (chain, address,
+    nonce) is `anchored` or `failed`, since the nonce is used and this one can never land. A
+    `key_alert_cleared` is a person's acknowledgement, never an outcome, whatever attempt it names.
+  - **A key alert does not move the nonce.** The next nonce is always one above the highest
+    Levyrail recorded for the address (the finalized one for a new address). A person's clear
+    lifts `LRA03`, so a false alarm (the finalized nonce back at the next one) sends again. A real
+    gap keeps `LRA04`: the key was used outside Levyrail, and recovery is a new key and address
+    (§5.4), never a skipped nonce. This makes precise "nothing is sent until a person has cleared
+    it" of §5.3 item 7: the clear is needed, and for a used key it is not enough.
+  - A `nonce_consumed` and its clear are ordered by `recorded_at`; both are written under the
+    address lock (`record_anchor_state`, `record_anchor_manual`).
+
 - **An event names what it is about.** `receipt_anchor_events` gains:
   - `from_address`, required for `nonce_consumed` and `key_alert_cleared`. The key alert is per
     anchor address, and the refusal `anchor_key_nonce_ahead` stores no attempt that could name it;
@@ -775,8 +864,152 @@ receipt field and nothing on chain.
   | `not_found`, `sources_disagree`            | `pending` or `unknown` |
   | `manual_rebroadcast`, `manual_replacement` | `sent`                 |
 
+- **The worker reads leaves as the API role does.** `levyrail_worker` is a member of `levyrail_app`
+  (0107) and inherits its `SELECT` on `receipt_anchor_leaves` under the same policy: the rows of the
+  org its transaction's context names, and none with no context. A grant cannot be taken from one
+  member only, and 0114 records the same for `receipt_signatures`. The worker's anchoring writes
+  still go through the owner functions only.
+- **`tree_size` is 16 to 2^20** (§2.2, §2.3: at most 2^20 leaves, padded to a power of two of at
+  least 16), so a path holds 4 to 20 hashes (128 to 640 bytes). The schema checks both bounds.
 - **`seq` counts per batch, across its chains**, so `record_anchor_state` locks the batch before it
   writes (PR 3b): the Base and Solana jobs of one batch may record at the same time.
+- **The next cut (PR 3b; replaces check 1 of `record_anchor_batch` in §6, and the "midnight of
+  `now()`" of §2.3).** One SQL function,
+  `anchor_next_cut()`, used by `anchor_batch_input` and checked again by `record_anchor_batch`:
+  the later of the latest batch's `cut_at` + 24 hours and the UTC midnight after the oldest
+  eligible signature, if that is at or before today's UTC midnight; otherwise no cut, and nothing
+  to build. All of it is computed in UTC (`date_trunc('day', …, 'UTC')`), whatever the session's
+  `TimeZone`. So after an outage the missed days get one batch each, oldest first, each with only
+  its own day's signatures (§3); a day with no signature gets no batch and no label; and a
+  signature that commits after its day's batch was built joins the next batch built.
+- **The cap is never a fold (replaces "the rest waits" of §2.3).** A batch holds every eligible
+  signature signed before its cut, no fewer. When there are more than 2^20, `anchor_batch_input`
+  and `record_anchor_batch` both refuse with `anchor_batch_too_large` (`LRA06`) and nothing is
+  built; a subset is `anchor_batch_mismatch`. So a day's signatures are never moved into a later
+  day's batch (a late signature, above, is the only exception: it committed after its day's batch).
+- **`anchor_batch_input` returns the JWS** as the API serves it (rebuilt from `kid`, payload and
+  signature in SQL), with `cut_at` and the signature id, not the three parts.
+- **`record_anchor_batch` takes the chains and the leaves as data**:
+  `record_anchor_batch(job, claim, cut_at, tree_size, root, leaves, chains)`. `leaves` is a JSON
+  array of `{signature_id, leaf_index, salt, path}`, `salt` and `path` in lowercase hex. `chains`
+  is the worker's `LEVYRAIL_ANCHOR_CHAINS` as CAIP-2 ids (§5.1's networks, the queue's check), at
+  least one, no repeats, and all test networks or all mainnets (the receipt contract's one kind
+  per receipt; a mix is `check_violation`). It
+  serialises builds with one advisory lock (stronger than one per period), and refuses as
+  `anchor_batch_mismatch` also a leaf whose signature is not before the cut and leaves whose order
+  is not the order of their leaf hashes (§2.2). It writes the `built` event and, per chain, a
+  `pending` event and one queued `anchor_send`, so every chain has a state from the start (§4).
+  It does not finish the build job.
+- **When the build job ends (PR 4).** The worker keeps the claim across missed days, one
+  `record_anchor_batch` per day. When `anchor_batch_input` returns nothing, it defers the job to
+  the next 00:15 UTC, whether or not a batch was cut at today's UTC midnight. That is the build
+  `queue_anchor_build` would queue after a finish, so the outcome is the same, and a day with
+  nothing to build never gets a new build due at once.
+- **An erasure in flight** makes `record_anchor_batch` wait on the erasure gate and then fail with
+  `LRE01` instead of `anchor_batch_mismatch`. Nothing is stored either way; the worker treats both
+  the same (§3: one fresh read, then an alert and a 1-hour deferral).
+- **`record_anchor_state` (PR 3b-ii(b)): the worker's transitions.**
+  `record_anchor_state(job, claim, state, reason, attempt, from_address, sent, evidence, fee_paid)
+→ seq`. The claim is checked first, before any lock or write. Base takes the anchor address's
+  lock, then the batch's; Solana the batch's only. Each call writes one event (`made_by` `worker`,
+  `seq` the batch's last + 1), at most one attempt update and its jobs, in one transaction (rule 3).
+  Once the (batch, chain) has an `anchored` event, every state is refused. Anything not in this
+  table is `check_violation`:
+
+  | Job   | State, reason                                         | Needs                                                                                                                                 | Attempt           | Jobs                                      |
+  | ----- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------- |
+  | send  | `sent`                                                | the latest attempt, no event about it yet; `sent` true or false                                                                       | `sent_at` if true | send done; a check queued in 1 min        |
+  | send  | `pending`, `insufficient_funds`/`fee_cap`             | no live attempt on the (batch, chain)                                                                                                 | –                 | send again in 6 h                         |
+  | send  | `failed`, `nonce_consumed` (Base)                     | its `from_address`, no live attempt on the (batch, chain)                                                                             | –                 | send again in 1 h (`LRA03` until cleared) |
+  | check | `anchored`                                            | a non-final attempt (any, after a replacement), `evidence` of the two reads (below), `fee_paid`                                       | `fee_paid`        | check done                                |
+  | check | `expired` (Solana)                                    | the latest non-final attempt; `evidence.finalized_block_height` above its `last_valid_block_height`, `evidence.signature_found` false | –                 | check done; a send queued now             |
+  | check | `failed`, no reason (Base, reverted)                  | a non-final attempt (any, after a replacement); the reads of `anchored` (below) and `evidence.receipt_status` 0 from both, `fee_paid` | `fee_paid`        | check done; a send queued now             |
+  | check | `failed`, no reason (Solana, included with an error)  | a non-final attempt; the reads of `anchored` (below) and `evidence.meta_err` true from both, `fee_paid` (#1578)                       | `fee_paid`        | check done; a send queued in 24 h         |
+  | check | `failed`, `nonce_consumed` (Base)                     | the latest non-final attempt; the event takes its address                                                                             | –                 | check done; no send (waits for a person)  |
+  | check | `unknown` (Base), none/`not_found`/`sources_disagree` | the latest non-final attempt, recorded 24 h or more ago                                                                               | –                 | check again in 1 h                        |
+  - `sent` false is a send job reclaimed after a crash: its outcome is unknown, so it is never sent
+    again (rule 5) and `sent_at` stays null.
+  - A new send follows only an attempt that can never land: `expired` and a `failed` with no reason
+    (Base reverted, Solana included with an error), each with its reads stored. Each chain names
+    its own key, `receipt_status` on Base and `meta_err` on Solana, never the other's, and
+    `anchored` names neither. So the events' evidence check widens: evidence comes with `anchored`,
+    `expired` and a `failed` with no reason, and only with those.
+  - `fee_paid` is an integer of at least 1 in the chain's smallest unit (wei, lamports), written once
+    per attempt: no included transaction is free. An attempt without it has an unknown fee, never 0
+    (rule 7).
+  - `anchored` stores the two reads (§6, rule 6): `evidence.block` (an integer: the block number, or
+    the slot), `evidence.block_time` and `evidence.read_at` (UTC timestamps), `evidence.sources`
+    (two distinct labels, never a URL), and on Base `evidence.block_hash` (absent on Solana). A
+    `failed` with no reason stores the same reads, so one wrong read can never queue a second send.
+  - With `anchored` and a `failed` with no reason, `evidence.tx_id` is the named attempt's own
+    `tx_id`: the reads are of that transaction, never of another one on the same nonce, and so is
+    its fee.
+  - `block_time` is stored as the reads gave it (0 to 6 fractional digits); the receipt's
+    `anchors[]` reader normalises it to an ADR-018 §2 instant (#1504).
+  - After a person's replacement, either transaction on the nonce may be the one included, so
+    `anchored` and a reverted `failed` may name either. Once one is included the other is final
+    (0124), and only then is a new send queued.
+  - A send job records `pending` or `nonce_consumed` only while its (batch, chain) has no live
+    attempt. A send job reclaimed after recording its attempt records `sent` with `sent` false.
+  - A check read that settles nothing writes no event; the worker defers the check job
+    (`defer_anchor_job`, backoff 1 min doubling to 1 h, §5.3 item 3).
+  - A job put back while one of its queue key is queued ends as done. A new job is not queued when
+    one of its key and kind is; a queued one of the other kind becomes the needed one, so the next
+    step is never dropped.
+
+- **`record_anchor_manual` (PR 3b-ii(c)): a person's steps.**
+  `record_anchor_manual(batch, chain, action, person, attempt, from_address, raw_tx, tx_id) → uuid`,
+  run by the ops script as the tables' owner. No runtime role may execute it (no `EXECUTE` grant;
+  `PUBLIC` revoked). `person` is the operator's name, at most 200 characters of plain ASCII
+  (letters, digits, space, `. _ @ -`, starting with a letter or digit), whose letters alone never
+  spell `worker` in any case. It becomes the event's or attempt's `made_by`. It takes the same locks
+  as `record_anchor_state` and is refused once the (batch, chain) is `anchored`. Each call is one
+  transaction (rule 3). Anything not in this table is `check_violation`:
+
+  | Action             | Chain | Needs                                                                                                          | Writes                                                           | Jobs                 |
+  | ------------------ | ----- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------- |
+  | `clear_key_alert`  | Base  | `from_address` with an open alert; the batch of its latest `nonce_consumed`; the clear must close it           | event `failed`, `key_alert_cleared`                              | a send now           |
+  | `rebroadcast`      | both  | the latest non-final attempt, with an event already (its `sent`); no bytes (the stored `raw_tx` is sent again) | event `sent`, `manual_rebroadcast`; `sent_at` if null            | a check within 1 min |
+  | `replace`          | Base  | a non-final attempt with an event already; `raw_tx`, and a `tx_id` no attempt uses (23505 otherwise)           | a new attempt with the stored `from_address` and nonce; no event | none                 |
+  | `replacement_sent` | Base  | an attempt made by a person, not final, with no event about it yet                                             | event `sent`, `manual_replacement`; `sent_at`                    | a check within 1 min |
+  - **No person's step comes before the worker's `sent`.** While the worker's attempt has no event
+    (the send is in flight, or the worker stopped before recording it), `rebroadcast` and `replace`
+    are refused. So the send job's `sent` is never refused, its job always ends, and a check
+    follows (rule 5: the worker still never sends again on its own).
+  - **Jobs.** The needed job (a send for a clear, a check otherwise) takes the place of a queued
+    job of the (batch, chain) of the other kind, and brings a queued one of its own kind forward
+    (a clear pulls the send job's 1-hour deferral to now). It is queued when none of the key is
+    queued and none of its kind is claimed. So no person's step is left without the job that
+    reconciles it.
+  - `replace` returns the new attempt's id; the others return the event's id.
+  - **The database cannot check that `tx_id` is the hash of `raw_tx`** (keccak256 is not in
+    PostgreSQL). The ops script checks it before the call. The check job records `anchored` only
+    from reads of a recorded `tx_id` **whose transaction carries the batch's record** (§5.3 item 4,
+    "final with the right data"). A wrong pair can therefore never be `anchored`: at worst its check
+    finds nothing and the attempt reaches `unknown`, for a person again. A person's replacement
+    with other data (a cancel) that is included uses the nonce, so 0124 makes the other attempt
+    final, and the check records it as a reverted `failed` or a `nonce_consumed`, never `anchored`.
+  - A replacement shares the nonce, so at most one of the attempts can land; reconciliation reads
+    every recorded hash of the nonce (§5.3 item 4).
+  - **An alert whose batch was anchored meanwhile** (from a rotated address) cannot be cleared: nothing
+    is recorded on an anchored (batch, chain). Its address is retired (§6.1, key alerts), so the
+    open alert blocks nothing else.
+
+- **`anchor_job_input(job, claim)` (PR 4d, 0135): the one read of the send and check jobs.** The
+  worker cannot read `receipt_anchor_attempts` (row-level security, no policy, no grant: first
+  bullet), so this owner function, behind the live claim of an `anchor_send` or `anchor_check`
+  job, returns the batch's record fields (`period`, `tree_size`, `root`), whether the
+  `(batch, chain)` is `anchored`, and its attempts that are not final, oldest first: id, number,
+  `from_address`, `tx_id`, nonce, `last_valid_block_height`, `recorded_at`, `sent_at`, and
+  `last_state` (the state of the latest event about the attempt, or null). It writes
+  nothing, and returns no `raw_tx` (no job sends recorded bytes again). A build job is refused
+  (`check_violation`). Its claim check takes the job row `FOR UPDATE`, as every claimed call does.
+  - A send job that finds a non-final attempt was reclaimed after recording it: it records `sent`
+    with `p_sent` false on the latest listed attempt and never sends (rule 5). If that `sent` is
+    refused (the attempt has an event already), the job only finishes; it still never sends.
+  - A check job reads the listed transactions by their `tx_id`. An attempt whose `last_state` is
+    `unknown` is not recorded `unknown` again: the job goes on reading it, and a landing is still
+    `anchored` (§5.3 item 4).
 
 ## 7. Rejected
 
@@ -815,6 +1048,15 @@ receipt field and nothing on chain.
    (§2.1, §6). A copy of a receipt the holder
    kept, salt included, still verifies against the root; Levyrail can no longer prove it after
    the erasure.
+7. **A Solana attempt's `lastValidBlockHeight` comes from the send source alone** (§5.3 item 4),
+   bounded to at most 150 blocks above the finalized height. If that source answers lower than
+   the true value, `expired` can be recorded while the transaction could still land; the new
+   attempt may then land too: a second record of the same root, and a fee of the first that is
+   never recorded. It is never a wrong `anchored`, and the cost is cents. A later port PR may add
+   `isBlockhashValid` at `finalized` on both sources before `expired` (C13 N1 on #1587).
+8. **Solana's `expired` needs sources with full history.** A pruned source answers an old landed
+   transaction as absent. The Solana sources are documented as full-history providers in C2's
+   runbook (C13 N2 on #1587).
 
 ## 9. Tests
 
@@ -863,7 +1105,8 @@ receipt field and nothing on chain.
    - The fee is recorded once per landed transaction, reverted included, as a `bigint`, and never
      in a tenant's usage or budget.
    - A manual replacement on the same nonce is reconciled across both hashes.
-   - A failed Solana transaction (`meta.err` set) is never `anchored`.
+   - A failed Solana transaction (`meta.err` set) is never `anchored`: it becomes `failed`, with
+     an alert, and a new attempt follows 24 hours later (#1578).
    - A worker stopped between recording and sending: the 24 hours count from `recorded_at`.
    - `insufficient_funds` and `fee_cap` send nothing.
 7. **Ports.**

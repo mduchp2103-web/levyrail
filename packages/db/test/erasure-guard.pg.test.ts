@@ -119,7 +119,9 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
       // Its own function (0066): the event keeps its id and type.
       "outbox_events",
       "policies refuse",
+      "receipt_anchor_leaves refuse",
       "receipt_signatures refuse",
+      "report_export_events refuse",
       "users refuse",
       "vat_info_blocks tombstone block",
       "verification_results tombstone evidence",

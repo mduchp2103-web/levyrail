@@ -8,6 +8,10 @@ export interface Problem {
   readonly code: string;
   readonly title?: string;
   readonly detail?: string;
+  /** `Retry-After` in seconds when the answer gave one as delta-seconds (spec §1.7). */
+  readonly retryAfterSeconds?: number;
+  /** Of an `export_too_large` (ADR-027 §2.7): the number of rows of the month. */
+  readonly rows?: number;
 }
 
 export class ApiProblem extends Error {
@@ -80,7 +84,7 @@ const READS = new Set(["GET", "HEAD"]);
 // (spec §4.15).
 // One line: csrf-read-drift.test.ts reads this literal.
 // prettier-ignore
-const CSRF_READ = /^(?:.*\/)?v1\/(?:api-keys|report|connectors\/accounts|clients|chat\/slack\/installation)(?:[?#]|$)/;
+const CSRF_READ = /^(?:.*\/)?v1\/(?:api-keys|report|report\/export|connectors\/accounts|clients|chat\/slack\/installation|webhooks\/endpoints)(?:[?#]|$)/;
 
 export function readCsrfCookie(cookie: string): string | null {
   for (const part of cookie.split(";")) {
@@ -104,6 +108,23 @@ export interface RequestOptions {
    * makes it once per thing to create and sends the same one on every retry of it.
    */
   readonly idempotencyKey?: string;
+  /**
+   * The answer is a file of this media type (`text/csv`, ADR-027 §2.7): a 2xx is read as bytes
+   * (a BOM is kept) and returned as `FileAnswer`; a 2xx of another type is `invalid_response`.
+   * Every check of a JSON request applies the same way, and a problem is still a problem.
+   */
+  readonly file?: string;
+}
+
+/** A 2xx answer of a request made with `file`. */
+export interface FileAnswer {
+  readonly bytes: ArrayBuffer;
+  readonly type: string;
+}
+
+/** `Retry-After` as delta-seconds; an HTTP date or anything else gives nothing. */
+function retryAfter(header: string | null): number | undefined {
+  return header !== null && /^\s*\d{1,7}\s*$/.test(header) ? Number(header.trim()) : undefined;
 }
 
 export interface ApiClient {
@@ -166,10 +187,11 @@ export function createApiClient(
           controller.abort();
         }, timeoutMs);
       });
+      const file = options?.file;
       let res: Response;
-      let text: string;
+      let raw: string | ArrayBuffer;
       try {
-        [res, text] = await Promise.race([
+        [res, raw] = await Promise.race([
           (async () => {
             const r = await fetchImpl(path, {
               method,
@@ -178,13 +200,18 @@ export function createApiClient(
               signal: controller.signal,
               ...(body === undefined ? {} : { body: JSON.stringify(body) }),
             });
-            return [r, await r.text()] as const;
+            // A file is read as bytes: decoding it as text would drop its BOM.
+            return [
+              r,
+              file !== undefined && r.ok ? await r.arrayBuffer() : await r.text(),
+            ] as const;
           })(),
           expired,
         ]);
       } finally {
         clearTimeout(timer);
       }
+      const text = typeof raw === "string" ? raw : "";
       if (issuedIn !== scope) throw new StaleResponse(path);
       const answerTag = res.headers.get("Levyrail-Session");
       if (SESSION_ASK(method, path)) {
@@ -202,6 +229,14 @@ export function createApiClient(
         if (foreign && !(res.status === 409 && isSessionChanged(text)))
           throw new SessionTagMismatch(path);
       }
+      if (file !== undefined && res.ok) {
+        const type = res.headers.get("Content-Type") ?? "";
+        const media = type.split(";")[0]?.trim().toLowerCase() ?? "";
+        if (typeof raw === "string" || res.status !== 200 || media !== file)
+          throw new ApiProblem({ status: res.status, code: "invalid_response" });
+        const answer: FileAnswer = { bytes: raw, type };
+        return answer as T;
+      }
       let json: unknown = null;
       let parsed = true;
       try {
@@ -213,11 +248,16 @@ export function createApiClient(
       if (res.ok && !parsed) throw new ApiProblem({ status: res.status, code: "invalid_response" });
       if (!res.ok) {
         const p = (json ?? {}) as Partial<Problem>;
+        const wait = retryAfter(res.headers.get("Retry-After"));
         throw new ApiProblem({
           status: res.status,
           code: typeof p.code === "string" ? p.code : "unknown",
           ...(typeof p.title === "string" ? { title: p.title } : {}),
           ...(typeof p.detail === "string" ? { detail: p.detail } : {}),
+          ...(wait === undefined ? {} : { retryAfterSeconds: wait }),
+          ...(typeof p.rows === "number" && Number.isSafeInteger(p.rows) && p.rows >= 0
+            ? { rows: p.rows }
+            : {}),
         });
       }
       return json as T;
