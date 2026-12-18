@@ -280,3 +280,28 @@
     color: #444;
   }
 }
+
+/* "Verify online" (ADR-031 §2.4): a narrow column, the QR over its link. */
+.client-verify {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--lr-space-1);
+}
+.client-qr {
+  width: 72px;
+  height: 72px;
+}
+.client-verify-note {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+@media print {
+  .client-report .client-qr {
+    width: 18mm;
+    height: 18mm;
+  }
+  .client-report .client-verify a {
+    font-size: 7pt;
+  }
+}

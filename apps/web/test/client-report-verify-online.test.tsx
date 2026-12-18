@@ -1,0 +1,155 @@
+// "Verify online" on the client version (ADR-031 §2.4): a row with a public id shows its QR and a
+// link under it, both to `<this origin>/r/<public_id>`, with one fixed line above the table. Until
+// §2.5 is decided this is option (b): the free plan only, and a plan that cannot be read shows no
+// link (fail closed). A row without a public id shows nothing. Two workspaces (rule 16).
+import { cleanup, render, screen } from "@testing-library/react";
+import jsQR from "jsqr";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ReportBranding } from "../src/branding.js";
+import { ClientReport } from "../src/ClientReport.js";
+import type { Usage } from "../src/planned-account.js";
+import type { MonthlyReport } from "../src/report.js";
+
+afterEach(cleanup);
+
+const NOTE = "Links open each receipt as it is now; a receipt withdrawn later no longer opens.";
+type Row = MonthlyReport["rows"][number] & { readonly public_id?: string | null };
+
+const brand = (name: string): ReportBranding => ({
+  display_name: name,
+  logo_url: null,
+  accent_color: null,
+  footer_text: name,
+  updated_at: "2026-12-01T00:00:00Z",
+});
+const row = (n: number, publicId: string | null | undefined): Row => ({
+  action_id: `00000000-0000-4000-8000-00000000000${String(n)}`,
+  created_at: "2026-12-03T10:00:00Z",
+  type: `type.${String(n)}`,
+  target: "site.example",
+  agent_name: "agent",
+  policy_decision: "ALLOW",
+  approval: null,
+  outcome: "SUCCEEDED",
+  evidence_level: "verified",
+  settled_by_customer: false,
+  cost: { state: "not_applicable", amount: null },
+  ...(publicId === undefined ? {} : { public_id: publicId }),
+});
+const report = (rows: readonly Row[]): MonthlyReport => ({
+  month: "2026-12",
+  generated_at: "2026-12-08T12:00:00Z",
+  totals: {
+    proposed: rows.length,
+    approved_by_person: 0,
+    refused_by_person: 0,
+    refused_by_policy: 0,
+    succeeded: rows.length,
+    failed: 0,
+    unknown: 0,
+    in_progress: 0,
+    succeeded_by_evidence: { verified: rows.length, observed: 0, self_reported: 0 },
+  },
+  cost: [],
+  x402_payments: [],
+  budget: null,
+  rows: rows as MonthlyReport["rows"],
+  more: false,
+});
+const usage = (plan: string): Usage => ({
+  plan,
+  day: "2026-12-08",
+  actions: { limit: 100, used: 1, remaining: 99, resets_at: "2026-12-09T00:00:00Z" },
+});
+
+const WORKSPACES = [
+  { name: "Agency A", ids: ["AAAAAAAAAAAAAAAAAAAAAA", "abcdefghijk_lmnop-qrsw"] },
+  { name: "Agency B", ids: ["zzzzzzzzzzzzzzzzzzzzzQ", "0123456789-_ABCDEFGHIg"] },
+] as const;
+
+async function show(name: string, rows: readonly Row[], getUsage?: () => Promise<Usage>) {
+  render(
+    <ClientReport
+      api={{
+        getReport: () => Promise.resolve(report(rows)),
+        getReportBranding: () => Promise.resolve(brand(name)),
+        setReportBranding: () => Promise.reject(new Error("not on this page")),
+        ...(getUsage === undefined ? {} : { getUsage }),
+      }}
+      now={() => new Date("2026-12-08T23:30:00Z")}
+    />,
+  );
+  await screen.findByText("type.1");
+}
+const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+const free = () => Promise.resolve(usage("free"));
+
+/** Decode the QR's SVG path, drawn at 4 px a module, back to its text. */
+function decode(svg: Element): string | null {
+  const box = (svg.getAttribute("viewBox") ?? "").split(" ").map(Number);
+  const n = box[2] ?? 0;
+  const px = 4;
+  const w = n * px;
+  const data = new Uint8ClampedArray(w * w * 4).fill(255);
+  const d = svg.querySelector("path")?.getAttribute("d") ?? "";
+  for (const m of d.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) {
+    const c = Number(m[1]);
+    const r = Number(m[2]);
+    for (let y = r * px; y < (r + 1) * px; y++)
+      for (let x = c * px; x < (c + 1) * px; x++)
+        data.fill(0, (y * w + x) * 4, (y * w + x) * 4 + 3);
+  }
+  return jsQR(data, w, w)?.data ?? null;
+}
+
+describe("Verify online on the client version", () => {
+  for (const ws of WORKSPACES) {
+    it(`${ws.name}, free plan: each public row has a QR and a link to the same /r page`, async () => {
+      await show(ws.name, [row(1, ws.ids[0]), row(2, ws.ids[1])], free);
+      const links = await screen.findAllByRole("link", { name: "Verify online" });
+      const urls = ws.ids.map((id) => `${window.location.origin}/r/${id}`);
+      expect(links.map((a) => a.getAttribute("href"))).toEqual(urls);
+      const codes = screen.getAllByRole("img", { name: "QR code of this receipt's public page" });
+      expect(codes.map(decode)).toEqual(urls);
+      expect(screen.getAllByText(NOTE)).toHaveLength(1);
+      expect(screen.getByRole("columnheader", { name: "Verify online" })).toBeTruthy();
+    });
+
+    it(`${ws.name}, free plan: a row without a public id shows nothing in that column`, async () => {
+      await show(ws.name, [row(1, ws.ids[0]), row(2, null), row(3, undefined)], free);
+      await screen.findByText(NOTE);
+      expect(screen.getAllByRole("link", { name: "Verify online" })).toHaveLength(1);
+      expect(screen.getAllByRole("img", { name: /QR code/ })).toHaveLength(1);
+      expect(document.body.textContent).not.toMatch(/not public/i);
+    });
+
+    it(`${ws.name}, a paid plan: no link, no code, no line (option b)`, async () => {
+      await show(ws.name, [row(1, ws.ids[0])], () => Promise.resolve(usage("plan_2")));
+      await settle();
+      expect(screen.queryByRole("link", { name: "Verify online" })).toBeNull();
+      expect(screen.queryByRole("img", { name: /QR code/ })).toBeNull();
+      expect(screen.queryByText(NOTE)).toBeNull();
+    });
+
+    it(`${ws.name}, the plan could not be read: no link (fail closed)`, async () => {
+      await show(ws.name, [row(1, ws.ids[0])], () => Promise.reject(new TypeError("network")));
+      await settle();
+      expect(screen.queryByRole("link", { name: "Verify online" })).toBeNull();
+      expect(screen.queryByText(NOTE)).toBeNull();
+    });
+  }
+
+  it("free plan, no row has a valid public id: no column and no line", async () => {
+    await show("Agency A", [row(1, null), row(2, "short"), row(3, "AAAAAAAAAAAAAAAAAAAA/A")], free);
+    await settle();
+    await settle();
+    expect(screen.queryByRole("columnheader", { name: "Verify online" })).toBeNull();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it("without a plan reader: no link", async () => {
+    await show("Agency A", [row(1, "AAAAAAAAAAAAAAAAAAAAAA")]);
+    await settle();
+    expect(screen.queryByRole("link", { name: "Verify online" })).toBeNull();
+  });
+});
