@@ -41,9 +41,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true
-      ],
+      "raised": [true],
       "expected": {
         "result": "key_revoked_anchored_before",
         "receipt_version": 1,
@@ -90,9 +88,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        false
-      ],
+      "raised": [false],
       "expected": {
         "result": "key_revoked",
         "receipt_version": 1
@@ -182,9 +178,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true
-      ],
+      "raised": [true],
       "expected": {
         "result": "key_revoked_anchored_before",
         "receipt_version": 1,
@@ -231,9 +225,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true
-      ],
+      "raised": [true],
       "expected": {
         "result": "valid",
         "receipt_version": 1,
@@ -297,11 +289,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        false,
-        true,
-        false
-      ],
+      "raised": [false, true, false],
       "expected": {
         "result": "key_revoked",
         "receipt_version": 2
@@ -353,10 +341,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true,
-        false
-      ],
+      "raised": [true, false],
       "expected": {
         "result": "key_revoked",
         "receipt_version": 1
@@ -402,9 +387,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true
-      ],
+      "raised": [true],
       "expected": {
         "result": "wrong_issuer",
         "receipt_version": 1
@@ -450,9 +433,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true
-      ],
+      "raised": [true],
       "expected": {
         "result": "malformed",
         "receipt_version": 2
@@ -515,11 +496,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true,
-        false,
-        false
-      ],
+      "raised": [true, false, false],
       "expected": {
         "result": "key_revoked_anchored_before",
         "receipt_version": 2,
@@ -572,10 +549,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        false,
-        true
-      ],
+      "raised": [false, true],
       "expected": {
         "result": "key_revoked_anchored_before",
         "receipt_version": 1,
@@ -628,10 +602,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true,
-        false
-      ],
+      "raised": [true, false],
       "expected": {
         "result": "valid",
         "receipt_version": 1,
@@ -684,10 +655,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true,
-        false
-      ],
+      "raised": [true, false],
       "expected": {
         "result": "valid_key_retired",
         "receipt_version": 1,
@@ -740,10 +708,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true,
-        true
-      ],
+      "raised": [true, true],
       "expected": {
         "result": "malformed",
         "receipt_version": 1
@@ -789,16 +754,12 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true
-      ],
+      "raised": [true],
       "expected": {
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "key_revoked_anchored_before",
-        "fields": [
-          "verification.status"
-        ]
+        "fields": ["verification.status"]
       }
     },
     {
@@ -846,9 +807,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true
-      ],
+      "raised": [true],
       "expected": {
         "result": "older_version_signed",
         "receipt_version": 1,
@@ -900,16 +859,12 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true
-      ],
+      "raised": [true],
       "expected": {
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "key_revoked_anchored_before",
-        "fields": [
-          "type"
-        ]
+        "fields": ["type"]
       }
     },
     {
@@ -963,10 +918,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        true,
-        false
-      ],
+      "raised": [true, false],
       "expected": {
         "result": "valid",
         "receipt_version": 2,
@@ -1024,10 +976,7 @@
       },
       "jwks": "main",
       "expected_issuer": "https://api.levyrail.com",
-      "raised": [
-        false,
-        true
-      ],
+      "raised": [false, true],
       "expected": {
         "result": "key_revoked_anchored_before",
         "receipt_version": 2,
