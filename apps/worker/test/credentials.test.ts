@@ -78,6 +78,41 @@ describe("siteCms", () => {
     for (const spy of logs)
       for (const call of spy.mock.calls) expect(JSON.stringify(call)).not.toContain(SECRET);
   });
+
+  it("the undo's write goes to the site's own client; a client with none sends nothing", async () => {
+    const sent: string[] = [];
+    const memory = new MemoryCms();
+    const cms = siteCms(
+      envCredentialResolver({
+        LEVYRAIL_CRED_WP_DEMO_A: `tech-a:${SECRET}`,
+        LEVYRAIL_CRED_WP_DEMO_B: "tech-b:other secret",
+      }),
+      (site, credential) =>
+        site.id === "a"
+          ? {
+              readPost: (s, id) => memory.readPost(s, id),
+              publishPost: (s, r) => memory.publishPost(s, r),
+              unpublishPost: (_s, r) => {
+                sent.push(`${site.id}:${credential.username}:${r.postId}`);
+                return Promise.resolve({ kind: "unknown", reason: "timeout" });
+              },
+            }
+          : {
+              readPost: (s, id) => memory.readPost(s, id),
+              publishPost: (s, r) => memory.publishPost(s, r),
+            },
+    );
+    expect(await cms.unpublishPost?.(siteA, { postId: "7" })).toEqual({
+      kind: "unknown",
+      reason: "timeout",
+    });
+    expect(await cms.unpublishPost?.(siteB, { postId: "8" })).toEqual({
+      kind: "failed",
+      errorClass: "adapter_misconfigured",
+      httpStatus: null,
+    });
+    expect(sent).toEqual(["a:tech-a:7"]);
+  });
 });
 
 describe("entry point diagnostics", () => {
