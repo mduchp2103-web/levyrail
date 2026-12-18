@@ -298,6 +298,30 @@ export interface WebflowItemReadParams {
 }
 
 /**
+ * A Mailchimp campaign as the port normalises it (docs/connectors/mailchimp.md §4): only the five
+ * fields the checks use. `data_center` is the one of the ACCOUNT ROW the port read from (never a
+ * value of the answer), so it names where the campaign was found. `subject_line` and `list_id` are
+ * null when Mailchimp gives none (a campaign with no recipients yet has no `list_id`).
+ */
+export interface MailchimpCampaignObject {
+  readonly id: string;
+  readonly data_center: string;
+  /** Mailchimp's status, lower case (`save` is a draft; to check). */
+  readonly status: string;
+  /** RFC 3339 with an offset, to the second. */
+  readonly create_time: string;
+  readonly subject_line: string | null;
+  readonly list_id: string | null;
+}
+
+export interface MailchimpCampaignReadParams {
+  readonly provider: "mailchimp";
+  /** The audience the proposal names (it is on the account's stored list, checked by prepare and the port). */
+  readonly list_id: string;
+  readonly subject_line: string;
+}
+
+/**
  * A Search Console sitemap as the port normalises it from
  * `GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}` (F1b §3.2). The times are RFC 3339 as
  * Google writes them, or null when Google gives none. `errors` and `warnings` are Google's int64
@@ -445,6 +469,19 @@ export interface DiscordReadRequest {
   readonly action_id: string;
 }
 /**
+ * `GET /3.0/campaigns/{reported id}?fields=…` of `<data center>.api.mailchimp.com`
+ * (docs/connectors/mailchimp.md §4, §5): one campaign, or none on a `404`. The host is built by the
+ * port from the data center stored on the account row, never from the plan or an answer; no reported
+ * id, no call. `MailchimpReadRequest` joins `ConnectorReadRequest` in the PR that gives the worker
+ * its read, as Bluesky's does.
+ */
+export interface MailchimpReadRequest {
+  readonly provider: "mailchimp";
+  readonly operation: "campaign";
+  readonly params: MailchimpCampaignReadParams;
+  readonly action_id: string;
+}
+/**
  * `GET /v2/collections/{collection}/items/{item}/live` of `api.webflow.com` (F1b §2): one item, or
  * none when Webflow answers `404` (the item is not live in that collection).
  */
@@ -539,6 +576,7 @@ export interface ConnectorPort {
   (req: BlueskyReadRequest): Promise<ConnectorRead<BlueskyPostObject>>;
   (req: TeamsReadRequest): Promise<ConnectorRead<TeamsMessageObject>>;
   (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
+  (req: MailchimpReadRequest): Promise<ConnectorRead<MailchimpCampaignObject>>;
   (req: SearchConsoleReadRequest): Promise<ConnectorRead<SearchConsoleSitemapObject>>;
   (req: WooRefundReadRequest): Promise<ConnectorRead<WooRefundObject>>;
   (req: WooProductReadRequest): Promise<ConnectorRead<WooProductObject>>;

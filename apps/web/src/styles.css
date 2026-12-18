@@ -1067,6 +1067,57 @@ html.no-splash #splash {
   }
 }
 
+/* The private receipt (redesign spec v1): the record in the main column, a side panel with the
+   public link. One column under 1100px; the side panel then follows
+   the record. Each part is a C12 card surface; the sections keep their own headings. */
+.receipt-layout {
+  display: grid;
+  gap: var(--lr-space-6);
+  align-items: start;
+}
+.receipt-main,
+.receipt-side,
+.receipt-full {
+  display: grid;
+  gap: var(--lr-space-6);
+  min-width: 0;
+}
+.receipt-card {
+  padding: var(--lr-space-5);
+}
+.receipt-card > h2:first-child,
+.receipt-card > section > h2:first-child {
+  margin-top: 0;
+}
+.receipt-full {
+  margin-top: var(--lr-space-6);
+}
+@media (min-width: 1100px) {
+  .receipt-layout--side {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+}
+
+/* The receipt's meta line (C12 B3 on #1666): its ids in monospace, muted, broken anywhere rather than past the edge. */
+.receipt-meta {
+  color: var(--lr-color-text-muted);
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  overflow-wrap: anywhere;
+}
+/* A receipt with no events says so (C12 V1 on #1690). */
+.receipt-empty {
+  color: var(--lr-color-text-muted);
+}
+/* Evidence is the proof of hard rule 6: on a phone it wraps whole, it is never cut off (C12 V2). */
+.receipt-card pre {
+  overflow-x: visible;
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* The signed-in frame on C12's Sidebar and TopBar, in one banner (App.tsx). From 960px the banner
    lays its two parts on the frame's grid (subgrid): the Sidebar is the column on the left, over
    both rows, and the TopBar runs above the page. Below 960px the column is the drawer the ☰
