@@ -9,7 +9,10 @@ export interface TopBarProps {
   title?: ReactNode;
   /** The pages above this one, as links (Settings › Webhooks). */
   breadcrumb?: readonly { href: string; label: string }[];
-  /** The phone's menu button: shown below 960px only, where the Sidebar is in a drawer. */
+  /**
+   * The phone's menu button: shown below 960px only, where the Sidebar is in a drawer. Its mark
+   * says what a press does: three lines while the drawer is shut, a cross while it is open.
+   */
   menu?: { open: boolean; onToggle: () => void; controls: string };
   /** The environment, as a pill ("Live", "Sandbox"). */
   environment?: { label: string; tone: Tone };
@@ -47,11 +50,12 @@ export function TopBar({
           aria-label="Menu"
           aria-expanded={menu.open}
           aria-controls={menu.controls}
+          data-open={menu.open || undefined}
           onClick={menu.onToggle}
         >
           <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
             <path
-              d="M3 5h14M3 10h14M3 15h14"
+              d={menu.open ? "M5 5l10 10M15 5L5 15" : "M3 5h14M3 10h14M3 15h14"}
               stroke="currentColor"
               strokeWidth="1.75"
               strokeLinecap="round"

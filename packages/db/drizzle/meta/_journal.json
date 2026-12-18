@@ -995,6 +995,13 @@
       "when": 1797541560544,
       "tag": "0141_teams_move",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1797570382148,
+      "tag": "0142_woocommerce_account",
+      "breakpoints": true
     }
   ]
 }
