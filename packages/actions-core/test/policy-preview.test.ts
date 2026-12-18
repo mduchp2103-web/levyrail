@@ -132,6 +132,29 @@ describe("policyInputFor: one rebuild for propose and preview", () => {
     );
   });
 
+  it("the undo of a publish is its own type: a rule on one CMS type never decides the other", () => {
+    const site = "https://blog.example.org";
+    const undo = {
+      kind: "managed_cms",
+      site_base_url: site,
+      action_type: "cms.unpublish_post",
+    } as const;
+    expect(policyInputFor(undo, NOON)?.action_type).toBe("cms.unpublish_post");
+    const doc = {
+      schema: "levyrail.policy.v1",
+      default: "REQUIRE_APPROVAL",
+      rules: [{ id: "no-undo", effect: "DENY", when: { action_type: ["cms.unpublish_post"] } }],
+    };
+    expect(evaluateStored(doc, undo, NOON)).toEqual({
+      decision: "DENY",
+      reason: "rule",
+      matched_rules: ["no-undo"],
+    });
+    expect(evaluateStored(doc, { kind: "managed_cms", site_base_url: site }, NOON).decision).toBe(
+      "REQUIRE_APPROVAL",
+    );
+  });
+
   it.each([
     ["another schema", { ...generic("https://a.example.com/", "1"), schema: "levyrail.action.v2" }],
     ["a bad type", { ...generic("https://a.example.com/", "1"), action_type: "HTTP" }],

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { exportWords, type ReportExportApi, saveFile } from "./report-export.js";
+import { buttonClass } from "./ui/Button.js";
+import { Card } from "./ui/Card.js";
 
 type Notice =
   | { readonly kind: "none" }
@@ -53,15 +55,15 @@ export function ReportExport({
 
   const busy = notice.kind === "busy";
   return (
-    <div className="report-export">
-      <h2>Download</h2>
-      <p>
+    <Card title="Download">
+      <p className="report-prose">
         The CSV is an extract of this report: every action of the month, one per row. Amounts are
         whole numbers in micro-units (millionths of the currency); a cost not known yet is empty,
         with its state <em>pending</em>.
       </p>
       <button
         type="button"
+        className={buttonClass("secondary")}
         // Not `disabled`: a disabled button drops the focus of the person who pressed it.
         aria-disabled={busy}
         onClick={() => {
@@ -75,6 +77,6 @@ export function ReportExport({
         {notice.kind === "saved" && `${notice.filename} was handed to this browser to save.`}
       </p>
       {notice.kind === "not_saved" && <p role="alert">{notice.words}</p>}
-    </div>
+    </Card>
   );
 }

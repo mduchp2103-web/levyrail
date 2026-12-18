@@ -1,6 +1,15 @@
 # ADR-028 — Outbound webhooks
 
-- Status: **Proposed** (wave 2, outbound webhooks)
+- Status: **Accepted** on 18/12/2026, as written (levyrail-ops #4, 7835787166). Wave 2, outbound
+  webhooks.
+  - Erratum, no change of meaning (18/12): the worker's setting is `LEVYRAIL_APP_ORIGIN`, the name
+    the code and `render.yaml` use, not `LEVYRAIL_APP_URL`.
+  - The sections marked "amended 18/12" (a sandbox action stores no event; kill switch events written
+    by the worker, with `kill_switch_events_progress` and `store_kill_switch_events`; AC-E2 narrowed;
+    AC-E5; plan steps 3 and 5) are **Proposed, needs maintainer approval**. They were written after
+    the acceptance above. Slice 2 (the kill switch events) waits for that approval. The sandbox rule is
+    already built in the ledger events (#1738, gated by C4); ADR-014 §2.5 implies it but does not
+    state it, so it is listed here as proposed too.
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 2, 3, 5, 6, 8, 10 and 16
 - Follows:
@@ -17,7 +26,9 @@
   - the routes of §2.6, all new;
   - the event types and the body of §2.2 and §2.3;
   - one migration (§2.5), written by C1: it adds the `unknown` state, closed error codes, the
-    claim rules and the reason of a switched-off endpoint. It adds no table.
+    claim rules and the reason of a switched-off endpoint. It adds one table,
+    `kill_switch_events_progress` (§2.2, amended 18/12; no tenant data), and the function
+    `store_kill_switch_events`.
   - No receipt meaning: a webhook is a notification, never evidence (rule 6) and never a receipt.
 - Gate: `core`, C4 (it holds a secret and makes an outbound call to an address a person typed).
 - Owners of the code that follows (§6): C3 (spec, contract, SDK verifier), C1 (migration, outbox
@@ -108,16 +119,57 @@ never subscribed, §2.6), is `400 validation_failed`.
   transaction that writes the ledger event, so one exists if and only if the other does. C1 chooses
   the mechanism (a trigger on the ledger events, or an explicit call in each writer); the test is
   AC-E2, which covers **every** writer of a transition, so no path is missed. The stored event holds
-  ids and states only (§2.3), so a trigger can write it.
+  ids and states only (§2.3), so a trigger can write it. The one exception is `kill_switch.changed`,
+  which the worker writes from the switch row (below, amended 18/12).
 - **Only when someone listens.** An outbox event is stored only if the org has at least one active
   endpoint that lists its type, so an org with no endpoint stores nothing. An endpoint made later
   never receives earlier events.
-- **A global kill switch** reaches several orgs from one writer. A named `SECURITY DEFINER`
-  function (C1) writes one event per covered org, each in that org's own rows, and only for orgs
-  with a listening endpoint. The event id carries the org id (§2.2's table), so a receiver that serves
-  two orgs, an agency's endpoints for example, gets two distinct `webhook-id`s for one global
-  switch and a repeat-dropping receiver keeps both. The org id goes only to that org's own
-  endpoints, so it discloses nothing.
+- **A sandbox action stores no event** (amended 18/12, proposed; ADR-014: nothing outside the account hears of
+  a test, and the body has no field that says it is one). This holds for the four action types and
+  for `action.verification_mismatch`.
+- **Kill switch events are written by the worker, from the row, not by the setter** (amended 18/12,
+  proposed).
+  A trigger in the setter would write the outbox rows while the setter holds the switch's gate and
+  hold rows; the erasure guard of an outbox insert then takes the org's erasure rows after them, the
+  reverse of the order of ADR-010 §2.8 (a deadlock with `erase_account`), and a global switch would
+  hold the global gate for as long as one event per covered org takes to write (measured: seconds
+  for a thousand orgs, a failure for ten thousand). The switch must stay fast (ADR-008 §2.5). So:
+  - The row of `kill_switches` is the record and commits with the change, as today. The migration
+    marks every existing row complete, so no old switch is sent to an endpoint made later.
+  - A named `SECURITY DEFINER` function `store_kill_switch_events(limit)`, executable by the worker
+    role only, is **one transaction per call**: it takes the oldest row without a completion mark,
+    writes the events of at most `limit` orgs (`limit` is at most 100; the function refuses a larger
+    value instead of clamping it),
+    advances that row's progress in the **same transaction**, and returns whether work remains. The
+    worker calls it again until it returns none. A function cannot commit part-way, so each call is
+    its own short transaction.
+  - The progress row (last org written; the completion mark after the last batch) lives in
+    `kill_switch_events_progress` (switch id, last org, done). It holds org ids, so RLS is enabled
+    with no policy and `REVOKE ALL` from the runtime roles: access is only through the
+    `SECURITY DEFINER` function, and a test shows the runtime roles read no row. The function takes
+    it `FOR UPDATE SKIP LOCKED` (created under its unique key on first use), so two workers never
+    write the same row's batch.
+  - A switch of one org or key covers that org; a `global` switch covers every org whose `created_at`
+    is not after the row's `occurred_at`, taken in ascending `org_id`. An org listens if it has an
+    endpoint that is active now, lists the type and was created at or before the row's
+    `occurred_at` (an endpoint made later never receives an earlier event). Each listening org gets
+    one event and its deliveries, in its own rows; an erased org has no active endpoint and stores
+    nothing. The event is `INSERT … ON CONFLICT (org_id, id) DO NOTHING`, and delivery rows are
+    written only for an event this call inserted, so a repeat stores nothing.
+  - Lock order: each org's erasure pass comes first (ADR-010 §2.8), orgs in ascending `org_id`, and
+    the function takes no `kill_switch_locks` row (neither gate nor hold), so it never holds a
+    kill-switch row before an erasure row.
+  - `occurred_at` of the event is the `occurred_at` of the `kill_switches` row (the database clock at
+    its insert), not the time the worker wrote it. `unlock_account`, which restores a switch with an
+    `off` row and an `on` row, writes them with distinct, ordered times.
+  - The key switch of a **sandbox** key sends no event (ADR-014: nothing outside the account hears
+    of a test); the other scopes do.
+  - Storing starts within one worker poll interval of the change and runs in batches of at most 100
+    orgs until done; the stop of dispatch is not delayed (it is the setter's own effect). This is rule 3 met by the row: the unmarked row is
+    the job, committed with the change, and no event is lost. The event id carries the org id
+    (§2.2's table), so a receiver that serves two orgs, an agency's endpoints for example, gets two
+    distinct `webhook-id`s for one global switch and a repeat-dropping receiver keeps both. The org
+    id goes only to that org's own endpoints, so it discloses nothing.
 - **The event id** is deterministic, one prefix per type, then a colon and the id of the row that
   caused it. The prefix has no `.` and the id no space (the Standard Webhooks id rule, which
   `signWebhook` enforces):
@@ -165,9 +217,10 @@ The body is the stored event as JSON, at most 4 KiB, with these fields and no ot
     (`on` or `off`);
   - `webhook.ping`: nothing else.
 - `receipt_url` is the **dashboard address** of the receipt. It is **not stored** in the event: the
-  worker builds it at send from `LEVYRAIL_APP_URL` and the action id (https, no userinfo, query or
-  fragment; `http://localhost` only in development, as `assertReceiptUrl` allows today). It shows
-  nothing without a sign-in. The mismatch event stops storing its own copy (a change in
+  worker builds it at send from `LEVYRAIL_APP_ORIGIN` (erratum 18/12: the name the code and
+  `render.yaml` use; the worker's own setting, `https://host`) and the action id (https, no
+  userinfo, query or fragment; `http://localhost` only in development, as `assertReceiptUrl` allows
+  today). It shows nothing without a sign-in. The mismatch event stops storing its own copy (a change in
   `mismatch.ts`, with the rename above).
 - It holds no payload, content, title, target host or URL, cost, person's name or address, agent
   name, note or error text. A receiver that needs more reads the API with its own key; that read
@@ -383,16 +436,26 @@ A test names the case it covers. Every database, worker or route test uses two o
 - **AC-B3.** `*`, `webhook.ping`, an unknown type and an empty list in `event_types` are `400`.
 - **AC-E1.** An event of org A queues no delivery to org B's endpoints, and an org with no endpoint
   that lists the type stores no outbox event. A global switch reaches org A and org B as two events,
-  each in its own org's rows, and only an org with a listening endpoint stores one.
+  each in its own org's rows, and only an org with a listening endpoint stores one. A sandbox action
+  of org A, a mismatch of one included, stores no outbox event of any of the five action types
+  while org A has an endpoint listening to all of them.
 - **AC-E2, every writer.** For each way an action's authorization, execution or verification
-  changes, and for each kill-switch change, the ledger event and the outbox event commit together
-  or not at all (a table-driven test over the writers; a writer that is not on the table fails the
-  test that lists them).
+  changes, the ledger event and the outbox event commit together or not at all (a table-driven test
+  over the writers; a writer that is not on the table fails the test that lists them). A kill-switch
+  change commits only its `kill_switches` row; its outbox event is written by
+  `store_kill_switch_events` (AC-E5).
 - **AC-E3.** The same ledger row never gives two outbox events; running the writer twice stores one.
   The ids follow the table of §2.2, and none has a `.` or a space.
 - **AC-E4, one receiver, two orgs.** A global kill switch reaching org A and org B, whose
   endpoints have the same URL, gives two deliveries with two distinct `webhook-id`s
   (`kill_switch:<id>:<org A>` and `…:<org B>`); no body or header of one holds the other's org id.
+- **AC-E5, the setter stays fast and ordered (amended 18/12, proposed).** A global switch with many orgs that
+  have a listening endpoint takes as long to set as with none (the setter writes no outbox row); a
+  setter racing `erase_account` on the same org neither deadlocks nor waits for the outbox, and an
+  erased org stores nothing; a worker pass interrupted after one batch resumes at the next org and
+  stores each org's event once, and two workers never write one row's batch; an org or endpoint
+  created after the switch gets no event; the rows that existed before the migration send nothing;
+  the unlock that restores a switch gives `off` and `on` distinct ordered times.
 
 ### 3.3 Signature and secret (C3 both SDKs; C1 and C2 two tenants)
 
@@ -537,11 +600,13 @@ Written in this order, as layers (working agreement §4a), each a PR that stands
    both SDKs with AC-B1, B2 and S1.
 3. **C1, migration and functions (`core`):** §2.5's changes to `outbox_deliveries`, the claim, the
    functions that create and switch endpoints, `webhook_endpoint_events`, `resent_by_user_id`, the
-   per-org cap, the global-switch fan-out, with AC-D3, D4, D7 to D11, AC-R3 (the database half) and
+   per-org cap, `kill_switch_events_progress` and `store_kill_switch_events` (AC-E5, the database
+   half), with AC-D3, D4, D7 to D11, AC-R3 (the database half) and
    AC-S3. C4 gates it.
 4. **C1, the bounded sender (`core`):** §2.5a, with AC-N1 to N5.
 5. **C1, the worker and the outbox steps (`core`):** the delivery loop, the endpoint stop, the
-   events of §2.2 in the ledger transactions, with AC-D1, D2, D5, D6, AC-E1 to E3 and AC-S2, S4.
+   events of §2.2 in the ledger transactions, the worker loop that calls `store_kill_switch_events`
+   (AC-E5), with AC-D1, D2, D5, D6, AC-E1 to E3 and AC-S2, S4.
 6. **C2, the routes (`core`):** §2.6, the vault secret, the ADR-017 §2.2 rows, the `CSRF_READ` entry,
    with AC-R1 to R6.
 7. **C8:** the screens of §3.6 once the routes are on `main`. The endpoints page is last in the cut

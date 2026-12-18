@@ -178,10 +178,10 @@ describe("GET /v1/agents/verified-rate: the published document", () => {
         })
       | undefined;
 
-  it("is a planned session read for the dashboard, with its three query parameters", () => {
+  it("is an implemented session read for the dashboard, with its three query parameters", () => {
     const op = get();
     expect(op?.["operationId"]).toBe("getAgentVerifiedRates");
-    expect(op?.["x-levyrail-status"]).toBe("planned");
+    expect(op?.["x-levyrail-status"]).toBe("implemented");
     expect(op?.["x-levyrail-audience"]).toBe("dashboard");
     expect(op?.["x-levyrail-kind"]).toBe("session");
     expect(Object.keys(loadDoc().paths["/v1/agents/verified-rate"] ?? {})).toEqual(["get"]);
@@ -204,7 +204,7 @@ describe("GET /v1/agents/verified-rate: the published document", () => {
     expect(index.find((r) => r[0]?.includes("GET /v1/agents/verified-rate"))?.slice(1, 4)).toEqual([
       "session",
       "–",
-      "`planned`",
+      "`implemented`",
     ]);
     expect(spec).toContain("| `GET /v1/agents/verified-rate` (§4.18)");
   });

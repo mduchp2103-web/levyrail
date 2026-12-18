@@ -1,4 +1,4 @@
-import type { CmsPublishSnapshot, Json } from "@levyrail/contracts";
+import type { CmsPublishSnapshot, CmsUnpublishSnapshot, Json } from "@levyrail/contracts";
 import type { ActionSnapshot, ActionTarget, Estimate, ExecutionMode } from "./snapshot.js";
 
 /** ADR-006 §2.3. Fixed per adapter, never per request. */
@@ -61,7 +61,7 @@ export type ReportedCost =
       readonly currency: string;
     };
 
-export type AnySnapshot = ActionSnapshot | CmsPublishSnapshot;
+export type AnySnapshot = ActionSnapshot | CmsPublishSnapshot | CmsUnpublishSnapshot;
 
 /** Supplied by the worker (bounded reader, CMS reader and writer). Typed by the slices that use them. */
 export type AdapterPorts = Readonly<Record<string, unknown>>;
