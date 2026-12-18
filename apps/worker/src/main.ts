@@ -306,7 +306,7 @@ function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]
  * wait (nothing is sent without a signature, and nothing is closed for a key that may be set later).
  */
 export function webhookSendSettings(
-  config: Pick<WorkerConfig, "devPrivateHosts">,
+  config: Pick<WorkerConfig, "devPrivateHosts"> & Partial<Pick<WorkerConfig, "appOrigin">>,
   env: Readonly<Record<string, string | undefined>>,
   post?: SendWebhook,
 ): WebhookSendSettings | undefined {
@@ -327,7 +327,10 @@ export function webhookSendSettings(
       );
     return off;
   };
-  return { run: (db) => sendWebhooks({ db, kek, send, stop }) };
+  // `appOrigin` is set by `loadConfig` (a string or `null`); a caller that leaves it out (tests of
+  // the stop check) gets the stored event as it is.
+  const appOrigin = config.appOrigin === undefined ? {} : { appOrigin: config.appOrigin };
+  return { run: (db) => sendWebhooks({ db, kek, send, stop, ...appOrigin }) };
 }
 
 /** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */
