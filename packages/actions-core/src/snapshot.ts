@@ -194,6 +194,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** The undo block with exactly its own fields; `undefined` when none was given. */
 function checkedUndo(u: UndoOfSnapshot | undefined): UndoOfSnapshot | undefined {
   if (u === undefined) return undefined;
+  const raw: unknown = u;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+    throw new SnapshotError("invalid_field", "undo");
   // Runtime checks: built by the database from stored rows, whatever its static type says.
   const v = u as { undoes_action_id?: unknown; original_snapshot_hash?: unknown; target_state?: unknown }; // prettier-ignore
   if (typeof v.undoes_action_id !== "string" || !UUID.test(v.undoes_action_id))

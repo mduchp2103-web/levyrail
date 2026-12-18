@@ -92,14 +92,44 @@ describe("actionSnapshot of an undo", () => {
     expect(new Set([hash, ...others]).size).toBe(5);
   });
 
-  it("two orgs: the same undo block in another org's snapshot hashes differently", () => {
-    const a = actionSnapshot(base({ undo: undo() }));
-    const b = actionSnapshot(base({ org_id: ORG_B, agent_id: AGENT_B, undo: undo({ undoes_action_id: ORIGINAL_B }) })); // prettier-ignore
-    expect(b.snapshot.undo?.undoes_action_id).toBe(ORIGINAL_B);
-    expect(b.hash).not.toBe(a.hash);
+  it("two orgs: each org's snapshot carries its own undo block, and the block is what moves the hash", () => {
+    const b = (u?: UndoOfSnapshot) => actionSnapshot(base({ org_id: ORG_B, agent_id: AGENT_B, undo: u })); // prettier-ignore
+    const withUndo = b(undo({ undoes_action_id: ORIGINAL_B }));
+    expect(withUndo.snapshot.undo?.undoes_action_id).toBe(ORIGINAL_B);
+    expect(withUndo.snapshot.org_id).toBe(ORG_B);
+    // Same org B input, with and without the block: only the block differs.
+    expect(withUndo.hash).not.toBe(b().hash);
+    expect(actionSnapshot(base({ undo: undo() })).hash).not.toBe(withUndo.hash);
+  });
+
+  it("an extra field inside target_state is dropped; the block sits beside vat, each unchanged", () => {
+    const extra = undo({ target_state: { object_id: "p@t", object_status: "active", title: "PRIVATE" } }); // prettier-ignore
+    expect(actionSnapshot(base({ undo: extra })).snapshot.undo?.target_state).toEqual({
+      object_id: "p@t",
+      object_status: "active",
+    });
+    const vat = {
+      supply_kind: "electronic_service",
+      supplier_country: "PL",
+      customer_country: "DE",
+      customer_territory: "mainland",
+      single_establishment: true,
+      customer_kind: "business",
+      customer_vat_id: "DE123456789",
+      net_amount: "100000000",
+      currency: "EUR",
+    } as const;
+    const both = actionSnapshot(base({ vat, undo: undo() })).snapshot;
+    expect(both.vat).toEqual(actionSnapshot(base({ vat })).snapshot.vat);
+    expect(both.undo).toEqual(actionSnapshot(base({ undo: undo() })).snapshot.undo);
   });
 
   it("a malformed block is refused by field", () => {
+    for (const bad of [null, "x", [], 3])
+      expect(code(() => actionSnapshot(base({ undo: bad as never })))).toBe("invalid_field:undo");
+    expect(code(() => actionSnapshot(base({ undo: undo({ target_state: { object_id: 7, object_status: null } }) })))).toBe(
+      "invalid_field:undo.target_state.object_id",
+    ); // prettier-ignore
     expect(code(() => actionSnapshot(base({ undo: undo({ undoes_action_id: "x" }) })))).toBe(
       "invalid_field:undo.undoes_action_id",
     );
