@@ -27,6 +27,14 @@ const ERROR_BODY_BYTES = 4096;
 const KEY = /^(ck_[0-9a-f]{40}):(cs_[0-9a-f]{40})$/;
 /** The approved slug's form, as the adapter's plan holds it (spec §1). */
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/**
+ * Levyrail's own hosts (spec §5, "every later read"): a store never names one. The connect route
+ * refuses them too; this is the read's own check, before any lookup.
+ */
+const OWN = /(^|\.)levyrail\.com$|^levyrail-api\.onrender\.com$/;
+/** The 404 code of "no such order", and of "no such refund of this order" (spec §3; to check). */
+const NO_ORDER = "woocommerce_rest_shop_order_invalid_id";
+const NO_REFUND = "woocommerce_rest_shop_order_refund_invalid_id";
 /** The codes of a refused key (spec §4): anything else in a 401 or 403 is a firewall. */
 const KEY_REFUSED = new Set([
   "woocommerce_rest_authentication_error",
@@ -86,7 +94,8 @@ async function read(
   const store = req.params.store;
   // The plan's form again: the store is a host and the order id or slug a part of a URL. A request
   // whose operation is not its type's (a plan from elsewhere) is refused, not narrowed.
-  if (typeof store !== "string" || !isWooStore(store)) throw new Unavailable("read_failed");
+  if (typeof store !== "string" || !isWooStore(store) || OWN.test(store))
+    throw new Unavailable("read_failed");
   if (req.operation === "refunds_for_order") {
     if (!WOO_ORDER_ID.test(req.params.order.id)) throw new Unavailable("read_failed");
   } else if ((req.operation as string) === "product_by_slug") {
@@ -119,7 +128,8 @@ async function read(
   const now = deps.now ?? (() => new Date());
   const origin = `https://${store}${deps.devPort === undefined ? "" : `:${String(deps.devPort)}`}`;
 
-  const get = async (path: string): Promise<Answer> => {
+  /** One GET; `notFound` is the one 404 code that means "no such object" for this read. */
+  const get = async (path: string, notFound: string | null = null): Promise<Answer> => {
     const sent = now().toISOString();
     const r = await boundedGet(
       `${origin}${API}${path}`,
@@ -141,26 +151,30 @@ async function read(
         throw new Unavailable(down ? "provider_unavailable" : "read_failed");
       }
       if (r.status >= 500) throw new Unavailable("provider_unavailable");
-      if (r.status === 404)
+      // The error's code, never stored: it only tells one answer from another.
+      let code: Json | undefined;
+      try {
+        const b = JSON.parse(r.body?.toString("utf8") ?? "") as Json;
+        code = isObj(b) ? b.code : undefined;
+      } catch {
+        code = undefined;
+      }
+      // Only WooCommerce's own "no such object": a 404 of a deactivated plugin or a firewall
+      // (`rest_no_route`, HTML) is not an answer about the order.
+      if (r.status === 404 && notFound !== null && code === notFound)
         return {
           status: "not_found",
           body: null,
           stamp: { store_date: null, sent_at: sent, fetched_at: fetched },
           pages: null,
         };
-      if (r.status === 401 || r.status === 403) {
-        // Only the store's own refusal of the key is one a person fixes by reconnecting.
-        let code: Json | undefined;
-        try {
-          const b = JSON.parse(r.body?.toString("utf8") ?? "") as Json;
-          code = isObj(b) ? b.code : undefined;
-        } catch {
-          code = undefined;
-        }
-        throw new Unavailable(
-          typeof code === "string" && KEY_REFUSED.has(code) ? "no_credential" : "read_failed",
-        );
-      }
+      // Only the store's own refusal of the key is one a person fixes by reconnecting.
+      if (
+        (r.status === 401 || r.status === 403) &&
+        typeof code === "string" &&
+        KEY_REFUSED.has(code)
+      )
+        throw new Unavailable("no_credential");
       throw new Unavailable("read_failed");
     }
     let body: Json;
@@ -217,7 +231,7 @@ async function read(
   if (reported !== null && !WOO_REFUND_ID.test(reported)) return ok([], false);
   // The order first: its currency is the refunds' (they carry none, spec §3).
   const orderId = req.params.order.id;
-  const order = await get(`/orders/${orderId}?_fields=id,currency`);
+  const order = await get(`/orders/${orderId}?_fields=id,currency`, NO_ORDER);
   if (order.status === "not_found") return ok([], false);
   if (!isObj(order.body) || idOf(order.body.id) !== orderId) throw new Unavailable("read_failed");
   const currency = order.body.currency;
@@ -238,7 +252,7 @@ async function read(
   };
   const fields = "dp=6&_fields=id,amount,refunded_payment,date_created_gmt";
   if (reported !== null) {
-    const a = await get(`/orders/${orderId}/refunds/${reported}?${fields}`);
+    const a = await get(`/orders/${orderId}/refunds/${reported}?${fields}`, NO_REFUND);
     // A refund of another order, or none: the judge says `reported_not_in_payment`.
     if (a.status === "not_found") return ok([], false);
     return ok([refund(a.body, a)], false);

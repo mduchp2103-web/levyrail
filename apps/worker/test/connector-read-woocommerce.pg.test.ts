@@ -72,15 +72,22 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
   let aShop: string;
   const key = { id: "k1", key: randomBytes(32) };
 
+  /** Every reading of the worker's clock, as the number of requests the store had seen then. */
+  let clock: number[] = [];
+  let env = "development";
   const deps = () => ({
     db: pgx.app,
     key,
     devPort: site.port,
+    now: () => {
+      clock.push(site.seen.length);
+      return new Date();
+    },
     read: {
       devPrivateHosts: new Set<string>(PROVIDER_HOSTS),
       ca: site.ca,
       lookup: providerLookup,
-      env: { LEVYRAIL_ENV: "development" },
+      env: { LEVYRAIL_ENV: env },
       timeoutMs: 1500,
     },
   });
@@ -193,7 +200,12 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
   beforeEach(() => {
     site.seen.length = 0;
     site.routes.clear();
+    clock = [];
+    env = "development";
   });
+  /** WooCommerce's own "no such object" answers (spec §3). */
+  const noOrder = { status: 404, json: { code: "woocommerce_rest_shop_order_invalid_id" } };
+  const noRefund = { status: 404, json: { code: "woocommerce_rest_shop_order_refund_invalid_id" } };
 
   it("A's reported refund: the order then the refund, by GET, on A's store with A's key, fields named and dp=6; it passes", async () => {
     const s = await started(a, "77");
@@ -219,10 +231,14 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
         },
       ],
     });
-    const [o] = (r as { objects: { store_date: string; sent_at: string; fetched_at: string }[] })
-      .objects;
+    const [o] = (
+      r as unknown as { objects: { store_date: string; sent_at: string; fetched_at: string }[] }
+    ).objects;
     expect(o?.store_date).toMatch(/ GMT$/);
     expect(Date.parse(o?.fetched_at ?? "")).toBeGreaterThanOrEqual(Date.parse(o?.sent_at ?? ""));
+    // `sent_at` is read before each request reaches the store and `fetched_at` after its answer
+    // (spec §4: the offset is taken from the send, never from the arrival).
+    expect(clock).toEqual([0, 1, 1, 2]);
     expect(site.seen.map((x) => [x.method, x.host, x.path])).toEqual([
       ["GET", SHOP, `${API}/orders/1001?_fields=id,currency`],
       ["GET", SHOP, `${API}/orders/1001/refunds/77?${REFUND_FIELDS}`],
@@ -290,6 +306,9 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
     const bad: ConnectorReadRequest[] = [
       refundReq(s, "127.0.0.1"),
       refundReq(s, "Shop.Example.com"),
+      refundReq(s, "levyrail.com"),
+      refundReq(s, "api.levyrail.com"),
+      productReq(s, "levyrail-api.onrender.com"),
       refundReq(s, SHOP, "0123"),
       refundReq(s, SHOP, "1/../2"),
       productReq(s, SHOP, "blue--mug"),
@@ -352,10 +371,12 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
 
   it("an order the store does not have, or a reported refund of another order: nothing found, never a pass", async () => {
     const s = await started(a, "77");
+    site.routes.set(`${SHOP} ${API}/orders/1001?_fields=id,currency`, noOrder);
     const r = await call(a, refundReq(s));
     expect(r).toMatchObject({ result: "ok", objects: [] });
     expect(judgeConnectorRead(refundReq(s).params, r).result).toBe("unknown");
     order(SHOP);
+    site.routes.set(`${SHOP} ${API}/orders/1001/refunds/77?${REFUND_FIELDS}`, noRefund);
     const t = await call(a, refundReq(s));
     expect(judgeConnectorRead(refundReq(s).params, t)).toMatchObject({
       result: "unknown",
@@ -412,6 +433,13 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
       [{ status: 401, text: "" }, "read_failed"],
       [{ status: 503, json: {} }, "provider_unavailable"],
       [{ status: 200, text: "not json" }, "read_failed"],
+      // A 404 that is not WooCommerce's answer about the order: the plugin is off, or a firewall.
+      [{ status: 404, json: { code: "rest_no_route" } }, "read_failed"],
+      [{ status: 404, text: "<html>not found</html>" }, "read_failed"],
+      [
+        { status: 404, json: { code: "woocommerce_rest_shop_order_refund_invalid_id" } },
+        "read_failed",
+      ],
       [{ redirect: `https://${STORE}${path}` }, "read_failed"],
     ];
     for (const [answer, code] of cases) {
@@ -454,6 +482,22 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
       result: "unknown",
       evidence: { error: "ambiguous" },
     });
+    for (const [pages, truncated] of [
+      ["0", false],
+      ["2", true],
+    ] as const) {
+      site.routes.set(route, { status: 200, json: [], headers: { "x-wp-totalpages": pages } });
+      expect(await call(a, productReq(s))).toMatchObject({ result: "ok", truncated });
+    }
+  });
+
+  it("a store that resolves to a private address at read time sends nothing; the key never leaves", async () => {
+    const s = await started(a, "77");
+    order(SHOP);
+    env = "production";
+    expect(await call(a, refundReq(s))).toEqual({ result: "unavailable", code: "read_failed" });
+    expect(await call(a, productReq(s))).toEqual({ result: "unavailable", code: "read_failed" });
+    expect(site.seen).toEqual([]);
   });
 
   it("a revoked account sends nothing and is no_credential; B's account for the same store still reads", async () => {
