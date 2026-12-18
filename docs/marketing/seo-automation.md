@@ -7,7 +7,9 @@ posts by itself.
 ## 1. What runs, once a week
 
 1. **Live site checks** against `https://levyrail.com`, read only, no credential:
-   - every page in `sitemap.xml` answers 200, and every public `.html` page is in the sitemap;
+   - every page in `sitemap.xml` answers 200, and every public `.html` page that is not `noindex` is
+     in the sitemap (`404.html`, `thanks.html` and `try-again.html` are `noindex` and stay out, as
+     `landing-meta.test.ts` requires);
    - each page has one `<title>` and one meta description, unique across the site, the description
      70–160 characters (the same rules as `infra/test/landing-meta.test.ts`, run on the live copy);
    - each JSON-LD block parses as JSON and has `@context` and `@type`;
@@ -28,12 +30,12 @@ posts by itself.
 
 ## 2. What is stored, and where
 
-| Data                       | Where                                                                                               | Kept                         |
-| -------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------- |
-| Raw results of §1 (JSON)   | The Render cron run's log; for now C2 posts the summary on the ops tracker each week (agreed 18/12) | 30 days                      |
-| The weekly report          | `docs/marketing/seo/YYYY-WW.md`, through a draft PR                                                 | In the repository            |
-| Anything in the product DB | Nothing                                                                                             | —                            |
-| The service account key    | The secret store, set by the maintainer                                                             | Never in a session or a file |
+| Data                       | Where                                                                                               | Kept                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Raw results of §1 (JSON)   | The Render cron run's log; for now C2 posts the summary on the ops tracker each week (agreed 18/12) | The run log for as long as Render keeps it; the summary on the tracker is kept |
+| The weekly report          | `docs/marketing/seo/YYYY-WW.md`, through a draft PR                                                 | In the repository                                                              |
+| Anything in the product DB | Nothing                                                                                             | —                                                                              |
+| The service account key    | The secret store, set by the maintainer                                                             | Never in a session or a file                                                   |
 
 The report holds: the failed checks with the page and the line, the Search Console summary (top 20
 queries and pages, coverage counts), the "recheck" rows, and C6's proposed fixes. It names no person
