@@ -27,6 +27,7 @@ import {
 import { dbWoocommerceConnectStore } from "../src/db-woocommerce-connect-store.js";
 import { signedInGate } from "../src/routes/signed-in.js";
 import { accountLabel } from "../src/woocommerce-connect/flow.js";
+import { woocommerceLimits } from "../src/woocommerce-connect/limits.js";
 import { registerWoocommerceConnectRoutes } from "../src/woocommerce-connect/routes.js";
 import { APP, SEALING } from "./woo-fake-store.js";
 import { HOST_A, HOST_B, KEY, PROBE, Stores, makeCert } from "./woo-store-harness.js";
@@ -351,5 +352,53 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     expect(r.status).toBe(403);
     expect(await flows(a.t)).toBe(0);
     expect(stores.of(HOST_A).seen).toEqual([]);
+  });
+
+  it("limits starts per person and callbacks per address, each in its own bucket, on the real counters", async () => {
+    const [a, b] = await pair();
+    let ip = "203.0.113.7";
+    const limited = new Hono<Env>();
+    registerWoocommerceConnectRoutes(limited, {
+      store: dbWoocommerceConnectStore(pgx.app),
+      key: SEALING,
+      appOrigin: APP,
+      network: stores.network(),
+      signedIn: signedInGate({
+        db: pgx.app,
+        apiKey: { pepper: "p".repeat(32) },
+        session: { sessionSecret: SECRET },
+      }),
+      limits: woocommerceLimits(
+        pgx.app,
+        { ipHashKey: "h".repeat(40), socketAddress: () => ip },
+        { startPerHour: 2, callbackPerMinute: 2 },
+      ),
+    });
+    const startAs = (p: Person) =>
+      limited.request("/v1/connectors/woocommerce/start", {
+        method: "POST",
+        headers: { Cookie: p.cookie, "X-CSRF-Token": p.csrf, "content-type": "application/json" },
+        body: JSON.stringify({ store: HOST_A }),
+      });
+    expect((await startAs(a.p)).status).toBe(200);
+    expect((await startAs(a.p)).status).toBe(200);
+    const refused = await startAs(a.p);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).not.toBeNull();
+    // The other person has their own budget.
+    expect((await startAs(b.p)).status).toBe(200);
+
+    const post = () =>
+      limited.request("/v1/connectors/woocommerce/callback", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+    expect((await post()).status).toBe(400);
+    expect((await post()).status).toBe(400);
+    expect((await post()).status).toBe(429);
+    // Another address has its own budget.
+    ip = "198.51.100.9";
+    expect((await post()).status).toBe(400);
   });
 });
