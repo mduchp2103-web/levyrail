@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "./EmptyState.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { type Column, Table } from "./ui/Table.js";
 import { CLASSES, MIN_FINISHED, type AgentRate, type RateClass } from "./verified-rate.js";
 import type { VerifiedRateApi, VerifiedRates } from "./verified-rate.js";
 
@@ -67,6 +68,35 @@ interface View {
   /** The last answer and the period it was asked for; kept while another period loads. */
   readonly shown: { readonly rates: VerifiedRates; readonly days: Period } | null;
 }
+/** The table's columns; the rate line names the period the rows were read for. */
+const columns = (days: number): readonly Column<AgentRate>[] => [
+  { key: "agent", header: "Agent", cell: nameOf },
+  { key: "rate", header: "Verified rate", cell: (a) => rateLine(a, days) },
+  {
+    key: "all",
+    header: "All outcomes",
+    cell: (a) => (
+      <details>
+        <summary aria-label={`${plural(a.proposed, "action", "actions")} proposed by ${nameOf(a)}`}>
+          {plural(a.proposed, "action", "actions")} proposed
+        </summary>
+        <dl>
+          {ORDER.map((c) => (
+            <div key={c}>
+              <dt>{LABELS[c]}</dt>
+              <dd>{a[c]}</dd>
+            </div>
+          ))}
+          <div>
+            <dt>Sandbox (not counted)</dt>
+            <dd>{a.sandbox}</dd>
+          </div>
+        </dl>
+      </details>
+    ),
+  },
+];
+
 const fresh = (api: VerifiedRateApi): View => ({ api, days: 30, load: "loading", shown: null });
 
 /**
@@ -157,61 +187,17 @@ export function VerifiedRate({
         </EmptyState>
       )}
       {v.shown !== null && agents.length > 0 && (
-        // `cards`: on a phone each row is a card, each value under its column's name.
-        <table
-          role="table"
-          className="cards"
-          tabIndex={0}
-          aria-labelledby="verified-rate-title"
-          aria-busy={v.load === "loading"}
-        >
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader" scope="col">
-                Agent
-              </th>
-              <th role="columnheader" scope="col">
-                Verified rate
-              </th>
-              <th role="columnheader" scope="col">
-                All outcomes
-              </th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {agents.map((a) => (
-              <tr role="row" key={a.agent_id}>
-                <td role="cell" data-label="Agent">
-                  {nameOf(a)}
-                </td>
-                <td role="cell" data-label="Verified rate">
-                  {rateLine(a, shownDays)}
-                </td>
-                <td role="cell" data-label="All outcomes">
-                  <details>
-                    <summary
-                      aria-label={`${plural(a.proposed, "action", "actions")} proposed by ${nameOf(a)}`}
-                    >
-                      {plural(a.proposed, "action", "actions")} proposed
-                    </summary>
-                    <dl>
-                      {ORDER.map((c) => (
-                        <div key={c}>
-                          <dt>{LABELS[c]}</dt>
-                          <dd>{a[c]}</dd>
-                        </div>
-                      ))}
-                      <div>
-                        <dt>Sandbox (not counted)</dt>
-                        <dd>{a.sandbox}</dd>
-                      </div>
-                    </dl>
-                  </details>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        // On a phone each row is a block, each value under its column's name (ui/Table stack); a
+        // later read keeps the rows in place, marked busy and dimmed.
+        <Table
+          caption="Verified rate by agent"
+          captionHidden
+          stack
+          busy={v.load === "loading"}
+          columns={columns(shownDays)}
+          rows={agents}
+          rowKey={(a) => a.agent_id}
+        />
       )}
     </section>
   );
