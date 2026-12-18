@@ -1063,6 +1063,12 @@ html.no-splash #splash {
 .activity-filters > label > input:not([type="checkbox"]) {
   margin: 0;
 }
+/* The label's and the button's own margins differed by 2px, so the Filter button sat above the
+   input (C12 nit on #1745): the gap alone spaces them, and both end on one line. */
+.activity-filters > label,
+.activity-filters > button {
+  margin: 0;
+}
 .activity-more {
   margin-top: var(--lr-space-4);
 }
