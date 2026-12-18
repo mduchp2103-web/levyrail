@@ -7,7 +7,9 @@
 import { EMAIL_CHECK_PATH } from "./EmailCheck.js";
 import { MEMBERS_PATH, membersOn } from "./members.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
+import { OVERVIEW_PATH, overviewOn } from "./overview.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
+import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { REPORT_PATH } from "./Report.js";
 import { VERIFIED_RATE_PAGE, verifiedRateOn } from "./verified-rate.js";
 import { WALLETS_PATH } from "./WalletLimits.js";
@@ -46,7 +48,11 @@ export function titleOf(path: string): string {
             ? "Verified rate"
             : path === WEBHOOKS_PATH && webhooksOn()
               ? "Webhooks"
-              : undefined;
+              : path === TEMPLATES_PATH && templatesOn()
+                ? "Policy templates"
+                : path === OVERVIEW_PATH && overviewOn()
+                  ? "Overview"
+                  : undefined;
   return `${page ?? "Page not found"} · Levyrail`;
 }
 

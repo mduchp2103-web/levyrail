@@ -312,6 +312,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/verified-rate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Each agent's verified rate over a window, with its counts; never a trust score (session; spec §4.18; ADR-016) */
+        get: operations["getAgentVerifiedRates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/webhooks/endpoints": {
         parameters: {
             query?: never;
@@ -1562,7 +1579,7 @@ export interface components {
             /** @constant */
             consent: true;
             /** @enum {string} */
-            consent_text_version: "plan-reservation-v0" | "plan-reservation-v1";
+            consent_text_version: "plan-reservation-v1";
             human_check: string;
         };
         ProposeGenericActionResponse: {
@@ -2060,7 +2077,7 @@ export interface components {
                         /** Format: date-time */
                         fetched_at: string;
                         /** @enum {string} */
-                        provider: "stripe" | "shopify" | "notion" | "slack" | "webflow" | "search_console" | "discord" | "bluesky" | "teams";
+                        provider: "stripe" | "shopify" | "notion" | "slack" | "webflow" | "search_console" | "discord" | "bluesky" | "teams" | "mailchimp" | "woocommerce";
                         /** @enum {string} */
                         verdict: "pass" | "mismatch" | "unknown";
                         object_id: string | null;
@@ -2077,7 +2094,7 @@ export interface components {
                         properties_checked: string | null;
                         failed: ("wrong_parent" | "status" | "currency" | "amount" | "object_older_than_token" | "object_reused" | "text" | "properties" | "title" | "author" | "unrecognised") | null;
                         matched_by: ("reported" | "search") | null;
-                        error: ("no_credential" | "provider_unavailable" | "read_failed" | "account_mismatch" | "invalid_plan" | "list_truncated" | "read_truncated" | "page_not_found" | "pending" | "ambiguous" | "no_match" | "reported_not_in_payment" | "reported_not_in_channel" | "same_second_as_token" | "item_not_found" | "not_published" | "malformed" | "reported_missing" | "scope_missing" | "credential_can_write" | "unrecognised") | null;
+                        error: ("no_credential" | "provider_unavailable" | "read_failed" | "account_mismatch" | "invalid_plan" | "list_truncated" | "read_truncated" | "page_not_found" | "pending" | "ambiguous" | "no_match" | "reported_not_in_payment" | "reported_not_in_channel" | "same_second_as_token" | "item_not_found" | "not_published" | "malformed" | "reported_missing" | "scope_missing" | "clock_skew" | "credential_can_write" | "unrecognised") | null;
                     };
                 } | {
                     /** Format: uuid */
@@ -2862,6 +2879,53 @@ export interface components {
             organizations_with_verified_action: number | null;
             chain_verified_payments: number | null;
             signed_receipts: number | null;
+        };
+        AgentVerifiedRate: {
+            /** Format: uuid */
+            agent_id: string;
+            agent_name: string;
+            proposed: number;
+            denied_by_policy: number;
+            rejected: number;
+            invalidated: number;
+            lapsed: number;
+            pending: number;
+            execution_failed: number;
+            unknown: number;
+            verification_failed: number;
+            verified: number;
+            not_checked: number;
+            sandbox: number;
+            finished: number;
+            verified_rate_bp: number | null;
+        };
+        /** @description Each agent's verified rate over the window (spec §4.18; ADR-016). A client shows it as "verified rate" with its denominator and window, never as a trust score or a bare percentage, and on nothing public. */
+        VerifiedRateResponse: {
+            window: {
+                /** Format: date-time */
+                since: string;
+                /** Format: date-time */
+                until: string;
+            };
+            agents: {
+                /** Format: uuid */
+                agent_id: string;
+                agent_name: string;
+                proposed: number;
+                denied_by_policy: number;
+                rejected: number;
+                invalidated: number;
+                lapsed: number;
+                pending: number;
+                execution_failed: number;
+                unknown: number;
+                verification_failed: number;
+                verified: number;
+                not_checked: number;
+                sandbox: number;
+                finished: number;
+                verified_rate_bp: number | null;
+            }[];
         };
         PlanReservationAccepted: Record<string, never>;
         ReceiptSignature: {
@@ -4963,6 +5027,92 @@ export interface operations {
             };
             /** @description last_owner (no active owner would be left; nothing was written), or session_changed (Levyrail-Expected-Session is not the session's tag) */
             409: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAgentVerifiedRates: {
+        parameters: {
+            query?: {
+                since?: string;
+                until?: string;
+                agent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every agent of the session's org, by name */
+            200: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifiedRateResponse"];
+                };
+            };
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description wrong_principal_kind (an agent key), session_required (a person's key) or account_locked */
+            403: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
                     "Levyrail-Session"?: string;
@@ -9641,6 +9791,17 @@ export interface operations {
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment has no list of anchor addresses, or its list was refused at start: no list is guessed or trimmed) */
+            503: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {

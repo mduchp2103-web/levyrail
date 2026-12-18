@@ -76,6 +76,34 @@ key (for example because it was typed into a payload), that text is replaced wit
   `idempotency_key` of the error, never with a new key. If the work itself (step 4 below) may
   have happened, do not repeat it: report the outcome `unknown`.
 
+## The Levyrail Connector node
+
+A second node in the same package, for the verified action types the API accepts today:
+`stripe.refund`, `shopify.refund_order`, `slack.post_message`, `discord.post_message` and
+`teams.post_message` (the last two verify only once the connection for your Discord server or Teams
+team is set up). It is the **Propose Action**
+operation with typed fields instead of a JSON payload: the same call, the same Idempotency-Key rule
+and the same errors. It does not approve, holds no key of any provider, and uses the same
+"Levyrail API" credential.
+
+- **Pick an Action Type**, fill its fields, set Expires At. The estimate is declared `0` (Estimate
+  Currency only names its currency).
+- **A refund's money is its own field** (Refund Amount, whole micro-units as text, and Refund
+  Currency). It is never the estimate. A number is refused before anything is sent.
+- **A message's text is never sent.** The node sends the SHA-256 of the exact Text you give (UTF-8,
+  no normalisation, no trimming) and a Summary for the approver. Use the **same expression** in the
+  node that posts, so what is verified is what was approved.
+  - **Slack stores some text rewritten**: `&` as `&amp;`, `<` and `>` as `&lt;` and `&gt;` (a link
+    stays `<url|label>`, a mention `<@U…>`). The read hashes the text as Slack returns it, so write
+    the Text in that stored form and post exactly that. Otherwise the action ends `self_reported`
+    with a text mismatch, which is the safe side and never a false `verified`.
+  - A short or guessable text ("ok") can be recovered from its hash; the hash hides nothing there.
+  - An empty or all-space text is refused, and a lone surrogate hashes as U+FFFD (the UTF-8 rule).
+  - If the Text or the Summary holds a time (`{{ $now }}`), set the **Idempotency Key** from a
+    stable ID: the derived key follows the payload, so Retry On Fail would otherwise make a second
+    action.
+- Discord, Teams and Bluesky messages join when the API accepts those types.
+
 ## A connector action
 
 To refund a Stripe payment, Propose Action takes Type `stripe.refund` and the payload of
@@ -83,10 +111,31 @@ To refund a Stripe payment, Propose Action takes Type `stripe.refund` and the pa
 is the sample workflow below. Your workflow makes the Stripe call itself (an HTTP Request node with
 your key), reports the refund id as the External Action ID, and the receipt shows what Levyrail read.
 
+## The importable workflow
+
+`templates/n8n/verified-action.json` is an n8n workflow file (Workflows → Import from file). It
+proposes a Slack message through the Connector node, waits for a person to approve it in the
+dashboard, posts it with **your own** Slack credential, reports the result and reads the receipt.
+Not tested inside n8n: the repository checks the file's graph and parameter names
+(`test/template.test.ts`), not a run.
+
+- Set the **Levyrail API** credential on its Levyrail nodes (an agent key) and a **Slack API**
+  credential on the HTTP Request node. The file holds no key; change the channel, the text and the
+  summary in the **Message** node. That one node feeds both the proposal and the post, so the text
+  that is verified is the text that was approved.
+- The token is issued only on the branch where the action is `AUTHORIZED` and `NOT_STARTED`. While
+  it is `PENDING` the workflow waits 30 seconds and reads again; any other state reads the receipt
+  and stops. A run stops after an hour (`executionTimeout`).
+- The workflow turns off saving of successful, failed and manual runs: the token is in a run's
+  data. If you turn them back on, delete runs after the report.
+- **Do not turn on Retry On Fail** for the posting node: a post that may have been made is never
+  made again by the workflow. If Slack's answer has no `ok`, the result is reported `unknown`.
+- Re-running a failed execution is a new execution; set the Idempotency Key of the Connector node
+  from a stable ID if that must not make a second proposal.
+
 ## The sample workflow
 
-The six calls of `templates/sample-workflow.json`. No importable workflow file is shipped (it is
-not checked against n8n here); build it from these nodes:
+The six calls of `templates/sample-workflow.json`, for any action type. A ready file for a Slack message is [above](#the-importable-workflow); for any other work, build the flow from these nodes:
 
 1. Levyrail, **Propose Action**: Type `http.request`, Payload `{"method", "url", "summary"}`,
    Estimate, Currency, Expires At, Idempotency Key from your stable ID.

@@ -141,7 +141,7 @@
   --lr-radius-xs: 4px;
   --lr-radius-sm: 6px;
   --lr-radius-md: 8px; /* buttons, fields */
-  --lr-radius-lg: 12px; /* cards, table frames */
+  --lr-radius-lg: 14px; /* cards, table frames */
   --lr-radius-xl: 16px; /* sheets, the hero's panels */
   --lr-radius-full: 999px; /* badges, avatars */
 
@@ -170,6 +170,7 @@
 
   /* Layers. */
   --lr-z-sticky: 10;
+  --lr-z-popover: 30; /* menus, tooltips */
   --lr-z-drawer: 40;
   --lr-z-overlay: 50;
   --lr-z-sheet: 60;
@@ -177,7 +178,8 @@
 
   /* Layout. Breakpoints cannot be variables in @media; they are 640px (phone), 960px (sidebar)
      and 1280px (wide); styles.css already uses the first two. */
-  --lr-sidebar-width: 248px;
+  --lr-sidebar-width: 240px;
+  --lr-sidebar-rail: 64px; /* the icon rail, 960 to 1099px */
   --lr-topbar-height: 56px;
   --lr-content-max: 1200px;
   --lr-tap-target: 44px;

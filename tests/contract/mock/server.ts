@@ -25,12 +25,17 @@ import {
 } from "../../../packages/actions-core/src/index.js";
 import {
   CONNECTOR_CHECK,
+  discordPostMessageAdapter,
   gmailSendMessageAdapter,
   judgeStripeRefund,
+  mailchimpCreateCampaignAdapter,
   notionUpdatePageAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
+  teamsPostMessageAdapter,
+  woocommerceCreateProductAdapter,
+  woocommerceRefundOrderAdapter,
   type ConnectorRead,
   type StripeRefundObject,
 } from "../../../packages/connectors-verified/src/index.js";
@@ -120,7 +125,12 @@ const registry = createRegistry([
   stripeRefundAdapter,
   shopifyRefundAdapter,
   notionUpdatePageAdapter,
+  mailchimpCreateCampaignAdapter,
   slackPostMessageAdapter,
+  discordPostMessageAdapter,
+  teamsPostMessageAdapter,
+  woocommerceRefundOrderAdapter,
+  woocommerceCreateProductAdapter,
   gmailSendMessageAdapter,
 ]);
 const money = (m: bigint, basis: string) => ({ state: "known", amount_micros: String(m), basis });

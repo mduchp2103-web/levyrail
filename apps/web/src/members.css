@@ -1,0 +1,66 @@
+/* Members on the design system: the role controls on one line, the answer under them. */
+.member-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+
+/* The page's hints under a row's controls (the answer, the confirm note): one muted style. */
+.member-hint {
+  margin: var(--lr-space-2) 0 0;
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+}
+
+/* An empty answer takes no room, so every row ends the same distance below its controls. */
+.member-status:empty {
+  margin: 0;
+}
+
+.member-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lr-space-2);
+  margin-top: var(--lr-space-2);
+}
+
+.member-roles {
+  gap: var(--lr-space-3) var(--lr-space-5);
+  margin: 0;
+  max-width: 70ch;
+}
+
+.member-roles dt {
+  font-weight: 600;
+}
+
+.member-roles dd {
+  margin: 0;
+}
+
+/* On a phone a role's name sits close to its text, and the roles further apart. */
+@media (max-width: 640px) {
+  .member-roles {
+    row-gap: var(--lr-space-1);
+  }
+
+  .member-roles dd {
+    margin-bottom: var(--lr-space-3);
+  }
+}
+
+/* A name sits level with its row's controls, not centred against the answer under them. */
+.members-page .lr-table td {
+  vertical-align: top;
+}
+
+/* The role guide stands apart from the list above it. */
+.members-page .lr-card {
+  margin-top: var(--lr-space-6);
+}
+
+/* A role read as text matches the select and the guide: "Viewer", not "viewer" (C9's nit, #1681). */
+.member-role .lr-badge {
+  text-transform: capitalize;
+}

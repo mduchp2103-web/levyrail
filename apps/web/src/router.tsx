@@ -33,6 +33,12 @@ export function navigate(path: string, { replace = false }: { replace?: boolean 
   for (const listener of listeners) listener();
 }
 
+/** An in-app move that asks the page's leave check first, as a Link's click does. */
+export function go(path: string): void {
+  if (leaveCheck !== null && !leaveCheck()) return;
+  navigate(path);
+}
+
 export function usePath(): string {
   return useSyncExternalStore(subscribe, () => window.location.pathname);
 }
@@ -55,8 +61,7 @@ export function Link({
     // Let the browser handle "open in a new tab" and the like.
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    if (leaveCheck !== null && !leaveCheck()) return;
-    navigate(to);
+    go(to);
   }
   return (
     <a
