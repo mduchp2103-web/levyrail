@@ -1,7 +1,7 @@
 # ADR-020 — Undo an action
 
 - Status: **Accepted** on 18/12/2026: the decisions D-u1 to D-u4 of §7 were approved as proposed
-  (levyrail-ops #4, 7835113051). Wave 2, undo.
+  (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) is proposed, not yet accepted.
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -463,3 +463,26 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   this ADR or of §6 item 1: it gets its own later ADR. Until then such an undo stays live, a second
   undo is refused, and the person reverses by hand in the target system; there is no automatic
   second reverse call (rule 5).
+
+## 8. Amendment A1 (proposed 18/12/2026): the wire form of `undo_only_type`
+
+- Status: **Proposed, needs maintainer approval.** Raised while writing the contract of §6 item 3
+  (levyrail-ops #4: C3 7840958714, C4 7841159602).
+- **Why.** §3.1 says `POST /v1/actions` with a reverse type answers "`422 invalid_payload`, code
+  `undo_only_type`", but the API has no place on the wire where a client may read such a code.
+  `invalid_payload` is answered bare, except `account_mismatch` (F1 §5), which is the problem's
+  `detail`, and api-spec §1.7 says clients never branch on `detail`. The closed codes of api-spec
+  §4.11 (`unknown_field`, …) are not on the wire today either; this amendment does not change that.
+- **Decision.** `undo_only_type` is carried the way `account_mismatch` is: `422 invalid_payload`
+  whose `detail` is exactly `undo_only_type`. No new problem code, and no second mechanism
+  (`errors[]` stays for `validation_failed`). Api-spec §1.7 changes in two places:
+  - "Clients branch on `code`, never on `title` or `detail`" gains "except as below";
+  - one sentence: "For `invalid_payload`, a client may branch on `detail` for two values only,
+    `account_mismatch` (F1 §5) and `undo_only_type` (ADR-020 §3.1); every other `detail` of
+    `invalid_payload` is text." Other closed `detail` values named by the spec (such as
+    `wallet_limit_changed` of `action_not_executable`, §4.14) are unchanged.
+- **Reading of this ADR.** §3.1, §3.6 and acceptance test 22 are read as `422 invalid_payload` with
+  `detail` `undo_only_type`.
+- **When.** The refusal is written with the first reverse type that is registered (§6 items 2a, 4
+  and 5), after this amendment is accepted. Until then no type is a reverse type, so nothing changes
+  on the wire.
