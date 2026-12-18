@@ -339,6 +339,23 @@ describe("WorkspaceSwitcher", () => {
     fireEvent.pointerDown(screen.getByText("Outside"));
     expect(button.getAttribute("aria-expanded")).toBe("false");
   });
+
+  it("Tab out of the open panel closes it; moving within it does not", () => {
+    render(
+      <>
+        <WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={() => undefined} />
+        <a href="/next">Next</a>
+      </>,
+    );
+    const button = screen.getByRole("button", { name: /Workspace:/ });
+    fireEvent.click(button);
+    const panel = screen.getByRole("group", { name: "Workspaces" });
+    const [first, second] = within(panel).getAllByRole("button");
+    fireEvent.blur(first ?? panel, { relatedTarget: second });
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.blur(second ?? panel, { relatedTarget: screen.getByRole("link", { name: "Next" }) });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
 });
 
 describe("WorkspaceSwitcher in the Sidebar", () => {
