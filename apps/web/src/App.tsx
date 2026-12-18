@@ -1,4 +1,12 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
 import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
@@ -24,7 +32,7 @@ import {
   type NotificationsApi,
 } from "./notifications.js";
 import { mcpEndpoint } from "./install-prompt.js";
-import { useMobileMenu } from "./mobile-menu.js";
+import { useMobileMenu, usePhone } from "./mobile-menu.js";
 import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
@@ -47,6 +55,7 @@ import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
 import { go, Link, navigate, usePath } from "./router.js";
 import { type NavItem, type NavSection, Sidebar } from "./ui/Sidebar.js";
+import { Icon, type IconName } from "./ui/Icon.js";
 import { TopBar } from "./ui/TopBar.js";
 import { AuthFrame, Logo } from "./AuthFrame.js";
 import { OAuthSignIn, prefetchProviders } from "./OAuthSignIn.js";
@@ -348,6 +357,12 @@ export function App({ client, humanCheck }: AppProps) {
   }
 
   const menu = useMobileMenu(path);
+  const phone = usePhone();
+  // The open state sits on the sections the ☰ controls (aria-controls), set before paint; the
+  // drawer's CSS reads it there. C12's Sidebar renders that nav, so it is set on the element.
+  useLayoutEffect(() => {
+    document.getElementById("sections")?.toggleAttribute("data-open", menu.open);
+  });
   // The page itself does not depend on the ☰ menu: kept as the same element while the menu opens
   // and closes, React leaves the page as it is instead of rendering it again.
   const page = useMemo(
@@ -427,6 +442,32 @@ export function App({ client, humanCheck }: AppProps) {
         <ClientReport api={screens} />
       </main>
     );
+  // Who is signed in, the clients and Sign out, in one place only: at the foot of the drawer on a
+  // phone, in the TopBar from 960px (spec v1: the account in the top bar).
+  const account = (
+    <div className="account">
+      <span>
+        Signed in as {session.user.email} · {session.org.name}
+      </span>
+      {/* Keyed by org: after a switch the list is read again for the new session. */}
+      <ClientPicker
+        key={session.org.id}
+        api={screens}
+        current={session.org.id}
+        onSwitched={(next) => {
+          focusAfterSwitch.current = session.org.id;
+          signedIn(next);
+        }}
+        onUnknown={() => {
+          focusAfterSwitch.current = session.org.id;
+          load(true);
+        }}
+      />
+      <button type="button" className="sign-out" ref={menu.after} onClick={() => void signOut()}>
+        Sign out
+      </button>
+    </div>
+  );
   return (
     <>
       {/* WCAG 2.4.1: the first stop of the keyboard jumps past the header to the page. */}
@@ -468,40 +509,13 @@ export function App({ client, humanCheck }: AppProps) {
                 href: "/usage",
                 label: "Usage and kill switch",
                 current: path === "/usage",
+                icon: <Icon name="power" />,
               }}
               onNavigate={(href, e) => {
                 e.preventDefault();
                 go(href);
               }}
-              footer={
-                <div className="account">
-                  <span>
-                    Signed in as {session.user.email} · {session.org.name}
-                  </span>
-                  {/* Keyed by org: after a switch the list is read again for the new session. */}
-                  <ClientPicker
-                    key={session.org.id}
-                    api={screens}
-                    current={session.org.id}
-                    onSwitched={(next) => {
-                      focusAfterSwitch.current = session.org.id;
-                      signedIn(next);
-                    }}
-                    onUnknown={() => {
-                      focusAfterSwitch.current = session.org.id;
-                      load(true);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="sign-out"
-                    ref={menu.after}
-                    onClick={() => void signOut()}
-                  >
-                    Sign out
-                  </button>
-                </div>
-              }
+              footer={phone ? account : undefined}
             />
           </div>
           <div
@@ -516,6 +530,7 @@ export function App({ client, humanCheck }: AppProps) {
               /* On a phone the account line is in the drawer: the closed bar still names the
                  client this session acts for (spec §6.3a). */
               switcher={<span className="current-client">{session.org.name}</span>}
+              actions={phone ? undefined : account}
             />
             {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
           </div>
@@ -637,37 +652,48 @@ function route(
  * bookmarks keep working.
  */
 function navSections(path: string): NavSection[] {
-  const item = (href: string, label: string): NavItem => ({ href, label, current: path === href });
+  // The rail (960–1099px) shows icons only: each page carries its group's icon until the
+  // sections become spec v1's one item per group.
+  const item = (href: string, label: string, icon: IconName): NavItem => ({
+    href,
+    label,
+    current: path === href,
+    icon: <Icon name={icon} />,
+  });
   const groups: { id: string; label: string; items: (NavItem | false)[] }[] = [
     {
       id: "overview",
       label: "Overview",
       items: [
-        item("/start", "Get started"),
+        item("/start", "Get started", "overview"),
         mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
-          item("/install", "Install"),
+          item("/install", "Install", "overview"),
       ],
     },
-    { id: "activity", label: "Activity", items: [item("/", "Approvals")] },
+    { id: "activity", label: "Activity", items: [item("/", "Approvals", "activity")] },
     {
       id: "agents",
       label: "Agents",
       items: [
-        item("/policy", "Policy"),
-        item("/budget", "Budget"),
-        item(WALLETS_PATH, "Wallets"),
-        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate"),
+        item("/policy", "Policy", "agents"),
+        item("/budget", "Budget", "agents"),
+        item(WALLETS_PATH, "Wallets", "agents"),
+        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "agents"),
       ],
     },
-    { id: "connections", label: "Connections", items: [item(NOTIFICATIONS_PATH, "Notifications")] },
-    { id: "reports", label: "Reports", items: [item(REPORT_PATH, "Report")] },
+    {
+      id: "connections",
+      label: "Connections",
+      items: [item(NOTIFICATIONS_PATH, "Notifications", "connections")],
+    },
+    { id: "reports", label: "Reports", items: [item(REPORT_PATH, "Report", "reports")] },
     {
       id: "settings",
       label: "Settings",
       items: [
-        item("/keys", "API keys"),
-        membersOn() && item(MEMBERS_PATH, "Members"),
-        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks"),
+        item("/keys", "API keys", "settings"),
+        membersOn() && item(MEMBERS_PATH, "Members", "settings"),
+        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "settings"),
       ],
     },
   ];
