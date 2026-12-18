@@ -82,7 +82,8 @@ describe("the body and the answer (§4.1b)", () => {
       undoes: ID,
     };
     expect(api.UndoActionResponse.safeParse(answer).success).toBe(true);
-    const { undoes: _, ...without } = answer;
+    const without: Obj = { ...answer };
+    delete without.undoes;
     expect(api.UndoActionResponse.safeParse(without).success).toBe(false);
     expect(api.UndoActionResponse.safeParse({ ...answer, undoes: null }).success).toBe(false);
   });
@@ -142,8 +143,8 @@ describe("the OpenAPI operation undoAction", () => {
   });
 
   it("names every refusal of §3.5", () => {
-    const text = (s: string) =>
-      String(((op.responses as Record<string, Obj>)[s] ?? {}).description ?? "");
+    const text = (s: string): string =>
+      (op.responses as Record<string, { description?: string }>)[s]?.description ?? "";
     for (const code of [
       "not_undoable",
       "undo_exists",
