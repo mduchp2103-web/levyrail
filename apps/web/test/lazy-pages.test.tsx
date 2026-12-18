@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { Suspense } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lazyPage, PageBoundary, preloadWhenIdle } from "../src/lazy-page.js";
@@ -26,6 +26,7 @@ function shown(node: React.ReactNode) {
 }
 
 afterEach(() => {
+  cleanup();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -73,6 +74,24 @@ describe("lazyPage", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     await Page.preload();
     expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("PageBoundary", () => {
+  it("a page that fails while it renders does not blame the connection (C9 S1 on #1820)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const Broken = (): React.ReactNode => {
+      throw new Error("a bug in the page");
+    };
+    const Page = lazyPage(() => Promise.resolve(Broken));
+    await Page.preload();
+    shown(<Page />);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "This page could not be shown" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).not.toContain("connection");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("This page did not load")).toBeNull();
   });
 });
 

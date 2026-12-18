@@ -7,8 +7,14 @@ import { LoadFailed } from "./PageState.js";
  *
  * Unlike `React.lazy`, a page whose code is already here renders at once: `preload()` (called
  * when the browser is idle after the first page) fetches it, and the next visit to that page
- * shows no "Loading" line in between. A failed fetch is forgotten, so the next try fetches again.
+ * shows no "Loading" line in between. A failed fetch is kept and shown (`PageLoadError`), not
+ * fetched again on every render; only a later `preload()` (the idle one, or a reload) tries again.
  */
+/** The code of a page could not be fetched (as opposed to a page that fails while it renders). */
+export class PageLoadError extends Error {
+  override readonly name = "PageLoadError";
+}
+
 export interface LazyPage<P extends object> {
   (props: P): ReactNode;
   preload: () => Promise<unknown>;
@@ -23,8 +29,9 @@ export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>
   const preload = (): Promise<ComponentType<P>> =>
     (pending ??= ((failed = undefined), load()).then(
       (page) => (loaded = page),
-      (error: unknown) => {
+      (cause: unknown) => {
         pending = undefined;
+        const error = new PageLoadError("The page's code could not be fetched", { cause });
         failed = { error };
         throw error;
       },
@@ -63,28 +70,35 @@ export function preloadWhenIdle(pages: readonly { preload: () => Promise<unknown
 }
 
 /**
- * The page's code could not be fetched (offline, or a release replaced the files this tab was
- * opened with): say so in the page, keep the menu, and offer a reload, rather than a blank screen.
- * Keyed by path where it is used, so another page starts clean.
+ * A page that could not be shown keeps the menu and offers a reload, rather than a blank screen.
+ * Its code could not be fetched (offline, or a release replaced the files this tab was opened
+ * with): the connection is named. Any other error is a fault of the page: no blame on the
+ * connection (C9 S1 on #1820). Keyed by path where it is used, so another page starts clean.
  */
-export class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  override state = { failed: false };
+export class PageBoundary extends Component<
+  { children: ReactNode },
+  { failed: "load" | "page" | null }
+> {
+  override state: { failed: "load" | "page" | null } = { failed: null };
 
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown): { failed: "load" | "page" } {
+    return { failed: error instanceof PageLoadError ? "load" : "page" };
   }
 
   override render(): ReactNode {
-    if (!this.state.failed) return this.props.children;
+    const { failed } = this.state;
+    if (failed === null) return this.props.children;
     return (
       <>
-        <h1>This page did not load</h1>
+        <h1>{failed === "load" ? "This page did not load" : "This page could not be shown"}</h1>
         <LoadFailed
           onRetry={() => {
             window.location.reload();
           }}
         >
-          Check the connection, then load the page again.
+          {failed === "load"
+            ? "Check the connection, then load the page again."
+            : "Load the page again."}
         </LoadFailed>
       </>
     );
