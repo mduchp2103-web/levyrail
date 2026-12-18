@@ -13,6 +13,9 @@ const row = (id: string, site: string, authorization: string): ActionStatus =>
     type: "wordpress.update_post",
     site_id: site,
     status: { authorization, execution: "NOT_STARTED", verification: "NOT_CHECKED" },
+    evidence_level: null,
+    expires_at: "2026-12-19T03:00:00Z",
+    closed_at: null,
   }) as ActionStatus;
 
 function api(rows: ActionStatus[]): Pick<PlannedApi, "listActions"> & { calls: unknown[] } {

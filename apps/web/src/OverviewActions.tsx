@@ -1,13 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
-import { LoadFailed, Loading } from "./PageState.js";
+import { LoadFailed } from "./PageState.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { Card } from "./ui/Card.js";
 import { EmptyState } from "./ui/EmptyState.js";
+import { type Column, Table } from "./ui/Table.js";
+import { Time } from "./ui/Time.js";
 
 type Load = readonly ActionStatus[] | "loading" | "failed";
+
+/**
+ * The one state a row shows (C12 O1 on #1718): the decision until the action runs, then how the
+ * run went, then the verification. VERIFIED only with \`evidence_level\` "verified" behind it
+ * (api-spec §4.9); anything else claimed as VERIFIED reads UNKNOWN (hard rule 6).
+ */
+export function resultOf(a: ActionStatus): string {
+  const { authorization, execution, verification } = a.status;
+  if (execution === "NOT_STARTED") return authorization;
+  if (execution !== "SUCCEEDED") return execution;
+  if (verification === "VERIFIED" && a.evidence_level !== "verified") return "UNKNOWN";
+  return verification;
+}
 
 /**
  * One list of the Overview (redesign spec v1): the first few actions of a query, each a link to its
@@ -50,28 +65,48 @@ export function OverviewActions({
   }, [api, status, limit]);
   useEffect(read, [read]);
 
-  const list = typeof rows === "string" ? undefined : rows;
+  const waiting = status !== undefined;
+  const columns: readonly Column<ActionStatus>[] = [
+    {
+      key: "action",
+      header: "Action",
+      cell: (a) => (
+        <Link to={`/actions/${encodeURIComponent(a.action_id)}`} className="go">
+          {a.type}
+        </Link>
+      ),
+    },
+    {
+      key: "result",
+      header: "Result",
+      cell: (a) => {
+        const r = resultOf(a);
+        return <StatusBadge status={r} label={r} />;
+      },
+    },
+    waiting
+      ? { key: "when", header: "Expires", cell: (a) => <Time at={a.expires_at} /> }
+      : {
+          key: "when",
+          header: "Closed",
+          cell: (a) => (a.closed_at === null ? "open" : <Time at={a.closed_at} />),
+        },
+  ];
   return (
     <Card title={title} actions={<Link to={allHref}>See all</Link>} padding="flush">
-      {rows === "loading" && <Loading />}
-      {rows === "failed" && <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>}
-      {list?.length === 0 && <EmptyState message={empty} />}
-      {list !== undefined && list.length > 0 && (
-        <ul className="overview-actions">
-          {list.map((a) => (
-            <li key={a.action_id}>
-              <Link to={`/actions/${encodeURIComponent(a.action_id)}`} className="go">
-                {a.type}
-              </Link>
-              <span className="overview-actions-site">{a.site_id ?? "no site"}</span>
-              {/* The API's words as given; the tone never carries the meaning alone. */}
-              <StatusBadge status={a.status.authorization} label={a.status.authorization} />
-              {status === undefined && (
-                <StatusBadge status={a.status.verification} label={a.status.verification} />
-              )}
-            </li>
-          ))}
-        </ul>
+      {rows === "failed" ? (
+        <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
+      ) : (
+        <Table
+          caption={title}
+          captionHidden
+          stack
+          columns={columns}
+          rows={rows === "loading" ? undefined : rows}
+          rowKey={(a) => a.action_id}
+          loadingRows={limit}
+          empty={<EmptyState message={empty} />}
+        />
       )}
     </Card>
   );

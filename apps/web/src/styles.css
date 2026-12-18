@@ -1032,27 +1032,6 @@ html.no-splash #splash {
   gap: var(--lr-space-4);
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
 }
-.overview-actions {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.overview-actions li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--lr-space-2);
-  padding: var(--lr-space-3) var(--lr-space-5);
-  border-top: 1px solid var(--lr-color-border);
-}
-.overview-actions-site {
-  flex: 1 1 8rem;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--lr-color-text-muted);
-  font-size: var(--lr-text-sm);
-}
 .overview {
   display: grid;
   gap: var(--lr-space-6);
@@ -1060,6 +1039,8 @@ html.no-splash #splash {
 .overview-lists {
   display: grid;
   gap: var(--lr-space-6);
+  /* Each card is as tall as its own rows, not its neighbour's (C12 O2 on #1718). */
+  align-items: start;
 }
 @media (min-width: 1100px) {
   .overview-lists {
