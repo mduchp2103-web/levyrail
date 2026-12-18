@@ -9,7 +9,14 @@ import {
 import { ApiProblem } from "./api.js";
 import type { BrandingApi, ReportBranding } from "./branding.js";
 import type { MonthlyReport, ReportApi } from "./report.js";
-import { CLIENT_REPORT_PATH, COUNTS, lastMonths, money, REPORT_PATH, rowCost } from "./Report.js";
+import {
+  CLIENT_REPORT_PATH,
+  COUNTS,
+  lastMonths,
+  money,
+  REPORT_PATH,
+  rowCostParts,
+} from "./Report.js";
 import { Link } from "./router.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { Badge, StatusBadge, type Tone } from "./ui/Badge.js";
@@ -52,15 +59,14 @@ function decision(r: MonthlyReport["rows"][number]): string {
 
 type Row = MonthlyReport["rows"][number];
 
-/** "0.42 EUR, metered" as the amount on one line and what kind of amount it is under it. */
+/** The amount on one line and what kind of amount it is under it (C9's nit on #1654: no parsing). */
 function CostCell({ cost }: { cost: Row["cost"] }) {
-  const words = rowCost(cost);
-  const at = words.indexOf(", ");
-  if (at === -1) return <>{words}</>;
+  const { amount, kind } = rowCostParts(cost);
+  if (kind === null) return <>{amount}</>;
   return (
     <>
-      <span className="client-amount">{words.slice(0, at)}</span>
-      <span className="client-sub">{words.slice(at + 2)}</span>
+      <span className="client-amount">{amount}</span>
+      <span className="client-sub">{kind}</span>
     </>
   );
 }
@@ -72,14 +78,18 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
     header: "Time (UTC)",
     cell: (r) => <span className="nowrap">{minute(r.created_at)}</span>,
   },
-  { key: "type", header: "Action", cell: (r) => r.type },
+  { key: "type", header: "Action", cell: (r) => <span className="client-oneline">{r.type}</span> },
   {
     key: "target",
     header: "Target",
-    cell: (r) => <span className="client-target">{r.target ?? "none"}</span>,
+    cell: (r) => <span className="client-target client-oneline">{r.target ?? "none"}</span>,
   },
   { key: "agent", header: "Agent", cell: (r) => <span className="nowrap">{r.agent_name}</span> },
-  { key: "decision", header: "Decision", cell: (r) => decision(r) },
+  {
+    key: "decision",
+    header: "Decision",
+    cell: (r) => <span className="client-decision">{decision(r)}</span>,
+  },
   {
     key: "outcome",
     header: "Outcome",
@@ -480,8 +490,8 @@ function ClientBody({
           <em>Verified:</em> the outcome was checked with an independent read of the target, and the
           evidence is kept in the action records. <em>Observed:</em> the outcome was seen through a
           read-only check. <em>Self-reported:</em> the agent or the account holder said so, and it
-          was not checked. These words describe the action records; they are not an audit by{" "}
-          {branding.display_name}.
+          was not checked. These words describe how each outcome was recorded; they are not an
+          audit.
         </p>
         <p>
           Checked: read from a provider&apos;s bill. Self-reported: what the agent reported, or a

@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef } from "react";
+import { useDisclosure } from "./useDisclosure.js";
 import { initials } from "./WorkspaceSwitcher.js";
 import "./account.css";
 
@@ -24,48 +25,22 @@ export interface AccountMenuProps {
  * the focus leaving closes it; Escape gives the focus back to the button.
  */
 export function AccountMenu({ name, detail, links = [], onSignOut }: AccountMenuProps) {
-  const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    root.current?.querySelector<HTMLElement>(".lr-account-item")?.focus();
-    const away = (e: PointerEvent) => {
-      if (e.target instanceof Node && root.current?.contains(e.target) !== true) setOpen(false);
-    };
-    document.addEventListener("pointerdown", away);
-    return () => {
-      document.removeEventListener("pointerdown", away);
-    };
-  }, [open]);
+  const { open, setOpen, toggle, rootProps } = useDisclosure(root, button, () =>
+    root.current?.querySelector<HTMLElement>(".lr-account-item"),
+  );
 
   return (
-    <div
-      className="lr-account"
-      ref={root}
-      onBlur={(e) => {
-        const to = e.relatedTarget;
-        if (open && to instanceof Node && root.current?.contains(to) !== true) setOpen(false);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && open) {
-          e.stopPropagation();
-          setOpen(false);
-          button.current?.focus();
-        }
-      }}
-    >
+    <div className="lr-account" ref={root} {...rootProps}>
       <button
         type="button"
         ref={button}
         className="lr-account-button"
         aria-expanded={open}
         aria-controls={panel}
-        onClick={() => {
-          setOpen((o) => !o);
-        }}
+        onClick={toggle}
       >
         <span className="lr-avatar lr-avatar--round" aria-hidden="true">
           {initials(name)}

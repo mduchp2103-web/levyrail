@@ -27,6 +27,12 @@ export interface TableProps<Row> {
    * so nothing sits off-screen. For tables whose key column is not the first one.
    */
   stack?: boolean;
+  /**
+   * The rows stay while they are read again (a new period, a refresh): the table says
+   * aria-busy="true", then "false" once done, and dims its rows meanwhile. Without it,
+   * aria-busy is set only while rows is undefined.
+   */
+  busy?: boolean | undefined;
 }
 
 /** The ARIA roles a stacked table states itself: `display: block` drops them in some browsers. */
@@ -62,6 +68,7 @@ export function Table<Row>({
   loadingRows = 3,
   empty = "Nothing here yet.",
   stack = false,
+  busy,
 }: TableProps<Row>) {
   const id = useId();
   const loading = rows === undefined;
@@ -70,11 +77,11 @@ export function Table<Row>({
   return (
     <div className="lr-table-frame">
       <table
-        className={stack ? "lr-table lr-table--stack" : "lr-table"}
+        className={`lr-table${stack ? " lr-table--stack" : ""}${busy === true ? " lr-table--busy" : ""}`}
         role={r.table}
         tabIndex={0}
         aria-labelledby={id}
-        aria-busy={loading || undefined}
+        aria-busy={busy === undefined ? loading || undefined : busy || loading}
       >
         <caption id={id} className={captionHidden ? "lr-visually-hidden" : "lr-table-caption"}>
           {caption}

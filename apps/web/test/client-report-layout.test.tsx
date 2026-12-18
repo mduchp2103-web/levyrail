@@ -242,4 +242,14 @@ describe("the client report's summary, print button and pills", () => {
       "checked against a provider's bill",
     );
   });
+
+  it("the legend says the words are how outcomes were recorded, and names nobody (C9, #1654)", async () => {
+    render(<ClientReport api={api("a")} now={DEC_8} />);
+    await ready();
+    const legend = screen.getByTestId("evidence-legend").textContent;
+    expect(legend).toContain(
+      "These words describe how each outcome was recorded; they are not an audit.",
+    );
+    expect(legend).not.toContain("Agency A");
+  });
 });
