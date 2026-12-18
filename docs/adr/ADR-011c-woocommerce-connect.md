@@ -81,9 +81,9 @@ were read from WooCommerce's REST API reference on 17/12/2026 (`woocommerce.gith
    the worker's read port, and a test fails if the port can send any other method. Alternative
    **(a)**: the template §2 item 1 exception with its five conditions, storing a key that may write.
 6. **Time on a store.** The judge reads only `date_created_gmt`, as UTC. A read whose HTTP `Date`
-   header is missing or more than 5 seconds from Levyrail's `fetched_at` ends `unknown` /
+   header is missing or more than 5 seconds from Levyrail's `sent_at` (when the request was sent) ends `unknown` /
    `clock_skew` (a new code). Otherwise the object time is **corrected by the measured offset**
-   (`Date − fetched_at`) and compared with the token inside a **2-second window** (1 second of
+   (`Date − sent_at`: the store writes `Date` after the send and before the arrival, so a slow read can only make a refund look older) and compared with the token inside a **2-second window** (1 second of
    `Date` resolution plus the object's whole second): older than the window is a mismatch, inside
    it `unknown` / `same_second_as_token`, later passes. This differs from the merged judges, which
    compare millisecond times from one clock. The residual for a store with a true `Date` is 2

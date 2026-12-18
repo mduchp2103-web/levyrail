@@ -83,8 +83,12 @@ reports (`POST /v1/actions/{id}/result`) → the worker reads → receipt. No ne
   (`matched_by: "reported"`); a `404` there (a refund of another order, or none) is `unknown` /
   `reported_not_in_payment` (F1 §4a). Without it, the read lists the order's refunds
   (`?per_page=100&dp=6&_fields=…`) and exactly one refund made after the token with the approved
-  amount passes (`matched_by: "search"`); none is `unknown` / `item_not_found`, two or more
-  `unknown` / `ambiguous`. `X-WP-TotalPages` greater than 1 (or missing) sets the port's
+  amount passes (`matched_by: "search"`); none is `unknown` / `item_not_found`; two or more
+  candidates that are not provably older (a second gateway refund, but also a manual one, a tie or a
+  stamp the clock makes doubtful) are `unknown` / `ambiguous`, never a pass for either. The order's
+  currency is the order's and is judged before any candidate (`mismatch` / `currency`). A refund id
+  that is not plain digits (1 to 20, no leading zero) is `unknown` / `malformed` and is never part
+  of a key. `X-WP-TotalPages` greater than 1 (or missing) sets the port's
   `truncated`: `unknown` / `list_truncated`, never a pass on a partial list.
 
 ## 4. What a read must prove (hard rule 6)
@@ -100,9 +104,9 @@ resolution, so the rule here differs on purpose from the merged judges (Slack, D
 Teams), which compare times of millisecond resolution taken from one clock. Every read also returns
 the store's `Date` header, and:
 
-- `Date` missing or unreadable, or more than **5 seconds** from Levyrail's `fetched_at` (the store
-  clock is too far off to trust) → `unknown` / `clock_skew` (new code);
-- the store's offset is `e = Date − fetched_at`, and the **corrected object time** is
+- `Date` missing or unreadable, or more than **5 seconds** from Levyrail's `sent_at` (when the
+  request was sent; the store clock is too far off to trust) → `unknown` / `clock_skew` (new code);
+- the store's offset is `e = Date − sent_at`, and the **corrected object time** is
   `t_c = date_created_gmt − e`, on Levyrail's clock. It is uncertain by up to 1 second from the
   `Date` header's resolution and 1 second from the object's own whole second, so the comparison
   with the execution token's time `T` has a window of **2 seconds**:
@@ -110,7 +114,14 @@ the store's `Date` header, and:
   - `t_c` within `T − 2 s` and `T + 2 s` → `unknown` / `same_second_as_token` (the clocks cannot
     tell which came first);
   - `t_c` later than `T + 2 s` → this check passes;
-- `t_c` later than `fetched_at + 2 s` → `unknown` / `clock_skew`.
+- `t_c` later than `fetched_at + 2 s` (`fetched_at` is when the answer arrived) → `unknown` /
+  `clock_skew`.
+
+The offset is read from the **send** time, not the arrival: the store writes `Date` after the request
+was sent and before the answer arrives, so a slow read makes the store look later than it is and the
+object's corrected time earlier, which is the safe direction. Read from the arrival it would credit
+the store with the read's own latency, and a refund made before the token could pass (found in the
+review of the adapter, 18/12). A read slower than the 5-second bound is `clock_skew`.
 
 Stated costs: an agent that acts within 2 seconds of its token gets `unknown`, not a pass. The
 residual for an object made before the token on a store whose `Date` is true is at most 2 seconds
