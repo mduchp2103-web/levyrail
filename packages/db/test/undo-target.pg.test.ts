@@ -25,16 +25,20 @@ import * as schema from "../src/schema.js";
 import { T0, hex } from "./action-fixtures.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
-import { HOUR, type UndoTenant, undoFixtures } from "./undo-fixtures.js";
+import { type Action, HOUR, type UndoTenant, undoFixtures } from "./undo-fixtures.js";
 
 const url = process.env.DATABASE_URL ?? "";
 const T1 = new Date(T0.getTime() + 1000);
 const CONTENT = "c".repeat(64);
-const rest = (result: CheckOutcome["result"], evidence: Record<string, unknown>): CheckOutcome => ({
+const rest = (
+  result: CheckOutcome["result"],
+  evidence: Record<string, unknown>,
+  checkedAt = T1,
+): CheckOutcome => ({
   check: "rest_readback",
   result,
   evidence,
-  checkedAt: T1,
+  checkedAt,
 });
 const read = (over: Record<string, unknown> = {}) => ({
   request: { method: "GET", path: "posts/1", context: "edit" },
@@ -69,8 +73,17 @@ describePg("the known target of an undo (real Postgres)", () => {
     await pgx.close();
   });
 
-  /** A verify job of the action, claimed now; then the run with these checks. */
-  const verify = async (t: UndoTenant, actionId: string, checks: readonly CheckOutcome[]) => {
+  /**
+   * A verify job of the action, claimed now; then the run with these checks. A read's `post_id`
+   * "1" stands for the action's own post (the fixture's post ids differ per workflow).
+   */
+  const verify = async (t: UndoTenant, a: Action, given: readonly CheckOutcome[]) => {
+    const actionId = a.id;
+    const checks = given.map((c) =>
+      c.check === "rest_readback" && c.evidence["post_id"] === "1"
+        ? { ...c, evidence: { ...c.evidence, post_id: a.postId } }
+        : c,
+    );
     const [j] = await withOrg(pgx.worker, t.org, (tx) =>
       tx.insert(jobs).values({ orgId: t.org, kind: "verify", actionId, runAfter: T0 }).returning(),
     );
@@ -89,9 +102,9 @@ describePg("the known target of an undo (real Postgres)", () => {
   it("a VERIFIED original: its read's version, status and content hash; another org reads nothing", async () => {
     const a = await fx.cmsOriginal(ten.A, "SUCCEEDED");
     const b = await fx.cmsOriginal(ten.B, "SUCCEEDED");
-    expect(await verify(ten.A, a.id, [rest("pass", read()), page("pass")])).toBe("VERIFIED");
+    expect(await verify(ten.A, a, [rest("pass", read()), page("pass")])).toBe("VERIFIED");
     const v2 = read({ modified_gmt: "2027-03-04T10:00:00", content_hash: "d".repeat(64) });
-    expect(await verify(ten.B, b.id, [rest("pass", v2), page("pass")])).toBe("VERIFIED");
+    expect(await verify(ten.B, b, [rest("pass", v2), page("pass")])).toBe("VERIFIED");
     expect(await target(ten.A, a.id)).toEqual({
       status: "publish",
       modifiedGmt: "2027-03-04T09:00:00",
@@ -116,7 +129,7 @@ describePg("the known target of an undo (real Postgres)", () => {
       content_hash: "e".repeat(64),
       checks: { post_id: true, published: true, content: false },
     });
-    expect(await verify(ten.A, a.id, [rest("fail", changed), page("pass")])).toBe("FAILED");
+    expect(await verify(ten.A, a, [rest("fail", changed), page("pass")])).toBe("FAILED");
     expect(await target(ten.A, a.id)).toEqual({
       status: "publish",
       modifiedGmt: "2027-03-04T09:00:00",
@@ -137,18 +150,49 @@ describePg("the known target of an undo (real Postgres)", () => {
       read({ status: undefined }),
       read({ content_hash: undefined }),
       read({ checks: undefined }),
+      // the read named another post than the action's
+      read({ post_id: "999" }),
+      // the read found the post in another state: unpublishing it is no reverse (default deny)
+      read({ status: "draft", checks: { post_id: true, published: false, content: true } }),
+      read({ status: "private", checks: { post_id: true, published: false, content: true } }),
+      read({ status: "trash", checks: { post_id: true, published: true, content: true } }),
     ];
-    for (const ev of cases) {
-      const a = await fx.cmsOriginal(ten.B, "SUCCEEDED");
+    for (const [i, ev] of cases.entries()) {
+      // Alternate the tenants (each has 12 drafts).
+      const t = i % 2 === 0 ? ten.A : ten.B;
+      const a = await fx.cmsOriginal(t, "SUCCEEDED");
       const r = "error" in ev || ev["checks"] === undefined ? "unknown" : "fail";
-      await verify(ten.B, a.id, [rest(r, ev), page("pass")]);
-      expect(await target(ten.B, a.id)).toBeNull();
+      await verify(t, a, [rest(r, ev), page("pass")]);
+      expect(await target(t, a.id)).toBeNull();
     }
+  });
+
+  it("an erased org has no known target (ADR-010): the reverse could not be verified", async () => {
+    const e = await fx.undoTenant("TgE");
+    const a = await fx.cmsOriginal(e, "SUCCEEDED");
+    const b = await fx.cmsOriginal(ten.B, "SUCCEEDED");
+    expect(await verify(e, a, [rest("pass", read()), page("pass")])).toBe("VERIFIED");
+    expect(await verify(ten.B, b, [rest("pass", read()), page("pass")])).toBe("VERIFIED");
+    expect(await target(e, a.id)).not.toBeNull();
+    await pgx.adminPool.query(
+      `with p as (insert into people (id, email) values (gen_random_uuid(), 'gone-' || $1 || '@example.test') returning id),
+            r as (insert into erasure_requests (id, person_id, org_ids, email_sha256, requested_by, reason, counts)
+                  select gen_random_uuid(), p.id, array[$1]::uuid[], $2, 'op', 'asked', '{}'::jsonb from p returning id)
+       insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+       select $1::uuid, now(), r.id from r`,
+      [e.org, "ef".repeat(32)],
+    );
+    expect(await target(e, a.id)).toBeNull();
+    // Another org is not affected.
+    expect(await target(ten.B, b.id)).not.toBeNull();
   });
 
   it("the latest verification decides: a later run with no usable read leaves no known target", async () => {
     const a = await fx.cmsOriginal(ten.A, "SUCCEEDED");
-    expect(await verify(ten.A, a.id, [rest("pass", read()), page("unknown")])).toBe("UNKNOWN");
+    // The first run's usable read is stamped later than the second run's failed one, so only the
+    // event's own cited rows (not the newest read of the action) can leave no target.
+    const later = new Date(T1.getTime() + 60_000);
+    expect(await verify(ten.A, a, [rest("pass", read(), later), page("unknown")])).toBe("UNKNOWN");
     expect(await target(ten.A, a.id)).not.toBeNull();
     const failed = {
       request: read().request,
@@ -156,8 +200,29 @@ describePg("the known target of an undo (real Postgres)", () => {
       fetched_at: T1.toISOString(),
       error: "read_failed",
     };
-    await verify(ten.A, a.id, [rest("unknown", failed), page("unknown")]);
+    await verify(ten.A, a, [rest("unknown", failed), page("unknown")]);
     expect(await target(ten.A, a.id)).toBeNull();
+  });
+
+  it("only the latest run's own read counts: an earlier failed read does not hide a later good one", async () => {
+    const a = await fx.cmsOriginal(ten.B, "SUCCEEDED");
+    const failed = {
+      request: read().request,
+      post_id: "1",
+      fetched_at: T1.toISOString(),
+      error: "read_failed",
+    };
+    await verify(ten.B, a, [rest("unknown", failed), page("unknown")]);
+    expect(await target(ten.B, a.id)).toBeNull();
+    expect(await verify(ten.B, a, [rest("pass", read()), page("pass")])).toBe("VERIFIED");
+    expect(await target(ten.B, a.id)).toMatchObject({ modifiedGmt: "2027-03-04T09:00:00" });
+  });
+
+  it("a run that cites two reads of the post has no known target: no rule picks one", async () => {
+    const a = await fx.cmsOriginal(ten.B, "SUCCEEDED");
+    const other = read({ modified_gmt: "2027-03-04T09:00:05" });
+    await verify(ten.B, a, [rest("pass", read()), rest("pass", other), page("pass")]);
+    expect(await target(ten.B, a.id)).toBeNull();
   });
 });
 

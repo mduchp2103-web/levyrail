@@ -39,6 +39,8 @@ describe("cmsUnpublishSnapshot", () => {
       expires_at: input.expires_at,
     });
     expect(hash).toBe(jcsSha256(snapshot));
+    // The vector: a change of the schema's bytes changes every stored approval binding (rule 4).
+    expect(hash).toBe("a02b065b29ef643d3d4904122a2b4a6815adddbda1e73694830096f868b7dcd1");
     expect(Object.keys(snapshot)).not.toContain("title");
     expect(Object.keys(snapshot)).not.toContain("content");
   });
@@ -46,6 +48,8 @@ describe("cmsUnpublishSnapshot", () => {
   it("every bound field changes the hash; a null summary is kept as null", () => {
     const { hash } = cmsUnpublishSnapshot(input);
     const changed = [
+      { ...input, org_id: "77777777-7777-4777-8777-777777777777" },
+      { ...input, agent_id: "88888888-8888-4888-8888-888888888888" },
       { ...input, undoes_action_id: "55555555-5555-4555-8555-555555555555" },
       { ...input, original_snapshot_hash: "c".repeat(64) },
       { ...input, target_state: { ...input.target_state, modified_gmt: "2027-03-04T09:00:01" } },

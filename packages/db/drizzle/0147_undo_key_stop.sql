@@ -1,5 +1,7 @@
--- ADR-020 §2.1, §6 item 2: the stop of 0145, repeated where propose_undo arrives (as 0145's header
--- says). A person's key (`user:<user id>:…`) is stored only by the undo route, which does not exist
+-- ADR-020 §2.1, §6 item 2: the stop of 0145, repeated with item 2 (0145's header says "in the
+-- migration that brings propose_undo"; propose_undo itself is TypeScript, packages/db/src/actions,
+-- so this migration of item 2 carries the stop, and it runs before any route can store a person's
+-- key). A person's key (`user:<user id>:…`) is stored only by the undo route, which does not exist
 -- yet; an agent's `user:` key is refused by the API since #1647. So no `idempotency_keys` row may
 -- start with `user:` here: if one does, it was stored around the API check, and it must be decided
 -- before a person's key can share the namespace. (`actions` needs no count: its CHECK
