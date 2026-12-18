@@ -60,6 +60,9 @@ export async function recordVerificationMismatch(
       occurred_at: row.recordedAt.toISOString(),
       action_id: row.actionId,
       claimed_by: row.claimedBy,
+      // The contract bounds this list to 32 checks (`WebhookVerificationMismatch`, 4 KiB body).
+      // A run's checks are the action's planned checks, far fewer today; a type that ever plans
+      // more than 32 needs that bound raised first, or the sender refuses the body.
       failed_checks: row.failedChecks,
     },
     row.recordedAt,
