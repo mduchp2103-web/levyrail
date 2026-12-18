@@ -3,7 +3,7 @@ import { OverviewActions } from "./OverviewActions.js";
 import { OverviewSetup } from "./OverviewSetup.js";
 import { OverviewStats, type OverviewStatsApi } from "./OverviewStats.js";
 
-export const OVERVIEW_PATH = "/overview";
+export { OVERVIEW_PATH } from "./overview.js";
 
 /**
  * The Overview (redesign spec v1): the KPI row, the setup card while setup is not done, what waits

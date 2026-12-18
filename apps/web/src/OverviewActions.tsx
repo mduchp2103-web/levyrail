@@ -60,7 +60,9 @@ export function OverviewActions({
         <ul className="overview-actions">
           {list.map((a) => (
             <li key={a.action_id}>
-              <Link to={`/actions/${encodeURIComponent(a.action_id)}`}>{a.type}</Link>
+              <Link to={`/actions/${encodeURIComponent(a.action_id)}`} className="go">
+                {a.type}
+              </Link>
               <span className="overview-actions-site">{a.site_id ?? "no site"}</span>
               {/* The API's words as given; the tone never carries the meaning alone. */}
               <StatusBadge status={a.status.authorization} label={a.status.authorization} />
