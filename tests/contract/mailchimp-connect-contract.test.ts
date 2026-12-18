@@ -40,7 +40,7 @@ describe("MailchimpConnectRequest", () => {
       `${"a".repeat(32)}-us1.evil.example`,
       `${"a".repeat(32)}-us1/`,
       `${"a".repeat(32)}-US1`,
-      `${"a".repeat(32)}`,
+      "a".repeat(32),
       `${"a".repeat(31)}-us1`,
       `${"a".repeat(33)}-us1`,
       `${"A".repeat(32)}-us1`,
@@ -103,6 +103,9 @@ describe("the forms agree with the database and the adapter", () => {
 describe("the read-only paste of §6.6a stays closed", () => {
   it("does not take Mailchimp or its fields", () => {
     const paste = { label: "x", secret: KEY, read_only_confirmed: true };
+    expect(CreateConnectorAccountRequest.safeParse({ ...paste, provider: "stripe" }).success).toBe(
+      true,
+    );
     expect(
       CreateConnectorAccountRequest.safeParse({ ...paste, provider: "mailchimp" }).success,
     ).toBe(false);
@@ -154,6 +157,23 @@ describe("POST /v1/connectors/mailchimp/connect in the document", () => {
     expect(csrf?.required).toBe(true);
     for (const status of ["400", "403", "409", "422", "429", "503"])
       expect(op.responses?.[status], status).toBeDefined();
+    const said = JSON.stringify(op.responses);
+    for (const code of [
+      "connector_exists",
+      "credential_refused",
+      "rate_limited",
+      "provider_unavailable",
+      "service_unavailable",
+      "insufficient_role",
+      "csrf_failed",
+    ])
+      expect(said, code).toContain(code);
+    const ids = (
+      doc.components.schemas["MailchimpConnectRequest"] as {
+        properties: Record<string, Record<string, unknown>>;
+      }
+    ).properties["audience_ids"];
+    expect(ids?.["uniqueItems"]).toBe(true);
   });
 });
 
@@ -176,6 +196,16 @@ describe("docs/api-spec-v1.md §6.6g", () => {
       "`422 credential_refused`",
       "`503 provider_unavailable`",
       "`403 insufficient_role`",
+      "`packages/bounded-http`",
+      "no redirect\n  followed",
+      "It is `off` by default",
+      "`^[0-9a-z]{1,64}$`",
+      "ten per org per\nhour",
+      "**The audiences are not read at connect**",
+      "It can never give a false one.",
+      "a `4xx` other than `429`",
+      "**Before the switch goes on.**",
+      "**Tests the route's PR carries**",
     ])
       expect(section, text).toContain(text);
   });

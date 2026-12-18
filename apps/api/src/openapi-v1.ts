@@ -1541,7 +1541,7 @@ const DEFS: readonly Def[] = [
     id: "connectMailchimp",
     status: "planned",
     summary:
-      "Connect Mailchimp: takes the data center from the key's suffix only, makes one account read on <dc>.api.mailchimp.com, seals the key and stores the account with its audiences; the key is in no answer (spec §6.6g)",
+      "Connect Mailchimp: takes the data center from the key's suffix only, makes one account read on <dc>.api.mailchimp.com, seals the key and stores the account with its audiences; the key is in no answer; exists only while LEVYRAIL_MAILCHIMP_CONNECT is on, else 404 (spec §6.6g)",
     credential: "session",
     audience: "dashboard",
     forbiddenCodes:

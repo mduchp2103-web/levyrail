@@ -193,7 +193,8 @@ export const MailchimpConnectRequest = z
       .array(z.string().regex(MAILCHIMP_AUDIENCE_ID))
       .min(1)
       .max(MAILCHIMP_AUDIENCES_MAX)
-      .refine((ids) => new Set(ids).size === ids.length, { message: "an audience id is repeated" }),
+      .refine((ids) => new Set(ids).size === ids.length, { message: "an audience id is repeated" })
+      .meta({ uniqueItems: true }),
     /**
      * The person's statement that they read the sentence of docs/connectors/mailchimp.md §5 guard 5:
      * the key can write, including sending email. Only `true` is accepted.
