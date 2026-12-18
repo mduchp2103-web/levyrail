@@ -42,7 +42,7 @@ const reservation = {
   plan: "plan_2",
   clients: 1,
   consent: true,
-  consent_text_version: "plan-reservation-v0",
+  consent_text_version: "plan-reservation-v1",
   human_check: "token",
 };
 const reserveOk = (v: unknown) => PlanReservationRequest.safeParse(v).success;
