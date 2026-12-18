@@ -49,8 +49,9 @@ export interface SignatureAnchors {
   readonly index: number;
   /**
    * The signature's own result (`verifyReceipt`), raised from `key_revoked` to
-   * `key_revoked_anchored_before` when the key is revoked and `existed_by` is before the key's
-   * `untrusted_from` in the JWKS. The entry's labels and action are checked by
+   * `key_revoked_anchored_before` when an anchored block over equal payload bytes is strictly
+   * before the key's `untrusted_from` in the JWKS and came from a signature whose key was trusted
+   * at that block (ADR-023 §4.2 edges). Do not re-derive the raise from `existed_by`. The entry's labels and action are checked by
    * `verifyReceiptSignatures` (ADR-018 §6 step 2), not here.
    */
   readonly signature: AnchoredSignatureResult;
@@ -62,7 +63,9 @@ export interface SignatureAnchors {
    * The earliest block time at which this signature's payload bytes were anchored, read on chain
    * by the reader, over every signature of the receipt with the same payload bytes whose own
    * signature checked out (`valid`, `valid_key_retired`, `key_revoked`; a re-signed receipt
-   * shares it, ADR-018a §2.7); `null` when none was.
+   * shares it, ADR-018a §2.7); `null` when none was. Beside an un-raised `key_revoked` it shows
+   * only that the bytes existed then, not that Levyrail made them: it may come from an anchor
+   * under a key already untrusted, so never compare it with `untrusted_from`.
    */
   readonly existed_by: string | null;
   /** The chain of `existed_by`. */
@@ -114,11 +117,10 @@ const untrustedFrom = (jwks: unknown, kid: string | null): number | null => {
   if (matches.length !== 1) return null;
   const key = obj(matches[0]);
   const from = rfc3339Ms(own(key, "untrusted_from"));
-  // never later than revoked_at (ADR-018a): a key that says otherwise is out of form, not raised
-  const revokedAt = own(key, "revoked_at");
-  if (from === null || revokedAt === undefined || revokedAt === null) return from;
-  const at = rfc3339Ms(revokedAt);
-  return at !== null && from <= at ? from : null;
+  // never later than revoked_at (ADR-018a), which must be there: a key that says otherwise, or
+  // is revoked without one, is out of form and not raised
+  const at = rfc3339Ms(own(key, "revoked_at"));
+  return from !== null && at !== null && from <= at ? from : null;
 };
 
 /** The options' chains, checked before any read: an entry out of form is the caller's error. */
@@ -158,7 +160,7 @@ const checkChain = async (
   let last: ChainRead = { result: "wrong_sender" };
   const a0 = obj(anchor);
   for (const a of trust.addresses) {
-    // one read per record and address: entries naming the same record share it
+    // one read per record and trusted address (with its window): entries naming the same record share it
     const key = JSON.stringify([
       entry["chain"],
       entry["tx"],
@@ -166,6 +168,8 @@ const checkChain = async (
       own(a0, "tree_size"),
       own(a0, "root"),
       a.address,
+      a.from,
+      a.until ?? null,
     ]);
     let pending = cache.get(key);
     if (pending === undefined) {

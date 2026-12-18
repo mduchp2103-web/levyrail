@@ -427,6 +427,37 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
     }
   });
 
+  it("reads an address again for each of its windows (delta review 1)", async () => {
+    const receipt = await anchored(revoked, [0]);
+    const f = baseRpc((receipt.anchors as unknown[])[0], "2026-12-05T00:00:00Z");
+    const windows = [
+      { address: ADDR, from: "2026-11-01T00:00:00Z", until: "2026-11-10T00:00:00Z" },
+      { address: ADDR, from: "2026-12-01T00:00:00Z" },
+    ];
+    const a = await verifyReceiptAnchors(receipt, MAIN, trust(f, windows));
+    expect([a.signatures[0]?.chains[0]?.result, a.signatures[0]?.signature]).toEqual([
+      "anchored",
+      "key_revoked_anchored_before",
+    ]);
+  });
+
+  it("raises nothing for a revoked key with untrusted_from but no revoked_at (delta review 4)", async () => {
+    const receipt = await anchored(revoked, [0]);
+    const f = baseRpc((receipt.anchors as unknown[])[0], "2026-12-05T00:00:00Z");
+    const kid = (revoked["signatures"] as { kid: string }[])[0]?.kid;
+    const keys = (MAIN as { keys: Record<string, unknown>[] }).keys.map((k) =>
+      k["kid"] !== kid
+        ? k
+        : Object.fromEntries(Object.entries(k).filter(([n]) => n !== "revoked_at")),
+    );
+    const a = await verifyReceiptAnchors(
+      receipt,
+      { ...(MAIN as Record<string, unknown>), keys },
+      trust(f),
+    );
+    expect(a.signatures[0]?.signature).toBe("key_revoked");
+  });
+
   it("counts a trusted address from its from (inclusive) until its until (exclusive)", async () => {
     const receipt = await anchored(revoked, [0]);
     const at = (t: string) => baseRpc((receipt.anchors as unknown[])[0], t);
@@ -460,7 +491,8 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
     };
     const receipt = { ...made, anchors: [a0, a1] };
     // one RPC for both records: the calls of one check run in turn, so a call that names no
-    // transaction (the block reads) belongs to the last one named
+    // transaction (the block reads) belongs to the last one named; the second check's
+    // eth_chainId is served under the first's transaction, which is harmless for these cases
     const f = (fail: string | null): typeof fetch => {
       let current = TX;
       return (url, init) => {
