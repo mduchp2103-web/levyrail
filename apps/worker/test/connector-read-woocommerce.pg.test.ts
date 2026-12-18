@@ -384,23 +384,26 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
     });
   });
 
-  it("an order the store does not have is item_not_found in both orgs, with or without a reported id; its refunds are not read (#1697)", async () => {
+  it("an order the store does not have is item_not_found in both orgs and on both of A's stores, with or without a reported id; its refunds are not read (#1697)", async () => {
     site.routes.set(`${SHOP} ${API}/orders/1001?_fields=id,currency`, noOrder);
-    for (const [t, key] of [
-      [a, KEY.aShop],
-      [b, KEY.bShop],
-    ] as const) {
+    site.routes.set(`${STORE} ${API}/orders/1001?_fields=id,currency`, noOrder);
+    const cases = [
+      [a, SHOP, KEY.aShop],
+      [a, STORE, KEY.aStore],
+      [b, SHOP, KEY.bShop],
+    ] as const;
+    for (const [t, host, key] of cases) {
       for (const id of ["77", null]) {
         site.seen.length = 0;
         const s = await started(t, id);
-        const r = await call(t, refundReq(s));
+        const r = await call(t, refundReq(s, host));
         expect(r).toEqual({ result: "unavailable", code: "item_not_found" });
-        expect(judgeConnectorRead(refundReq(s).params, r)).toMatchObject({
+        expect(judgeConnectorRead(refundReq(s, host).params, r)).toMatchObject({
           result: "unknown",
           evidence: { error: "item_not_found" },
         });
         expect(site.seen.map((x) => [x.host, x.headers.authorization])).toEqual([
-          [SHOP, basic(key)],
+          [host, basic(key)],
         ]);
       }
     }
