@@ -16,6 +16,7 @@ import {
   teamsPostMessageAdapter,
   stripeRefundAdapter,
   webflowPublishItemAdapter,
+  woocommerceRefundOrderAdapter,
 } from "../../packages/connectors-verified/src/index.js";
 import {
   ActionReceiptV1,
@@ -203,6 +204,7 @@ describe("the contract and the adapters name the same types", () => {
       [notionCreatePageAdapter, "notion"],
       [shopifyPublishProductAdapter, "shopify"],
       [shopifyPublishArticleAdapter, "shopify"],
+      [woocommerceRefundOrderAdapter, "woocommerce"],
     ] as const;
     const typesOf = (a: { types: readonly string[] | { domain: string } }): string[] =>
       "domain" in a.types ? [] : a.types.map(String);
