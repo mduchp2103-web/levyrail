@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../apps/api/src/app.js";
 import { webhookDeps } from "../../apps/api/src/main.js";
+import { setupActions } from "../../apps/api/test/actions-harness.js";
 import { webhookSendSettings } from "../../apps/worker/src/main.js";
 
 const fixtureId = "00000000-0000-4000-8000-000000000001";
@@ -14,13 +15,22 @@ const operations = [
 ] as const;
 
 describe("outbound webhook integration (ADR-028)", () => {
+  let fixture: Awaited<ReturnType<typeof setupActions>> | undefined;
+  beforeAll(async () => {
+    fixture = await setupActions();
+  });
+  afterAll(async () => {
+    await fixture?.client.close();
+  });
+
   it.each([
     ["absent", {}],
     ["unusable", { LEVYRAIL_PII_KEK: "test-only-not-a-secret" }],
   ])(
     "ADR-028 §2.5 disables all six API operations and worker dispatch with %s PII encryption configuration",
     async (_label, env) => {
-      const db = {} as Parameters<typeof webhookDeps>[0];
+      if (fixture === undefined) throw new Error("Webhook fixture did not start");
+      const { db } = fixture;
       const send = vi.fn();
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
