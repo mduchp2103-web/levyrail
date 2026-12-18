@@ -78,7 +78,6 @@ export function envCredentialResolver(
   };
 }
 
-/** Builds the CMS client of one site with its credential (the adapter, #77, once merged). */
 /**
  * The undo's write through a client that may not have one (ADR-020 §3.2): nothing is sent then,
  * so `failed` is true.
@@ -97,6 +96,7 @@ function unpublishWith(
   return client.unpublishPost(site, r);
 }
 
+/** Builds the CMS client of one site with its credential (the adapter, #77, once merged). */
 export type CmsFactory = (site: CmsSiteRef, credential: SiteCredential) => CmsReader & CmsWriter;
 
 /**

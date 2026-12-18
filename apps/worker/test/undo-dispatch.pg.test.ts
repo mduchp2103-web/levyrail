@@ -12,10 +12,17 @@ import {
   cmsUnpublishSnapshot,
 } from "@levyrail/contracts";
 import { actionSnapshots, claimJobs, type ClaimedJob, withOrg } from "@levyrail/db";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { runDispatch, runReconcile } from "../src/index.js";
+import { runVerify } from "../src/verify/index.js";
 import { T0, authorize, queue } from "../../../packages/db/test/action-fixtures.js";
-import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
+import {
+  type FreshPostgres,
+  describePg,
+  freshPostgres,
+  queryRows,
+} from "../../../packages/db/test/pg.js";
 import {
   type Action,
   HOUR,
@@ -143,6 +150,32 @@ describePg("the worker runs an undo (real Postgres)", () => {
     expect(await runDispatch(deps(c), await claim(u, "dispatch"))).toBe("stopped");
     expect([c.unpublishes.length, c.publishes()]).toEqual([0, 0]);
     expect((await fx.read(u.id)).authorizationStatus).toBe("INVALIDATED");
+  });
+
+  it("a post already a draft, or with other text at the same version, stops with no write", async () => {
+    for (const moved of [post({ status: "draft" }), post({ content: "Edited" })]) {
+      const u = await queuedUndo(ten.A);
+      const c = cms([moved]);
+      expect(await runDispatch(deps(c), await claim(u, "dispatch"))).toBe("stopped");
+      expect([c.unpublishes.length, c.publishes()]).toEqual([0, 0]);
+      expect((await fx.read(u.id)).authorizationStatus).toBe("INVALIDATED");
+    }
+  });
+
+  it("the verify job of an undo reads and records nothing until its own judgement", async () => {
+    const u = await queuedUndo(ten.B);
+    const c = cms([post()]);
+    expect(await runDispatch(deps(c), await claim(u, "dispatch"))).toBe("published");
+    const v = await runVerify(
+      { ...deps(cms([])), publicCheck: {} as never },
+      await claim(u, "verify"),
+    );
+    expect(v).toBe("skipped");
+    const rows = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select count(*)::int as n from verification_results where action_id = ${u.id}::uuid`,
+    );
+    expect(rows[0]?.n).toBe(0);
   });
 
   it("an unknown write is not sent again; a read of the moved draft settles it", async () => {
