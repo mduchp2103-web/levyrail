@@ -1,0 +1,300 @@
+/* The dashboard shell (Sidebar.tsx, TopBar.tsx). Tokens only. Two classes where styles.css has a
+   global rule for the element (button; a:hover). */
+
+/* Sidebar: the column of sections. */
+.lr-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-4);
+  height: 100%;
+  min-height: 0;
+  padding: var(--lr-space-4) var(--lr-space-3);
+  background: var(--lr-color-surface);
+  color: var(--lr-color-text);
+}
+/* The brand: a mark and the name (the name hides in the rail). The app passes its own logo. */
+.lr-brand.lr-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  min-height: var(--lr-tap-target);
+  color: var(--lr-color-text);
+  text-decoration: none;
+}
+.lr-brand-mark {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-text);
+}
+.lr-sidebar-workspace {
+  min-width: 0;
+}
+.lr-sidebar-brand {
+  display: flex;
+  align-items: center;
+  min-height: var(--lr-tap-target);
+  padding: 0 var(--lr-space-2);
+  font-weight: var(--lr-weight-bold);
+  font-size: var(--lr-text-lg);
+  letter-spacing: var(--lr-tracking-snug);
+}
+.lr-sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-4);
+  /* Room for the focus ring inside the scroll box. */
+  padding: var(--lr-space-1);
+  margin: calc(-1 * var(--lr-space-1));
+}
+.lr-nav-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-0-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lr-nav-group-label.lr-nav-group-label {
+  margin: 0 0 var(--lr-space-1);
+  padding: 0 var(--lr-space-3);
+  color: var(--lr-color-text-subtle);
+  font-size: var(--lr-text-xs);
+  font-weight: var(--lr-weight-semibold);
+  letter-spacing: var(--lr-tracking-caps);
+  text-transform: uppercase;
+}
+.lr-nav-link.lr-nav-link {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  min-height: var(--lr-tap-target); /* one target size for every control (C9 nit on #1643) */
+  padding: 0 var(--lr-space-3);
+  border-radius: var(--lr-radius-md);
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+  font-weight: var(--lr-weight-medium);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .lr-nav-link.lr-nav-link:hover {
+    background: var(--lr-color-surface-hover);
+    color: var(--lr-color-text);
+  }
+}
+.lr-nav-link.lr-nav-link[aria-current="page"] {
+  background: var(--lr-color-surface-sunken);
+  color: var(--lr-color-text);
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A count (pending approvals): the link's name already says it; this is the figure to see. */
+.lr-nav-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--lr-space-1);
+  border-radius: var(--lr-radius-full);
+  background: var(--lr-color-accent);
+  color: var(--lr-color-on-accent);
+  font-size: var(--lr-text-xs);
+  font-weight: var(--lr-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.lr-nav-link.lr-nav-link:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--lr-ring);
+}
+.lr-nav-icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.lr-nav-link[aria-current="page"] .lr-nav-icon {
+  color: var(--lr-color-accent);
+}
+/* The kill switch stays in view at the foot of a short column. */
+.lr-nav-pinned {
+  position: sticky;
+  bottom: 0;
+  margin: auto 0 0;
+  padding-top: var(--lr-space-3);
+  border-top: 1px solid var(--lr-color-border);
+  background: var(--lr-color-surface);
+}
+.lr-sidebar-foot {
+  padding-top: var(--lr-space-3);
+  border-top: 1px solid var(--lr-color-border);
+}
+
+/* Top bar. */
+.lr-topbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--lr-z-sticky);
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  min-height: var(--lr-topbar-height);
+  padding: 0 var(--lr-space-4);
+  background: var(--lr-color-surface);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.lr-topbar-menu.lr-topbar-menu {
+  display: inline-grid;
+  place-items: center;
+  width: var(--lr-tap-target);
+  min-height: var(--lr-tap-target);
+  margin-left: calc(-1 * var(--lr-space-2));
+  padding: 0;
+  border: 0;
+  border-radius: var(--lr-radius-md);
+  background: transparent;
+  color: var(--lr-color-text);
+}
+.lr-topbar-menu.lr-topbar-menu:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--lr-ring);
+}
+@media (hover: hover) {
+  .lr-topbar-menu.lr-topbar-menu:hover {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+}
+@media (min-width: 960px) {
+  .lr-topbar-menu.lr-topbar-menu {
+    display: none; /* the Sidebar stands beside the page */
+  }
+}
+.lr-topbar-title.lr-topbar-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--lr-text-md);
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-topbar-switcher {
+  min-width: 0;
+}
+.lr-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  margin-left: auto;
+}
+
+/* The page frame: from 960px the Sidebar is a sticky column on the left; below, the caller puts
+   the same Sidebar in a Sheet with side="start" and the TopBar's menu button opens it. */
+.lr-app {
+  min-height: 100dvh;
+  background: var(--lr-color-bg);
+}
+.lr-app-side {
+  display: none;
+}
+@media (min-width: 960px) {
+  .lr-app {
+    display: grid;
+    grid-template-columns: var(--lr-sidebar-width) minmax(0, 1fr);
+  }
+  .lr-app-side {
+    display: block;
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    border-right: 1px solid var(--lr-color-border);
+  }
+}
+.lr-app-main {
+  min-width: 0;
+}
+.lr-app-content {
+  max-width: var(--lr-content-max);
+  margin: 0 auto;
+  padding: var(--lr-space-6) var(--lr-space-4) var(--lr-space-16);
+}
+@media (min-width: 960px) {
+  .lr-app-content {
+    padding: var(--lr-space-8) var(--lr-space-8) var(--lr-space-16);
+  }
+}
+
+/* The icon rail, 960 to 1099px: the column in the page (not the phone's drawer) shows icons only.
+   Each label leaves the flow and shows as a tooltip on hover and focus; it stays the link's name.
+   Group names are hidden from sight only, so each list keeps its name. */
+@media (min-width: 960px) and (max-width: 1099px) {
+  .lr-app {
+    grid-template-columns: var(--lr-sidebar-rail) minmax(0, 1fr);
+  }
+  .lr-app-side .lr-sidebar {
+    padding-inline: var(--lr-space-2);
+  }
+  .lr-app-side .lr-sidebar-nav {
+    overflow: visible; /* the tooltips reach past the rail */
+  }
+  .lr-app-side .lr-nav-group-label.lr-nav-group-label,
+  .lr-app-side .lr-brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lr-app-side .lr-sidebar-brand {
+    justify-content: center;
+    padding: 0;
+  }
+  .lr-app-side .lr-nav-link.lr-nav-link {
+    position: relative;
+    justify-content: center;
+    padding: 0;
+  }
+  .lr-app-side .lr-nav-label {
+    position: absolute;
+    left: calc(100% + var(--lr-space-2));
+    top: 50%;
+    z-index: var(--lr-z-popover);
+    flex: none;
+    padding: var(--lr-space-1) var(--lr-space-2);
+    border-radius: var(--lr-radius-sm);
+    background: var(--lr-color-text);
+    color: var(--lr-color-text-inverse);
+    font-size: var(--lr-text-xs);
+    font-weight: var(--lr-weight-medium);
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-4px, -50%);
+    transition:
+      opacity var(--lr-duration-fast) var(--lr-ease-standard),
+      transform var(--lr-duration-fast) var(--lr-ease-standard);
+  }
+  .lr-app-side .lr-nav-link:hover .lr-nav-label,
+  .lr-app-side .lr-nav-link:focus-visible .lr-nav-label {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+  .lr-app-side .lr-nav-count {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 var(--lr-space-1);
+  }
+}

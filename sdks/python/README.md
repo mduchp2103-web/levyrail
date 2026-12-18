@@ -203,6 +203,19 @@ are the RFC 9162 functions it uses. It runs the shared cases of
 `tests/contract/fixtures/receipt-anchors/anchors.json`, the same file the TypeScript SDK runs.
 Receipts carry `anchors[]` only once anchoring runs on production.
 
+## Checking an anchor on chain
+
+`levyrail.check_anchor_on_chain(anchor, chain_entry, rpc_url=..., expected_anchor_address=...,
+from_=..., until=None)` reads one entry of `anchor["chains"]` from a JSON-RPC endpoint you choose
+(ADR-023 §4.2) and checks, in order, that the transaction exists and is final, that the anchor
+address you trust sent it in a block inside that address's window (RFC 3339 times), that its data
+is exactly the record of the entry (`evm_anchor_data` on Base, `solana_anchor_memo` on Solana) and
+that it succeeded. It returns a frozen `AnchorChainVerdict`: `result` (`anchored`, `not_found`,
+`not_final`, `wrong_sender`, `wrong_data`, `failed_tx` or `source_error`), and for `anchored` the
+`block_time` and `block`. It only reads, follows no redirect, never takes a URL from the receipt,
+and raises `TypeError` only for arguments out of form. `post` replaces the HTTP call; `timeout` is
+in seconds. The TypeScript SDK's `checkAnchorOnChain` gives the same results.
+
 ## Checks
 
 ```sh

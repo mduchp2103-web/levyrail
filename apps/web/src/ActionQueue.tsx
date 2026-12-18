@@ -5,6 +5,8 @@ import { Link } from "./router.js";
 import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { StatusBadge } from "./ui/Badge.js";
+import { Button } from "./ui/Button.js";
 
 /** `sandbox` on the action status (ADR-014 §2.6); only `true` is a sandbox action. */
 const isSandbox = (a: ActionStatus): boolean => isSandboxFlag(a.sandbox);
@@ -149,13 +151,16 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
                   {a.post_id ?? "none"}
                 </td>
                 <td role="cell" data-label="Authorization">
-                  {a.status.authorization}
+                  {/* The API's word as given; the tone never carries the meaning alone. */}
+                  <StatusBadge status={a.status.authorization} label={a.status.authorization} />
                 </td>
                 <td role="cell" data-label="Execution">
-                  {a.status.execution}
+                  {/* The API's word as given; the tone never carries the meaning alone. */}
+                  <StatusBadge status={a.status.execution} label={a.status.execution} />
                 </td>
                 <td role="cell" data-label="Verification">
-                  {a.status.verification}
+                  {/* The API's word as given; the tone never carries the meaning alone. */}
+                  <StatusBadge status={a.status.verification} label={a.status.verification} />
                 </td>
                 <td role="cell" data-label="Offer ends">
                   {a.expires_at}
@@ -192,14 +197,13 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         </EmptyState>
       )}
       {load === "ready" && cursor !== null && (
-        <button
-          type="button"
+        <Button
           onClick={() => {
             fetchPage(state, cursor);
           }}
         >
           Load more
-        </button>
+        </Button>
       )}
     </section>
   );
