@@ -56,8 +56,16 @@ For one org and one calendar month (UTC, chosen from a list of the last 12):
    (decision of 18 Dec 2026, §8 item 5). `free` is the only plan value today (api-spec §6.5), so
    until paid plans exist every report shows the line.
 
+7. **Verify online** (ADR-031, decision of 18 Dec 2026, levyrail-ops #4 7843798518 item 2): a row
+   whose action is public (a person published its receipt, and it is still eligible) shows a QR
+   and a "Verify online" link to its public receipt page, `<app origin>/r/<public_id>`, which opens
+   without a login. Other rows show neither. One fixed line, above the table: "Links open each
+   receipt as it is now; a receipt withdrawn later no longer opens." The report never publishes
+   anything, and the report itself has no public link.
+
 Not in version 1: several clients in one report, custom colours beyond one accent, scheduled
-e-mail, a signed PDF, a public link (public receipts are after the debut, #278 7413430256).
+e-mail, a signed PDF, a public link **to the report itself** (each published receipt has its own,
+item 7).
 
 ## 3. Branding settings
 
