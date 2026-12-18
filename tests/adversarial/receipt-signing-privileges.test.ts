@@ -15,12 +15,16 @@ describePg("receipt signing permissions (ADR-018a)", () => {
   });
 
   it.each(routines)("grants %s to the worker runtime only", async (routine) => {
+    // The routine's direct EXECUTE grants, its owner aside: a role that only inherits the right
+    // (a member of levyrail_worker, such as another test file's temporary role) is not a grant.
     const { rows } = await pg.adminPool.query<{ role: string }>(
-      `select rolname as role
-         from pg_catalog.pg_roles
-        where left(rolname, length('levyrail_')) = 'levyrail_'
-          and has_function_privilege(rolname, $1, 'EXECUTE')
-        order by rolname`,
+      `select r.rolname as role
+         from pg_catalog.pg_proc p
+         cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+         join pg_catalog.pg_roles r on r.oid = a.grantee
+        where p.oid = $1::regprocedure and a.privilege_type = 'EXECUTE'
+          and a.grantee <> p.proowner
+        order by r.rolname`,
       [routine],
     );
     expect(rows).toEqual([{ role: "levyrail_worker" }]);

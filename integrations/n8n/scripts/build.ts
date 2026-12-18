@@ -11,6 +11,8 @@ const out = join(root, "dist");
 
 export const ENTRIES: Record<string, string> = {
   "nodes/Levyrail/Levyrail.node": "src/nodes/Levyrail/Levyrail.node.ts",
+  "nodes/LevyrailConnector/LevyrailConnector.node":
+    "src/nodes/LevyrailConnector/LevyrailConnector.node.ts",
   "credentials/LevyrailApi.credentials": "src/credentials/LevyrailApi.credentials.ts",
 };
 
