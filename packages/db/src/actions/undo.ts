@@ -153,6 +153,11 @@ class PolicyMoved extends Error {}
  * The database checks the copied scope, the original's state and one live undo again at insert
  * (0145, 0146); `actions_one_live_undo` and `actions_one_open_per_post` are answered by name.
  * Nothing is written on the original (§2.7). Run inside `withOrg` (READ COMMITTED).
+ * Left to the caller, which the route does before this runs:
+ * - the claim of the request's key in `idempotency_keys`: a person's two concurrent requests with
+ *   one key for originals of two agents are two rows here (the unique key includes the agent);
+ * - the kill switch of the calling key: only the original's key and the org are checked here;
+ * - an agent key that starts with `user:` is refused (#1647); the CHECK of 0145 refuses it too.
  */
 export async function proposeUndo(
   db: Db,
@@ -188,7 +193,11 @@ export async function proposeUndo(
           eq(actions.orgId, orgId),
           eq(actions.idempotencyKey, storedKey),
           principal.kind === "agent"
-            ? eq(actions.agentId, principal.agentId)
+            ? and(
+                eq(actions.agentId, principal.agentId),
+                // A sandbox key never sees a real action, nor a real key a sandbox one (ADR-014).
+                eq(actions.sandbox, principal.sandbox === true),
+              )
             : eq(actions.proposedByUserId, principal.userId),
         ),
       );
@@ -276,7 +285,7 @@ export async function proposeUndo(
       const dbNow = new Date(Number((rows[0] as { ms: number | string }).ms));
       const evaluated = evaluateStored(
         version?.document ?? null,
-        { kind: "managed_cms", site_base_url: site.baseUrl },
+        { kind: "managed_cms", site_base_url: site.baseUrl, action_type: "cms.unpublish_post" },
         dbNow,
       );
       // §2.4: an undo always needs a person's approval; ALLOW does not apply. The matched rules and

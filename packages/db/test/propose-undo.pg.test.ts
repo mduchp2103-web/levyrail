@@ -15,17 +15,18 @@ import {
   actionEvents,
   actionSnapshots,
   actions,
-  costReservations,
   insertPolicyVersion,
   jobs,
   modelOperations,
   proposeUndo,
+  readActionsForPreview,
   recordVerification,
   setKillSwitch,
   users,
   withOrg,
 } from "../src/index.js";
 import { T0, authorize, hex, queue, workflow } from "./action-fixtures.js";
+import type { Db } from "../src/index.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 import { type Action, HOUR, type UndoTenant, undoFixtures } from "./undo-fixtures.js";
 
@@ -109,6 +110,13 @@ describePg("proposing the undo of a published post (real Postgres)", () => {
   });
   const undo = (t: UndoTenant, p: UndoPrincipal, i: ProposeUndoInput) =>
     withOrg(pgx.app, t.org, (tx) => proposeUndo(tx, p, i, NOW));
+  /** The text of a drizzle `sql` value, enough to tell one statement from another. */
+  const sqlText = (q: unknown): string =>
+    ((q as { queryChunks?: unknown[] }).queryChunks ?? [])
+      .map((c) => ((c as { value?: unknown } | null)?.value ?? []) as unknown)
+      .flat()
+      .filter((x): x is string => typeof x === "string")
+      .join("");
   const events = async (id: string) =>
     (await pgx.admin.select().from(actionEvents).where(eq(actionEvents.actionId, id))).length;
   const refused = async (p: Promise<unknown>) => {
@@ -178,8 +186,50 @@ describePg("proposing the undo of a published post (real Postgres)", () => {
       "idempotency_conflict",
       null,
     ]);
-    // A second key for the same original: the live undo answers (§2.3), by constraint name.
+    // The same agent's sandbox key with the same key and input is not answered with the real undo.
+    const sbx: UndoPrincipal = {
+      kind: "agent",
+      orgId: ten.A.org,
+      agentId: ten.A.agent,
+      sandbox: true,
+    };
+    expect(await refused(undo(ten.A, sbx, input(o, "u1")))).toEqual(["not_found", null]);
+    // A second key for the same original: the live undo answers (§2.3). It is still open on the
+    // post, so the open-per-post index meets it first and the live undo is named.
     expect(await refused(undo(ten.A, agent(ten.A), input(o, "u2")))).toEqual(["undo_exists", null]);
+    // Expiry: not in the past, not past the org's limit; neither is written.
+    const late = {
+      expiresAt: new Date(NOW.getTime() + 2 * HOUR),
+      maxExpiresAt: new Date(NOW.getTime() + HOUR),
+    };
+    const b2 = await published(ten.B);
+    expect(await refused(undo(ten.B, agent(ten.B), input(b2, "e1", { expiresAt: NOW })))).toEqual([
+      "expired",
+      null,
+    ]);
+    expect(await refused(undo(ten.B, agent(ten.B), input(b2, "e2", late)))).toEqual([
+      "expired",
+      null,
+    ]);
+    expect(
+      (await pgx.admin.select().from(actions).where(eq(actions.undoesActionId, b2.id))).length,
+    ).toBe(0);
+  });
+
+  it("a closed undo that is still live: its own index (0146) answers undo_exists", async () => {
+    const t = await fx.undoTenant("PuLive");
+    const o = await published(t);
+    const r = await undo(t, agent(t), input(o, "l1"));
+    const u = await fx.read(r.actionId);
+    await withOrg(pgx.app, t.org, async (tx) => {
+      await authorize(tx, t, u);
+      await queue(tx, t, u);
+    });
+    await fx.event(t, u.id, "execution", "QUEUED", "DISPATCHING");
+    await fx.event(t, u.id, "execution", "DISPATCHING", "SUCCEEDED");
+    expect((await fx.read(u.id)).executionStatus).toBe("SUCCEEDED");
+    expect(await refused(undo(t, agent(t), input(o, "l2")))).toEqual(["undo_exists", null]);
+    expect(await refused(undo(t, person(t), input(o, "l3")))).toEqual(["undo_exists", null]);
   });
 
   it("not found: another org's action, another agent's, or a real action for a sandbox key", async () => {
@@ -208,8 +258,10 @@ describePg("proposing the undo of a published post (real Postgres)", () => {
     // The agent's key and the person's are the same text, in two namespaces.
     const byAgent = await undo(ten.B, agent(ten.B), input(o, "same"));
     const shared = await published(ten.B);
+    const sharedEvents = await events(shared.id);
     const byPerson = await undo(ten.B, person(ten.B), input(shared, "same"));
     expect(byPerson.created).toBe(true);
+    expect(await events(shared.id)).toBe(sharedEvents);
     expect(byPerson.actionId).not.toBe(byAgent.actionId);
     const p = await fx.read(byPerson.actionId);
     expect([p.proposedByUserId, p.idempotencyKey, p.agentId, p.apiKeyId]).toEqual([
@@ -223,6 +275,9 @@ describePg("proposing the undo of a published post (real Postgres)", () => {
     expect((await undo(ten.B, person(ten.B), input(shared, "same"))).actionId).toBe(
       byPerson.actionId,
     );
+    expect(
+      await refused(undo(ten.B, person(ten.B), input(shared, "same", { summary: "other" }))),
+    ).toEqual(["idempotency_conflict", null]);
     // A viewer may not propose (ADR-017 §2.6), checked here, not only in the route.
     await pgx.admin.update(users).set({ role: "viewer" }).where(eq(users.id, ten.B.user2));
     const v = await published(ten.B);
@@ -362,71 +417,169 @@ describePg("proposing the undo of a published post (real Postgres)", () => {
     expect((await undo(t, agent(t), input(o, "k5"))).created).toBe(true);
   });
 
-  it("the cost and quota path of a forward publish: no budget row, one quota unit; a used-up quota refuses", async () => {
-    const t = ten.A;
+  it("the cost and quota path of a forward publish: no budget row, one quota unit; a replay or a refusal takes none; a used-up quota refuses", async () => {
+    const t = await fx.undoTenant("PuQuota");
+    const counts = async () =>
+      queryRows<{ ops: string; held: string; used: string }>(
+        pgx.admin,
+        sql`select (select count(*) from model_operations where org_id = ${t.org})::text as ops,
+          (select count(*) from cost_reservations where org_id = ${t.org})::text as held,
+          (select coalesce(sum(actions), 0) from org_daily_usage where org_id = ${t.org})::text as used`,
+      );
     const o = await published(t);
+    const before = await counts();
     const r = await undo(t, agent(t), input(o, "q1", { dailyActionLimit: 10_000 }));
-    for (const id of [o.id, r.actionId]) {
-      expect(
-        await pgx.admin.select().from(modelOperations).where(eq(modelOperations.actionId, id)),
-      ).toEqual([]);
-    }
-    const held = await pgx.admin.select().from(costReservations);
-    expect(held.filter((h) => [o.id, r.actionId].includes(h.operationId))).toEqual([]);
+    expect(await counts()).toEqual([{ ...before[0], used: String(Number(before[0]?.used) + 1) }]);
+    expect(
+      await pgx.admin
+        .select()
+        .from(modelOperations)
+        .where(eq(modelOperations.actionId, r.actionId)),
+    ).toEqual([]);
+    const after = await counts();
+    // A replay and a refused undo (a second key while one is live) take no unit.
+    await undo(t, agent(t), input(o, "q1", { dailyActionLimit: 10_000 }));
+    expect(await refused(undo(t, agent(t), input(o, "q2", { dailyActionLimit: 10_000 })))).toEqual([
+      "undo_exists",
+      null,
+    ]);
+    expect(await counts()).toEqual(after);
     const o2 = await published(t);
-    expect(await refused(undo(t, agent(t), input(o2, "q2", { dailyActionLimit: 0 })))).toEqual([
+    expect(await refused(undo(t, agent(t), input(o2, "q3", { dailyActionLimit: 0 })))).toEqual([
       "quota_exceeded",
       null,
     ]);
+    expect(await counts()).toEqual(after);
   });
 
-  it("policy: ALLOW becomes REQUIRE_APPROVAL with its rules kept; DENY closes the undo (§2.4, D-u2)", async () => {
-    // Own orgs: a policy binds every later action of its org.
-    for (const [name, decision] of [
-      ["PuAllow", "ALLOW"],
-      ["PuDeny", "DENY"],
-    ] as const) {
-      const t = await fx.undoTenant(name);
-      const o = await published(t);
-      const v = await withOrg(pgx.app, t.org, (tx) =>
+  it("policy: the undo is decided as cms.unpublish_post; ALLOW becomes REQUIRE_APPROVAL with its rules kept; DENY closes it (§2.4, D-u2)", async () => {
+    const t = await fx.undoTenant("PuPolicy");
+    let n = 0;
+    const policy = (rules: unknown[]) =>
+      withOrg(pgx.app, t.org, (tx) =>
         insertPolicyVersion(tx, {
           orgId: t.org,
-          document:
-            decision === "ALLOW"
-              ? {
-                  schema: "levyrail.policy.v1",
-                  default: "REQUIRE_APPROVAL",
-                  rules: [
-                    {
-                      id: "allow-publish",
-                      effect: "ALLOW",
-                      when: { action_type: ["cms.publish_post"] },
-                    },
-                  ],
-                }
-              : { schema: "levyrail.policy.v1", default: "DENY", rules: [] },
-          documentHash: hex(`policy:${name}`),
+          document: { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules },
+          documentHash: hex(`policy:PuPolicy:${++n}`),
           createdByUserId: t.user,
         }),
       );
-      const r = await undo(t, agent(t), input(o, "p1"));
-      const u = await fx.read(r.actionId);
-      if (decision === "ALLOW") {
-        expect(r.decision).toBe("REQUIRE_APPROVAL");
-        expect([u.policyDecision, u.policyVersion, u.authorizationStatus]).toEqual([
-          "REQUIRE_APPROVAL",
-          v.version,
-          "PENDING",
-        ]);
-      } else {
-        expect(r.decision).toBe("DENY");
-        expect([u.policyDecision, u.authorizationStatus]).toEqual(["DENY", "DENIED"]);
-        const denied = await pgx.admin
-          .select()
-          .from(actionEvents)
-          .where(and(eq(actionEvents.actionId, u.id), eq(actionEvents.toStatus, "DENIED")));
-        expect(denied).toHaveLength(1);
-      }
-    }
+    const rule = (id: string, effect: string, type: string) => ({
+      id,
+      effect,
+      when: { action_type: [type] },
+    });
+    // The originals first: the fixture's rows carry no policy version.
+    const [o1, o2, o3] = [await published(t), await published(t), await published(t)];
+    // A rule on the forward type does not decide the undo, and the reverse.
+    await policy([rule("no-publish", "DENY", "cms.publish_post")]);
+    const r1 = await undo(t, agent(t), input(o1, "p1"));
+    expect(r1.decision).toBe("REQUIRE_APPROVAL");
+    expect((await fx.read(r1.actionId)).policyMatchedRules).toEqual([]);
+    // ALLOW on the undo's type: still approval, the matched rule kept.
+    const v = await policy([rule("allow-undo", "ALLOW", "cms.unpublish_post")]);
+    const r2 = await undo(t, agent(t), input(o2, "p2"));
+    const u2 = await fx.read(r2.actionId);
+    expect(r2.decision).toBe("REQUIRE_APPROVAL");
+    expect([
+      u2.policyDecision,
+      u2.policyVersion,
+      u2.authorizationStatus,
+      u2.policyMatchedRules,
+    ]).toEqual(["REQUIRE_APPROVAL", v.version, "PENDING", ["allow-undo"]]);
+    // DENY on the undo's type: closed in the same transaction, with its event.
+    await policy([rule("no-undo", "DENY", "cms.unpublish_post")]);
+    const before = await events(o3.id);
+    const r3 = await undo(t, agent(t), input(o3, "p3"));
+    const u3 = await fx.read(r3.actionId);
+    expect(r3.decision).toBe("DENY");
+    expect([u3.policyDecision, u3.authorizationStatus, u3.policyMatchedRules]).toEqual([
+      "DENY",
+      "DENIED",
+      ["no-undo"],
+    ]);
+    expect(u3.closedAt).not.toBeNull();
+    const denied = await pgx.admin
+      .select()
+      .from(actionEvents)
+      .where(and(eq(actionEvents.actionId, u3.id), eq(actionEvents.toStatus, "DENIED")));
+    expect(denied).toHaveLength(1);
+    expect(denied[0]?.data).toMatchObject({ decision: "DENY", matched_rules: ["no-undo"] });
+    expect(await events(o3.id)).toBe(before);
+    // The preview reads the undo rows as their own type, as the proposal did.
+    const preview = await withOrg(pgx.app, t.org, (tx) =>
+      readActionsForPreview(tx, { orgId: t.org, days: 7, limit: 100 }),
+    );
+    const subjects = preview.filter((a) => a.type === "cms.unpublish_post").map((a) => a.subject);
+    expect(subjects).toHaveLength(3);
+    for (const x of subjects) expect(x).toMatchObject({ action_type: "cms.unpublish_post" });
+    // A denied undo is not live: under a later policy a new key proposes again.
+    await policy([]);
+    expect((await undo(t, agent(t), input(o3, "p4"))).created).toBe(true);
+  });
+
+  it("race: a policy published between the read and the insert is retried once, then policy_changed; one key at once is one undo", async () => {
+    const t = await fx.undoTenant("PuRace");
+    let n = 0;
+    const publish = () =>
+      withOrg(pgx.app, t.org, (tx) =>
+        insertPolicyVersion(tx, {
+          orgId: t.org,
+          document: { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules: [] },
+          documentHash: hex(`policy:PuRace:${++n}`),
+          createdByUserId: t.user,
+        }),
+      );
+    const [o, o2, o3] = [await published(t), await published(t), await published(t)];
+    await publish();
+    // Publishes on another connection when the proposal asks for the database clock, which it
+    // does after reading the policy and before the insert: the insert then names a stale version.
+    let publishes = 0;
+    const racing =
+      (times: number) =>
+      (db: Db): Db =>
+        new Proxy(db, {
+          get(target, prop, receiver) {
+            if (prop === "transaction")
+              return (fn: (inner: Db) => Promise<unknown>, ...rest: unknown[]) =>
+                (target.transaction as (...a: unknown[]) => Promise<unknown>)(
+                  (inner: Db) => fn(racing(times)(inner)),
+                  ...rest,
+                );
+            if (prop === "execute")
+              return async (...args: unknown[]) => {
+                if (publishes < times && sqlText(args[0]).includes("clock_timestamp")) {
+                  publishes++;
+                  await publish();
+                }
+                return (target.execute as (...a: unknown[]) => Promise<unknown>)(...args);
+              };
+            const v: unknown = Reflect.get(target, prop, receiver);
+            return typeof v === "function" ? (v.bind(target) as unknown) : v;
+          },
+        });
+    const run = (k: string, times: number) =>
+      withOrg(pgx.app, t.org, (tx) => proposeUndo(racing(times)(tx), agent(t), input(o, k), NOW));
+    const lost = await run("r1", 99).catch((e: unknown) => e);
+    expect(publishes).toBe(2);
+    expect((lost as { code?: string }).code).toBe("policy_changed");
+    expect(
+      (await pgx.admin.select().from(actions).where(eq(actions.undoesActionId, o.id))).length,
+    ).toBe(0);
+    publishes = 0;
+    const won = await run("r2", 1);
+    expect(publishes).toBe(1);
+    expect((await fx.read(won.actionId)).policyVersion).toBe(n);
+    // A second original: the same key four times at once is one undo; four keys are one undo.
+    const same = await Promise.all(
+      Array.from({ length: 4 }, () => undo(t, agent(t), input(o2, "same"))),
+    );
+    expect(new Set(same.map((x) => x.actionId)).size).toBe(1);
+    expect(same.filter((x) => x.created)).toHaveLength(1);
+    const keys = await Promise.all(
+      ["k1", "k2", "k3", "k4"].map((k) => refused(undo(t, agent(t), input(o3, k)))),
+    );
+    expect(keys.filter(([c]) => c === "proposed")).toHaveLength(1);
+    expect(keys.filter(([c]) => c === "undo_exists")).toHaveLength(3);
   });
 });
