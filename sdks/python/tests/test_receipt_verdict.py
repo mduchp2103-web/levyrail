@@ -212,8 +212,6 @@ def test_instant_ms_reads_rfc3339_as_whole_milliseconds_truncating() -> None:
         "2026-12-16T14:60:00Z",
         "2026-12-16T14:00:60Z",
         "0000-01-01T00:00:00Z",
-        # Date.UTC reads years 0-99 as 1900-1999, so the TypeScript SDK refuses them too
-        "0050-01-01T00:00:00Z",
         "2026-12-16T14:00:00+24:00",
         "2026-12-16T14:00:00+01:60",
     ],

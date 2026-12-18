@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it } from "vitest";
 import { Sidebar } from "../src/ui/Sidebar.js";
 import { TopBar } from "../src/ui/TopBar.js";
+import { initials, WorkspaceSwitcher } from "../src/ui/WorkspaceSwitcher.js";
 
 afterEach(cleanup);
 
@@ -168,6 +169,51 @@ describe("Sidebar, every modified or non-left click", () => {
   });
 });
 
+describe("Sidebar rail tooltips (WCAG 1.4.13)", () => {
+  it("Escape hides the tooltips until the focus or the pointer moves on", () => {
+    render(<Sidebar brand="Levyrail" sections={SECTIONS} />);
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    const report = screen.getByRole("link", { name: "Report" });
+    fireEvent.keyDown(report, { key: "Escape" });
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(true);
+    fireEvent.focusIn(screen.getByRole("link", { name: "Approvals" }));
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(false);
+    fireEvent.keyDown(report, { key: "Escape" });
+    fireEvent.pointerOver(screen.getByRole("link", { name: "Approvals" }));
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(false);
+  });
+
+  it("after Escape, the pointer moving within the same link keeps them hidden; another link shows them", () => {
+    render(<Sidebar brand="Levyrail" sections={SECTIONS} />);
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    const report = screen.getByRole("link", { name: "Report" });
+    const label = report.querySelector(".lr-nav-label");
+    fireEvent.pointerOver(report);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.pointerOver(label ?? report);
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(true);
+    fireEvent.pointerOver(screen.getByRole("link", { name: "Approvals" }));
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(false);
+  });
+
+  it("Escape hides them while only the pointer rests on one (the focus elsewhere)", () => {
+    render(<Sidebar brand="Levyrail" sections={SECTIONS} />);
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(true);
+  });
+
+  it("shell.css: hushed tooltips are hidden; a tooltip can be hovered (no gap, takes the pointer)", () => {
+    const css = read("shell.css");
+    const rail = css.slice(css.indexOf("@media (min-width: 960px) and (max-width: 1099px)"));
+    expect(rail).toMatch(/\.lr-sidebar-nav--hush[^{]*\.lr-nav-label\s*\{[^}]*opacity:\s*0/);
+    const label = /\.lr-app-side \.lr-nav-label\s*\{([^}]*)\}/.exec(rail)?.[1] ?? "";
+    expect(label).toMatch(/left:\s*100%/);
+    expect(label).not.toMatch(/visibility|display:\s*none/); // it stays the link's name
+    expect(rail).toMatch(/:focus-visible \.lr-nav-label\s*\{[^}]*pointer-events:\s*auto/);
+  });
+});
+
 describe("TopBar", () => {
   it("the menu button says whether the drawer is open and which nav it controls", () => {
     let toggled = 0;
@@ -191,7 +237,159 @@ describe("TopBar", () => {
   });
 });
 
-describe.each(["shell.css"])("%s", (file) => {
+describe("TopBar, spec v1", () => {
+  it("a breadcrumb: the trail as links, the current page last and marked", () => {
+    render(<TopBar title="Webhooks" breadcrumb={[{ href: "/settings", label: "Settings" }]} />);
+    const trail = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(trail).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe(
+      "/settings",
+    );
+    const items = within(trail).getAllByRole("listitem");
+    expect(items.at(-1)?.textContent).toBe("Webhooks");
+    expect(items.at(-1)?.querySelector("[aria-current='page']")).not.toBeNull();
+  });
+
+  it("the environment is a pill with its word", () => {
+    render(<TopBar title="Overview" environment={{ label: "Sandbox", tone: "info" }} />);
+    const pill = screen.getByText("Sandbox");
+    expect(pill.closest(".lr-badge")?.classList.contains("lr-badge--info")).toBe(true);
+  });
+
+  it("the kill switch is always a named danger button that asks the caller (a confirm sheet)", () => {
+    let pressed = 0;
+    render(
+      <TopBar
+        title="Overview"
+        killSwitch={{
+          onPress: () => {
+            pressed++;
+          },
+        }}
+      />,
+    );
+    const kill = screen.getByRole("button", { name: "Kill switch" });
+    expect(kill.className).toContain("lr-btn--danger");
+    expect(kill.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(kill);
+    expect(pressed).toBe(1);
+  });
+
+  it("when the kill switch is on, the button says so", () => {
+    render(<TopBar title="Overview" killSwitch={{ onPress: () => undefined, on: true }} />);
+    expect(screen.getByRole("button", { name: "Kill switch is on" })).toBeTruthy();
+  });
+
+  it("the account menu sits at the end", () => {
+    render(<TopBar title="Overview" account={<button type="button">Account</button>} />);
+    const bar = screen.getByRole("button", { name: "Account" }).closest(".lr-topbar");
+    expect(bar?.lastElementChild?.contains(screen.getByRole("button", { name: "Account" }))).toBe(
+      true,
+    );
+  });
+});
+
+const SPACES = [
+  { id: "a", name: "Acme Bakery", detail: "acme.example" },
+  { id: "b", name: "Blue river studio" },
+];
+
+describe("WorkspaceSwitcher", () => {
+  it("initials: up to two letters, upper case", () => {
+    expect(initials("Acme Bakery")).toBe("AB");
+    expect(initials("  blue  river studio ")).toBe("BR");
+    expect(initials("x")).toBe("X");
+  });
+
+  it("names the current workspace; opens on the current one; Escape closes it and returns the focus", () => {
+    render(<WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={() => undefined} />);
+    const button = screen.getByRole("button", { name: /Workspace: Acme Bakery/ });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    const panel = screen.getByRole("group", { name: "Workspaces" });
+    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: /Acme Bakery/ }));
+    expect(document.activeElement?.getAttribute("aria-current")).toBe("true");
+    fireEvent.keyDown(document.activeElement ?? panel, { key: "Escape" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("choosing another workspace calls onSelect once; choosing the current one does not", () => {
+    const chosen: string[] = [];
+    render(
+      <WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={(id) => chosen.push(id)} />,
+    );
+    const button = screen.getByRole("button", { name: /Workspace:/ });
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: /Acme Bakery, acme\.example/ }));
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: /Blue river studio/ }));
+    expect(chosen).toEqual(["b"]);
+  });
+
+  it("a press outside closes it", () => {
+    render(
+      <>
+        <p>Outside</p>
+        <WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={() => undefined} />
+      </>,
+    );
+    const button = screen.getByRole("button", { name: /Workspace:/ });
+    fireEvent.click(button);
+    fireEvent.pointerDown(screen.getByText("Outside"));
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("Tab out of the open panel closes it; moving within it does not", () => {
+    render(
+      <>
+        <WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={() => undefined} />
+        <a href="/next">Next</a>
+      </>,
+    );
+    const button = screen.getByRole("button", { name: /Workspace:/ });
+    fireEvent.click(button);
+    const panel = screen.getByRole("group", { name: "Workspaces" });
+    const [first, second] = within(panel).getAllByRole("button");
+    fireEvent.blur(first ?? panel, { relatedTarget: second });
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.blur(second ?? panel, { relatedTarget: screen.getByRole("link", { name: "Next" }) });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("WorkspaceSwitcher in the Sidebar", () => {
+  it("sits in the workspace slot, under the brand and above the sections", () => {
+    render(
+      <Sidebar
+        brand="Levyrail"
+        workspace={
+          <WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={() => undefined} />
+        }
+        sections={SECTIONS}
+      />,
+    );
+    const button = screen.getByRole("button", { name: /Workspace: Acme Bakery/ });
+    const slot = button.closest(".lr-sidebar-workspace");
+    expect(slot).not.toBeNull();
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    expect(slot?.compareDocumentPosition(nav) === Node.DOCUMENT_POSITION_FOLLOWING).toBe(true);
+  });
+
+  it("switcher.css: full width in the column; in the rail the avatar alone, the name kept, the panel beside it", () => {
+    const css = read("switcher.css");
+    expect(css).toMatch(
+      /\.lr-sidebar-workspace \.lr-switcher-button\.lr-switcher-button\s*\{[^}]*width:\s*100%/,
+    );
+    const rail = css.slice(css.indexOf("@media (min-width: 960px) and (max-width: 1099px)"));
+    expect(rail.length).toBeGreaterThan(60);
+    expect(rail).toMatch(/\.lr-app-side \.lr-switcher-name[^{]*\{[^}]*clip-path:\s*inset\(50%\)/);
+    expect(rail).not.toMatch(/display:\s*none|visibility:\s*hidden/);
+    expect(rail).toMatch(/\.lr-app-side \.lr-switcher-panel\s*\{[^}]*left:\s*calc\(100%/);
+  });
+});
+
+describe.each(["shell.css", "switcher.css"])("%s", (file) => {
   const css = read(file);
   it("reads tokens only: no raw colour", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);

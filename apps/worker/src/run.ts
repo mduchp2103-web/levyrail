@@ -16,6 +16,7 @@ import {
   httpRequestAdapter,
 } from "@levyrail/actions-core";
 import {
+  discordPostMessageAdapter,
   gmailSendMessageAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
@@ -26,6 +27,9 @@ import {
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
+  teamsPostMessageAdapter,
+  woocommerceCreateProductAdapter,
+  woocommerceRefundOrderAdapter,
 } from "@levyrail/connectors-verified";
 import {
   type ClaimedJob,
@@ -132,7 +136,11 @@ export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   shopifyPublishProductAdapter,
   shopifyPublishArticleAdapter,
   slackPostMessageAdapter,
+  discordPostMessageAdapter,
+  teamsPostMessageAdapter,
   gmailSendMessageAdapter,
+  woocommerceRefundOrderAdapter,
+  woocommerceCreateProductAdapter,
   customAdapter,
 ]);
 

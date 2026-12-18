@@ -105,6 +105,7 @@
   padding: var(--lr-space-5);
 }
 .lr-sheet-foot {
+  margin-top: auto; /* at the foot of a full-height panel, with or without a body */
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;

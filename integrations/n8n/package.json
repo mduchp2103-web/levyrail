@@ -14,6 +14,8 @@
     "@levyrail/sdk": "workspace:*"
   },
   "devDependencies": {
+    "@levyrail/connectors-verified": "workspace:*",
+    "@levyrail/contracts": "workspace:*",
     "esbuild": "0.28.2",
     "n8n-workflow": "2.48.2",
     "zod": "3.25.76"
@@ -30,7 +32,8 @@
       "dist/credentials/LevyrailApi.credentials.js"
     ],
     "nodes": [
-      "dist/nodes/Levyrail/Levyrail.node.js"
+      "dist/nodes/Levyrail/Levyrail.node.js",
+      "dist/nodes/LevyrailConnector/LevyrailConnector.node.js"
     ]
   }
 }

@@ -1,4 +1,13 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
 import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
@@ -40,7 +49,14 @@ import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
 import { createOnboardingApi } from "./onboarding.js";
-import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
+import {
+  createPolicyApi,
+  createPolicySaveApi,
+  type PolicyApi,
+  type PolicyPublishApi,
+} from "./policy.js";
+import type { PolicySaveApi } from "./policy-save.js";
+import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
@@ -56,6 +72,7 @@ import { createResolutionApi, type ResolutionApi } from "./resolution.js";
 import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
+
 import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
 import { WebhookEndpoints } from "./WebhookEndpoints.js";
@@ -74,6 +91,9 @@ import {
   VERIFIED_RATE_PAGE,
   verifiedRateOn,
 } from "./verified-rate.js";
+
+/** Only this page carries the contract package (its catalog and `describePolicy`). */
+const PolicyTemplatesPage = lazy(() => import("./PolicyTemplatesPage.js"));
 
 const CHANNEL = "levyrail-session";
 
@@ -183,6 +203,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createBudgetApi(api),
       ...createResolutionApi(api),
       ...createPolicyApi(api),
+      ...createPolicySaveApi(api),
       ...createPolicyPreviewApi(api),
       ...createPublicationApi(api),
       ...createEmailCheckApi(api),
@@ -489,6 +510,11 @@ export function App({ client, humanCheck }: AppProps) {
               <li>
                 <Link to="/policy">Policy</Link>
               </li>
+              {templatesOn() && (
+                <li>
+                  <Link to={TEMPLATES_PATH}>Policy templates</Link>
+                </li>
+              )}
               <li>
                 <Link to="/budget">Budget</Link>
               </li>
@@ -582,6 +608,7 @@ function route(
     ResolutionApi &
     PolicyApi &
     PolicyPublishApi &
+    PolicySaveApi &
     PolicyPreviewApi &
     PublicationApi &
     EmailCheckApi &
@@ -615,6 +642,12 @@ function route(
   if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
+  if (path === TEMPLATES_PATH && templatesOn())
+    return (
+      <Suspense fallback={<Loading>Loading the templates…</Loading>}>
+        <PolicyTemplatesPage api={api} />
+      </Suspense>
+    );
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
   if (path === REPORT_PATH)
     return <Report api={api} branding={api} exporter={{ api, role: sessionRole(session) }} />;

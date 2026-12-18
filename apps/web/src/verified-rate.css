@@ -1,0 +1,14 @@
+/* Verified rate: prose at a readable measure (spec v1, 70ch); the period and the table in a Card. */
+.verified-rate-intro {
+  max-width: 70ch;
+}
+
+/* A flush card's own states (loading, failed, empty) keep the card's inner spacing. */
+.verified-rate-page .lr-card--flush .lr-card-body > :not(.lr-table-frame) {
+  margin: var(--lr-space-4);
+}
+
+/* The card's title and its Period control share one line (C12's nit on #1685). */
+.verified-rate-page .lr-card-head {
+  align-items: center;
+}

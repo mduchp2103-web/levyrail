@@ -132,7 +132,7 @@ describe("template review: shown before any save (AC-S3)", () => {
     expect(screen.getAllByRole("listitem").map((l) => l.textContent)).toEqual(
       expect.arrayContaining(["no-shop", "ask-cms"]),
     );
-    expect(text()).toContain("4 decided ALLOW then, REQUIRE_APPROVAL under the new policy");
+    expect(text()).toContain("4 actions: allowed then, would ask a person under the new policy");
     expect(text()).toContain("Every other kind of action is denied.");
     expect(text()).toContain("applies to new actions only");
     expect(previewPolicy).toHaveBeenCalledWith(WP.document, 30);

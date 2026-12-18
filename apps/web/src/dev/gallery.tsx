@@ -7,7 +7,11 @@ import "./gallery.css";
 import { Badge, StatusBadge } from "../ui/Badge.js";
 import { Button, buttonClass } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
+import { Checklist } from "../ui/Checklist.js";
+import { EmptyState } from "../ui/EmptyState.js";
 import { Skeleton } from "../ui/Skeleton.js";
+import { Sparkline } from "../ui/Sparkline.js";
+import { StatCard } from "../ui/StatCard.js";
 import { Table } from "../ui/Table.js";
 import { Sheet } from "../ui/Sheet.js";
 import { ToastProvider, useToast } from "../ui/Toast.js";
@@ -149,6 +153,60 @@ function Panel({ dark }: { dark: boolean }) {
         ))}
         <Badge tone="info">Sandbox</Badge>
       </div>
+      <div className="gallery-stats">
+        <StatCard
+          label="Actions"
+          value="128"
+          hint="last 7 days"
+          trend={
+            <Sparkline
+              values={[9n, 14n, 12n, 20n, 18n, 25n, 30n]}
+              label="Actions, last 7 days: 9 to 30"
+            />
+          }
+        />
+        <StatCard
+          label="Verified"
+          value="94%"
+          hint="checked at the source"
+          trend={
+            <Sparkline
+              values={[90n, 92n, 91n, 95n, 93n, 94n, 94n]}
+              label="Verified, last 7 days: 90% to 94%"
+            />
+          }
+        />
+        <StatCard label="Waiting for you" value="3" hint="oldest 2 hours ago" />
+        <StatCard label="Spent" value={null} hint="of 50.00 USD budget" />
+        <StatCard label="Loading" value={undefined} />
+      </div>
+      <div className="gallery-grid">
+        <Checklist
+          title="Set up"
+          steps={[
+            { id: "key", label: "Create an API key", done: true },
+            {
+              id: "site",
+              label: "Connect a WordPress site",
+              done: false,
+              action: (
+                <a className={buttonClass("primary", "sm")} href="#connect">
+                  Connect
+                </a>
+              ),
+            },
+            { id: "policy", label: "Choose who approves", done: false },
+            { id: "action", label: "Send a first action", done: false },
+          ]}
+        />
+        <Card title="Recent receipts">
+          <EmptyState
+            art="receipt"
+            message="No receipts yet. The first appears when an agent's action has ended and been checked."
+            action={<Button>Connect an agent</Button>}
+          />
+        </Card>
+      </div>
       <div className="gallery-grid">
         <Card
           title="Actions today"
@@ -170,6 +228,16 @@ function Panel({ dark }: { dark: boolean }) {
           columns={COLUMNS}
           rows={ROWS}
           rowKey={(r) => r.id}
+        />
+      </Card>
+      <Card title="Reading again (busy, rows kept)" padding="flush">
+        <Table
+          caption="Reading again"
+          captionHidden
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(r) => r.id}
+          busy
         />
       </Card>
       <Card title="Stacked on a phone" padding="flush">
