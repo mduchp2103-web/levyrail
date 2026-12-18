@@ -123,6 +123,8 @@ export class FakeStore implements WoocommerceConnectStore {
     if (orgId !== f.orgId) throw new Error("the account is not for the org of the flow");
     this.flows.delete(input.stateHash);
     if (!this.allowed(f)) return Promise.resolve("not_allowed");
+    // connector_accounts_label (0059): 1 to 80 characters.
+    if (input.label.length < 1 || input.label.length > 80) throw new Error("label check");
     if (this.liveAccount(f.orgId, f.host)) return Promise.resolve("connector_exists");
     this.accounts.push({
       id: input.accountId,

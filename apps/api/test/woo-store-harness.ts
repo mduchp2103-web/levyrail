@@ -46,7 +46,7 @@ const denied = (accept: string | null, url: string, got: string | undefined): Re
     : null;
 
 /** A test certificate for both store names, and its key. */
-export function makeCert(): { cert: string; key: string } {
+export function makeCert(extraHosts: readonly string[] = []): { cert: string; key: string } {
   const dir = mkdtempSync(join(tmpdir(), "levyrail-woo-"));
   try {
     execFileSync(
@@ -62,7 +62,7 @@ export function makeCert(): { cert: string; key: string } {
         "-subj",
         "/CN=levyrail-test",
         "-addext",
-        `subjectAltName=DNS:${HOST_A},DNS:${HOST_B}`,
+        `subjectAltName=${[HOST_A, HOST_B, ...extraHosts].map((h) => `DNS:${h}`).join(",")}`,
         "-keyout",
         join(dir, "key.pem"),
         "-out",

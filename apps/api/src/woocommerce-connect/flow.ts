@@ -105,6 +105,14 @@ export type StartResult =
 
 const APP_NAME = "Levyrail";
 
+/**
+ * The account's label: the store's host, at most 80 characters (`connector_accounts_label`, 0059).
+ * A host is up to 200; a longer one is cut to 79 characters and an ellipsis. The full host stays in
+ * the account's `host`.
+ */
+export const accountLabel = (host: string): string =>
+  host.length <= 80 ? host : `${host.slice(0, 79)}…`;
+
 /** The network settings with the deployment's own hosts, which the checks refuse again themselves. */
 const networkOf = (deps: WoocommerceConnectDeps): StoreNetwork =>
   deps.ownHosts === undefined ? deps.network : { ...deps.network, ownHosts: deps.ownHosts };
@@ -299,7 +307,7 @@ export async function finishReturn(
     const outcome = await deps.store.complete(flow.orgId, {
       stateHash,
       accountId,
-      label: taken.host,
+      label: accountLabel(taken.host),
       sealed,
     });
     if (outcome === "connected") return { kind: "connected" };
