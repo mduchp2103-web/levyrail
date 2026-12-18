@@ -1002,6 +1002,41 @@
       "when": 1797570382148,
       "tag": "0142_woocommerce_account",
       "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1797572448424,
+      "tag": "0143_woocommerce_connect",
+      "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1797583798834,
+      "tag": "0144_webhook_events_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1797595156202,
+      "tag": "0145_undo_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1797595224085,
+      "tag": "0146_undo_original",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1797596912181,
+      "tag": "0147_undo_key_stop",
+      "breakpoints": true
     }
   ]
 }
