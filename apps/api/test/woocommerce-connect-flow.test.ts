@@ -195,6 +195,23 @@ describe("WooCommerce connect flow", () => {
       expect((await startConnect(deps, sessionA, HOST_B)).kind).toBe("started");
     });
 
+    it("refuses a store of the deployment's own hosts at start, and again at the return", async () => {
+      const own = { ...deps, ownHosts: new Set([HOST_A]) };
+      expect(await startConnect(own, sessionA, HOST_A)).toEqual({
+        kind: "refused",
+        code: "invalid_store",
+      });
+      // A flow that was made before the host became one: the return sends the key nowhere.
+      const state = await pending();
+      stores.clearSeen();
+      expect(await finishReturn(own, { cookie: state, state, success: "1" })).toEqual({
+        kind: "failed",
+        error: "key_check_failed",
+      });
+      expect(sent(HOST_A)).toEqual([]);
+      expect(db.accounts).toEqual([]);
+    });
+
     it("makes no flow for a session that is not live, and does nothing when connecting is off", async () => {
       db.revoke(ORG_A, USER_A, SESSION_A);
       expect(await startConnect(deps, sessionA, HOST_A)).toEqual({ kind: "not_allowed" });

@@ -191,7 +191,6 @@ export class Stores {
       env: { LEVYRAIL_ENV: "production" },
       timeoutMs: 3_000,
       lookup,
-      devPort: this.port,
     };
   }
   network(over: Partial<StoreNetwork> = {}): StoreNetwork {

@@ -105,6 +105,10 @@ export type StartResult =
 
 const APP_NAME = "Levyrail";
 
+/** The network settings with the deployment's own hosts, which the checks refuse again themselves. */
+const networkOf = (deps: WoocommerceConnectDeps): StoreNetwork =>
+  deps.ownHosts === undefined ? deps.network : { ...deps.network, ownHosts: deps.ownHosts };
+
 /** The authorize URL of a store (spec §5 step 1): a read key for the application, nothing else. */
 export function authorizeUrl(host: string, appOrigin: string, state: string): string {
   const q = new URLSearchParams({
@@ -126,7 +130,7 @@ export async function startConnect(
   const parsed = parseStoreUrl(storeInput, deps.ownHosts);
   if (!parsed.ok) return { kind: "refused", code: "invalid_store" };
   const { host } = parsed.value;
-  const rest = await discoverRest(host, deps.network);
+  const rest = await discoverRest(host, networkOf(deps));
   if (!rest.ok) return { kind: "refused", code: "rest_unavailable" };
 
   const { state, stateHash } = newState();
@@ -266,7 +270,7 @@ export async function finishReturn(
     const checked = await verifyReadOnlyKey(
       taken.host,
       { consumerKey: pair[1] ?? "", consumerSecret: pair[2] ?? "" },
-      deps.network,
+      networkOf(deps),
     );
     if (!checked.ok) {
       await deps.store.abort(stateHash);
