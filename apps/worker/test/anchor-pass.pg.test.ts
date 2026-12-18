@@ -101,8 +101,19 @@ describePg("anchor pass (ADR-023, real Postgres)", () => {
     if (d === null) throw new Error("no deps");
     const b1 = await dueSend(SOLANA);
     const b2 = await dueSend(BASE);
-    // the first build is due at once (an empty day: no batch); the next is queued for tomorrow
-    expect(await runAnchorPass(pgx.worker, d)).toBe(2);
+    // the first build is due at UTC midnight + 15 min (0123, ADR-023 §6.1): from then on it runs at
+    // once (an empty day: no batch) and the next is queued for tomorrow; before then only the send
+    // runs. Read on the database clock before and after the pass: across 00:15 either is right.
+    const buildDue = async () =>
+      (
+        await q<{ due: boolean }>(
+          "select clock_timestamp() >= (date_trunc('day', clock_timestamp() at time zone 'UTC') + interval '15 minutes') at time zone 'UTC' as due",
+        )
+      ).rows[0]?.due === true;
+    const dueBefore = await buildDue();
+    const ran = await runAnchorPass(pgx.worker, d);
+    const dueAfter = await buildDue();
+    expect(dueBefore === dueAfter ? [1 + (dueBefore ? 1 : 0)] : [1, 2]).toContain(ran);
     expect((await q("select 1 from receipt_anchor_jobs where kind = 'anchor_build' and status = 'queued' and run_after > now()")).rowCount).toBe(1); // prettier-ignore
     expect(await states(b2)).toEqual(["sent"]);
     expect(base.sent).toBe(1);

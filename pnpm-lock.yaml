@@ -675,6 +675,9 @@ importers:
 
   tests/contract:
     dependencies:
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../../packages/actions-core
       '@levyrail/api':
         specifier: workspace:*
         version: link:../../apps/api

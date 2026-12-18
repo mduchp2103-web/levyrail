@@ -1562,7 +1562,7 @@ export interface components {
             /** @constant */
             consent: true;
             /** @enum {string} */
-            consent_text_version: "plan-reservation-v0" | "plan-reservation-v1";
+            consent_text_version: "plan-reservation-v1";
             human_check: string;
         };
         ProposeGenericActionResponse: {
@@ -9641,6 +9641,17 @@ export interface operations {
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment has no list of anchor addresses, or its list was refused at start: no list is guessed or trimmed) */
+            503: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {

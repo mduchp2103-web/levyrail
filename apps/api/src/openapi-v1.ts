@@ -1893,7 +1893,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/.well-known/levyrail-anchor-addresses.json",
     id: "getAnchorAddresses",
-    status: "planned",
+    status: "implemented",
     summary:
       "The addresses that anchor receipts on chain, each with its validity window (spec §6.6e; ADR-023 §5.4)",
     credential: "none",
@@ -1910,7 +1910,10 @@ const DEFS: readonly Def[] = [
         },
       ],
     ],
-    errors: {},
+    errors: {
+      "503":
+        "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment has no list of anchor addresses, or its list was refused at start: no list is guessed or trimmed)",
+    },
   },
 ];
 
