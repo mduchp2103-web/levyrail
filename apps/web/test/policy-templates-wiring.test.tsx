@@ -256,6 +256,9 @@ describe("TemplateReview: two clicks in one turn (C9 nit on #1521)", () => {
       fireEvent.click(save);
       await Promise.resolve();
     });
+    await waitFor(() => {
+      expect(putPolicy).toHaveBeenCalled();
+    });
     await act(() => new Promise<void>((r) => setTimeout(r, 0)));
     expect(putPolicy).toHaveBeenCalledTimes(1);
   });

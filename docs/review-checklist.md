@@ -21,6 +21,9 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is every public text of the PR (description, comments, commits, docs) neutral English, with
       no person's name, no "needs <person> approval", no decision list addressed to a person and no
       Vietnamese summary? Those go to the private ops tracker (CLAUDE.md rule 13).
+- [ ] Before a merge (a carry included), did you read every comment posted at the merged head
+      after the gate? An open finding there (a hold, or an independent pass's should-fix) blocks
+      the merge (escape of #1536).
 
 ## 1. Tenant
 
@@ -30,6 +33,9 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Does every new table have RLS and a same-tenant trigger for each parent reference?
 - [ ] Do the tests use two tenants and two sites, including a cross-tenant attempt?
 - [ ] Are all "not yours / does not exist" answers the same generic 404, byte for byte?
+- [ ] Does every new read behind a report, a total or a list apply the same filters as the reads
+      next to it (org, sandbox, window), with a test that seeds a sandbox row that must not appear
+      (escape of #1550, docs/escapes/2026-12-17-1550-report-x402-sandbox.md)?
 - [ ] Does every `SECURITY DEFINER` function pin `search_path` with `pg_temp` **last** and name
       its tables with their schema? Is it tried with a temporary table or view of the same name
       created by the runtime role (escape of 29/11/2026, issue #208)?
@@ -73,6 +79,10 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is every body read with a size limit?
 - [ ] Are URLs sanitised before they are stored (no userinfo, query or fragment in evidence)?
 - [ ] Are private, loopback, link-local and metadata addresses blocked (SSRF)?
+- [ ] Is a bound on a list's length checked on the input's own `length` before any copy, map or
+      iteration of it (`Array.from`, spread, `map`), so a sparse or huge input is refused without
+      work proportional to its length (escape of #1536,
+      docs/escapes/2026-12-18-1536-template-hosts-copy-before-bound.md)?
 
 ## 7. Secrets and configuration
 
@@ -110,6 +120,8 @@ finding. Items grow from `docs/escapes.md`.
       `drizzle.__drizzle_migrations`, so a diverged history fails instead of being skipped
       silently (escape of 30/11/2026, issue #285)?
 - [ ] Does every change of API, schema or receipt meaning have an ADR first?
+- [ ] For a PR that implements an ADR, is that ADR's status on `main` **Accepted** (open the file;
+      matching its text is not enough)? A Proposed ADR holds the merge (escape of 18/12/2026, #1691).
 - [ ] Does the OpenAPI document match the routes?
 - [ ] Does a change to erasure or retention, or to a function that writes personal data
       (sign-up, invite, OAuth), list every row and column derived from the person's address or
@@ -147,6 +159,20 @@ finding. Items grow from `docs/escapes.md`.
       `tools.json`, which `packages/mcp-server/test/tools-json.test.ts` compares with the server,
       changes with it, and `tools.py` dispatches the new tool. This is the second time, after
       `docs/escapes/2026-12-07-mcp-report-result-pinned-tool-lists.md`.
+- [ ] Does a test that asserts on work a database function schedules from the calendar (midnight,
+      day, month, window) pin its clock, or read the database clock and derive the expectation,
+      and was it run with the clock at each edge of the window (escape of #1619,
+      docs/escapes/2026-12-18-1619-anchor-pass-midnight-window.md)?
+- [ ] Does a test that reads cluster-wide state (`pg_roles`, memberships, grants, databases) read
+      only what its claim means (direct grants, not inherited privilege; roles it created), and was
+      it run together with the db suite, not only on its own (escape of #1438,
+      docs/escapes/2026-12-18-1438-privileges-inherited-grant-race.md)?
+- [ ] Does a boundary test built from the wall clock keep at least one whole unit of its coarsest
+      format (a second for an HTTP date) between its value and the bound, or pin the clock (escape
+      of 18/12/2026, #1698)?
+- [ ] For a new function or writer that another step must call, is there a production caller (in
+      the diff or on `main`), and a test that reaches it through that caller rather than calling it
+      directly (escape of 18/12/2026, LEV-021 mismatch writer)?
 
 ## 10. Known bug patterns
 
