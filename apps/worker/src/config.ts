@@ -35,6 +35,13 @@ export interface WorkerConfig {
     readonly from: string;
     readonly appOrigin: string;
   } | null;
+  /**
+   * `LEVYRAIL_APP_ORIGIN` as the worker's own setting (ADR-028 §2.3): the dashboard address the
+   * `receipt_url` of a webhook is built from, as set (not judged here). `null` when it is not set:
+   * the rows of every event are still stored, and the sender sends a type that needs the address
+   * only once it is set to an https address.
+   */
+  readonly appOrigin: string | null;
 }
 
 /** The format BotFather issues: the bot's numeric id, a colon, 30 to 64 URL-safe characters. */
@@ -106,6 +113,17 @@ function emailSender(env: Record<string, string | undefined>): WorkerConfig["ema
       "LEVYRAIL_APP_ORIGIN is required with LEVYRAIL_EMAIL_PROVIDER=resend: https://<host>, no path and no trailing slash",
     );
   return { apiKey, from, appOrigin };
+}
+
+/**
+ * `LEVYRAIL_APP_ORIGIN` alone: unset or empty is `null`. The value is not judged here (a chat or
+ * e-mail sender judges it where it needs it): the webhook sender checks it for each body and does
+ * not send one with an address that is not `https://host` (AC-B2), so a wrong value stops those
+ * sends and nothing else.
+ */
+function appOrigin(env: Record<string, string | undefined>): string | null {
+  const value = env.LEVYRAIL_APP_ORIGIN;
+  return value === undefined || value === "" ? null : value;
 }
 
 const WORKER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -199,6 +217,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     heartbeat: identity(env),
     chatSender: chatSender(env),
     emailSender: emailSender(env),
+    appOrigin: appOrigin(env),
   };
   // The public-page check runs with the configured timeout; the adapter with its own deadline.
   // A dispatch makes two CMS calls (read, write) and a verify job two requests (read-back,

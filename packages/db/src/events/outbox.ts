@@ -6,6 +6,7 @@ import type { Kek } from "../pii/crypto.js";
 import { readPii, storePii } from "../pii/vault.js";
 import { type DeliveryError, outboxDeliveries, outboxEvents, webhookEndpoints } from "../schema.js";
 import { withOrg } from "../tenancy.js";
+import { webhookBodyText } from "./webhook-body.js";
 
 /** A CloudEvent as stored: JSON with at least `id` and `type`. */
 export interface OutboxEvent {
@@ -426,6 +427,13 @@ const retryAt = (now: Date, attempt: number, retryAfterSeconds: number | null): 
  * it `retry`. If the lease ended meanwhile, the claim function closed the row first: the insert
  * then hits the unique `(event, endpoint, seq)` key and the outcome is dropped (`already_closed`),
  * with no crash and no retry.
+ *
+ * `appOrigin` (ADR-028 §2.3, AC-B2): the dashboard origin the worker is configured with, or `null`
+ * when it has none. When it is given the body is the contract's (`webhookBodyText`): a type that
+ * needs `receipt_url` and has no origin, an origin that is not `https://host`, or a stored event that
+ * is not a body of v1 closes the delivery `retry` and nothing is sent. (The worker does not claim
+ * without a valid origin, so a missing one never runs a delivery out of its 24 hours and never
+ * counts toward switching an endpoint off.)
  */
 export async function deliver(
   db: Db,
@@ -433,6 +441,7 @@ export async function deliver(
   claim: ClaimedDelivery,
   send: SendWebhook,
   clock: Date | (() => Date) = () => new Date(),
+  appOrigin?: string | null,
 ): Promise<DeliveryOutcome> {
   // A function is read again at each step, so the time written with the answer is the time of the
   // answer, not of the claim; a fixed Date (tests) is the same at every step.
@@ -517,7 +526,11 @@ export async function deliver(
   let body: string;
   let headers: Record<string, string>;
   try {
-    body = JSON.stringify(event);
+    // With an `appOrigin` (the worker always passes one, `null` when it has none) the body is the
+    // contract's: `receipt_url` added, the allowlist checked, and a delivery that cannot be built
+    // right is never sent (AC-B2). Without it (tests of the signing and the verdicts) the stored
+    // event goes out as it is.
+    body = appOrigin === undefined ? JSON.stringify(event) : webhookBodyText(event, appOrigin);
     headers = signWebhook({
       id: event.id,
       timestamp: Math.floor(read().getTime() / 1000),
