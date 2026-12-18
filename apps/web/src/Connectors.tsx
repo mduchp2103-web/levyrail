@@ -4,6 +4,7 @@ import {
   type ConnectorAccount,
   type ConnectorsApi,
   type ConnectResult,
+  connectBackedByList,
   forgetConnectResult,
   isHttpsUrl,
   providerName,
@@ -94,13 +95,16 @@ const openPage = (url: string) => {
  */
 export function Connectors({
   api,
+  owner,
   open = openPage,
 }: {
   api: ConnectorsApi;
+  /** The session that reads the address after a connect (`connectResultOwner`): its result is not shown to another. */
+  owner: object;
   /** Tests pass their own; the browser leaves for the address. */
   open?: (url: string) => void;
 }) {
-  const [view, setView] = useState(() => fresh(api, takeConnectResult()));
+  const [view, setView] = useState(() => fresh(api, takeConnectResult(owner)));
   // Another session (org): nothing of the old one is shown, not even for one frame.
   const v = view.api === api ? view : fresh(api, null);
   if (view.api !== api) setView(v);
@@ -267,9 +271,11 @@ export function Connectors({
           <p role="alert" className="connectors-result">
             {v.result.sentence}
           </p>
-        ) : (
+        ) : v.load === "loading" ? null : (
           <p role="status" className="connectors-result">
-            {v.result.sentence}
+            {connectBackedByList(v.result, v.accounts)
+              ? v.result.sentence
+              : "Back from the connection page. The list below shows what is connected."}
           </p>
         ))}
       {v.message !== "" && (

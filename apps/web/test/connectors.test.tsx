@@ -51,6 +51,7 @@ const problem = (status: number, code: string) => new ApiProblem({ status, code 
 interface Fake extends ConnectorsApi {
   calls: string[];
 }
+const OWNER = {};
 function fake(rows: ConnectorAccount[], over: Partial<ConnectorsApi> = {}): Fake {
   let held = rows.map((r) => ({ ...r }));
   const api: Fake = {
@@ -85,7 +86,7 @@ function fake(rows: ConnectorAccount[], over: Partial<ConnectorsApi> = {}): Fake
 }
 
 async function show(api: ConnectorsApi, open = vi.fn<(url: string) => void>()) {
-  render(<Connectors api={api} open={open} />);
+  render(<Connectors api={api} owner={OWNER} open={open} />);
   await screen.findByRole("heading", { level: 1, name: "Connectors" });
   return open;
 }
@@ -348,6 +349,22 @@ describe("after a connect", () => {
     expect(screen.queryByText("Connected: Notion.")).toBeNull();
   });
 
+  it("a typed ?connected= link with no live account of that provider does not say Connected", async () => {
+    window.history.replaceState(null, "", "/connectors?connected=notion");
+    await show(fake(orgB())); // only a store
+    await table();
+    expect(screen.queryByText("Connected: Notion.")).toBeNull();
+    expect(
+      screen.getByText("Back from the connection page. The list below shows what is connected."),
+    ).toBeTruthy();
+    cleanup();
+    window.history.replaceState(null, "", "/connectors?connected=notion");
+    // A revoked Notion account does not back it either.
+    await show(fake([row(A1, "Notion A", { revoked_at: "2026-12-02T10:00:00Z" })]));
+    await table();
+    expect(screen.queryByText("Connected: Notion.")).toBeNull();
+  });
+
   it("?error=oauth_failed is an alert with the sentence about a key left", async () => {
     window.history.replaceState(null, "", "/connectors?error=oauth_failed");
     await show(fake(orgA()));
@@ -366,11 +383,11 @@ describe("after a connect", () => {
   it("a new session (org) drops the sentence", async () => {
     window.history.replaceState(null, "", "/connectors?error=oauth_denied");
     const a = fake(orgA());
-    const { rerender } = render(<Connectors api={a} open={vi.fn()} />);
+    const { rerender } = render(<Connectors api={a} owner={OWNER} open={vi.fn()} />);
     expect(screen.getByRole("alert").textContent).toBe(CONNECT_ERROR_SENTENCES.oauth_denied);
     const b = fake(orgB());
     await act(async () => {
-      rerender(<Connectors api={b} open={vi.fn()} />);
+      rerender(<Connectors api={b} owner={OWNER} open={vi.fn()} />);
       await Promise.resolve();
     });
     expect(screen.queryByRole("alert")).toBeNull();

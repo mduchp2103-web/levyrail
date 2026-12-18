@@ -82,7 +82,12 @@ import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
 
 import { Connectors } from "./Connectors.js";
-import { CONNECTORS_PATH, createConnectorsApi, type ConnectorsApi } from "./connectors.js";
+import {
+  CONNECTORS_PATH,
+  connectResultOwner,
+  createConnectorsApi,
+  type ConnectorsApi,
+} from "./connectors.js";
 import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
 import { WebhookEndpoints } from "./WebhookEndpoints.js";
@@ -640,7 +645,8 @@ function route(
     return <Report api={api} branding={api} exporter={{ api, role: sessionRole(session) }} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
   if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
-  if (path === CONNECTORS_PATH) return <Connectors api={api} />;
+  if (path === CONNECTORS_PATH)
+    return <Connectors api={api} owner={connectResultOwner(session.org.id, session.user.id)} />;
   if (path === WEBHOOKS_PATH && webhooksOn())
     return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
@@ -734,7 +740,7 @@ function navSections(path: string): NavSection[] {
       id: "connections",
       label: "Connections",
       items: [
-        item(CONNECTORS_PATH, "Connectors", "connections"),
+        item(CONNECTORS_PATH, "Connectors", "connectors"),
         item(NOTIFICATIONS_PATH, "Notifications", "notifications"),
       ],
     },

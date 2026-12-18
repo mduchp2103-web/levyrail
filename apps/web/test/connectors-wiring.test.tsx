@@ -101,6 +101,18 @@ describe("the connectors page in the app", () => {
     expect(window.location.search).toBe("");
   });
 
+  it("?connected=notion says Connected only in the workspace that has a live Notion account", async () => {
+    open("/connectors?connected=notion", "a");
+    await screen.findByText("Notion of A");
+    expect(screen.getByText("Connected: Notion.")).toBeTruthy();
+    cleanup();
+    forgetConnectResult();
+    open("/connectors?connected=notion", "b");
+    await screen.findByText("Store of B");
+    expect(screen.queryByText("Connected: Notion.")).toBeNull();
+    expect(screen.getByText(/Back from the connection page/)).toBeTruthy();
+  });
+
   it("a second workspace: only its own accounts; no request names an org or a user", async () => {
     open("/connectors", "a");
     await screen.findByText("Notion of A");
