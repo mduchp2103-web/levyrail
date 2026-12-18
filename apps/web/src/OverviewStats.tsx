@@ -74,6 +74,7 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
     <section className="overview-stats" aria-label="Last 7 days">
       <StatCard
         label="Actions, 7 days"
+        reserveTrend
         value={week === "failed" ? "—" : w && String(w.finished)}
         hint={week === "failed" ? dash : undefined}
         trend={
@@ -84,6 +85,7 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
       />
       <StatCard
         label="Verified, 7 days"
+        reserveTrend
         value={
           week === "failed" ? "—" : w && (w.verifiedBp === null ? null : formatBp(w.verifiedBp))
         }
