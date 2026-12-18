@@ -119,6 +119,12 @@ services:
       # LEVYRAIL_TURNSTILE_SECRET and LEVYRAIL_APP_ORIGIN, and the web form's Turnstile action `plan_reservation`.
       - key: LEVYRAIL_PLAN_RESERVATIONS
         value: "off"
+      # The WooCommerce connect routes (ADR-011c, docs/runbook/woocommerce.md §8): off (default) answers 404. Turned
+      # on by hand (Save only, then deploy a specific commit) only after the dashboard connectors page with its
+      # sentence for a failed connect is on main and the first live connect of the runbook is recorded. It also
+      # needs sign-in and LEVYRAIL_CONNECTOR_SECRET_KEY; without them the API logs one line and keeps the routes off.
+      - key: LEVYRAIL_WOOCOMMERCE_CONNECT
+        value: "off"
       # The key that opens the vault (ADR-028 §2.5): 32 random bytes in base64, a SECRET, typed by hand. The API
       # uses it to seal the signing secret of a webhook endpoint when a person creates one; the worker uses
       # it to open that secret when it sends. The SAME value on levyrail-api and levyrail-worker, on no other
@@ -256,9 +262,11 @@ services:
       # seals them (32 bytes, base64; a wrong value stops the worker's start-up).
       - key: LEVYRAIL_CONNECTOR_SECRET_KEY
         sync: false
-      # Where the dashboard is (https://app.<domain>, no trailing slash): the link in the invitation.
-      # The same value as on levyrail-api. Required when the token is set (the worker refuses to start
-      # without it); harmless otherwise.
+      # Where the dashboard is (https://app.<domain>, no trailing slash): the link in the invitation and
+      # the `receipt_url` of a webhook. The same value as on levyrail-api. Required when the token is set
+      # (the worker refuses to start without it, also with the e-mail provider). Not harmless when empty: until it is set to an https
+      # address the webhook sender sends no body that needs it (events and deliveries stay stored and
+      # wait), and a wrong value stops those sends and nothing else.
       - key: LEVYRAIL_APP_ORIGIN
         sync: false
       # The same switch as on levyrail-api (ADR-019a §3a.7).
