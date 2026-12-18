@@ -4,6 +4,7 @@
  * heading, never workspace data: an action page is "Action", not its type or content, because
  * the browser keeps titles in its history and may sync them.
  */
+import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import { EMAIL_CHECK_PATH } from "./EmailCheck.js";
 import { MEMBERS_PATH, membersOn } from "./members.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
@@ -51,7 +52,9 @@ export function titleOf(path: string): string {
               ? "Webhooks"
               : path === TEMPLATES_PATH && templatesOn()
                 ? "Policy templates"
-                : undefined;
+                : path === ACTIVITY_PATH && activityOn()
+                  ? "Activity"
+                  : undefined;
   return `${page ?? "Page not found"} · Levyrail`;
 }
 

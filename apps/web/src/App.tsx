@@ -42,6 +42,8 @@ import { ReceiptPage } from "./Receipt.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
+import { Activity } from "./Activity.js";
+import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
@@ -616,6 +618,7 @@ function route(
       <Onboarding api={api} setup={api} userId={session.user.id} workspace={session.org.name} />
     );
   if (path === OVERVIEW_PATH) return <Overview api={api} />;
+  if (path === ACTIVITY_PATH && activityOn()) return <Activity api={api} />;
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
   if (path === "/usage") return <UsageAndSwitch api={api} alerts={api} />;
@@ -703,7 +706,14 @@ function navSections(path: string): NavSection[] {
           item("/install", "Install", "overview"),
       ],
     },
-    { id: "activity", label: "Activity", items: [item("/", "Approvals", "activity")] },
+    {
+      id: "activity",
+      label: "Activity",
+      items: [
+        activityOn() && item(ACTIVITY_PATH, "Activity", "activity"),
+        item("/", "Approvals", "activity"),
+      ],
+    },
     {
       id: "agents",
       label: "Agents",
