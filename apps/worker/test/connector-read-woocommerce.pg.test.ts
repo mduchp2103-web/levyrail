@@ -373,7 +373,7 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
     const s = await started(a, "77");
     site.routes.set(`${SHOP} ${API}/orders/1001?_fields=id,currency`, noOrder);
     const r = await call(a, refundReq(s));
-    expect(r).toMatchObject({ result: "ok", objects: [] });
+    expect(r).toMatchObject({ result: "unavailable", code: "item_not_found" });
     expect(judgeConnectorRead(refundReq(s).params, r).result).toBe("unknown");
     order(SHOP);
     site.routes.set(`${SHOP} ${API}/orders/1001/refunds/77?${REFUND_FIELDS}`, noRefund);
