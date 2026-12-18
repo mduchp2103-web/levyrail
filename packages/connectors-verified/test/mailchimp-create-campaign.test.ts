@@ -62,11 +62,12 @@ describe("mailchimp.create_campaign prepare", () => {
     expect(refused({ ...ok, account: "acct_1" })).toBe("invalid_account $.account");
   });
 
-  it("the audience id is 1 to 20 letters or digits: no path, no URL, no number", () => {
-    for (const ok20 of ["a", "A1", "x".repeat(20)])
+  it("the audience id is 1 to 20 lower-case letters or digits: no path, no URL, no number", () => {
+    for (const ok20 of ["a", "a1", "x".repeat(20)])
       expect(prepare({ ...ok, list_id: ok20 })).toBeDefined();
     for (const bad of [
       "",
+      "A1",
       "x".repeat(21),
       "../lists",
       "a/b",

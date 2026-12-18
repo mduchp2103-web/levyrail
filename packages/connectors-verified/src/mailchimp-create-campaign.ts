@@ -20,8 +20,8 @@ import {
 // `mailchimp.create_campaign` (docs/connectors/mailchimp.md): the agent creates a campaign DRAFT with
 // its own Mailchimp key and reports the campaign id; Levyrail reads that one campaign back and checks
 // the audience, the subject and that it is still a draft. Nothing is sent or promised about sending.
-// NOT in any registry until C3's contract (`mailchimp` in `CONNECTOR_PROVIDERS`) and C1's port: the
-// type list of the API and the worker does not name it.
+// The contract names it (`mailchimp` in `CONNECTOR_PROVIDERS`); the registries of the API and the
+// worker and the worker's read are separate PRs (C1), so it is not proposable until they land.
 
 export const MAILCHIMP_CREATE_CAMPAIGN_PAYLOAD_SCHEMA = "levyrail.mailchimp_create_campaign.v1";
 
@@ -44,16 +44,22 @@ const fail = (code: MailchimpCreateCampaignErrorCode, path: string): never => {
   throw new AdapterPayloadError(code, path);
 };
 
-/** An audience or campaign id: 1 to 20 letters or digits (spec §1; the real length is to check). */
-const MAILCHIMP_ID = /^[A-Za-z0-9]{1,20}$/;
+/** A campaign id as reported or read back: 1 to 20 letters or digits (spec §1; the real length is to check). */
+export const MAILCHIMP_ID = /^[A-Za-z0-9]{1,20}$/;
+/**
+ * An audience id in the payload: 1 to 20 lower-case letters or digits. It is the form the account row
+ * stores (migration 0138), so a payload that names another form is refused here as `invalid_list_id`
+ * rather than ending later as `account_mismatch` at the API.
+ */
+const LIST_ID = /^[0-9a-z]{1,20}$/;
 /** The data center of an account row, the part of the host before `.api.mailchimp.com` (spec §5). */
-const DATA_CENTER = /^[a-z]{2,3}[0-9]{1,2}$/;
+export const DATA_CENTER = /^[a-z]{2,3}[0-9]{1,2}$/;
 const MAX_SUBJECT = 150;
 // One line: no control character at all, a line break included (spec §1).
 // eslint-disable-next-line no-control-regex
 const SUBJECT_CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
-const validListId = (v: unknown): v is string => typeof v === "string" && MAILCHIMP_ID.test(v);
+const validListId = (v: unknown): v is string => typeof v === "string" && LIST_ID.test(v);
 const validSubject = (v: unknown): v is string =>
   typeof v === "string" && v !== "" && length(v) <= MAX_SUBJECT && !SUBJECT_CONTROL.test(v);
 
