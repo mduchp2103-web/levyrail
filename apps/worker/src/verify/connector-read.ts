@@ -16,6 +16,8 @@ import {
   type DiscordReadRequest,
   type NotionPropertyValue,
   type TeamsReadRequest,
+  DATA_CENTER,
+  MAILCHIMP_ID,
   canonicalFeedpath,
   canonicalSearchConsoleSite,
   microsToMinor,
@@ -60,8 +62,13 @@ const SHOPIFY_API = "2025-01";
  * Mailchimp (docs/connectors/mailchimp.md §4, §5 guard 1): the one read is a `GET` of one campaign
  * with these fixed fields, on `<data center>.api.mailchimp.com` built from the account row only.
  */
-const MAILCHIMP_HOST = /^([a-z]{2,3}[0-9]{1,2})\.api\.mailchimp\.com$/;
-const MAILCHIMP_ID = /^[A-Za-z0-9]{1,20}$/;
+const MAILCHIMP_SUFFIX = ".api.mailchimp.com";
+/** The data center of a Mailchimp account host, in the adapter's form, or null. */
+const mailchimpDataCenter = (host: string | null): string | null => {
+  if (host === null || !host.endsWith(MAILCHIMP_SUFFIX)) return null;
+  const dc = host.slice(0, -MAILCHIMP_SUFFIX.length);
+  return DATA_CENTER.test(dc) ? dc : null;
+};
 const MAILCHIMP_FIELDS = "id,status,create_time,settings.subject_line,recipients.list_id";
 const NOTION_VERSION = "2022-06-28";
 
@@ -299,7 +306,7 @@ async function read(
   } else if (req.provider === "mailchimp") {
     // §5 guard 1: the data center comes from the account row, in its one form, never from the
     // plan, the payload or an answer.
-    if (account.host === null || !MAILCHIMP_HOST.test(account.host))
+    if (account.host === null || mailchimpDataCenter(account.host) === null)
       throw new Unavailable("read_failed");
     // §1, D-m4: the payload's audience is on the account's stored list, re-checked before the read;
     // a list removed meanwhile is `account_mismatch`, and nothing is sent.
@@ -596,8 +603,8 @@ async function read(
       );
     }
     case "mailchimp": {
-      const dataCenter = MAILCHIMP_HOST.exec(host)?.[1];
-      if (dataCenter === undefined) throw new Unavailable("read_failed");
+      const dataCenter = mailchimpDataCenter(host);
+      if (dataCenter === null) throw new Unavailable("read_failed");
       const id = found.reported;
       // §4.1: no reported id, or one of another form (`../` included): no URL is built, nothing
       // is sent, and the judge says `reported_missing` or `malformed`.
