@@ -12,6 +12,9 @@ import type { MonthlyReport, ReportApi } from "./report.js";
 import { CLIENT_REPORT_PATH, COUNTS, lastMonths, money, REPORT_PATH, rowCost } from "./Report.js";
 import { Link } from "./router.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { Badge, StatusBadge, type Tone } from "./ui/Badge.js";
+import { buttonClass } from "./ui/Button.js";
+import "./client-report.css";
 
 export { CLIENT_REPORT_PATH };
 
@@ -20,6 +23,12 @@ type Read<T> =
   | { readonly kind: "ready"; readonly value: T };
 
 const EVIDENCE = { verified: "verified", observed: "observed", self_reported: "self-reported" };
+/** Only an independent read is green (hard rule 6); what nobody checked is neutral. */
+const EVIDENCE_TONES: Readonly<Record<keyof typeof EVIDENCE, Tone>> = {
+  verified: "success",
+  observed: "info",
+  self_reported: "neutral",
+};
 const ACCENT = /^#[0-9a-f]{6}$/;
 
 /** `2026-12-28T12:00:00Z` as `2026-12-28 12:00`; anything else is printed as the server sent it. */
@@ -124,30 +133,39 @@ export function ClientReport({
       </Link>
     </p>
   );
-  // The month and the print hint only once there is a page under the agency's name to print.
+  // The month and the print button only once there is a page under the agency's name to print.
+  // Back sits apart on the left; neither is printed.
   const controls = (
-    <div className="screen-only">
-      <p>
-        <Link className="go" to={REPORT_PATH}>
-          Back to the report
-        </Link>{" "}
-        · Print this page, or save it as a PDF from the browser&apos;s print dialog.
-      </p>
-      <label>
-        Month (UTC){" "}
-        <select
-          value={month}
-          onChange={(e) => {
-            setMonth(e.target.value);
+    <div className="screen-only client-controls">
+      <Link className="go" to={REPORT_PATH}>
+        Back to the report
+      </Link>
+      <div className="client-controls-end">
+        <label>
+          Month (UTC){" "}
+          <select
+            value={month}
+            onChange={(e) => {
+              setMonth(e.target.value);
+            }}
+          >
+            {(months.includes(month) ? months : [...months, month]).map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className={buttonClass("primary")}
+          onClick={() => {
+            window.print();
           }}
         >
-          {(months.includes(month) ? months : [...months, month]).map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
-      </label>
+          Print / Save as PDF
+        </button>
+      </div>
     </div>
   );
   const named = brand.kind === "ready" && brand.value !== null;
@@ -240,113 +258,55 @@ function ClientBody({
             }}
           />
         )}
-        <h1>{branding.display_name}</h1>
-        <p>
-          Report of agent actions, {report.month} (UTC). Generated {when(report.generated_at)}.
-        </p>
+        <div>
+          <h1>{branding.display_name}</h1>
+          <p>
+            Report of agent actions, {report.month} (UTC). Generated {when(report.generated_at)}.
+          </p>
+        </div>
       </div>
 
-      <h2>Actions</h2>
-      <dl>
-        {COUNTS.map(([key, label]) => (
-          <div key={key}>
-            <dt>{label}</dt>
-            <dd>{totals[key]}</dd>
-          </div>
-        ))}
-        <div>
-          <dt>Succeeded, by evidence</dt>
-          <dd>
-            {evidence.verified} verified, {evidence.observed} observed, {evidence.self_reported}{" "}
-            self-reported
-          </dd>
+      {/* The summary repeats the server's figures; nothing on the page is summed (§4.12). */}
+      <div className="client-summary" data-testid="client-summary">
+        <div className="client-tile">
+          <p className="client-tile-label">Actions</p>
+          <p className="client-tile-value">{totals.proposed}</p>
+          <p className="client-tile-note">proposed this month</p>
         </div>
-      </dl>
-      <p data-testid="evidence-legend">
-        <em>Verified:</em> the outcome was checked with an independent read of the target, and the
-        evidence is kept in the action records. <em>Observed:</em> the outcome was seen through a
-        read-only check. <em>Self-reported:</em> the agent or the account holder said so, and it was
-        not checked. These words describe the action records; they are not an audit by{" "}
-        {branding.display_name}.
-      </p>
-
-      <h2 id="client-cost">Cost</h2>
-      {cost.length === 0 ? (
-        <p>No cost this month.</p>
-      ) : (
-        <table tabIndex={0} aria-labelledby="client-cost">
-          <thead>
-            <tr>
-              <th scope="col">Currency</th>
-              <th scope="col">Checked against a provider&apos;s bill</th>
-              <th scope="col">Self-reported</th>
-              <th scope="col">Measured</th>
-              <th scope="col">Actions with cost still pending</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cost.map((c) => (
-              <tr key={c.currency}>
-                <th scope="row">{c.currency}</th>
-                <td>{withPending(money(c.reconciled_micros, c.currency), c.pending_actions)}</td>
-                <td>{withPending(money(c.self_reported_micros, c.currency), c.pending_actions)}</td>
-                <td>{withPending(money(c.measured_micros, c.currency), c.pending_actions)}</td>
-                <td>{c.pending_actions}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <p>
-        Checked: read from a provider&apos;s bill. Self-reported: what the agent reported, or a
-        person who settled an unknown outcome; not checked. Measured: counted when the work was
-        done, not yet checked against a bill. A cost still pending is counted as an action, not as
-        zero.
-      </p>
-
-      {x402.length > 0 && (
-        <>
-          <h2 id="client-x402">Payments made by the agent (x402)</h2>
-          <table tabIndex={0} aria-labelledby="client-x402">
-            <thead>
-              <tr>
-                <th scope="col">Network</th>
-                <th scope="col">Token contract</th>
-                <th scope="col">Amount, in the token&apos;s smallest unit</th>
-                <th scope="col">Payments</th>
-              </tr>
-            </thead>
-            <tbody>
-              {x402.map((p) => (
-                <tr key={`${p.network} ${p.asset}`}>
-                  <td>{p.network}</td>
-                  <td>
-                    <code>{p.asset}</code>
-                  </td>
-                  <td>{p.amount}</td>
-                  <td>{p.payments}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p>
-            Self-reported: the agent paid and said so; no chain was checked. Not part of the cost
-            above.
+        <div className="client-tile">
+          <p className="client-tile-label">Verified</p>
+          <p className="client-tile-value">
+            {evidence.verified} of {totals.succeeded}
           </p>
-        </>
-      )}
-
-      {budget !== null && current && (
-        <>
-          <h2>Budget this month</h2>
-          <p>
-            Limit {money(budget.limit_micros, budget.currency)}; spent{" "}
-            {money(budget.spent_micros, budget.currency)}; held for actions in flight{" "}
-            {money(budget.held_micros, budget.currency)}; available{" "}
-            {money(budget.available_micros, budget.currency)}.
-          </p>
-        </>
-      )}
+          <p className="client-tile-note">{verifiedShare(evidence.verified, totals.succeeded)}</p>
+        </div>
+        <div className="client-tile">
+          <p className="client-tile-label">Cost</p>
+          {cost.length === 0 ? (
+            <p className="client-tile-value">none</p>
+          ) : (
+            cost.map((c) => (
+              <p key={c.currency} className="client-tile-line">
+                {withPending(money(c.measured_micros, c.currency), c.pending_actions)}
+              </p>
+            ))
+          )}
+          <p className="client-tile-note">measured; checked and self-reported below</p>
+        </div>
+        {budget !== null && current && (
+          <div className="client-tile">
+            <p className="client-tile-label">Budget this month</p>
+            <p className="client-tile-line">
+              {money(budget.available_micros, budget.currency)} available
+            </p>
+            <p className="client-tile-note">
+              Limit {money(budget.limit_micros, budget.currency)}; spent{" "}
+              {money(budget.spent_micros, budget.currency)}; held for actions in flight{" "}
+              {money(budget.held_micros, budget.currency)}.
+            </p>
+          </div>
+        )}
+      </div>
 
       <h2 id="client-rows">Each action</h2>
       {rows.length === 0 ? (
@@ -364,29 +324,157 @@ function ClientBody({
                 <th scope="col">Decision</th>
                 <th scope="col">Outcome</th>
                 <th scope="col">Evidence</th>
-                <th scope="col">Cost</th>
+                <th scope="col" className="num">
+                  Cost
+                </th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.action_id}>
-                  <td>{minute(r.created_at)}</td>
+                  <td className="nowrap">{minute(r.created_at)}</td>
                   <td>{r.type}</td>
-                  <td>{r.target ?? "none"}</td>
+                  <td className="client-target">{r.target ?? "none"}</td>
                   <td>{r.agent_name}</td>
                   <td>{decision(r)}</td>
                   <td>
-                    {r.outcome ?? "not ended"}
+                    {r.outcome === null ? (
+                      "not ended"
+                    ) : (
+                      <StatusBadge status={r.outcome} label={r.outcome} />
+                    )}
                     {r.settled_by_customer && " (settled by the customer, self-reported)"}
                   </td>
-                  <td>{r.evidence_level === null ? "none" : EVIDENCE[r.evidence_level]}</td>
-                  <td>{rowCost(r.cost)}</td>
+                  <td>
+                    {r.evidence_level === null ? (
+                      "none"
+                    ) : (
+                      <Badge tone={EVIDENCE_TONES[r.evidence_level]}>
+                        {EVIDENCE[r.evidence_level]}
+                      </Badge>
+                    )}
+                  </td>
+                  <td className="num">{rowCost(r.cost)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </>
       )}
+
+      <h2>Actions</h2>
+      <dl className="client-counts">
+        {COUNTS.map(([key, label]) => (
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd>{totals[key]}</dd>
+          </div>
+        ))}
+        <div>
+          <dt>Succeeded, by evidence</dt>
+          <dd>
+            {evidence.verified} verified, {evidence.observed} observed, {evidence.self_reported}{" "}
+            self-reported
+          </dd>
+        </div>
+      </dl>
+
+      <h2 id="client-cost">Cost</h2>
+      {cost.length === 0 ? (
+        <p>No cost this month.</p>
+      ) : (
+        <table tabIndex={0} aria-labelledby="client-cost">
+          <thead>
+            <tr>
+              <th scope="col">Currency</th>
+              <th scope="col" className="num">
+                Checked against a provider&apos;s bill
+              </th>
+              <th scope="col" className="num">
+                Self-reported
+              </th>
+              <th scope="col" className="num">
+                Measured
+              </th>
+              <th scope="col" className="num">
+                Actions with cost still pending
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {cost.map((c) => (
+              <tr key={c.currency}>
+                <th scope="row">{c.currency}</th>
+                <td className="num">
+                  {withPending(money(c.reconciled_micros, c.currency), c.pending_actions)}
+                </td>
+                <td className="num">
+                  {withPending(money(c.self_reported_micros, c.currency), c.pending_actions)}
+                </td>
+                <td className="num">
+                  {withPending(money(c.measured_micros, c.currency), c.pending_actions)}
+                </td>
+                <td className="num">{c.pending_actions}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {x402.length > 0 && (
+        <>
+          <h2 id="client-x402">Payments made by the agent (x402)</h2>
+          <table tabIndex={0} aria-labelledby="client-x402">
+            <thead>
+              <tr>
+                <th scope="col">Network</th>
+                <th scope="col">Token contract</th>
+                <th scope="col" className="num">
+                  Amount, in the token&apos;s smallest unit
+                </th>
+                <th scope="col" className="num">
+                  Payments
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {x402.map((p) => (
+                <tr key={`${p.network} ${p.asset}`}>
+                  <td>{p.network}</td>
+                  <td>
+                    <code>{p.asset}</code>
+                  </td>
+                  <td className="num">{p.amount}</td>
+                  <td className="num">{p.payments}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      <div className="client-notes">
+        <h2>What the words mean</h2>
+        <p data-testid="evidence-legend">
+          <em>Verified:</em> the outcome was checked with an independent read of the target, and the
+          evidence is kept in the action records. <em>Observed:</em> the outcome was seen through a
+          read-only check. <em>Self-reported:</em> the agent or the account holder said so, and it
+          was not checked. These words describe the action records; they are not an audit by{" "}
+          {branding.display_name}.
+        </p>
+        <p>
+          Checked: read from a provider&apos;s bill. Self-reported: what the agent reported, or a
+          person who settled an unknown outcome; not checked. Measured: counted when the work was
+          done, not yet checked against a bill. A cost still pending is counted as an action, not as
+          zero.
+        </p>
+        {x402.length > 0 && (
+          <p>
+            Payments made by the agent are self-reported: the agent paid and said so; no chain was
+            checked. They are not part of the cost above.
+          </p>
+        )}
+      </div>
 
       <div className="client-foot" data-testid="client-footer">
         {branding.footer_text !== null && (
@@ -396,4 +484,13 @@ function ClientBody({
       </div>
     </article>
   );
+}
+
+/**
+ * The verified share of the successes, rounded down so it never reads higher than it is: 199 of
+ * 200 is 99 %, not 100 %.
+ */
+function verifiedShare(verified: number, succeeded: number): string {
+  if (succeeded === 0) return "no action succeeded";
+  return `${String(Math.floor((verified * 100) / succeeded))} % of the successful actions`;
 }

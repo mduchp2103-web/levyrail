@@ -1,0 +1,170 @@
+/* The client version of the report: one column, summary first, definitions as footnotes, and an A4
+   portrait page in print. The print rules that tests read (.screen-only, h2 breaks) stay in
+   styles.css; these add the layout. */
+.client-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lr-space-4);
+  margin-bottom: var(--lr-space-6);
+}
+.client-controls-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-3);
+}
+.client-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-5);
+  padding-bottom: var(--lr-space-4);
+}
+.client-head h1 {
+  margin: 0;
+}
+.client-head p {
+  margin: var(--lr-space-1) 0 0;
+  color: var(--lr-color-text-muted);
+}
+.client-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--lr-space-4);
+  margin: var(--lr-space-6) 0;
+}
+.client-tile {
+  background: var(--lr-color-surface);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  padding: var(--lr-space-4);
+  min-width: 0;
+}
+.client-tile p {
+  margin: var(--lr-space-1) 0 0;
+}
+.client-tile p:first-child {
+  margin: 0;
+}
+.client-tile-label {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+  font-weight: var(--lr-weight-medium);
+}
+.client-tile-value {
+  font-size: var(--lr-text-2xl);
+  font-weight: var(--lr-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.client-tile-line {
+  font-size: var(--lr-text-md);
+  font-weight: var(--lr-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.client-tile-note {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+}
+.client-report table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--lr-text-sm);
+}
+.client-report th,
+.client-report td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--lr-space-2) var(--lr-space-3);
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.client-report thead th {
+  color: var(--lr-color-text-muted);
+  font-weight: var(--lr-weight-medium);
+}
+.client-report .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.client-report .nowrap {
+  white-space: nowrap;
+}
+.client-target {
+  overflow-wrap: break-word;
+}
+.client-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 var(--lr-space-6);
+  margin: 0;
+}
+.client-counts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-2) 0;
+  border-bottom: 1px solid var(--lr-color-border);
+}
+.client-counts > div:last-child {
+  grid-column: 1 / -1;
+}
+.client-counts dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.client-notes {
+  margin-top: var(--lr-space-8);
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+}
+.client-notes h2 {
+  font-size: var(--lr-text-sm);
+}
+@page client-report {
+  size: A4 portrait;
+  margin: 14mm 12mm;
+}
+@media print {
+  /* The page name sits on the body, not on the report: a name that changes mid-document would
+     start a new sheet before the report. */
+  body:has(.client-report) {
+    page: client-report;
+    background: #fff;
+  }
+  .client-summary {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 3mm;
+    margin: 4mm 0;
+  }
+  .client-tile {
+    border-color: #999;
+    padding: 3mm;
+    break-inside: avoid;
+  }
+  .client-tile-value {
+    font-size: 16pt;
+  }
+  .client-report table {
+    overflow: visible;
+  }
+  .client-report table {
+    font-size: 8pt;
+  }
+  .client-report th,
+  .client-report td {
+    border-color: #bbb;
+  }
+  .client-report thead {
+    display: table-header-group;
+  }
+  .client-notes {
+    color: #333;
+    font-size: 7.5pt;
+  }
+  .client-report .lr-badge {
+    border: 1px solid #999;
+    print-color-adjust: exact;
+  }
+}
