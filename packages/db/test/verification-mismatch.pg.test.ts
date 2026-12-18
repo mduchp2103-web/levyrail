@@ -147,14 +147,12 @@ describePg("verification_mismatches (real Postgres)", () => {
     actionId: string,
     seq: number,
     failedChecks: string[] = ["http_check"],
-    receiptUrl = URL_OF(actionId),
   ) =>
     withOrg(app, ten[k].org, (tx) =>
       recordVerificationMismatch(tx, {
         actionId,
         failedChecks,
         verificationEventSeq: seq,
-        receiptUrl,
       }),
     );
   const rowsOf = (actionId: string) =>
@@ -324,7 +322,6 @@ describePg("verification_mismatches (real Postgres)", () => {
             actionId: a,
             failedChecks: ["http_check"],
             verificationEventSeq: seq,
-            receiptUrl: URL_OF(a),
           }),
         ).toBe("recorded");
         throw new Error("injected after the insert");
@@ -449,7 +446,6 @@ describePg("verification_mismatches (real Postgres)", () => {
           actionId: b,
           failedChecks: ["http_check"],
           verificationEventSeq: bSeq,
-          receiptUrl: URL_OF(b),
         }),
       ),
     ).toBe("not_a_mismatch");
