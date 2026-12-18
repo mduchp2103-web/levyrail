@@ -15,6 +15,7 @@ import {
 import {
   discordPostMessageAdapter,
   gmailSendMessageAdapter,
+  mailchimpCreateCampaignAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
@@ -56,6 +57,8 @@ const DEFAULT_REGISTRY = createRegistry([
   webflowPublishItemAdapter,
   searchConsoleSubmitSitemapAdapter,
   notionCreatePageAdapter,
+  // docs/connectors/mailchimp.md: a campaign draft, delegated; the worker reads it back (#1672).
+  mailchimpCreateCampaignAdapter,
   shopifyPublishProductAdapter,
   shopifyPublishArticleAdapter,
   slackPostMessageAdapter,
