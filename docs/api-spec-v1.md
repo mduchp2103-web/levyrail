@@ -340,6 +340,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `DELETE /v1/connectors/accounts/{id}`             | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/oauth/{provider}/start`      | session | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `GET /v1/connectors/oauth/{provider}/callback`    | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
+| `POST /v1/connectors/woocommerce/start`           | session | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
+| `POST /v1/connectors/woocommerce/callback`        | none    | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
+| `GET /v1/connectors/woocommerce/return`           | none    | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
 | `POST /v1/actions/{id}/publication`               | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/receipts/{public_id}`                | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/metrics`                             | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
@@ -2837,6 +2840,47 @@ lists every anchor address this deployment has used:
   listed with its `from` (ADR-023 §5.4).
 - The verifier libraries never fetch this document on their own: `checkAnchorOnChain` takes the
   address and window the caller trusts as required options, as `expectedIssuer` is for keys.
+
+### 6.6f WooCommerce connect (ADR-011c §2; `planned`)
+
+A WooCommerce store is self-hosted, so it hands Levyrail a read key through its own application
+authentication endpoint (`/wc-auth/v1/authorize`, `scope=read`); a pasted key is refused. The
+detailed flow is `docs/connectors/woocommerce.md` §5; the contract is
+`packages/contracts/src/api/connectors.ts`. An org has one account per store host.
+
+`POST /v1/connectors/woocommerce/start` (session, CSRF, owner or admin) takes
+`{ "store": "<URL or host>" }` (1 to 2048 characters; the route normalises it to the host of the
+spec §1, at most 200 characters, https, no IP literal, no Levyrail host, no private address). It
+checks that `https://<store>/wp-json/` lists `wc/v3`, stores a flow (a single-use state, the org,
+the user, the session, the host, 10 minutes), sets the binding cookie of §6.6b and answers
+`200 { "authorize_url" }`, the store's authorize page. A store name that is not valid is
+`400 validation_failed` (`detail` names `store`); a store without `wc/v3` is
+`422 rest_unavailable` (its `detail` says to turn on pretty permalinks); a live account for that
+store is `409 connector_exists`; no sealing key is `503 service_unavailable`.
+
+`POST /v1/connectors/woocommerce/callback` is called by the **store's server**, never by a client,
+with no session. Its body is closed and at most 4 KiB: `key_id`, `user_id`, `consumer_key`
+(`ck_` and 40 hex), `consumer_secret` (`cs_` and 40 hex) and `key_permissions`. The names are
+WooCommerce's: `user_id` carries the flow's state that Levyrail put in the authorize URL
+(43 characters, base64url), not a user of Levyrail, and no tenant is read from the body (§1.4): the
+org, user and host come from the flow the state names. The state is consumed before anything else
+happens. `consumer_key` and `consumer_secret` are write-only: they never appear in an answer, a log,
+an event or evidence. Only `key_permissions` `read` is kept, and that claim proves nothing. The
+answer is `200 {}`, or `400 validation_failed` for every refusal (an unknown, used or expired
+state, another shape, another permission), so the store learns nothing more. The key is held
+sealed as pending; nothing is an account yet.
+
+`GET /v1/connectors/woocommerce/return` is where the store sends the person's browser. It reads
+only `success` and `user_id` and compares the binding cookie with the flow's state first. It then
+checks, pinned to the store's host, that the key reads (`GET …/wp-json/wc/v3/products`) and cannot
+write (the one refused-write probe of ADR-011c §2 item 5), and only then stores the account
+(`provider` `woocommerce`, `host` the store). Every case is a `303` to
+`/connectors?connected=woocommerce` or `/connectors?error=<code>`. The closed list of codes
+(`ConnectorConnectError`) is §6.6b's (`oauth_denied`, `oauth_failed`, `provider_unavailable`,
+`scope_refused`, `connector_exists`, `credential_refused`, and `insufficient_role` of §6.3b) and
+three for this flow: `key_can_write` (the probe shows the key can write: nothing is stored, and the
+person deletes the key in WooCommerce), `key_check_failed` (the key check or the probe gave any
+other answer) and `rest_unavailable`.
 
 ### 6.7 Problem codes of ADR-005
 

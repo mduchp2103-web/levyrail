@@ -37,20 +37,22 @@ export interface WeekSummary {
   /** Verified share of the finished, in basis points; null below MIN_FINISHED (ADR-016 §2.3). */
   readonly verifiedBp: number | null;
   /** Each day's verified share in basis points, oldest first; a day with nothing finished is left out, not 0. */
-  readonly dailyBp: readonly bigint[];
+  /** One position per day, oldest first: null for a day without finished actions (a gap, never
+   * 0), so the sparkline keeps the days where they are (Codex V6, #1779). */
+  readonly dailyBp: readonly (bigint | null)[];
 }
 
 /** Sums the seven daily answers over every agent. */
 export function summarizeWeek(days: readonly VerifiedRates[]): WeekSummary {
   let finished = 0;
   let verified = 0;
-  const dailyBp: bigint[] = [];
+  const dailyBp: (bigint | null)[] = [];
   const daily = days.map((d) => {
     const f = d.agents.reduce((n, a) => n + a.finished, 0);
     const v = d.agents.reduce((n, a) => n + a.verified, 0);
     finished += f;
     verified += v;
-    if (f > 0) dailyBp.push(BigInt(Math.floor((v * 10_000) / f)));
+    dailyBp.push(f > 0 ? BigInt(Math.floor((v * 10_000) / f)) : null);
     return BigInt(f);
   });
   const verifiedBp = finished < MIN_FINISHED ? null : Math.floor((verified * 10_000) / finished);

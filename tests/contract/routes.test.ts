@@ -44,6 +44,7 @@ const app = createApp({
     fetch: {} as never,
     appOrigin: "https://app.example.test",
   },
+  woocommerceConnect: { store: {} as never, appOrigin: "https://app.example.test" },
   // The Slack installation also needs the connector sealing key (spec §4.15).
   connectors: { key: {} as never, get: {} as never },
   slackInstall: {
@@ -164,6 +165,10 @@ describe("the routes of the app, every dependency wired", () => {
         "completeOAuthSignIn",
         "startConnectorOAuth",
         "completeConnectorOAuth",
+        // ADR-011c §2: the WooCommerce connect
+        "startWoocommerceConnect",
+        "receiveWoocommerceKey",
+        "completeWoocommerceConnect",
         "createChatLink",
         "listChatIdentities",
         "confirmChatIdentity",
