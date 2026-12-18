@@ -302,7 +302,7 @@ function Summary({ report, current }: { report: MonthlyReport; current: boolean 
         hint={verifiedShare(verified, totals.succeeded)}
       />
       <StatCard
-        label="Cost"
+        label="Measured cost"
         value={
           cost.length === 0
             ? "none"
@@ -310,7 +310,7 @@ function Summary({ report, current }: { report: MonthlyReport; current: boolean 
                 .map((c) => withPending(money(c.measured_micros, c.currency), c.pending_actions))
                 .join(" · ")
         }
-        hint="measured; checked and self-reported below"
+        hint="checked and self-reported below"
       />
       {budget !== null && current && (
         <StatCard
