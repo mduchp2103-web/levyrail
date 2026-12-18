@@ -480,8 +480,8 @@ function ClientBody({
           <em>Verified:</em> the outcome was checked with an independent read of the target, and the
           evidence is kept in the action records. <em>Observed:</em> the outcome was seen through a
           read-only check. <em>Self-reported:</em> the agent or the account holder said so, and it
-          was not checked. These words describe the action records; they are not an audit by{" "}
-          {branding.display_name}.
+          was not checked. These words describe how each outcome was recorded; they are not an
+          audit.
         </p>
         <p>
           Checked: read from a provider&apos;s bill. Self-reported: what the agent reported, or a
