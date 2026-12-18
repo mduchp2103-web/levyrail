@@ -2,6 +2,7 @@ import type { Db } from "@levyrail/db";
 import type { ApiKeyOptions } from "@levyrail/db";
 import type { AdapterRegistry, TokenKeys } from "@levyrail/actions-core";
 import type { CmsReader } from "@levyrail/contracts";
+import type { AnchorAddressesResult } from "./anchor-addresses.js";
 import type { RateLimitDeps } from "./auth/rate-limit.js";
 import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
@@ -107,6 +108,11 @@ export interface ApiDeps {
    * at `/.well-known/levyrail-receipt-keys.json`. Absent → that route answers 503.
    */
   readonly receiptIssuer?: string;
+  /**
+   * The checked `LEVYRAIL_ANCHOR_ADDRESSES` (ADR-023 §5.4), served at
+   * `/.well-known/levyrail-anchor-addresses.json`. Absent or refused → that route answers 503.
+   */
+  readonly anchorAddresses?: AnchorAddressesResult;
   /** Currency of receipt cost lines (LEVYRAIL_COST_CURRENCY at wiring); default USD. */
   readonly costCurrency?: string;
   /**

@@ -326,7 +326,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /public/metrics`                             | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
 | `POST /public/plan-reservations`                  | none    | –                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
 | `GET /.well-known/levyrail-receipt-keys.json`     | none    | –                   | `implemented` | C2 · ADR-018 §5 (§6.6d)              |
-| `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                   | `planned`     | C2 · ADR-023 §5.4 (§6.6e)            |
+| `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                   | `implemented` | C2 · ADR-023 §5.4 (§6.6e)            |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -2700,8 +2700,10 @@ as "not anchored"). Each entry is a `levyrail.receipt_anchor.v1` object (`Receip
   and it says nothing about completeness. "Anchored on-chain" is shown only once production
   anchors on mainnet.
 
-`GET /.well-known/levyrail-anchor-addresses.json` (`planned`, C2's route) takes no credential and
-answers `200` with `Cache-Control: public, max-age=300`. The body (`AnchorAddressesResponse`)
+`GET /.well-known/levyrail-anchor-addresses.json` (C2's route) takes no credential and answers
+`200` with `Cache-Control: public, max-age=300`. A deployment with no list, or whose list was
+refused at start, answers `503 service_unavailable` with `Cache-Control: no-store` and a constant
+`Retry-After`: never an empty or trimmed list, which a verifier would read as complete. The body (`AnchorAddressesResponse`)
 lists every anchor address this deployment has used:
 
 ```json

@@ -132,6 +132,14 @@ services:
       # See docs/runbook/receipt-signing-keys.md.
       - key: LEVYRAIL_RECEIPT_ISSUER
         sync: false
+      # The published anchor addresses (ADR-023 §5.4): a JSON array of {chain, address, from, until}, one entry
+      # per address ever used, never removed (a retired one gets its `until`). Public by design, not a secret,
+      # but it differs between staging and production (a mainnet list only in production, test networks only
+      # elsewhere), so it is typed by hand. The SAME value on levyrail-worker. Unset or refused: the route
+      # /.well-known/levyrail-anchor-addresses.json answers 503 and the API still starts.
+      # docs/runbook/anchor-wallets.md §6.
+      - key: LEVYRAIL_ANCHOR_ADDRESSES
+        sync: false
       - key: LEVYRAIL_DB_POOL_MAX
         value: "10"
       - key: LEVYRAIL_REQUEST_TIMEOUT_MS
@@ -267,6 +275,12 @@ services:
       # ONLY (never the API, MCP, migrate, web, probe or backup). Once the signer ships (ADR-018a §2.2), unset means signing is off and other jobs run as before.
       # docs/runbook/receipt-signing-keys.md §3.
       - key: LEVYRAIL_RECEIPT_ISSUER
+        sync: false
+      # The published anchor addresses (ADR-023 §5.4): the SAME value as on levyrail-api. The worker anchors on
+      # a chain only when the address derived from its key equals that chain's open entry (C1's start-up check;
+      # until that PR is merged the worker does not read this variable).
+      # Not a secret. docs/runbook/anchor-wallets.md §6.
+      - key: LEVYRAIL_ANCHOR_ADDRESSES
         sync: false
       - key: LEVYRAIL_RECEIPT_SIGNING_KEY
         sync: false
