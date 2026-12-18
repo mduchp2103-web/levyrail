@@ -154,7 +154,7 @@ All errors are `application/problem+json` with a stable `code`; see
   [function calling](function-calling.md).
 - Connecting a read-only key so receipts can be verified: [connectors](connectors.md).
 - Paying with x402 under a wallet limit ([x402](x402.md); live except the receipt's `x402` block)
-  and VAT information on a receipt ([vat](vat.md), planned).
+  and VAT information on a receipt ([vat](vat.md); partly implemented, not live).
 - Approving or rejecting from Slack ([slack](slack.md); partly implemented, not live).
 - Policies (what is allowed without a person) and the kill switch: spec §4.5 and §4.6.
 - The SDKs for TypeScript ([`packages/sdk-ts`](../../packages/sdk-ts/README.md)) and Python
