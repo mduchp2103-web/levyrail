@@ -28,7 +28,10 @@ describe("plan-reservation-v0 is no longer a consent text (ADR-022 §7)", () => 
   it("is in neither the OpenAPI document nor the spec's example body", () => {
     expect(JSON.stringify(loadDoc())).not.toContain("plan-reservation-v0");
     const spec = loadSpec();
-    const example = spec.slice(spec.indexOf("POST /public/plan-reservations"));
-    expect(example.slice(0, 2000)).not.toContain('"consent_text_version": "plan-reservation-v0"');
+    const at = spec.indexOf("`POST /public/plan-reservations` reserves");
+    expect(at).toBeGreaterThan(-1);
+    const section = spec.slice(at, at + 2000); // §6.6c: the route's text and its example body
+    expect(section).toContain('"consent_text_version": "plan-reservation-v1"');
+    expect(section).not.toContain('"consent_text_version": "plan-reservation-v0"');
   });
 });
