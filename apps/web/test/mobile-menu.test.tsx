@@ -72,13 +72,18 @@ describe.each(["a", "b"])("the ☰ menu (workspace %s)", (org) => {
     fireEvent.click(toggle);
     const last = links.at(-1);
     const signOut = screen.getByRole("button", { name: "Sign out" });
+    const clients = screen.getByRole("button", { name: "Clients" });
     last?.focus();
+    key("Tab");
+    expect(document.activeElement).toBe(clients);
     key("Tab");
     expect(document.activeElement).toBe(signOut);
     key("Tab");
     expect(document.activeElement).toBe(toggle);
     key("Tab", true);
     expect(document.activeElement).toBe(signOut);
+    key("Tab", true);
+    expect(document.activeElement).toBe(clients);
     key("Tab", true);
     expect(document.activeElement).toBe(last);
   });
