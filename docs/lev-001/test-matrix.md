@@ -325,6 +325,8 @@ Source: security overrides in `apps/api/openapi.json` cross-checked against `app
 | `POST /internal/chat/telegram`                    | Outside API and public IP middleware         | Secret-bound Telegram callback when configured               | No public cache expected              |
 | `GET /r/{public_id}` on the dashboard             | Static page, receipt fetch uses public limit | Receipt shell and client-side signature display              | Verify static HTML policy at the edge |
 
+The diagnostic routes `GET /internal/e2e/client-address`, `GET /internal/e2e/outbox` and `GET /public/diag/client-address` also work without a dashboard session in their configured test environments, but require a diagnostic bearer secret. Their success responses are `no-store`. The two internal routes sit outside the API/public IP middleware. The public diagnostic shares the public limiter. Production configuration excludes these diagnostic registrations.
+
 ### Ten remaining verification gaps
 
 1. Production-shaped signing: exercise the first real non-sandbox receipt when it exists.
@@ -334,6 +336,6 @@ Source: security overrides in `apps/api/openapi.json` cross-checked against `app
 5. Rollback: verify representative writes and worker job completion on the upgraded schema with the old services.
 6. Undo: activate the route acceptance cases on the implemented OpenAPI, including delegated refusal and cross-tenant scope.
 7. Webhooks: exercise transaction rollback, parallel account erasure, and local fan-out at 1,000 and 10,000 organizations.
-8. Overview and verified rate: verify 50+ waiting, pending spend, and days without completed actions in the dashboard.
+8. Overview and verified rate: preserve missing calendar days in the trend and avoid an empty query window in the first UTC second. The local waiting-count and pending-spend cases pass.
 9. Reports: verify tenant isolation across the final A4 and CSV render and export paths.
 10. Provider and hosting controls: verify real OAuth callbacks, edge rate limits, and security headers in the audit environment.
