@@ -184,7 +184,10 @@ below.
 
 For `invalid_payload`, a client may branch on `detail` for two values only, `account_mismatch`
 (F1 §5) and `undo_only_type` (ADR-020 §3.1, amendment A1 of §8); every other `detail` of
-`invalid_payload` is text. `undo_only_type` is answered only once a reverse type is registered.
+`invalid_payload` is text. Other closed `detail` values named by this spec (such as
+`wallet_limit_changed` of `action_not_executable`, §4.14) are unchanged. `undo_only_type` is
+answered by the propose route's reverse-type check (ADR-020 §6 item 5); until then it is not on the
+wire.
 
 Codes of delegated mode (policy, budget, execution token, result report, kill switch, quota) are
 added with their ADRs. Tax-era codes (`quote_*`, `tax_quote_unavailable`, `idempotency_key_reused`,

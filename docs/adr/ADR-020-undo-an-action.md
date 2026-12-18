@@ -201,7 +201,8 @@ unknown outcome is reconciled read-only, and otherwise the undo stays `UNKNOWN` 
 The reverse of a type is a **new registered type** with its own adapter (prepare, plan, verify;
 ADR-006), not a flag on the original type: its payload, its read-back and its receipt differ. A
 reverse type is accepted **only** through the route of §3.5, with `undoes_action_id` set;
-`POST /v1/actions` with a reverse type answers `422 invalid_payload`, code `undo_only_type`. The
+`POST /v1/actions` with a reverse type answers `422 invalid_payload`, code `undo_only_type` (read as
+`detail`, §8). The
 execution mode is the original's (§2.1): a managed original gets a managed undo (Levyrail executes,
 as ADR-007); a delegated original gets a delegated undo (the agent executes with its own credential,
 Levyrail reads back with the org's read-only account; Levyrail never writes to a connector).
@@ -484,5 +485,5 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     `wallet_limit_changed` of `action_not_executable`, §4.14) are unchanged.
 - **Reading of this ADR.** §3.1, §3.6 and acceptance test 22 are read as `422 invalid_payload` with
   `detail` `undo_only_type`.
-- **When.** The refusal is written with the first reverse type that is registered (§6 items 2a, 4
-  and 5). Until then no type is a reverse type, so nothing changes on the wire.
+- **When.** The refusal is written with the propose route's reverse-type check (§6 item 5). Until
+  then nothing changes on the wire.
