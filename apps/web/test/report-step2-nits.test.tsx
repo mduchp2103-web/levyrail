@@ -66,16 +66,16 @@ const policyCells = () =>
   [...document.querySelectorAll('td[data-label="Policy"]')].map((c) => c.textContent);
 
 describe("Reports step 2: plain words and the counts list", () => {
-  it("org A: the policy column says Allowed, Denied and Ask a person, never the codes", async () => {
+  it("org A: the policy column says Allowed, Refused and Asked a person, never the codes", async () => {
     await shown(ORG_A);
-    expect(policyCells()).toEqual(["Allowed", "Denied", "Ask a person"]);
+    expect(policyCells()).toEqual(["Allowed", "Refused", "Asked a person"]);
     expect(screen.queryByText("REQUIRE_APPROVAL")).toBeNull();
     expect(screen.queryByText("agent-b")).toBeNull();
   });
 
   it("org B: its own row only, in plain words", async () => {
     await shown(ORG_B);
-    expect(policyCells()).toEqual(["Ask a person"]);
+    expect(policyCells()).toEqual(["Asked a person"]);
     expect(screen.queryByText("agent-a")).toBeNull();
   });
 

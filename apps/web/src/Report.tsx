@@ -83,11 +83,12 @@ const EVIDENCE_TONES: Readonly<Record<NonNullable<ReportRow["evidence_level"]>, 
   self_reported: "neutral",
 };
 
-/** What the policy decided, in words, not its codes (C12 on #1714); an unknown code shows as is. */
+/** What the policy decided, in words, not its codes (C12 on #1714), in the past tense of the
+    template review's words (C9 on #1731); an unknown code shows as is. */
 const POLICY_WORDS: Readonly<Record<string, string>> = {
   ALLOW: "Allowed",
-  DENY: "Denied",
-  REQUIRE_APPROVAL: "Ask a person",
+  DENY: "Refused",
+  REQUIRE_APPROVAL: "Asked a person",
 };
 
 /** One action per row; on a phone each row is a block, each value under its column's name. */
