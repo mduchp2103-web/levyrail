@@ -53,22 +53,33 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      {/* Always in the page, so a screen reader hears each toast added to it. */}
-      <section
-        className="lr-toasts"
-        aria-label="Notifications"
-        aria-live="polite"
-        aria-relevant="additions"
-      >
-        {toasts.map((t) => (
-          <ToastItem
-            key={t.id}
-            toast={t}
-            onClose={() => {
-              close(t.id);
-            }}
-          />
-        ))}
+      {/* The polite region is always in the page, so a screen reader hears the first toast
+          too. A danger toast is a role="alert" of its own, outside it, so it is heard once. */}
+      <section className="lr-toasts" aria-label="Notifications">
+        <div className="lr-toasts-live" aria-live="polite" aria-relevant="additions">
+          {toasts
+            .filter((t) => t.tone !== "danger")
+            .map((t) => (
+              <ToastItem
+                key={t.id}
+                toast={t}
+                onClose={() => {
+                  close(t.id);
+                }}
+              />
+            ))}
+        </div>
+        {toasts
+          .filter((t) => t.tone === "danger")
+          .map((t) => (
+            <ToastItem
+              key={t.id}
+              toast={t}
+              onClose={() => {
+                close(t.id);
+              }}
+            />
+          ))}
       </section>
     </ToastContext.Provider>
   );

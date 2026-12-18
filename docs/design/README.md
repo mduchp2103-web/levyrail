@@ -48,6 +48,9 @@ but the tokens and `color-scheme`.
 - **Table**: named by its `caption`; a Tab stop even when it fits (the app's rule for scrollable
   regions). While `rows` is undefined its placeholder rows are hidden from assistive technology, so
   the screen adds its own status line ("Loading…", `role="status"`). With no rows it shows `empty`,
-  by default "Nothing here yet.".
+  by default "Nothing here yet.". On a phone a wide table scrolls sideways inside its frame; when
+  the column a person comes for (a state, an action) would sit off-screen, pass `stack`: at 640 px
+  or less each row becomes a block, the first cell its title, every other value under its column's
+  name (the header if it is text, else the column's `label`).
 - **Toast**: `useToast()` under one `ToastProvider`. A confirmation only; anything a person must act
   on stays on the page. A danger toast stays until closed.
