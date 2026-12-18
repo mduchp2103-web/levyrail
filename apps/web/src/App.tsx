@@ -733,7 +733,10 @@ function navSections(path: string): NavSection[] {
     {
       id: "connections",
       label: "Connections",
-      items: [item(NOTIFICATIONS_PATH, "Notifications", "notifications")],
+      items: [
+        item(CONNECTORS_PATH, "Connectors", "connections"),
+        item(NOTIFICATIONS_PATH, "Notifications", "notifications"),
+      ],
     },
     { id: "reports", label: "Reports", items: [item(REPORT_PATH, "Report", "reports")] },
     {
