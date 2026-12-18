@@ -19030,8 +19030,8 @@
                                     "reported_missing",
                                     "scope_missing",
                                     "clock_skew",
-                                    "credential_can_write",
                                     "no_unpublish_event",
+                                    "credential_can_write",
                                     "unrecognised"
                                   ]
                                 },

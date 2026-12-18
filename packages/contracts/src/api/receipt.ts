@@ -367,11 +367,11 @@ const ConnectorReadEvidence = z
         "scope_missing",
         // ADR-011c: the store's clock and the time of the read are too far apart to trust the object's time (its `Date` is missing or off, or the object is from its future)
         "clock_skew",
+        // ADR-020 amendment A2: the object is unpublished, but Shopify lists no unpublish of it, so
+        // nothing proves this undo did it
+        "no_unpublish_event",
         // ADR-029 §2.2: the verifier bot holds a write permission in the channel, so it is not read with
         "credential_can_write",
-        // ADR-020 amendment A2: the object is unpublished, but Shopify recorded no unpublish of it
-        // after the undo's token, so nothing proves this undo did it
-        "no_unpublish_event",
         "unrecognised",
       ])
       .nullable(),
