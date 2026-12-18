@@ -226,6 +226,34 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     expect(await accounts(a.t)).toHaveLength(1);
   });
 
+  it("an expired flow gives nothing live at the return; the sweep removes its sealed key (spec §9 case 14)", async () => {
+    const [a, b] = await pair();
+    const state = await begun(a.p, HOST_A);
+    const other = await begun(b.p, HOST_B);
+    expect((await callback(state)).status).toBe(200);
+    expect((await callback(other)).status).toBe(200);
+    expect(await pending(a.t)).toBe(1);
+    // The person comes back after the flow's ten minutes: the flow and its key are old.
+    await pgx.admin.execute(
+      sql`update oauth_flows set created_at = created_at - interval '20 minutes',
+            expires_at = expires_at - interval '20 minutes'
+          where org_id = ${a.t.org}::uuid and purpose = 'woocommerce_connect'`,
+    );
+    await pgx.admin.execute(
+      sql`update connector_pending_secrets set created_at = created_at - interval '20 minutes'
+          where org_id = ${a.t.org}::uuid`,
+    );
+    expect(await back(state)).toBe("/connectors?error=oauth_failed");
+    expect(await accounts(a.t)).toEqual([]);
+    // Nothing the route can do deletes the key at once (find hides an expired flow): the sweep does.
+    await pgx.admin.execute(sql`select woocommerce_purge_pending()`);
+    expect(await pending(a.t)).toBe(0);
+    expect(await flows(a.t)).toBe(0);
+    // The other org's live flow is untouched by the sweep and finishes.
+    expect(await pending(b.t)).toBe(1);
+    expect(await back(other)).toBe("/connectors?connected=woocommerce");
+  });
+
   it("a key the store accepts for writing connects nothing and leaves no key behind", async () => {
     const [a] = await pair();
     stores.of(HOST_A).replies.set(PROBE, { status: 404, body: "{}" });
