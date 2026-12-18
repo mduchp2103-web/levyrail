@@ -134,6 +134,26 @@ describePg(
       expect(await mismatch(a, WOO[0], woo(STORE_1))).toBe(false);
     });
 
+    it("a malformed payload fails closed: no object, a non-string account or store, a key only on the prototype", async () => {
+      const [a] = await pair();
+      const idA = await mailchimp(a, ["aaaa1"]);
+      const a1 = await store(a, STORE_1);
+      for (const bad of [null, "aaaa1", ["aaaa1"], Object.create({ list_id: "aaaa1" }) as unknown])
+        expect(await mismatch(a, MC, bad)).toBe(true);
+      expect(await mismatch(a, MC, { ...mc("aaaa1"), account: 123 })).toBe(true);
+      expect(await mismatch(a, MC, mc("aaaa1", idA))).toBe(false);
+      for (const type of WOO) {
+        expect(await mismatch(a, type, { account: a1 })).toBe(true);
+        expect(await mismatch(a, type, { store: 7, account: a1 })).toBe(true);
+        expect(await mismatch(a, type, { store: STORE_1, account: 123 })).toBe(true);
+        expect(
+          await mismatch(a, type, Object.create({ store: STORE_1, account: a1 }) as unknown),
+        ).toBe(false);
+        // Without an own `account` nothing is named, so nothing is refused (the store selects it).
+        for (const none of [null, "x", [a1]]) expect(await mismatch(a, type, none)).toBe(false);
+      }
+    });
+
     it("other types are unchanged: no rule, no refusal", async () => {
       const [a] = await pair();
       await mailchimp(a, ["aaaa1"]);

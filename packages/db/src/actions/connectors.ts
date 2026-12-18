@@ -447,7 +447,10 @@ const PER_CUSTOMER_HOST: Record<string, { provider: ConnectorProvider; key: stri
   "shopify.publish_article": { provider: "shopify", key: "shop" },
 };
 
-/** The WooCommerce types: `store` selects the account (one per store host, 0142). */
+/**
+ * The WooCommerce types: `store` selects the account (one per store host, 0142). Kept by hand: a new
+ * `woocommerce.*` adapter adds its type here, or its named `account` is not checked at propose.
+ */
 const WOOCOMMERCE_TYPES: readonly string[] = [
   "woocommerce.refund_order",
   "woocommerce.create_product",
@@ -462,7 +465,8 @@ const WOOCOMMERCE_TYPES: readonly string[] = [
  * Two more rules, each from its type's spec; the worker checks each again before its read:
  * - `mailchimp.create_campaign` (docs/connectors/mailchimp.md §1, D-m4): with a live account, the
  *   payload's `list_id` must be one of the audiences stored at connect, and an `account` it names
- *   must be that account.
+ *   must be that account. With no live account, a named `account` is refused (it names none of the
+ *   org's) and an unnamed proposal passes: nothing can be sent, and the read ends `no_credential`.
  * - `woocommerce.*` (docs/connectors/woocommerce.md §1): the `store` selects the org's account, so
  *   an `account` the payload names must be the live account of that store.
  */
