@@ -19,6 +19,8 @@ export const PROVIDER_HOSTS = [
   "a-shop.myshopify.com",
   "b-shop.myshopify.com",
   "evil.myshopify.com",
+  "shop.example.com",
+  "store.example.org",
 ] as const;
 
 export type Answer =
