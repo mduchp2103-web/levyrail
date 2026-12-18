@@ -251,6 +251,8 @@ const RESPONSES = {
   WebhookDeliveryList: api.WebhookDeliveryList,
   PublicOutcomeCounts: api.PublicOutcomeCounts,
   PublicMetricsResponse: api.PublicMetricsResponse,
+  AgentVerifiedRate: api.AgentVerifiedRate,
+  VerifiedRateResponse: api.VerifiedRateResponse,
   PlanReservationAccepted: api.PlanReservationAccepted,
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
@@ -263,6 +265,7 @@ const QUERIES = {
   ReportQuery: api.ReportQuery,
   ListWebhookDeliveriesQuery: api.ListWebhookDeliveriesQuery,
   OAuthCallbackQuery: api.OAuthCallbackQuery,
+  VerifiedRateQuery: api.VerifiedRateQuery,
 };
 
 /**
@@ -1067,6 +1070,22 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's user, a user with no person, or no such id)",
       "409": "last_owner (no active owner would be left; nothing was written)",
     },
+  },
+  // ADR-016: each agent's verified rate over a window (spec §4.18). Session only, a read with no
+  // CSRF; an agent can never read its own rate. Every agent of the session's org, in one answer.
+  {
+    method: "get",
+    path: "/v1/agents/verified-rate",
+    id: "getAgentVerifiedRates",
+    status: "planned",
+    summary:
+      "Each agent's verified rate over a window, with its counts; never a trust score (session; spec §4.18; ADR-016)",
+    credential: "session",
+    audience: "dashboard",
+    query: "VerifiedRateQuery",
+    forbiddenCodes:
+      "wrong_principal_kind (an agent key), session_required (a person's key) or account_locked",
+    ok: [["200", "Every agent of the session's org, by name", "VerifiedRateResponse"]],
   },
   // ADR-028 §2.6: outbound webhook endpoints and their deliveries (spec §4.19). An endpoint never
   // changes except `active`: no route edits or deletes one. Nothing here returns a body sent to a

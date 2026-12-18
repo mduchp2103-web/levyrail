@@ -203,7 +203,10 @@ export function Members({ api }: { api: MembersApi }) {
             </button>
           </div>
         ) : (
-          <Badge>{m.role}</Badge>
+          // Shown as the guide names it ("Viewer"); the text stays the API word (members.css).
+          <span className="member-role">
+            <Badge>{m.role}</Badge>
+          </span>
         )}
         {/* Always here, so the answer is announced; empty, it takes no room (members.css). */}
         <p
