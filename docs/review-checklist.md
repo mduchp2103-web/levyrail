@@ -30,6 +30,9 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Does every new table have RLS and a same-tenant trigger for each parent reference?
 - [ ] Do the tests use two tenants and two sites, including a cross-tenant attempt?
 - [ ] Are all "not yours / does not exist" answers the same generic 404, byte for byte?
+- [ ] Does every new read behind a report, a total or a list apply the same filters as the reads
+      next to it (org, sandbox, window), with a test that seeds a sandbox row that must not appear
+      (escape of #1550, docs/escapes/2026-12-17-1550-report-x402-sandbox.md)?
 - [ ] Does every `SECURITY DEFINER` function pin `search_path` with `pg_temp` **last** and name
       its tables with their schema? Is it tried with a temporary table or view of the same name
       created by the runtime role (escape of 29/11/2026, issue #208)?
