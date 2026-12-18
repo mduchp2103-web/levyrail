@@ -84,11 +84,16 @@ const checkHosts = (v: unknown, errors: PolicyTemplateError[]): readonly string[
     errors.push({ param: "hosts", reason: "out_of_bounds" });
     return null;
   }
-  const hosts = Array.from(v as unknown[]);
-  if (hosts.length < 1 || hosts.length > POLICY_TEMPLATE_MAX_HOSTS) {
+  // the bound first (ADR-026 §2.2): a copy of a huge sparse array would hang or throw
+  const length = (v as unknown[]).length;
+  if (length < 1 || length > POLICY_TEMPLATE_MAX_HOSTS) {
     errors.push({ param: "hosts", reason: "out_of_bounds" });
     return null;
   }
+  // copy by index up to the bounded length: never the iterator or a second length (what is
+  // copied is what was bounded); a hole reads as undefined, which is an invalid host
+  const hosts: unknown[] = [];
+  for (let i = 0; i < length; i++) hosts.push((v as unknown[])[i]);
   const seen = new Set<string>();
   const before = errors.length;
   hosts.forEach((h, index) => {

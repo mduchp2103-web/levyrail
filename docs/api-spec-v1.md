@@ -523,7 +523,8 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     permission in the channel, which `POST /v1/actions` does **not** accept yet either; the
     provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
-    one the approval named)): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    one the approval named); ADR-011c adds the provider `woocommerce` and the error `clock_skew`, the store's own
+    clock and the time of the read being too far apart to trust the time of an object): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
@@ -2497,7 +2498,7 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
   "plan": "plan_1",
   "clients": 3,
   "consent": true,
-  "consent_text_version": "plan-reservation-v0",
+  "consent_text_version": "plan-reservation-v1",
   "human_check": "<Turnstile token>"
 }
 ```
@@ -2507,9 +2508,9 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
   `consent`: `true` only. `consent_text_version`: one id of the closed list
   `CONSENT_TEXT_VERSIONS` in the contract, naming the consent sentence and privacy text the
   submitter was shown. `plan-reservation-v1` is the approved consent sentence and privacy section
-  (maintainer decision of 17/12, ADR-022 §7); `plan-reservation-v0`, the placeholder wording of
-  ADR-022 §4, stays accepted only until the form sends `plan-reservation-v1`, then leaves the
-  list. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
+  (maintainer decision of 17/12, ADR-022 §7) and the only id in the list; `plan-reservation-v0`,
+  the placeholder wording of ADR-022 §4, left the list once the form sent `plan-reservation-v1`
+  and is `400 validation_failed`. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
   `human_check`: the Turnstile token, with the rules of `turnstile_token` in §6.2; any string, and
   a failed check is `400 turnstile_failed`.
 - There is no free-text field. The server sets `consented_at` from its own clock and stores no IP

@@ -701,7 +701,7 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
     }
   });
 
-  it("raises nothing from stale evidence: inputs changed after or during the check (Codex CX15-1664)", async () => {
+  it("binds the result to the inputs at entry: a change after the check raises nothing, a change during it is not read (Codex CX15-1664)", async () => {
     const fresh = async () => {
       const receipt = structuredClone(await anchored(revoked, [0])) as Record<string, unknown>;
       const jwks = structuredClone(MAIN) as { keys: Record<string, unknown>[] };
@@ -771,10 +771,12 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
         return f(url, init);
       };
       const during = await verifyReceiptAnchors(d.receipt, d.jwks, trust(mutating));
-      expect(
-        during.signatures.map((x) => x.signature),
-        `${name}, during: the result itself`,
-      ).not.toContain("key_revoked_anchored_before");
+      expect(done, `${name}, during: the change ran between the reads`).toBe(true);
+      // the result is the one for the inputs at entry: the change is not read
+      const u = await fresh();
+      const untouched = await verifyReceiptAnchors(u.receipt, u.jwks, trust(rpc(u.receipt)));
+      expect(during, `${name}, during: the result itself`).toEqual(untouched);
+      // and the verdict on the changed inputs does not take it
       const w = await verifyReceiptSignatures(d.receipt, d.jwks, { anchors: during });
       expect(w.result, `${name}, during`).not.toBe("key_revoked_anchored_before");
     }
@@ -790,13 +792,47 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
       });
       expect(w.result).not.toBe("key_revoked_anchored_before");
     }
-    // changed while the verdict itself awaits (C13 delta read, residual)
-    {
+    // changed while the verdict itself awaits: the verdict reads its copy from entry, so it is
+    // the verdict for those inputs, never a mix of before and after
+    for (const [name, change] of stale) {
       const { receipt, jwks } = await fresh();
       const a = await verifyReceiptAnchors(receipt, jwks, trust(rpc(receipt)));
       const pending = verifyReceiptSignatures(receipt, jwks, { anchors: a });
-      keyOf(jwks)["untrusted_from"] = "2026-11-01T00:00:00.000Z";
-      expect((await pending).result).not.toBe("key_revoked_anchored_before");
+      change(receipt, jwks);
+      const u = await fresh();
+      const untouched = await check(u.receipt, u.jwks, rpc(u.receipt));
+      expect(await pending, `${name}, while the verdict awaits`).toEqual(untouched);
+    }
+    // a getter that answers differently on each read is read once, at entry
+    {
+      const { receipt, jwks } = await fresh();
+      const anchors = receipt["anchors"];
+      let reads = 0;
+      const flipping = { ...receipt };
+      Object.defineProperty(flipping, "anchors", {
+        enumerable: true,
+        get: () => (reads++ === 0 ? anchors : []),
+      });
+      const a = await verifyReceiptAnchors(flipping, jwks, trust(rpc(receipt)));
+      expect(reads).toBe(1);
+      expect(a.signatures[0]?.signature).toBe("key_revoked_anchored_before");
+      // the verdict's own copy reads the getter again and sees no anchors: stale, nothing raised
+      const v = await verifyReceiptSignatures(flipping, jwks, { anchors: a });
+      expect(v.result).not.toBe("key_revoked_anchored_before");
+    }
+    // inputs that cannot be copied are never read across awaits: nothing is raised, nothing throws
+    {
+      const { receipt, jwks } = await fresh();
+      const proxied = { ...receipt, signatures: new Proxy(receipt["signatures"] as object, {}) };
+      const a = await verifyReceiptAnchors(proxied, jwks, trust(rpc(receipt)));
+      expect(a.signatures).toEqual([]);
+      expect((await verifyReceiptSignatures(proxied, jwks)).result).toBe("malformed");
+      const keys = new Proxy(jwks, {});
+      const k = await verifyReceiptAnchors(receipt, keys, trust(rpc(receipt)));
+      expect(k.signatures.map((x) => x.signature)).not.toContain("key_revoked_anchored_before");
+      expect((await verifyReceiptSignatures(receipt, keys, { anchors: k })).result).not.toBe(
+        "key_revoked_anchored_before",
+      );
     }
     // inputs that cannot be written raise nothing, and never throw
     {

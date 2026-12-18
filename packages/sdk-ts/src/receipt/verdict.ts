@@ -9,6 +9,7 @@ import type { SignedReceiptPayload } from "./payload.js";
 import {
   type AnchoredSignatureResult,
   anchoredBeforeOf,
+  frozenInputs,
   type ReceiptAnchorsVerdict,
 } from "../anchor/receipt-anchors.js";
 import { type VerifyOptions, verifyReceipt } from "./verify.js";
@@ -124,16 +125,34 @@ export const verifyReceiptSignatures = async (
 ): Promise<ReceiptVerdict> => {
   const verifyOptions =
     options?.expectedIssuer === undefined ? null : { expectedIssuer: options.expectedIssuer };
-  const raisedNow = () =>
+  // one private copy at entry, which the whole verdict reads: the caller's objects changing while
+  // it awaits cannot reach it (Codex CX15-1664). A receipt that cannot be copied (a function, a
+  // proxy) is out of form; a JWKS that cannot be copied gives no key.
+  let receiptCopied = true;
+  let r: unknown;
+  try {
+    r = structuredClone(receipt);
+  } catch {
+    receiptCopied = false;
+  }
+  let j: unknown;
+  let jwksCopied = true;
+  try {
+    j = structuredClone(jwks);
+  } catch {
+    jwksCopied = false;
+  }
+  // the raise holds only if the copy is what `verifyReceiptAnchors` read for this receipt and JWKS
+  const inputs = frozenInputs(r, j);
+  const raised =
     options?.anchors === undefined
       ? []
-      : anchoredBeforeOf(options.anchors, receipt, jwks, options.expectedIssuer ?? null);
-  const raised = raisedNow();
-  const verdict = await verdictWith(receipt, jwks, verifyOptions, raised);
-  // the inputs may change while the verdict awaits: stale by its end, nothing is raised
-  if (raised.some((r) => r) && !raisedNow().some((r) => r))
-    return verdictWith(receipt, jwks, verifyOptions, []);
-  return verdict;
+      : anchoredBeforeOf(options.anchors, receipt, jwks, options.expectedIssuer ?? null, {
+          ...inputs,
+          complete: inputs.complete && receiptCopied && jwksCopied,
+        });
+  if (!receiptCopied) return { result: "malformed", receipt_version: null, unsigned_reason: null };
+  return verdictWith(r, j, verifyOptions, raised);
 };
 
 /**

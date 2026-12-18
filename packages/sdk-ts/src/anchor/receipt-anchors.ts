@@ -86,10 +86,41 @@ const issued = new WeakMap<
 >();
 
 /**
+ * A private copy of what a check reads, taken once at entry: the receipt's `signatures` and
+ * `anchors`, and the JWKS. Every later step reads only this copy, so the caller's objects changing
+ * while a check awaits cannot reach it (Codex CX15-1664). A part that cannot be copied (a
+ * function, a proxy) is read as absent, and `complete` is false: then nothing is raised.
+ */
+export interface FrozenInputs {
+  readonly signatures: unknown;
+  readonly anchors: unknown;
+  readonly jwks: unknown;
+  readonly complete: boolean;
+}
+export const frozenInputs = (receipt: unknown, jwks: unknown): FrozenInputs => {
+  let complete = true;
+  const copy = (read: () => unknown): unknown => {
+    try {
+      return structuredClone(read());
+    } catch {
+      complete = false;
+      return undefined;
+    }
+  };
+  const r = copy(() => {
+    const o = obj(receipt);
+    return { signatures: own(o, "signatures"), anchors: own(o, "anchors") };
+  }) as { signatures?: unknown; anchors?: unknown } | undefined;
+  const keys = copy(() => jwks);
+  return { signatures: r?.signatures, anchors: r?.anchors, jwks: keys, complete };
+};
+
+/**
  * Canonical JSON (keys sorted) of the inputs a raise rests on; `null` when they cannot be written
  * (a cycle, a BigInt, too deep), and then nothing is raised.
  */
-const snapshotOf = (receipt: unknown, jwks: unknown, issuer: string | null): string | null => {
+const snapshotOf = (inputs: FrozenInputs, issuer: string | null): string | null => {
+  if (!inputs.complete) return null;
   const canon = (x: unknown, depth: number): unknown => {
     if (depth > 64) throw new RangeError("too deep");
     if (Array.isArray(x)) return x.map((y) => canon(y, depth + 1));
@@ -104,8 +135,7 @@ const snapshotOf = (receipt: unknown, jwks: unknown, issuer: string | null): str
     return x;
   };
   try {
-    const r = obj(receipt);
-    return JSON.stringify(canon([own(r, "signatures"), own(r, "anchors"), jwks, issuer], 0));
+    return JSON.stringify(canon([inputs.signatures, inputs.anchors, inputs.jwks, issuer], 0));
   } catch {
     return null;
   }
@@ -122,13 +152,15 @@ export const anchoredBeforeOf = (
   receipt: unknown,
   jwks: unknown,
   expectedIssuer: string | null = null,
+  inputs: FrozenInputs = frozenInputs(receipt, jwks),
 ): readonly boolean[] => {
   const made = issued.get(anchors as ReceiptAnchorsVerdict);
   if (made === undefined || made.receipt !== receipt || made.jwks !== jwks)
     throw new TypeError(
       "anchors is the result of verifyReceiptAnchors for this same receipt and jwks",
     );
-  const now = snapshotOf(receipt, jwks, expectedIssuer);
+  // `inputs` is the copy the verdict reads: the raise holds only if it is what the check read
+  const now = snapshotOf(inputs, expectedIssuer);
   return now !== null && now === made.snapshot ? made.raised : [];
 };
 
@@ -237,11 +269,12 @@ export const verifyReceiptAnchors = async (
 ): Promise<ReceiptAnchorsVerdict> => {
   const trust = trustOf(options);
   const issuer = options?.expectedIssuer ?? null;
-  // what a raise rests on, before any read: changed by the end of this call, nothing is raised
-  const start = snapshotOf(receipt, jwks, issuer);
-  const r = obj(receipt);
-  const rawSignatures = own(r, "signatures");
-  const rawAnchors = own(r, "anchors");
+  // one private copy at entry; every step below reads it, never the caller's objects
+  const inputs = frozenInputs(receipt, jwks);
+  const snapshot = snapshotOf(inputs, issuer);
+  const keys = inputs.jwks;
+  const rawSignatures = inputs.signatures;
+  const rawAnchors = inputs.anchors;
   const signatures = Array.isArray(rawSignatures) ? rawSignatures.slice(0, 1000) : [];
   const anchors = Array.isArray(rawAnchors) ? rawAnchors.slice(0, 1000) : [];
   const verifyOptions =
@@ -258,7 +291,7 @@ export const verifyReceiptAnchors = async (
   for (const raw of signatures) {
     const e = obj(raw);
     const jws = own(e, "jws");
-    const v = await verifyReceipt(typeof jws === "string" ? jws : "", jwks, verifyOptions);
+    const v = await verifyReceipt(typeof jws === "string" ? jws : "", keys, verifyOptions);
     const version = own(e, "receipt_version");
     const kid = own(e, "kid");
     const mine = anchors.filter(
@@ -294,13 +327,10 @@ export const verifyReceiptAnchors = async (
    */
   const lends = (other: (typeof rows)[number], c: AnchorChainCheck): boolean => {
     if (other.signature !== "key_revoked") return true;
-    const own = untrustedFrom(jwks, other.kid);
+    const own = untrustedFrom(keys, other.kid);
     const at = c.block_time === undefined ? null : rfc3339Ms(c.block_time);
     return own !== null && at !== null && at < own;
   };
-  // every read is done: changed since the start, or not writable, and nothing is raised
-  const after = snapshotOf(receipt, jwks, issuer);
-  const snapshot = start !== null && start === after ? start : null;
   const out: SignatureAnchors[] = [];
   const raised: boolean[] = [];
   rows.forEach((row, index) => {
@@ -318,7 +348,7 @@ export const verifyReceiptAnchors = async (
             if (earlier(c, existed)) existed = c;
             if (lends(other, c) && earlier(c, trusted)) trusted = c;
           }
-    const from = row.signature === "key_revoked" ? untrustedFrom(jwks, row.kid) : null;
+    const from = row.signature === "key_revoked" ? untrustedFrom(keys, row.kid) : null;
     const before =
       snapshot !== null &&
       trusted?.block_time !== undefined &&
