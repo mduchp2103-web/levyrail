@@ -93,6 +93,21 @@ class Actions(_Routes):
             "s.CancelActionResponse", self._post("/v1/actions/{id}/cancel", body, action_id)
         )
 
+    def undo(
+        self,
+        action_id: str,
+        body: s.UndoActionRequest | None = None,
+        *,
+        idempotency_key: str | None = None,
+    ) -> s.UndoActionResponse:
+        """Propose the undo of an action (spec 4.1b, ADR-020; planned): a new action that reverses
+        it, through approval and verification like any other. An agent key, for its own actions;
+        a person's key for managed ones. ``summary`` is shown to the approver."""
+        path = "/v1/actions/{id}/undo"
+        return cast(
+            "s.UndoActionResponse", self._post(path, body, action_id, True, idempotency_key)
+        )
+
     def decide(self, action_id: str, body: s.DecisionRequest) -> s.DecisionResponse:
         """A human key. Approve or reject the snapshot hash the approver was shown."""
         path = "/v1/approvals/{id}/decision"
