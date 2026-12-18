@@ -1,19 +1,43 @@
 import type { ReactNode } from "react";
+import { Badge, type Tone } from "./Badge.js";
+import { buttonClass } from "./Button.js";
+import { Icon } from "./Icon.js";
 import "./shell.css";
 
 export interface TopBarProps {
-  /** The page's name, as text (the page keeps its own h1). */
+  /** The page's name, as text (the page keeps its own h1). Last in the breadcrumb, if any. */
   title?: ReactNode;
+  /** The pages above this one, as links (Settings › Webhooks). */
+  breadcrumb?: readonly { href: string; label: string }[];
   /** The phone's menu button: shown below 960px only, where the Sidebar is in a drawer. */
   menu?: { open: boolean; onToggle: () => void; controls: string };
-  /** The workspace switcher, beside the title. */
-  switcher?: ReactNode;
-  /** Actions at the end (a primary button, a link). */
+  /** The environment, as a pill ("Live", "Sandbox"). */
+  environment?: { label: string; tone: Tone };
+  /** The kill switch: always in view. It asks the caller, which opens a confirm Sheet. */
+  killSwitch?: { onPress: () => void; on?: boolean };
+  /** Other actions, before the kill switch. */
   actions?: ReactNode;
+  /** The account menu (Sign out inside), last. */
+  account?: ReactNode;
+  /** Kept for the switcher until it moves into the Sidebar. */
+  switcher?: ReactNode;
 }
 
-/** The bar above every signed-in page: menu (phone), title, workspace, actions. Sticky. */
-export function TopBar({ title, menu, switcher, actions }: TopBarProps) {
+/**
+ * The bar above every signed-in page (spec v1): menu (phone), breadcrumb and title, environment,
+ * actions, the kill switch, the account menu. Sticky, 56px.
+ */
+export function TopBar({
+  title,
+  breadcrumb,
+  menu,
+  environment,
+  killSwitch,
+  actions,
+  account,
+  switcher,
+}: TopBarProps) {
+  const kill = killSwitch?.on === true ? "Kill switch is on" : "Kill switch";
   return (
     <div className="lr-topbar">
       {menu !== undefined && (
@@ -35,9 +59,40 @@ export function TopBar({ title, menu, switcher, actions }: TopBarProps) {
           </svg>
         </button>
       )}
-      {title !== undefined && <p className="lr-topbar-title">{title}</p>}
+      {breadcrumb !== undefined && breadcrumb.length > 0 ? (
+        <nav className="lr-topbar-trail" aria-label="Breadcrumb">
+          <ol>
+            {breadcrumb.map((b) => (
+              <li key={b.href}>
+                <a href={b.href}>{b.label}</a>
+              </li>
+            ))}
+            <li>
+              <span aria-current="page">{title}</span>
+            </li>
+          </ol>
+        </nav>
+      ) : (
+        title !== undefined && <p className="lr-topbar-title">{title}</p>
+      )}
+      {environment !== undefined && <Badge tone={environment.tone}>{environment.label}</Badge>}
       {switcher !== undefined && <div className="lr-topbar-switcher">{switcher}</div>}
-      {actions !== undefined && <div className="lr-topbar-actions">{actions}</div>}
+      <div className="lr-topbar-actions">
+        {actions}
+        {killSwitch !== undefined && (
+          <button
+            type="button"
+            className={`${buttonClass("danger", "sm")} lr-topbar-kill`}
+            aria-haspopup="dialog"
+            data-on={killSwitch.on === true || undefined}
+            onClick={killSwitch.onPress}
+          >
+            <Icon name="power" />
+            <span className="lr-topbar-kill-label">{kill}</span>
+          </button>
+        )}
+        {account}
+      </div>
     </div>
   );
 }

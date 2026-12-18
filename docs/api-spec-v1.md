@@ -326,7 +326,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /public/metrics`                             | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
 | `POST /public/plan-reservations`                  | none    | –                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
 | `GET /.well-known/levyrail-receipt-keys.json`     | none    | –                   | `implemented` | C2 · ADR-018 §5 (§6.6d)              |
-| `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                   | `planned`     | C2 · ADR-023 §5.4 (§6.6e)            |
+| `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                   | `implemented` | C2 · ADR-023 §5.4 (§6.6e)            |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -902,7 +902,10 @@ ordinary `levyrail.policy.v1` document from a closed set of typed parameters. Th
 that lists or renders templates, no table and no org-made template. `renderPolicyTemplate(id,
 params)` returns `{ "ok": true, "document" }` or `{ "ok": false, "errors": [{ "param", "reason" }] }`,
 with `reason` one of `missing`, `unknown_key`, `out_of_bounds`, `invalid_host` and `duplicate`; it
-refuses, never clamps. An id is `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$`; a published id never changes, and
+refuses, never clamps. `param` is `id` (`unknown_key`) for an unknown or malformed template id,
+`params` (`out_of_bounds`, ahead of one `missing` per parameter) when `params` is not an object, and
+`cost_cap.<key>` for an unknown key inside `cost_cap`; an `invalid_host` or a `duplicate` also gives
+`index`, the entry's place in `hosts`. A refusal always has at least one error. An id is `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$`; a published id never changes, and
 a superseded one still renders but is not offered (`current: false`).
 
 Parameters (ADR-026 §2.2):
@@ -1310,9 +1313,9 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
   times are RFC 3339 in UTC with milliseconds. The settle note is not exported.
 - **The file.** RFC 4180, every field quoted, `CRLF` between rows, a header row, UTF-8 with a byte
   order mark. Control, bidirectional, separator and tag characters become `U+FFFD` first; then a
-  field whose first character that is not a space or tab is `=`, `+`, `-`, `@` (or their
-  full-width forms), or that starts with a tab, gets a leading `'`, so no formula runs (ADR-027
-  §2.8). No amount, count or time is changed by this.
+  field whose first character that is not a space (`U+0020`, `U+00A0`, `U+3000`) or a tab is `=`,
+  `+`, `-`, `@` (or their full-width forms), or that starts with a tab, gets a leading `'`, so no
+  formula runs (ADR-027 §2.8). No amount, count or time is changed by this.
 - **Bounded.** More than 50 000 rows or 32 MiB is `422 export_too_large` with the member `rows`
   (the month's number of rows); nothing is sent and nothing recorded. At most 10 requests per org
   per hour that pass CSRF, role and query (a `422` counts), then `429 rate_limited` with
@@ -2700,8 +2703,10 @@ as "not anchored"). Each entry is a `levyrail.receipt_anchor.v1` object (`Receip
   and it says nothing about completeness. "Anchored on-chain" is shown only once production
   anchors on mainnet.
 
-`GET /.well-known/levyrail-anchor-addresses.json` (`planned`, C2's route) takes no credential and
-answers `200` with `Cache-Control: public, max-age=300`. The body (`AnchorAddressesResponse`)
+`GET /.well-known/levyrail-anchor-addresses.json` (C2's route) takes no credential and answers
+`200` with `Cache-Control: public, max-age=300`. A deployment with no list, or whose list was
+refused at start, answers `503 service_unavailable` with `Cache-Control: no-store` and a constant
+`Retry-After`: never an empty or trimmed list, which a verifier would read as complete. The body (`AnchorAddressesResponse`)
 lists every anchor address this deployment has used:
 
 ```json
