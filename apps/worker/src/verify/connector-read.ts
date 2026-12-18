@@ -39,6 +39,7 @@ import { type BoundedGetOptions, boundedGet, boundedPostForm } from "@levyrail/b
 import type { discordReader } from "./discord-read.js";
 import type { GoogleConnectClient } from "./google-client.js";
 import type { teamsReader } from "./teams-read.js";
+import { readWooCommerce } from "./woocommerce-read.js";
 
 export const CONNECTOR_READ_MAX_BYTES = 1024 * 1024;
 const FIXED_HOST = {
@@ -239,6 +240,7 @@ async function read(
 ): Promise<ConnectorRead<unknown>> {
   if (req.provider === "discord") return readDiscord(deps, orgId, req);
   if (req.provider === "teams") return readTeams(deps, orgId, req);
+  if (req.provider === "woocommerce") return readWooCommerce(deps, orgId, req, actionFacts);
   const provider: ConnectorProvider = req.provider;
   // An org has one account per Search Console site. The plan's site must be the canonical form
   // already (ADR-011b §2.1a): another spelling is refused here, before anything is looked up.
