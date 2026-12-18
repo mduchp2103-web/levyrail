@@ -64,7 +64,12 @@ export const cmsUnpublishAdapter: Adapter = {
   modes: ["managed"],
   capabilities: { execute: true, observe: true, verify: true, report_cost: false },
 
-  /** An undo is proposed only as an undo (§3.1): never from a payload. */
+  /**
+   * An undo is proposed only as an undo (§3.1): never from a payload. This throw alone does not
+   * give the API's `422 invalid_payload` / `undo_only_type`: the registry refuses a managed-only
+   * type in delegated mode before `prepare` runs, so the propose route checks reverse types first
+   * (ADR-020 §6 item 5).
+   */
   prepare: () => {
     throw new AdapterPayloadError("undo_only_type", "$");
   },
@@ -88,6 +93,7 @@ export const cmsUnpublishAdapter: Adapter = {
     if (call === null) return { kind: "failed", code: MISCONFIGURED };
     const { snapshot, ports } = call;
     const writer = ports.cms_writer;
+    // `usable` checked it already; repeated for the type only.
     if (writer.unpublishPost === undefined) return { kind: "failed", code: MISCONFIGURED };
     let result: CmsWriteResult;
     try {
@@ -104,8 +110,10 @@ export const cmsUnpublishAdapter: Adapter = {
   },
 
   /**
-   * One read; never a write. Present: the post is a draft with the text the undo found, so the
-   * status is the one thing that moved. Anything else is not seen.
+   * One read; never a write. Present: the post is a draft with the text the undo found, at a
+   * version other than the one it found (a write moves `modified_gmt`). Anything else is not seen.
+   * This settles an unknown execution only; it is not verification, which also needs the change
+   * after the undo's token (§3.2, the read-back).
    */
   observe_result: async (ctx) => {
     const call = usable(ctx, "cms_reader");
@@ -125,7 +133,10 @@ export const cmsUnpublishAdapter: Adapter = {
       version: post.version,
       content_hash: contentHash,
     };
-    const present = post.status === "draft" && contentHash === snapshot.target_state.content_hash;
+    const present =
+      post.status === "draft" &&
+      contentHash === snapshot.target_state.content_hash &&
+      post.version !== snapshot.expected_version;
     return present
       ? { kind: "present", evidence, external_action_id: snapshot.post_id, detail: post }
       : { kind: "not_seen", evidence, detail: post };
