@@ -7,6 +7,7 @@ import { liveCatalog, liveDescribe } from "./policy-templates-live.js";
 import { type RenderedTemplate, PolicyTemplates } from "./PolicyTemplates.js";
 import { Link } from "./router.js";
 import { TemplateReview } from "./TemplateReview.js";
+import "./policy-templates.css";
 
 /**
  * `/policy/templates` (ADR-026 §2.6): choose a template, type its parameters, then review and save
@@ -21,7 +22,7 @@ export default function PolicyTemplatesPage({
   const [rendered, setRendered] = useState<RenderedTemplate | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   return (
-    <section aria-labelledby="templates-title">
+    <section aria-labelledby="templates-title" className="templates-page">
       <h1 id="templates-title" ref={title} tabIndex={-1}>
         Policy templates
       </h1>

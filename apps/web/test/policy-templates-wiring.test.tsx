@@ -118,6 +118,30 @@ describe("templates screen behind VITE_POLICY_TEMPLATES", () => {
     });
   });
 
+  it("each template is one row that names what it needs; the review has one primary action (C12, #1541)", async () => {
+    vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
+    open("/policy/templates", "a");
+    const choose = await screen.findByRole("button", { name: "For WordPress posts" });
+    // The row holds the name and what it needs; the button is described by the second line.
+    const row = choose.closest("li") as HTMLElement;
+    expect(row.className).toContain("template-choice");
+    const needs = document.getElementById(choose.getAttribute("aria-describedby") ?? "");
+    expect(needs?.textContent.trim()).toBe("Needs hosts.");
+    expect(row.contains(needs)).toBe(true);
+    fireEvent.click(choose);
+    fireEvent.change(screen.getByRole("textbox", { name: /Hosts, one per line/ }), {
+      target: { value: SITES.a },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Review the new policy" }));
+    const save = await screen.findByRole("button", { name: "Save as the new policy" });
+    const back = screen.getByRole("button", { name: "Change the template" });
+    expect(save.className).toContain("lr-btn--primary");
+    expect(back.className).toContain("lr-btn--secondary");
+    expect(document.querySelectorAll(".templates-page .lr-btn--primary")).toHaveLength(1);
+    expect(save.parentElement).toBe(back.parentElement);
+    expect(save.parentElement?.className).toContain("template-actions");
+  });
+
   for (const account of ["a", "b"] as const)
     it(`workspace ${account}: one PUT with its own if_version, its own hosts, and the CSRF token`, async () => {
       vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
