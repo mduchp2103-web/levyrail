@@ -149,8 +149,7 @@ until the dashboard connectors page is merged, with its sentence for a connect t
 revoke it under WooCommerce → Settings → Advanced → REST API."). Screens that the author of this page
 has not seen are marked _(not seen)_.
 
-**What a person does.** The dashboard's connectors page (not built yet: until it is, this is what the
-routes do) asks for the store's address and calls `POST /v1/connectors/woocommerce/start`. Levyrail first checks that the store answers on `https`, that
+**What a person does.** The dashboard's connectors page (**Connectors** in the menu) asks for the store's address and calls `POST /v1/connectors/woocommerce/start`. Levyrail first checks that the store answers on `https`, that
 `/wp-json/` lists `wc/v3` (otherwise the answer is `rest_unavailable`: turn on pretty permalinks and
 check that WooCommerce is active) and that the store is not one of Levyrail's own hosts or a private
 address. The browser then opens the store's own page **Approve this application** _(not seen)_, which
@@ -159,6 +158,27 @@ presses **Approve**. WooCommerce's server then posts the key to Levyrail's callb
 comes back to the connectors page (`/connectors?connected=woocommerce` or `/connectors?error=<code>`),
 which shows the store as connected or one sentence for what went wrong. Only a person who is an **owner or admin** of the org can start; the key is the person's
 approval, never a pasted value.
+
+**The first live connect (about 20 minutes, after §1 to §4 are answered).** You need a store with
+WooCommerce on `https`, pretty permalinks on, and a user who may create REST keys.
+
+1. **Render → `levyrail-api` → Environment:** set `LEVYRAIL_WOOCOMMERCE_CONNECT` to `on`
+   (**Save only**), then **Manual Deploy → Deploy a specific commit** (the commit the coordinator
+   names, one that has the Connectors page). Wait until `/ready` answers `ready`. The API also needs
+   sign-in and `LEVYRAIL_CONNECTOR_SECRET_KEY`; without them it logs one line at start-up and the
+   routes stay off (404) or start answers 503.
+2. **Dashboard → Connectors:** type the store's address (`https://shop.example.com`), press
+   **Connect store**.
+3. **On the store**, the page **Approve this application** opens. Check that it names "Levyrail" and
+   the access "Read", then press **Approve**. Write down what the page says word for word (the
+   screens are marked _(not seen)_ below until you do).
+4. You come back to **Connectors**: "Connected: WooCommerce." and a row with the store's host. If you
+   see a sentence instead, that is the answer; follow its advice and the "key that stays in the
+   store" steps below.
+5. Record the four answers of "To check on the first live connect" in §7 (a pull request or a tracker
+   comment; never a key).
+6. Press **Revoke** on the row once, then connect again, to see both ways work. Leave the switch
+   `on` only if every step behaved as written; otherwise set it back to `off` the same way.
 
 **What Levyrail does with the key.** The callback holds the key sealed as a pending secret. It is good for
 ten minutes (after that the return finds nothing, and what the return finds expired is burnt). At the return Levyrail takes it once, checks it with one read
