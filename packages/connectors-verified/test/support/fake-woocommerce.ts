@@ -34,9 +34,10 @@ export function fakeWooCommerce(
   const calls: FakeWooCall[] = [];
   const state = {
     mode: "ok" as FakeWooMode,
-    /** Levyrail's time when the answer arrived. */
+    /** Levyrail's time when the request was sent, and when its answer arrived. */
+    sent_at: "2026-12-05T10:00:30.000Z",
     fetched_at: "2026-12-05T10:00:30.000Z",
-    /** The store's `Date` header; `undefined` is "the same second as fetched_at", `null` is missing. */
+    /** The store's `Date` header; `undefined` is "the same second as sent_at", `null` is missing. */
     date_header: undefined as string | null | undefined,
   };
   const port =
@@ -78,9 +79,7 @@ export function fakeWooCommerce(
         return Promise.resolve({ result: "unavailable", code: "provider_unavailable" });
       const currency = orders[order];
       const date =
-        state.date_header === undefined
-          ? new Date(state.fetched_at).toUTCString()
-          : state.date_header;
+        state.date_header === undefined ? new Date(state.sent_at).toUTCString() : state.date_header;
       const objects: WooRefundObject[] =
         currency === undefined
           ? []
@@ -98,6 +97,7 @@ export function fakeWooCommerce(
                 refunded_payment: r.refunded_payment,
                 created_gmt: r.date_created_gmt,
                 store_date: date,
+                sent_at: state.sent_at,
                 fetched_at: state.fetched_at,
               }));
       return Promise.resolve({

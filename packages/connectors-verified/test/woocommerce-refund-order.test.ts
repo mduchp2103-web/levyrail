@@ -93,7 +93,7 @@ describe("woocommerce.refund_order prepare", () => {
 
   it("the reason is readable text of at most 200 characters", () => {
     expect(prepare({ ...ok, reason: "é".repeat(200) })).toBeDefined();
-    for (const bad of ["", "   ", "x".repeat(201), "line\u0000break", 5])
+    for (const bad of ["", "   ", "x".repeat(201), "line\u0000break", "a\u2028b", "a\u2029b", 5])
       expect(refused({ ...ok, reason: bad }), String(bad)).toBe("invalid_reason $.reason");
   });
 
@@ -241,7 +241,7 @@ describe("what a read proves (spec §4)", () => {
     });
   });
 
-  it("reads only: every request is a GET to the account's host, names its fields, and pins dp=6", async () => {
+  it("port contract, for the worker's read to meet: every request is a GET to the account's host, names its fields, pins dp=6", async () => {
     const f = fakeWooCommerce(STORE, ORDERS, [REFUND]);
     await read(f);
     await read(f, null);
@@ -290,7 +290,7 @@ describe("what a read proves (spec §4)", () => {
     }
   });
 
-  it("a store that rounds to its own decimals (dp ignored) never passes a refund of 25.51 for 25.50", async () => {
+  it("a store that sends its own decimals (25.51 for an approved 25.50) never passes", async () => {
     const r = await read(fakeWooCommerce(STORE, ORDERS, [{ ...REFUND, amount: "25.51" }]));
     expect(r.result).toBe("fail");
     expect(r.evidence).toMatchObject({ failed: "amount" });
@@ -432,17 +432,69 @@ describe("what a read proves (spec §4)", () => {
     );
     expect(manual.result).toBe("fail");
     expect(manual.evidence).toMatchObject({ failed: "status", matched_by: "search" });
+    // Exactly one refund can be this one: a second that is not provably older (a manual refund, a
+    // tie, a stamp from the future) beside a gateway refund of the same amount is ambiguous, never a
+    // pass for either (the agent's own refund may be the manual one).
+    for (const second of [
+      { ...REFUND, id: "9002", refunded_payment: false },
+      { ...REFUND, id: "9002", date_created_gmt: "2026-12-05T10:00:01" },
+      { ...REFUND, id: "9002", date_created_gmt: "2026-12-05T10:00:40" },
+    ]) {
+      const two = await read(fakeWooCommerce(STORE, ORDERS, [REFUND, second]), null);
+      expect(two.result, JSON.stringify(second)).toBe("unknown");
+      expect(two.evidence).toMatchObject({ error: "ambiguous", object_id: null });
+    }
+    // An older refund of the same amount is not a second candidate.
     const one = await read(
       fakeWooCommerce(STORE, ORDERS, [
-        { ...REFUND, refunded_payment: false },
-        { ...REFUND, id: "9002" },
+        { ...REFUND, id: "9002", date_created_gmt: "2026-12-05T09:00:00" },
+        REFUND,
       ]),
       null,
     );
-    expect(one.evidence).toMatchObject({ verdict: "pass", object_id: `${STORE}/refund/9002` });
+    expect(one.evidence).toMatchObject({ verdict: "pass", object_id: `${STORE}/refund/9001` });
   });
 
-  it("the key goes only to the account's store: another store in the payload gets no request", async () => {
+  it("with no reported id, an order of another currency is a mismatch, not 'not found'", async () => {
+    const r = await read(fakeWooCommerce(STORE, { "727": "USD" }, [REFUND]), null);
+    expect(r.result).toBe("fail");
+    expect(r.evidence).toMatchObject({ failed: "currency", matched_by: "search" });
+    // The order's currency does not depend on the amount of the refund beside it.
+    const odd = await read(
+      fakeWooCommerce(STORE, { "727": "USD" }, [{ ...REFUND, amount: "1.000000" }]),
+      null,
+    );
+    expect(odd.evidence).toMatchObject({ failed: "currency", matched_by: "search" });
+  });
+
+  it("a refund id of the wrong form is malformed and never in a key", async () => {
+    for (const id of ["abc", "0", "012", "1/2", "9".repeat(21), ""]) {
+      for (const reported of [id, null]) {
+        const r = await read(fakeWooCommerce(STORE, ORDERS, [{ ...REFUND, id }]), reported);
+        expect(r.result, `${id}/${String(reported)}`).toBe("unknown");
+        expect(r.evidence).toMatchObject({ error: "malformed", object_id: null });
+      }
+    }
+  });
+
+  it("a slow read cannot make an older refund pass: the store's offset is read from the send", async () => {
+    // Exact store clock; the request was sent at 10:00:00 (the token's time) and the answer took 5 s.
+    // The refund, stamped 09:59:58, is 2 s before the token: a tie, never a pass.
+    const slow = (created: string) => {
+      const f = fakeWooCommerce(STORE, ORDERS, [{ ...REFUND, date_created_gmt: created }]);
+      f.state.sent_at = "2026-12-05T10:00:00.000Z";
+      f.state.fetched_at = "2026-12-05T10:00:05.000Z";
+      return f;
+    };
+    const tie = await read(slow("2026-12-05T09:59:58"));
+    expect(tie.result).toBe("unknown");
+    expect(tie.evidence).toMatchObject({ error: "same_second_as_token" });
+    expect((await read(slow("2026-12-05T09:59:57"))).evidence).toMatchObject({
+      failed: "object_older_than_token",
+    });
+  });
+
+  it("port contract: the key goes only to the account's store, another store in the payload gets no request", async () => {
     const f = fakeWooCommerce("other.example.com", ORDERS, [REFUND]);
     const r = await read(f);
     expect(r.result).toBe("unknown");
@@ -488,6 +540,28 @@ describe("what a read proves (spec §4)", () => {
     );
     expect(JSON.stringify(r)).not.toContain(canary);
     expect(JSON.stringify(plan())).not.toContain("Customer returned");
+    // The judge itself, over an answer that carries content the port should have dropped: a reason,
+    // an address and an e-mail on the object are not in the evidence.
+    const dirty = {
+      ...REFUND,
+      order_id: "727",
+      order_currency: "EUR",
+      refunded_payment: true,
+      created_gmt: REFUND.date_created_gmt,
+      store_date: new Date("2026-12-05T10:00:30Z").toUTCString(),
+      sent_at: "2026-12-05T10:00:30.000Z",
+      fetched_at: "2026-12-05T10:00:30.000Z",
+      reason: canary,
+      billing: { email: `${canary}@x.test`, address_1: canary },
+    };
+    const j = judgeWooRefund(planned, {
+      result: "ok",
+      context: { token_issued_at: T0, reported_object_id: "9001" },
+      objects: [dirty],
+      truncated: false,
+    });
+    expect(j.result).toBe("pass");
+    expect(JSON.stringify(j)).not.toContain(canary);
   });
 });
 

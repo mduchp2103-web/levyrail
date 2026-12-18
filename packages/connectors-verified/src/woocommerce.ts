@@ -5,20 +5,26 @@ import { parseTime } from "./common.js";
 /** Plain digits, no leading zero, at most 20: as `shopify.refund_order`. */
 export const WOO_ORDER_ID = /^[1-9][0-9]{0,19}$/;
 
+/** A refund's id, as an order's: plain digits, no leading zero, at most 20 (the key holds no other form). */
+export const WOO_REFUND_ID = /^[1-9][0-9]{0,19}$/;
+
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
  * A store is its host name (spec §1): lower case, at most 200 characters, at least two labels, no
  * scheme, port, path, user info or IP literal. An international name is given in punycode: a
  * non-ASCII name is refused, not converted, so prepare stays a pure check. The last label must hold a
- * letter, which is what keeps `10.0.0.1` and `0x7f.1` out.
+ * letter and not be a hex number, which keeps `10.0.0.1`, `127.1` and `0x7f.0x1` out.
  */
 export function isWooStore(v: string): boolean {
   if (v.length === 0 || v.length > 200) return false;
   const labels = v.split(".");
   if (labels.length < 2) return false;
   if (!labels.every((l) => LABEL.test(l))) return false;
-  return /[a-z]/.test(labels[labels.length - 1] ?? "");
+  // The WHATWG URL parser reads a host whose last label is a number (`127.1`, `0x7f.0x1`) as an IPv4
+  // address: a letter in the last label is not enough, a hex number has one.
+  const last = labels[labels.length - 1] ?? "";
+  return /[a-z]/.test(last) && !/^0x[0-9a-f]*$/.test(last);
 }
 
 const CREATED_GMT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
@@ -56,27 +62,32 @@ export type CorrectedTime =
 /**
  * Whether an object stamped `createdGmt` by a store (WooCommerce's `date_created_gmt`, UTC without an
  * offset) was made after the execution token was issued (`issuedMs`, Levyrail's clock), spec §4
- * "Time on a self-hosted store". The store's offset is `Date − fetched_at`; the object's time on
+ * "Time on a self-hosted store". The store's offset is `Date − sent_at` (when the request was sent); the object's time on
  * Levyrail's clock is its own time less that offset. Both stamps have a whole-second resolution, so
  * the comparison has a window of two seconds each way: earlier than that is `older`, inside it is
  * `same_second_as_token`, later passes. A `Date` header that is missing, unreadable or more than five
- * seconds from `fetched_at`, or a corrected time later than `fetched_at` plus the window, is
+ * seconds from `sent_at`, or a corrected time later than `fetched_at` plus the window, is
  * `clock_skew`: the store's clock proves nothing.
  */
 export function correctedTime(
   createdGmt: string,
   storeDate: string | null,
+  sentAt: string,
   fetchedAt: string,
   issuedMs: number,
 ): CorrectedTime {
   const created = CREATED_GMT.test(createdGmt) ? parseTime(`${createdGmt}Z`) : Number.NaN;
+  const sent = parseTime(sentAt);
   const fetched = parseTime(fetchedAt);
-  if (!Number.isFinite(created) || !Number.isFinite(fetched))
+  if (!Number.isFinite(created) || !Number.isFinite(sent) || !Number.isFinite(fetched))
     return { kind: "unknown", error: "malformed" };
   const date = parseHttpDate(storeDate);
-  if (!Number.isFinite(date) || Math.abs(date - fetched) > WOO_MAX_SKEW_MS)
+  // The offset is read from when the request was SENT: the store wrote `Date` after that and before
+  // the answer arrived, so a slow read makes the store look later, never earlier, than it is, and the
+  // object's corrected time earlier (the safe direction). `fetched_at` only bounds the future.
+  if (!Number.isFinite(date) || Math.abs(date - sent) > WOO_MAX_SKEW_MS)
     return { kind: "unknown", error: "clock_skew" };
-  const corrected = created - (date - fetched);
+  const corrected = created - (date - sent);
   if (corrected > fetched + WOO_WINDOW_MS) return { kind: "unknown", error: "clock_skew" };
   if (corrected < issuedMs - WOO_WINDOW_MS) return { kind: "older" };
   if (corrected <= issuedMs + WOO_WINDOW_MS)

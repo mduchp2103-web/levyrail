@@ -23,6 +23,9 @@ describe("isWooStore", () => {
       "bücher.example",
       "10.0.0.1",
       "0x7f.0.0.1",
+      "0x7f.0x1",
+      "0xa.0xb",
+      "1.2.3.0x",
       "127.1",
       "[::1]",
       "shop..example.com",
@@ -65,8 +68,13 @@ describe("correctedTime (spec §4: time on a self-hosted store)", () => {
   const T = Date.parse("2026-12-05T10:00:00Z");
   const fetched = "2026-12-05T10:00:30.000Z";
   const date = (iso: string) => new Date(iso).toUTCString();
-  const at = (created: string, header: string | null = date(fetched), f = fetched) =>
-    correctedTime(created, header, f, T);
+  // The request was sent and its answer arrived in the same instant, unless a test says otherwise.
+  const at = (
+    created: string,
+    header: string | null = date(fetched),
+    sent = fetched,
+    arrived = fetched,
+  ) => correctedTime(created, header, sent, arrived, T);
 
   it("a refund more than 2 seconds after the token passes; 2 seconds exactly does not", () => {
     expect(at("2026-12-05T10:00:03")).toEqual({ kind: "after" });
@@ -95,6 +103,29 @@ describe("correctedTime (spec §4: time on a self-hosted store)", () => {
   it("a store whose clock runs 3 seconds behind: a refund made after the token still passes", () => {
     const behind = date("2026-12-05T10:00:27.000Z");
     expect(at("2026-12-05T10:00:27", behind)).toEqual({ kind: "after" });
+  });
+
+  it("a slow read cannot make an older refund pass: the offset is read from when the request was sent", () => {
+    // The store's clock is exact and writes `Date` the moment the request arrives (10:00:00 on
+    // Levyrail's clock); the answer takes 5 seconds to come back. A refund of 09:59:58 is 2 seconds
+    // before the token. Read from the arrival the store would look 5 s slow and the refund would be
+    // 3 s after the token: a pass. Read from the send it is what it is: inside the window.
+    const sent = "2026-12-05T10:00:00.000Z";
+    const arrived = "2026-12-05T10:00:05.000Z";
+    expect(at("2026-12-05T09:59:58", date(sent), sent, arrived)).toEqual({
+      kind: "unknown",
+      error: "same_second_as_token",
+    });
+    expect(at("2026-12-05T09:59:57", date(sent), sent, arrived)).toEqual({ kind: "older" });
+    // Seen from the arrival the same answer would have passed (the old, wrong rule).
+    expect(at("2026-12-05T09:59:58", date(sent), arrived, arrived)).toEqual({ kind: "after" });
+  });
+
+  it("a read slower than the skew bound is clock_skew, never a pass", () => {
+    const sent = "2026-12-05T10:00:00.000Z";
+    expect(
+      at("2026-12-05T10:00:20", date("2026-12-05T10:00:06.000Z"), sent, "2026-12-05T10:00:07.000Z"),
+    ).toEqual({ kind: "unknown", error: "clock_skew" });
   });
 
   it("the Date header 5 seconds off is accepted, 6 or a missing or unreadable one is clock_skew", () => {
@@ -128,9 +159,13 @@ describe("correctedTime (spec §4: time on a self-hosted store)", () => {
       "2026-02-30T10:00:30",
     ])
       expect(at(bad), bad).toEqual({ kind: "unknown", error: "malformed" });
-    expect(at("2026-12-05T10:00:30", date(fetched), "not a time")).toEqual({
-      kind: "unknown",
-      error: "malformed",
-    });
+    for (const [sent, arrived] of [
+      ["not a time", fetched],
+      [fetched, "not a time"],
+    ] as const)
+      expect(at("2026-12-05T10:00:30", date(fetched), sent, arrived)).toEqual({
+        kind: "unknown",
+        error: "malformed",
+      });
   });
 });

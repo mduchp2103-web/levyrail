@@ -18,7 +18,7 @@ import {
   type WooRefundReadParams,
   type WooRefundReadRequest,
 } from "./port.js";
-import { WOO_ORDER_ID, correctedTime, isWooStore } from "./woocommerce.js";
+import { WOO_ORDER_ID, WOO_REFUND_ID, correctedTime, isWooStore } from "./woocommerce.js";
 
 export const WOOCOMMERCE_REFUND_ORDER_PAYLOAD_SCHEMA = "levyrail.woocommerce_refund_order.v1";
 
@@ -43,8 +43,9 @@ function onlyKeys(o: Obj, allowed: readonly string[], path: string): void {
   for (const k of Object.keys(o)) if (!allowed.includes(k)) fail("unknown_field", `${path}.${k}`);
 }
 
+// One line (spec §1): no control character, and no Unicode line or paragraph separator.
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 /**
  * `woocommerce.refund_order` (docs/connectors/woocommerce.md §1 to §4, ADR-011c): the agent refunds
@@ -206,7 +207,9 @@ export function judgeWooRefund(
     return {
       provider: "woocommerce",
       verdict,
-      object_id: o === null || plan === null ? null : objectId(plan.store, o),
+      // A refund id of the wrong form is never part of a key (spec §4).
+      object_id:
+        o === null || plan === null || !WOO_REFUND_ID.test(o.id) ? null : objectId(plan.store, o),
       object_status: o === null ? null : o.refunded_payment ? "gateway" : "manual",
       // The approved amount, which the approver already saw (spec §4); never a figure the store sent.
       amount_minor:
@@ -239,9 +242,10 @@ export function judgeWooRefund(
 
   /** One refund against the checks of §4, in order. */
   const judge = (o: WooRefundObject): Verdict => {
+    if (!WOO_REFUND_ID.test(o.id)) return { kind: "unknown", error: "malformed" };
     if (o.order_id !== p.order.id) return { kind: "mismatch", failed: "wrong_parent" };
     if (o.order_currency !== p.currency) return { kind: "mismatch", failed: "currency" };
-    const t = correctedTime(o.created_gmt, o.store_date, o.fetched_at, issuedMs);
+    const t = correctedTime(o.created_gmt, o.store_date, o.sent_at, o.fetched_at, issuedMs);
     if (t.kind === "unknown") return { kind: "unknown", error: t.error };
     if (t.kind === "older") return { kind: "mismatch", failed: "object_older_than_token" };
     const amount = parseMicrosStrict(o.amount);
@@ -266,29 +270,25 @@ export function judgeWooRefund(
 
   // Nothing was reported: only a single refund of this order made after the token, with the approved
   // amount, can be this one. A refund of another amount or an older one is not a candidate; it is not
-  // a mismatch of this action either.
-  const verdicts: [WooRefundObject, Verdict][] = [];
-  for (const o of read.objects) {
-    if (o.order_id !== p.order.id || o.order_currency !== p.currency) continue;
+  // a mismatch of this action either. The order's currency is the order's, not a refund's: it is
+  // judged first, so a refund list of another currency is a mismatch, not "not found".
+  const mine = read.objects.filter((o) => o.order_id === p.order.id);
+  const other = mine.find((o) => o.order_currency !== p.currency);
+  if (other !== undefined) return result({ kind: "mismatch", failed: "currency" }, other, "search");
+  const candidates: [WooRefundObject, Verdict][] = [];
+  for (const o of mine) {
+    if (!WOO_REFUND_ID.test(o.id)) return unknown("malformed", o, "search");
     const amount = parseMicrosStrict(o.amount);
     if (amount === null) return unknown("malformed", o, "search");
     if (amount !== approved) continue;
     const v = judge(o);
     if (v.kind === "mismatch" && v.failed === "object_older_than_token") continue;
-    verdicts.push([o, v]);
+    candidates.push([o, v]);
   }
-  const passing = verdicts.filter(([, v]) => v.kind === "pass");
-  if (passing.length === 1) {
-    const [o] = passing[0] as [WooRefundObject, Verdict];
-    return result({ kind: "pass" }, o, "search");
-  }
-  if (passing.length > 1) return unknown("ambiguous");
-  // `clock_skew` says more than the second-level tie, which says more than a manual refund.
-  for (const code of ["clock_skew", "malformed", "same_second_as_token"]) {
-    const hit = verdicts.find(([, v]) => v.kind === "unknown" && v.error === code);
-    if (hit !== undefined) return result(hit[1], hit[0], "search");
-  }
-  const manual = verdicts.find(([, v]) => v.kind === "mismatch");
-  if (manual !== undefined) return result(manual[1], manual[0], "search");
-  return unknown("item_not_found");
+  // Exactly one refund can be this one. A second that is not provably older (a manual one, a tie, a
+  // stamp the store's clock makes doubtful) is as much "another refund of the same amount" as a
+  // second gateway refund: the answer is not a pass.
+  if (candidates.length > 1) return unknown("ambiguous");
+  const [only] = candidates;
+  return only === undefined ? unknown("item_not_found") : result(only[1], only[0], "search");
 }

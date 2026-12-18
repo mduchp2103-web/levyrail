@@ -325,8 +325,13 @@ export interface SearchConsoleSitemapReadParams {
  * `currency`) and `…/orders/{id}/refunds` (docs/connectors/woocommerce.md §3, §4), read with `dp=6`
  * and `_fields`: no reason, no line items, no customer. `amount` and `created_gmt` are the strings
  * the store sent, for the judge to parse strictly; `store_date` is the store's `Date` header as sent
- * (null when missing) and `fetched_at` is Levyrail's own time (RFC 3339) when that answer arrived:
- * a self-hosted store's clock is not trusted, so the judge corrects the object's time by the two.
+ * (null when missing). `sent_at` and `fetched_at` are Levyrail's own times (RFC 3339) when the
+ * request that returned the refund was sent and when its answer arrived. A self-hosted store's clock
+ * is not trusted, so the judge corrects the object's time by the store's offset, `Date − sent_at`:
+ * the store writes `Date` after the request was sent and before the answer arrived, so reading the
+ * offset from the arrival would credit the store with the read's own latency (spec §4). An order
+ * the store does not have is an `ok` read with no objects (`item_not_found`, or
+ * `reported_not_in_payment` when an id was reported); the order's currency is carried by each refund.
  */
 export interface WooRefundObject {
   readonly id: string;
@@ -340,6 +345,7 @@ export interface WooRefundObject {
   /** `date_created_gmt`, `YYYY-MM-DDTHH:MM:SS` with no offset; the local `date_created` is never read. */
   readonly created_gmt: string;
   readonly store_date: string | null;
+  readonly sent_at: string;
   readonly fetched_at: string;
 }
 
