@@ -85,11 +85,66 @@ const issued = new WeakMap<
   { receipt: unknown; jwks: unknown; snapshot: string | null; raised: boolean[] }
 >();
 
+/** What a copy holds in place of a value it could not read as JSON data. */
+const UNREADABLE: unique symbol = Symbol("unreadable");
+
+/** Arrays longer than this are not copied: no receipt or JWKS has one. */
+const MAX_ARRAY = 100_000;
+
 /**
- * A private copy of what a check reads, taken once at entry: the receipt's `signatures` and
- * `anchors`, and the JWKS. Every later step reads only this copy, so the caller's objects changing
- * while a check awaits cannot reach it (Codex CX15-1664). A part that cannot be copied (a
- * function, a proxy) is read as absent, and `complete` is false: then nothing is raised.
+ * A private copy of a JSON value, each member read once: arrays by index, objects by their own
+ * string keys, a non-enumerable key kept non-enumerable. It reads through a proxy (a framework's
+ * reactive object) like a plain object. A cycle stays a cycle. A value JSON has no form for (a
+ * function, a BigInt, a symbol, an object with another prototype), one that throws when read, or
+ * one deeper than 64 becomes `UNREADABLE` in place, and the copy is not `complete`.
+ */
+const copyWhole = (x: unknown): { value: unknown; complete: boolean } => {
+  let complete = true;
+  const memo = new Map<object, unknown>();
+  const lost = (): unknown => {
+    complete = false;
+    return UNREADABLE;
+  };
+  const copy = (v: unknown, depth: number): unknown => {
+    if (v === null || v === undefined) return v;
+    const t = typeof v;
+    if (t === "string" || t === "number" || t === "boolean") return v;
+    if (t !== "object" || depth > 64) return lost();
+    const o = v;
+    const seen = memo.get(o);
+    if (seen !== undefined) return seen;
+    try {
+      if (Array.isArray(o)) {
+        const n = o.length;
+        if (!Number.isSafeInteger(n) || n > MAX_ARRAY) return lost();
+        const out: unknown[] = [];
+        memo.set(o, out);
+        for (let i = 0; i < n; i++) out.push(copy((o as unknown[])[i], depth + 1));
+        return out;
+      }
+      const proto = Object.getPrototypeOf(o) as unknown;
+      if (proto !== Object.prototype && proto !== null) return lost();
+      const out: Loose = {};
+      memo.set(o, out);
+      for (const k of Object.getOwnPropertyNames(o)) {
+        const value = copy((o as Loose)[k], depth + 1);
+        if (Object.prototype.propertyIsEnumerable.call(o, k)) out[k] = value;
+        else Object.defineProperty(out, k, { value, enumerable: false, writable: true });
+      }
+      return out;
+    } catch {
+      return lost();
+    }
+  };
+  const value = copy(x, 0);
+  return { value, complete };
+};
+
+/**
+ * @internal A private copy of what a check reads, taken once at entry: the receipt's `signatures`
+ * and `anchors`, and the JWKS. Every later step reads only this copy, so the caller's objects
+ * changing while a check awaits cannot reach it (Codex CX15-1664). `complete` is false when a part
+ * holds a value it could not copy: then nothing is raised.
  */
 export interface FrozenInputs {
   readonly signatures: unknown;
@@ -97,23 +152,37 @@ export interface FrozenInputs {
   readonly jwks: unknown;
   readonly complete: boolean;
 }
+
+/** @internal The copy of what a check reads; `receipt` and `jwks` may already be copies. */
 export const frozenInputs = (receipt: unknown, jwks: unknown): FrozenInputs => {
-  let complete = true;
-  const copy = (read: () => unknown): unknown => {
-    try {
-      return structuredClone(read());
-    } catch {
-      complete = false;
-      return undefined;
-    }
+  let r: Loose | null = null;
+  let readable = true;
+  try {
+    r = obj(receipt);
+  } catch {
+    readable = false;
+  }
+  let signatures: unknown = UNREADABLE;
+  let anchors: unknown = UNREADABLE;
+  try {
+    signatures = own(r, "signatures");
+    anchors = own(r, "anchors");
+  } catch {
+    readable = false;
+  }
+  const parts = copyWhole([signatures, anchors]);
+  const keys = copyWhole(jwks);
+  const [s, a] = (Array.isArray(parts.value) ? parts.value : [UNREADABLE, UNREADABLE]) as unknown[];
+  return {
+    signatures: s,
+    anchors: a,
+    jwks: keys.value,
+    complete: readable && parts.complete && keys.complete,
   };
-  const r = copy(() => {
-    const o = obj(receipt);
-    return { signatures: own(o, "signatures"), anchors: own(o, "anchors") };
-  }) as { signatures?: unknown; anchors?: unknown } | undefined;
-  const keys = copy(() => jwks);
-  return { signatures: r?.signatures, anchors: r?.anchors, jwks: keys, complete };
 };
+
+/** @internal A private copy of a whole value (the verdict's receipt and JWKS). */
+export const copyOf = (x: unknown): unknown => copyWhole(x).value;
 
 /**
  * Canonical JSON (keys sorted) of the inputs a raise rests on; `null` when they cannot be written
@@ -151,8 +220,8 @@ export const anchoredBeforeOf = (
   anchors: unknown,
   receipt: unknown,
   jwks: unknown,
-  expectedIssuer: string | null = null,
-  inputs: FrozenInputs = frozenInputs(receipt, jwks),
+  expectedIssuer: string | null,
+  inputs: FrozenInputs,
 ): readonly boolean[] => {
   const made = issued.get(anchors as ReceiptAnchorsVerdict);
   if (made === undefined || made.receipt !== receipt || made.jwks !== jwks)
@@ -187,27 +256,57 @@ const untrustedFrom = (jwks: unknown, kid: string | null): number | null => {
   return from !== null && at !== null && from <= at ? from : null;
 };
 
-/** The options' chains, checked before any read: an entry out of form is the caller's error. */
-const trustOf = (options: ReceiptAnchorsOptions | null | undefined) => {
-  const chains = options?.chains ?? {};
+/** The options a check reads, each read once at entry (review S1). */
+interface Settings {
+  readonly issuer: string | null;
+  readonly verifyOptions: VerifyOptions | null;
+  readonly fetch: typeof fetch | undefined;
+  readonly timeoutMs: number | undefined;
+  readonly trust: (chain: string) => AnchorChainTrust | undefined;
+}
+
+/**
+ * The options, each read once, with a private copy of the chains (`rpcUrl` and each address's
+ * `address`, `from`, `until`), checked before any read: an entry out of form is the caller's error.
+ * The check uses only this copy, so a caller changing its options while a read is pending
+ * changes nothing.
+ */
+const settingsOf = (options: ReceiptAnchorsOptions | null | undefined): Settings => {
+  const expectedIssuer = options?.expectedIssuer;
+  const fetchFn = options?.fetch;
+  const timeoutMs = options?.timeoutMs;
+  const chains: unknown = options?.chains ?? {};
   if (obj(chains) === null) throw new TypeError("chains is an object keyed by CAIP-2 id");
-  for (const [chain, t] of Object.entries(chains)) {
+  const copies = new Map<string, AnchorChainTrust>();
+  for (const [chain, t] of Object.entries(chains as Loose)) {
     if (t === undefined) continue;
-    if (!Array.isArray(t.addresses) || t.addresses.length === 0)
+    const rpcUrl = own(obj(t), "rpcUrl");
+    const addresses = own(obj(t), "addresses");
+    if (!Array.isArray(addresses) || addresses.length === 0)
       throw new TypeError("each chain has at least one trusted address");
+    const fixed: TrustedAnchorAddress[] = [];
     // every entry is checked here, before any read, even when the receipt has no anchors
-    for (const a of t.addresses as readonly TrustedAnchorAddress[])
+    for (const a of addresses as readonly TrustedAnchorAddress[]) {
+      const one = { address: a.address, from: a.from, until: a.until ?? null };
       checkAnchorChainOptions(chain, {
-        rpcUrl: t.rpcUrl,
-        expectedAnchorAddress: a.address,
-        from: a.from,
-        until: a.until ?? null,
-        ...(options?.fetch === undefined ? {} : { fetch: options.fetch }),
-        ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        rpcUrl: rpcUrl as string,
+        expectedAnchorAddress: one.address,
+        from: one.from,
+        until: one.until,
+        ...(fetchFn === undefined ? {} : { fetch: fetchFn }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
       });
+      fixed.push(Object.freeze(one));
+    }
+    copies.set(chain, Object.freeze({ rpcUrl: rpcUrl as string, addresses: Object.freeze(fixed) }));
   }
-  return (chain: string): AnchorChainTrust | undefined =>
-    Object.hasOwn(chains, chain) ? chains[chain] : undefined;
+  return {
+    issuer: expectedIssuer ?? null,
+    verifyOptions: expectedIssuer === undefined ? null : { expectedIssuer },
+    fetch: fetchFn,
+    timeoutMs,
+    trust: (chain) => copies.get(chain),
+  };
 };
 
 /** One chain entry against every trusted address of its chain: the first that is not
@@ -218,7 +317,7 @@ const checkChain = async (
   anchor: unknown,
   entry: Loose,
   trust: AnchorChainTrust,
-  options: ReceiptAnchorsOptions | null | undefined,
+  settings: Settings,
   cache: Map<string, Promise<ChainRead>>,
 ): Promise<ChainRead> => {
   let last: ChainRead = { result: "wrong_sender" };
@@ -242,8 +341,8 @@ const checkChain = async (
         expectedAnchorAddress: a.address,
         from: a.from,
         until: a.until ?? null,
-        ...(options?.fetch === undefined ? {} : { fetch: options.fetch }),
-        ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        ...(settings.fetch === undefined ? {} : { fetch: settings.fetch }),
+        ...(settings.timeoutMs === undefined ? {} : { timeoutMs: settings.timeoutMs }),
       });
       cache.set(key, pending);
     }
@@ -267,8 +366,8 @@ export const verifyReceiptAnchors = async (
   jwks: unknown,
   options?: ReceiptAnchorsOptions | null,
 ): Promise<ReceiptAnchorsVerdict> => {
-  const trust = trustOf(options);
-  const issuer = options?.expectedIssuer ?? null;
+  const settings = settingsOf(options);
+  const { issuer, verifyOptions, trust } = settings;
   // one private copy at entry; every step below reads it, never the caller's objects
   const inputs = frozenInputs(receipt, jwks);
   const snapshot = snapshotOf(inputs, issuer);
@@ -277,9 +376,6 @@ export const verifyReceiptAnchors = async (
   const rawAnchors = inputs.anchors;
   const signatures = Array.isArray(rawSignatures) ? rawSignatures.slice(0, 1000) : [];
   const anchors = Array.isArray(rawAnchors) ? rawAnchors.slice(0, 1000) : [];
-  const verifyOptions =
-    options?.expectedIssuer === undefined ? null : { expectedIssuer: options.expectedIssuer };
-
   const cache = new Map<string, Promise<ChainRead>>();
   const rows: {
     signature: SignatureResult;
@@ -312,7 +408,7 @@ export const verifyReceiptAnchors = async (
           status,
           ...(t === undefined
             ? { result: "not_checked" as const }
-            : await checkChain(mine[0], c, t, options, cache)),
+            : await checkChain(mine[0], c, t, settings, cache)),
         });
       }
     // the payload bytes, as the JWS's payload part: base64url is canonical in a verified JWS

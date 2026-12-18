@@ -820,19 +820,39 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
       const v = await verifyReceiptSignatures(flipping, jwks, { anchors: a });
       expect(v.result).not.toBe("key_revoked_anchored_before");
     }
-    // inputs that cannot be copied are never read across awaits: nothing is raised, nothing throws
+    // a proxy (a framework's reactive object) is read like the plain object (review S2)
     {
       const { receipt, jwks } = await fresh();
-      const proxied = { ...receipt, signatures: new Proxy(receipt["signatures"] as object, {}) };
-      const a = await verifyReceiptAnchors(proxied, jwks, trust(rpc(receipt)));
-      expect(a.signatures).toEqual([]);
-      expect((await verifyReceiptSignatures(proxied, jwks)).result).toBe("malformed");
-      const keys = new Proxy(jwks, {});
-      const k = await verifyReceiptAnchors(receipt, keys, trust(rpc(receipt)));
-      expect(k.signatures.map((x) => x.signature)).not.toContain("key_revoked_anchored_before");
-      expect((await verifyReceiptSignatures(receipt, keys, { anchors: k })).result).not.toBe(
-        "key_revoked_anchored_before",
+      const plain = await check(receipt, jwks, rpc(receipt));
+      const p = await fresh();
+      const reactive = new Proxy(
+        {
+          ...p.receipt,
+          signatures: new Proxy(p.receipt["signatures"] as object, {}),
+          anchors: new Proxy(p.receipt["anchors"] as object, {}),
+        },
+        {},
       );
+      const keys = new Proxy(p.jwks, {});
+      expect(await check(reactive, keys, rpc(p.receipt))).toEqual(plain);
+    }
+    // a value JSON has no form for: inside what a raise rests on, nothing is raised; outside it,
+    // nothing changes (review S3); never a throw
+    {
+      const { receipt, jwks } = await fresh();
+      const plain = await check(receipt, jwks, rpc(receipt));
+      const outside = { ...receipt, extra: () => 1 };
+      expect(await check(outside, jwks, rpc(receipt))).toEqual(plain);
+      const sigs = receipt["signatures"] as Record<string, unknown>[];
+      for (const [r, j] of [
+        [{ ...receipt, signatures: [{ ...sigs[0], x: () => 1 }] }, jwks],
+        [receipt, { ...jwks, extra: 1n }],
+        [receipt, { ...jwks, extra: new Date(0) }],
+        [{ ...receipt, anchors: [...(receipt["anchors"] as unknown[]), Symbol("s")] }, jwks],
+      ] as const) {
+        const v = await check(r, j, rpc(receipt));
+        expect(v.result).not.toBe("key_revoked_anchored_before");
+      }
     }
     // inputs that cannot be written raise nothing, and never throw
     {
@@ -844,6 +864,45 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
         "key_revoked_anchored_before",
       );
     }
+  });
+
+  it("reads its options once, at entry: a change while a read is pending changes nothing (review S1)", async () => {
+    const receipt = await anchored(revoked, [0]);
+    const rpc = baseRpc((receipt["anchors"] as unknown[])[0], "2026-12-05T00:00:00Z");
+    const untouched = await verifyReceiptAnchors(receipt, MAIN, trust(rpc));
+    expect(untouched.signatures[0]?.signature).toBe("key_revoked_anchored_before");
+    const other = { address: "0x" + "ab".repeat(20), from: "2026-12-01T00:00:00Z" };
+    for (const change of ["swap", "replace"] as const) {
+      const options = trust(rpc) as {
+        chains: Record<string, { rpcUrl: string; addresses: { address: string; from: string }[] }>;
+      };
+      const chain = Object.keys(options.chains)[0] as string;
+      const live = options.chains[chain] as {
+        rpcUrl: string;
+        addresses: { address: string; from: string }[];
+      };
+      const urls: string[] = [];
+      const changing: typeof fetch = (url, init) => {
+        urls.push(typeof url === "string" ? url : url instanceof URL ? url.href : url.url);
+        if (change === "swap")
+          options.chains[chain] = { rpcUrl: "https://other.example", addresses: [other] };
+        else live.addresses.splice(0, live.addresses.length, other);
+        return rpc(url, init);
+      };
+      const a = await verifyReceiptAnchors(receipt, MAIN, { ...options, fetch: changing });
+      expect(a, change).toEqual(untouched);
+      expect(new Set(urls).size, change).toBe(1);
+    }
+    let reads = 0;
+    const counting = {
+      ...trust(rpc),
+      get expectedIssuer() {
+        reads++;
+        return undefined;
+      },
+    };
+    await verifyReceiptAnchors(receipt, MAIN, counting as never);
+    expect(reads).toBe(1);
   });
 
   it("gives results for a receipt out of form, never a throw", async () => {
