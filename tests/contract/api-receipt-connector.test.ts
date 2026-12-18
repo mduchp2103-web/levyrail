@@ -12,6 +12,8 @@ import {
   searchConsoleSubmitSitemapAdapter,
   shopifyPublishArticleAdapter,
   shopifyPublishProductAdapter,
+  shopifyUnpublishArticleAdapter,
+  shopifyUnpublishProductAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   teamsPostMessageAdapter,
@@ -207,6 +209,8 @@ describe("the contract and the adapters name the same types", () => {
       [notionCreatePageAdapter, "notion"],
       [shopifyPublishProductAdapter, "shopify"],
       [shopifyPublishArticleAdapter, "shopify"],
+      [shopifyUnpublishProductAdapter, "shopify"],
+      [shopifyUnpublishArticleAdapter, "shopify"],
       [woocommerceRefundOrderAdapter, "woocommerce"],
       [woocommerceCreateProductAdapter, "woocommerce"],
     ] as const;
