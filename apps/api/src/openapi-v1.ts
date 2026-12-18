@@ -181,6 +181,8 @@ const REQUESTS = {
   CreateConnectorAccountRequest: api.CreateConnectorAccountRequest,
   OAuthStartForm: api.OAuthStartForm,
   ConnectorOAuthStartRequest: api.ConnectorOAuthStartRequest,
+  WoocommerceConnectStartRequest: api.WoocommerceConnectStartRequest,
+  WoocommerceConnectCallback: api.WoocommerceConnectCallback,
   CreateChatLinkRequest: api.CreateChatLinkRequest,
   PutNotificationSettingsRequest: api.PutNotificationSettingsRequest,
   PutReportBrandingRequest: api.PutReportBrandingRequest,
@@ -232,6 +234,8 @@ const RESPONSES = {
   ReceiptX402: api.ReceiptX402,
   AuthProvidersResponse: api.AuthProvidersResponse,
   ConnectorOAuthStartResponse: api.ConnectorOAuthStartResponse,
+  WoocommerceConnectStartResponse: api.WoocommerceConnectStartResponse,
+  WoocommerceConnectCallbackResponse: api.WoocommerceConnectCallbackResponse,
   ChatLink: api.ChatLink,
   ChatIdentity: api.ChatIdentity,
   ChatIdentityList: api.ChatIdentityList,
@@ -265,6 +269,7 @@ const QUERIES = {
   ReportQuery: api.ReportQuery,
   ListWebhookDeliveriesQuery: api.ListWebhookDeliveriesQuery,
   OAuthCallbackQuery: api.OAuthCallbackQuery,
+  WoocommerceConnectReturnQuery: api.WoocommerceConnectReturnQuery,
   VerifiedRateQuery: api.VerifiedRateQuery,
 };
 
@@ -1432,6 +1437,62 @@ const DEFS: readonly Def[] = [
       ],
     ],
   },
+  // WooCommerce connect (ADR-011c §2; docs/connectors/woocommerce.md §5; spec §6.6f): the store
+  // hands Levyrail a read key through its own authorize page. Planned: C2 builds the routes.
+  {
+    method: "post",
+    path: "/v1/connectors/woocommerce/start",
+    id: "startWoocommerceConnect",
+    status: "planned",
+    summary:
+      "Start a WooCommerce connect: checks the store serves wc/v3, stores the flow for this session's org and answers the store's authorize page (ADR-011c §2)",
+    credential: "session",
+    audience: "dashboard",
+    request: "WoocommerceConnectStartRequest",
+    ok: [["200", "The store's authorize page, to open", "WoocommerceConnectStartResponse"]],
+    errors: {
+      "400": "validation_failed (the store is not a public https store name; detail names `store`)",
+      "409": "connector_exists (the org already has a live account for this store: revoke first)",
+      "422":
+        "rest_unavailable (the store's /wp-json/ does not list wc/v3: turn on pretty permalinks)",
+      "503": "service_unavailable (connecting is not available now)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/connectors/woocommerce/callback",
+    id: "receiveWoocommerceKey",
+    status: "planned",
+    summary:
+      "Where the store's server posts the read key; single-use state, 4 KiB body cap, no tenant from the body; the key is held pending until the return route checks it (ADR-011c §2 items 2 and 5)",
+    credential: "none",
+    audience: "dashboard",
+    request: "WoocommerceConnectCallback",
+    ok: [["200", "Received (an empty object)", "WoocommerceConnectCallbackResponse"]],
+    errors: {
+      "400":
+        "validation_failed (one answer for every refusal: unknown, used or expired state, another shape, a permission other than read)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/connectors/woocommerce/return",
+    id: "completeWoocommerceConnect",
+    status: "planned",
+    summary:
+      "Where the store sends the browser back; bound by the cookie, checks the key reads and cannot write, then stores the account; every case is a 303 to the connectors page (ADR-011c §2 item 5)",
+    credential: "none",
+    audience: "dashboard",
+    query: "WoocommerceConnectReturnQuery",
+    ok: [
+      [
+        "303",
+        "To `/connectors?connected=woocommerce` or `/connectors?error=<code>`",
+        undefined,
+        LOCATION("The web's connectors page."),
+      ],
+    ],
+  },
   {
     method: "post",
     path: "/v1/auth/magic-link/verify",
@@ -1888,7 +1949,7 @@ const DEFS: readonly Def[] = [
     id: "getReceiptKeys",
     status: "implemented",
     summary:
-      "The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5)",
+      "The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6f; ADR-018 §5)",
     credential: "none",
     ok: [
       [
@@ -1897,7 +1958,7 @@ const DEFS: readonly Def[] = [
         "ReceiptKeysResponse",
         {
           "Cache-Control": {
-            description: "`public, max-age=300`, never `no-store` (spec §6.6d).",
+            description: "`public, max-age=300`, never `no-store` (spec §6.6f).",
             schema: { type: "string", const: "public, max-age=300" },
           },
         },
