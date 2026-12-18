@@ -36,9 +36,11 @@ export interface WeekSummary {
   readonly daily: readonly bigint[];
   /** Verified share of the finished, in basis points; null below MIN_FINISHED (ADR-016 §2.3). */
   readonly verifiedBp: number | null;
-  /** Each day's verified share in basis points, oldest first; a day with nothing finished is left out, not 0. */
-  /** One position per day, oldest first: null for a day without finished actions (a gap, never
-   * 0), so the sparkline keeps the days where they are (Codex V6, #1779). */
+  /**
+   * Each day's verified share in basis points, one position per day, oldest first: null for a day
+   * without finished actions (a gap, never 0), so the sparkline keeps the days where they are
+   * (Codex V6, #1779).
+   */
   readonly dailyBp: readonly (bigint | null)[];
 }
 
