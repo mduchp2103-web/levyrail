@@ -32,6 +32,7 @@ const FUNCTIONS = [
   "set_global_kill_switch",
   "set_kill_switch",
   "stamp_kill_switch",
+  "store_kill_switch_events",
 ];
 
 describePg("kill switch: no runtime role reaches the locks, the pass or the global switch", () => {

@@ -374,6 +374,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
         privilege: "EXECUTE",
       },
       { what: "stop_failing_webhook_endpoint(uuid)", privilege: "EXECUTE" },
+      { what: "store_kill_switch_events(integer)", privilege: "EXECUTE" },
       { what: "weekly_report_orgs()", privilege: "EXECUTE" },
     ]);
     const can = await queryRows<{ role: string; run: boolean; row: boolean }>(
