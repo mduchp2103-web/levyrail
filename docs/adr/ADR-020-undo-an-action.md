@@ -488,11 +488,11 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
 - **When.** The refusal is written with the propose route's reverse-type check (§6 item 5). Until
   then nothing changes on the wire.
 
-## 10. Amendment A3 (proposed 18/12/2026): the snapshot of a delegated undo
+## 10. Amendment A3 (accepted 18/12/2026): the snapshot of a delegated undo
 
-- Status: **Proposed, needs maintainer approval.** Raised by the independent review of §6 item 2b
-  (`proposeUndo` for a delegated original), plan on levyrail-ops #4 (C1 7848787190). The numbering
-  follows A2 (§9, proposed in its own PR).
+- Status: **Accepted** on 18/12/2026 (levyrail-ops #4, 7854460735). Raised by the independent
+  review of §6 item 2b (`proposeUndo` for a delegated original), plan on levyrail-ops #4 (C1
+  7848787190). The numbering follows A2 (§9, in its own PR).
 - **Why (rule 8).** §2.4 says what an undo's snapshot includes (`undoes_action_id`, the original's
   snapshot hash, the target's last known state from the original's evidence) but not where. A
   `cms.unpublish_post` undo has its own snapshot schema (`levyrail.cms_unpublish.v1`), whose fields
