@@ -59,6 +59,8 @@ describe("Members on the design system", () => {
   it("the role guide is a card with its own heading", async () => {
     await shown(api(ORG_A));
     const heading = screen.getByRole("heading", { level: 2, name: "What each role may do" });
-    expect(heading.closest(".lr-card")?.querySelector("dl")).not.toBeNull();
+    const card = heading.closest(".lr-card");
+    expect(card).not.toBeNull();
+    expect(card?.querySelectorAll("dl dt")).toHaveLength(4);
   });
 });
