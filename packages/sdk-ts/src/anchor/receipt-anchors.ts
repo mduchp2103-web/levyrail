@@ -4,7 +4,12 @@
 // the one result anchoring adds, `key_revoked_anchored_before`. An anchor never turns an invalid
 // signature into a valid one, and `chains[]` from the receipt alone never counts.
 import { type SignatureResult, type VerifyOptions, verifyReceipt } from "../receipt/verify.js";
-import { type AnchorChainResult, checkAnchorOnChain, rfc3339Ms } from "./onchain.js";
+import {
+  type AnchorChainResult,
+  checkAnchorChainOptions,
+  checkAnchorOnChain,
+  rfc3339Ms,
+} from "./onchain.js";
 import { type AnchorProofVerdict, verifyAnchorProof } from "./proof.js";
 
 /** One anchor address the reader trusts, with its window (as Levyrail publishes them, §5.4). */
@@ -44,8 +49,9 @@ export interface SignatureAnchors {
   readonly index: number;
   /**
    * The signature's own result (`verifyReceipt`), raised from `key_revoked` to
-   * `key_revoked_anchored_before` when the key is revoked and `existed_by` is before the key's
-   * `untrusted_from` in the JWKS. The entry's labels and action are checked by
+   * `key_revoked_anchored_before` when an anchored block over equal payload bytes is strictly
+   * before the key's `untrusted_from` in the JWKS and came from a signature whose key was trusted
+   * at that block (ADR-023 §4.2 edges). Do not re-derive the raise from `existed_by`. The entry's labels and action are checked by
    * `verifyReceiptSignatures` (ADR-018 §6 step 2), not here.
    */
   readonly signature: AnchoredSignatureResult;
@@ -57,7 +63,9 @@ export interface SignatureAnchors {
    * The earliest block time at which this signature's payload bytes were anchored, read on chain
    * by the reader, over every signature of the receipt with the same payload bytes whose own
    * signature checked out (`valid`, `valid_key_retired`, `key_revoked`; a re-signed receipt
-   * shares it, ADR-018a §2.7); `null` when none was.
+   * shares it, ADR-018a §2.7); `null` when none was. Beside an un-raised `key_revoked` it shows
+   * only that the bytes existed then, not that Levyrail made them: it may come from an anchor
+   * under a key already untrusted, so never compare it with `untrusted_from`.
    */
   readonly existed_by: string | null;
   /** The chain of `existed_by`. */
@@ -106,38 +114,76 @@ const untrustedFrom = (jwks: unknown, kid: string | null): number | null => {
   const keys = own(obj(jwks), "keys");
   if (kid === null || !Array.isArray(keys)) return null;
   const matches = keys.filter((k) => own(obj(k), "kid") === kid);
-  return matches.length === 1 ? rfc3339Ms(own(obj(matches[0]), "untrusted_from")) : null;
+  if (matches.length !== 1) return null;
+  const key = obj(matches[0]);
+  const from = rfc3339Ms(own(key, "untrusted_from"));
+  // never later than revoked_at (ADR-018a), which must be there: a key that says otherwise, or
+  // is revoked without one, is out of form and not raised
+  const at = rfc3339Ms(own(key, "revoked_at"));
+  return from !== null && at !== null && from <= at ? from : null;
 };
 
 /** The options' chains, checked before any read: an entry out of form is the caller's error. */
 const trustOf = (options: ReceiptAnchorsOptions | null | undefined) => {
   const chains = options?.chains ?? {};
   if (obj(chains) === null) throw new TypeError("chains is an object keyed by CAIP-2 id");
-  for (const t of Object.values(chains))
-    if (t !== undefined && (!Array.isArray(t.addresses) || t.addresses.length === 0))
+  for (const [chain, t] of Object.entries(chains)) {
+    if (t === undefined) continue;
+    if (!Array.isArray(t.addresses) || t.addresses.length === 0)
       throw new TypeError("each chain has at least one trusted address");
+    // every entry is checked here, before any read, even when the receipt has no anchors
+    for (const a of t.addresses as readonly TrustedAnchorAddress[])
+      checkAnchorChainOptions(chain, {
+        rpcUrl: t.rpcUrl,
+        expectedAnchorAddress: a.address,
+        from: a.from,
+        until: a.until ?? null,
+        ...(options?.fetch === undefined ? {} : { fetch: options.fetch }),
+        ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+      });
+  }
   return (chain: string): AnchorChainTrust | undefined =>
     Object.hasOwn(chains, chain) ? chains[chain] : undefined;
 };
 
 /** One chain entry against every trusted address of its chain: the first that is not
  * `wrong_sender` stands, since a record has one sender. */
+type ChainRead = Omit<AnchorChainCheck, "chain" | "status">;
+
 const checkChain = async (
   anchor: unknown,
   entry: Loose,
   trust: AnchorChainTrust,
   options: ReceiptAnchorsOptions | null | undefined,
-): Promise<Omit<AnchorChainCheck, "chain" | "status">> => {
-  let last: Omit<AnchorChainCheck, "chain" | "status"> = { result: "wrong_sender" };
+  cache: Map<string, Promise<ChainRead>>,
+): Promise<ChainRead> => {
+  let last: ChainRead = { result: "wrong_sender" };
+  const a0 = obj(anchor);
   for (const a of trust.addresses) {
-    const v = await checkAnchorOnChain(anchor, entry, {
-      rpcUrl: trust.rpcUrl,
-      expectedAnchorAddress: a.address,
-      from: a.from,
-      until: a.until ?? null,
-      ...(options?.fetch === undefined ? {} : { fetch: options.fetch }),
-      ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-    });
+    // one read per record and trusted address (with its window): entries naming the same record share it
+    const key = JSON.stringify([
+      entry["chain"],
+      entry["tx"],
+      own(a0, "period"),
+      own(a0, "tree_size"),
+      own(a0, "root"),
+      a.address,
+      a.from,
+      a.until ?? null,
+    ]);
+    let pending = cache.get(key);
+    if (pending === undefined) {
+      pending = checkAnchorOnChain(anchor, entry, {
+        rpcUrl: trust.rpcUrl,
+        expectedAnchorAddress: a.address,
+        from: a.from,
+        until: a.until ?? null,
+        ...(options?.fetch === undefined ? {} : { fetch: options.fetch }),
+        ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+      });
+      cache.set(key, pending);
+    }
+    const v = await pending;
     last = v;
     if (v.result !== "wrong_sender") break;
   }
@@ -166,6 +212,7 @@ export const verifyReceiptAnchors = async (
   const verifyOptions =
     options?.expectedIssuer === undefined ? null : { expectedIssuer: options.expectedIssuer };
 
+  const cache = new Map<string, Promise<ChainRead>>();
   const rows: {
     signature: SignatureResult;
     kid: string | null;
@@ -186,7 +233,8 @@ export const verifyReceiptAnchors = async (
     if (mine.length > 1) proof = { result: "malformed" };
     else if (mine.length === 1) proof = await verifyAnchorProof(jws, mine[0]);
     const chains: AnchorChainCheck[] = [];
-    if (proof?.result === "included")
+    // only a signature that checked out has anchors worth reading: no other can lend or be raised
+    if (proof?.result === "included" && SIGNED.has(v.result))
       for (const c of own(obj(mine[0]), "chains") as Loose[]) {
         const chain = c["chain"] as string;
         const status = c["status"] as string;
@@ -196,7 +244,7 @@ export const verifyReceiptAnchors = async (
           status,
           ...(t === undefined
             ? { result: "not_checked" as const }
-            : await checkChain(mine[0], c, t, options)),
+            : await checkChain(mine[0], c, t, options, cache)),
         });
       }
     // the payload bytes, as the JWS's payload part: base64url is canonical in a verified JWS
@@ -204,25 +252,39 @@ export const verifyReceiptAnchors = async (
     rows.push({ signature: v.result, kid: v.kid, bytes, proof, chains });
   }
 
+  /**
+   * Whether `c`, an anchor of `other`'s entry, can raise a revoked key's signature over the same
+   * bytes: `other`'s key was trusted at that block. A revoked key lends only an anchor from before
+   * its own `untrusted_from`; from then on its holder may have made the bytes (review B1).
+   */
+  const lends = (other: (typeof rows)[number], c: AnchorChainCheck): boolean => {
+    if (other.signature !== "key_revoked") return true;
+    const own = untrustedFrom(jwks, other.kid);
+    const at = c.block_time === undefined ? null : rfc3339Ms(c.block_time);
+    return own !== null && at !== null && at < own;
+  };
   const out: SignatureAnchors[] = [];
   const raised: boolean[] = [];
   rows.forEach((row, index) => {
     // "existed by": the earliest anchored block over the signatures with the same payload bytes
+    // that checked out; `trusted` is the earliest of those whose own key was trusted then
     let existed: AnchorChainCheck | null = null;
+    let trusted: AnchorChainCheck | null = null;
+    const earlier = (c: AnchorChainCheck, than: AnchorChainCheck | null) =>
+      c.block_time !== undefined &&
+      (than?.block_time === undefined || c.block_time < than.block_time);
     for (const other of rows)
       if (row.bytes !== null && other.bytes === row.bytes && SIGNED.has(other.signature))
         for (const c of other.chains)
-          if (
-            c.result === "anchored" &&
-            c.block_time !== undefined &&
-            (existed?.block_time === undefined || c.block_time < existed.block_time)
-          )
-            existed = c;
+          if (c.result === "anchored") {
+            if (earlier(c, existed)) existed = c;
+            if (lends(other, c) && earlier(c, trusted)) trusted = c;
+          }
     const from = row.signature === "key_revoked" ? untrustedFrom(jwks, row.kid) : null;
     const before =
-      existed?.block_time !== undefined &&
+      trusted?.block_time !== undefined &&
       from !== null &&
-      (rfc3339Ms(existed.block_time) ?? Number.POSITIVE_INFINITY) < from;
+      (rfc3339Ms(trusted.block_time) ?? Number.POSITIVE_INFINITY) < from;
     raised.push(before);
     out.push({
       index,

@@ -54,7 +54,7 @@ const RFC3339 =
  * An RFC 3339 time as an instant in whole milliseconds, the digits after them dropped (the signer
  * truncates, never rounds: migration 0116), or `null` when it is not one. A date or time that does
  * not exist (30 February, hour 24, year 0, a second 60) is `null`, never moved to another day.
- * Years 0001-0099 are read as written (`Date.UTC` alone would read them as 1901-1999).
+ * Years 0001-0099 are read as written (`Date.UTC` alone would read them as 1900-1999).
  */
 export const instantMs = (t: unknown): number | null => {
   if (typeof t !== "string") return null;
