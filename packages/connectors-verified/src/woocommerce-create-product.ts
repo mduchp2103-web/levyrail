@@ -71,7 +71,7 @@ export const woocommerceCreateProductAdapter: Adapter = {
       fail("invalid_slug", "$.slug");
     const name = payload.name;
     if (typeof name !== "string" || name.trim() === "" || length(name) > 255 || CONTROL.test(name))
-      fail("invalid_name", "$.name");
+      return fail("invalid_name", "$.name");
     // WordPress trims a title when it saves it, and encodes `&` and strips tags for a key without
     // `unfiltered_html` (spec §4, to check): a name it would store differently could never match, so
     // it is refused here rather than ending in a false mismatch.
@@ -82,7 +82,7 @@ export const woocommerceCreateProductAdapter: Adapter = {
     const out: Record<string, Json> = {
       store: store as string,
       slug: slug as string,
-      name: name as string,
+      name: name,
       status: status as string,
     };
     if (payload.account !== undefined) {
