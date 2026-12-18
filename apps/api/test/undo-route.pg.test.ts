@@ -3,7 +3,7 @@
 // and with which role, the `Idempotency-Key` (an agent's `user:` refusal, a person's namespace and
 // length), the claim of the key (one transaction with the proposal: a refusal leaves no claim), the
 // kill switch of the calling key, the error mapping and the answer's contract. Tenants A and B, two
-// sites each, two agents in A, an owner and a second user per org.
+// sites each (and C, for tests that need fresh drafts), two agents each, owners with a person.
 import { randomUUID } from "node:crypto";
 import { Problem, type ProblemCode } from "@levyrail/contracts";
 import { UndoActionResponse } from "@levyrail/contracts/api";
@@ -12,6 +12,7 @@ import {
   actionAgents,
   actions,
   createApiKey,
+  insertPolicyVersion,
   idempotencyKeys,
   jobs,
   recordVerification,
@@ -62,7 +63,7 @@ describePg("POST /v1/actions/{id}/undo (spec §4.1b, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: ReturnType<typeof createApp>;
   const fx = undoFixtures(() => pgx);
-  const ten = {} as Record<"A" | "B", UndoTenant & { k: Keys }>;
+  const ten = {} as Record<"A" | "B" | "C", UndoTenant & { k: Keys }>;
   let n = 0;
 
   /** A user of `org` with a person and `role` (`users` is append-only: the role is set here). */
@@ -111,7 +112,7 @@ describePg("POST /v1/actions/{id}/undo (spec §4.1b, real Postgres)", () => {
       session: { sessionSecret: SECRET },
       logger: { error: () => undefined },
     });
-    for (const name of ["A", "B"] as const) {
+    for (const name of ["A", "B", "C"] as const) {
       const t = await fx.undoTenant(`Ur${name}`);
       ten[name] = { ...t, k: await keysOf(t) };
     }
@@ -167,7 +168,7 @@ describePg("POST /v1/actions/{id}/undo (spec §4.1b, real Postgres)", () => {
       await pgx.admin
         .select({ key: idempotencyKeys.key, state: idempotencyKeys.state })
         .from(idempotencyKeys)
-        .where(and(eq(idempotencyKeys.orgId, org), like(idempotencyKeys.key, "undo:%")))
+        .where(and(eq(idempotencyKeys.orgId, org), like(idempotencyKeys.key, "user:%")))
     ).map((r) => `${r.key} ${r.state}`);
   const undoesOf = async (id: string) =>
     (await pgx.admin.select().from(actions).where(eq(actions.undoesActionId, id))).length;
@@ -195,13 +196,14 @@ describePg("POST /v1/actions/{id}/undo (spec §4.1b, real Postgres)", () => {
       const again = await undo(t.k.agent.key, o.id, "a-1", { summary: "wrong day" });
       expect(again.status).toBe(200);
       expect(await again.json()).toEqual(body);
-      // The claim is completed and keeps no summary.
-      expect(await claims(t.org)).toContain(`undo:agent:${t.agent}:a-1 completed`);
-      const [row] = await pgx.admin
-        .select()
-        .from(idempotencyKeys)
-        .where(eq(idempotencyKeys.key, `undo:agent:${t.agent}:a-1`));
-      expect(row?.responseBody).toEqual({ action_id: body.action_id });
+      // An agent's key claims no row of the org-wide claim table (ADR-020 §2.1: that table is a
+      // person's namespace); `actions`' unique (org, agent, key) serialises it.
+      expect(
+        await pgx.admin
+          .select()
+          .from(idempotencyKeys)
+          .where(and(eq(idempotencyKeys.orgId, t.org), like(idempotencyKeys.key, "%a-1"))),
+      ).toEqual([]);
       // Same key, other input: a mismatch; another key for the same original: undo_exists.
       const other = await undo(t.k.agent.key, o.id, "a-1", { summary: "another" });
       expect([other.status, (await problemOf(other)).code]).toEqual([
@@ -230,6 +232,8 @@ describePg("POST /v1/actions/{id}/undo (spec §4.1b, real Postgres)", () => {
       ];
       // One body for all: no instance, no id (spec §3 "Generic 404").
       for (const s of shapes) expect(s).toEqual(shapes[0]);
+      // B's person probed with a key: the refusal rolled its claim back.
+      expect(await claims(ten.B.org)).not.toContainEqual(expect.stringMatching(/:k\d+ /));
       expect(await undoesOf(a.id)).toBe(0);
     });
 
@@ -298,6 +302,12 @@ describePg("POST /v1/actions/{id}/undo (spec §4.1b, real Postgres)", () => {
         proposedByUserId: user2,
         idempotencyKey: `user:${user2}:same`,
       });
+      // The claimed key is the stored one (ADR-020 §2.1), completed, with ids only.
+      const [row] = await pgx.admin
+        .select()
+        .from(idempotencyKeys)
+        .where(eq(idempotencyKeys.key, `user:${t.k.ownerUser}:same`));
+      expect([row?.state, row?.responseBody]).toEqual(["completed", { action_id: u1.id }]);
       // One person, one key, another original: a mismatch, not a second undo.
       const o3 = await published(t);
       const again = await undo(t.k.owner, o3.id, "same");
@@ -392,6 +402,180 @@ describePg("POST /v1/actions/{id}/undo (spec §4.1b, real Postgres)", () => {
         expect([r.status, (await problemOf(r)).code]).toEqual([400, "validation_failed"]);
       }
       expect(await undoesOf(o.id)).toBe(0);
+    });
+  });
+
+  describe("review additions", () => {
+    it("a person's replay after the claim's 24 hours is answered under their key's switch; a new undo is not", async () => {
+      const t = ten.B;
+      const o = await published(t);
+      const first = await undo(t.k.owner, o.id, "late-1");
+      expect(first.status).toBe(201);
+      const firstBody: unknown = await first.json();
+      const [hk] = await queryRows<{ id: string }>(
+        pgx.admin,
+        sql`select id from api_keys where user_id = ${t.k.ownerUser}::uuid`,
+      );
+      const later = createApp({
+        db: pgx.app,
+        apiKey: { pepper: PEPPER },
+        logger: { error: () => undefined },
+        now: () => new Date(Date.now() + 25 * 3_600_000),
+      });
+      const sw = (state: "on" | "off") =>
+        setKillSwitch(pgx.app, t.org, {
+          userId: t.user,
+          scope: "api_key",
+          apiKeyId: hk?.id ?? "",
+          state,
+          reason: "stop",
+        });
+      await sw("on");
+      try {
+        const replay = await call(
+          later,
+          "POST",
+          `/v1/actions/${o.id}/undo`,
+          t.k.owner,
+          {},
+          "late-1",
+        );
+        expect(replay.status).toBe(200);
+        expect(await replay.json()).toEqual(firstBody);
+        const o2 = await published(t);
+        const fresh = await call(
+          later,
+          "POST",
+          `/v1/actions/${o2.id}/undo`,
+          t.k.owner,
+          {},
+          "late-2",
+        );
+        const p = await problemOf(fresh);
+        expect([fresh.status, p.code, p.scope]).toEqual([403, "kill_switch_active", "api_key"]);
+        expect(await undoesOf(o2.id)).toBe(0);
+        expect((await claims(t.org)).filter((c) => c.includes(":late-2"))).toEqual([]);
+      } finally {
+        await sw("off");
+      }
+    });
+
+    it("concurrency: one person's key sent twice at once is one undo (201 and 200); two keys at once for one original are 201 and undo_exists", async () => {
+      const t = ten.A;
+      const o = await published(t);
+      const both = await Promise.all([undo(t.k.owner, o.id, "c-1"), undo(t.k.owner, o.id, "c-1")]);
+      expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+      const ids = await Promise.all(
+        both.map(async (r) => UndoActionResponse.parse(await r.json()).action_id),
+      );
+      expect(ids[0]).toBe(ids[1]);
+      expect(await undoesOf(o.id)).toBe(1);
+      expect(await claims(t.org)).toContain(`user:${t.k.ownerUser}:c-1 completed`);
+      const o2 = await published(t);
+      const two = await Promise.all([
+        undo(t.k.agent.key, o2.id, "c-2"),
+        undo(t.k.agent.key, o2.id, "c-3"),
+      ]);
+      const outcome = await Promise.all(
+        two.map(async (r) => (r.status === 201 ? 201 : (await problemOf(r)).code)),
+      );
+      expect(outcome.sort()).toEqual([201, "undo_exists"].sort());
+      expect(await undoesOf(o2.id)).toBe(1);
+    });
+
+    it("a person and a delegated original: not_undoable, agent_must_propose", async () => {
+      const d = await fx.delegated(ten.B, {}, "succeeded");
+      const r = await undo(ten.B.k.owner, d.id, "d-1");
+      const p = await problemOf(r);
+      expect([r.status, p.code, p.reason]).toEqual([409, "not_undoable", "agent_must_propose"]);
+      expect(await undoesOf(d.id)).toBe(0);
+    });
+
+    it("a sandbox key of the same agent gets the generic 404 for a real action", async () => {
+      const t = ten.C;
+      const o = await published(t);
+      const sbx = await createApiKey(pgx.admin, t.org, ["actions:write"], {
+        pepper: PEPPER,
+        agentId: t.agent,
+        sandbox: true,
+      });
+      const r = await undo(sbx.key, o.id, "sb-1");
+      expect([r.status, (await problemOf(r)).code]).toEqual([404, "not_found"]);
+      expect(await undoesOf(o.id)).toBe(0);
+    });
+
+    it("scope: an agent key without actions:write is 403 forbidden_scope", async () => {
+      const t = ten.B;
+      const o = await published(t);
+      const ro = await createApiKey(pgx.admin, t.org, ["actions:read"], {
+        pepper: PEPPER,
+        agentId: t.agent,
+      });
+      const r = await undo(ro.key, o.id, "sc-1");
+      expect([r.status, (await problemOf(r)).code]).toEqual([403, "forbidden_scope"]);
+      expect(await undoesOf(o.id)).toBe(0);
+    });
+
+    it("the org's switch refuses a person too, with its scope", async () => {
+      const t = ten.B;
+      const o = await published(t);
+      const sw = (state: "on" | "off") =>
+        setKillSwitch(pgx.app, t.org, {
+          userId: t.user,
+          scope: "org",
+          apiKeyId: null,
+          state,
+          reason: "stop",
+        });
+      await sw("on");
+      try {
+        const r = await undo(t.k.owner, o.id, "org-1");
+        const p = await problemOf(r);
+        expect([r.status, p.code, p.scope]).toEqual([403, "kill_switch_active", "org"]);
+        expect(await undoesOf(o.id)).toBe(0);
+      } finally {
+        await sw("off");
+      }
+    });
+
+    it("quota: an org with no actions left is 429 quota_exceeded with Retry-After; nothing is written", async () => {
+      const t = ten.C;
+      const o = await published(t);
+      const none = createApp({
+        db: pgx.app,
+        apiKey: { pepper: PEPPER },
+        logger: { error: () => undefined },
+        dailyActionLimit: 0,
+      });
+      const r = await call(none, "POST", `/v1/actions/${o.id}/undo`, t.k.agent.key, {}, "q-1");
+      expect([r.status, (await problemOf(r)).code]).toEqual([429, "quota_exceeded"]);
+      expect(Number(r.headers.get("Retry-After"))).toBeGreaterThan(0);
+      expect(await undoesOf(o.id)).toBe(0);
+    });
+
+    it("policy: a DENY on cms.unpublish_post is a 201 with decision DENY", async () => {
+      const t = await fx.undoTenant("UrPolicy");
+      const k = await keysOf(t);
+      const o = await published(t);
+      await withOrg(pgx.app, t.org, (tx) =>
+        insertPolicyVersion(tx, {
+          orgId: t.org,
+          document: {
+            schema: "levyrail.policy.v1",
+            default: "REQUIRE_APPROVAL",
+            rules: [
+              { id: "no-undo", effect: "DENY", when: { action_type: ["cms.unpublish_post"] } },
+            ],
+          },
+          documentHash: "d".repeat(64),
+          createdByUserId: t.user,
+        }),
+      );
+      const r = await undo(k.agent.key, o.id, "pd-1");
+      expect(r.status).toBe(201);
+      const body = UndoActionResponse.parse(await r.json());
+      expect(body.policy.decision).toBe("DENY");
+      expect((await fx.read(body.action_id)).authorizationStatus).toBe("DENIED");
     });
   });
 });

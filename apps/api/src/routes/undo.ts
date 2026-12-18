@@ -69,7 +69,8 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
       const orgId = key.orgId;
       let principal: UndoPrincipal;
       let idempotencyKey: string;
-      let claimKey: string;
+      /** A person's stored key, claimed in `idempotency_keys` (ADR-020 §2.1); null for an agent. */
+      let claimKey: string | null;
       if (key.agentId !== undefined) {
         // `user:` is refused here, before any claim (#1647): it is a person's namespace.
         const idem = parseAgentIdempotencyKey(c.req.header("Idempotency-Key"));
@@ -81,8 +82,10 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
           ...(key.sandbox === true ? { sandbox: true } : {}),
         };
         idempotencyKey = idem.key;
-        // A key is scoped to (org, agent, route) and the claim table to (org, key).
-        claimKey = `undo:agent:${key.agentId}:${idem.key}`;
+        // No claim row: the claim table is org-wide, so two agents' equal keys would collide. An
+        // agent's key is serialised by `actions`' unique (org, agent, key) and `proposeUndo`'s
+        // replay, as on `POST /v1/actions`.
+        claimKey = null;
       } else if (key.userId !== undefined) {
         const userId = key.userId;
         // A key carries its user's role; a session does not, so the role is read, as the org (RLS).
@@ -113,7 +116,10 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
           });
         principal = { kind: "person", orgId, userId };
         idempotencyKey = idem.key;
-        claimKey = `undo:user:${userId}:${idem.key}`;
+        // As stored on the action (ADR-020 §2.1): a person's namespace in the org-wide claim table.
+        // One person's two concurrent requests for originals of two agents are two `actions` keys
+        // (the unique key includes the agent), so this row is what serialises them.
+        claimKey = `user:${userId}:${idem.key}`;
       } else {
         return fail(c, "wrong_principal_kind", "needs an agent key or a person's credential");
       }
@@ -126,34 +132,46 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
       const t = now();
       let out: Outcome;
       try {
-        // One transaction: the claim of the key, the proposal and the stored answer commit together
-        // or not at all. A concurrent request with the same key waits on the claim's row, then
-        // finds the stored undo; a refusal rolls the claim back, so the key is never left in flight.
+        // One transaction: the claim of a person's key, the proposal and the stored answer commit
+        // together or not at all. A concurrent request with the same key waits on the claim's row,
+        // then finds the stored undo; a refusal rolls the claim back, so no key is left in flight.
         out = await withOrg(deps.db, orgId, async (tx): Promise<Outcome> => {
-          const claim = await beginIdempotent(tx, orgId, claimKey, "POST", path, fingerprint, t);
-          if (claim.outcome === "mismatch")
+          const claim =
+            claimKey === null
+              ? null
+              : await beginIdempotent(tx, orgId, claimKey, "POST", path, fingerprint, t);
+          if (claim?.outcome === "mismatch")
             return { kind: "problem", code: "idempotency_key_mismatch" };
-          if (claim.outcome === "in_flight")
+          if (claim?.outcome === "in_flight")
             return { kind: "problem", code: "idempotency_key_in_flight" };
-          // A replay is answered from the stored undo, before any business check (spec §1.6); the
-          // calling key's switch refuses a new proposal only (ADR-008 §2.5).
-          if (claim.outcome === "new" && key.keyId !== null) {
-            const covering = await killSwitchCovers(tx, orgId, key.keyId);
-            if (covering !== null) throw new KillSwitchActive(covering);
+          // The calling key's switch (left to the caller by `proposeUndo`; the org's and the
+          // original key's are checked there). A replay is answered from the stored undo before any
+          // business check (spec §1.6), so the switch refuses only what would be new: whether it
+          // is a replay is decided by the stored action, never by the claim, which expires first.
+          const covering = key.keyId === null ? null : await killSwitchCovers(tx, orgId, key.keyId);
+          let p;
+          try {
+            p = await proposeUndo(
+              tx,
+              principal,
+              {
+                actionId: id,
+                idempotencyKey,
+                summary,
+                expiresAt: new Date(t.getTime() + UNDO_OFFER_MS),
+                maxExpiresAt: new Date(t.getTime() + UNDO_OFFER_MS),
+                dailyActionLimit,
+              },
+              t,
+            );
+          } catch (e) {
+            // Under the switch a refusal is the switch, as on `POST /v1/actions`: nothing else is told.
+            if (covering !== null && !(e instanceof KillSwitchActive))
+              throw new KillSwitchActive(covering);
+            throw e;
           }
-          const p = await proposeUndo(
-            tx,
-            principal,
-            {
-              actionId: id,
-              idempotencyKey,
-              summary,
-              expiresAt: new Date(t.getTime() + UNDO_OFFER_MS),
-              maxExpiresAt: new Date(t.getTime() + UNDO_OFFER_MS),
-              dailyActionLimit,
-            },
-            t,
-          );
+          // A new undo under the switch: thrown, so the transaction rolls it back with its claim.
+          if (p.created && covering !== null) throw new KillSwitchActive(covering);
           const [a] = await tx
             .select()
             .from(actions)
@@ -173,7 +191,7 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
             undoes: a.undoesActionId,
           };
           // The claim keeps ids only, never the summary (no personal data in the stored answer).
-          if (claim.outcome === "new")
+          if (claimKey !== null && claim?.outcome === "new")
             await completeIdempotent(tx, orgId, claimKey, p.created ? 201 : 200, {
               action_id: a.id,
             });
@@ -190,7 +208,10 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
           );
         if (!(e instanceof ActionError)) throw e;
         // Another agent's or org's action, or none: the generic 404, never `not_undoable`.
-        if (e.code === "not_found" || e.code === "forbidden") return notFound();
+        if (e.code === "not_found") return notFound();
+        // A person's role lowered between the route's check and `proposeUndo`'s (§6.3b).
+        if (e.code === "forbidden")
+          return problemResponse(c, "insufficient_role", { required_role: "approver" });
         if (e.code === "idempotency_conflict") return fail(c, "idempotency_key_mismatch");
         if (e.code === "undo_exists") return fail(c, "undo_exists");
         if (e.code === "target_busy") return fail(c, "target_busy");
