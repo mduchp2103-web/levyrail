@@ -701,6 +701,102 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
     }
   });
 
+  it("raises nothing from stale evidence: inputs changed after or during the check (Codex CX15-1664)", async () => {
+    const fresh = async () => {
+      const receipt = structuredClone(await anchored(revoked, [0])) as Record<string, unknown>;
+      const jwks = structuredClone(MAIN) as { keys: Record<string, unknown>[] };
+      return { receipt, jwks };
+    };
+    const kid = (revoked["signatures"] as { kid: string }[])[0]?.kid;
+    const keyOf = (jwks: { keys: Record<string, unknown>[] }) =>
+      jwks.keys.find((k) => k["kid"] === kid) as Record<string, unknown>;
+    const check = async (
+      receipt: Record<string, unknown>,
+      jwks: unknown,
+      f: typeof fetch,
+      issuer?: string,
+    ) => {
+      const a = await verifyReceiptAnchors(receipt, jwks, trust(f));
+      return verifyReceiptSignatures(receipt, jwks, {
+        anchors: a,
+        ...(issuer === undefined ? {} : { expectedIssuer: issuer }),
+      });
+    };
+    const rpc = (r: Record<string, unknown>) =>
+      baseRpc((r["anchors"] as unknown[])[0], "2026-12-05T00:00:00Z");
+    // unchanged: raised
+    {
+      const { receipt, jwks } = await fresh();
+      expect((await check(receipt, jwks, rpc(receipt))).result).toBe("key_revoked_anchored_before");
+    }
+    const stale: [
+      string,
+      (r: Record<string, unknown>, j: { keys: Record<string, unknown>[] }) => void,
+    ][] = [
+      [
+        "the key's untrusted_from moved earlier",
+        (_r, j) => (keyOf(j)["untrusted_from"] = "2026-11-01T00:00:00.000Z"),
+      ],
+      [
+        "the signature's JWS replaced",
+        (r) => {
+          const sigs = r["signatures"] as Record<string, unknown>[];
+          const other = (
+            byName("v1 by a revoked key, v2 by a revoked key anchored").receipt[
+              "signatures"
+            ] as Record<string, unknown>[]
+          )[1];
+          sigs[0] = { ...sigs[0], jws: other?.["jws"] };
+        },
+      ],
+      ["the anchors replaced", (r) => (r["anchors"] = [])],
+    ];
+    for (const [name, change] of stale) {
+      // after the check
+      const { receipt, jwks } = await fresh();
+      const a = await verifyReceiptAnchors(receipt, jwks, trust(rpc(receipt)));
+      expect(a.signatures[0]?.signature, name).toBe("key_revoked_anchored_before");
+      change(receipt, jwks);
+      const v = await verifyReceiptSignatures(receipt, jwks, { anchors: a });
+      expect(v.result, name).not.toBe("key_revoked_anchored_before");
+      // during the check, between the reads
+      const d = await fresh();
+      const f = rpc(d.receipt);
+      let done = false;
+      const mutating: typeof fetch = (url, init) => {
+        if (!done) {
+          done = true;
+          change(d.receipt, d.jwks);
+        }
+        return f(url, init);
+      };
+      const during = await verifyReceiptAnchors(d.receipt, d.jwks, trust(mutating));
+      const w = await verifyReceiptSignatures(d.receipt, d.jwks, { anchors: during });
+      expect(w.result, `${name}, during`).not.toBe("key_revoked_anchored_before");
+    }
+    // another issuer at the verdict than at the check
+    {
+      const { receipt, jwks } = await fresh();
+      const v = await check(receipt, jwks, rpc(receipt));
+      expect(v.result).toBe("key_revoked_anchored_before");
+      const a = await verifyReceiptAnchors(receipt, jwks, trust(rpc(receipt)));
+      const w = await verifyReceiptSignatures(receipt, jwks, {
+        anchors: a,
+        expectedIssuer: "https://other.example",
+      });
+      expect(w.result).not.toBe("key_revoked_anchored_before");
+    }
+    // inputs that cannot be written raise nothing, and never throw
+    {
+      const { receipt, jwks } = await fresh();
+      (jwks as Record<string, unknown>)["self"] = jwks;
+      const a = await verifyReceiptAnchors(receipt, jwks, trust(rpc(receipt)));
+      expect((await verifyReceiptSignatures(receipt, jwks, { anchors: a })).result).not.toBe(
+        "key_revoked_anchored_before",
+      );
+    }
+  });
+
   it("gives results for a receipt out of form, never a throw", async () => {
     for (const r of [null, 7, {}, { signatures: "x" }, { signatures: [null], anchors: "x" }])
       for (const s of (await verifyReceiptAnchors(r, MAIN)).signatures)
