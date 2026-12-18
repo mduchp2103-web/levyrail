@@ -862,6 +862,38 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
         expect(v.result).not.toBe("key_revoked_anchored_before");
       }
     }
+    // a non-enumerable member is neither read nor bound: both sides see what JSON sees
+    // (review C13-1664-1: a hidden `untrusted_from` changed after the check was not caught)
+    {
+      const { receipt, jwks } = await fresh();
+      const key = keyOf(jwks);
+      const from = key["untrusted_from"];
+      Object.defineProperty(key, "untrusted_from", {
+        value: from,
+        enumerable: false,
+        writable: true,
+      });
+      const a = await verifyReceiptAnchors(receipt, jwks, trust(rpc(receipt)));
+      key["untrusted_from"] = "2026-11-01T00:00:00.000Z";
+      const fresher = await verifyReceiptAnchors(receipt, jwks, trust(rpc(receipt)));
+      const v = await verifyReceiptSignatures(receipt, jwks, { anchors: a });
+      expect([a.signatures[0]?.signature, fresher.signatures[0]?.signature, v.result]).toEqual([
+        "key_revoked",
+        "key_revoked",
+        "key_revoked",
+      ]);
+      // a hidden `signatures` is no signature for either phase
+      const r = await fresh();
+      const hidden = Object.defineProperty({ ...r.receipt }, "signatures", {
+        value: r.receipt["signatures"],
+        enumerable: false,
+      });
+      const h = await verifyReceiptAnchors(hidden, r.jwks, trust(rpc(r.receipt)));
+      expect(h.signatures).toEqual([]);
+      expect((await verifyReceiptSignatures(hidden, r.jwks, { anchors: h })).result).toBe(
+        "unsigned",
+      );
+    }
     // inputs that cannot be written raise nothing, and never throw
     {
       const { receipt, jwks } = await fresh();

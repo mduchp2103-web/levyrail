@@ -93,7 +93,7 @@ const MAX_ARRAY = 100_000;
 
 /**
  * A private copy of a JSON value, each member read once: arrays by index, objects by their own
- * string keys, a non-enumerable key kept non-enumerable. It reads through a proxy (a framework's
+ * enumerable string keys (a non-enumerable member is not copied, as in JSON). It reads through a proxy (a framework's
  * reactive object) like a plain object. A cycle stays a cycle. A value JSON has no form for (a
  * function, a BigInt, a symbol, an object with another prototype), one that throws when read, or
  * one deeper than 64 becomes `UNREADABLE` in place, and the copy is not `complete`.
@@ -136,17 +136,8 @@ const copyWhole = (x: unknown): { value: unknown; complete: boolean } => {
       if (proto !== Object.prototype && proto !== null) return lost();
       const out: Loose = {};
       memo.set(o, out);
-      for (const k of Object.getOwnPropertyNames(o)) {
-        const value = member(() => (o as Loose)[k], depth);
-        let enumerable = true;
-        try {
-          enumerable = Object.prototype.propertyIsEnumerable.call(o, k);
-        } catch {
-          complete = false;
-        }
-        if (enumerable) out[k] = value;
-        else Object.defineProperty(out, k, { value, enumerable: false, writable: true });
-      }
+      // enumerable own string keys only, as JSON and the snapshot see them (review C13-1664-1)
+      for (const k of Object.keys(o)) out[k] = member(() => (o as Loose)[k], depth);
       return out;
     } catch {
       return lost();
@@ -180,9 +171,12 @@ export const frozenInputs = (receipt: unknown, jwks: unknown): FrozenInputs => {
   }
   let signatures: unknown = UNREADABLE;
   let anchors: unknown = UNREADABLE;
+  // as the copy reads a member: own and enumerable only
+  const visible = (k: string): unknown =>
+    r !== null && Object.prototype.propertyIsEnumerable.call(r, k) ? r[k] : undefined;
   try {
-    signatures = own(r, "signatures");
-    anchors = own(r, "anchors");
+    signatures = visible("signatures");
+    anchors = visible("anchors");
   } catch {
     readable = false;
   }
