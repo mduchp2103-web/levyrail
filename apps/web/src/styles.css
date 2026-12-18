@@ -1396,3 +1396,16 @@ html.no-splash #splash {
   color: var(--lr-color-text-muted);
   font-size: var(--lr-text-sm);
 }
+.overview {
+  display: grid;
+  gap: var(--lr-space-6);
+}
+.overview-lists {
+  display: grid;
+  gap: var(--lr-space-6);
+}
+@media (min-width: 1100px) {
+  .overview-lists {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
