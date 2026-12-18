@@ -69,7 +69,7 @@ export const formatBp = (bp: number): string =>
 export const formatWaiting = (count: number, more: boolean): string =>
   more ? `${String(count)}+` : String(count);
 
-/** "12.5 of 50 USD"; null when an amount is unreadable, so the card says "Pending", not 0. */
+/** "12.50 of 50.00 USD"; null when an amount is unreadable, so the card says "Pending", not 0. */
 export function formatSpend(b: BudgetStatus): { value: string; hint: string } | null {
   // Cents on the card (C12): the spend rounded up, the limit down, so neither flatters the budget.
   const spent = formatMicrosToCents(b.spent_micros, "up");
