@@ -50,6 +50,7 @@ import { registerClientRoutes } from "./routes/clients.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
+import { registerAnchorAddressesRoute } from "./routes/anchor-addresses.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
@@ -115,6 +116,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     app.use("/internal/*", closed);
     // The receipt keys are public and read the database like /public: same gate (ADR-018 §5).
     app.use("/.well-known/levyrail-receipt-keys.json", closed);
+    // The anchor addresses read no table, but their limiter below does: the gate comes first, so a
+    // closed gate does no database work (spec LEV-005 §1.3).
+    app.use("/.well-known/levyrail-anchor-addresses.json", closed);
   }
 
   // Per-IP limit first: before any credential lookup (ADR-005 §2.5). /health and /ready are
@@ -125,6 +129,11 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     // An anonymous read of the database, so the public counter too (one IP, one budget for both).
     app.use(
       "/.well-known/levyrail-receipt-keys.json",
+      ipRateLimit(deps.db, deps.rateLimit, "ip_public"),
+    );
+    // The route itself reads no table, but it is as anonymous and as public: the same budget.
+    app.use(
+      "/.well-known/levyrail-anchor-addresses.json",
       ipRateLimit(deps.db, deps.rateLimit, "ip_public"),
     );
   }
@@ -259,6 +268,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerOnboardingRoutes(app, deps);
   registerPublicReceiptRoute(app, deps);
   registerReceiptKeysRoute(app, deps);
+  registerAnchorAddressesRoute(app, deps);
   if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
   // The audit export reads and records through its store only (ADR-027 §2.7).
   if (deps.reportExport !== undefined) registerReportExportRoutes(app, deps, deps.reportExport);
