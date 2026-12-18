@@ -10,6 +10,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { ChatSendReport } from "./chat-send.js";
 import type { WeeklyQueueReport } from "./weekly-report.js";
+import type { KillSwitchEventsReport } from "./kill-switch-events.js";
 import type { WebhookSendReport } from "./webhook-send.js";
 import { errorFrames, errorLabel } from "./error-label.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
@@ -101,6 +102,17 @@ export interface WebhookSendSettings {
   readonly stopWaitMs?: number;
 }
 
+/** On stop, the loop waits this long for a pass that writes kill switch events (database calls only). */
+export const KILL_SWITCH_EVENTS_STOP_WAIT_MS = 5_000;
+
+/** The writer of the `kill_switch.changed` events (ADR-028 §2.2, amended 18/12). */
+export interface KillSwitchEventsSettings {
+  /** One pass (`storeKillSwitchEvents`): calls the database function until it has no work. */
+  readonly run: (db: Db) => Promise<KillSwitchEventsReport>;
+  /** Replaced only in tests; default `KILL_SWITCH_EVENTS_STOP_WAIT_MS`. */
+  readonly stopWaitMs?: number;
+}
+
 /** On stop, the loop waits this long for an anchor pass in flight (ADR-023 §5.3). */
 export const ANCHOR_STOP_WAIT_MS = 15_000;
 
@@ -153,6 +165,12 @@ export interface LoopSettings {
    * `WEBHOOK_SEND_EVERY_MS` and never while one is running. The loop does not wait for it.
    */
   readonly webhooks?: WebhookSendSettings;
+  /**
+   * When set, the loop starts a pass that writes the kill switch events before a claim, at most
+   * once per `pollMs` and never while one is running (ADR-028: storing starts within one poll
+   * interval of the change). The loop does not wait for it.
+   */
+  readonly killSwitchEvents?: KillSwitchEventsSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -181,6 +199,7 @@ function report(
     | "anomaly scan"
     | "chat send"
     | "webhook send"
+    | "kill switch events"
     | "weekly queue"
     | "signing"
     | "anchor",
@@ -237,6 +256,9 @@ export async function runLoop(
   // passes never hold the claims of the same deliveries at once.
   let sendingHooks: Promise<void> | undefined;
   let lastHooks: number | undefined;
+  // The pass that writes the kill switch events: single flight, never a gate for the jobs.
+  let storingSwitch: Promise<void> | undefined;
+  let lastSwitch: number | undefined;
   let lastAnchor: number | undefined;
   // The anchor pass in flight, if any: single flight, so two passes never hold anchor claims at once.
   let anchoring: Promise<void> | undefined;
@@ -255,6 +277,26 @@ export async function runLoop(
           })
           .finally(() => {
             anchoring = undefined;
+          });
+      }
+    }
+    const ks = settings.killSwitchEvents;
+    if (ks !== undefined && storingSwitch === undefined) {
+      const at = deps.now().getTime();
+      if (lastSwitch === undefined || at - lastSwitch >= settings.pollMs || at < lastSwitch) {
+        lastSwitch = at;
+        // Counts only: never an org, a switch or a URL. A failure is said once, by class, and the
+        // next poll goes on from the cursor the database holds.
+        storingSwitch = ks
+          .run(deps.db)
+          .then((r) => {
+            if (r.calls > 0) console.log(`worker kill switch events: calls=${String(r.calls)}`);
+          })
+          .catch((e: unknown) => {
+            report("kill switch events", e);
+          })
+          .finally(() => {
+            storingSwitch = undefined;
           });
       }
     }
@@ -485,6 +527,10 @@ export async function runLoop(
     bounded(anchoring, settings.anchor?.stopWaitMs ?? ANCHOR_STOP_WAIT_MS),
     bounded(sending, settings.chat?.stopWaitMs ?? CHAT_SEND_STOP_WAIT_MS),
     bounded(sendingHooks, settings.webhooks?.stopWaitMs ?? WEBHOOK_SEND_STOP_WAIT_MS),
+    bounded(
+      storingSwitch,
+      settings.killSwitchEvents?.stopWaitMs ?? KILL_SWITCH_EVENTS_STOP_WAIT_MS,
+    ),
   ]);
   // Aborted once all are over, so no timer keeps the process alive.
   over.abort();

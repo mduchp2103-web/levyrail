@@ -33,10 +33,12 @@ import { resendMailSender } from "./resend-mail.js";
 import {
   type AnchorLoopSettings,
   type ChatSendSettings,
+  type KillSwitchEventsSettings,
   type WeeklyQueueSettings,
   type WebhookSendSettings,
   runLoop,
 } from "./loop.js";
+import { storeKillSwitchEvents } from "./kill-switch-events.js";
 import { queueWeeklyReports } from "./weekly-report.js";
 import { sendWebhooks, webhookPoster } from "./webhook-send.js";
 import { awaitRuntimeLogin, awaitWorkerRole, oneShot } from "./role-guard.js";
@@ -201,6 +203,9 @@ export async function main(
         // ...and so are the outbound webhooks (ADR-028 §2.5), once the process has the key that
         // opens the endpoints' signing secrets.
         ...optional("webhooks", webhookSendSettings(config, env)),
+        // ...and so are the kill switch events (ADR-028 §2.2, amended 18/12): always on, because
+        // the function writes only for orgs that listen, and it takes no kill switch lock.
+        killSwitchEvents: killSwitchEventsSettings(),
         // ...and the weekly report is queued (ADR-027 §2.3) only when its e-mail can be sent.
         ...optional("weekly", weeklyQueueSettings(config)),
         ...anchorLoopSettings(env),
@@ -294,6 +299,11 @@ export function weeklyQueueSettings(
     return undefined;
   }
   return { run: (db) => queueWeeklyReports(db) };
+}
+
+/** The writer of the `kill_switch.changed` events (ADR-028 §2.2, amended 18/12): always on. */
+export function killSwitchEventsSettings(): KillSwitchEventsSettings {
+  return { run: (db) => storeKillSwitchEvents(db) };
 }
 
 /** `{ key: value }`, or nothing when the value is absent (exactOptionalPropertyTypes). */
