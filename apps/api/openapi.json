@@ -21737,7 +21737,10 @@
           "evidence_level",
           "snapshot_hash",
           "expires_at",
-          "closed_at"
+          "closed_at",
+          "undoes",
+          "undo",
+          "undone_by"
         ]
       },
       "ApiKeyV1": {
