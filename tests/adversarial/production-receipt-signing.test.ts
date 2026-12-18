@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { ActionReceiptV1 } from "@levyrail/contracts/api";
+import { ActionReceiptV1, ReceiptKeysResponse } from "@levyrail/contracts/api";
 import {
   claimJobs,
   createApiKey,
@@ -95,13 +95,13 @@ describePg("production receipt signing (local only)", () => {
     const log = (line: string) => {
       lines.push(line);
     };
-    const gate = (value: string) =>
+    const gate = (value: string, signingKid = kid, signingKey = key) =>
       new SigningGate(
         readSigningConfig(
           {
             LEVYRAIL_RECEIPT_ISSUER: value,
-            LEVYRAIL_RECEIPT_SIGNING_KEY: key,
-            LEVYRAIL_RECEIPT_SIGNING_KID: kid,
+            LEVYRAIL_RECEIPT_SIGNING_KEY: signingKey,
+            LEVYRAIL_RECEIPT_SIGNING_KID: signingKid,
           },
           "production",
         ),
@@ -130,114 +130,130 @@ describePg("production receipt signing (local only)", () => {
       pepper,
       userId: tenantA.user,
     });
-    const post = (path: string, token: string, body: unknown) =>
+    const post = (path: string, token: string, body: unknown, idempotencyKey: string) =>
       app.request(path, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
-          "Idempotency-Key": '"signing-contract"',
+          "Idempotency-Key": JSON.stringify(idempotencyKey),
         },
         body: JSON.stringify(body),
       });
     const checkUrl = "https://shop.example.com/orders/1234";
-    const proposal = await post("/v1/actions", agent.key, {
-      type: "http.request",
-      payload: {
-        method: "POST",
-        url: "https://shop.example.com/orders",
-        summary: "Create a synthetic order",
-        verification: { check: "http_check", url: checkUrl, expect: { status: 200 } },
-      },
-      estimate: { amount_micros: "1000", currency: "USD" },
-      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
-    });
-    expect(proposal.status).toBe(201);
-    const { action_id: actionId, snapshot_hash: snapshotHash } = (await proposal.json()) as {
-      action_id: string;
-      snapshot_hash: string;
-    };
-    const approved = await post(`/v1/approvals/${actionId}/decision`, approver.key, {
-      decision: "approve",
-      snapshot_hash: snapshotHash,
-    });
-    expect([200, 201]).toContain(approved.status);
-    const tokenId = crypto.randomUUID();
-    const tokenHash = hex(`token:${actionId}`);
-    await withOrg(db.app, tenantA.org, (tx) =>
-      issueExecutionToken(tx, {
-        actionId,
-        tokenId,
-        apiKeyId: agent.id,
-        kid: "k1",
-        tokenHash,
-        expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 300_000),
-        idempotencyKey: `issue:${actionId}`,
-      }),
-    );
-    await reportDelegated(
-      db.app,
-      { org: tenantA.org, key: agent.id, action: actionId, op: "", tokenId, tokenHash },
-      "succeeded",
-    );
-    const now = new Date();
-    await db.admin.insert(jobs).values({
-      orgId: tenantA.org,
-      kind: "verify",
-      actionId,
-      runAfter: now,
-    });
-    const [verification] = await claimJobs(db.worker, now, 600, 100, ["verify"]);
-    if (verification === undefined) throw new Error("Missing verification job");
-    await withOrg(db.worker, tenantA.org, (tx) =>
-      recordVerification(
-        tx,
-        verification,
-        [
-          {
-            check: "http_check",
-            result: "pass",
-            addressClass: "public",
-            evidence: {
-              fetched_at: now.toISOString(),
-              url: checkUrl,
-              final_url: checkUrl,
-              redirects: [],
-              http_status: 200,
-              body_bytes: 10,
-              body_sha256: hex("synthetic response"),
-              expected: { status: 200 },
-              checks: { status: true, body_contains: null, body_sha256: null },
-              error: null,
-            },
-            checkedAt: now,
+    const makeVerifiedAction = async (idempotencyKey: string) => {
+      const proposal = await post(
+        "/v1/actions",
+        agent.key,
+        {
+          type: "http.request",
+          payload: {
+            method: "POST",
+            url: "https://shop.example.com/orders",
+            summary: "Create a synthetic order",
+            verification: { check: "http_check", url: checkUrl, expect: { status: 200 } },
           },
-        ],
-        now,
-      ),
-    );
+          estimate: { amount_micros: "1000", currency: "USD" },
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        },
+        idempotencyKey,
+      );
+      expect(proposal.status).toBe(201);
+      const { action_id: actionId, snapshot_hash: snapshotHash } = (await proposal.json()) as {
+        action_id: string;
+        snapshot_hash: string;
+      };
+      const approved = await post(
+        `/v1/approvals/${actionId}/decision`,
+        approver.key,
+        {
+          decision: "approve",
+          snapshot_hash: snapshotHash,
+        },
+        idempotencyKey,
+      );
+      expect([200, 201]).toContain(approved.status);
+      const tokenId = crypto.randomUUID();
+      const tokenHash = hex(`token:${actionId}`);
+      await withOrg(db.app, tenantA.org, (tx) =>
+        issueExecutionToken(tx, {
+          actionId,
+          tokenId,
+          apiKeyId: agent.id,
+          kid: "k1",
+          tokenHash,
+          expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 300_000),
+          idempotencyKey: `issue:${actionId}`,
+        }),
+      );
+      await reportDelegated(
+        db.app,
+        { org: tenantA.org, key: agent.id, action: actionId, op: "", tokenId, tokenHash },
+        "succeeded",
+      );
+      const now = new Date();
+      await db.admin.insert(jobs).values({
+        orgId: tenantA.org,
+        kind: "verify",
+        actionId,
+        runAfter: now,
+      });
+      const [verification] = await claimJobs(db.worker, now, 600, 100, ["verify"]);
+      if (verification === undefined) throw new Error("Missing verification job");
+      await withOrg(db.worker, tenantA.org, (tx) =>
+        recordVerification(
+          tx,
+          verification,
+          [
+            {
+              check: "http_check",
+              result: "pass",
+              addressClass: "public",
+              evidence: {
+                fetched_at: now.toISOString(),
+                url: checkUrl,
+                final_url: checkUrl,
+                redirects: [],
+                http_status: 200,
+                body_bytes: 10,
+                body_sha256: hex("synthetic response"),
+                expected: { status: 200 },
+                checks: { status: true, body_contains: null, body_sha256: null },
+                error: null,
+              },
+              checkedAt: now,
+            },
+          ],
+          now,
+        ),
+      );
 
-    const signingGate = gate(issuer);
-    await expect(signingGate.refresh(db.worker, now)).resolves.toBe(true);
-    const signing = (
-      await claimJobs(db.worker, new Date(Date.now() + 2000), 600, 100, ["receipt_sign"])
-    ).find((job) => job.actionId === actionId);
-    if (signing === undefined) throw new Error("Missing receipt signing job");
-    await expect(
-      runReceiptSign(db.worker, { gate: signingGate, log }, signing, () => new Date()),
-    ).resolves.toBe("signed");
-
-    const path = `/v1/actions/${actionId}/receipt`;
-    const getReceipt = (token: string) =>
-      app.request(path, { headers: { Authorization: `Bearer ${token}` } });
-    const response = await getReceipt(readerA.key);
+      return actionId;
+    };
+    const signAction = async (actionId: string, signingGate: SigningGate, now: Date) => {
+      await expect(signingGate.refresh(db.worker, now)).resolves.toBe(true);
+      const signing = (await claimJobs(db.worker, now, 600, 100, ["receipt_sign"])).find(
+        (job) => job.actionId === actionId,
+      );
+      if (signing === undefined) throw new Error("Missing receipt signing job");
+      await expect(
+        runReceiptSign(db.worker, { gate: signingGate, log }, signing, () => now),
+      ).resolves.toBe("signed");
+    };
+    const getReceipt = (actionId: string, token: string) =>
+      app.request(`/v1/actions/${actionId}/receipt`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    const actionId = await makeVerifiedAction("first-signing-key");
+    await signAction(actionId, gate(issuer), new Date(Date.now() + 2000));
+    const response = await getReceipt(actionId, readerA.key);
     expect(response.status).toBe(200);
     const receiptBytes = await response.text();
     const receipt = ActionReceiptV1.parse(JSON.parse(receiptBytes));
     const signature = receipt.signatures?.[0];
     expect(signature?.kid).toBe(kid);
     if (signature === undefined) throw new Error("Receipt does not include a signature");
-    const otherTenant = await getReceipt(readerB.key);
+    const otherTenant = await getReceipt(actionId, readerB.key);
     expect(otherTenant.status).toBe(404);
 
     const keys = await app.request(keysPath);
@@ -357,34 +373,117 @@ describePg("production receipt signing (local only)", () => {
     );
     const replacementKid =
       "lr-202612-" + createHash("sha256").update(replacementRaw).digest("hex").slice(0, 8);
+    const activatedAt = new Date(Date.now() + 26 * 3_600_000);
     await db.adminPool.query("select add_receipt_signing_key($1, $2, $3, $4)", [
       replacementKid,
       replacementRaw,
       issuer,
-      new Date(Date.now() + 26 * 3_600_000),
+      activatedAt,
     ]);
+    const replacementKey = replacement.privateKey
+      .export({ format: "der", type: "pkcs8" })
+      .toString("base64");
+    const replacementGate = () => gate(issuer, replacementKid, replacementKey);
+    await expect(replacementGate().refresh(db.worker, new Date())).resolves.toBe(false);
+    expect(lines.at(-1)).toMatch(/reason=not_active$/);
+    // The writer uses the database clock. Age the fixture as owner in one transaction
+    // and restore the trigger before opening either runtime connection for signing.
+    const owner = await db.adminPool.connect();
+    try {
+      await owner.query("begin");
+      await owner.query(
+        "alter table receipt_signing_keys disable trigger receipt_signing_keys_guard",
+      );
+      await owner.query(
+        `update receipt_signing_keys
+         set created_at = statement_timestamp() - interval '26 hours',
+             activated_at = statement_timestamp() - interval '1 minute'
+         where kid = $1`,
+        [replacementKid],
+      );
+      await owner.query(
+        "alter table receipt_signing_keys enable trigger receipt_signing_keys_guard",
+      );
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback");
+      throw error;
+    } finally {
+      owner.release();
+    }
     await db.adminPool.query("select retire_receipt_signing_key($1)", [kid]);
+    const afterRotation = await makeVerifiedAction("replacement-signing-key");
+    await signAction(afterRotation, replacementGate(), new Date(Date.now() + 2000));
+    const replacementReceipt = await getReceipt(afterRotation, readerA.key);
+    expect(replacementReceipt.status).toBe(200);
+    const replacementReceiptBytes = await replacementReceipt.text();
+    const replacementJws = ActionReceiptV1.parse(JSON.parse(replacementReceiptBytes))
+      .signatures?.[0]?.jws;
+    if (replacementJws === undefined) throw new Error("Missing replacement signature");
     const retired = await app.request(keysPath);
     expect(retired.status).toBe(200);
     const retiredKeys: unknown = await retired.json();
     await expect(
       verifyReceipt(signature.jws, retiredKeys, { expectedIssuer: issuer }),
     ).resolves.toMatchObject({ result: "valid_key_retired", kid });
+    await expect(
+      verifyReceipt(replacementJws, retiredKeys, { expectedIssuer: issuer }),
+    ).resolves.toMatchObject({ result: "valid", kid: replacementKid });
     if (process.env.LEVYRAIL_TEST_PYTHON_RECEIPTS === "1") {
+      expect(verifyPython(replacementJws, retiredKeys)).toMatchObject({
+        result: "valid",
+        kid: replacementKid,
+      });
       expect(verifyPython(signature.jws, retiredKeys)).toMatchObject({
         result: "valid_key_retired",
         kid,
       });
     }
+    // The local API still answers 503 for revoked rows until it can publish untrusted_from.
+    // Check an offline standards-shaped document separately from that current API behavior.
+    const revocation = await db.adminPool.query<{ revoked_at: Date }>(
+      "select revoked_at from revoke_receipt_signing_key($1, 'compromised')",
+      [kid],
+    );
+    const revokedAt = revocation.rows[0]?.revoked_at?.toISOString();
+    if (revokedAt === undefined) throw new Error("Missing revocation timestamp");
+    const revokedKeys = ReceiptKeysResponse.parse({
+      issuer,
+      keys: ReceiptKeysResponse.parse(retiredKeys).keys.map((entry) =>
+        entry.kid === kid
+          ? {
+              ...entry,
+              status: "revoked",
+              revoked_at: revokedAt,
+              untrusted_from: entry.activated_at,
+            }
+          : entry,
+      ),
+    });
+    await expect(
+      verifyReceipt(signature.jws, revokedKeys, { expectedIssuer: issuer }),
+    ).resolves.toMatchObject({ result: "key_revoked", kid });
+    if (process.env.LEVYRAIL_TEST_PYTHON_RECEIPTS === "1") {
+      expect(verifyPython(signature.jws, revokedKeys)).toMatchObject({
+        result: "key_revoked",
+        kid,
+      });
+    }
+    const revokedResponse = await app.request(keysPath);
+    expect(revokedResponse.status).toBe(503);
+    expect(revokedResponse.headers.get("cache-control")).toBe("no-store");
 
     const surfaces = [
       receiptBytes,
       jwksBytes,
+      replacementReceiptBytes,
       await otherTenant.text(),
       await unavailable.text(),
+      await revokedResponse.text(),
       ...lines,
     ].join("\n");
     expect(surfaces.includes(key)).toBe(false);
+    expect(surfaces.includes(replacementKey)).toBe(false);
     expect(surfaces).not.toMatch(/MC4CAQ|postgres(?:ql)?:\/\//);
   });
 
