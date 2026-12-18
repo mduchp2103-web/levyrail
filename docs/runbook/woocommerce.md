@@ -31,17 +31,20 @@ fails with `rest_unavailable`.
 
 ## 2. Make the test keys and users
 
-**WooCommerce** → **Settings** → **Advanced** → **REST API** → **Add key** _(not seen)_ twice:
+First make two more users (**Users** → **Add New**) _(not seen)_: one with the role **Shop manager**
+and one with the role **Customer**. Then make **five keys** in **WooCommerce** → **Settings** →
+**Advanced** → **REST API** → **Add key** _(not seen)_, one after the other:
 
-- Description `levyrail read check`, user: yours, permissions **Read**.
-- Description `levyrail write check`, user: yours, permissions **Read/Write**.
-- Description `levyrail revoked check`, user: yours, permissions **Read/Write**, kept only for
-  step 3.7 (it is revoked there).
-- Make one more user with the role **Shop manager** (**Users** → **Add New**) and one with the role
-  **Customer**, and a **Read/Write** key for each, `levyrail manager check` and
-  `levyrail customer check` _(not seen)_. They are used in steps 3.5 and 3.8.
+1. Description `levyrail read check`, user: yours, permissions **Read**.
+2. Description `levyrail write check`, user: yours, permissions **Read/Write**.
+3. Description `levyrail revoked check`, user: yours, permissions **Read/Write**; kept only for
+   step 3.7 (it is revoked there).
+4. Description `levyrail manager check`, user: the Shop manager, permissions **Read/Write**; used in
+   step 3.5.
+5. Description `levyrail customer check`, user: the Customer, permissions **Read/Write**; used in
+   step 3.8.
 
-Each shows a **Consumer key** (`ck_…`) and **Consumer secret** (`cs_…`) once. Put each pair in a
+Each key shows a **Consumer key** (`ck_…`) and **Consumer secret** (`cs_…`) once. Put each pair in a
 file only you can read, as a `curl` config (`chmod 600`), for example `read.curl`:
 
 ```
