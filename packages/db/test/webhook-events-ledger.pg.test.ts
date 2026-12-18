@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type Db,
   actionEvents,
+  apiKeys,
   type CheckOutcome,
   actions,
   jobs,
@@ -33,13 +34,14 @@ import { createOrg, createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
 const kek = kekFromBytes(randomBytes(32));
-type K = "A" | "B" | "C" | "D" | "E";
+type K = "A" | "B" | "C" | "D" | "E" | "F";
 
 describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   const ten: Record<K, Tenant> = {} as never;
   const ep: Record<string, string> = {};
+  let sandboxKey = "";
   let n = 0;
 
   // The person who owns the endpoints of each org (ADR-028 §2.1: only an admin or owner writes them).
@@ -78,8 +80,11 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
            order by e.created_at, e.id, d.endpoint_id`,
     );
   /** The verification of an action, written as the worker does: one claimed verify job. */
-  const verify = async (actionId: string, to: "VERIFIED" | "FAILED" | "UNKNOWN") => {
-    const t = ten.A;
+  const verify = async (
+    actionId: string,
+    to: "VERIFIED" | "FAILED" | "UNKNOWN",
+    t: Tenant = ten.A,
+  ) => {
     const checks: CheckOutcome[] = [
       { check: "rest_readback", result: "pass", evidence: { status: "publish" }, checkedAt: T0 },
       to === "VERIFIED"
@@ -152,7 +157,7 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
-    for (const k of ["A", "B", "C", "D", "E"] as const) {
+    for (const k of ["A", "B", "C", "D", "E", "F"] as const) {
       const id = await createOrg(pgx.admin, `Org ${k}`);
       ten[k] = await withOrg(app, id, (tx) => tenant(tx, `Org ${k}`, 40, id));
       // Org D has a policy (version 1): an action it decides ALLOW or DENY names that version.
@@ -176,6 +181,25 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
     await endpoint("E", "e-off", ["action.authorization"], false);
     await endpoint("E", "e-verif", ["action.verification"]);
     await endpoint("E", "e-star", ["*"]);
+    // Org F listens to all four types and has a sandbox key (ADR-014).
+    await endpoint("F", "f-all", [
+      "action.approval_requested",
+      "action.authorization",
+      "action.execution",
+      "action.verification",
+    ]);
+    const [sk] = await pgx.admin
+      .insert(apiKeys)
+      .values({
+        orgId: ten.F.org,
+        prefix: "lr_test_whsbx00f",
+        secretHash: hex("whsbx"),
+        scopes: ["actions:write"],
+        agentId: ten.F.agent,
+        sandbox: true,
+      })
+      .returning({ id: apiKeys.id });
+    sandboxKey = sk?.id ?? "";
     // Org C has no endpoint at all.
   });
   afterAll(async () => {
@@ -428,6 +452,57 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
       }),
     ).rejects.toThrow();
     expect(await stored("A", [a.id])).toEqual([]);
+  });
+
+  it("a sandbox action stores no event of any type, beside a real action of the same org that stores all four (ADR-014)", async () => {
+    const t = ten.F;
+    const run = async (sandbox: boolean) => {
+      const name = `f${String(++n)}`;
+      const w = await workflow(app, t, name);
+      const a = await withOrg(app, t.org, async (tx) => {
+        const [row] = await tx
+          .insert(actions)
+          .values({
+            orgId: t.org,
+            workflowId: w.id,
+            type: "cms.publish_post",
+            agentId: t.agent,
+            apiKeyId: sandbox ? sandboxKey : null,
+            sandbox,
+            idempotencyKey: name,
+            fingerprint: hex(name),
+            siteId: t.site,
+            postId: w.postId,
+            draftVersion: "2027-03-04T09:00:00",
+            sourceDraftDigest: hex("draft"),
+            snapshotSchema: "levyrail.cms_publish.v1",
+            snapshotHash: hex(`snap-${name}`),
+            expiresAt: new Date(T0.getTime() + 3_600_000),
+          })
+          .returning();
+        return row as { id: string; snapshotHash: string };
+      });
+      await withOrg(app, t.org, (tx) => authorize(tx, t, a));
+      await withOrg(app, t.org, (tx) => queue(tx, t, a));
+      await withOrg(app, t.org, (tx) =>
+        move(tx, t.org, a.id, "execution", "QUEUED", "DISPATCHING"),
+      );
+      await withOrg(app, t.org, (tx) =>
+        move(tx, t.org, a.id, "execution", "DISPATCHING", "SUCCEEDED"),
+      );
+      await verify(a.id, "VERIFIED", t);
+      return a.id;
+    };
+    const real = await run(false);
+    const test = await run(true);
+    expect((await stored("F", [real])).map((e) => e.event["type"])).toEqual([
+      "action.approval_requested",
+      "action.authorization",
+      "action.execution",
+      "action.verification",
+    ]);
+    expect(await stored("F", [test])).toEqual([]);
+    expect(await deliveries("F", [test])).toEqual([]);
   });
 
   it("AC-E2: the two triggers exist, are enabled and call the one function, so a writer that is not in a list still stores its event", async () => {

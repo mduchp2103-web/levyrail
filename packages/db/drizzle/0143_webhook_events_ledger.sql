@@ -23,6 +23,7 @@ DECLARE
   st text;
   occurred timestamptz;
   a_type text;
+  sbx boolean;
   act uuid;
   ev uuid;
   at timestamptz := statement_timestamp();
@@ -59,9 +60,16 @@ BEGIN
     RETURN NULL;
   END IF;
   IF TG_TABLE_NAME = 'action_events' THEN
-    SELECT a.type INTO a_type FROM public.actions a WHERE a.id = act AND a.org_id = NEW.org_id;
+    SELECT a.type, a.sandbox INTO a_type, sbx FROM public.actions a
+     WHERE a.id = act AND a.org_id = NEW.org_id;
   ELSE
     a_type := NEW.type;
+    sbx := NEW.sandbox;
+  END IF;
+  -- A sandbox action stores no event (ADR-014: nothing outside the account hears of a test, and
+  -- the body has no field that tells a receiver it is one).
+  IF sbx IS DISTINCT FROM false THEN
+    RETURN NULL;
   END IF;
   INSERT INTO public.outbox_events (id, org_id, event, created_at)
     VALUES (gen_random_uuid(), NEW.org_id, jsonb_build_object(
@@ -92,5 +100,5 @@ CREATE TRIGGER action_events_webhook AFTER INSERT ON "action_events"
   FOR EACH ROW EXECUTE FUNCTION webhook_event_from_ledger();
 --> statement-breakpoint
 CREATE TRIGGER actions_webhook_approval AFTER INSERT ON "actions"
-  FOR EACH ROW WHEN (NEW.policy_decision = 'REQUIRE_APPROVAL')
+  FOR EACH ROW WHEN (NEW.policy_decision = 'REQUIRE_APPROVAL' AND NOT NEW.sandbox)
   EXECUTE FUNCTION webhook_event_from_ledger();
