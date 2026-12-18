@@ -714,13 +714,13 @@ The fingerprint of a proposal, for the `Idempotency-Key`, is the hash of
 `delegated`). `expires_at` is **not** in it: the same key with another `expires_at` is a `200`
 replay of the original action, never a `409`.
 
-| Status    | Code                                                                                                                                                                                                                |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                                                                                      |
-| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                                                                                       |
-| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again)                                                                    |
-| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                                                                                              |
-| 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`; `sandbox_type_unsupported` (§4.16); `undo_only_type` (a reverse type is proposed only through §4.1b) |
+| Status    | Code                                                                                                                                                                             |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                                                   |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                                                    |
+| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again)                                 |
+| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                                                           |
+| 422       | `unknown_action_type`, `invalid_payload` (also `undo_only_type`, §4.1b), `budget_unavailable` (no budget in that currency), `invalid_expiry`; `sandbox_type_unsupported` (§4.16) |
 
 ### 4.1b `POST /v1/actions/{id}/undo` — propose the undo of an action (`planned`, ADR-020)
 
@@ -752,7 +752,8 @@ stored evidence (ADR-020 §3.1), never taken from the request.
 allowed without a person's approval (ADR-020 §2.4).
 
 A reverse type (`cms.unpublish_post`, and those of ADR-020 §3.2) is accepted only here.
-`POST /v1/actions` with one answers `422 undo_only_type`.
+`POST /v1/actions` with one answers `422 invalid_payload`, for the reason `undo_only_type`
+(ADR-020 §3.1).
 
 | Status    | Code                                                                                                                              |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -1261,7 +1262,6 @@ Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All 
 | `not_unknown`                    | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
 | `not_undoable` ◇                 | 409    | no        | The action cannot be undone; the problem has `reason` (§4.1b).                                                         |
 | `undo_exists` ◇                  | 409    | no        | The action already has a live undo (§4.1b).                                                                            |
-| `undo_only_type` ◇               | 422    | no        | A reverse type was sent to `POST /v1/actions`; it is proposed only through §4.1b.                                      |
 
 ### 4.11 The `http.request` payload (public contract)
 

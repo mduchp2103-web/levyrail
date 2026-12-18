@@ -307,18 +307,13 @@ export const PROBLEMS = {
     title: "The receipt of a sandbox action cannot be made public",
     retryable: false,
   },
-  // Undo (ADR-020 §3.1, §3.4; spec §4.1b).
+  // Undo (ADR-020 §3.4; spec §4.1b).
   not_undoable: {
     status: 409,
     title: "This action cannot be undone",
     retryable: false,
   },
   undo_exists: { status: 409, title: "The action already has a live undo", retryable: false },
-  undo_only_type: {
-    status: 422,
-    title: "This action type is proposed only as the undo of another action",
-    retryable: false,
-  },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
 

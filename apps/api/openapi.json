@@ -714,7 +714,7 @@
             }
           },
           "422": {
-            "description": "invalid_expiry, unknown_action_type, invalid_payload, undo_only_type (a reverse type of ADR-020 §3.1 is proposed only through `POST /v1/actions/{id}/undo`), budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16)",
+            "description": "invalid_expiry, unknown_action_type, invalid_payload (also for a reverse type of ADR-020 §3.1, which is proposed only through `POST /v1/actions/{id}/undo`: `undo_only_type`), budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16)",
             "content": {
               "application/problem+json": {
                 "schema": {

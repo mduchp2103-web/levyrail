@@ -27,10 +27,13 @@ const ID = "0190a7c2-1111-7000-8000-000000000001";
 const OTHER = "0190a7c2-1111-7000-8000-000000000002";
 
 describe("the problem codes of an undo (ADR-020 §3.1, §3.4)", () => {
-  it("not_undoable and undo_exists are 409, undo_only_type is 422, none retryable", () => {
+  it("not_undoable and undo_exists are 409 and not retryable", () => {
     expect(PROBLEMS.not_undoable).toMatchObject({ status: 409, retryable: false });
     expect(PROBLEMS.undo_exists).toMatchObject({ status: 409, retryable: false });
-    expect(PROBLEMS.undo_only_type).toMatchObject({ status: 422, retryable: false });
+  });
+
+  it("undo_only_type is no problem code of its own: it is an invalid_payload (ADR-020 §3.1)", () => {
+    expect(Object.keys(PROBLEMS)).not.toContain("undo_only_type");
   });
 
   it("the reasons are the closed list of §3.4, in its order", () => {
@@ -46,7 +49,7 @@ describe("the problem codes of an undo (ADR-020 §3.1, §3.4)", () => {
   });
 
   it("reason is a member of a not_undoable only", () => {
-    for (const code of ["undo_exists", "undo_only_type", "invalid_payload"] as const)
+    for (const code of ["undo_exists", "invalid_payload", "kill_switch_active"] as const)
       expect(Problem.safeParse({ ...problem(code), reason: "is_undo" }).success, code).toBe(false);
   });
 });
