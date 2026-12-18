@@ -57,7 +57,8 @@ const UNKNOWN: Readonly<Record<string, string>> = {
   scope_missing: "the key lacks a permission this action needs",
   credential_can_write:
     "the read was not made: the verifier bot holds a permission to write in this channel",
-  clock_skew: "the store's clock cannot be trusted, so the time of the object proves nothing",
+  clock_skew:
+    "the store's clock and the time of the read were too far apart to trust the object's time, so its time proves nothing",
 };
 
 const MATCHED_BY: Readonly<Record<string, string>> = {

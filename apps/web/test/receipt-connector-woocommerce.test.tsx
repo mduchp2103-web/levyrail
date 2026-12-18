@@ -27,13 +27,15 @@ const evidence = {
 };
 
 describe("a WooCommerce read on the receipt", () => {
-  it("names WooCommerce and says the store's clock cannot be trusted", async () => {
+  it("names WooCommerce and says the object's time cannot be trusted", async () => {
     const fake = createFakeApi(twoOrgs());
     fake.signInAs(ORG_A);
     const api = {
       getActionReceipt: async (id: string): Promise<ActionReceipt> =>
         ({
           ...(await fake.getActionReceipt(id)),
+          // On purpose: the type rows of the two woocommerce types land with their adapters; this test
+          // is about the words of the read, which do not depend on the action type.
           type: "stripe.refund",
           verification: {
             planned_checks: ["connector_read"],
@@ -55,7 +57,7 @@ describe("a WooCommerce read on the receipt", () => {
     const line = (term: string) =>
       within(list).queryByText(term, { selector: "dt" })?.nextElementSibling?.textContent ?? null;
     expect(line("Read from")).toBe("WooCommerce");
-    expect(line("Result")).toMatch(/the store's clock cannot be trusted/);
+    expect(line("Result")).toMatch(/too far apart to trust the object's time/);
     expect(line("Result")).not.toMatch(/\bpass\b|unrecognised/i);
   });
 });

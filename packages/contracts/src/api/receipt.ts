@@ -355,7 +355,7 @@ const ConnectorReadEvidence = z
         "reported_missing",
         // F1c §5 (D-c1): the account lacks the scope the type needs
         "scope_missing",
-        // ADR-011c: the store's clock cannot be trusted (its `Date` is off, or the object is from its future)
+        // ADR-011c: the store's clock and the time of the read are too far apart to trust the object's time (its `Date` is missing or off, or the object is from its future)
         "clock_skew",
         // ADR-029 §2.2: the verifier bot holds a write permission in the channel, so it is not read with
         "credential_can_write",

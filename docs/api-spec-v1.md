@@ -524,7 +524,7 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
     one the approval named); ADR-011c adds the provider `woocommerce` and the error `clock_skew`, the store's own
-    clock being too far off to trust the time of an object): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    clock and the time of the read being too far apart to trust the time of an object): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
