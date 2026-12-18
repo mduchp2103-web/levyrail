@@ -185,13 +185,13 @@ describePg("verification_mismatches (real Postgres)", () => {
     expect(await eventsOf(a)).toEqual([
       {
         org: ten.A.org,
+        schema: "levyrail.webhook.v1",
         id: `mismatch:${a}`,
         type: "action.verification_mismatch",
+        occurred_at: row?.recordedAt.toISOString(),
         action_id: a,
         claimed_by: "report",
         failed_checks: ["http_check"],
-        recorded_at: row?.recordedAt.toISOString(),
-        receipt_url: URL_OF(a),
       },
     ]);
     const read = (k: K) => withOrg(app, ten[k].org, (tx) => readVerificationMismatch(tx, a));
