@@ -156,7 +156,7 @@ describe("the phone drawer's rules", () => {
     join(dirname(fileURLToPath(import.meta.url)), "..", "src", "styles.css"),
     "utf8",
   ).replace(/\/\*[\s\S]*?\*\//g, "");
-  const phone = [...css.matchAll(/@media \(max-width: 640px\) \{([\s\S]*?)\n\}/g)]
+  const phone = [...css.matchAll(/@media \(max-width: (?:640|959)px\) \{([\s\S]*?)\n\}/g)]
     .map((m) => m[1] ?? "")
     .join("\n");
 
@@ -167,34 +167,27 @@ describe("the phone drawer's rules", () => {
   });
 
   it("a backdrop over the page and under the drawer, and the button above both", () => {
-    const z = (selector: string) =>
-      Number(
-        new RegExp(
-          `${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{[^}]*z-index: (\\d+)`,
-        ).exec(phone)?.[1],
-      );
     expect(phone).toMatch(/\.menu-scrim \{[^}]*position: fixed;[^}]*inset: 0/);
-    expect(z(".menu-scrim")).toBeLessThan(z("header nav[data-open]"));
-    expect(z("header nav[data-open]")).toBeLessThan(z('.menu-toggle[aria-expanded="true"]'));
+    expect(phone).toMatch(/\.menu-scrim \{[^}]*z-index: calc\(var\(--lr-z-drawer\) - 1\)/);
+    expect(phone).toMatch(
+      /\.lr-app-side:has\(nav\[data-open\]\) \{[^}]*z-index: var\(--lr-z-drawer\);/,
+    );
+    expect(phone).toMatch(
+      /\.lr-topbar-menu\[aria-expanded="true"\]\) \.lr-topbar \{[^}]*z-index: calc\(var\(--lr-z-drawer\) \+ 1\)/,
+    );
   });
 
   it("on a phone the client's name is shown, on one line, while the account line is hidden", () => {
     expect(css).toMatch(/\n\.current-client \{\s*display: none;\s*\}/);
     expect(phone).toMatch(
-      /header \.current-client \{[^}]*display: block;[^}]*text-overflow: ellipsis/,
+      /\.lr-app-top \.current-client \{[^}]*display: block;[^}]*text-overflow: ellipsis/,
     );
-    expect(phone).not.toMatch(/header \.current-client \{[^}]*display: none/);
+    expect(phone).not.toMatch(/\.lr-app-top \.current-client \{[^}]*display: none/);
   });
 
-  it("the drawer's top and foot are opaque, so what scrolls under them does not show through", () => {
+  it("the drawer is one opaque panel, so what scrolls under it does not show through", () => {
     expect(phone).toMatch(
-      /header nav\[data-open\]::before \{[^}]*position: fixed;[^}]*top: 0;[^}]*background: var\(--card\)/,
-    );
-    expect(phone).toMatch(
-      /header nav\[data-open\]::after \{[^}]*position: fixed;[^}]*bottom: 0;[^}]*background: var\(--card\)/,
-    );
-    expect(phone).toMatch(
-      /header nav\[data-open\] ~ \.account > span \{[^}]*background: var\(--card\)/,
+      /\.lr-app-side:has\(nav\[data-open\]\) \{[^}]*background: var\(--lr-color-surface\)/,
     );
   });
 
@@ -214,6 +207,8 @@ describe("the phone drawer's rules", () => {
     const still = [...css.matchAll(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/g)]
       .map((m) => m[1] ?? "")
       .join("\n");
-    expect(still).toMatch(/header nav\[data-open\],\s*header \.client-sheet \{\s*animation: none/);
+    expect(still).toMatch(
+      /\.lr-app-side:has\(nav\[data-open\]\),\s*header \.client-sheet \{\s*animation: none/,
+    );
   });
 });
