@@ -124,7 +124,10 @@ const ROW_COLUMNS: readonly Column<ReportRow>[] = [
   {
     key: "policy",
     header: "Policy",
-    cell: (r) => POLICY_WORDS[r.policy_decision] ?? r.policy_decision,
+    // One line: "Asked a person" wrapped in the narrow column at 1440 (C12 nit on #1754).
+    cell: (r) => (
+      <span className="report-policy">{POLICY_WORDS[r.policy_decision] ?? r.policy_decision}</span>
+    ),
   },
   { key: "approval", header: "Approval", cell: (r) => r.approval ?? "not needed" },
   {
