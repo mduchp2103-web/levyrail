@@ -5,7 +5,7 @@ import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
 import type { ActionStatus } from "../src/levyrail-api.js";
 import type { ActionListQuery, PlannedApi } from "../src/planned.js";
-import { ACTION_A1, ACTION_A2, SITE_A, SITE_B } from "./fixtures.js";
+import { ACTION_A1, ACTION_A2, ACTION_B1, SITE_A, SITE_B } from "./fixtures.js";
 
 /**
  * Activity (redesign spec v1): four views over the list route, a type filter, more pages by
@@ -147,6 +147,86 @@ describe("Activity views", () => {
     render(<Activity api={a} />);
     await screen.findByRole("button", { name: /try again|retry/i });
     expect(screen.queryByText("No actions yet.")).toBeNull();
+  });
+});
+
+/** A list route whose answers the test releases one by one, by view and cursor. */
+function held() {
+  const waiting = new Map<
+    string,
+    (page: { data: ActionStatus[]; next_cursor: string | null }) => void
+  >();
+  const keyOf = (q: ActionListQuery) =>
+    `${q.verification_status ?? q.authorization_status ?? q.execution_status ?? "all"}:${q.cursor ?? "first"}`;
+  return {
+    release: (key: string, data: ActionStatus[], next: string | null = null) => {
+      const answer = waiting.get(key);
+      if (answer === undefined) throw new Error(`nothing asked for ${key}`);
+      answer({ data, next_cursor: next });
+    },
+    api: {
+      listActions: (q: ActionListQuery = {}) =>
+        new Promise<{ data: ActionStatus[]; next_cursor: string | null }>((resolve) => {
+          waiting.set(keyOf(q), resolve);
+        }),
+    },
+  };
+}
+const AUTH = ["AUTHORIZED", "SUCCEEDED", "VERIFIED"] as [string, string, string];
+
+describe("Activity: a late answer never lands in another view (C9 S1 on #1745)", () => {
+  it("a next page that answers after a tab switch is dropped", async () => {
+    const h = held();
+    render(<Activity api={h.api} />);
+    await waitFor(() => {
+      h.release("all:first", [row(ACTION_A1, SITE_A, AUTH, "verified", "all.one")], "c2");
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Verified" }));
+    await waitFor(() => {
+      h.release("VERIFIED:first", [row(ACTION_B1, SITE_B, AUTH, "verified", "verified.one")]);
+    });
+    const table = await screen.findByRole("table", { name: "Verified actions" });
+    await within(table).findByRole("link", { name: "verified.one" });
+    h.release("all:c2", [row(ACTION_A2, SITE_A, AUTH, "verified", "all.two")]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(within(table).queryByRole("link", { name: "all.one" })).toBeNull();
+    expect(within(table).queryByRole("link", { name: "all.two" })).toBeNull();
+    within(table).getByRole("link", { name: "verified.one" });
+  });
+
+  it("a first page that answers after a tab switch is dropped", async () => {
+    const h = held();
+    render(<Activity api={h.api} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Waiting" }));
+    await waitFor(() => {
+      h.release("PENDING:first", [
+        row(ACTION_B1, SITE_B, ["PENDING", "NOT_STARTED", "NOT_CHECKED"], null, "waiting.one"),
+      ]);
+    });
+    await screen.findByRole("link", { name: "waiting.one" });
+    h.release("all:first", [row(ACTION_A1, SITE_A, AUTH, "verified", "all.one")]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole("link", { name: "all.one" })).toBeNull();
+  });
+});
+
+describe("Activity: a failed next page", () => {
+  it("offers one retry, not two buttons for the same page (C9 nit on #1745)", async () => {
+    const a = api(
+      {
+        first: {
+          data: [row(ACTION_A1, SITE_A, ["PENDING", "NOT_STARTED", "NOT_CHECKED"])],
+          next_cursor: "c1",
+        },
+      },
+      new Set(["c1"]),
+    );
+    render(<Activity api={a} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /try again|retry/i })).toHaveLength(1);
   });
 });
 

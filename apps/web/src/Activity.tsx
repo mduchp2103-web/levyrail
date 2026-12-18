@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useCallback, useEffect, useState } from "react";
+import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import { resultOf } from "./OverviewActions.js";
 import { LoadFailed } from "./PageState.js";
@@ -60,37 +60,43 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const current = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
   const query = current?.query;
 
+  // One generation per view: a tab, a filter, Clear or a retry starts a new one, and an answer
+  // of an older one (a late first page or a late next page) is dropped, never shown under the
+  // new view (C9 S1 on #1745).
+  const generation = useRef(0);
   const read = useCallback(() => {
-    let live = true;
+    const g = ++generation.current;
     setRows("loading");
     setMore("idle");
     api.listActions({ ...query, ...(type === "" ? {} : { type }), limit: PAGE }).then(
       (page) => {
-        if (live) setRows({ list: page.data, next: page.next_cursor });
+        if (g === generation.current) setRows({ list: page.data, next: page.next_cursor });
       },
       () => {
-        if (live) setRows("failed");
+        if (g === generation.current) setRows("failed");
       },
     );
-    return () => {
-      live = false;
-    };
   }, [api, query, type]);
   useEffect(read, [read]);
 
   const loadMore = () => {
     if (typeof rows === "string" || rows.next === null) return;
-    const { list, next } = rows;
+    const g = generation.current;
     setMore("loading");
-    api.listActions({ ...query, ...(type === "" ? {} : { type }), limit: PAGE, cursor: next }).then(
-      (page) => {
-        setRows({ list: [...list, ...page.data], next: page.next_cursor });
-        setMore("idle");
-      },
-      () => {
-        setMore("failed");
-      },
-    );
+    api
+      .listActions({ ...query, ...(type === "" ? {} : { type }), limit: PAGE, cursor: rows.next })
+      .then(
+        (page) => {
+          if (g !== generation.current) return;
+          setRows((r) =>
+            typeof r === "string" ? r : { list: [...r.list, ...page.data], next: page.next_cursor },
+          );
+          setMore("idle");
+        },
+        () => {
+          if (g === generation.current) setMore("failed");
+        },
+      );
   };
 
   const filter = (e: SyntheticEvent) => {
@@ -177,7 +183,7 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             />
           )}
         </Card>
-        {typeof rows !== "string" && rows.next !== null && (
+        {typeof rows !== "string" && rows.next !== null && more !== "failed" && (
           <p className="activity-more">
             <Button
               type="button"
