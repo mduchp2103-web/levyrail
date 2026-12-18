@@ -1050,11 +1050,12 @@ pre code {
     animation: press 10s 1 both;
   }
 }
-/* One pass: a card is dim until its turn, then stays lit. Nothing loops, and at the end nothing is
-   dim (contrast). Reduced motion shows the final state at once. */
+/* One pass: a card is dim until its turn, then stays lit. Nothing loops. Dim is 0.9, so every label
+   keeps at least 5:1 contrast on the dark and the white section even while dim. Reduced motion
+   shows the final state at once. */
 @keyframes lit1 {
   0% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   4%,
   100% {
@@ -1064,7 +1065,7 @@ pre code {
 @keyframes lit2 {
   0%,
   22% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   26%,
   100% {
@@ -1074,7 +1075,7 @@ pre code {
 @keyframes lit3 {
   0%,
   44% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   48%,
   100% {
@@ -1084,7 +1085,7 @@ pre code {
 @keyframes lit4 {
   0%,
   66% {
-    opacity: 0.6;
+    opacity: 0.9;
   }
   70%,
   100% {

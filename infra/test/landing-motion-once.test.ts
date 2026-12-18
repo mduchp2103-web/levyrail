@@ -20,7 +20,6 @@ function keyframes(name: string): string {
 describe("landing motion", () => {
   it("never loops", () => {
     expect(css).not.toMatch(/\binfinite\b/);
-    expect(css).not.toMatch(/animation-iteration-count:\s*(?!1\b)/);
   });
 
   it("ends every reveal lit, at full opacity", () => {
@@ -30,6 +29,18 @@ describe("landing motion", () => {
       expect(block, name).toMatch(/100% \{/);
       expect(last, name).toMatch(/opacity: 1;/);
     }
+  });
+
+  it("dims a card no further than 0.9, so its labels keep at least 4.5:1 contrast while dim", () => {
+    for (const name of ["lit1", "lit2", "lit3", "lit4"]) {
+      for (const m of keyframes(name).matchAll(/opacity: ([\d.]+);/g)) {
+        expect(Number(m[1]), name).toBeGreaterThanOrEqual(0.9);
+      }
+    }
+  });
+
+  it("sets animations only through the shorthand, so the checks below see every one", () => {
+    expect(css).not.toMatch(/animation-(name|iteration-count|fill-mode):/);
   });
 
   it("keeps each demo animation to one pass that holds its end state", () => {
