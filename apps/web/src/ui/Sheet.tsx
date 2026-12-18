@@ -93,7 +93,7 @@ export function Sheet({
             <span aria-hidden="true">×</span>
           </button>
         </div>
-        <div className="lr-sheet-body">{children}</div>
+        {children !== undefined && <div className="lr-sheet-body">{children}</div>}
         {footer !== undefined && <div className="lr-sheet-foot">{footer}</div>}
       </div>
     </dialog>

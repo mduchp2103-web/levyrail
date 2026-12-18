@@ -168,6 +168,38 @@ describe("Sidebar, every modified or non-left click", () => {
   });
 });
 
+describe("Sidebar rail tooltips (WCAG 1.4.13)", () => {
+  it("Escape hides the tooltips until the focus or the pointer moves on", () => {
+    render(<Sidebar brand="Levyrail" sections={SECTIONS} />);
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    const report = screen.getByRole("link", { name: "Report" });
+    fireEvent.keyDown(report, { key: "Escape" });
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(true);
+    fireEvent.focusIn(screen.getByRole("link", { name: "Approvals" }));
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(false);
+    fireEvent.keyDown(report, { key: "Escape" });
+    fireEvent.pointerOver(screen.getByRole("link", { name: "Approvals" }));
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(false);
+  });
+
+  it("Escape hides them while only the pointer rests on one (the focus elsewhere)", () => {
+    render(<Sidebar brand="Levyrail" sections={SECTIONS} />);
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(true);
+  });
+
+  it("shell.css: hushed tooltips are hidden; a tooltip can be hovered (no gap, takes the pointer)", () => {
+    const css = read("shell.css");
+    const rail = css.slice(css.indexOf("@media (min-width: 960px) and (max-width: 1099px)"));
+    expect(rail).toMatch(/\.lr-sidebar-nav--hush[^{]*\.lr-nav-label\s*\{[^}]*opacity:\s*0/);
+    const label = /\.lr-app-side \.lr-nav-label\s*\{([^}]*)\}/.exec(rail)?.[1] ?? "";
+    expect(label).toMatch(/left:\s*100%/);
+    expect(label).not.toMatch(/visibility|display:\s*none/); // it stays the link's name
+    expect(rail).toMatch(/:focus-visible \.lr-nav-label\s*\{[^}]*pointer-events:\s*auto/);
+  });
+});
+
 describe("TopBar", () => {
   it("the menu button says whether the drawer is open and which nav it controls", () => {
     let toggled = 0;
@@ -188,6 +220,57 @@ describe("TopBar", () => {
     expect(menu.getAttribute("aria-controls")).toBe("sections");
     fireEvent.click(menu);
     expect(toggled).toBe(1);
+  });
+});
+
+describe("TopBar, spec v1", () => {
+  it("a breadcrumb: the trail as links, the current page last and marked", () => {
+    render(<TopBar title="Webhooks" breadcrumb={[{ href: "/settings", label: "Settings" }]} />);
+    const trail = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(trail).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe(
+      "/settings",
+    );
+    const items = within(trail).getAllByRole("listitem");
+    expect(items.at(-1)?.textContent).toBe("Webhooks");
+    expect(items.at(-1)?.querySelector("[aria-current='page']")).not.toBeNull();
+  });
+
+  it("the environment is a pill with its word", () => {
+    render(<TopBar title="Overview" environment={{ label: "Sandbox", tone: "info" }} />);
+    const pill = screen.getByText("Sandbox");
+    expect(pill.closest(".lr-badge")?.classList.contains("lr-badge--info")).toBe(true);
+  });
+
+  it("the kill switch is always a named danger button that asks the caller (a confirm sheet)", () => {
+    let pressed = 0;
+    render(
+      <TopBar
+        title="Overview"
+        killSwitch={{
+          onPress: () => {
+            pressed++;
+          },
+        }}
+      />,
+    );
+    const kill = screen.getByRole("button", { name: "Kill switch" });
+    expect(kill.className).toContain("lr-btn--danger");
+    expect(kill.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(kill);
+    expect(pressed).toBe(1);
+  });
+
+  it("when the kill switch is on, the button says so", () => {
+    render(<TopBar title="Overview" killSwitch={{ onPress: () => undefined, on: true }} />);
+    expect(screen.getByRole("button", { name: "Kill switch is on" })).toBeTruthy();
+  });
+
+  it("the account menu sits at the end", () => {
+    render(<TopBar title="Overview" account={<button type="button">Account</button>} />);
+    const bar = screen.getByRole("button", { name: "Account" }).closest(".lr-topbar");
+    expect(bar?.lastElementChild?.contains(screen.getByRole("button", { name: "Account" }))).toBe(
+      true,
+    );
   });
 });
 
