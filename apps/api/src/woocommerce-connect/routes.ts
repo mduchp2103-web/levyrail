@@ -4,7 +4,7 @@
 // are the session's; the callback has no session and answers one `400` for every refusal; the
 // return answers a `303` to the configured origin's connectors page and clears the binding cookie.
 import type { Context, Hono, MiddlewareHandler } from "hono";
-import { z } from "zod";
+import { WoocommerceConnectStartRequest } from "@levyrail/contracts/api";
 import type { Env } from "../auth.js";
 import { requireRole } from "../auth/member-role.js";
 import { OAUTH_COOKIE, OAUTH_COOKIE_CLEAR, oauthCookie } from "../auth/oauth-login.js";
@@ -19,9 +19,6 @@ import {
   finishReturn,
   startConnect,
 } from "./flow.js";
-
-/** `POST …/start`: the store as the person typed it. Strict. */
-export const WoocommerceStartRequest = z.strictObject({ store: z.string().min(1).max(2048) });
 
 /** The callback's body is closed at 4 KiB (spec §5 step 2). */
 const CALLBACK_MAX_BODY = 4 * 1024;
@@ -71,7 +68,7 @@ export function registerWoocommerceConnectRoutes(app: Hono<Env>, d: WoocommerceR
     } catch {
       return problemResponse(c, "validation_failed", { detail: "body is not JSON" });
     }
-    const input = checkBody(WoocommerceStartRequest, json);
+    const input = checkBody(WoocommerceConnectStartRequest, json);
     if (input instanceof Response) return input;
     if (d.key === null)
       return problemResponse(c, "service_unavailable", {
@@ -83,7 +80,7 @@ export function registerWoocommerceConnectRoutes(app: Hono<Env>, d: WoocommerceR
       case "refused":
         return r.code === "invalid_store"
           ? problemResponse(c, "validation_failed", { detail: "store" })
-          : problemResponse(c, "provider_unavailable", {
+          : problemResponse(c, "rest_unavailable", {
               detail:
                 "the store does not offer the WooCommerce REST API (turn on pretty permalinks and check that WooCommerce is active)",
             });
