@@ -107,7 +107,7 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
     render(<App client={client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Client A");
     expect(auth().map((c) => c.key)).toEqual(["POST /v1/auth/magic-link/verify"]);
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/overview");
     expect(window.location.hash).toBe("");
   });
 
