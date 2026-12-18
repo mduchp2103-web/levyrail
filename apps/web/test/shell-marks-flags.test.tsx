@@ -82,4 +82,15 @@ describe("the drawer foot (C12 nit on #1711)", () => {
       /@media \(min-width: 641px\) \{\s*\.lr-sidebar-foot \.client-picker > :first-child \{\s*flex: 1 1 auto;/,
     );
   });
+
+  it("the open drawer starts under the bar and the dev notice (C12 S1 on #1725)", () => {
+    const below = [...css.matchAll(/@media \(max-width: 959px\) \{([\s\S]*?)\n\}/g)]
+      .map((m) => m[1] ?? "")
+      .join("\n");
+    // Below 960px too the notice is one 40px line, so its height is known.
+    expect(below).toMatch(/:root:has\(#root > \.dev-notice\) \{\s*--lr-above-app: 40px;/);
+    expect(below).toMatch(
+      /\.lr-app-side:has\(nav\[data-open\]\) \{\s*padding-top: calc\(var\(--lr-topbar-height\) \+ var\(--lr-above-app, 0px\)\);/,
+    );
+  });
 });
