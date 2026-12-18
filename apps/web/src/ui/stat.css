@@ -20,6 +20,7 @@
   align-items: center;
   min-height: 36px; /* the figure's line: a placeholder takes the same room, nothing moves */
   margin: 0;
+  line-height: 36px; /* the figure's text is exactly that line, not the body leading (37.2px) */
   color: var(--lr-color-text);
   font-size: var(--lr-text-2xl);
   font-weight: var(--lr-weight-semibold);
@@ -30,11 +31,13 @@
   width: 50%;
 }
 .lr-stat-hint.lr-stat-hint {
+  min-height: 1lh; /* one line, empty or not */
   margin: 0;
   color: var(--lr-color-text-muted);
   font-size: var(--lr-text-sm);
 }
 .lr-stat-trend {
+  min-height: 32px; /* the sparkline's height, reserved before the data arrives */
   margin-top: var(--lr-space-3);
 }
 .lr-sparkline {
