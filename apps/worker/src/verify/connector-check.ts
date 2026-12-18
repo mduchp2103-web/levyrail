@@ -8,6 +8,7 @@ import {
   type ConnectorReadRequest,
   CONNECTOR_CHECK,
   judgeDiscordMessage,
+  judgeMailchimpCampaign,
   judgeNotionCreatedPage,
   judgeNotionPage,
   judgeSearchConsoleSitemap,
@@ -29,6 +30,7 @@ const OPERATION = {
   slack: "channel_history",
   discord: "channel_message",
   teams: "channel_message",
+  mailchimp: "campaign",
   webflow: "live_item",
   search_console: "sitemap",
   woocommerce: "refunds_for_order",
@@ -98,6 +100,8 @@ export function judgeConnectorRead(
       return judgeDiscordMessage(params, read as Parameters<typeof judgeDiscordMessage>[1]);
     case "teams":
       return judgeTeamsMessage(params, read as Parameters<typeof judgeTeamsMessage>[1]);
+    case "mailchimp":
+      return judgeMailchimpCampaign(params, read as Parameters<typeof judgeMailchimpCampaign>[1]);
     case "webflow":
       return judgeWebflowItem(params, read as Parameters<typeof judgeWebflowItem>[1]);
     case "search_console":
