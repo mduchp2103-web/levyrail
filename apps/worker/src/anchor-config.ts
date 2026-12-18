@@ -6,9 +6,8 @@
 //
 // The published list (#1628, C4's condition 2 for ADR-023 PR 5b): a chain is on only when its key's
 // derived address equals that chain's open entry of `LEVYRAIL_ANCHOR_ADDRESSES`, the list the API
-// serves at `/.well-known/levyrail-anchor-addresses.json`. The list is checked against the same
-// contract (`AnchorAddressEntry`, the `addresses` of `AnchorAddressesResponse`) and the same network
-// rule as the API. An unset or refused list turns anchoring off. So a record is never sent from an
+// serves at `/.well-known/levyrail-anchor-addresses.json`. The list is parsed by the same function
+// as the API's (`parseAnchorAddressList`, #1651). An unset or refused list turns anchoring off. So a record is never sent from an
 // address that a verifier cannot find in the published list.
 //
 // Key formats (runbook §8, fixed here):
@@ -25,12 +24,7 @@ import {
   loadChainSources,
   solanaAnchorAddress,
 } from "@levyrail/connectors-verified/chain";
-import {
-  ANCHOR_TEST_CHAINS,
-  AnchorAddressEntry,
-  AnchorAddressesResponse,
-  type AnchorChain,
-} from "@levyrail/contracts/api";
+import { type AnchorAddressEntry, parseAnchorAddressList } from "@levyrail/contracts/api";
 import { baseAnchorReader, baseAnchorSender } from "./anchor-base.js";
 import type { AnchorChainReader } from "./anchor-check-job.js";
 import type { AnchorChainSender } from "./anchor-send-job.js";
@@ -94,40 +88,19 @@ const solanaSettings = (env: Readonly<Record<string, string | undefined>>) => {
   return { ok: true, value: { seed, minBalance, computeUnitPrice: price, computeUnitLimit: limit } } as const; // prettier-ignore
 };
 
-/** The variable's size limit, in UTF-16 code units, as the API's. */
-const MAX_ADDRESSES_LENGTH = 32_768;
-
 /**
  * Each chain's open entry (`until` null) of `LEVYRAIL_ANCHOR_ADDRESSES`, or null when the list is
- * refused. The checks are the API's (#1510): JSON array, each entry by the contract, test networks
- * only outside production and mainnets only in it, then the whole list by the contract (sorted, no
- * overlap, so at most one open entry per chain). A refused list is refused whole, never trimmed.
+ * refused. The list is parsed by the API's own parser (`parseAnchorAddressList`, #1651), so the
+ * worker and the API accept and refuse exactly the same lists. A refused list is refused whole,
+ * never trimmed; the parsed list has no overlap, so at most one open entry per chain.
  */
 const openAddresses = (
   raw: string,
-  production: boolean,
+  runtime: "production" | "staging" | "development",
 ): ReadonlyMap<string, AnchorAddressEntry> | null => {
-  if (raw.length > MAX_ADDRESSES_LENGTH) return null;
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!Array.isArray(json)) return null;
-  const entries: AnchorAddressEntry[] = [];
-  for (const item of json as unknown[]) {
-    const e = AnchorAddressEntry.safeParse(item);
-    if (!e.success) return null;
-    entries.push(e.data);
-  }
-  const testNetwork = (chain: AnchorChain): boolean => ANCHOR_TEST_CHAINS.includes(chain);
-  if (entries.some((e) => testNetwork(e.chain) === production)) return null;
-  entries.sort((a, b) =>
-    a.chain < b.chain ? -1 : a.chain > b.chain ? 1 : Date.parse(a.from) - Date.parse(b.from),
-  );
-  if (!AnchorAddressesResponse.shape.addresses.safeParse(entries).success) return null;
-  return new Map(entries.filter((e) => e.until === null).map((e) => [e.chain, e]));
+  const list = parseAnchorAddressList(raw, runtime);
+  if (!list.ok) return null;
+  return new Map(list.addresses.filter((e) => e.until === null).map((e) => [e.chain, e]));
 };
 
 /**
@@ -160,7 +133,7 @@ export function anchorSetup(
   const rawAddresses = env.LEVYRAIL_ANCHOR_ADDRESSES;
   if (rawAddresses === undefined || rawAddresses.trim() === "")
     return off(["anchor_off reason=addresses_unset"]);
-  const open = openAddresses(rawAddresses, runtime === "production");
+  const open = openAddresses(rawAddresses, runtime);
   if (open === null) return off(["anchor_off reason=addresses_refused"]);
   // the key's address is the chain's open entry, and that entry's window has started: a record
   // sent before `from` would not count for a verifier (ADR-023 §5.4)
