@@ -66,6 +66,7 @@ import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
+import { endSplashWhenPainted } from "./splash.js";
 import { go, Link, navigate, usePath } from "./router.js";
 import { type NavItem, type NavSection, Sidebar } from "./ui/Sidebar.js";
 import { Icon, type IconName } from "./ui/Icon.js";
@@ -157,6 +158,11 @@ export function App({ client, humanCheck }: AppProps) {
     if (main.current === null || main.current.contains(document.activeElement)) return;
     main.current.focus();
   }, [path]);
+
+  // The opening splash ends once the first screen past the session check has painted (splash.ts).
+  useEffect(() => {
+    if (state.kind !== "loading") endSplashWhenPainted();
+  }, [state.kind]);
 
   // WCAG 2.4.2: the tab names the page shown. The client version keeps the title it sets itself
   // (this effect runs after the screen's own, so it must not overwrite it).
