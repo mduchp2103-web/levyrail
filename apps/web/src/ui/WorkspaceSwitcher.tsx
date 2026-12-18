@@ -74,6 +74,12 @@ export function WorkspaceSwitcher({
     <div
       className="lr-switcher"
       ref={root}
+      onBlur={(e) => {
+        // The focus leaving for another control on the page (Tab) closes it, as a press outside
+        // does. No new focus (the window lost it) leaves it as it is.
+        const to = e.relatedTarget;
+        if (open && to instanceof Node && root.current?.contains(to) !== true) setOpen(false);
+      }}
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) {
           e.stopPropagation();
