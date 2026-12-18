@@ -843,6 +843,14 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
       const plain = await check(receipt, jwks, rpc(receipt));
       const outside = { ...receipt, extra: () => 1 };
       expect(await check(outside, jwks, rpc(receipt))).toEqual(plain);
+      // a getter that throws loses that member only (Codex 4973961411)
+      const throwing = Object.defineProperty({ ...receipt }, "extra", {
+        enumerable: true,
+        get: () => {
+          throw new Error("no");
+        },
+      });
+      expect(await check(throwing, jwks, rpc(receipt))).toEqual(plain);
       const sigs = receipt["signatures"] as Record<string, unknown>[];
       for (const [r, j] of [
         [{ ...receipt, signatures: [{ ...sigs[0], x: () => 1 }] }, jwks],

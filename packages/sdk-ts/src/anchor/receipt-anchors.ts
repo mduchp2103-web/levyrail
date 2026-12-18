@@ -105,6 +105,16 @@ const copyWhole = (x: unknown): { value: unknown; complete: boolean } => {
     complete = false;
     return UNREADABLE;
   };
+  /** One member, read once: a read that throws loses that member only, not its parent. */
+  const member = (read: () => unknown, depth: number): unknown => {
+    let v: unknown;
+    try {
+      v = read();
+    } catch {
+      return lost();
+    }
+    return copy(v, depth + 1);
+  };
   const copy = (v: unknown, depth: number): unknown => {
     if (v === null || v === undefined) return v;
     const t = typeof v;
@@ -119,7 +129,7 @@ const copyWhole = (x: unknown): { value: unknown; complete: boolean } => {
         if (!Number.isSafeInteger(n) || n > MAX_ARRAY) return lost();
         const out: unknown[] = [];
         memo.set(o, out);
-        for (let i = 0; i < n; i++) out.push(copy((o as unknown[])[i], depth + 1));
+        for (let i = 0; i < n; i++) out.push(member(() => (o as unknown[])[i], depth));
         return out;
       }
       const proto = Object.getPrototypeOf(o) as unknown;
@@ -127,8 +137,14 @@ const copyWhole = (x: unknown): { value: unknown; complete: boolean } => {
       const out: Loose = {};
       memo.set(o, out);
       for (const k of Object.getOwnPropertyNames(o)) {
-        const value = copy((o as Loose)[k], depth + 1);
-        if (Object.prototype.propertyIsEnumerable.call(o, k)) out[k] = value;
+        const value = member(() => (o as Loose)[k], depth);
+        let enumerable = true;
+        try {
+          enumerable = Object.prototype.propertyIsEnumerable.call(o, k);
+        } catch {
+          complete = false;
+        }
+        if (enumerable) out[k] = value;
         else Object.defineProperty(out, k, { value, enumerable: false, writable: true });
       }
       return out;
