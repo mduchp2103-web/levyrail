@@ -111,7 +111,14 @@ const untrustedFrom = (jwks: unknown, kid: string | null): number | null => {
   const keys = own(obj(jwks), "keys");
   if (kid === null || !Array.isArray(keys)) return null;
   const matches = keys.filter((k) => own(obj(k), "kid") === kid);
-  return matches.length === 1 ? rfc3339Ms(own(obj(matches[0]), "untrusted_from")) : null;
+  if (matches.length !== 1) return null;
+  const key = obj(matches[0]);
+  const from = rfc3339Ms(own(key, "untrusted_from"));
+  // never later than revoked_at (ADR-018a): a key that says otherwise is out of form, not raised
+  const revokedAt = own(key, "revoked_at");
+  if (from === null || revokedAt === undefined || revokedAt === null) return from;
+  const at = rfc3339Ms(revokedAt);
+  return at !== null && from <= at ? from : null;
 };
 
 /** The options' chains, checked before any read: an entry out of form is the caller's error. */

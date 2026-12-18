@@ -338,6 +338,28 @@ It returns the results per signature and per chain.
   revocation, ADR-018a §2.7) share the earliest time that any of them was anchored and checked on
   chain.
 - An anchor never turns an invalid signature into a valid one.
+- **Edges, decided in the library PR (ADR-023 PR 2b-iii, 18/12/2026; amends this section).**
+  - An entry of `signatures[]` finds its anchor entry by both labels, `receipt_version` and
+    `kid`. None is a `null` proof; two or more are `malformed`, and nothing is read for them.
+  - The chain is read only for a signature whose own result is `valid`, `valid_key_retired` or
+    `key_revoked` and whose proof is `included`; no other can be raised or lend a time. Reads
+    are made once per record (chain, transaction, `period`, `tree_size`, `root`) and address.
+  - **"Existed by"** is the earliest block, over the signatures with equal payload bytes that
+    checked out, whose chain result is `anchored`; `existed_by_chain` names its chain.
+  - **The raise.** A `key_revoked` signature becomes `key_revoked_anchored_before` only when an
+    anchored block over equal payload bytes is strictly before its key's `untrusted_from`, and
+    that block came from a signature whose key was trusted at it: `valid`, `valid_key_retired`,
+    or `key_revoked` with the block strictly before that key's own `untrusted_from`. An anchor
+    made under a key already untrusted never raises another signature: whoever held that key
+    could have made those bytes (review of 18/12).
+  - A revoked key without `untrusted_from`, with one that is not an RFC 3339 time, or with one
+    later than its `revoked_at`, is never raised.
+  - The options name the trusted chains as `chains`, a map from CAIP-2 id to `{ rpcUrl,
+addresses: [{ address, from, until }] }`, each address tried in turn until one is not
+    `wrong_sender`. Every entry is checked before any read and throws as `checkAnchorOnChain`
+    would, even for a receipt without anchors. A chain left out is `not_checked`.
+  - `verifyReceiptSignatures(receipt, jwks, { anchors })` takes the result of
+    `verifyReceiptAnchors` made for that same receipt and JWKS object; any other value throws.
 
 ### 4.3 What anchoring proves, and what it does not
 

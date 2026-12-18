@@ -404,7 +404,15 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
     const receipt = await anchored(revoked, [0]);
     const f = baseRpc((receipt.anchors as unknown[])[0], "2026-12-05T00:00:00Z");
     const kid = (revoked["signatures"] as { kid: string }[])[0]?.kid;
-    for (const untrusted of [undefined, null, "2026-12-10", "not a time", 7]) {
+    // the last: later than the key's revoked_at (2026-12-20), which ADR-018a never allows
+    for (const untrusted of [
+      undefined,
+      null,
+      "2026-12-10",
+      "not a time",
+      7,
+      "2026-12-21T00:00:00Z",
+    ]) {
       const keys = (MAIN as { keys: Record<string, unknown>[] }).keys.map((k) => {
         if (k["kid"] !== kid) return k;
         const rest = Object.fromEntries(Object.entries(k).filter(([n]) => n !== "untrusted_from"));
