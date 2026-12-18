@@ -120,6 +120,8 @@ finding. Items grow from `docs/escapes.md`.
       `drizzle.__drizzle_migrations`, so a diverged history fails instead of being skipped
       silently (escape of 30/11/2026, issue #285)?
 - [ ] Does every change of API, schema or receipt meaning have an ADR first?
+- [ ] For a PR that implements an ADR, is that ADR's status on `main` **Accepted** (open the file;
+      matching its text is not enough)? A Proposed ADR holds the merge (escape of 18/12/2026, #1691).
 - [ ] Does the OpenAPI document match the routes?
 - [ ] Does a change to erasure or retention, or to a function that writes personal data
       (sign-up, invite, OAuth), list every row and column derived from the person's address or
