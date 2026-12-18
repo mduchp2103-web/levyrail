@@ -114,6 +114,9 @@ const notServed = [
   "POST /v1/webhooks/endpoints/{id}/state",
   "POST /v1/webhooks/endpoints/{id}/test",
   "POST /v1/webhooks/deliveries/{event_id}/resend",
+  // ADR-020 §3.5 (spec §4.1b): planned by C3 in #1765; the route PR of ADR-020 §6 item 5 moves it
+  // to a sweep table (another agent's or org's action, and an unknown id, give the same 404).
+  "POST /v1/actions/{id}/undo",
 ] as const;
 
 const spec = JSON.parse(
