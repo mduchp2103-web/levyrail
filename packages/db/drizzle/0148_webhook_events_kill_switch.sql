@@ -24,9 +24,11 @@ REVOKE ALL ON "kill_switch_events_progress" FROM PUBLIC;
 INSERT INTO "kill_switch_events_progress" ("switch_id", "done") SELECT "id", true FROM "kill_switches";
 --> statement-breakpoint
 -- One call is one transaction: it writes the events of at most p_limit orgs (1 to 100, a larger
--- value is refused, not clamped) for the oldest change that is not complete, moves that change's
--- cursor in the same transaction, and answers whether it found a change to work on. The worker
--- calls it until it answers false.
+-- value is refused, not clamped) for the oldest change that is not complete and not held by
+-- another worker, moves that change's cursor in the same transaction, and answers whether it found
+-- a change to work on. `false` means "nothing claimable now", not "nothing will ever be left": a
+-- change another worker is claiming, or one whose progress row a concurrent call is creating, can
+-- show up on the next call. The worker calls it until it answers false, and again on every poll.
 --
 -- Which orgs: an `org` or `api_key` change reaches the org of the row; a `global` change reaches
 -- every org, in ascending org id after the cursor. An org is reached only if it has an active

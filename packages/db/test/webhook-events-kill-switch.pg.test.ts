@@ -348,6 +348,9 @@ describePg("the worker writes the kill switch webhook events (real Postgres, ADR
       );
       const results = await Promise.allSettled([r.erase(), r.set("on"), call(100), call(100)]);
       expect(results[0].status).toBe("fulfilled");
+      // The worker neither deadlocks nor fails, whatever the erasure and the setter do.
+      expect(results[2].status).toBe("fulfilled");
+      expect(results[3].status).toBe("fulfilled");
       for (const x of results) {
         if (x.status === "rejected")
           expect(String((x.reason as { code?: string }).code ?? x.reason)).not.toBe("40P01");
