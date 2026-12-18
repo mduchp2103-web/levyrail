@@ -70,6 +70,45 @@ describe("endSplashWhenPainted", () => {
     expect(root.classList.contains("splash-end")).toBe(true);
   });
 
+  it("reads reduced motion from the splash's own CSS: rails that do not draw mean no wait", () => {
+    vi.useFakeTimers();
+    const frame = frames();
+    const splash = document.createElement("div");
+    splash.id = "splash";
+    splash.innerHTML = '<svg><g class="rails"><path style="animation: none"></path></g></svg>';
+    document.body.append(splash);
+    try {
+      endSplashWhenPainted(() => 100);
+      frame();
+      frame();
+      vi.advanceTimersByTime(0);
+      expect(root.classList.contains("splash-end")).toBe(true);
+    } finally {
+      splash.remove();
+    }
+  });
+
+  it("rails that draw: it waits for the drawing", () => {
+    vi.useFakeTimers();
+    const frame = frames();
+    const splash = document.createElement("div");
+    splash.id = "splash";
+    splash.innerHTML =
+      '<svg><g class="rails"><path style="animation: rail-draw 0.8s ease-out 0.1s forwards"></path></g></svg>';
+    document.body.append(splash);
+    try {
+      endSplashWhenPainted(() => 100);
+      frame();
+      frame();
+      vi.advanceTimersByTime(DRAWN_MS - 101);
+      expect(root.classList.contains("splash-end")).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(root.classList.contains("splash-end")).toBe(true);
+    } finally {
+      splash.remove();
+    }
+  });
+
   it("runs once per page load, and not at all when the splash is off", () => {
     vi.useFakeTimers();
     const frame = frames();
@@ -93,7 +132,11 @@ describe("the splash's CSS", () => {
   it("is gone by 4 s on its own, and fades in 150 ms, opacity only, once the page is painted", () => {
     expect(rule("#splash")).toMatch(/animation: splash-out 0\.15s linear 3\.85s forwards;/);
     expect(rule("html.splash-end #splash")).toMatch(
-      /animation: splash-out 0\.15s linear forwards;/,
+      /animation: splash-end 0\.15s linear forwards;/,
+    );
+    // Its own keyframes, so the fade starts when asked rather than at the cap's start time.
+    expect(css).toMatch(
+      /@keyframes splash-end \{\s*to \{\s*opacity: 0;\s*visibility: hidden;\s*\}/,
     );
     // Nothing that moves the layout: the layer is fixed and only its opacity and visibility change.
     expect(rule("#splash")).toMatch(/position: fixed;/);
@@ -107,7 +150,7 @@ describe("the splash's CSS", () => {
       /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
     expect(rule("#splash", reduced)).toMatch(/animation: splash-out 0s linear 4s forwards;/);
     expect(rule("html.splash-end #splash", reduced)).toMatch(
-      /animation: splash-out 0s linear forwards;/,
+      /animation: splash-end 0s linear forwards;/,
     );
   });
 });

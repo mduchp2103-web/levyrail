@@ -11,10 +11,13 @@ export const DRAWN_MS = 1400;
 
 let asked = false;
 
-/** False where the browser cannot tell (no matchMedia): the 4 s cap still holds. */
+/**
+ * Reduced motion as styles.css applies it: there the rails do not draw (animation none). Read from
+ * the splash itself rather than matchMedia, so the CSS stays the one place that decides.
+ */
 function reducedMotion(): boolean {
-  const media = (window as Partial<Window>).matchMedia;
-  return media?.call(window, "(prefers-reduced-motion: reduce)").matches ?? false;
+  const rail = document.querySelector("#splash .rails path");
+  return rail !== null && getComputedStyle(rail).animationName === "none";
 }
 
 /** Call once the first page (or the sign-in page) is committed; later calls do nothing. */
