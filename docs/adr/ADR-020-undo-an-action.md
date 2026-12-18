@@ -526,8 +526,9 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     has no input for it, and nothing of a request body reaches it (test 21).
   - **The database refuses a snapshot whose `undo` key does not match its action.** The snapshot
     builder cannot see the action row, so the check is where both are: at insert into
-    `action_snapshots`, a `levyrail.action.v1` snapshot carries `undo` exactly when its action's
-    `undoes_action_id` is set, with that same id, and with `original_snapshot_hash` equal to that
+    `action_snapshots`, a generic snapshot (its action row's `snapshot_schema` or its content's
+    `schema` is `levyrail.action.v1`, so naming another schema in the content does not leave the
+    rule) carries `undo` exactly when its action's `undoes_action_id` is set, with that same id, and with `original_snapshot_hash` equal to that
     original's `snapshot_hash`; otherwise `check_violation`. A `cms.unpublish_post` undo keeps its
     own schema and is not concerned. Acceptance test (two orgs): a forward action's snapshot with
     an `undo` key, an undo's snapshot without one, and one that names another original or another
