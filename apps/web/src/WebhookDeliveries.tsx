@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { EmptyState } from "./EmptyState.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { Badge, type Tone } from "./ui/Badge.js";
+import { buttonClass } from "./ui/Button.js";
+import { Card } from "./ui/Card.js";
+import { type Column, Table } from "./ui/Table.js";
 import {
   hostOf,
   WEBHOOK_EVENTS,
@@ -14,17 +18,38 @@ import {
 export const OFF_WORDS =
   "Its endpoint is off or no longer listed, so a resend would not go out. Switch it on to send again.";
 
-/** The word "unknown" as ADR-028 AC-U4 explains it. */
+/**
+ * The word "unknown" as ADR-028 AC-U4 explains it: the line under the "Unknown" pill, not the word
+ * itself. A screen that shows it alone must show "Unknown" with it.
+ */
 export const UNKNOWN_WORDS =
-  "Unknown: we sent it and did not hear back; we will not send it again by ourselves";
+  "We sent it and did not hear back; we will not send it again by ourselves";
 
+/** The state as a short word, for its pill; what a word means stands on the line below. */
 const STATE_WORDS: Readonly<Record<WebhookDelivery["state"], string>> = {
   pending: "Queued",
   claimed: "Sending",
   retry: "Will try again",
-  delivered: "Delivered: the receiver answered with a success status",
+  delivered: "Delivered",
   failed: "Failed",
+  unknown: "Unknown",
+};
+const STATE_NOTES: Readonly<Partial<Record<WebhookDelivery["state"], string>>> = {
+  delivered: "The receiver answered with a success status",
   unknown: UNKNOWN_WORDS,
+};
+
+/**
+ * The tone of a delivery's state. Delivered is info, not success: the receiver's 2xx is an answer,
+ * not a check (hard rule 6). Unknown and the waits are warnings, failed is danger.
+ */
+const STATE_TONES: Readonly<Record<WebhookDelivery["state"], Tone>> = {
+  pending: "warning",
+  claimed: "info",
+  retry: "warning",
+  delivered: "info",
+  failed: "danger",
+  unknown: "warning",
 };
 
 /** The closed error codes (ADR-028 §2.6), in words. `other` has no text to show. */
@@ -212,11 +237,92 @@ export function WebhookDeliveries({
     update((s) => ({ ...s, busy: null, waitUntil, notes: { ...s.notes, [key]: note } }));
   }
 
+  const columns: readonly Column<WebhookDelivery>[] = [
+    {
+      key: "event",
+      header: "Event",
+      cell: (d) => (
+        <>
+          {TYPE_WORDS[d.type] ?? d.type}
+          <br />
+          <time dateTime={d.occurred_at}>{minute(d.occurred_at)}</time>
+          <br />
+          <code>{d.event_id}</code>
+        </>
+      ),
+    },
+    {
+      key: "endpoint",
+      header: "Endpoint",
+      cell: (d) => <span className="webhook-host">{hostFor(d.endpoint_id)}</span>,
+    },
+    {
+      key: "state",
+      header: "State",
+      cell: (d) => {
+        const error = errorWords(d);
+        return (
+          <>
+            <Badge tone={STATE_TONES[d.state]}>{STATE_WORDS[d.state]}</Badge>
+            {STATE_NOTES[d.state] !== undefined && (
+              <>
+                <br />
+                {STATE_NOTES[d.state]}
+              </>
+            )}
+            {error !== null && (
+              <>
+                <br />
+                {error}
+              </>
+            )}
+            {d.next_attempt_at !== null && (
+              <>
+                <br />
+                Next try <time dateTime={d.next_attempt_at}>{minute(d.next_attempt_at)}</time>
+              </>
+            )}
+          </>
+        );
+      },
+    },
+    {
+      key: "again",
+      header: "Send again",
+      cell: (d) => {
+        const key = keyOf(d);
+        const offered = d.state === "failed" || d.state === "unknown";
+        return (
+          <>
+            {offered && !isOn(d.endpoint_id) && <p>{OFF_WORDS}</p>}
+            {offered && isOn(d.endpoint_id) && (
+              <button
+                type="button"
+                className={buttonClass("secondary", "sm")}
+                aria-disabled={v.busy !== null || waiting}
+                aria-label={`Send again ${d.event_id} to ${hostFor(d.endpoint_id)}`}
+                onClick={() => {
+                  void press(
+                    key,
+                    () => api.resendWebhookDelivery(d.event_id, d.endpoint_id),
+                    "Queued again, with the same webhook-id. The list was read again.",
+                  );
+                }}
+              >
+                {v.busy === key ? "Sending…" : "Send again"}
+              </button>
+            )}
+            <p role="status">{v.notes[key] ?? ""}</p>
+          </>
+        );
+      },
+    },
+  ];
+
   const waitNote = waiting ? `Wait ${String(left)} seconds, then press again.` : "";
 
   return (
-    <section aria-labelledby="deliveries-title">
-      <h2 id="deliveries-title">Deliveries</h2>
+    <Card title="Deliveries">
       {target !== undefined ? (
         <div>
           {active.length > 1 && (
@@ -238,6 +344,7 @@ export function WebhookDeliveries({
           )}
           <button
             type="button"
+            className={buttonClass("secondary")}
             aria-disabled={v.busy !== null || waiting}
             aria-label={`Send a test to ${hostOf(target.url)}`}
             onClick={() => {
@@ -267,89 +374,26 @@ export function WebhookDeliveries({
         </EmptyState>
       )}
       {v.load === "ready" && v.rows.length > 0 && (
-        <table role="table" className="cards" tabIndex={0} aria-labelledby="deliveries-title">
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader" scope="col">
-                Event
-              </th>
-              <th role="columnheader" scope="col">
-                Endpoint
-              </th>
-              <th role="columnheader" scope="col">
-                State
-              </th>
-              <th role="columnheader" scope="col">
-                Send again
-              </th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {v.rows.map((d) => {
-              const key = keyOf(d);
-              const error = errorWords(d);
-              return (
-                <tr role="row" key={key}>
-                  <td role="cell" data-label="Event">
-                    {TYPE_WORDS[d.type] ?? d.type}
-                    <br />
-                    <time dateTime={d.occurred_at}>{minute(d.occurred_at)}</time>
-                    <br />
-                    <code>{d.event_id}</code>
-                  </td>
-                  <td role="cell" data-label="Endpoint">
-                    {hostFor(d.endpoint_id)}
-                  </td>
-                  <td role="cell" data-label="State">
-                    {STATE_WORDS[d.state]}
-                    {error !== null && (
-                      <>
-                        <br />
-                        {error}
-                      </>
-                    )}
-                    {d.next_attempt_at !== null && (
-                      <>
-                        <br />
-                        Next try{" "}
-                        <time dateTime={d.next_attempt_at}>{minute(d.next_attempt_at)}</time>
-                      </>
-                    )}
-                  </td>
-                  <td role="cell" data-label="Send again">
-                    {(d.state === "failed" || d.state === "unknown") && !isOn(d.endpoint_id) && (
-                      <p>{OFF_WORDS}</p>
-                    )}
-                    {(d.state === "failed" || d.state === "unknown") && isOn(d.endpoint_id) && (
-                      <button
-                        type="button"
-                        aria-disabled={v.busy !== null || waiting}
-                        aria-label={`Send again ${d.event_id} to ${hostFor(d.endpoint_id)}`}
-                        onClick={() => {
-                          void press(
-                            key,
-                            () => api.resendWebhookDelivery(d.event_id, d.endpoint_id),
-                            "Queued again, with the same webhook-id. The list was read again.",
-                          );
-                        }}
-                      >
-                        {v.busy === key ? "Sending…" : "Send again"}
-                      </button>
-                    )}
-                    <p role="status">{v.notes[key] ?? ""}</p>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <Table
+          stack
+          caption="Deliveries"
+          captionHidden
+          columns={columns}
+          rows={v.rows}
+          rowKey={keyOf}
+        />
       )}
       {v.load === "ready" && v.next !== null && (
-        <button type="button" aria-disabled={v.more === "loading"} onClick={loadMore}>
+        <button
+          type="button"
+          className={buttonClass("secondary")}
+          aria-disabled={v.more === "loading"}
+          onClick={loadMore}
+        >
           {v.more === "loading" ? "Loading…" : "Show more deliveries"}
         </button>
       )}
       {v.more === "failed" && <p role="status">Could not load more. Press again to try.</p>}
-    </section>
+    </Card>
   );
 }
