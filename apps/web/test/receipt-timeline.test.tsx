@@ -1,5 +1,5 @@
 // The receipt's steps (redesign spec v1, C12's ui/Timeline): proposed → approval → execution →
-// read-back → signature, from the API's receipt only. The read-back is "done" only with stored
+// read-back, from the API's receipt only. The read-back is "done" only with stored
 // evidence that holds (hard rule 6). Two workspaces, each with its own action.
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -64,9 +64,9 @@ describe.each([
   [ORG_A, ACTION_A1],
   [ORG_B, ACTION_B1],
 ])("receipt steps (%s)", (org, id) => {
-  it("lists the five steps in order, the first always proposed", async () => {
+  it("lists the four steps in order, the first always proposed", async () => {
     const s = await steps(org, id);
-    expect(Object.keys(s)).toEqual(["proposed", "approval", "execution", "read-back", "signature"]);
+    expect(Object.keys(s)).toEqual(["proposed", "approval", "execution", "read-back"]);
     expect(s.proposed).toBe("done");
   });
 
@@ -133,15 +133,38 @@ describe.each([
     expect(s.execution).toBe("unknown");
   });
 
-  it("the signature step is done only when the receipt carries a signature", async () => {
-    expect((await steps(org, id, (r) => ({ ...r, signatures: [] }))).signature).toBe("pending");
-    cleanup();
-    const signed = await steps(org, id, (r) => ({
+  it("the read-back's time is the latest check by the instant, not by the text (C9 nit)", async () => {
+    const two = (r: ActionReceipt): ActionReceipt => {
+      const v = verifiedWith({ title: "Hello" })(r);
+      const [one] = v.verification.results;
+      if (one === undefined) throw new Error("no result");
+      // As text, "…T02:00:00+02:00" (00:00Z) sorts after "…T01:00:00Z"; as an instant it is earlier.
+      return {
+        ...v,
+        verification: {
+          ...v.verification,
+          results: [
+            { ...one, result_id: "res-1", checked_at: "2026-12-18T01:00:00Z" },
+            { ...one, result_id: "res-2", checked_at: "2026-12-18T02:00:00+02:00" },
+          ],
+        },
+      };
+    };
+    await steps(org, id, two);
+    const step = document.querySelector('[data-step="read-back"]');
+    expect(step?.querySelector("time")?.getAttribute("dateTime")).toBe("2026-12-18T01:00:00Z");
+  });
+
+  it("a signature's presence is no step: a signed sandbox receipt shows no signature done (C9 B1)", async () => {
+    const s = await steps(org, id, (r) => ({
       ...r,
+      sandbox: true,
       signatures: [
         { receipt_version: 1, kid: "k1", jws: "x.y.z", signed_at: "2026-12-18T01:00:06Z" },
       ],
     }));
-    expect(signed.signature).toBe("done");
+    expect(s.signature).toBeUndefined();
+    const list = screen.getByRole("list", { name: "Steps of this action" });
+    expect(list.textContent).not.toMatch(/Sign/);
   });
 });

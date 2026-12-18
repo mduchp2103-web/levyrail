@@ -1,19 +1,20 @@
 import { approverLabel, verifiedHolds } from "./evidence.js";
 import type { ActionReceipt } from "./levyrail-api.js";
 import { statusLabel } from "./ui/Badge.js";
-import type { StepState, TimelineStep } from "./ui/Timeline.js";
+import type { TimelineStep } from "./ui/Timeline.js";
 
 /**
  * The receipt's steps for ui/Timeline (redesign spec v1: proposed → approval → execution →
- * read-back → signature), from the receipt the API sent and nothing else. A step is "done" only on
- * the API's word; the read-back only with stored evidence that holds (hard rule 6), so an executor's
+ * read-back), from the receipt the API sent and nothing else. A step is "done" only on the API's
+ * word; the read-back only with stored evidence that holds (hard rule 6), so an executor's
  * SUCCEEDED alone never marks it. A word this page does not know is "unknown", never "done". A
  * step's time is left out when the receipt carries none: none is made up.
+ *
+ * No signature step yet: a signature's presence says nothing (a sandbox one never checks out), and
+ * only the verifier's verdict may say "signed" (`ReceiptSignature`). The step comes when it can
+ * follow that verdict (C9 B1 on #1769).
  */
-type Receipt = Pick<
-  ActionReceipt,
-  "authorization" | "execution" | "verification" | "events" | "signatures"
->;
+type Receipt = Pick<ActionReceipt, "authorization" | "execution" | "verification" | "events">;
 
 const AUTH_STOPPED = new Set(["DENIED", "REJECTED", "EXPIRED", "INVALIDATED", "CANCELLED"]);
 const RUNNING = new Set(["QUEUED", "DISPATCHING"]);
@@ -57,19 +58,14 @@ function execution(r: Receipt): TimelineStep {
 function readBack(r: Receipt, erasedAt: string | null): TimelineStep {
   const { status, results } = r.verification;
   const step = { id: "read-back", label: "Read-back check" };
-  const times = results.map((x) => x.checked_at).sort();
+  // By the instant, not the text: RFC 3339 times with other offsets or fractions do not sort as text.
+  const times = results.map((x) => x.checked_at).sort((a, b) => Date.parse(a) - Date.parse(b));
   const last = times.length === 0 ? {} : { at: times[times.length - 1] as string };
   if (verifiedHolds(r.execution.status, status, results, erasedAt))
     return { ...step, state: "done", ...last, detail: "Stored evidence below" };
   if (status === "FAILED") return { ...step, state: "failed", ...last };
   if (status === "NOT_CHECKED") return { ...step, state: "pending" };
   return { ...step, state: "unknown", ...last, detail: "No stored evidence that holds" };
-}
-
-function signature(r: Receipt): TimelineStep {
-  const signed = Array.isArray(r.signatures) && r.signatures.length > 0;
-  const state: StepState = signed ? "done" : "pending";
-  return { id: "signature", label: "Signature", state };
 }
 
 export function receiptSteps(r: Receipt, erasedAt: string | null): TimelineStep[] {
@@ -84,6 +80,5 @@ export function receiptSteps(r: Receipt, erasedAt: string | null): TimelineStep[
     approval(r),
     execution(r),
     readBack(r, erasedAt),
-    signature(r),
   ];
 }
