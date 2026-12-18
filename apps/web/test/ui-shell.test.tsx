@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it } from "vitest";
 import { Sidebar } from "../src/ui/Sidebar.js";
 import { TopBar } from "../src/ui/TopBar.js";
+import { initials, WorkspaceSwitcher } from "../src/ui/WorkspaceSwitcher.js";
 
 afterEach(cleanup);
 
@@ -182,6 +183,19 @@ describe("Sidebar rail tooltips (WCAG 1.4.13)", () => {
     expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(false);
   });
 
+  it("after Escape, the pointer moving within the same link keeps them hidden; another link shows them", () => {
+    render(<Sidebar brand="Levyrail" sections={SECTIONS} />);
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    const report = screen.getByRole("link", { name: "Report" });
+    const label = report.querySelector(".lr-nav-label");
+    fireEvent.pointerOver(report);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.pointerOver(label ?? report);
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(true);
+    fireEvent.pointerOver(screen.getByRole("link", { name: "Approvals" }));
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(false);
+  });
+
   it("Escape hides them while only the pointer rests on one (the focus elsewhere)", () => {
     render(<Sidebar brand="Levyrail" sections={SECTIONS} />);
     const nav = screen.getByRole("navigation", { name: "Sections" });
@@ -274,7 +288,108 @@ describe("TopBar, spec v1", () => {
   });
 });
 
-describe.each(["shell.css"])("%s", (file) => {
+const SPACES = [
+  { id: "a", name: "Acme Bakery", detail: "acme.example" },
+  { id: "b", name: "Blue river studio" },
+];
+
+describe("WorkspaceSwitcher", () => {
+  it("initials: up to two letters, upper case", () => {
+    expect(initials("Acme Bakery")).toBe("AB");
+    expect(initials("  blue  river studio ")).toBe("BR");
+    expect(initials("x")).toBe("X");
+  });
+
+  it("names the current workspace; opens on the current one; Escape closes it and returns the focus", () => {
+    render(<WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={() => undefined} />);
+    const button = screen.getByRole("button", { name: /Workspace: Acme Bakery/ });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    const panel = screen.getByRole("group", { name: "Workspaces" });
+    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: /Acme Bakery/ }));
+    expect(document.activeElement?.getAttribute("aria-current")).toBe("true");
+    fireEvent.keyDown(document.activeElement ?? panel, { key: "Escape" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("choosing another workspace calls onSelect once; choosing the current one does not", () => {
+    const chosen: string[] = [];
+    render(
+      <WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={(id) => chosen.push(id)} />,
+    );
+    const button = screen.getByRole("button", { name: /Workspace:/ });
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: /Acme Bakery, acme\.example/ }));
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: /Blue river studio/ }));
+    expect(chosen).toEqual(["b"]);
+  });
+
+  it("a press outside closes it", () => {
+    render(
+      <>
+        <p>Outside</p>
+        <WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={() => undefined} />
+      </>,
+    );
+    const button = screen.getByRole("button", { name: /Workspace:/ });
+    fireEvent.click(button);
+    fireEvent.pointerDown(screen.getByText("Outside"));
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("Tab out of the open panel closes it; moving within it does not", () => {
+    render(
+      <>
+        <WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={() => undefined} />
+        <a href="/next">Next</a>
+      </>,
+    );
+    const button = screen.getByRole("button", { name: /Workspace:/ });
+    fireEvent.click(button);
+    const panel = screen.getByRole("group", { name: "Workspaces" });
+    const [first, second] = within(panel).getAllByRole("button");
+    fireEvent.blur(first ?? panel, { relatedTarget: second });
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.blur(second ?? panel, { relatedTarget: screen.getByRole("link", { name: "Next" }) });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("WorkspaceSwitcher in the Sidebar", () => {
+  it("sits in the workspace slot, under the brand and above the sections", () => {
+    render(
+      <Sidebar
+        brand="Levyrail"
+        workspace={
+          <WorkspaceSwitcher workspaces={SPACES} currentId="a" onSelect={() => undefined} />
+        }
+        sections={SECTIONS}
+      />,
+    );
+    const button = screen.getByRole("button", { name: /Workspace: Acme Bakery/ });
+    const slot = button.closest(".lr-sidebar-workspace");
+    expect(slot).not.toBeNull();
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    expect(slot?.compareDocumentPosition(nav) === Node.DOCUMENT_POSITION_FOLLOWING).toBe(true);
+  });
+
+  it("switcher.css: full width in the column; in the rail the avatar alone, the name kept, the panel beside it", () => {
+    const css = read("switcher.css");
+    expect(css).toMatch(
+      /\.lr-sidebar-workspace \.lr-switcher-button\.lr-switcher-button\s*\{[^}]*width:\s*100%/,
+    );
+    const rail = css.slice(css.indexOf("@media (min-width: 960px) and (max-width: 1099px)"));
+    expect(rail.length).toBeGreaterThan(60);
+    expect(rail).toMatch(/\.lr-app-side \.lr-switcher-name[^{]*\{[^}]*clip-path:\s*inset\(50%\)/);
+    expect(rail).not.toMatch(/display:\s*none|visibility:\s*hidden/);
+    expect(rail).toMatch(/\.lr-app-side \.lr-switcher-panel\s*\{[^}]*left:\s*calc\(100%/);
+  });
+});
+
+describe.each(["shell.css", "switcher.css"])("%s", (file) => {
   const css = read(file);
   it("reads tokens only: no raw colour", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);

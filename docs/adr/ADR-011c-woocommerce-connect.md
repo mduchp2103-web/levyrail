@@ -1,10 +1,8 @@
 # ADR-011c — WooCommerce connect: a store-called key hand-off, one account per store, a refused-write probe
 
-- Status: **Proposed** (C10 writes; C4 gates, as it concerns a credential; C9 may give a first pass
-  of the docs). The decisions D-w1 to D-w4 of the spec §8 need maintainer approval, and
-  they gate different PRs: D-w1 (the probe) the connect and worker PRs only; D-w2 (a manual
-  refund), D-w3 (the receipt lines) and D-w4 (which types ship) also the receipt contract and the
-  adapters.
+- Status: **Accepted** on 18/12/2026: the decisions D-w1 to D-w4 of §4 were approved as proposed
+  (levyrail-ops #4, 7826295765). C4 gates this ADR, the worker read, the migration and the connect
+  routes, as they concern a credential; C9 gates the docs, the receipt contract and the adapters.
 - Date: 2026-12-17
 - Ticket: connector set B, WooCommerce (`woocommerce.create_product`, `woocommerce.refund_order`).
   Spec: `docs/connectors/woocommerce.md` (its §5 is the detailed decision; this ADR records why).
@@ -67,7 +65,7 @@ were read from WooCommerce's REST API reference on 17/12/2026 (`woocommerce.gith
    resolves and pins the address, refuses a private or reserved address, Levyrail's own hosts and an
    IP literal, follows no redirect, caps the size, and sends the key only in a Basic header. A host
    that later resolves to a private address ends `unknown` / `read_failed` and the key is not sent.
-5. **Proving the key cannot write (D-w1).** Proposed: **(b) one refused-write probe at connect**:
+5. **Proving the key cannot write (D-w1).** Decided: **(b) one refused-write probe at connect**:
    before the key is stored, `DELETE /wp-json/wc/v3/products/0`. A key without write permission is
    refused by WooCommerce's authentication before routing, with `401` and the code
    `woocommerce_rest_authentication_error`. **The proof is a pair**, because that same `401` is also
@@ -83,14 +81,17 @@ were read from WooCommerce's REST API reference on 17/12/2026 (`woocommerce.gith
    the worker's read port, and a test fails if the port can send any other method. Alternative
    **(a)**: the template §2 item 1 exception with its five conditions, storing a key that may write.
 6. **Time on a store.** The judge reads only `date_created_gmt`, as UTC. A read whose HTTP `Date`
-   header is missing or more than 5 seconds from Levyrail's `fetched_at` ends `unknown` /
-   `clock_skew` (a new code). Otherwise the object time is **corrected by the measured offset**
-   (`Date − fetched_at`) and compared with the token inside a **2-second window** (1 second of
-   `Date` resolution plus the object's whole second): older than the window is a mismatch, inside
-   it `unknown` / `same_second_as_token`, later passes. This differs from the merged judges, which
-   compare millisecond times from one clock. The residual for a store with a true `Date` is 2
-   seconds, not 5 (a stated limit, spec §4); an agent that acts within 2 seconds of its token gets
-   `unknown`.
+   header is missing or more than 5 seconds from Levyrail's `sent_at` (when the request was sent)
+   ends `unknown` / `clock_skew` (a new code). Otherwise the object time is **corrected by the
+   measured offset** `e = Date − sent_at`, giving `t_c`, and compared with the token inside a
+   **2-second window** (1 second of `Date` resolution plus the object's whole second). The store
+   wrote `Date` between the send and the arrival, so the object's true time lies in
+   `[t_c, t_c + rtt]` with `rtt = fetched_at − sent_at`. The whole interval older than the window
+   is a mismatch, `t_c` later than the window passes, anything else is `unknown` /
+   `same_second_as_token`. A slow read can therefore never make an object pass, and cannot make a
+   genuine one a mismatch. This differs from the merged judges, which compare millisecond times
+   from one clock. The residual for a store with a true `Date` is 2 seconds, not 5 (a stated limit,
+   spec §4); an agent that acts within 2 seconds of its token gets `unknown`.
 7. **Money in micros.** Refund amounts are read with `dp=6` and compared as micros with a strict
    parser in `packages/money`; no rounding anywhere (hard rule 1).
 
@@ -103,11 +104,15 @@ were read from WooCommerce's REST API reference on 17/12/2026 (`woocommerce.gith
   that is not limited to read. Rejected as wider than a WooCommerce read key.
 - **No probe.** It would store a key that may write on trust. Kept only as alternative (a) of D-w1.
 
-## 4. Decisions for the maintainer (need maintainer approval)
+## 4. Decisions of the maintainer
 
-The decisions are D-w1 to D-w4 of the spec §8: how the key is shown not to write (the probe or the
-exception), whether a manual refund verifies (proposed: no), the two receipt lines, and whether both
-types ship in the debut (proposed: yes, `refund_order` first).
+D-w1 to D-w4 of the spec §8, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 7826295765):
+
+- **D-w1:** the key is shown not to write by (b), the one refused-write probe at connect (§2 point 5).
+  Pasted keys are refused. The probe is the only non-`GET` call, at connect only.
+- **D-w2:** a manual refund (`refunded_payment` false) does not verify: it is `mismatch` / `status`.
+- **D-w3:** the receipt view carries the two closed lines of the spec §6.
+- **D-w4:** both types ship in the debut, `refund_order` first, then `create_product`.
 
 ## 5. Consequences
 
@@ -134,12 +139,12 @@ types ship in the debut (proposed: yes, `refund_order` first).
 Gates follow the coordinator's routing (levyrail-ops #1, 7783121718).
 
 1. Spec and this ADR (docs): C4 for the ADR; C9 may give a first pass.
-2. The receipt contract: provider `woocommerce`, the two type rows, `clock_skew`, with the API
+2. The receipt contract: provider `woocommerce`, `clock_skew`, with the API
    projection, the web words and the generated clients that merged guard tests force: C9.
 3. `packages/money`: the strict micros parser, with its own tests: C4 (money).
 4. The adapters, judges, fake and tests (`packages/connectors-verified`, pure): C9. One PR per type
-   (`refund_order` first), each with the two-line edit of
-   `tests/contract/api-receipt-connector.test.ts` under the standing rule 9 OK.
+   (`refund_order` first), each with its own type row (`CONNECTOR_TYPE_PROVIDER`) and the two-line
+   edit of `tests/contract/api-receipt-connector.test.ts` under the standing rule 9 OK.
 5. The worker read with the allowlist and the host pinning: C4. It edits
    `apps/worker/src/verify/connector-read.ts` (C1's), so C1 confirms on levyrail-ops #1.
 6. The `need-migration` issue for C1 (provider, per-host rule, the flow table), then the migration:

@@ -298,6 +298,30 @@ export interface WebflowItemReadParams {
 }
 
 /**
+ * A Mailchimp campaign as the port normalises it (docs/connectors/mailchimp.md §4): only the five
+ * fields the checks use. `data_center` is the one of the ACCOUNT ROW the port read from (never a
+ * value of the answer), so it names where the campaign was found. `subject_line` and `list_id` are
+ * null when Mailchimp gives none (a campaign with no recipients yet has no `list_id`).
+ */
+export interface MailchimpCampaignObject {
+  readonly id: string;
+  readonly data_center: string;
+  /** Mailchimp's status, lower case (`save` is a draft; to check). */
+  readonly status: string;
+  /** RFC 3339 with an offset, to the second. */
+  readonly create_time: string;
+  readonly subject_line: string | null;
+  readonly list_id: string | null;
+}
+
+export interface MailchimpCampaignReadParams {
+  readonly provider: "mailchimp";
+  /** The audience the proposal names (it is on the account's stored list, checked by prepare and the port). */
+  readonly list_id: string;
+  readonly subject_line: string;
+}
+
+/**
  * A Search Console sitemap as the port normalises it from
  * `GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}` (F1b §3.2). The times are RFC 3339 as
  * Google writes them, or null when Google gives none. `errors` and `warnings` are Google's int64
@@ -318,6 +342,80 @@ export interface SearchConsoleSitemapReadParams {
   readonly site: { readonly url: string };
   /** The sitemap's URL, canonical (WHATWG `href`), under the site. */
   readonly feedpath: string;
+}
+
+/**
+ * A WooCommerce refund as the port normalises it from `GET /wp-json/wc/v3/orders/{id}` (its
+ * `currency`) and `…/orders/{id}/refunds` (docs/connectors/woocommerce.md §3, §4), read with `dp=6`
+ * and `_fields`: no reason, no line items, no customer. `amount` and `created_gmt` are the strings
+ * the store sent, for the judge to parse strictly; `store_date` is the store's `Date` header as sent
+ * (null when missing). `sent_at` and `fetched_at` are Levyrail's own times (RFC 3339) when the
+ * request that returned the refund was sent and when its answer arrived. A self-hosted store's clock
+ * is not trusted, so the judge corrects the object's time by the store's offset, `Date − sent_at`:
+ * the store writes `Date` after the request was sent and before the answer arrived, so reading the
+ * offset from the arrival would credit the store with the read's own latency (spec §4). An order
+ * the store does not have is an `ok` read with no objects (`item_not_found`, or
+ * `reported_not_in_payment` when an id was reported); the order's currency is carried by each refund.
+ */
+export interface WooRefundObject {
+  readonly id: string;
+  /** The order whose refunds the port read (the path's), not a field the store was asked for. */
+  readonly order_id: string;
+  readonly order_currency: string;
+  /** Decimal string at `dp=6`, positive (the order's `refunds[].total` is negative; never read). */
+  readonly amount: string;
+  /** WooCommerce's read-only flag: the payment gateway was asked to refund. */
+  readonly refunded_payment: boolean;
+  /** `date_created_gmt`, `YYYY-MM-DDTHH:MM:SS` with no offset; the local `date_created` is never read. */
+  readonly created_gmt: string;
+  readonly store_date: string | null;
+  readonly sent_at: string;
+  readonly fetched_at: string;
+}
+
+export interface WooRefundReadParams {
+  readonly provider: "woocommerce";
+  /**
+   * The store the payload names. The port reads **only** the host of the connected account and
+   * answers `account_mismatch` (sending nothing) when this is another one (spec §1, §5).
+   */
+  readonly store: string;
+  readonly order: { readonly id: string };
+  /** The approved amount, whole micro-units (an integer string); the read pins `dp=6`. */
+  readonly amount_micros: string;
+  readonly currency: string;
+}
+
+/**
+ * A WooCommerce product as the port normalises it from
+ * `GET /wp-json/wc/v3/products?slug=…&status=any&_fields=id,slug,name,status,type,date_created_gmt`
+ * (docs/connectors/woocommerce.md §1, §4): no description, price, image or category. `store_date`,
+ * `sent_at` and `fetched_at` are as `WooRefundObject`'s.
+ */
+export interface WooProductObject {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  /** `publish`, `draft`, `pending`, `private`, `future` or `trash`, as the store sent it. */
+  readonly status: string;
+  /** `simple`, `variable`, `variation`…: a `variation` is not a product this read returns. */
+  readonly type: string;
+  /** `date_created_gmt`, `YYYY-MM-DDTHH:MM:SS` with no offset; the local `date_created` is never read. */
+  readonly created_gmt: string;
+  readonly store_date: string | null;
+  readonly sent_at: string;
+  readonly fetched_at: string;
+}
+
+export interface WooProductReadParams {
+  readonly provider: "woocommerce";
+  /** As `WooRefundReadParams.store`: the port reads only the connected account's store. */
+  readonly store: string;
+  /** The approved slug: the one key of the read. A reported id is not used. */
+  readonly slug: string;
+  readonly name: string;
+  /** `publish` or `draft`. */
+  readonly status: string;
 }
 
 export interface StripeReadRequest {
@@ -371,6 +469,19 @@ export interface DiscordReadRequest {
   readonly action_id: string;
 }
 /**
+ * `GET /3.0/campaigns/{reported id}?fields=…` of `<data center>.api.mailchimp.com`
+ * (docs/connectors/mailchimp.md §4, §5): one campaign, or none on a `404`. The host is built by the
+ * port from the data center stored on the account row, never from the plan or an answer; no reported
+ * id, no call. `MailchimpReadRequest` joins `ConnectorReadRequest` in the PR that gives the worker
+ * its read, as Bluesky's does.
+ */
+export interface MailchimpReadRequest {
+  readonly provider: "mailchimp";
+  readonly operation: "campaign";
+  readonly params: MailchimpCampaignReadParams;
+  readonly action_id: string;
+}
+/**
  * `GET /v2/collections/{collection}/items/{item}/live` of `api.webflow.com` (F1b §2): one item, or
  * none when Webflow answers `404` (the item is not live in that collection).
  */
@@ -392,6 +503,31 @@ export interface SearchConsoleReadRequest {
   readonly params: SearchConsoleSitemapReadParams;
   readonly action_id: string;
 }
+/**
+ * `GET …/orders/{id}` then `GET …/orders/{id}/refunds/{reported id}` (or the list, `per_page=100`)
+ * of the account's store, `dp=6` (docs/connectors/woocommerce.md §3). `X-WP-TotalPages` above 1 or
+ * missing sets `truncated`. The reported refund id comes from the agent and is a path segment of the
+ * read: a port MUST send it only if it is 1 to 20 digits without a leading zero (`WOO_REFUND_ID`),
+ * and otherwise send nothing and answer `malformed`; the judge refuses the same form, so a port that
+ * skipped the check still ends `unknown` / `malformed`, but would already have sent the read.
+ */
+export interface WooRefundReadRequest {
+  readonly provider: "woocommerce";
+  readonly operation: "refunds_for_order";
+  readonly params: WooRefundReadParams;
+  readonly action_id: string;
+}
+/**
+ * `GET …/products?slug=…&status=any` of the account's store, `_fields` named (docs/connectors/
+ * woocommerce.md §1): the products with that slug, drafts included (WordPress does not keep slugs
+ * unique among drafts, so there can be two).
+ */
+export interface WooProductReadRequest {
+  readonly provider: "woocommerce";
+  readonly operation: "product_by_slug";
+  readonly params: WooProductReadParams;
+  readonly action_id: string;
+}
 // `BlueskyReadRequest` joins this union in the PR that gives the worker its read: until then the
 // worker's exhaustive switch over the providers has no case for it.
 export type ConnectorReadRequest =
@@ -404,7 +540,9 @@ export type ConnectorReadRequest =
   | DiscordReadRequest
   | TeamsReadRequest
   | WebflowReadRequest
-  | SearchConsoleReadRequest;
+  | SearchConsoleReadRequest
+  | WooRefundReadRequest
+  | WooProductReadRequest;
 
 export type ConnectorRead<O = StripeRefundObject> =
   | {
@@ -438,7 +576,10 @@ export interface ConnectorPort {
   (req: BlueskyReadRequest): Promise<ConnectorRead<BlueskyPostObject>>;
   (req: TeamsReadRequest): Promise<ConnectorRead<TeamsMessageObject>>;
   (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
+  (req: MailchimpReadRequest): Promise<ConnectorRead<MailchimpCampaignObject>>;
   (req: SearchConsoleReadRequest): Promise<ConnectorRead<SearchConsoleSitemapObject>>;
+  (req: WooRefundReadRequest): Promise<ConnectorRead<WooRefundObject>>;
+  (req: WooProductReadRequest): Promise<ConnectorRead<WooProductObject>>;
 }
 
 /** What a check stores and returns, in the shape of `http_check` (the verifier treats both alike). */

@@ -23,16 +23,28 @@ type State =
 export const money = (micros: string, currency: string) =>
   `${formatMicros(micros) ?? "unreadable amount"} ${currency}`;
 
-export function rowCost(cost: ReportRow["cost"]): string {
-  // A cost that is not known yet is "pending", never 0 (hard rule 7).
-  if (cost.state === "pending") return "pending";
-  if (cost.state === "not_applicable" || cost.amount === null) return "none";
+/**
+ * A row's cost as its amount and what kind of amount it is: "pending" and "none" have no kind. A
+ * cost that is not known yet is "pending", never 0 (hard rule 7).
+ */
+export function rowCostParts(cost: ReportRow["cost"]): {
+  readonly amount: string;
+  readonly kind: string | null;
+} {
+  if (cost.state === "pending") return { amount: "pending", kind: null };
+  if (cost.state === "not_applicable" || cost.amount === null)
+    return { amount: "none", kind: null };
   const { amount_micros, currency, self_reported_micros } = cost.amount;
-  const total = money(amount_micros, currency);
-  if (cost.state === "reconciled") return `${total}, checked against a provider's bill`;
+  const amount = money(amount_micros, currency);
+  if (cost.state === "reconciled") return { amount, kind: "checked against a provider's bill" };
   return self_reported_micros === "0"
-    ? `${total}, metered`
-    : `${total}, metered (${money(self_reported_micros, currency)} self-reported)`;
+    ? { amount, kind: "metered" }
+    : { amount, kind: `metered (${money(self_reported_micros, currency)} self-reported)` };
+}
+
+export function rowCost(cost: ReportRow["cost"]): string {
+  const { amount, kind } = rowCostParts(cost);
+  return kind === null ? amount : `${amount}, ${kind}`;
 }
 
 export const COUNTS: readonly (readonly [

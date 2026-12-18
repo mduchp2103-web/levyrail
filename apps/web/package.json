@@ -12,6 +12,7 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
+    "@levyrail/contracts": "workspace:*",
     "@levyrail/money": "workspace:*",
     "@levyrail/sdk": "workspace:*",
     "react": "^19.3.1",

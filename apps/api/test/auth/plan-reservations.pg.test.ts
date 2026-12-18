@@ -58,7 +58,7 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
     plan: "plan_1",
     clients: 3,
     consent: true,
-    consent_text_version: "plan-reservation-v0",
+    consent_text_version: "plan-reservation-v1",
     human_check: TOKEN,
     ...over,
   });
@@ -111,7 +111,7 @@ describePg("POST /public/plan-reservations (real Postgres)", () => {
       email: "someone@example.com",
       plan: "plan_1",
       clients: 3,
-      consent_text_version: "plan-reservation-v0",
+      consent_text_version: "plan-reservation-v1",
     });
     expect(String(stored[0]?.consented_at)).toMatch(/^\d{4}-\d{2}-\d{2}/);
     // a second plan of the same address is a second row; a second address is a second person
