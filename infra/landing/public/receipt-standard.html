@@ -57,7 +57,7 @@
           <h1>The Levyrail receipt standard</h1>
           <p class="lead">
             A signed receipt can be checked without Levyrail: with the receipt, a saved copy of
-            Levyrail's public keys and an Ed25519 library, off-line.
+            Levyrail's public keys and the steps below, off-line.
           </p>
           <h2 id="proves">What a signature proves</h2>
           <p>
@@ -85,8 +85,8 @@
           </p>
           <p>
             The signature is a compact JWS (RFC 7515) with Ed25519 (<code>EdDSA</code>). Its header
-            names the key by <code>kid</code> and nothing else; a verifier never fetches a key from
-            a link inside a receipt.
+            names the key only by <code>kid</code>; it carries no key and no link to one, and a
+            verifier never fetches a key from a link inside a receipt.
           </p>
           <h2 id="keys">Public keys</h2>
           <p>
@@ -122,7 +122,11 @@
                 </tr>
                 <tr>
                   <th scope="row"><code>valid_key_retired</code></th>
-                  <td>The signature checks out; the key has since been retired.</td>
+                  <td>
+                    The signature checks out; the key has since been retired. Off-line, a check
+                    cannot tell whether the signing came before the retirement, because no signing
+                    time is signed.
+                  </td>
                 </tr>
                 <tr>
                   <th scope="row"><code>key_revoked</code></th>
@@ -155,8 +159,9 @@
           <h2 id="write">Writing your own verifier</h2>
           <p>
             The format is open: anyone may write a verifier in any language. The full rules, every
-            field and the order of the checks are in the standard document, with test vectors a
-            verifier should pass.
+            field and the order of the checks are in the standard document, with test vectors for
+            the signature checks. To get it, write to
+            <a href="mailto:dev@levyrail.com">dev@levyrail.com</a>.
           </p>
         </article>
       </div>

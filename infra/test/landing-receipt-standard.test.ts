@@ -28,6 +28,12 @@ describe("receipt standard page", () => {
     expect(text).toContain("Sandbox actions are never signed.");
   });
 
+  it("never says a library alone checks a receipt, and gives the retired-key limit", () => {
+    expect(text).not.toMatch(/Ed25519 library/i);
+    expect(text).toContain("a saved copy of Levyrail's public keys and the steps below, off-line.");
+    expect(text).toContain("because no signing time is signed.");
+  });
+
   it("makes no anchoring, chain or compliance claim", () => {
     expect(text).not.toMatch(/\banchor|\bBase\b|\bSolana\b|on chain|on-chain|blockchain/i);
     expect(text).not.toMatch(/\bcomplian(t|ce) with\b|\bcertified\b|\btamper-proof\b/i);
