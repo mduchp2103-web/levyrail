@@ -196,6 +196,11 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
     const key = call.creates === true ? (call.options?.idempotencyKey ?? newKey()) : undefined;
     if (key !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(key))
       throw new TypeError("idempotencyKey must be 1 to 255 printable ASCII characters");
+    // ADR-020 §2.1: a key that starts with `user:` is a person's; the API refuses it from an agent.
+    if (key?.startsWith("user:") === true)
+      throw new TypeError(
+        "idempotencyKey must not start with user: (reserved for a person's keys)",
+      );
     const query = Object.entries(call.query ?? {})
       .filter(
         (e): e is [string, string | number] =>
