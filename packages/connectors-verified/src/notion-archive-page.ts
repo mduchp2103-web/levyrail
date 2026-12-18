@@ -51,6 +51,9 @@ function onlyKeys(o: Obj, allowed: readonly string[], path: string): void {
 export const notionArchivePageAdapter: Adapter = {
   types: ["notion.archive_page"],
   modes: ["delegated"],
+  // A reverse type (ADR-020 §3.1, A1): only the undo path builds its payload, from the original's
+  // evidence; `POST /v1/actions` refuses it through `registry.undoOnly`, before `resolve`.
+  undo_only: true,
   capabilities: { execute: false, observe: true, verify: true, report_cost: false },
   prepare(payload) {
     onlyKeys(payload, ["page_id", "account"], "$");
@@ -123,7 +126,7 @@ const evidence = (
   provider: "notion",
   verdict,
   // The provider's own object, as `notion.update_page`: the edit that moved it to the trash. The
-  // database keys an undo's evidence as `<object_id>#undo` (ADR-020 §3.2, migration 0148), so it
+  // database keys an undo's evidence as `<object_id>#undo` (ADR-020 §3.2, migration 0149), so it
   // never takes its original's key.
   object_id: o === null ? null : `${o.id}@${o.last_edited_time}`,
   object_status: o === null ? null : o.archived ? "archived" : "active",

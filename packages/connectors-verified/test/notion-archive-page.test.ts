@@ -17,6 +17,7 @@ import {
   judgeNotionArchivedPage as judge,
   judgeNotionPage,
   notionArchivePageAdapter as adapter,
+  notionCreatePageAdapter,
   notionUpdatePageAdapter,
 } from "../src/index.js";
 import { type FakeNotionPage, fakeNotion } from "./support/fake-notion.js";
@@ -39,6 +40,15 @@ const refused = (payload: unknown): string => {
   }
   throw new Error("expected a refusal, but the payload was accepted");
 };
+
+describe("notion.archive_page is a reverse type (ADR-020 §3.1, amendment A1)", () => {
+  it("is undo-only: the registry says so for it, and not for its forward type", () => {
+    expect(adapter.undo_only).toBe(true);
+    const reg = createRegistry([notionCreatePageAdapter, adapter]);
+    expect(reg.undoOnly("notion.archive_page")).toBe(true);
+    expect(reg.undoOnly("notion.create_page")).toBe(false);
+  });
+});
 
 describe("notion.archive_page prepare", () => {
   it("accepts the page id and an optional account, and names schema, target and host", () => {
