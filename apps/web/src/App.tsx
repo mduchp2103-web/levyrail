@@ -714,8 +714,8 @@ function navSections(path: string): NavSection[] {
       label: "Settings",
       items: [
         item("/keys", "API keys", "keys"),
-        membersOn() && item(MEMBERS_PATH, "Members", "settings"),
-        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "settings"),
+        membersOn() && item(MEMBERS_PATH, "Members", "clients"),
+        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "connections"),
       ],
     },
   ];

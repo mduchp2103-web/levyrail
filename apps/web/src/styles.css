@@ -143,6 +143,16 @@ header .account {
   align-items: center;
   gap: 8px;
 }
+/* In the drawer's foot the Clients toggle is as wide as Sign out under it, not a pill at the
+   end of the row (C12 nit on #1711). */
+.lr-sidebar-foot .client-picker > :first-child {
+  margin-left: 0;
+}
+@media (min-width: 641px) {
+  .lr-sidebar-foot .client-picker > :first-child {
+    flex: 1 1 auto;
+  }
+}
 /* What the open picker shows: in the row on a wider screen, a bottom sheet on a phone. */
 .client-sheet {
   display: inline-flex;
