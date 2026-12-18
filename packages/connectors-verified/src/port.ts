@@ -362,6 +362,38 @@ export interface WooRefundReadParams {
   readonly currency: string;
 }
 
+/**
+ * A WooCommerce product as the port normalises it from
+ * `GET /wp-json/wc/v3/products?slug=…&status=any&_fields=id,slug,name,status,type,date_created_gmt`
+ * (docs/connectors/woocommerce.md §1, §4): no description, price, image or category. `store_date`,
+ * `sent_at` and `fetched_at` are as `WooRefundObject`'s.
+ */
+export interface WooProductObject {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  /** `publish`, `draft`, `pending`, `private`, `future` or `trash`, as the store sent it. */
+  readonly status: string;
+  /** `simple`, `variable`, `variation`…: a `variation` is not a product this read returns. */
+  readonly type: string;
+  /** `date_created_gmt`, `YYYY-MM-DDTHH:MM:SS` with no offset; the local `date_created` is never read. */
+  readonly created_gmt: string;
+  readonly store_date: string | null;
+  readonly sent_at: string;
+  readonly fetched_at: string;
+}
+
+export interface WooProductReadParams {
+  readonly provider: "woocommerce";
+  /** As `WooRefundReadParams.store`: the port reads only the connected account's store. */
+  readonly store: string;
+  /** The approved slug: the one key of the read. A reported id is not used. */
+  readonly slug: string;
+  readonly name: string;
+  /** `publish` or `draft`. */
+  readonly status: string;
+}
+
 export interface StripeReadRequest {
   readonly provider: "stripe";
   readonly operation: "refunds_for_payment";
@@ -448,7 +480,18 @@ export interface WooRefundReadRequest {
   readonly params: WooRefundReadParams;
   readonly action_id: string;
 }
-// `BlueskyReadRequest` and `WooRefundReadRequest` join this union in the PR that gives the worker
+/**
+ * `GET …/products?slug=…&status=any` of the account's store, `_fields` named (docs/connectors/
+ * woocommerce.md §1): the products with that slug, drafts included (WordPress does not keep slugs
+ * unique among drafts, so there can be two).
+ */
+export interface WooProductReadRequest {
+  readonly provider: "woocommerce";
+  readonly operation: "product_by_slug";
+  readonly params: WooProductReadParams;
+  readonly action_id: string;
+}
+// `BlueskyReadRequest`, `WooRefundReadRequest` and `WooProductReadRequest` join this union in the PR that gives the worker
 // its read: until then the worker's exhaustive switch over the providers has no case for them.
 export type ConnectorReadRequest =
   | StripeReadRequest
@@ -496,6 +539,7 @@ export interface ConnectorPort {
   (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
   (req: SearchConsoleReadRequest): Promise<ConnectorRead<SearchConsoleSitemapObject>>;
   (req: WooRefundReadRequest): Promise<ConnectorRead<WooRefundObject>>;
+  (req: WooProductReadRequest): Promise<ConnectorRead<WooProductObject>>;
 }
 
 /** What a check stores and returns, in the shape of `http_check` (the verifier treats both alike). */
