@@ -85,6 +85,13 @@ export interface Adapter {
   readonly types: readonly string[] | { readonly domain: string };
   readonly modes: readonly ExecutionMode[];
   readonly capabilities: Capabilities;
+  /**
+   * A reverse type (ADR-020 §3.1): only the undo path builds its payload, from the original's
+   * evidence. The propose route is to refuse it through `AdapterRegistry.undoOnly`, before any
+   * mode or payload check, as `422 invalid_payload` with `detail` `undo_only_type` (amendment A1,
+   * ADR-020 §6 item 5). Absent on every forward type; exact types only (checked at start-up).
+   */
+  readonly undo_only?: true;
   /** Pure. Validates and normalises a canonical payload; throws `AdapterPayloadError`. */
   prepare(payload: { readonly [key: string]: Json }): Prepared;
   /** No mutating call. `declared` is the customer's figure from the request, if any. */
@@ -98,6 +105,9 @@ export interface Adapter {
   /** After a managed write. */
   report_cost?(ctx: AdapterContext): Promise<ReportedCost>;
 }
+
+/** Whether `adapter` serves reverse types only (ADR-020 §3.1): absent or anything but `true` is no. */
+export const isUndoOnly = (adapter: Adapter): boolean => adapter.undo_only === true;
 
 /** A payload an adapter refuses. `code` comes from the adapter's closed list; no value is kept. */
 export class AdapterPayloadError extends Error {

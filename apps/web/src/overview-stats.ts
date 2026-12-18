@@ -12,14 +12,20 @@ const DAY = 86_400_000;
 
 /**
  * The seven UTC days that end with today's, oldest first; today's ends at `now` in whole seconds:
- * the window is echoed back and compared, and §4.18 writes instants in seconds (as #1695).
+ * the window is echoed back and compared, and §4.18 writes instants in seconds (as #1695). In the
+ * first second of a UTC day today's window would be empty (`since == until`), which the API
+ * refuses: the seven days are then the seven whole days before it (Codex V6, #1779).
  */
 export function lastSevenDays(at: Date): RateWindow[] {
   const now = new Date(Math.floor(at.getTime() / 1000) * 1000);
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const today = midnight === now.getTime() ? midnight - DAY : midnight;
   return Array.from({ length: 7 }, (_, i) => {
     const since = today - (6 - i) * DAY;
-    return { since: new Date(since), until: i === 6 ? now : new Date(since + DAY) };
+    return {
+      since: new Date(since),
+      until: i === 6 ? now : new Date(since + DAY),
+    };
   });
 }
 
