@@ -141,6 +141,33 @@ describe("Sidebar, spec v1", () => {
   });
 });
 
+describe("Sidebar, every modified or non-left click", () => {
+  it("Shift, Alt and a middle click stay the browser's too", () => {
+    const seen: string[] = [];
+    render(
+      <Sidebar
+        brand="Levyrail"
+        sections={SECTIONS}
+        onNavigate={(href, e) => {
+          e.preventDefault();
+          seen.push(href);
+        }}
+      />,
+    );
+    const report = screen.getByRole("link", { name: "Report" });
+    fireEvent.click(report, { shiftKey: true });
+    fireEvent.click(report, { altKey: true });
+    fireEvent.click(report, { button: 1 });
+    expect(seen).toEqual([]);
+  });
+
+  it("every nav link is one tap target high (the token), not a denser 40px", () => {
+    const css = read("shell.css");
+    expect(css).toMatch(/\.lr-nav-link\.lr-nav-link\s*\{[^}]*min-height:\s*var\(--lr-tap-target\)/);
+    expect(css).not.toMatch(/min-height:\s*40px/);
+  });
+});
+
 describe("TopBar", () => {
   it("the menu button says whether the drawer is open and which nav it controls", () => {
     let toggled = 0;

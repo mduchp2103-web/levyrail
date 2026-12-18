@@ -72,18 +72,13 @@
   display: flex;
   align-items: center;
   gap: var(--lr-space-3);
-  min-height: 40px;
+  min-height: var(--lr-tap-target); /* one target size for every control (C9 nit on #1643) */
   padding: 0 var(--lr-space-3);
   border-radius: var(--lr-radius-md);
   color: var(--lr-color-text-muted);
   font-size: var(--lr-text-sm);
   font-weight: var(--lr-weight-medium);
   text-decoration: none;
-}
-@media (max-width: 959px) {
-  .lr-nav-link.lr-nav-link {
-    min-height: var(--lr-tap-target); /* a finger in the drawer */
-  }
 }
 @media (hover: hover) {
   .lr-nav-link.lr-nav-link:hover {
