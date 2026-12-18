@@ -42,10 +42,15 @@ describe("Overview KPI row", () => {
   });
 
   it("sums every agent's answers per day and over the week", () => {
-    const s = summarizeWeek([day(agent("a", 3, 1), agent("b", 2, 0)), day(), day(agent("a", 1, 1))]);
+    const s = summarizeWeek([
+      day(agent("a", 3, 1), agent("b", 2, 0)),
+      day(),
+      day(agent("a", 1, 1)),
+    ]);
     expect(s.finished).toBe(8);
     expect(s.daily).toEqual([6n, 0n, 2n]);
     expect(s.verifiedBp).toBe(7500);
+    expect(s.dailyBp).toEqual([8333n, 5000n]);
     expect(formatBp(s.verifiedBp ?? 0)).toBe("75.0 %");
   });
 

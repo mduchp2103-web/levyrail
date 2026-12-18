@@ -26,20 +26,25 @@ export interface WeekSummary {
   readonly daily: readonly bigint[];
   /** Verified share of the finished, in basis points; null below MIN_FINISHED (ADR-016 §2.3). */
   readonly verifiedBp: number | null;
+  /** Each day's verified share in basis points, oldest first; a day with nothing finished is left out, not 0. */
+  readonly dailyBp: readonly bigint[];
 }
 
 /** Sums the seven daily answers over every agent. */
 export function summarizeWeek(days: readonly VerifiedRates[]): WeekSummary {
   let finished = 0;
   let verified = 0;
+  const dailyBp: bigint[] = [];
   const daily = days.map((d) => {
     const f = d.agents.reduce((n, a) => n + a.finished, 0);
+    const v = d.agents.reduce((n, a) => n + a.verified, 0);
     finished += f;
-    verified += d.agents.reduce((n, a) => n + a.verified, 0);
+    verified += v;
+    if (f > 0) dailyBp.push(BigInt(Math.floor((v * 10_000) / f)));
     return BigInt(f);
   });
   const verifiedBp = finished < MIN_FINISHED ? null : Math.floor((verified * 10_000) / finished);
-  return { finished, daily, verifiedBp };
+  return { finished, daily, verifiedBp, dailyBp };
 }
 
 /** "87.5 %" from basis points, cut (not rounded up) to one decimal. */
