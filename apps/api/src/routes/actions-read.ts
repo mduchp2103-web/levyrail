@@ -6,6 +6,7 @@ import {
   type VerifiedApiKey,
   findOwnedAction,
   listOwnedActions,
+  readUndoLinks,
   withOrg,
   withOrgSnapshot,
 } from "@levyrail/db";
@@ -48,8 +49,9 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
       return problemResponse(c, "validation_failed", { detail: "invalid query parameter" });
     const q = query.data;
     try {
-      const page = await withOrg(deps.db, key.orgId, (tx) =>
-        listOwnedActions(tx, principal, {
+      // The rows and their live undos in one transaction (ADR-020 §3.6).
+      const { page, links } = await withOrg(deps.db, key.orgId, async (tx) => {
+        const page = await listOwnedActions(tx, principal, {
           limit: q.limit === undefined ? 25 : Number(q.limit),
           filters: {
             ...(q.authorization_status && { authorizationStatus: q.authorization_status }),
@@ -59,10 +61,16 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
             ...(q.execution_mode && { executionMode: q.execution_mode }),
           },
           ...(q.cursor && { cursor: q.cursor }),
-        }),
-      );
+        });
+        const links = await readUndoLinks(
+          tx,
+          key.orgId,
+          page.rows.map((a) => a.id),
+        );
+        return { page, links };
+      });
       const body: ListActionsResponse = ListActionsResponse.parse({
-        data: page.rows.map(statusOf),
+        data: page.rows.map((a) => statusOf(a, links.get(a.id))),
         next_cursor: page.nextCursor,
       });
       return c.json(body, 200);
@@ -78,10 +86,15 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
     const id = c.req.param("id");
     const principal = principalOf(key);
     if (principal === null || !UUID.test(id)) return notFound();
-    const a = await withOrg(deps.db, key.orgId, (tx) => findOwnedAction(tx, principal, id));
+    const found = await withOrg(deps.db, key.orgId, async (tx) => {
+      const a = await findOwnedAction(tx, principal, id);
+      if (a === undefined) return undefined;
+      // Its live undo, read in the same transaction (ADR-020 §3.6).
+      return { a, link: (await readUndoLinks(tx, key.orgId, [a.id])).get(a.id) };
+    });
     // One shape for a CMS and a generic target (docs/lev-012/spec-generic-read.md).
-    if (a === undefined) return notFound();
-    return c.json(statusOf(a), 200);
+    if (found === undefined) return notFound();
+    return c.json(statusOf(found.a, found.link), 200);
   });
 
   app.get("/v1/actions/:id/receipt", requireScope(deps, "receipts:read"), async (c) => {
