@@ -110,6 +110,13 @@ describe("Sheet", () => {
     expect(dialog.open).toBe(true);
   });
 
+  it("with no children there is no empty body between the head and the foot", () => {
+    render(<Sheet open onClose={() => undefined} title="Turn it on?" footer={<p>Foot</p>} />);
+    const dialog = screen.getByRole("dialog", { hidden: true });
+    expect(dialog.querySelector(".lr-sheet-body")).toBeNull();
+    expect(dialog.querySelector(".lr-sheet-foot")).not.toBeNull();
+  });
+
   it("side=start is a drawer from the left; the default is from the right (or the bottom)", () => {
     const { rerender } = render(
       <Sheet open={false} onClose={() => undefined} title="Sections" side="start" />,

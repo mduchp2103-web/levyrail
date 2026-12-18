@@ -154,6 +154,15 @@ function parsedHost(host: string): string | null {
 }
 
 /**
+ * Whether every parser reads the exact host `h` as written (ADR-025 §2.2): not parser-dependent
+ * (`--` in a label's third and fourth places) and read by `new URL` as itself. The catalog of
+ * ADR-026 §2.2 refuses a host for which this is false, from this one source.
+ */
+export function hostReadAsWritten(h: string): boolean {
+  return !PARSER_DEPENDENT.test(h) && parsedHost(h) === h;
+}
+
+/**
  * Which parsed host names can end with `.apex`. `x.apex` can, unless the apex ends in a number:
  * then every host under it is read as an IPv4 address, and only one written as four numbers from
  * 0 to 255 keeps its name (`1.1.0.1` under `0.1`), or none does. The probe `x` stands for every
@@ -173,6 +182,8 @@ function hostPlace(h: string): PolicyTextPart[] {
     ? [...MAY_DIFFER(), text(`it may never match${PREVIEW}`)]
     : null;
   if (!h.startsWith("*.")) {
+    // one source with the template catalog (ADR-026 AC-C1): a host read as written has no caveat
+    if (hostReadAsWritten(h)) return [code(h), text(ANY_PORT)];
     if (mayDiffer !== null) return [code(h), text(ANY_PORT), ...mayDiffer];
     const read = parsedHost(h);
     const never =
