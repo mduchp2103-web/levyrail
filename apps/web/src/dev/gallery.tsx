@@ -13,6 +13,8 @@ import { Skeleton } from "../ui/Skeleton.js";
 import { Sparkline } from "../ui/Sparkline.js";
 import { StatCard } from "../ui/StatCard.js";
 import { Table } from "../ui/Table.js";
+import { Tabs } from "../ui/Tabs.js";
+import { Timeline } from "../ui/Timeline.js";
 import { Time } from "../ui/Time.js";
 import { Sheet } from "../ui/Sheet.js";
 import { ToastProvider, useToast } from "../ui/Toast.js";
@@ -54,6 +56,112 @@ const STATES = [
   "NOT_CHECKED",
   "INVALIDATED",
 ];
+
+const STEPS_AGO = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+function TimelineDemo() {
+  return (
+    <div className="gallery-grid">
+      <Card title="Steps">
+        <Timeline
+          label="Steps of this action"
+          steps={[
+            {
+              id: "proposed",
+              label: "Proposed",
+              state: "done",
+              at: STEPS_AGO(42),
+              detail: "by content-agent",
+            },
+            {
+              id: "policy",
+              label: "Policy",
+              state: "done",
+              at: STEPS_AGO(42),
+              detail: "Ask a person (rule tpl-wp-ask)",
+            },
+            {
+              id: "approved",
+              label: "Approved",
+              state: "done",
+              at: STEPS_AGO(30),
+              detail: "by a reviewer, on snapshot 5f3c…a91e",
+            },
+            {
+              id: "executed",
+              label: "Executed",
+              state: "done",
+              at: STEPS_AGO(29),
+              detail: "The site answered 201",
+            },
+            {
+              id: "read",
+              label: "Read back",
+              state: "done",
+              at: STEPS_AGO(28),
+              detail: "The post is live with the approved text",
+              evidence: <a href="#evidence">Evidence: page body, 14 KB</a>,
+            },
+            { id: "signed", label: "Signed", state: "current", detail: "Waiting for the signer" },
+            { id: "anchored", label: "Anchored", state: "pending" },
+          ]}
+        />
+      </Card>
+      <Card title="Steps, when it went wrong">
+        <Timeline
+          label="Steps of another action"
+          steps={[
+            { id: "proposed", label: "Proposed", state: "done", at: STEPS_AGO(190) },
+            { id: "policy", label: "Policy", state: "done", at: STEPS_AGO(190), detail: "Allow" },
+            {
+              id: "executed",
+              label: "Executed",
+              state: "unknown",
+              at: STEPS_AGO(189),
+              detail: "No answer in time; not sent again",
+            },
+            {
+              id: "read",
+              label: "Read back",
+              state: "failed",
+              at: STEPS_AGO(180),
+              detail: "The read could not find the post",
+            },
+          ]}
+        />
+      </Card>
+    </div>
+  );
+}
+
+function TabsDemo() {
+  const [tab, setTab] = useState("all");
+  const rows = tab === "all" ? ROWS : ROWS.filter((r) => r.state.toLowerCase() === tab);
+  return (
+    <Card title="Activity" padding="flush">
+      <Tabs
+        label="Activity"
+        tabs={[
+          { id: "all", label: "All" },
+          { id: "pending", label: "Waiting", count: 1 },
+          { id: "verified", label: "Verified" },
+          { id: "failed", label: "Failed", count: 1 },
+        ]}
+        selected={tab}
+        onSelect={setTab}
+      >
+        <Table
+          caption="Activity"
+          captionHidden
+          columns={COLUMNS}
+          rows={rows}
+          rowKey={(r) => r.id}
+          stack
+        />
+      </Tabs>
+    </Card>
+  );
+}
 
 function SheetDemo() {
   const [open, setOpen] = useState(false);
@@ -225,6 +333,8 @@ function Panel({ dark }: { dark: boolean }) {
           <Skeleton width="3/4" />
         </Card>
       </div>
+      <TimelineDemo />
+      <TabsDemo />
       <Card title="Recent actions" padding="flush">
         <Table
           caption="Recent actions"

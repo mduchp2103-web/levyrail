@@ -1,0 +1,37 @@
+/* The branding form (the client version's name, logo, accent and footer): one field per line, its
+   label above it, the inputs at a readable width, and one primary Save. */
+.branding-form fieldset {
+  display: grid;
+  gap: var(--lr-space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-width: 70ch;
+}
+.branding-form legend {
+  padding: 0;
+  margin-bottom: var(--lr-space-2);
+  font-weight: var(--lr-weight-semibold);
+}
+.branding-form label {
+  display: grid;
+  gap: var(--lr-space-1);
+}
+.branding-form label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+/* The class twice: it outweighs the app's `label > input` margin (styles.css). */
+.branding-form.branding-form label > input:not([type="checkbox"]),
+.branding-form.branding-form label > textarea {
+  margin: 0;
+  width: 100%;
+  max-width: 48ch;
+}
+.branding-form.branding-form label > input[type="color"] {
+  width: 64px;
+}
+.branding-form button {
+  justify-self: start;
+}

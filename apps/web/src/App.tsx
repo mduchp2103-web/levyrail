@@ -42,6 +42,8 @@ import { ReceiptPage } from "./Receipt.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
+import { Overview } from "./Overview.js";
+import { OVERVIEW_PATH, overviewOn } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { type BrandingApi, createBrandingApi } from "./branding.js";
@@ -49,7 +51,7 @@ import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
-import { createOnboardingApi } from "./onboarding.js";
+import { createOnboardingApi, type OnboardingApi } from "./onboarding.js";
 import {
   createPolicyApi,
   createPolicySaveApi,
@@ -591,7 +593,8 @@ function route(
     WebhooksApi &
     WebhookDeliveriesApi &
     VerifiedRateApi &
-    ReportExportApi,
+    ReportExportApi &
+    OnboardingApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -605,6 +608,7 @@ function route(
     return (
       <Onboarding api={api} setup={api} userId={session.user.id} workspace={session.org.name} />
     );
+  if (path === OVERVIEW_PATH && overviewOn()) return <Overview api={api} />;
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
   if (path === "/usage") return <UsageAndSwitch api={api} alerts={api} />;
@@ -686,6 +690,7 @@ function navSections(path: string): NavSection[] {
       id: "overview",
       label: "Overview",
       items: [
+        overviewOn() && item(OVERVIEW_PATH, "Overview", "overview"),
         item("/start", "Get started", "overview"),
         mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
           item("/install", "Install", "overview"),
