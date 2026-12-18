@@ -1,0 +1,89 @@
+/* Tabs (C12): a row of text tabs over a 1px rule; the selected one in ink with a 2px accent bar. */
+.lr-tabs-list {
+  display: flex;
+  gap: var(--lr-space-1);
+  border-bottom: 1px solid var(--lr-color-border);
+  overflow-x: auto; /* past what fits, the row scrolls rather than wraps */
+  scrollbar-width: thin; /* a thin bar shows a mouse user that more tabs are off to the side */
+}
+.lr-tabs .lr-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  min-height: 44px;
+  padding: 0 var(--lr-space-3);
+  border: 0;
+  border-radius: var(--lr-radius-sm) var(--lr-radius-sm) 0 0;
+  background: transparent;
+  color: var(--lr-color-text-muted);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--lr-duration-fast) var(--lr-ease-standard);
+}
+.lr-tabs .lr-tab::after {
+  content: "";
+  position: absolute;
+  inset: auto var(--lr-space-3) -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--lr-color-accent);
+  transform: scaleX(0);
+  transition: transform var(--lr-duration-fast) var(--lr-ease-standard);
+}
+.lr-tabs .lr-tab:hover:not(:disabled) {
+  background: transparent;
+  color: var(--lr-color-text);
+}
+.lr-tabs .lr-tab[aria-selected="true"] {
+  color: var(--lr-color-text);
+}
+.lr-tabs .lr-tab[aria-selected="true"]::after {
+  transform: scaleX(1);
+}
+.lr-tabs .lr-tab:focus-visible {
+  outline: 2px solid var(--lr-color-focus);
+  outline-offset: -2px;
+}
+.lr-tab-count {
+  min-width: 1.5em;
+  padding: 0 var(--lr-space-1);
+  border-radius: 999px;
+  background: var(--lr-color-surface-sunken);
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  text-align: center;
+}
+.lr-tabs-panel {
+  padding-top: var(--lr-space-4);
+}
+.lr-tabs-panel:focus-visible {
+  outline: 2px solid var(--lr-color-focus);
+  outline-offset: 2px;
+}
+/* In a flush card the first label lines up with the card's title (20px in, less the tab's 12px). */
+.lr-card--flush .lr-tabs-list {
+  padding-inline: var(--lr-space-2);
+}
+.lr-card--flush .lr-tabs-panel {
+  padding-top: 0; /* a flush table's head sits right under the tabs' rule */
+}
+/* On a phone four tabs fit the width; past that the row scrolls. */
+@media (max-width: 479px) {
+  .lr-tabs-list {
+    gap: 0;
+  }
+  .lr-tabs .lr-tab {
+    padding: 0 var(--lr-space-2);
+  }
+  .lr-tabs .lr-tab::after {
+    inset-inline: var(--lr-space-2);
+  }
+  .lr-card--flush .lr-tabs-list {
+    padding-inline: var(--lr-space-3);
+  }
+}
