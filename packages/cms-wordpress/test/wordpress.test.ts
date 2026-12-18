@@ -233,3 +233,54 @@ it("keeps an unconfirmed 4xx ambiguous and leaves accepted content verification 
   expect(requests).toHaveLength(2);
   expect([fake.writeCount("a"), fake.writeCount("b")]).toEqual([0, 0]);
 });
+
+it("unpublishes by status alone: one request, the post's own text kept, site-scoped (ADR-020 §3.2)", async () => {
+  const first = client(a);
+  const second = client(b);
+  const wrong = client(b, a).adapter;
+  await expect(wrong.unpublishPost(second.site, { postId: "1" })).resolves.toMatchObject({
+    kind: "failed",
+    httpStatus: 401,
+  });
+  await expect(first.adapter.unpublishPost(second.site, { postId: "1" })).resolves.toEqual({
+    kind: "failed",
+    errorClass: "wrong_site",
+    httpStatus: null,
+  });
+  for (const { site, adapter } of [first, second]) {
+    await adapter.publishPost(site, payload);
+    // Someone edits the published text: the undo sends no text, so the edit stays.
+    fake.editPostInSameSecond(site.id, 1, "edited by hand");
+    requests.length = 0;
+    const r = await adapter.unpublishPost(site, { postId: "1" });
+    expect(r).toMatchObject({ kind: "succeeded", post: { status: "draft", title: payload.title } });
+    expect(requests).toEqual([`POST /${site.id}/wp-json/wp/v2/posts/1?context=edit`]);
+    expect(await adapter.readPost(site, "1")).toMatchObject({
+      status: "draft",
+      title: payload.title,
+      content: "edited by hand",
+    });
+    expect(fake.writeCount(site.id)).toBe(2);
+  }
+});
+
+it("an unpublish whose response is lost is unknown and is not sent again", async () => {
+  const { site, adapter } = client(a);
+  fake.dropNextWriteResponse("a");
+  await expect(adapter.unpublishPost(site, { postId: "1" })).resolves.toEqual({
+    kind: "unknown",
+    reason: "timeout",
+  });
+  expect(requests).toEqual(["POST /a/wp-json/wp/v2/posts/1?context=edit"]);
+  fake.rejectNextWrite("a");
+  await expect(adapter.unpublishPost(site, { postId: "1" })).resolves.toMatchObject({
+    kind: "failed",
+    httpStatus: 403,
+  });
+  await expect(adapter.unpublishPost(site, { postId: "x" })).resolves.toEqual({
+    kind: "failed",
+    errorClass: "invalid_post_id",
+    httpStatus: null,
+  });
+  expect([fake.writeCount("a"), fake.writeCount("b")]).toEqual([1, 0]);
+}, 15_000);

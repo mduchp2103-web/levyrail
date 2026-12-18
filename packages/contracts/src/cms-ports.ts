@@ -5,7 +5,8 @@
  * Rules every adapter follows:
  * - Multi-tenant: every call names the site; credentials come from `credentialRef`, resolved
  *   on the server, never from the agent (CLAUDE.md rules 2, 16).
- * - `publishPost` makes exactly ONE write request and never retries it (CLAUDE.md rule 5).
+ * - `publishPost` and `unpublishPost` make exactly ONE write request each and never retry it
+ *   (CLAUDE.md rule 5).
  *   If the outcome cannot be known (timeout, connection lost after sending, ambiguous 5xx), it
  *   returns `unknown`; the caller recovers by reading, never by writing again.
  * - Title and content are compared with `normalizeText` / `cmsContentHash` from this package.
@@ -52,7 +53,18 @@ export type CmsWriteResult =
   /** The request may have been applied: timeout, reset after sending, ambiguous 5xx. */
   | { readonly kind: "unknown"; readonly reason: string };
 
+/** The undo of a publish (ADR-020 §3.2): the post, by id; nothing else is sent. */
+export interface CmsUnpublishRequest {
+  readonly postId: string;
+}
+
 export interface CmsWriter {
   /** Updates the post to the given title/content with status `publish`. One request, no retry. */
   publishPost(site: CmsSiteRef, request: CmsPublishRequest): Promise<CmsWriteResult>;
+  /**
+   * Sets the post's status to `draft` and nothing else: its title and content are not sent
+   * (ADR-020 §3.2, limit b). One request, no retry. Optional: a writer without it cannot run an
+   * undo, and the undo's adapter answers `adapter_misconfigured` with nothing sent.
+   */
+  unpublishPost?(site: CmsSiteRef, request: CmsUnpublishRequest): Promise<CmsWriteResult>;
 }

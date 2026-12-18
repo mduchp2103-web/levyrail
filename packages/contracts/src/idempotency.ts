@@ -30,6 +30,33 @@ export function parseIdempotencyKey(
   return { ok: true, key };
 }
 
+/**
+ * `Idempotency-Key` sent with an **agent key** (ADR-020 §2.1, api-spec §1.6): as
+ * {@link parseIdempotencyKey}, and a key that starts with `user:` is `400 validation_failed`. That
+ * prefix is reserved for keys sent by a person, which Levyrail stores as `user:<user id>:<key>`, so
+ * an agent cannot reach a person's namespace. The match is exact and case-sensitive.
+ */
+export function parseAgentIdempotencyKey(
+  header: string | null | undefined,
+): { ok: true; key: string } | { ok: false; problem: Problem } {
+  const parsed = parseIdempotencyKey(header);
+  if (parsed.ok && parsed.key.startsWith("user:")) {
+    return {
+      ok: false,
+      problem: problem("validation_failed", {
+        detail: "An agent's Idempotency-Key must not start with user:.",
+        errors: [
+          {
+            path: "header.Idempotency-Key",
+            message: "must not start with user: (reserved for keys sent by a person)",
+          },
+        ],
+      }),
+    };
+  }
+  return parsed;
+}
+
 /** sha256 (hex) of the JCS of `{ method, path, body }`: key order in the body does not matter. */
 export function requestFingerprint(method: string, path: string, body: unknown): string {
   return createHash("sha256")

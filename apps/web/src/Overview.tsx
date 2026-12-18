@@ -1,0 +1,47 @@
+import type { OnboardingApi } from "./onboarding.js";
+import { OverviewActions } from "./OverviewActions.js";
+import { OverviewSetup } from "./OverviewSetup.js";
+import { OverviewStats, type OverviewStatsApi } from "./OverviewStats.js";
+
+export { OVERVIEW_PATH } from "./overview.js";
+
+/**
+ * The Overview (redesign spec v1): the KPI row, the setup card while setup is not done, what waits
+ * for a person and the latest actions. Every part reads on its own, so one failed read leaves the
+ * rest standing; nothing is decided here (decisions stay on the action page).
+ */
+export function Overview({
+  api,
+  now = () => new Date(),
+}: {
+  api: OverviewStatsApi & OnboardingApi;
+  now?: () => Date;
+}) {
+  return (
+    <div className="overview">
+      <h1>Overview</h1>
+      <OverviewStats api={api} now={now} />
+      <div className="overview-lists">
+        <OverviewActions
+          api={api}
+          title="Waiting for approval"
+          query={{ authorization_status: "PENDING" }}
+          limit={5}
+          allHref="/"
+          empty="Nothing is waiting for a decision."
+        />
+        <OverviewActions
+          api={api}
+          title="Recent actions"
+          query={{}}
+          limit={5}
+          allHref="/"
+          empty="No actions yet."
+        />
+      </div>
+      {/* Last, as spec v1 lists it: it appears only once its read answers, so nothing below it
+          can move when it does (C12, Lighthouse CLS on #1718). */}
+      <OverviewSetup api={api} />
+    </div>
+  );
+}

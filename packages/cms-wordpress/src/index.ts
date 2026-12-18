@@ -1,6 +1,7 @@
 import type {
   CmsPost,
   CmsPublishRequest,
+  CmsUnpublishRequest,
   CmsReader,
   CmsSiteRef,
   CmsWriter,
@@ -105,14 +106,19 @@ export class WordPressAdapter implements CmsReader, CmsWriter {
     site: CmsSiteRef,
     { postId, title, content }: CmsPublishRequest,
   ): Promise<CmsWriteResult> {
+    return this.#write(site, postId, () => JSON.stringify({ title, content, status: "publish" }));
+  }
+
+  /** The undo of a publish: the status only, never the title or content (ADR-020 §3.2). */
+  async unpublishPost(site: CmsSiteRef, { postId }: CmsUnpublishRequest): Promise<CmsWriteResult> {
+    return this.#write(site, postId, () => JSON.stringify({ status: "draft" }));
+  }
+
+  /** One write request, never retried (rule 5); the same result classes for every write. */
+  async #write(site: CmsSiteRef, postId: string, body: () => string): Promise<CmsWriteResult> {
     try {
       const url = this.#endpoint(site, postId);
-      const response = await httpsPostEndpoint(
-        url,
-        this.#authorization,
-        this.#options,
-        JSON.stringify({ title, content, status: "publish" }),
-      );
+      const response = await httpsPostEndpoint(url, this.#authorization, this.#options, body());
       const httpStatus = response.status;
       const code = `http_${httpStatus}`;
       if (wasRejected(httpStatus, response.data))

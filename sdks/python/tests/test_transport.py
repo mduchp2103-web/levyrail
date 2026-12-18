@@ -607,3 +607,19 @@ def test_a_path_with_a_dot_segment_is_refused(fake: Fake, path: str) -> None:
     t = setup(fake)
     with pytest.raises(ValueError, match="path"):
         t.prepare(Call("GET", path))
+
+
+def test_a_key_that_starts_with_user_is_a_persons_and_is_refused(fake: Fake) -> None:
+    # ADR-020 2.1: an agent key's Idempotency-Key must not start with "user:".
+    t = setup(fake, *[reply(201, {})] * 3)
+    for bad in ["user:", "user:x", "user:0190a7c2-1111-7000-8000-000000000001:k"]:
+        with pytest.raises(ValueError):
+            t.prepare(Call("POST", "/v1/actions", creates=True, idempotency_key=bad))
+    assert fake.seen == []
+    for ok in ["User:x", "xuser:x", "user-x"]:
+        t.send(Call("POST", "/v1/actions", body={}, creates=True, idempotency_key=ok))
+    assert [s.headers.get("Idempotency-Key") for s in fake.seen] == [
+        '"User:x"',
+        '"xuser:x"',
+        '"user-x"',
+    ]

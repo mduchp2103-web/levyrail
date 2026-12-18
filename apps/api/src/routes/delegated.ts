@@ -1,7 +1,7 @@
 // Delegated mode, API layer (docs/api-spec-v1.md §4; ADR-006 to ADR-008; docs/lev-012/spec.md).
 // A5a: `POST /v1/actions` with a generic body. The database work is `proposeGenericAction`; this
 // file reads the credential, checks the shape and maps each refusal to its problem code.
-import { type ProblemCode, parseIdempotencyKey } from "@levyrail/contracts";
+import { type ProblemCode, parseAgentIdempotencyKey } from "@levyrail/contracts";
 import type {
   ProposeGenericActionRequest,
   ProposeGenericActionResponse,
@@ -15,6 +15,7 @@ import {
 import {
   discordPostMessageAdapter,
   gmailSendMessageAdapter,
+  mailchimpCreateCampaignAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
@@ -25,6 +26,8 @@ import {
   slackPostMessageAdapter,
   stripeRefundAdapter,
   teamsPostMessageAdapter,
+  woocommerceCreateProductAdapter,
+  woocommerceRefundOrderAdapter,
 } from "@levyrail/connectors-verified";
 import {
   ActionError,
@@ -56,11 +59,15 @@ const DEFAULT_REGISTRY = createRegistry([
   webflowPublishItemAdapter,
   searchConsoleSubmitSitemapAdapter,
   notionCreatePageAdapter,
+  // docs/connectors/mailchimp.md: a campaign draft, delegated; the worker reads it back (#1672).
+  mailchimpCreateCampaignAdapter,
   shopifyPublishProductAdapter,
   shopifyPublishArticleAdapter,
   slackPostMessageAdapter,
   discordPostMessageAdapter,
   teamsPostMessageAdapter,
+  woocommerceRefundOrderAdapter,
+  woocommerceCreateProductAdapter,
   gmailSendMessageAdapter,
   // api-spec §4.14, ADR-009: the proposal takes the wallet hold in the database (`wallet_hold()`).
   x402PaymentAdapter,
@@ -120,7 +127,7 @@ export async function proposeDelegated(
   },
 ): Promise<Response> {
   const key = c.get("auth");
-  const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
+  const idem = parseAgentIdempotencyKey(c.req.header("Idempotency-Key"));
   if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);
   // Order (spec §4.1): a body that is not valid JSON or fails the shape is 400 before this check;
   // a valid body with a repeated key is then 422 invalid_payload.

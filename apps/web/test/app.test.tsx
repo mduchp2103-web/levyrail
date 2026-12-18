@@ -107,7 +107,7 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
     render(<App client={client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Client A");
     expect(auth().map((c) => c.key)).toEqual(["POST /v1/auth/magic-link/verify"]);
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/overview");
     expect(window.location.hash).toBe("");
   });
 
@@ -226,7 +226,7 @@ describe("app shell: the session can change outside this tab (ADR-002, independe
     render(<App client={client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Client A");
     expect(window.history.length).toBe(entries);
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/overview");
   });
 
   it("the callback path without a token asks the API instead of assuming signed out", async () => {

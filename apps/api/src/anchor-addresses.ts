@@ -8,15 +8,7 @@
 // closed list, any key it does not name. What only this file knows: which networks the environment
 // may name (production: mainnets only; every other environment: test networks only; an unknown
 // `LEVYRAIL_ENV` names none), and the issuer (the receipt issuer of ADR-018a).
-import {
-  ANCHOR_TEST_CHAINS,
-  AnchorAddressEntry,
-  AnchorAddressesResponse,
-  type AnchorChain,
-} from "@levyrail/contracts/api";
-
-/** The variable's size limit, in UTF-16 code units: 100 entries of at most ~250 characters, with room for spacing. */
-const MAX_LENGTH = 32_768;
+import { AnchorAddressesResponse, parseAnchorAddressList } from "@levyrail/contracts/api";
 
 /**
  * Why a list is refused. A reason is a fixed word, never a value of the list or a parser message:
@@ -38,10 +30,6 @@ export type AnchorAddressesResult =
 
 const bad = (reason: AnchorAddressesRefusal): AnchorAddressesResult => ({ ok: false, reason });
 
-/** Sorted by chain, then by `from`, byte by byte, as the contract requires of the answer. */
-const compare = (a: AnchorAddressEntry, b: AnchorAddressEntry): number =>
-  a.chain < b.chain ? -1 : a.chain > b.chain ? 1 : Date.parse(a.from) - Date.parse(b.from);
-
 /**
  * Checks `raw` against the contract and the environment (ADR-023 §5.4, C4's conditions 1 and 3).
  * `env` is the checked `LEVYRAIL_ENV`: `production` serves mainnets only, `staging` and
@@ -54,29 +42,11 @@ export function parseAnchorAddresses(
   issuer: string,
   env: string | undefined,
 ): AnchorAddressesResult {
-  if (env !== "production" && env !== "staging" && env !== "development")
-    return bad("environment_unknown");
-  if (raw.length > MAX_LENGTH) return bad("too_long");
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch {
-    return bad("not_json");
-  }
-  if (!Array.isArray(json)) return bad("not_an_array");
-  const entries: AnchorAddressEntry[] = [];
-  for (const item of json as unknown[]) {
-    const e = AnchorAddressEntry.safeParse(item);
-    if (!e.success) return bad("entry_invalid");
-    entries.push(e.data);
-  }
-  const testNetwork = (chain: AnchorChain): boolean => ANCHOR_TEST_CHAINS.includes(chain);
-  // Production names mainnets only; every other environment names test networks only.
-  if (entries.some((e) => testNetwork(e.chain) === (env === "production")))
-    return bad("network_not_allowed");
-  const body = AnchorAddressesResponse.safeParse({
-    issuer,
-    addresses: [...entries].sort(compare),
-  });
+  // The list itself is parsed by the contract's `parseAnchorAddressList`, the function the worker
+  // uses too (#1651), so both accept and refuse exactly the same lists. What stays here is the
+  // issuer, which the contract does not check, and the check of the whole answer.
+  const list = parseAnchorAddressList(raw, env);
+  if (!list.ok) return bad(list.reason);
+  const body = AnchorAddressesResponse.safeParse({ issuer, addresses: list.addresses });
   return body.success ? { ok: true, body: body.data } : bad("list_invalid");
 }
