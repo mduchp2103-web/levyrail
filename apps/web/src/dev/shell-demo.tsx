@@ -11,6 +11,8 @@ import { Sheet } from "../ui/Sheet.js";
 import { type NavSection, Sidebar } from "../ui/Sidebar.js";
 import { Table } from "../ui/Table.js";
 import { TopBar } from "../ui/TopBar.js";
+import { AccountMenu } from "../ui/AccountMenu.js";
+import { WorkspaceSwitcher } from "../ui/WorkspaceSwitcher.js";
 
 /**
  * Development only (apps/web/shell.html, served by `vite`, not part of the build): the shell
@@ -37,6 +39,10 @@ const SECTIONS: NavSection[] = [
     ],
   },
 ];
+const SPACES = [
+  { id: "a", name: "Sample workspace", detail: "Sandbox" },
+  { id: "b", name: "Second client", detail: "Live" },
+];
 interface Row {
   id: string;
   action: string;
@@ -50,6 +56,8 @@ const ROWS: Row[] = [
 
 function Demo() {
   const [menu, setMenu] = useState(false);
+  const [kill, setKill] = useState(false);
+  const [space, setSpace] = useState("a");
   const nav = (inDrawer: boolean) => (
     <Sidebar
       id={inDrawer ? "sections-drawer" : "sections"}
@@ -59,6 +67,7 @@ function Demo() {
           <span className="lr-brand-name">Levyrail</span>
         </a>
       }
+      workspace={<WorkspaceSwitcher workspaces={SPACES} currentId={space} onSelect={setSpace} />}
       sections={SECTIONS}
       onNavigate={(_href, e) => {
         e.preventDefault();
@@ -78,8 +87,53 @@ function Demo() {
             },
             controls: "sections-drawer",
           }}
-          title="Approvals"
-          actions={<Button size="sm">Sign out</Button>}
+          title="Waiting"
+          breadcrumb={[{ href: "/", label: "Activity" }]}
+          environment={{ label: "Sandbox", tone: "info" }}
+          killSwitch={{
+            onPress: () => {
+              setKill(true);
+            },
+          }}
+          account={
+            <AccountMenu
+              name="Sample person"
+              detail="person@example.test"
+              links={[
+                { href: "/settings", label: "Settings" },
+                { href: "/keys", label: "API keys" },
+              ]}
+              onSignOut={() => undefined}
+            />
+          }
+        />
+        <Sheet
+          open={kill}
+          onClose={() => {
+            setKill(false);
+          }}
+          title="Turn the kill switch on?"
+          description="Every agent in this workspace stops. Actions already sent are not undone."
+          footer={
+            <>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setKill(false);
+                }}
+              >
+                Turn it on
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setKill(false);
+                }}
+              >
+                Cancel
+              </Button>
+            </>
+          }
         />
         <Sheet
           open={menu}

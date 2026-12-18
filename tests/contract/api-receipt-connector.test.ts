@@ -6,6 +6,7 @@ import {
   blueskyPublishPostAdapter,
   discordPostMessageAdapter,
   gmailSendMessageAdapter,
+  mailchimpCreateCampaignAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
@@ -16,6 +17,8 @@ import {
   teamsPostMessageAdapter,
   stripeRefundAdapter,
   webflowPublishItemAdapter,
+  woocommerceCreateProductAdapter,
+  woocommerceRefundOrderAdapter,
 } from "../../packages/connectors-verified/src/index.js";
 import {
   ActionReceiptV1,
@@ -198,11 +201,14 @@ describe("the contract and the adapters name the same types", () => {
       [discordPostMessageAdapter, "discord"],
       [blueskyPublishPostAdapter, "bluesky"],
       [teamsPostMessageAdapter, "teams"],
+      [mailchimpCreateCampaignAdapter, "mailchimp"],
       [webflowPublishItemAdapter, "webflow"],
       [searchConsoleSubmitSitemapAdapter, "search_console"],
       [notionCreatePageAdapter, "notion"],
       [shopifyPublishProductAdapter, "shopify"],
       [shopifyPublishArticleAdapter, "shopify"],
+      [woocommerceRefundOrderAdapter, "woocommerce"],
+      [woocommerceCreateProductAdapter, "woocommerce"],
     ] as const;
     const typesOf = (a: { types: readonly string[] | { domain: string } }): string[] =>
       "domain" in a.types ? [] : a.types.map(String);
