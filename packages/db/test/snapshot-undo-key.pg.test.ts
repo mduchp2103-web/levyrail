@@ -102,6 +102,9 @@ describePg("the undo key of a generic snapshot (0150, real Postgres)", () => {
           /original's snapshot hash/,
         ],
         [(o) => block(o, { original_snapshot_hash: undefined }), /original's snapshot hash/],
+        [(o) => block(o, { original_snapshot_hash: null }), /original's snapshot hash/],
+        [() => ({}), /names its own original/],
+        [() => [], /names its own original/],
       ];
       for (const [make, msg] of cases) {
         const o = await fx.delegated(t, {}, "succeeded");
@@ -115,9 +118,25 @@ describePg("the undo key of a generic snapshot (0150, real Postgres)", () => {
       const undo = await undoOf(t, o);
       expect(await store(t, undo, generic(block(o)))).toBe("ok");
     });
+
+    it("the rule follows the action row too: a generic undo cannot leave it by naming another schema in its content", async () => {
+      const t = ten[name];
+      const o = await fx.delegated(t, {}, "succeeded");
+      const undo = await undoOf(t, o);
+      expect(await store(t, undo, { schema: "levyrail.cms_unpublish.v1" })).toMatch(
+        /^23514: .*names its own original/,
+      );
+      // And a forward action whose row is generic cannot carry the key under another schema.
+      const forward = await fx.delegated(t);
+      expect(await store(t, forward, { schema: "other", undo: block(o) })).toMatch(
+        /^23514: .*only an undo's snapshot carries the key undo/,
+      );
+    });
   });
 
-  it("two orgs: an undo of B cannot name A's original, even with A's real hash", async () => {
+  // A real cross-org original cannot be built (0146 refuses it at the undo row's insert), so this
+  // is B's undo naming A's original id in its block: refused at the id, before any hash is read.
+  it("two orgs: an undo of B cannot name A's original in its block", async () => {
     const a = await fx.delegated(ten.A, {}, "succeeded");
     const b = await fx.delegated(ten.B, {}, "succeeded");
     const undo = await undoOf(ten.B, b);
