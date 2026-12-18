@@ -1125,3 +1125,32 @@ html.no-splash #splash {
     text-overflow: ellipsis;
   }
 }
+
+/* From 960px the column is as tall as the window under whatever stays above the shell, so its
+   foot (the kill switch) is always in view (C12 S1 on #1693). Only the dev notice sits above it
+   today: it gets one fixed line and stays at the top, and the column and the bar stick under it. */
+@media (min-width: 960px) {
+  :root:has(#root > .dev-notice) {
+    --lr-above-app: 40px;
+  }
+  #root > .dev-notice {
+    position: sticky;
+    top: 0;
+    z-index: calc(var(--lr-z-sticky) + 1);
+  }
+  #root > .dev-notice > [role="note"] {
+    box-sizing: border-box;
+    height: var(--lr-above-app);
+    overflow: hidden;
+    line-height: 24px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .lr-app-side {
+    top: var(--lr-above-app, 0px);
+    height: calc(100dvh - var(--lr-above-app, 0px));
+  }
+  .lr-app-top .lr-topbar {
+    top: var(--lr-above-app, 0px);
+  }
+}

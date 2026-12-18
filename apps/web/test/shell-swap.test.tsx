@@ -1,6 +1,9 @@
 // The App shell on C12's Sidebar and TopBar (redesign spec v1, shell): one banner, the account
 // rendered once (at the drawer's foot on a phone, in the TopBar from 960px), every section with
 // an icon for the rail, and in-app moves that ask the page's leave check. Two workspaces.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
@@ -122,3 +125,20 @@ describe.each(["a", "b"])(
     });
   },
 );
+
+describe("the column's height (C12 S1 on #1693)", () => {
+  it("from 960px the column fills the window under what sits above the shell, so its foot is in view", () => {
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "src", "styles.css"),
+      "utf8",
+    );
+    const blocks = [...css.matchAll(/@media \(min-width: 960px\) \{([\s\S]*?)\n\}/g)]
+      .map((m) => m[1] ?? "")
+      .join("\n");
+    expect(blocks).toMatch(
+      /\.lr-app-side \{[^}]*top: var\(--lr-above-app, 0px\);[^}]*height: calc\(100dvh - var\(--lr-above-app, 0px\)\)/,
+    );
+    expect(blocks).toMatch(/#root > \.dev-notice \{[^}]*position: sticky;[^}]*top: 0/);
+    expect(blocks).toMatch(/:root:has\(#root > \.dev-notice\) \{\s*--lr-above-app: 40px;/);
+  });
+});
