@@ -258,6 +258,7 @@ describePg("proposing the undo of a delegated original (real Postgres)", () => {
         undoes_action_id: a.id,
         original_snapshot_hash: a.snapshotHash,
         target_state: { object_id: `${page}@${CREATED}`, object_status: "active" },
+        summary: "wrong page",
       },
     });
     // The hold of a zero estimate in the original's currency, and the job that ends the offer.
@@ -318,12 +319,17 @@ describePg("proposing the undo of a delegated original (real Postgres)", () => {
       await created(ten.A, { checks: (p) => [read(p), read(p)] }),
       await created(ten.A, { checks: (p) => [read(p, { object_id: "not-a-page@x" })] }),
       await created(ten.A, { account: "not-a-uuid" }),
+      // The row's result and the evidence's own verdict must both say pass.
+      await created(ten.A, { checks: (p) => [read(p, { verdict: "mismatch" })] }),
+      await created(ten.B, { checks: (p) => [read(p, { verdict: "pass" }, "fail")] }),
     ];
-    for (const [i, { a }] of cases.entries())
-      expect(await refused(undo(ten.A, agent(ten.A), input(a, `n${String(i)}`)))).toEqual([
+    for (const [i, { a }] of cases.entries()) {
+      const t = a.orgId === ten.B.org ? ten.B : ten.A;
+      expect(await refused(undo(t, agent(t), input(a, `n${String(i)}`)))).toEqual([
         "not_undoable",
         "no_known_target",
       ]);
+    }
   });
 
   it("the kill switch on the original's key, the expiry, and policy: ALLOW needs approval, DENY closes it without a hold", async () => {
@@ -361,6 +367,11 @@ describePg("proposing the undo of a delegated original (real Postgres)", () => {
     const u2 = await fx.read(r2.actionId);
     expect([r2.decision, u2.authorizationStatus]).toEqual(["DENY", "DENIED"]);
     expect(await hold(u2.id)).toEqual([]);
+    const noJob = await pgx.admin
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.actionId, u2.id), eq(jobs.kind, "expire")));
+    expect(noJob).toEqual([]);
     await policy([]);
     await setKillSwitch(pgx.app, t.org, {
       userId: t.user,
@@ -370,5 +381,14 @@ describePg("proposing the undo of a delegated original (real Postgres)", () => {
       reason: "stop",
     });
     expect(await refused(undo(t, agent(t), input(o3, "k1")))).toEqual(["kill_switch", "api_key"]);
+  });
+  it("the quota is taken as for any proposal: a used-up quota refuses and writes nothing", async () => {
+    const t = await fx.undoTenant("PdQuota");
+    const { a } = await created(t);
+    expect(await refused(undo(t, agent(t), input(a, "q1", { dailyActionLimit: 0 })))).toEqual([
+      "quota_exceeded",
+      null,
+    ]);
+    expect((await undo(t, agent(t), input(a, "q2", { dailyActionLimit: 100 }))).created).toBe(true);
   });
 });

@@ -8,8 +8,6 @@ import {
   type PolicyResult,
   type UndoOfSnapshot,
   AdapterPayloadError,
-  PayloadError,
-  SnapshotError,
   actionSnapshot,
   canonicalPayload,
   evaluateStored,
@@ -124,7 +122,7 @@ export interface DelegatedUndoContext {
  * `undo_only`), a sandbox original (the reverse is no sandbox type, ADR-014 §2.4), a live undo,
  * the known target, the kill switch, the expiry, the payload; then one transaction as a generic
  * proposal: policy (ALLOW becomes REQUIRE_APPROVAL, §2.4), quota, the action with the original's
- * scope (0146), its snapshot with the `undo` block (A3, checked again by 0150), the zero hold and
+ * scope (0146), its snapshot with the `undo` block (A3; checked at insert by 0150), the zero hold and
  * the expire job, the approval offer or the DENY.
  */
 export async function proposeDelegatedUndo(db: Db, c: DelegatedUndoContext): Promise<ProposedUndo> {
@@ -135,6 +133,10 @@ export async function proposeDelegatedUndo(db: Db, c: DelegatedUndoContext): Pro
     throw new UndoRefused("type_has_no_undo");
   const adapter = registry.resolve(reverse.type, "delegated");
   if ("refused" in adapter) throw new UndoRefused("type_has_no_undo");
+  // Every reverse here is delegated and generic, and the undo copies the original's mode and kind
+  // (0146): an original of another shape has no reverse in this map (default deny).
+  if (o.executionMode !== "delegated" || o.targetKind !== "generic")
+    throw new UndoRefused("type_has_no_undo");
   if (o.sandbox) throw sandboxTypeUnsupported();
   if (await c.hasLiveUndo()) {
     const raced = await c.replay();
@@ -146,7 +148,14 @@ export async function proposeDelegatedUndo(db: Db, c: DelegatedUndoContext): Pro
   const [snap] = await db
     .select({ content: actionSnapshots.content })
     .from(actionSnapshots)
-    .where(and(eq(actionSnapshots.orgId, orgId), eq(actionSnapshots.actionId, o.id)));
+    .where(
+      and(
+        eq(actionSnapshots.orgId, orgId),
+        eq(actionSnapshots.actionId, o.id),
+        // The snapshot the original was approved on, by its hash (rule 4).
+        eq(actionSnapshots.hash, o.snapshotHash),
+      ),
+    );
   const content: unknown = snap?.content;
   const origPayload = isObj(content) && isObj(content["payload"]) ? content["payload"] : null;
   const origEstimate = isObj(content) && isObj(content["estimate"]) ? content["estimate"] : null;
@@ -167,6 +176,8 @@ export async function proposeDelegatedUndo(db: Db, c: DelegatedUndoContext): Pro
     undoes_action_id: o.id,
     original_snapshot_hash: o.snapshotHash,
     target_state: { object_id: target.objectId, object_status: target.objectStatus },
+    // A3: the proposer's words, the only field from the request, shown to the approver.
+    summary: c.summary,
   };
   let built: ReturnType<typeof actionSnapshot>;
   let estimate: Estimate;
@@ -194,12 +205,12 @@ export async function proposeDelegatedUndo(db: Db, c: DelegatedUndoContext): Pro
     built = actionSnapshot(snapshotInput);
     plannedChecks = adapter.verification_plan(built.snapshot).map((x) => x.check);
   } catch (e) {
-    // Built from stored rows only: a refusal here is a stored original the reverse cannot name.
-    if (e instanceof AdapterPayloadError || e instanceof SnapshotError || e instanceof PayloadError)
-      throw new UndoRefused("no_known_target");
+    // The payload is built from stored rows only: the adapter refusing it is a stored original the
+    // reverse cannot name. Any other error (a snapshot Levyrail built) is a bug, never hidden.
+    if (e instanceof AdapterPayloadError) throw new UndoRefused("no_known_target");
     throw e;
   }
-  if (estimate.state !== "known") throw new UndoRefused("no_known_target");
+  if (estimate.state !== "known") throw new Error("undo: a reverse adapter gave no known estimate");
   const known = estimate;
   const { snapshot, hash } = built;
   const id = uuidv7();

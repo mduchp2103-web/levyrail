@@ -112,8 +112,6 @@ export interface ProposeUndoInput {
    * adapter marked `undo_only` counts. Absent: no delegated original has an undo (default deny).
    */
   readonly registry?: AdapterRegistry;
-  /** The limit of the org's sandbox budget, as for a sandbox proposal (ADR-014 §2.2). */
-  readonly sandboxBudgetLimitMicros?: bigint;
 }
 
 export interface ProposedUndo {
