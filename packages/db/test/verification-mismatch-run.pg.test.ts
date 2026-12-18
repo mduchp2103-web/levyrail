@@ -26,6 +26,7 @@ import {
   tenant,
   workflow,
 } from "./action-fixtures.js";
+import { delegatedTenant, reportDelegated, startDelegated } from "./delegated-fixtures.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
@@ -94,8 +95,12 @@ describePg("the verifier's run records its mismatch (real Postgres)", () => {
     });
   };
   /** A verify job of the action, claimed now; then the run with these checks. */
-  const verify = async (k: K, actionId: string, checks: readonly CheckOutcome[]) => {
-    const t = ten[k];
+  const verify = async (
+    k: K | { org: string },
+    actionId: string,
+    checks: readonly CheckOutcome[],
+  ) => {
+    const t = typeof k === "string" ? ten[k] : k;
     const [j] = await withOrg(app, t.org, (tx) =>
       tx.insert(jobs).values({ orgId: t.org, kind: "verify", actionId, runAfter: T0 }).returning(),
     );
@@ -183,5 +188,29 @@ describePg("the verifier's run records its mismatch (real Postgres)", () => {
       expect(await mismatches(id)).toEqual([]);
       expect(await events(id)).toEqual([]);
     }
+  });
+
+  it("a delegated action the agent reported succeeded and the read disproves is a `report` mismatch, per org", async () => {
+    const http = (result: CheckOutcome["result"]): CheckOutcome => ({
+      check: "http_check",
+      result,
+      ...(result === "pass" ? { addressClass: "public" as const } : {}),
+      evidence: { url: "https://alpha.example/p/1" },
+      checkedAt: T1,
+    });
+    const da = await delegatedTenant(pgx, "MmDa", 1_000_000n);
+    const db = await delegatedTenant(pgx, "MmDb", 1_000_000n);
+    const sa = await startDelegated(pgx.app, da, da.keys[0], { plan: ["http_check"] });
+    const sb = await startDelegated(pgx.app, db, db.keys[0], { plan: ["http_check"] });
+    await reportDelegated(pgx.app, sa, "succeeded");
+    await reportDelegated(pgx.app, sb, "succeeded");
+    expect(await verify(da, sa.action, [http("fail")])).toBe("FAILED");
+    expect(await verify(db, sb.action, [http("pass")])).toBe("VERIFIED");
+    const [row] = await mismatches(sa.action);
+    expect([row?.orgId, row?.claimedBy, row?.failedChecks]).toEqual([da.org, "report", ["http_check"]]); // prettier-ignore
+    const [ev] = await events(sa.action);
+    expect([ev?.orgId, (ev?.event as { claimed_by?: string }).claimed_by]).toEqual([da.org, "report"]); // prettier-ignore
+    expect(await mismatches(sb.action)).toEqual([]);
+    expect(await events(sb.action)).toEqual([]);
   });
 });
