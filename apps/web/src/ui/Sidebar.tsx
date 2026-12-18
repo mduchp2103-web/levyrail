@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import "./shell.css";
 
 export interface NavItem {
@@ -52,6 +52,24 @@ export function Sidebar({
   onNavigate,
   id,
 }: SidebarProps) {
+  // Escape hides the rail's tooltips until the focus or the pointer moves on (WCAG 1.4.13).
+  const [hush, setHush] = useState(false);
+  // The link under the pointer, and the one it was on at Escape: moving within that link (icon to
+  // label) is not moving on, so only another link shows the tooltips again.
+  const under = useRef<Element | null>(null);
+  const hushedOn = useRef<Element | null>(null);
+  useEffect(() => {
+    // Anywhere on the page: a tooltip shown by the pointer alone must also yield to Escape.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      hushedOn.current = under.current;
+      setHush(true);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
   const link = (item: NavItem) => (
     <a
       href={item.href}
@@ -83,7 +101,23 @@ export function Sidebar({
     <div className="lr-sidebar">
       <div className="lr-sidebar-brand">{brand}</div>
       {workspace !== undefined && <div className="lr-sidebar-workspace">{workspace}</div>}
-      <nav id={id} className="lr-sidebar-nav" aria-label="Sections">
+      <nav
+        id={id}
+        className={hush ? "lr-sidebar-nav lr-sidebar-nav--hush" : "lr-sidebar-nav"}
+        aria-label="Sections"
+        onFocus={() => {
+          setHush(false);
+        }}
+        onPointerOver={(e) => {
+          const a = e.target instanceof Element ? e.target.closest("a") : null;
+          under.current = a;
+          if (a !== hushedOn.current) setHush(false);
+        }}
+        onPointerLeave={() => {
+          under.current = null;
+          hushedOn.current = null;
+        }}
+      >
         {sections.map((s) => (
           <div key={s.id} className="lr-nav-group">
             {s.label !== undefined && (
