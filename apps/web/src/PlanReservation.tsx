@@ -13,10 +13,12 @@ const PLANS = [
 ] as const;
 type Plan = (typeof PLANS)[number]["value"];
 /** The id of the consent sentence and privacy text below (the contract's `CONSENT_TEXT_VERSIONS`). */
-const CONSENT_TEXT_VERSION = "plan-reservation-v0";
-/** ADR-022 §4, the placeholder wording until it is approved (§7). */
+const CONSENT_TEXT_VERSION = "plan-reservation-v1";
+/** The approved privacy section this form summarises (served by the landing). */
+const PRIVACY_URL = "https://levyrail.com/privacy#reserve";
+/** ADR-022 §4, the consent sentence as approved (§7), verbatim. */
 const CONSENT =
-  "Levyrail stores my e-mail and chosen plan for up to 12 months so it can e-mail me to confirm the address and then tell me once about this plan. Nothing is charged.";
+  "Levyrail may keep my email address, the plan I chose and my number of clients for up to 12 months, to ask me to confirm the address and then to write to me once about this plan. Nothing is charged and nothing is promised.";
 
 type Field = "email" | "plan" | "clients" | "consent";
 const FIELD_ERROR: Record<Field, string> = {
@@ -164,7 +166,7 @@ export function PlanReservationPage({
         Tell us which plan you would want. This is not a payment and not a promise: nothing is
         charged, and no e-mail is sent now.
       </p>
-      <form noValidate onSubmit={(e) => void submit(e)}>
+      <form className="reserve-form" noValidate onSubmit={(e) => void submit(e)}>
         <label>
           E-mail
           <input
@@ -241,12 +243,13 @@ export function PlanReservationPage({
           {CONSENT}
         </label>
         {fieldError("consent")}
-        {/* Placeholder wording until it is approved (ADR-022 header, §7), as CONSENT above. */}
+        {/* A summary of the approved privacy section (ADR-022 §7), linked in full below. */}
         <p>
           Privacy: the human check (Cloudflare Turnstile) sends your IP address to Cloudflare.
-          Levyrail stores the e-mail, plan, number of clients and which wording you were shown, and
-          no IP address. Rows are kept up to 12 months. Database backups keep a deleted row until
-          they expire.
+          Levyrail keeps the email address, plan, number of clients, which wording you were shown
+          and when, for up to 12 months. To limit abuse it keeps a one-way code made from your IP
+          address and one made from your email address for at most three days. Database backups keep
+          a deleted row until they expire. <a href={PRIVACY_URL}>How we handle a reservation</a>
         </p>
         <div id="human-check" />
         <button type="submit" disabled={sending}>

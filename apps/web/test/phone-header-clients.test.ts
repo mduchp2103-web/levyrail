@@ -28,18 +28,15 @@ describe("phone header with the Clients list open", () => {
     expect(body("header .client-picker")).toMatch(/display:\s*contents/);
   });
 
-  it("puts everything the picker opens on full-width lines under the row", () => {
-    const rule = body("header .client-picker > :not(:first-child)");
-    expect(rule).toMatch(/order:\s*6/);
-    expect(rule).toMatch(/flex:\s*1 0 100%/);
+  it("puts everything the picker opens in a sheet fixed to the bottom of the screen", () => {
+    const rule = body("header .client-sheet");
+    expect(rule).toMatch(/position:\s*fixed/);
+    expect(rule).toMatch(/bottom:\s*0/);
   });
 
-  it("pushes only Sign out to the right, so Clients stays beside the logo (C7 at 7402e72f)", () => {
+  it("pushes Clients to the right, and hides Sign out while the drawer is closed", () => {
     expect(phone).not.toMatch(/header \.account button\s*\{[^}]*margin-left:\s*auto/);
-    expect(body("header .account > button")).toMatch(/margin-left:\s*auto/);
-  });
-
-  it("keeps those lines after who is signed in (order 5), not before", () => {
-    expect(body("header .account span")).toMatch(/order:\s*5/);
+    expect(body("header .client-picker > :first-child")).toMatch(/margin-left:\s*auto/);
+    expect(body("header nav:not([data-open]) ~ .account > .sign-out")).toMatch(/display:\s*none/);
   });
 });

@@ -1271,6 +1271,84 @@
       }
     },
     {
+      "name": "a mainnet and a test network together",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-1a61e8bc",
+        "period": "2026-12-16",
+        "tree_size": 16,
+        "leaf_index": 1,
+        "salt": "0fca53d7da4c9ff59218c60844d8017652f797b49069fe22805b029ae536241f",
+        "path": [
+          "05abafa8285c2d76bb84399efbfec289b2ca8d6a9c04e6e5d85943af70d723c9",
+          "d015eb884264d86e1d765dd534d9a4558dff866c9c3ddd0591f1d0e21ce2637a",
+          "f6dc12999d016d4b38540822106836f1fb709b105a71971c7b08de9bb151cf39",
+          "ff7bb6387d2db1471b95e44d75bd8614e67e8deef5bc153af21cf40d99b66443"
+        ],
+        "root": "5e99c3d20b018f2853d232773d6d1cf94ad2ff67029d82377a9e89fe4820d816",
+        "chains": [
+          {
+            "chain": "eip155:8453",
+            "tx": "0x65c50273b55f81b6b448b741b2a30ce61d6714ff2b0db60f3860a9af0459ee39",
+            "status": "anchored",
+            "block": "24681012",
+            "block_time": "2026-12-17T00:16:04.000Z"
+          },
+          {
+            "chain": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ]
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
+      "name": "a test network and a mainnet together",
+      "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
+      "anchor": {
+        "schema": "levyrail.receipt_anchor.v1",
+        "receipt_version": 1,
+        "kid": "lr-202612-1a61e8bc",
+        "period": "2026-12-16",
+        "tree_size": 16,
+        "leaf_index": 1,
+        "salt": "0fca53d7da4c9ff59218c60844d8017652f797b49069fe22805b029ae536241f",
+        "path": [
+          "05abafa8285c2d76bb84399efbfec289b2ca8d6a9c04e6e5d85943af70d723c9",
+          "d015eb884264d86e1d765dd534d9a4558dff866c9c3ddd0591f1d0e21ce2637a",
+          "f6dc12999d016d4b38540822106836f1fb709b105a71971c7b08de9bb151cf39",
+          "ff7bb6387d2db1471b95e44d75bd8614e67e8deef5bc153af21cf40d99b66443"
+        ],
+        "root": "5e99c3d20b018f2853d232773d6d1cf94ad2ff67029d82377a9e89fe4820d816",
+        "chains": [
+          {
+            "chain": "eip155:84532",
+            "tx": "0x65c50273b55f81b6b448b741b2a30ce61d6714ff2b0db60f3860a9af0459ee39",
+            "status": "anchored",
+            "block": "24681012",
+            "block_time": "2026-12-17T00:16:04.000Z"
+          },
+          {
+            "chain": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+            "tx": null,
+            "status": "pending",
+            "block": null,
+            "block_time": null
+          }
+        ]
+      },
+      "expected": {
+        "result": "malformed"
+      }
+    },
+    {
       "name": "anchored without a transaction",
       "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImxyLTIwMjYxMi0xYTYxZThiYyIsInR5cCI6ImxldnlyYWlsLXJlY2VpcHQrandzIn0.eyJhY3Rpb25faWQiOiIwYjZmM2YwZS02YTBlLTRjM2UtOWE1MS02YjFkMmY2ZTFhMDEiLCJleGVjdXRpb24iOnsiY2xvc2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowMC4wMDBaIiwic3RhdHVzIjoiU1VDQ0VFREVEIn0sImlzcyI6Imh0dHBzOi8vYXBpLmxldnlyYWlsLmNvbSIsInJlY2VpcHRfdmVyc2lvbiI6MSwic2NoZW1hIjoibGV2eXJhaWwuc2lnbmVkX3JlY2VpcHQudjEiLCJzbmFwc2hvdCI6eyJoYXNoIjoiOWY4NmQwODE4ODRjN2Q2NTlhMmZlYWEwYzU1YWQwMTVhM2JmNGYxYjJiMGI4MjJjZDE1ZDZjMTViMGYwMGEwOCJ9LCJ0YXJnZXQiOnsiaG9zdCI6InNob3AtYS5leGFtcGxlLmNvbSJ9LCJ0eXBlIjoiY21zLnB1Ymxpc2hfcG9zdCIsInZlcmlmaWNhdGlvbiI6eyJjaGVja3MiOlt7ImNoZWNrIjoicG9zdF9zdGF0dXMiLCJjaGVja2VkX2F0IjoiMjAyNi0xMi0xNlQxNDowMDowNS4xMjBaIiwicmVzdWx0IjoicGFzcyJ9XSwiZXZpZGVuY2VfbGV2ZWwiOiJ2ZXJpZmllZCIsInN0YXR1cyI6IlZFUklGSUVEIn19.puVbWlv8EAz4WNXkXfigkv1B0BVyIf4Z6thllNGynH4FUQdOFtDGY7DFG3CwfeJa4lPPBC0lYyvUjstozx7iBw",
       "anchor": {

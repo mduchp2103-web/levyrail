@@ -1,5 +1,5 @@
 // The read port of the on-chain check, `chain_read` (ADR-019 §2.6 and §2.7, ADR-019a §3.2, §3a.3,
-// §3a.8 and §4(c)). This package has no network code: it states what the worker's port may send,
+// §3a.8 and §4(c); ADR-023 §5.3 adds the anchor check's three Solana reads). This package has no network code: it states what the worker's port may send,
 // checks every call against that list before it leaves, and loads the sources from the worker's
 // environment with each URL kept out of every log, error, job payload and evidence. The worker
 // supplies the transport (POST, the configured origin only, no redirect, the `bounded-http` time
@@ -20,7 +20,15 @@ export const CHAIN_METHODS = {
     // Builder Code data, information only (ADR-019a §4(c))
     "eth_getTransactionByHash",
   ],
-  solana: ["getTransaction", "getGenesisHash"],
+  // the anchor check (ADR-023 §5.3): a recorded signature's status, and the finalized bank's slot
+  // and height that show a blockhash expired
+  solana: [
+    "getTransaction",
+    "getGenesisHash",
+    "getSignatureStatuses",
+    "getBlockHeight",
+    "getEpochInfo",
+  ],
 } as const satisfies Record<ChainFamily, readonly string[]>;
 
 export type EvmMethod = (typeof CHAIN_METHODS.evm)[number];
@@ -39,14 +47,35 @@ const SOLANA_ENCODINGS: readonly string[] = ["json", "jsonParsed"];
 const call = (method: string, params: unknown[]): ChainCall =>
   Object.freeze({ method, params: Object.freeze(params) });
 
+const NONE = Symbol("none");
+/** The value of a plain object's one own key `key`, or `NONE` for any other shape. */
+const onlyKey = (value: unknown, key: string): unknown => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return NONE;
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return NONE;
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== 1 || keys[0] !== key) return NONE;
+  const d = Object.getOwnPropertyDescriptor(value, key);
+  return d !== undefined && "value" in d ? (d.value as unknown) : NONE;
+};
+
 /**
  * The call this family's origin may be sent, rebuilt from the primitives that were checked, or
  * `null` (ADR-019 §2.7; ADR-019a §3.2, §3a.3, §3a.8): a listed method with exactly the parameters
  * the check uses. The port sends only the returned call, never the one it was given, so a getter,
  * an inherited key or a `toJSON` cannot make what is sent differ from what was checked, and a bug
  * in a chain file cannot widen what the port sends. An unknown family is refused (default deny).
+ * A call whose reading throws (a revoked proxy, a throwing trap or getter) is refused as well.
  */
 export const checkedCall = (family: ChainFamily, given: ChainCall): ChainCall | null => {
+  try {
+    return rebuilt(family, given);
+  } catch {
+    return null;
+  }
+};
+
+const rebuilt = (family: ChainFamily, given: ChainCall): ChainCall | null => {
   // each field is read once; only those values are used below
   const method: unknown = given.method;
   const raw: unknown = given.params;
@@ -79,6 +108,26 @@ export const checkedCall = (family: ChainFamily, given: ChainCall): ChainCall | 
   switch (method) {
     case "getGenesisHash":
       return params.length === 0 ? call(method, []) : null;
+    case "getSignatureStatuses": {
+      // one signature, with the whole history: an old landed transaction is never read as missing
+      if (params.length !== 2 || !Array.isArray(first)) return null;
+      if (Object.getPrototypeOf(first) !== Array.prototype) return null;
+      const signatures = Array.from(first as unknown[]);
+      const [signature] = signatures;
+      if (signatures.length !== 1 || typeof signature !== "string") return null;
+      if (transactionIdOf("solana:", signature) === null) return null;
+      return onlyKey(second, "searchTransactionHistory") === true
+        ? call(method, [
+            Object.freeze([signature]),
+            Object.freeze({ searchTransactionHistory: true }),
+          ])
+        : null;
+    }
+    case "getBlockHeight":
+    case "getEpochInfo":
+      return params.length === 1 && onlyKey(first, "commitment") === "finalized"
+        ? call(method, [Object.freeze({ commitment: "finalized" })])
+        : null;
     case "getTransaction": {
       // the two reads of §3a.3: finalized, versioned transactions up to version 0
       if (params.length !== 2 || typeof first !== "string") return null;

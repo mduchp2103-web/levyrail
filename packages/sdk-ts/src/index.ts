@@ -5,6 +5,7 @@ export type { Failure, RetryAfter, RetryDecision, RetryInput } from "./retry.js"
 export { createClient } from "./client.js";
 export { getPublicReceipt } from "./public.js";
 export type { PublicReceiptOptions, PublicReceiptV1 } from "./public.js";
+export { LEVYRAIL_BUILDER_CODE } from "./builder-code.js";
 export type {
   ActionsPage,
   CallOptions,
@@ -44,6 +45,8 @@ export type {
   SignedResult,
   VerdictOptions,
 } from "./receipt/verdict.js";
+export { verifyWebhook, WEBHOOK_SCHEMA, WEBHOOK_TOLERANCE_SECONDS } from "./webhook.js";
+export type { VerifyWebhookOptions, WebhookCheck, WebhookEvent } from "./webhook.js";
 export {
   inclusionPath,
   inclusionPathLength,
@@ -52,7 +55,7 @@ export {
   rootFromInclusionPath,
   treeHash,
 } from "./anchor/merkle.js";
-export { ANCHOR_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
+export { ANCHOR_CHAINS, ANCHOR_TEST_CHAINS, verifyAnchorProof } from "./anchor/proof.js";
 export type { AnchorProofResult, AnchorProofVerdict } from "./anchor/proof.js";
 export { parseAnchorEntry } from "./anchor/proof.js";
 export type { AnchorEntry } from "./anchor/proof.js";
@@ -77,3 +80,13 @@ export type {
   AnchorChainResult,
   AnchorChainVerdict,
 } from "./anchor/onchain.js";
+export { AMOUNT_MICROS, LIST_FILTERS, MAX_REQUEST_MICROS, TOOL_INPUTS } from "./tool-inputs.js";
+export type {
+  ToolFieldValue,
+  ToolInput,
+  ToolInputCheck,
+  ToolInputField,
+  ToolInputObject,
+  ToolName,
+  ToolObjectValue,
+} from "./tool-inputs.js";

@@ -2,7 +2,8 @@
 
 Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1.md)) with the retry
 rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../packages/sdk-ts)). Python
-3.10 or later, standard library only; the types (`levyrail.schemas`, `TypedDict`s) are generated from
+3.10 or later, standard library only (`verify_receipt` needs the `verify` extra); the types
+(`levyrail.schemas`, `TypedDict`s) are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
 MIT. Published to PyPI as `levyrail` once the founder approves the first release
 (`.github/workflows/publish.yml`); until then install it from this repository.
@@ -126,9 +127,9 @@ same for an id that was never public, was withdrawn or is no longer eligible, an
 
 ## The signed receipt payload (off-line)
 
-A signed receipt (ADR-018) is a JWS over the JCS form (RFC 8785) of a small payload. This release has
-the two parts that need no crypto library; checking the signature itself (`verify_receipt`) comes in
-a later release, behind an optional extra.
+A signed receipt (ADR-018) is a JWS over the JCS form (RFC 8785) of a small payload. The
+canonicalizer and the payload check need no crypto library; checking the signature itself
+(`verify_receipt`) needs the optional extra: `pip install levyrail[verify]` (`cryptography`).
 
 - `levyrail.canonicalize(value)` returns the JCS text of a JSON value (`canonical_bytes` gives its
   UTF-8 bytes): keys in UTF-16 order, numbers as ECMAScript writes them, no spaces. It raises
@@ -141,8 +142,52 @@ a later release, behind an optional extra.
   either the `payload` or the JSON `path` and the `problem` of the first fault. It checks shape only
   and says nothing about who signed it.
 
-Both run the shared cases of `tests/contract/fixtures/signed-receipts/` (`canonicalize.json`,
-`payloads.json`), the same files the TypeScript SDK runs, so the two give the same answers.
+- `levyrail.verify_receipt(jws, jwks, expected_issuer=...)` checks one compact JWS off-line
+  against a JWKS you hold (a saved copy of `GET /.well-known/levyrail-receipt-keys.json`); it never
+  fetches a key. `expected_issuer` defaults to `levyrail.LEVYRAIL_ISSUER`
+  (`https://api.levyrail.com`, also when `None`); the JWKS's `issuer` and the payload's `iss` must
+  both equal it. It returns a frozen `SignatureVerdict`: `result` (`valid`, `valid_key_retired`,
+  `key_revoked`, `unknown_kid`, `invalid_signature`, `malformed` or `wrong_issuer`), the header's
+  `kid` once readable, the `payload` only for `valid` and `valid_key_retired`, and for
+  `key_revoked` and `wrong_issuer` an `untrusted_payload` that must never be shown as signed. Bad
+  input is a result, never an exception; without `cryptography` installed the call raises
+  `ImportError`, and `import levyrail` still works. A `cryptography` whose OpenSSL lacks Ed25519
+  raises its `UnsupportedAlgorithm`, as the TypeScript SDK throws without Web Crypto Ed25519. On
+  Python before 3.12, `kid` may be None for a header nested beyond about 1000 levels; the result
+  is `malformed` either way.
+
+- `levyrail.verify_receipt_signatures(receipt, jwks, expected_issuer=...)` gives the verdict of a
+  whole receipt (ADR-018 §6) from its `signatures[]`: each entry is verified, the newest version
+  decides, and its payload is compared with the receipt shown. It returns a frozen
+  `ReceiptVerdict`: `result` (`unsigned`, a `verify_receipt` result, `payload_mismatch` or
+  `older_version_signed`), the deciding `receipt_version`, the receipt's `unsigned_reason`, and
+  where they apply `signed_result`, `payload`, `fields` (what differs), `kid` and
+  `earlier_revoked`. `valid` covers only the compared fields: show nothing else on the receipt
+  (cost, approval, the evidence link) as signed, and a host as signed only from
+  `payload["target"]`. Bad input is a result, never an exception.
+- `levyrail.compare_receipt(payload, receipt, fixed_only=False)` is that compare alone, for a
+  payload you hold already; `levyrail.instant_ms(t)` reads an RFC 3339 time as whole
+  milliseconds, as the compare does.
+
+All of them run the shared cases of `tests/contract/fixtures/signed-receipts/`
+(`canonicalize.json`, `payloads.json`, `jws.json`, `receipts.json`), the same files the TypeScript
+SDK runs, so the two give the same answers.
+
+## Checking a webhook
+
+`verify_webhook(headers, body, secrets)` checks a webhook from Levyrail (ADR-028; spec §4.19),
+signed as Standard Webhooks: the `webhook-timestamp` must be within 5 minutes of your clock (`now=`
+takes Unix seconds), one `v1` signature of `webhook-signature` must match one of `secrets` (the
+endpoint's `whsec_…`; give two while you replace an endpoint), and the body must be a
+`levyrail.webhook.v1` event whose `id` is the `webhook-id`. Pass the raw bytes or text you received,
+never a re-serialised object.
+
+It returns a `WebhookCheck`: `ok` with `id`, `timestamp` and `event`, or not `ok` with a `reason`
+(`missing_headers`, `bad_timestamp`, `timestamp_out_of_tolerance`, `no_matching_signature` or
+`bad_body`). It raises `ValueError` only for a malformed secret. Drop a repeat by `id`, order by
+`event["occurred_at"]`, and read the action with your own key when you need its state: a webhook is
+a notification, never evidence, and can arrive late, twice or not at all. It runs the shared cases
+of `tests/contract/fixtures/webhooks/vectors.json`, as the TypeScript SDK does.
 
 ## Checking an anchor proof (off-line)
 

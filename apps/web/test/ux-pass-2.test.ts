@@ -51,7 +51,11 @@ describe("UX pass, part 2", () => {
     expect(base).toMatch(/border-color:\s*var\(--danger\)/);
     expect(base).toMatch(/(?:^|[;\s])color:\s*var\(--danger\)/);
     expect(base).toMatch(/background:\s*transparent/);
-    const hover = rule('button[data-variant="danger"]:hover:not(:disabled)') ?? "";
+    // Inside the hover query: a touch screen keeps :hover on the last tapped button.
+    const hover =
+      /@media \(hover: hover\) \{\s*button\[data-variant="danger"\]:hover:not\(:disabled\) \{([^}]*)\}/.exec(
+        file("src/styles.css"),
+      )?.[1] ?? "";
     expect(hover).toMatch(/background:\s*var\(--danger\)/);
     expect(hover).toMatch(/color:\s*#fff/);
     expect(rule('button[data-variant="danger"]:focus-visible')).toMatch(

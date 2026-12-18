@@ -160,6 +160,12 @@ describe("POST /public/plan-reservations", () => {
     expect(reserveOk({ ...reservation, human_check: 1 })).toBe(false);
   });
 
+  it("takes the approved consent text, plan-reservation-v1 (ADR-022 §7)", () => {
+    expect(CONSENT_TEXT_VERSIONS).toContain("plan-reservation-v1");
+    expect(reserveOk({ ...reservation, consent_text_version: "plan-reservation-v1" })).toBe(true);
+    expect(reserveOk({ ...reservation, consent_text_version: "plan-reservation-v2" })).toBe(false);
+  });
+
   it("every consent text id has the format the database checks", () => {
     expect(CONSENT_TEXT_VERSIONS.length).toBeGreaterThan(0);
     for (const v of CONSENT_TEXT_VERSIONS)

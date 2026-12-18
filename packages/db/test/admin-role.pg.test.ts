@@ -212,17 +212,29 @@ describePg("owner/admin checks on the admin-only writes (0111, real Postgres)", 
     try {
       await client.query("begin");
       await client.query("update users set role = 'viewer' where id = $1", [ten.B.by.admin]);
-      let settled = false;
-      const write = policy("B", ten.B.by.admin).finally(() => {
-        settled = true;
-      });
-      await new Promise((r) => setTimeout(r, 300));
+      const write = policy("B", ten.B.by.admin);
+      const outcome = write.then(
+        () => "settled" as const,
+        () => "settled" as const,
+      );
       // The write waits on the users row (FOR SHARE) ...
-      expect(settled).toBe(false);
+      for (let waited = 0; ; waited += 25) {
+        const [w] = await queryRows<{ n: number }>(
+          pgx.admin,
+          sql`select count(*)::int as n from pg_locks l join pg_stat_activity a using (pid)
+              where l.locktype = 'transactionid' and not l.granted
+                and a.datname = current_database()`,
+        );
+        if ((w?.n ?? 0) > 0) break;
+        if (waited >= 10_000) throw new Error("the write never waited on the demoted user's row");
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      expect(await Promise.race([outcome, Promise.resolve("pending" as const)])).toBe("pending");
       await client.query("commit");
       // ... and sees the new role.
       await expectDbError(write, REFUSED);
     } finally {
+      await client.query("rollback").catch(() => undefined);
       client.release();
     }
   });

@@ -147,7 +147,7 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
       verdict: "valid",
       version: 2,
       kid: "k2",
-      payload: pay(2),
+      payload: { ...pay(2), target: { host: "blog-a.example" } },
       older_revoked: false,
     });
     expect(line?.textContent).toBe(
@@ -304,15 +304,18 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
     expect(note()?.textContent).toBe("Checking the signature…");
     const region = note()?.parentElement;
     expect(region?.getAttribute("aria-live")).toBe("polite");
-    await act(async () => {
-      release(
-        new Response(JSON.stringify(JWKS), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-      );
-      await new Promise<void>((r) => setTimeout(r, 0));
+    // The keys' body is already read: a real stream can take longer than any wait on a busy runner
+    // (main 47c2de91, 917bdccf), so the test holds no timing of its own.
+    const keys = new Response(null, {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
     });
+    Object.defineProperty(keys, "text", { value: () => Promise.resolve(JSON.stringify(JWKS)) });
+    await act(async () => {
+      release(keys);
+      await Promise.resolve();
+    });
+    await settle();
     expect(note()?.textContent).toBe("This signature does not check out");
     expect(note()?.parentElement).toBe(region);
   });

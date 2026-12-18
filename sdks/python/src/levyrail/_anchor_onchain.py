@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import re
+import time
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -47,9 +49,12 @@ MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
 _COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111"
 _EVM_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
 _SOLANA_ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
-_QUANTITY = re.compile(r"0x(0|[1-9a-f][0-9a-f]*)")
+# at most 256 bits, as every quantity of the EVM: a longer one is out of shape
+_QUANTITY = re.compile(r"0x(0|[1-9a-f][0-9a-f]{0,63})")
 _HASH = re.compile(r"0x[0-9a-f]{64}")
-_URL = re.compile(r"https?://")
+_HEX_DATA = re.compile(r"0x(?:[0-9a-f]{2})*")
+#: plain http lets anyone on the path answer for the RPC, so only a loopback host may use it
+_LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 _RFC3339 = re.compile(
     r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?"
     r"(?:Z|([+-])([0-9]{2}):([0-9]{2}))"
@@ -71,6 +76,9 @@ class _RpcError(_SourceError):
 
 def evm_anchor_data(a: _Entry) -> str:
     """The 44 bytes of a Base record, as `0x` and lower-case hex: "LRA1" ‖ date ‖ size ‖ root."""
+    # an entry from the parser always fits; a hand-made one with a size past 32 bits does not
+    if not 0 <= a.tree_size <= 0xFFFFFFFF:
+        raise ValueError("tree_size is above 32 bits")
     return f"0x4c524131{int(a.period.replace('-', '')):08x}{a.tree_size:08x}{a.root}"
 
 
@@ -122,19 +130,48 @@ def _number(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
+def _rpc_url_allowed(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        url = urllib.parse.urlsplit(value)
+        host = url.hostname
+    except ValueError:
+        return False
+    if not host:
+        return False
+    scheme = url.scheme.lower()
+    return scheme == "https" or (scheme == "http" and host in _LOOPBACK)
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         raise _SourceError("redirect")
 
 
 def _urllib_post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
-    # the scheme is http or https, checked by check_anchor_on_chain before any call
+    # the scheme is https, or http for a loopback host, checked by check_anchor_on_chain first
     request = urllib.request.Request(  # noqa: S310
         url, data=body, method="POST", headers={"Content-Type": "application/json"}
     )
-    opener = urllib.request.build_opener(_NoRedirect)
+    handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
+    if urllib.parse.urlsplit(url).scheme.lower() == "http":
+        # loopback only: never through a proxy from the environment, which would see it in clear
+        handlers.append(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(*handlers)
+    # `timeout` bounds each wait and, from the first byte of the answer on, the whole read: a
+    # source that drips its answer is cut off, so the call ends within about twice `timeout`
     with opener.open(request, timeout=timeout) as res:
-        return int(res.status), res.read(_MAX_BODY + 1)
+        deadline = time.monotonic() + timeout
+        raw = bytearray()
+        while len(raw) <= _MAX_BODY:
+            if time.monotonic() > deadline:
+                raise _SourceError("too slow")
+            chunk = res.read1(_MAX_BODY + 1 - len(raw))
+            if not chunk:
+                break
+            raw += chunk
+        return int(res.status), bytes(raw)
 
 
 class _Rpc:
@@ -148,12 +185,14 @@ class _Rpc:
             status, raw = self._post(self._url, json.dumps(call).encode(), self._timeout)
         except Exception:  # any failure of the transport is the source's (hard rule 5: read only)
             raise _SourceError("unreachable") from None
+        if type(status) is not int or not isinstance(raw, (bytes, bytearray)):
+            raise _SourceError("not an answer of the transport")
         if status != 200:
             raise _SourceError(f"HTTP {status}")
         if len(raw) > _MAX_BODY:
             raise _SourceError("too large")
         try:
-            body = json.loads(raw.decode("utf-8-sig", "replace"), parse_constant=_no_constant)
+            body = json.loads(raw.decode("utf-8-sig"), parse_constant=_no_constant)
         except (ValueError, RecursionError):
             raise _SourceError("not JSON") from None
         if not isinstance(body, dict):
@@ -211,9 +250,24 @@ def _check_evm(read: _Rpc, chain: str, tx: str, a: _Entry, w: _Window) -> Anchor
     block_hash = _lower(o.get("blockHash")) or ""
     if _HASH.fullmatch(block_hash) is None:
         raise _SourceError("not a block hash")
-    receipt = _obj(read("eth_getTransactionReceipt", [tx]))
-    if receipt is None or _lower(receipt.get("blockHash")) != block_hash:
+    raw_receipt = read("eth_getTransactionReceipt", [tx])
+    if raw_receipt is None:
         return AnchorChainVerdict("not_final")
+    receipt = _obj(raw_receipt)
+    if receipt is None:
+        raise _SourceError("not a receipt")
+    if _lower(receipt.get("transactionHash")) != tx:
+        raise _SourceError("a receipt of another transaction")
+    receipt_block = _lower(receipt.get("blockHash"))
+    if receipt_block is None or _HASH.fullmatch(receipt_block) is None:
+        raise _SourceError("not a block hash")
+    if receipt_block != block_hash:
+        return AnchorChainVerdict("not_final")
+    if _quantity(receipt.get("blockNumber")) != number:
+        raise _SourceError("another block number")
+    status = receipt.get("status")
+    if status not in ("0x0", "0x1"):
+        raise _SourceError("not a status")
     finalized = _obj(read("eth_getBlockByNumber", ["finalized", False]))
     if finalized is None:
         raise _SourceError("no finalized block")
@@ -223,21 +277,33 @@ def _check_evm(read: _Rpc, chain: str, tx: str, a: _Entry, w: _Window) -> Anchor
     if block is None:
         raise _SourceError("no block")
     # the block re-read by number must be the transaction's: otherwise it is not canonical here
-    if _lower(block.get("hash")) != block_hash:
+    reread = _lower(block.get("hash"))
+    if reread is None or _HASH.fullmatch(reread) is None:
+        raise _SourceError("not a block hash")
+    if _quantity(block.get("number")) != number:
+        raise _SourceError("another block")
+    if reread != block_hash:
         return AnchorChainVerdict("not_final")
     seconds = _quantity(block.get("timestamp"))
     block_time = _iso(seconds)
 
-    sender = _lower(o.get("from")) or ""
+    # an answer out of shape is the source's fault, never a fact about the anchor
+    sender = _lower(o.get("from"))
+    if sender is None or _EVM_ADDRESS.fullmatch(sender) is None:
+        raise _SourceError("not a sender")
+    raw_to = o.get("to", ...)
+    to = None if raw_to is None else _lower(raw_to)
+    if raw_to is not None and (to is None or _EVM_ADDRESS.fullmatch(to) is None):
+        raise _SourceError("not a recipient")
+    data = _lower(o.get("input"))
+    if data is None or _HEX_DATA.fullmatch(data) is None:
+        raise _SourceError("not data")
+    value = _quantity(o.get("value"))
     if sender != w.address.lower() or not w.holds(seconds * 1000):
         return AnchorChainVerdict("wrong_sender")
-    try:
-        value: int | None = _quantity(o.get("value"))
-    except _SourceError:
-        value = None
-    if _lower(o.get("to")) != sender or value != 0 or _lower(o.get("input")) != evm_anchor_data(a):
+    if to != sender or value != 0 or data != evm_anchor_data(a):
         return AnchorChainVerdict("wrong_data")
-    if receipt.get("status") != "0x1":
+    if status != "0x1":
         return AnchorChainVerdict("failed_tx")
     return AnchorChainVerdict("anchored", block_time, str(number))
 
@@ -271,7 +337,9 @@ def _check_solana(
         if value[0] is None:
             return AnchorChainVerdict("not_found")
         status = _obj(value[0])
-        if status is not None and status.get("confirmationStatus") == "finalized":
+        if status is None:
+            raise _SourceError("not a status")
+        if status.get("confirmationStatus") == "finalized":
             raise _SourceError("finalized but not returned")
         return AnchorChainVerdict("not_final")
     o = _obj(t)
@@ -283,6 +351,8 @@ def _check_solana(
         raise _SourceError("not a transaction")
     if not signatures or signatures[0] != signature:
         raise _SourceError("another transaction")
+    if "err" not in meta:
+        raise _SourceError("no err")
     slot = _int(o.get("slot"))
     if slot is None or slot < 0:
         raise _SourceError("no slot")
@@ -295,27 +365,50 @@ def _check_solana(
         raise _SourceError("not a time")
     block_time = _iso(seconds)
 
+    # `jsonParsed` keys are objects; plain strings mean the source ignored the encoding asked for
     keys = message.get("accountKeys")
     if not isinstance(keys, list) or not keys:
         raise _SourceError("no account keys")
-    payer = _obj(keys[0])
-    if payer is None or payer.get("signer") is not True or payer.get("pubkey") != w.address:
+    parsed: list[dict[str, Any]] = []
+    for k in keys:
+        key = _obj(k)
+        if key is None or not isinstance(key.get("pubkey"), str):
+            raise _SourceError("account keys not parsed")
+        if not isinstance(key.get("signer"), bool):
+            raise _SourceError("account keys not parsed")
+        parsed.append(key)
+    instructions = message.get("instructions")
+    if not isinstance(instructions, list) or any(_obj(i) is None for i in instructions):
+        raise _SourceError("not instructions")
+    version = o.get("version")
+    if version != "legacy" and not (_number(version) and version == 0):
+        raise _SourceError("not a transaction version")
+    payer = parsed[0]
+    if payer.get("signer") is not True or payer.get("pubkey") != w.address:
         return AnchorChainVerdict("wrong_sender")
     if not w.holds(seconds * 1000):
         return AnchorChainVerdict("wrong_sender")
 
-    # the anchor key is the only signer, and the memo the only instruction but compute budget ones
-    signers = [k for k in keys if (_obj(k) or {}).get("signer") is True]
-    instructions = message.get("instructions")
-    if len(signers) != 1 or not isinstance(instructions, list):
+    # the anchor key is the only signer, the memo the only instruction but compute budget ones, with
+    # no account keys (§5.1), no lookup table and no inner instruction
+    signers = [k for k in parsed if k.get("signer") is True]
+    lookups = message.get("addressTableLookups")
+    inner = meta.get("innerInstructions")
+    if (
+        len(signers) != 1
+        or (isinstance(lookups, list) and len(lookups) > 0)
+        or (isinstance(inner, list) and len(inner) > 0)
+    ):
         return AnchorChainVerdict("wrong_data")
-    rest = [i for i in instructions if (_obj(i) or {}).get("programId") != _COMPUTE_BUDGET]
-    memo = _obj(rest[0]) if rest else None
+    rest = [i for i in instructions if i.get("programId") != _COMPUTE_BUDGET]
+    memo = rest[0] if rest else None
+    accounts = memo.get("accounts") if memo is not None else None
     if (
         len(rest) != 1
         or memo is None
         or memo.get("programId") != MEMO_PROGRAM
         or memo.get("parsed") != solana_anchor_memo(a)
+        or (isinstance(accounts, list) and len(accounts) > 0)
     ):
         return AnchorChainVerdict("wrong_data")
     if meta.get("err", ...) is not None:
@@ -341,14 +434,18 @@ def check_anchor_on_chain(
     `root`; and that it succeeded. A chain entry without a transaction (`pending`, `unknown`) is
     `not_found`; an entry out of form is `wrong_data`. It never uses a URL from the receipt, and
     `chains[]` alone never gives `anchored`. `post` replaces the HTTP call (urllib, no redirect
-    followed); `timeout` is in seconds and applies to each network wait."""
+    followed) and returns the HTTP status as an `int` and the body as `bytes`; `timeout` is in
+    seconds, bounds each network wait and, from the answer's first byte on, the read of the
+    answer."""
     window = _Window(
         _time_ms(from_), None if until is None else _time_ms(until), expected_anchor_address
     )
-    if not isinstance(rpc_url, str) or _URL.match(rpc_url) is None:
-        raise TypeError("rpc_url is an http or https URL")
+    if not _rpc_url_allowed(rpc_url):
+        raise TypeError("rpc_url is an https URL, or http for a loopback host")
     if not _number(timeout) or not 0 < timeout <= 86_400:
         raise TypeError("timeout is a number of seconds above 0, at most one day")
+    if post is not None and not callable(post):
+        raise TypeError("post is a function")
     a = _parse_entry(anchor)
     if a is None or not _is_chain_entry(chain_entry):
         return AnchorChainVerdict("wrong_data")
