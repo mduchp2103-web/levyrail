@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { buttonClass } from "./ui/Button.js";
 import type { RenderedTemplate } from "./PolicyTemplates.js";
 import type { PolicyApi, PolicyVersion } from "./policy.js";
 import type { PolicyPreview, PolicyPreviewApi } from "./policy-preview.js";
@@ -306,16 +307,19 @@ export function TemplateReview({
       )}
       <p>A new version applies to new actions only; actions already decided keep their version.</p>
       {/* AC-S3: no save before the preview has answered, whatever it said. */}
-      <button
-        type="button"
-        disabled={busy || draft.kind === "loading"}
-        onClick={() => void send(current)}
-      >
-        {busy ? "Saving…" : "Save as the new policy"}
-      </button>
-      <button type="button" disabled={busy} onClick={onBack}>
-        Change the template
-      </button>
+      <div className="template-actions">
+        <button
+          type="button"
+          className={buttonClass("primary")}
+          disabled={busy || draft.kind === "loading"}
+          onClick={() => void send(current)}
+        >
+          {busy ? "Saving…" : "Save as the new policy"}
+        </button>
+        <button type="button" className={buttonClass("secondary")} disabled={busy} onClick={onBack}>
+          Change the template
+        </button>
+      </div>
     </section>
   );
 }
