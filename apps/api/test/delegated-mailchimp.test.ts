@@ -54,12 +54,12 @@ describe("proposing a Mailchimp campaign draft", () => {
     expect(a?.executionMode).toBe("delegated");
     expect(a?.plannedChecks).toEqual(["connector_read"]);
     expect(a?.orgId).toBe(t.A.org);
-    // The estimate is 0 (spec §2): nothing above 0 is held.
+    // The estimate is 0 (spec §2): the org holds nothing on its budget.
     const held = await t.db
       .select()
       .from(costReservations)
       .where(eq(costReservations.orgId, t.A.org));
-    expect(held.every((h) => h.amountMicros === 0n)).toBe(true);
+    expect(held.reduce((s, h) => s + h.amountMicros, 0n)).toBe(0n);
     expect(await rows(t.B)).toEqual([]);
     expect((await propose(t.B, "b-1")).status).toBe(201);
     expect(await rows(t.B)).toHaveLength(1);

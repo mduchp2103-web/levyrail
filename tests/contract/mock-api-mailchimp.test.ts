@@ -37,8 +37,14 @@ const propose = async (type: string, payload: unknown, agent = 1) => {
 
 describe("the mock API, Mailchimp", () => {
   it("accepts a valid proposal, for each agent", async () => {
-    for (const agent of [1, 2])
-      expect((await propose("mailchimp.create_campaign", PAYLOAD, agent)).status).toBe(201);
+    const ids = new Set<unknown>();
+    for (const agent of [1, 2]) {
+      const r = await propose("mailchimp.create_campaign", PAYLOAD, agent);
+      expect(r.status).toBe(201);
+      ids.add(r.body.action_id);
+    }
+    // Two actions, not a replay of one.
+    expect(ids.size).toBe(2);
   });
 
   it("refuses a bad payload as invalid_payload, and a type with no adapter as unknown_action_type", async () => {
