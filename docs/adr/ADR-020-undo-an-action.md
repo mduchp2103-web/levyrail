@@ -2,7 +2,7 @@
 
 - Status: **Accepted** on 18/12/2026: the decisions D-u1 to D-u4 of §7 were approved as proposed
   (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) was accepted on 18/12/2026
-  (levyrail-ops #4, 7843798518). Amendment A2 (§9) was accepted on 18/12/2026
+  (levyrail-ops #4, 7843798518). Amendments A2 (§9) and A3 (§10) were accepted on 18/12/2026
   (levyrail-ops #4, 7854460735).
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
@@ -537,3 +537,64 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   rows reads as the event of this amendment, and §3.2's key `"<object_id>#undo"` holds with that
   `object_id`; the limits paragraph's "(`cms`, Shopify, Notion) do not
   have this limit" holds for Shopify only with this amendment.
+
+## 10. Amendment A3 (accepted 18/12/2026): the snapshot of a delegated undo
+
+- Status: **Accepted** on 18/12/2026 (levyrail-ops #4, 7854460735). Raised by the independent
+  review of §6 item 2b (`proposeUndo` for a delegated original), plan on levyrail-ops #4 (C1
+  7848787190). The numbering follows A2 (§9).
+- **Why (rule 8).** §2.4 says what an undo's snapshot includes (`undoes_action_id`, the original's
+  snapshot hash, the target's last known state from the original's evidence) but not where. A
+  `cms.unpublish_post` undo has its own snapshot schema (`levyrail.cms_unpublish.v1`), whose fields
+  say it. A delegated undo uses the generic `levyrail.action.v1` snapshot of ADR-006 §2.8, whose
+  rule is that a change of its fields is a new schema id unless an ADR says otherwise, as ADR-012
+  §2.1 did for `vat`.
+- **Decision.** `levyrail.action.v1` gains one optional top-level key, `undo`, present only on an
+  undo, with exactly these fields:
+
+  ```json
+  {
+    "undoes_action_id": "<the original's id, lowercase UUID>",
+    "original_snapshot_hash": "<the original's snapshot hash, lowercase hex SHA-256>",
+    "target_state": {
+      "object_id": "<as in the evidence>",
+      "object_status": "<as in the evidence, or null>"
+    },
+    "summary": "<the proposer's words of §3.5, normalised, or null>"
+  }
+  ```
+
+  - `target_state` is taken from the `connector_read` evidence that made the target known
+    (§2.2 item 5): its `object_id` and its `object_status`, as stored (canonicalised as every
+    snapshot string is). Nothing is read anew (§3.1). The `object_id` already carries the object's
+    version or time: `<id>@<time>` for Notion (F1 §4a.5, F1c §4 item 6), Shopify (F1c §4 item 6)
+    and Webflow (F1b §3); for Slack it is `<channel>:<ts>`, whose `ts` is the message's time.
+  - As `vat`: when absent, the key is absent, never `null`, and every snapshot without it keeps
+    its bytes and hash; a test pins that hash. An extra field anywhere in the block is dropped. A
+    block that is not an object (`null` included), or a field that is missing or malformed, is
+    refused (`invalid_field`).
+  - Only the propose path of an undo (§3.5) sets the key; the generic propose (`POST /v1/actions`)
+    has no input for it, and nothing of a request body reaches it but `summary` (test 21).
+  - **The database refuses a snapshot whose `undo` key does not match its action.** The snapshot
+    builder cannot see the action row, so the check is where both are: at insert into
+    `action_snapshots`, a generic snapshot (its action row's `snapshot_schema` or its content's
+    `schema` is `levyrail.action.v1`, so naming another schema in the content does not leave the
+    rule) carries `undo` exactly when its action's `undoes_action_id` is set, with that same id, and with `original_snapshot_hash` equal to that
+    original's `snapshot_hash`; otherwise `check_violation`. A `cms.unpublish_post` undo keeps its
+    own schema and is not concerned. Acceptance test (two orgs): a forward action's snapshot with
+    an `undo` key, an undo's snapshot without one, and one that names another original or another
+    hash are each refused at insert.
+  - `object_status` is `null` when the evidence's own `object_status` is `null`; that is a valid
+    block. A missing `object_status` or an empty string is `invalid_field`.
+  - `summary` is the request's `summary` (§3.5), normalised as the managed undo's
+    (`levyrail.cms_unpublish.v1`), or `null` when none was sent; it is the only field that comes
+    from the request. `levyrail.action.v1` has no other place for the proposer's words, and they
+    are shown to the approver (§3.1), so they are bound by the hash like the rest. A missing key,
+    an empty string, a string over 500 characters or one with a line break is `invalid_field`.
+  - The block is part of the hash, so the approval is bound to the original and its target
+    (rule 4). It is shown to the approver with the rest of the snapshot.
+  - No new schema id, no receipt change: the receipt carries the snapshot as stored and gains
+    `undoes` as §2.7 and §3.6 already say.
+
+- **When.** Written with §6 item 2b: the snapshot key first (packages/actions-core), then the
+  propose path.
