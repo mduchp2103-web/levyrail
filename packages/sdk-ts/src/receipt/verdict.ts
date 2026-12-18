@@ -121,15 +121,20 @@ export const verifyReceiptSignatures = async (
   receipt: unknown,
   jwks: unknown,
   options?: VerdictOptions | null,
-): Promise<ReceiptVerdict> =>
-  verdictWith(
-    receipt,
-    jwks,
-    options?.expectedIssuer === undefined ? null : { expectedIssuer: options.expectedIssuer },
+): Promise<ReceiptVerdict> => {
+  const verifyOptions =
+    options?.expectedIssuer === undefined ? null : { expectedIssuer: options.expectedIssuer };
+  const raisedNow = () =>
     options?.anchors === undefined
       ? []
-      : anchoredBeforeOf(options.anchors, receipt, jwks, options.expectedIssuer ?? null),
-  );
+      : anchoredBeforeOf(options.anchors, receipt, jwks, options.expectedIssuer ?? null);
+  const raised = raisedNow();
+  const verdict = await verdictWith(receipt, jwks, verifyOptions, raised);
+  // the inputs may change while the verdict awaits: stale by its end, nothing is raised
+  if (raised.some((r) => r) && !raisedNow().some((r) => r))
+    return verdictWith(receipt, jwks, verifyOptions, []);
+  return verdict;
+};
 
 /**
  * The verdict with `raised[i]` saying whether entry `i` of `signatures[]` was anchored before its

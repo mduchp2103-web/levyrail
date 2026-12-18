@@ -771,6 +771,10 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
         return f(url, init);
       };
       const during = await verifyReceiptAnchors(d.receipt, d.jwks, trust(mutating));
+      expect(
+        during.signatures.map((x) => x.signature),
+        `${name}, during: the result itself`,
+      ).not.toContain("key_revoked_anchored_before");
       const w = await verifyReceiptSignatures(d.receipt, d.jwks, { anchors: during });
       expect(w.result, `${name}, during`).not.toBe("key_revoked_anchored_before");
     }
@@ -786,11 +790,20 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
       });
       expect(w.result).not.toBe("key_revoked_anchored_before");
     }
+    // changed while the verdict itself awaits (C13 delta read, residual)
+    {
+      const { receipt, jwks } = await fresh();
+      const a = await verifyReceiptAnchors(receipt, jwks, trust(rpc(receipt)));
+      const pending = verifyReceiptSignatures(receipt, jwks, { anchors: a });
+      keyOf(jwks)["untrusted_from"] = "2026-11-01T00:00:00.000Z";
+      expect((await pending).result).not.toBe("key_revoked_anchored_before");
+    }
     // inputs that cannot be written raise nothing, and never throw
     {
       const { receipt, jwks } = await fresh();
       (jwks as Record<string, unknown>)["self"] = jwks;
       const a = await verifyReceiptAnchors(receipt, jwks, trust(rpc(receipt)));
+      expect(a.signatures[0]?.signature).toBe("key_revoked");
       expect((await verifyReceiptSignatures(receipt, jwks, { anchors: a })).result).not.toBe(
         "key_revoked_anchored_before",
       );

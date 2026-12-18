@@ -298,6 +298,9 @@ export const verifyReceiptAnchors = async (
     const at = c.block_time === undefined ? null : rfc3339Ms(c.block_time);
     return own !== null && at !== null && at < own;
   };
+  // every read is done: changed since the start, or not writable, and nothing is raised
+  const after = snapshotOf(receipt, jwks, issuer);
+  const snapshot = start !== null && start === after ? start : null;
   const out: SignatureAnchors[] = [];
   const raised: boolean[] = [];
   rows.forEach((row, index) => {
@@ -317,6 +320,7 @@ export const verifyReceiptAnchors = async (
           }
     const from = row.signature === "key_revoked" ? untrustedFrom(jwks, row.kid) : null;
     const before =
+      snapshot !== null &&
       trusted?.block_time !== undefined &&
       from !== null &&
       (rfc3339Ms(trusted.block_time) ?? Number.POSITIVE_INFINITY) < from;
@@ -331,8 +335,6 @@ export const verifyReceiptAnchors = async (
     });
   });
   const verdict: ReceiptAnchorsVerdict = { signatures: out };
-  const after = snapshotOf(receipt, jwks, issuer);
-  const snapshot = start !== null && start === after ? start : null;
   issued.set(verdict, { receipt, jwks, snapshot, raised });
   return verdict;
 };
