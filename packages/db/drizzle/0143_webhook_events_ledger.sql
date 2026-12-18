@@ -10,9 +10,10 @@
 -- `receipt_url` is added by the sender. The event id is deterministic and the unique key
 -- (org_id, event id) of `outbox_events` makes a repeat store nothing.
 --
--- SECURITY DEFINER: the writers of the ledger run as the app, the worker or the owner, and none of
--- them may write the outbox directly. The function takes no argument, reads the row that fired it
--- and nothing else, and has a fixed search_path.
+-- SECURITY DEFINER: the writers of the ledger run as the app, the worker or the owner, and this one
+-- path stores the events of the ledger whoever wrote the row (the grants of `enqueueEvent` on the
+-- outbox are unchanged here). The function takes no argument, reads the row that fired it and
+-- nothing else, fails closed on any other table, and has a fixed search_path.
 CREATE FUNCTION webhook_event_from_ledger() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -41,13 +42,16 @@ BEGIN
     act := NEW.action_id;
     st := NEW.to_status;
     occurred := NEW.occurred_at;
-  ELSE
+  ELSIF TG_TABLE_NAME = 'actions' THEN
     -- actions: only an action decided REQUIRE_APPROVAL, the row that asks for a person
     typ := 'action.approval_requested';
     eid := 'approval:' || NEW.id::text;
     act := NEW.id;
     st := 'PENDING';
     occurred := NEW.created_at;
+  ELSE
+    RAISE EXCEPTION 'webhook_event_from_ledger is a trigger of action_events and actions only'
+      USING ERRCODE = 'invalid_parameter_value';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM public.webhook_endpoints w
@@ -55,7 +59,7 @@ BEGIN
     RETURN NULL;
   END IF;
   IF TG_TABLE_NAME = 'action_events' THEN
-    SELECT a.type INTO a_type FROM public.actions a WHERE a.id = act;
+    SELECT a.type INTO a_type FROM public.actions a WHERE a.id = act AND a.org_id = NEW.org_id;
   ELSE
     a_type := NEW.type;
   END IF;
@@ -68,7 +72,7 @@ BEGIN
       'action_id', act,
       'action_type', a_type,
       'state', st), at)
-    ON CONFLICT DO NOTHING
+    ON CONFLICT (org_id, ((event ->> 'id'))) DO NOTHING
     RETURNING id INTO ev;
   IF ev IS NULL THEN
     RETURN NULL;

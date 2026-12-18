@@ -33,7 +33,7 @@ import { createOrg, createUser } from "./fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
 const kek = kekFromBytes(randomBytes(32));
-type K = "A" | "B" | "C" | "D";
+type K = "A" | "B" | "C" | "D" | "E";
 
 describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)", () => {
   let pgx: FreshPostgres;
@@ -152,7 +152,7 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
-    for (const k of ["A", "B", "C", "D"] as const) {
+    for (const k of ["A", "B", "C", "D", "E"] as const) {
       const id = await createOrg(pgx.admin, `Org ${k}`);
       ten[k] = await withOrg(app, id, (tx) => tenant(tx, `Org ${k}`, 40, id));
       // Org D has a policy (version 1): an action it decides ALLOW or DENY names that version.
@@ -171,6 +171,11 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
     await endpoint("A", "a-off", ["action.authorization", "action.execution"], false);
     await endpoint("B", "b-auth", ["action.authorization"]);
     await endpoint("D", "d-auth-appr", ["action.authorization", "action.approval_requested"]);
+    // Org E: the one endpoint that lists the type is switched off, the active one lists another
+    // type, and a legacy "*" endpoint (§2.2: a new type reaches no endpoint that did not name it).
+    await endpoint("E", "e-off", ["action.authorization"], false);
+    await endpoint("E", "e-verif", ["action.verification"]);
+    await endpoint("E", "e-star", ["*"]);
     // Org C has no endpoint at all.
   });
   afterAll(async () => {
@@ -181,6 +186,11 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
     const [a, c] = [await newAction("A"), await newAction("C")];
     await withOrg(app, ten.A.org, (tx) => authorize(tx, ten.A, a));
     await withOrg(app, ten.C.org, (tx) => authorize(tx, ten.C, c));
+    const e = await newAction("E");
+    await withOrg(app, ten.E.org, (tx) => authorize(tx, ten.E, e));
+    // Org E has no active endpoint that lists the type: nothing is stored, even for "*".
+    expect(await stored("E", [e.id])).toEqual([]);
+    expect(await deliveries("E", [e.id])).toEqual([]);
     expect(await stored("C", [c.id])).toEqual([]);
     expect(await deliveries("C", [c.id])).toEqual([]);
     const events = await stored("A", [a.id]);
@@ -268,15 +278,32 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
         move(tx, ten.A.org, a.id, "execution", "DISPATCHING", exec),
       );
       if (verif !== null) await verify(a.id, verif);
-      const got = await queryRows<{ type: string; state: string }>(
+      // The whole body of every stored event: the id is the ledger row's, the time is the row's own.
+      const ledger = await queryRows<{ id: string; axis: string; to_status: string; at: string }>(
         pgx.admin,
-        sql`select event ->> 'type' as type, event ->> 'state' as state from outbox_events
-             where event ->> 'action_id' = ${a.id} order by created_at, id`,
+        sql`select id::text, axis, to_status,
+                   to_char(occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at
+              from action_events where action_id = ${a.id}::uuid and to_status <> all (array['QUEUED', 'DISPATCHING'])
+             order by seq`,
       );
-      expect(got).toEqual([
-        { type: "action.authorization", state: "AUTHORIZED" },
-        { type: "action.execution", state: exec },
-        ...(verif === null ? [] : [{ type: "action.verification", state: verif }]),
+      const body = (r: { id: string; axis: string; to_status: string; at: string }) => ({
+        schema: "levyrail.webhook.v1",
+        id: `${r.axis}:${r.id}`,
+        type: `action.${r.axis}`,
+        occurred_at: r.at,
+        action_id: a.id,
+        action_type: "cms.publish_post",
+        state: r.to_status,
+      });
+      const got = await queryRows<{ event: Record<string, unknown> }>(
+        pgx.admin,
+        sql`select event from outbox_events where event ->> 'action_id' = ${a.id} order by created_at, id`,
+      );
+      expect(got.map((g) => g.event)).toEqual(ledger.map(body));
+      expect(got.map((g) => [g.event["type"], g.event["state"]])).toEqual([
+        ["action.authorization", "AUTHORIZED"],
+        ["action.execution", exec],
+        ...(verif === null ? [] : [["action.verification", verif]]),
       ]);
     }
     // QUEUED, DISPATCHING and NOT_CHECKED are not on the list: nothing is stored for them.
@@ -357,7 +384,16 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
       "action.approval_requested",
       "action.authorization",
     ]);
-    expect(got.find((g) => g.event["type"] === "action.approval_requested")?.event).toMatchObject({
+    const [created] = await queryRows<{ at: string }>(
+      pgx.admin,
+      sql`select to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at
+            from actions where id = ${row?.id ?? ""}::uuid`,
+    );
+    expect(got.find((g) => g.event["type"] === "action.approval_requested")?.event).toEqual({
+      schema: "levyrail.webhook.v1",
+      id: `approval:${row?.id ?? ""}`,
+      occurred_at: created?.at,
+      action_type: "cms.publish_post",
       type: "action.approval_requested",
       state: "PENDING",
       action_id: row?.id,
@@ -392,5 +428,28 @@ describePg("the ledger writes the webhook events (real Postgres, ADR-028 §2.2)"
       }),
     ).rejects.toThrow();
     expect(await stored("A", [a.id])).toEqual([]);
+  });
+
+  it("AC-E2: the two triggers exist, are enabled and call the one function, so a writer that is not in a list still stores its event", async () => {
+    const rows = await queryRows<{ tbl: string; name: string; enabled: string; fn: string }>(
+      pgx.admin,
+      sql`select c.relname as tbl, t.tgname as name, t.tgenabled as enabled, p.proname as fn
+            from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
+           where p.proname = 'webhook_event_from_ledger' and not t.tgisinternal order by 1, 2`,
+    );
+    expect(rows).toEqual([
+      {
+        tbl: "action_events",
+        name: "action_events_webhook",
+        enabled: "O",
+        fn: "webhook_event_from_ledger",
+      },
+      {
+        tbl: "actions",
+        name: "actions_webhook_approval",
+        enabled: "O",
+        fn: "webhook_event_from_ledger",
+      },
+    ]);
   });
 });
