@@ -225,6 +225,9 @@ describePg("connector_read port: Mailchimp (real Postgres, fake Mailchimp)", () 
     expect(site.seen[0]?.headers.authorization).toBe(`Basic ${basic}`);
   });
 
+  // Spec §9's "a list removed between prepare and read" takes the same path: no function changes
+  // a live account's stored list today (a person reconnects), so the read only ever sees the list
+  // as stored, and an audience off it is refused here whatever the reason.
   it("an audience that is not on the org's stored list is account_mismatch, and nothing is sent (both orgs)", async () => {
     // B's audience named by A, A's by B, and one on no list at all.
     for (const [t, list] of [
@@ -261,6 +264,29 @@ describePg("connector_read port: Mailchimp (real Postgres, fake Mailchimp)", () 
     expect(site.seen).toEqual([]);
   });
 
+  it("a request of another operation is refused before anything is sent", async () => {
+    const s = await started(a, "c0ffee0006");
+    const other = { ...req(s, "a1b2c3d4e5"), operation: "list" } as unknown as ConnectorReadRequest;
+    expect(await call(a, other)).toEqual({ result: "unavailable", code: "account_mismatch" });
+    expect(site.seen).toEqual([]);
+  });
+
+  it("an action of the other org is read_failed with nothing sent: A's port never reads for B's action, nor B's for A's", async () => {
+    const ofA = await started(a, "c0ffee0007");
+    const ofB = await started(b, "c0ffee0007");
+    expect(await call(a, req(ofB, "a1b2c3d4e5"))).toEqual({
+      result: "unavailable",
+      code: "read_failed",
+    });
+    expect(await call(b, req(ofA, "b1b2b3b4b5"))).toEqual({
+      result: "unavailable",
+      code: "read_failed",
+    });
+    expect(site.seen).toEqual([]);
+  });
+
+  // §4 asks for the error body; `boundedGet` does not read a non-2xx body, so the code is decided by
+  // the status alone (to confirm, see the PR): the crossing bodies below pin that rule.
   it("404 is no campaign (item_not_found); 401 is the key (no_credential); 403 and a redirect are read_failed; 5xx is provider_unavailable", async () => {
     const path = `/3.0/campaigns/c0ffee0003?fields=${FIELDS}`;
     const s = await started(a, "c0ffee0003");
@@ -272,7 +298,9 @@ describePg("connector_read port: Mailchimp (real Postgres, fake Mailchimp)", () 
     });
     const cases: [Parameters<typeof site.routes.set>[1], string][] = [
       [{ status: 401, json: { title: "API Key Invalid" } }, "no_credential"],
+      [{ status: 401, json: { title: "Resource Not Found" } }, "no_credential"],
       [{ status: 403, json: { title: "Forbidden" } }, "read_failed"],
+      [{ status: 403, json: { title: "API Key Invalid" } }, "read_failed"],
       [{ status: 503, json: {} }, "provider_unavailable"],
       [{ redirect: `https://${HOST.b}${path}` }, "read_failed"],
     ];
@@ -306,10 +334,15 @@ describePg("connector_read port: Mailchimp (real Postgres, fake Mailchimp)", () 
   it("no live account is no_credential with nothing sent; A's revoked account does not reach B's", async () => {
     const s = await started(a, "c0ffee0005");
     await revokeConnectorAccount(pgx.app, a.org, { userId: a.user, accountId: accountA });
-    expect(await call(a, req(s, "a1b2c3d4e5"))).toEqual({
-      result: "unavailable",
-      code: "no_credential",
-    });
-    expect(site.seen).toEqual([]);
+    try {
+      expect(await call(a, req(s, "a1b2c3d4e5"))).toEqual({
+        result: "unavailable",
+        code: "no_credential",
+      });
+      expect(site.seen).toEqual([]);
+    } finally {
+      // A test added after this one finds A connected again.
+      accountA = await connect(a, HOST.a, SECRET.a, LISTS.a);
+    }
   });
 });
