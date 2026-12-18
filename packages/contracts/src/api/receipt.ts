@@ -295,7 +295,10 @@ const ConnectorReadEvidence = z
       .regex(/^[A-Z]{3}$/)
       .nullable(),
     created_at: OutRfc3339.nullable(),
-    /** Notion: when the page was last edited (to the minute); Webflow: when the item was last published. */
+    /**
+     * Notion: when the page was last edited (to the minute); Webflow: when the item was last
+     * published; a Shopify unpublish (ADR-020 A2): the time of its latest `unpublished` event.
+     */
     last_edited_time: OutRfc3339.nullable(),
     /** Slack: when the message was posted. */
     posted_at: OutRfc3339.nullable(),

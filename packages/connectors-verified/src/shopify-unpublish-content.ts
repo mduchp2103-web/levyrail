@@ -165,7 +165,10 @@ const evidence = (
   // (ADR-020 §3.2, migration 0148), so it never takes its original's key.
   // Shopify gives times with the shop's offset: one instant has one spelling here, in UTC, so the
   // key and the receipt's time (`Z` only) never depend on the shop's zone.
-  object_id: o === null || o.unpublished_at === null ? null : `${o.id}@${utc(o.unpublished_at)}`,
+  // With no unpublish event (a mismatch or `no_unpublish_event`), the bare id still names the
+  // object read, as a pass or a mismatch must; it never equals a pass key, which always has `@`.
+  object_id:
+    o === null ? null : o.unpublished_at === null ? o.id : `${o.id}@${utc(o.unpublished_at)}`,
   object_status:
     o === null ? null : (o.status ?? (o.published_at === null ? "hidden" : "published")),
   last_edited_time: o === null || o.unpublished_at === null ? null : utc(o.unpublished_at),
@@ -176,6 +179,9 @@ const evidence = (
 const second = (iso: unknown): number => Math.floor(parseTime(iso) / 1000);
 /** Only for a time `wellFormed` already checked. */
 const utc = (iso: string): string => new Date(parseTime(iso)).toISOString();
+/** A time whose UTC form is RFC 3339: a four-digit year, 0001 to 9999. */
+const rfcTime = (iso: string): boolean =>
+  isTime(iso) && /^(?!0000)\d{4}-/.test(new Date(parseTime(iso)).toISOString());
 /** Shopify's product statuses; anything else is a broken answer (and the receipt's status pattern). */
 const PRODUCT_STATUS: readonly string[] = ["active", "draft", "archived", "unlisted"];
 
@@ -198,8 +204,8 @@ const validPlan = (
 const wellFormed = (o: ShopifyContentStateObject, kind: Kind): boolean =>
   typeof o.id === "string" &&
   DIGITS.test(o.id) &&
-  (o.unpublished_at === null || isTime(o.unpublished_at)) &&
-  (o.published_at === null || isTime(o.published_at)) &&
+  (o.unpublished_at === null || rfcTime(o.unpublished_at)) &&
+  (o.published_at === null || rfcTime(o.published_at)) &&
   (kind === "product"
     ? typeof o.status === "string" && PRODUCT_STATUS.includes(o.status) && o.blog_id === null
     : o.status === null && typeof o.blog_id === "string" && DIGITS.test(o.blog_id));
@@ -231,8 +237,8 @@ export function judgeShopifyUnpublished(
   if (read.truncated) return unknown("read_truncated");
   if (read.objects.length === 0) return unknown("item_not_found");
   const [o] = read.objects;
-  if (o === undefined || read.objects.length > 1 || !wellFormed(o, p.kind))
-    return unknown("malformed");
+  // `null` included: a broken answer is `unknown`, never a thrown error
+  if (o == null || read.objects.length > 1 || !wellFormed(o, p.kind)) return unknown("malformed");
   const token = second(read.context.token_issued_at);
   // An unreadable token time proves nothing about when the change was made (#1053, hard rule 6).
   if (!Number.isFinite(token)) return unknown("invalid_plan");

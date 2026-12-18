@@ -294,7 +294,7 @@ describe("what a read proves (ADR-020 §3.2)", () => {
       expect(r.evidence).toMatchObject({
         verdict: "unknown",
         error: "no_unpublish_event",
-        object_id: null,
+        object_id: o.id,
         last_edited_time: null,
       });
     }
@@ -361,6 +361,25 @@ describe("what a read proves (ADR-020 §3.2)", () => {
     });
   });
 
+  it("a mismatch with no unpublish event names the object by its bare id, never null", () => {
+    // the agent never unpublished: still active and published, and Shopify lists no event
+    const live = {
+      ...DRAFT,
+      status: "active",
+      published_at: "2026-12-01T09:00:00Z",
+      unpublished_at: null,
+    };
+    const r = judge(productPlan(), answer([live]));
+    expect(r.result).toBe("fail");
+    expect(r.evidence).toMatchObject({ verdict: "mismatch", failed: "status", object_id: "7001" });
+    const other = judge(productPlan(), answer([{ ...live, id: "7002" }]));
+    expect(other.evidence).toMatchObject({ failed: "wrong_parent", object_id: "7002" });
+    const silent = judge(productPlan(), answer([{ ...DRAFT, unpublished_at: null }]));
+    expect(silent.evidence).toMatchObject({ error: "no_unpublish_event", object_id: "7001" });
+    // a pass key always holds the event time, so it never equals a bare id
+    expect(judge(productPlan(), answer([DRAFT])).evidence.object_id).toContain("@");
+  });
+
   it("a malformed answer is unknown, never a verdict", () => {
     const cases: [unknown, unknown, string][] = [
       [productPlan(), [DRAFT, DRAFT], "two objects"],
@@ -374,6 +393,11 @@ describe("what a read proves (ADR-020 §3.2)", () => {
       [productPlan(), [{ ...DRAFT, blog_id: "55" }], "product with a blog"],
       [articlePlan(), [{ ...HIDDEN, status: "draft" }], "article with a status"],
       [articlePlan(), [{ ...HIDDEN, blog_id: null }], "article without a blog"],
+      [productPlan(), [null], "a null object"],
+      // a time whose UTC form leaves years 0001 to 9999 has no RFC 3339 spelling for the key
+      [productPlan(), [{ ...DRAFT, unpublished_at: "9999-12-31T23:59:59-23:00" }], "year 10000"],
+      [productPlan(), [{ ...DRAFT, unpublished_at: "0000-01-01T00:00:00+01:00" }], "year -1"],
+      [productPlan(), [{ ...DRAFT, published_at: "0000-06-01T00:00:00Z" }], "year 0"],
     ];
     for (const [plan, objects, why] of cases) {
       const r = judge(plan, answer(objects as unknown[]));
