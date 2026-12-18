@@ -1,7 +1,8 @@
 // REAL POSTGRES: migration 0145 (ADR-020 §2.2 items 1-2, §2.3; §5 tests 3 (scope part), 4-7 and
 // 12; §6 item 1). An undo is checked against its original at insert:
 // - the original, read FOR UPDATE, has execution SUCCEEDED and is not an undo itself;
-// - the undo's agent, key, execution mode, target kind and site equal the original's;
+// - the undo's agent, key, execution mode, target kind and site equal the original's (and its
+//   sandbox flag, which the key implies, 0090);
 // - an undo is never ALLOW;
 // - at most one live undo per original (actions_one_live_undo), also under concurrency.
 // The columns, the key namespace and the same-org check (0144) are in undo-columns.

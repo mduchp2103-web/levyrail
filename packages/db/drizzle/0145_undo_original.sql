@@ -19,6 +19,8 @@ DECLARE
 BEGIN
   SELECT * INTO o FROM public.actions a
    WHERE a.id = NEW.undoes_action_id AND a.org_id = NEW.org_id
+   -- FOR UPDATE as ADR-020 §2.2 names it: it also holds back rows that reference the original
+   -- (their FOR KEY SHARE), so the propose transaction stays short.
    FOR UPDATE;
   IF NOT FOUND THEN
     PERFORM public.reject_cross_org('undoes_action_id');
