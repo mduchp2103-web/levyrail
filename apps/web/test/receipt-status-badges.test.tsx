@@ -38,7 +38,7 @@ describe("receipt page: the three states as badges (C12 components)", () => {
       ({
         ...r,
         execution: { ...r.execution, status: "SUCCEEDED" },
-        verification: { status: "VERIFIED", results: [] },
+        verification: { ...r.verification, status: "VERIFIED", results: [] },
       }) as ActionReceipt;
     render(<ReceiptPage api={signedIn(ORG_A, unbacked)} id={ACTION_A1} />);
     await screen.findByRole("region", { name: "Execution" });
