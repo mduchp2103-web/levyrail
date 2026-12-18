@@ -350,7 +350,7 @@ export const Problem = z
     rows: z.number().int().nonnegative().optional(),
     /** Of an `insufficient_role` only: the least role the route needs (ADR-017 §2.2, spec §6.3b). */
     required_role: z.enum(["viewer", "approver", "admin", "owner"]).optional(),
-    /** Of a `not_undoable` only: why the action cannot be undone (ADR-020 §3.4); the API always sets it. */
+    /** Of a `not_undoable` only, and always there: why the action cannot be undone (ADR-020 §3.4). */
     reason: z.enum(NOT_UNDOABLE_REASONS).optional(),
   })
   .strict()
@@ -388,11 +388,11 @@ export const Problem = z
         path: ["required_role"],
         message: "required_role is a member of an insufficient_role only",
       });
-    if (p.reason !== undefined && p.code !== "not_undoable")
+    if ((p.reason !== undefined) !== (p.code === "not_undoable"))
       ctx.addIssue({
         code: "custom",
         path: ["reason"],
-        message: "reason is a member of a not_undoable only",
+        message: "reason is a member of a not_undoable, and a not_undoable has one",
       });
     const def = PROBLEMS[p.code];
     if (p.type !== PROBLEM_BASE + p.code)

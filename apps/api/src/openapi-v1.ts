@@ -393,7 +393,7 @@ const PROBLEM: Json = {
       type: "string",
       enum: [...api.NOT_UNDOABLE_REASONS],
       description:
-        "Of a `not_undoable`: why the action cannot be undone (ADR-020 §3.4; spec §4.1b). The API always sets it.",
+        "Of a `not_undoable`, and always there: why the action cannot be undone (ADR-020 §3.4; spec §4.1b).",
     },
     rows: {
       type: "integer",
@@ -806,7 +806,7 @@ const DEFS: readonly Def[] = [
       "409":
         "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked, wallet_not_registered, wallet_recipient_not_allowed, wallet_limit_exceeded (an `x402.payment` only; `limit` names which limit, spec §4.14) or policy_changed (the org's policy changed while proposing: send it again)",
       "422":
-        "invalid_expiry, unknown_action_type, invalid_payload (also for a reverse type of ADR-020 §3.1, which is proposed only through `POST /v1/actions/{id}/undo`: `undo_only_type`), budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16)",
+        "invalid_expiry, unknown_action_type, invalid_payload, budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16)",
       "429": "rate_limited or quota_exceeded",
       "502": "cms_unavailable",
     },

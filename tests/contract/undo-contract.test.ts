@@ -33,17 +33,14 @@ describe("the problem codes of an undo (ADR-020 §3.1, §3.4)", () => {
     expect(PROBLEMS.target_busy).toMatchObject({ status: 409, retryable: false });
   });
 
-  it("undo_only_type is no problem code of its own: it is an invalid_payload (ADR-020 §3.1)", () => {
-    expect(Object.keys(PROBLEMS)).not.toContain("undo_only_type");
-  });
-
   it("the reasons are the closed list of §3.4, in its order", () => {
     expect([...api.NOT_UNDOABLE_REASONS]).toEqual(REASONS);
   });
 
-  it("a not_undoable carries one of the reasons, and no other value", () => {
+  it("a not_undoable carries one of the reasons, and needs one", () => {
     for (const reason of REASONS)
       expect(Problem.safeParse(problem("not_undoable", { reason })).success, reason).toBe(true);
+    expect(Problem.safeParse(problem("not_undoable")).success).toBe(false);
     expect(Problem.safeParse({ ...problem("not_undoable"), reason: "other" }).success).toBe(false);
   });
 
@@ -181,12 +178,6 @@ describe("the OpenAPI operation undoAction", () => {
     const summary = (req?.properties as Record<string, { description?: string }>).summary;
     expect(summary?.description).toContain("one line");
     expect(summary?.description).not.toContain("except a line feed or a tab");
-  });
-
-  it("names undo_only_type on propose", () => {
-    const propose = paths["/v1/actions"]?.post as Obj;
-    const text = String((propose.responses as Record<string, Obj>)["422"]?.description);
-    expect(text).toContain("undo_only_type");
   });
 });
 

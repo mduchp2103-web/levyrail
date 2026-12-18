@@ -716,13 +716,13 @@ The fingerprint of a proposal, for the `Idempotency-Key`, is the hash of
 `delegated`). `expires_at` is **not** in it: the same key with another `expires_at` is a `200`
 replay of the original action, never a `409`.
 
-| Status    | Code                                                                                                                                                                             |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                                                   |
-| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                                                    |
-| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again)                                 |
-| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                                                           |
-| 422       | `unknown_action_type`, `invalid_payload` (also `undo_only_type`, §4.1b), `budget_unavailable` (no budget in that currency), `invalid_expiry`; `sandbox_type_unsupported` (§4.16) |
+| Status    | Code                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                    |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                     |
+| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again)  |
+| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                            |
+| 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`; `sandbox_type_unsupported` (§4.16) |
 
 ### 4.1b `POST /v1/actions/{id}/undo` — propose the undo of an action (`planned`, ADR-020)
 
@@ -753,9 +753,8 @@ stored evidence (ADR-020 §3.1), never taken from the request.
 `policy.decision` is `REQUIRE_APPROVAL`, or `DENY` when the policy denies it. An undo is never
 allowed without a person's approval (ADR-020 §2.4).
 
-A reverse type (`cms.unpublish_post`, and those of ADR-020 §3.2) is accepted only here.
-`POST /v1/actions` with one answers `422 invalid_payload`, for the reason `undo_only_type`
-(ADR-020 §3.1).
+A reverse type (`cms.unpublish_post`, and those of ADR-020 §3.2) is accepted only here; how
+`POST /v1/actions` refuses one is written with the first reverse type (ADR-020 §3.1).
 
 | Status    | Code                                                                                                                                                                                                                              |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -773,13 +772,13 @@ delegated original: `agent_must_propose`); then the original, in the order of AD
 
 **`reason` of `409 not_undoable`** (ADR-020 §3.4), a closed list:
 
-| `reason`                  | When                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------- |
-| `execution_not_succeeded` | The original did not execute with `SUCCEEDED` (failed, unknown, or never started).                |
-| `is_undo`                 | The original is itself an undo.                                                                   |
-| `type_has_no_undo`        | The original's type has no reverse (ADR-020 §3.3: money moved, a sent e-mail, `http.request`, …). |
-| `no_known_target`         | Levyrail has no stored evidence of the object to reverse.                                         |
-| `agent_must_propose`      | A person asked to undo a delegated original; only its agent can execute the undo.                 |
+| `reason`                  | When                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `execution_not_succeeded` | The original did not execute with `SUCCEEDED` (failed, unknown, or never started).                                                                                                                                                                                                                                    |
+| `is_undo`                 | The original is itself an undo.                                                                                                                                                                                                                                                                                       |
+| `type_has_no_undo`        | The original's type has no reverse (ADR-020 §3.3: money moved, a sent e-mail, `http.request`, …).                                                                                                                                                                                                                     |
+| `no_known_target`         | Levyrail has no stored evidence of the object to reverse: for a managed original, an independent read that found the post published, with its version; for a delegated one, an object id whose read passed the identity and time checks (ADR-020 §2.2 item 5). An original whose content was erased answers this too. |
+| `agent_must_propose`      | A person asked to undo a delegated original; only its agent can execute the undo.                                                                                                                                                                                                                                     |
 
 **What the undo's receipt says** (ADR-020 §3.6): "reverses action <id>" and its own verification.
 It never says the original did not happen, and the original's receipt is unchanged. The undo's

@@ -1344,7 +1344,7 @@ export interface components {
             /** @description Of a `wallet_limit_exceeded`: which limit the payment broke, `per_payment`, `per_day` or `per_month`. */
             limit?: string;
             /**
-             * @description Of a `not_undoable`: why the action cannot be undone (ADR-020 §3.4; spec §4.1b). The API always sets it.
+             * @description Of a `not_undoable`, and always there: why the action cannot be undone (ADR-020 §3.4; spec §4.1b).
              * @enum {string}
              */
             reason?: "execution_not_succeeded" | "is_undo" | "type_has_no_undo" | "no_known_target" | "agent_must_propose";
@@ -3508,7 +3508,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description invalid_expiry, unknown_action_type, invalid_payload (also for a reverse type of ADR-020 §3.1, which is proposed only through `POST /v1/actions/{id}/undo`: `undo_only_type`), budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16) */
+            /** @description invalid_expiry, unknown_action_type, invalid_payload, budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16) */
             422: {
                 headers: {
                     [name: string]: unknown;
