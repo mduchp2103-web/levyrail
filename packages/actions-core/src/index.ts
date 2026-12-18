@@ -5,6 +5,7 @@ export * from "./registry.js";
 export * from "./adapters/custom.js";
 export * from "./adapters/http-request.js";
 export * from "./adapters/cms-publish.js";
+export * from "./adapters/cms-unpublish.js";
 export * from "./policy.js";
 export * from "./execution-token.js";
 export * from "./policy-preview.js";
