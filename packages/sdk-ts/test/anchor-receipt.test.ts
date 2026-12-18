@@ -227,6 +227,11 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
     expect(
       (await verifyReceiptAnchors(receipt, MAIN, trust(f, two))).signatures[0]?.chains[0]?.result,
     ).toBe("anchored");
+    // the first that is not wrong_sender stands: a later address never overwrites it (review S5)
+    expect(
+      (await verifyReceiptAnchors(receipt, MAIN, trust(f, [...two].reverse()))).signatures[0]
+        ?.chains[0]?.result,
+    ).toBe("anchored");
     const none = [{ address: OTHER_ADDR, from: "2026-12-01T00:00:00Z" }];
     expect(
       (await verifyReceiptAnchors(receipt, MAIN, trust(f, none))).signatures[0]?.chains[0]?.result,
@@ -576,6 +581,124 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
       g.signatures[0]?.chains,
     ]).toEqual(["invalid_signature", "included", []]);
     expect(methods).toEqual([]);
+  });
+
+  it("raises nothing from an anchor over another payload (Python review S1)", async () => {
+    const receipt = await anchored(byName("v1 by a revoked key anchored, v2 valid").receipt, [1]);
+    const f = baseRpc((receipt.anchors as unknown[])[0], "2026-12-05T00:00:00Z");
+    const a = await verifyReceiptAnchors(receipt, MAIN, trust(f));
+    expect([a.signatures[0]?.signature, a.signatures[0]?.existed_by]).toEqual([
+      "key_revoked",
+      null,
+    ]);
+    expect(a.signatures[1]?.chains[0]?.result).toBe("anchored");
+  });
+
+  it("never reads for a proof that is not included (Python review S2)", async () => {
+    const receipt = await anchored(revoked, [0]);
+    const first = (receipt.anchors as Record<string, unknown>[])[0];
+    const good = baseRpc(first, "2026-12-05T00:00:00Z");
+    let calls = 0;
+    const counted: typeof fetch = (url, init) => {
+      calls += 1;
+      return good(url, init);
+    };
+    const bad = { ...receipt, anchors: [{ ...first, salt: "ff".repeat(32) }] };
+    const s = (await verifyReceiptAnchors(bad, MAIN, trust(counted))).signatures[0];
+    expect([s?.proof?.result, s?.chains, s?.signature]).toEqual([
+      "not_included",
+      [],
+      "key_revoked",
+    ]);
+    expect(calls).toBe(0);
+  });
+
+  it("neither raises nor lends from a block exactly at an untrusted_from (Python review S3)", async () => {
+    const both = byName("valid beside revoked anchored: valid").receipt;
+    const receipt = await anchored(both, [1]);
+    const early = [{ address: ADDR, from: "2026-11-01T00:00:00Z" }];
+    const at = (t: string) => baseRpc((receipt.anchors as unknown[])[0], t);
+    // a valid lender at exactly the revoked row's untrusted_from (2026-12-10)
+    const a = await verifyReceiptAnchors(receipt, MAIN, trust(at("2026-12-10T00:00:00Z"), early));
+    expect(a.signatures[0]?.signature).toBe("key_revoked");
+    // a revoked lender at exactly its own untrusted_from (2026-12-01)
+    const second = (both["signatures"] as { kid: string }[])[1]?.kid;
+    const keys = (MAIN as { keys: Record<string, unknown>[] }).keys.map((k) =>
+      k["kid"] === second
+        ? {
+            ...k,
+            status: "revoked",
+            untrusted_from: "2026-12-01T00:00:00.000Z",
+            revoked_at: "2026-12-20T00:00:00.000Z",
+          }
+        : k,
+    );
+    const jwks = { ...(MAIN as Record<string, unknown>), keys };
+    const b = await verifyReceiptAnchors(receipt, jwks, trust(at("2026-12-01T00:00:00Z"), early));
+    expect(b.signatures.map((s) => s.signature)).toEqual(["key_revoked", "key_revoked"]);
+  });
+
+  it("reads again for another record, transaction or window (Python review S4)", async () => {
+    const both = byName("valid beside revoked anchored: valid").receipt;
+    const made = await anchored(both, [0, 1]);
+    const [a0, first1] = made.anchors as Record<string, unknown>[];
+    const good = baseRpc(a0, "2026-12-05T00:00:00Z");
+    const methods: string[] = [];
+    const counted: typeof fetch = (url, init) => {
+      methods.push((JSON.parse(init?.body as string) as { method: string }).method);
+      return good(url, init);
+    };
+    // another period under the same transaction
+    const a1 = { ...first1, period: "2026-12-03" };
+    const p = await verifyReceiptAnchors({ ...made, anchors: [a0, a1] }, MAIN, trust(counted));
+    expect(p.signatures.map((s) => s.chains[0]?.result)).toEqual(["anchored", "wrong_data"]);
+    expect(methods.filter((m) => m === "eth_getTransactionByHash")).toHaveLength(2);
+    // another root of the same size under the same transaction and period
+    const sigs = both["signatures"] as { jws: string; kid: string; receipt_version: number }[];
+    const leaves = await Promise.all(
+      Array.from({ length: 16 }, (_, i) => {
+        const s = sigs[i];
+        return s === undefined
+          ? leafHash(ascii(`other filler ${String(i)}`))
+          : leafHash(new Uint8Array([...Buffer.from(salt(i), "hex"), ...ascii(s.jws)]));
+      }),
+    );
+    const r1 = {
+      ...first1,
+      path: (await inclusionPath(1, leaves)).map(hex),
+      root: hex(await treeHash(leaves)),
+    };
+    expect(r1.root).not.toBe(a0?.["root"]);
+    const r = await verifyReceiptAnchors({ ...made, anchors: [a0, r1] }, MAIN, trust(good));
+    expect(r.signatures.map((s) => [s.proof?.result, s.chains[0]?.result])).toEqual([
+      ["included", "anchored"],
+      ["included", "wrong_data"],
+    ]);
+    // the same record under another transaction the RPC does not know
+    const TX1 = `0x${"ce".repeat(32)}`;
+    const t1 = {
+      ...first1,
+      chains: (first1?.["chains"] as Record<string, unknown>[]).map((c) => ({ ...c, tx: TX1 })),
+    };
+    const t = await verifyReceiptAnchors({ ...made, anchors: [a0, t1] }, MAIN, trust(good));
+    expect(t.signatures[0]?.chains[0]?.result).toBe("anchored");
+    expect(t.signatures[1]?.chains[0]?.result).not.toBe("anchored");
+    // one address in two windows that differ only in until, or only in from
+    const one = await anchored(revoked, [0]);
+    const f = baseRpc((one.anchors as unknown[])[0], "2026-12-05T00:00:00Z");
+    for (const windows of [
+      [
+        { address: ADDR, from: "2026-12-01T00:00:00Z", until: "2026-12-03T00:00:00Z" },
+        { address: ADDR, from: "2026-12-01T00:00:00Z" },
+      ],
+      [
+        { address: ADDR, from: "2026-12-06T00:00:00Z" },
+        { address: ADDR, from: "2026-12-01T00:00:00Z" },
+      ],
+    ]) {
+      const w = await verifyReceiptAnchors(one, MAIN, trust(f, windows));
+      expect(w.signatures[0]?.chains[0]?.result, JSON.stringify(windows)).toBe("anchored");
+    }
   });
 
   it("gives results for a receipt out of form, never a throw", async () => {
