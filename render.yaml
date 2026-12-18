@@ -223,6 +223,19 @@ services:
       # no webhook. docs/runbook/pii-key.md.
       - key: LEVYRAIL_PII_KEK
         sync: false
+      # The chat verifiers' read keys (ADR-029 §2, ADR-030 §2; docs/runbook/discord.md, docs/runbook/teams.md): the
+      # Discord bot's token and user id, and the Teams verifier app's client id and secret. SECRETS (the token and
+      # the secret), typed by hand on this service ONLY, never the API, MCP, migrate, web, probe or backup. A pair
+      # is set together or not at all (the worker stops at start-up on half a pair); unset: that reader is off and
+      # every read of that connector ends `no_credential`. Never a value in git.
+      - key: LEVYRAIL_DISCORD_BOT_TOKEN
+        sync: false
+      - key: LEVYRAIL_DISCORD_BOT_USER_ID
+        sync: false
+      - key: LEVYRAIL_TEAMS_CLIENT_ID
+        sync: false
+      - key: LEVYRAIL_TEAMS_CLIENT_SECRET
+        sync: false
       # The Google client of the Search Console connect button, the same pair as on levyrail-api (ADR-011b
       # §2.2: the one OAuth pair that also reaches the worker). Unset: every Search Console read ends
       # `no_credential`; one without the other stops the worker's start-up.
