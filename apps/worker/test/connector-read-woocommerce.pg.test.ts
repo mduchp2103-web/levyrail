@@ -384,6 +384,28 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
     });
   });
 
+  it("an order the store does not have is item_not_found in both orgs, with or without a reported id; its refunds are not read (#1697)", async () => {
+    site.routes.set(`${SHOP} ${API}/orders/1001?_fields=id,currency`, noOrder);
+    for (const [t, key] of [
+      [a, KEY.aShop],
+      [b, KEY.bShop],
+    ] as const) {
+      for (const id of ["77", null]) {
+        site.seen.length = 0;
+        const s = await started(t, id);
+        const r = await call(t, refundReq(s));
+        expect(r).toEqual({ result: "unavailable", code: "item_not_found" });
+        expect(judgeConnectorRead(refundReq(s).params, r)).toMatchObject({
+          result: "unknown",
+          evidence: { error: "item_not_found" },
+        });
+        expect(site.seen.map((x) => [x.host, x.headers.authorization])).toEqual([
+          [SHOP, basic(key)],
+        ]);
+      }
+    }
+  });
+
   it("the order's currency is the refund's: another currency is a mismatch", async () => {
     const s = await started(a, "77");
     order(SHOP, "1001", "USD");
