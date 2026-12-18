@@ -56,6 +56,22 @@ describe("AC-C1: bounds, refused and never clamped", () => {
     }
   });
 
+  it("hosts: the bound comes before any copy: a huge sparse array is out of bounds at once (Codex S1 on #1536)", () => {
+    for (const t of withHosts) {
+      const started = Date.now();
+      expect(errors(render(t.id, { hosts: new Array(2 ** 32 - 1) })), t.id).toEqual([
+        { param: "hosts", reason: "out_of_bounds" },
+      ]);
+      expect(Date.now() - started, t.id).toBeLessThan(1000);
+    }
+    // a sparse array within the bound is still read hole by hole: a hole is an invalid host
+    const holed = new Array<unknown>(2);
+    holed[1] = "ok.example.com";
+    expect(errors(render("wordpress-ask-first.v1", { hosts: holed }))).toEqual([
+      { param: "hosts", reason: "invalid_host", index: 0 },
+    ]);
+  }, 5000);
+
   it("hosts: a repeat is a duplicate, at the index of the repeat", () => {
     for (const t of withHosts)
       expect(
