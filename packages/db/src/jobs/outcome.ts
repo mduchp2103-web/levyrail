@@ -1,4 +1,10 @@
-import { type CmsPost, type CmsWriteResult, cmsContentHash } from "@levyrail/contracts";
+import {
+  CMS_UNPUBLISH_SCHEMA,
+  type CmsPost,
+  type CmsUnpublishSnapshot,
+  type CmsWriteResult,
+  cmsContentHash,
+} from "@levyrail/contracts";
 import { and, count, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, jobs } from "../schema.js";
@@ -55,6 +61,10 @@ export async function recordDispatchOutcome(
 ): Promise<"recorded" | "claim_lost"> {
   return underClaim(db, job, "dispatch", now, async (tx) => {
     await lockAction(tx, job.actionId);
+    const [act] = await tx
+      .select({ type: actions.type })
+      .from(actions)
+      .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId)));
     const to =
       result.kind === "succeeded" ? "SUCCEEDED" : result.kind === "failed" ? "FAILED" : "UNKNOWN";
     const data =
@@ -63,7 +73,8 @@ export async function recordDispatchOutcome(
             attempt_no: attemptNo,
             outcome: "succeeded",
             post_status: result.post.status,
-            link: result.post.link,
+            // An undo leaves a draft: its link may be a preview, and is not kept (ADR-020 §3.2).
+            ...(act?.type === "cms.unpublish_post" ? {} : { link: result.post.link }),
           }
         : result.kind === "failed"
           ? {
@@ -130,8 +141,28 @@ export async function recordReconcile(
       await finish(tx, job);
       return "manual_check" as const;
     }
+    const undo = (a.snap as { schema?: unknown }).schema === CMS_UNPUBLISH_SCHEMA;
+    if (undo && read !== null && unpublished(a.snap as CmsUnpublishSnapshot, read)) {
+      // A draft carries no public link; nothing of the read is kept on the event.
+      await transition(
+        tx,
+        job.orgId,
+        job.actionId,
+        "execution",
+        "UNKNOWN",
+        "SUCCEEDED",
+        sys,
+        "reconcile",
+        now,
+        "reconciled_unpublished",
+      );
+      await finish(tx, job);
+      await enqueue(tx, job, "verify", now);
+      return "succeeded" as const;
+    }
     const snap = a.snap as { title: string; content: string };
     if (
+      !undo &&
       read !== null &&
       read.status === "publish" &&
       cmsContentHash(read.title, read.content) === cmsContentHash(snap.title, snap.content)
@@ -164,4 +195,17 @@ export async function recordReconcile(
     await enqueue(tx, job, "reconcile", new Date(now.getTime() + wait * 60_000));
     return "retry_scheduled" as const;
   });
+}
+
+/**
+ * An undo's write is read as landed (ADR-020 §3.2): the post is a draft with the text the undo
+ * found, at a version other than the one it found (a write moves `modified_gmt`). The read-back
+ * then verifies it against the undo's token; this only ends UNKNOWN.
+ */
+function unpublished(u: CmsUnpublishSnapshot, read: CmsPost): boolean {
+  return (
+    read.status === "draft" &&
+    read.version !== u.expected_version &&
+    cmsContentHash(read.title, read.content) === u.target_state.content_hash
+  );
 }

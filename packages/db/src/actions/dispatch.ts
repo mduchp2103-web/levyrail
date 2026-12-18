@@ -3,8 +3,10 @@ import {
   type CmsPost,
   type CmsReader,
   type CmsSiteRef,
+  type CmsUnpublishSnapshot,
   cmsContentHash,
   cmsPublishSnapshot,
+  cmsUnpublishSnapshot,
 } from "@levyrail/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
@@ -179,41 +181,51 @@ async function beginDispatchWith(
       return stop("INVALIDATED", "approval or snapshot missing");
     // Erased content never runs (ADR-010 §2.4 point 1): stop here, before the draft is read.
     if ((await contentErasedAt(tx, a.orgId)) !== null) return stop("INVALIDATED", "content_erased");
-    const content = snap.content as {
-      title: string;
-      content: string;
-      agent_id: string;
-      post_id: string;
-      site_id: string;
-      draft_version: string;
-      expires_at: string;
-    };
-    // Recompute the hash from the stored snapshot: it must be what was approved, or what the
-    // policy allowed (the action's own hash).
-    const { hash } = cmsPublishSnapshot({
-      org_id: a.orgId,
-      agent_id: content.agent_id,
-      site_id: content.site_id,
-      post_id: content.post_id,
-      draft_version: content.draft_version,
-      title: content.title,
-      content: content.content,
-      expires_at: content.expires_at,
-    });
-    if ((ap !== undefined && hash !== ap.snapshotHash) || hash !== a.snapshotHash)
-      return stop("INVALIDATED", "content_changed");
-    if (content.site_id !== a.siteId || content.post_id !== a.postId)
-      return stop("INVALIDATED", "target_changed");
-    const draft = await readDraft(
-      { id: site.id, baseUrl: site.baseUrl, credentialRef: site.credentialRef },
-      a.postId,
-    );
-    if (
-      draft.status !== "draft" ||
-      draft.version !== a.draftVersion ||
-      cmsContentHash(draft.title, draft.content) !== a.sourceDraftDigest
-    )
-      return stop("INVALIDATED", "draft_changed");
+    let content: Record<string, unknown>;
+    if (a.type === "cms.unpublish_post") {
+      const undo = await checkUndo(a, ap, snap.content as CmsUnpublishSnapshot, site, readDraft);
+      if (undo.stop !== null) return stop("INVALIDATED", undo.stop);
+      content = undo.content;
+    } else {
+      const publish = snap.content as {
+        title: string;
+        content: string;
+        agent_id: string;
+        post_id: string;
+        site_id: string;
+        draft_version: string;
+        expires_at: string;
+      };
+      // Recompute the hash from the stored snapshot: it must be what was approved, or what the
+      // policy allowed (the action's own hash).
+      const { hash } = cmsPublishSnapshot({
+        org_id: a.orgId,
+        agent_id: publish.agent_id,
+        site_id: publish.site_id,
+        post_id: publish.post_id,
+        draft_version: publish.draft_version,
+        title: publish.title,
+        content: publish.content,
+        expires_at: publish.expires_at,
+      });
+      if ((ap !== undefined && hash !== ap.snapshotHash) || hash !== a.snapshotHash)
+        return stop("INVALIDATED", "content_changed");
+      if (publish.site_id !== a.siteId || publish.post_id !== a.postId)
+        return stop("INVALIDATED", "target_changed");
+      const draft = await readDraft(
+        { id: site.id, baseUrl: site.baseUrl, credentialRef: site.credentialRef },
+        a.postId,
+      );
+      if (
+        draft.status !== "draft" ||
+        draft.version !== a.draftVersion ||
+        cmsContentHash(draft.title, draft.content) !== a.sourceDraftDigest
+      )
+        return stop("INVALIDATED", "draft_changed");
+      content = publish;
+    }
+    // Both branches compared them with the snapshot's; restated for the type of the insert.
+    if (a.siteId === null || a.postId === null) return stop("INVALIDATED", "target_changed");
 
     await transition(tx, a.orgId, a.id, "execution", "QUEUED", "DISPATCHING", sys, "dispatch", now);
     const [{ n } = { n: 0 }] = await tx
@@ -240,6 +252,52 @@ async function beginDispatchWith(
       snapshot: content,
     };
   });
+}
+
+/**
+ * The checks of an undo before its write (ADR-020 §2.4, §3.2, §6 item 2a): its stored snapshot is
+ * the one approved and names this action's original, site, post and version; a fresh read of the
+ * post finds it as the original's evidence left it: published, at `expected_version`, with the
+ * same text. Anything else stops it (rule 4) with no attempt and no write.
+ */
+async function checkUndo(
+  a: typeof actions.$inferSelect,
+  ap: { snapshotHash: string } | undefined,
+  u: CmsUnpublishSnapshot,
+  site: { id: string; baseUrl: string; credentialRef: string },
+  readPost: (site: CmsSiteRef, postId: string) => Promise<CmsPost>,
+): Promise<{ stop: string; content?: never } | { stop: null; content: Record<string, unknown> }> {
+  const { snapshot, hash } = cmsUnpublishSnapshot({
+    org_id: a.orgId,
+    agent_id: u.agent_id,
+    site_id: u.site_id,
+    post_id: u.post_id,
+    undoes_action_id: u.undoes_action_id,
+    original_snapshot_hash: u.original_snapshot_hash,
+    target_state: u.target_state,
+    summary: u.summary,
+    expires_at: u.expires_at,
+  });
+  if (ap === undefined || hash !== ap.snapshotHash || hash !== a.snapshotHash)
+    return { stop: "content_changed" };
+  if (
+    u.site_id !== a.siteId ||
+    u.post_id !== a.postId ||
+    u.undoes_action_id !== a.undoesActionId ||
+    snapshot.expected_version !== a.draftVersion
+  )
+    return { stop: "target_changed" };
+  const post = await readPost(
+    { id: site.id, baseUrl: site.baseUrl, credentialRef: site.credentialRef },
+    a.postId,
+  );
+  if (
+    post.status !== "publish" ||
+    post.version !== snapshot.expected_version ||
+    cmsContentHash(post.title, post.content) !== snapshot.target_state.content_hash
+  )
+    return { stop: "target_changed_since_evidence" };
+  return { stop: null, content: snapshot as unknown as Record<string, unknown> };
 }
 
 /** Expires every action whose approval offer ended before dispatch. Returns their ids. */
