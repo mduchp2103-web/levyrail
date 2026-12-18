@@ -2,7 +2,8 @@
 
 - Status: **Accepted** on 18/12/2026: the decisions D-u1 to D-u4 of §7 were approved as proposed
   (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) was accepted on 18/12/2026
-  (levyrail-ops #4, 7843798518). Amendment A2 (§9) is proposed, not yet accepted.
+  (levyrail-ops #4, 7843798518). Amendment A2 (§9) was accepted on 18/12/2026
+  (levyrail-ops #4, 7854460735).
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -488,10 +489,10 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
 - **When.** The refusal is written with the propose route's reverse-type check (§6 item 5). Until
   then nothing changes on the wire.
 
-## 9. Amendment A2 (proposed 18/12/2026): the time of a Shopify unpublish
+## 9. Amendment A2 (accepted 18/12/2026): the time of a Shopify unpublish
 
-- Status: **Proposed, needs maintainer approval.** Raised by the independent review of §6 item 4
-  (Shopify), levyrail-ops #4: C3 7845933802, C1 7846219664.
+- Status: **Accepted** on 18/12/2026 (levyrail-ops #4, 7854460735). Raised by the independent
+  review of §6 item 4 (Shopify), levyrail-ops #4: C3 7845933802, C1 7846219664.
 - **Why (hard rule 6).** §3.2 proves `shopify.unpublish_product` and `shopify.unpublish_article`
   by `updated_at` after the undo's token. Shopify moves `updated_at` on **any** change of the object
   (an inventory sync, a variant, tag or metafield edit, an article edit). An object that a person
@@ -506,8 +507,9 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     the second**. The port reads the object's own events,
     `GET …/products/{id}/events.json?verb=unpublished` (an article: its own events path, or the
     shop's `events.json?filter=Article&verb=unpublished` with the port matching `subject_id` and
-    `subject_type` itself; to check), with `limit=250`, following the `Link` header to the end,
-    and with no lower time bound, so an event before the token is seen. It gives the latest such
+    `subject_type` itself; which of the two is the manual check below), with `limit=250`,
+    following the `Link` header to the end, and with no lower time bound, so an event before the
+    token is seen. It gives the latest such
     time in UTC, or none. A list not read to the end, or a `403`, `429` or `5xx`, is `unknown`,
     never "no event".
   - No such event is `unknown` / `no_unpublish_event` (missing evidence: never a pass, never a
@@ -522,7 +524,7 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     `(org_id, "shopify", "<id>@<event time>#undo")`: one unpublish verifies one undo, and the key
     never equals the original's (`<id>@<published_at>`).
   - The receipt's connector evidence gains the `error` value `no_unpublish_event` (contract, C3).
-- **To check (manual, needs maintainer approval, as Webflow's `lastUpdated` in §3.2):** on a
+- **To check (manual, before the port goes live, as Webflow's `lastUpdated` in §3.2):** on a
   development store, that
   - setting a product's `status` to `draft` emits an `unpublished` event with the product's id (and
     not only an Online Store unpublication), and that `published_at` becomes null;
