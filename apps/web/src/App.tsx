@@ -701,7 +701,7 @@ function navSections(path: string): NavSection[] {
       label: "Overview",
       items: [
         item(OVERVIEW_PATH, "Overview", "overview"),
-        item("/start", "Get started", "overview"),
+        item("/start", "Get started", "start"),
         mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
           item("/install", "Install", "overview"),
       ],
@@ -719,10 +719,10 @@ function navSections(path: string): NavSection[] {
       label: "Agents",
       items: [
         item("/policy", "Policy", "policy"),
-        templatesOn() && item(TEMPLATES_PATH, "Policy templates", "policy"),
+        templatesOn() && item(TEMPLATES_PATH, "Policy templates", "template"),
         item("/budget", "Budget", "budget"),
         item(WALLETS_PATH, "Wallets", "wallet"),
-        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "agents"),
+        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "verified"),
       ],
     },
     {
