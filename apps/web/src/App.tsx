@@ -1,4 +1,14 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
 import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
@@ -24,7 +34,7 @@ import {
   type NotificationsApi,
 } from "./notifications.js";
 import { mcpEndpoint } from "./install-prompt.js";
-import { useMobileMenu } from "./mobile-menu.js";
+import { useMobileMenu, usePhone } from "./mobile-menu.js";
 import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
@@ -40,12 +50,22 @@ import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
 import { createOnboardingApi } from "./onboarding.js";
-import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
+import {
+  createPolicyApi,
+  createPolicySaveApi,
+  type PolicyApi,
+  type PolicyPublishApi,
+} from "./policy.js";
+import type { PolicySaveApi } from "./policy-save.js";
+import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
-import { Link, navigate, usePath } from "./router.js";
+import { go, Link, navigate, usePath } from "./router.js";
+import { type NavItem, type NavSection, Sidebar } from "./ui/Sidebar.js";
+import { Icon, type IconName } from "./ui/Icon.js";
+import { TopBar } from "./ui/TopBar.js";
 import { AuthFrame, Logo } from "./AuthFrame.js";
 import { OAuthSignIn, prefetchProviders } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
@@ -56,6 +76,7 @@ import { createResolutionApi, type ResolutionApi } from "./resolution.js";
 import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
+
 import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
 import { WebhookEndpoints } from "./WebhookEndpoints.js";
@@ -74,6 +95,9 @@ import {
   VERIFIED_RATE_PAGE,
   verifiedRateOn,
 } from "./verified-rate.js";
+
+/** Only this page carries the contract package (its catalog and `describePolicy`). */
+const PolicyTemplatesPage = lazy(() => import("./PolicyTemplatesPage.js"));
 
 const CHANNEL = "levyrail-session";
 
@@ -183,6 +207,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createBudgetApi(api),
       ...createResolutionApi(api),
       ...createPolicyApi(api),
+      ...createPolicySaveApi(api),
       ...createPolicyPreviewApi(api),
       ...createPublicationApi(api),
       ...createEmailCheckApi(api),
@@ -346,6 +371,12 @@ export function App({ client, humanCheck }: AppProps) {
   }
 
   const menu = useMobileMenu(path);
+  const phone = usePhone();
+  // The open state sits on the sections the ☰ controls (aria-controls), set before paint; the
+  // drawer's CSS reads it there. C12's Sidebar renders that nav, so it is set on the element.
+  useLayoutEffect(() => {
+    document.getElementById("sections")?.toggleAttribute("data-open", menu.open);
+  });
   // The page itself does not depend on the ☰ menu: kept as the same element while the menu opens
   // and closes, React leaves the page as it is instead of rendering it again.
   const page = useMemo(
@@ -425,6 +456,32 @@ export function App({ client, humanCheck }: AppProps) {
         <ClientReport api={screens} />
       </main>
     );
+  // Who is signed in, the clients and Sign out, in one place only: at the foot of the drawer on a
+  // phone, in the TopBar from 960px (spec v1: the account in the top bar).
+  const account = (
+    <div className="account">
+      <span>
+        Signed in as {session.user.email} · {session.org.name}
+      </span>
+      {/* Keyed by org: after a switch the list is read again for the new session. */}
+      <ClientPicker
+        key={session.org.id}
+        api={screens}
+        current={session.org.id}
+        onSwitched={(next) => {
+          focusAfterSwitch.current = session.org.id;
+          signedIn(next);
+        }}
+        onUnknown={() => {
+          focusAfterSwitch.current = session.org.id;
+          load(true);
+        }}
+      />
+      <button type="button" className="sign-out" ref={menu.after} onClick={() => void signOut()}>
+        Sign out
+      </button>
+    </div>
+  );
   return (
     <>
       {/* WCAG 2.4.1: the first stop of the keyboard jumps past the header to the page. */}
@@ -440,131 +497,69 @@ export function App({ client, humanCheck }: AppProps) {
       >
         Skip to content
       </a>
-      <div className="shell">
-        <header>
-          <Link to="/" current={false}>
-            <Logo size={28} />
-            Levyrail
-          </Link>
-          {/* On a phone the account line is in the drawer: the closed header still names the client
-              this session acts for (spec §6.3a). A wider screen shows it in the account line. */}
-          <span className="current-client">{session.org.name}</span>
-          {/* On a phone the sections open from here (styles.css hides it on a wider screen). */}
-          <button
-            type="button"
-            className="menu-toggle"
-            ref={menu.button}
-            aria-label="Menu"
-            aria-expanded={menu.open}
-            aria-controls="sections"
-            onClick={menu.toggle}
-          >
-            <span aria-hidden="true">{menu.open ? "✕" : "☰"}</span>
-          </button>
-          <nav
-            id="sections"
-            ref={menu.nav}
-            data-open={menu.open || undefined}
+      <div className="lr-app lr-app--banner">
+        {/* The sections, the workspace, the ☰ and the account in one banner (C12's Sidebar and
+            TopBar). From 960px the Sidebar is the column on the left and the TopBar runs above
+            the page; below, the column is the drawer the ☰ opens. One Sidebar in the page, so
+            every link is there once. */}
+        <header className="lr-app-banner">
+          <div
+            className="lr-app-side"
+            ref={(el) => {
+              menu.nav.current = el;
+            }}
             onClick={menu.chosen}
           >
-            {/* The sections in groups (IA, #278 7744164532). A group with no live page is left
-                out (Clients has none yet); a page joins its group behind its flag. Paths and
-                names are the pages' own, so bookmarks keep working. */}
-            <NavGroup id="overview" label="Overview">
-              <li>
-                <Link to="/start">Get started</Link>
-              </li>
-              {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
-                <li>
-                  <Link to="/install">Install</Link>
-                </li>
-              )}
-            </NavGroup>
-            <NavGroup id="activity" label="Activity">
-              <li>
-                <Link to="/">Approvals</Link>
-              </li>
-            </NavGroup>
-            <NavGroup id="agents" label="Agents">
-              <li>
-                <Link to="/policy">Policy</Link>
-              </li>
-              <li>
-                <Link to="/budget">Budget</Link>
-              </li>
-              <li>
-                <Link to={WALLETS_PATH}>Wallets</Link>
-              </li>
-              {verifiedRateOn() && (
-                <li>
-                  <Link to={VERIFIED_RATE_PAGE}>Verified rate</Link>
-                </li>
-              )}
-            </NavGroup>
-            <NavGroup id="connections" label="Connections">
-              <li>
-                <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
-              </li>
-            </NavGroup>
-            <NavGroup id="reports" label="Reports">
-              <li>
-                <Link to={REPORT_PATH}>Report</Link>
-              </li>
-            </NavGroup>
-            <NavGroup id="settings" label="Settings">
-              <li>
-                <Link to="/keys">API keys</Link>
-              </li>
-              {membersOn() && (
-                <li>
-                  <Link to={MEMBERS_PATH}>Members</Link>
-                </li>
-              )}
-              {webhooksOn() && (
-                <li>
-                  <Link to={WEBHOOKS_PATH}>Webhooks</Link>
-                </li>
-              )}
-            </NavGroup>
-            {/* One click from every page: the switch itself keeps its own confirmation. */}
-            <p className="nav-pinned">
-              <Link to="/usage">Usage and kill switch</Link>
-            </p>
-          </nav>
-          {/* On a phone, the dim layer behind the open drawer: a tap on it closes the drawer and
-              goes no further (styles.css shows it only there). */}
-          {menu.open && <div className="menu-scrim" aria-hidden="true" onClick={menu.dismiss} />}
-          <div className="account">
-            <span>
-              Signed in as {session.user.email} · {session.org.name}
-            </span>
-            {/* Keyed by org: after a switch the list is read again for the new session. */}
-            <ClientPicker
-              key={session.org.id}
-              api={screens}
-              current={session.org.id}
-              onSwitched={(next) => {
-                focusAfterSwitch.current = session.org.id;
-                signedIn(next);
+            <Sidebar
+              id="sections"
+              brand={
+                <Link to="/" current={false} className="lr-brand">
+                  <Logo size={28} />
+                  <span className="lr-brand-name">Levyrail</span>
+                </Link>
+              }
+              sections={navSections(path)}
+              pinned={{
+                href: "/usage",
+                label: "Usage and kill switch",
+                current: path === "/usage",
+                icon: <Icon name="power" />,
               }}
-              onUnknown={() => {
-                focusAfterSwitch.current = session.org.id;
-                load(true);
+              onNavigate={(href, e) => {
+                e.preventDefault();
+                go(href);
               }}
+              footer={phone ? account : undefined}
             />
-            <button
-              type="button"
-              className="sign-out"
-              ref={menu.after}
-              onClick={() => void signOut()}
-            >
-              Sign out
-            </button>
           </div>
-          {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
+          <div
+            className="lr-app-top"
+            ref={(el) => {
+              // The ☰ is the TopBar's button: the menu's focus ring and Esc reach it here.
+              menu.button.current = el?.querySelector<HTMLButtonElement>(".lr-topbar-menu") ?? null;
+            }}
+          >
+            <TopBar
+              menu={{ open: menu.open, onToggle: menu.toggle, controls: "sections" }}
+              /* On a phone the account line is in the drawer: the closed bar still names the
+                 client this session acts for (spec §6.3a). */
+              switcher={<span className="current-client">{session.org.name}</span>}
+              account={phone ? undefined : account}
+            />
+            {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
+          </div>
         </header>
+        {/* On a phone, the dim layer behind the open drawer: a tap on it closes the drawer and
+            goes no further (styles.css shows it only there). */}
+        {menu.open && <div className="menu-scrim" aria-hidden="true" onClick={menu.dismiss} />}
         {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
-        <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
+        <main
+          key={`${session.org.id}:${session.user.id}`}
+          id="main"
+          tabIndex={-1}
+          ref={main}
+          className="lr-app-content lr-app-page"
+        >
           {page}
         </main>
       </div>
@@ -582,6 +577,7 @@ function route(
     ResolutionApi &
     PolicyApi &
     PolicyPublishApi &
+    PolicySaveApi &
     PolicyPreviewApi &
     PublicationApi &
     EmailCheckApi &
@@ -615,6 +611,12 @@ function route(
   if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
+  if (path === TEMPLATES_PATH && templatesOn())
+    return (
+      <Suspense fallback={<Loading>Loading the templates…</Loading>}>
+        <PolicyTemplatesPage api={api} />
+      </Suspense>
+    );
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
   if (path === REPORT_PATH)
     return <Report api={api} branding={api} exporter={{ api, role: sessionRole(session) }} />;
@@ -665,14 +667,61 @@ function route(
   );
 }
 
-/** One group of the sidebar: a list named by its label, shown above it where there is room. */
-function NavGroup({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  return (
-    <div className="nav-group">
-      <p className="nav-group-label" id={`nav-${id}`}>
-        {label}
-      </p>
-      <ul aria-labelledby={`nav-${id}`}>{children}</ul>
-    </div>
-  );
+/**
+ * The sections in groups (IA, #278 7744164532). A group with no live page is left out (Clients has
+ * none yet); a page joins its group behind its flag. Paths and names are the pages' own, so
+ * bookmarks keep working.
+ */
+function navSections(path: string): NavSection[] {
+  // The rail (960–1099px) shows icons only: each page carries its group's icon until the
+  // sections become spec v1's one item per group.
+  const item = (href: string, label: string, icon: IconName): NavItem => ({
+    href,
+    label,
+    current: path === href,
+    icon: <Icon name={icon} />,
+  });
+  const groups: { id: string; label: string; items: (NavItem | false)[] }[] = [
+    {
+      id: "overview",
+      label: "Overview",
+      items: [
+        item("/start", "Get started", "overview"),
+        mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
+          item("/install", "Install", "overview"),
+      ],
+    },
+    { id: "activity", label: "Activity", items: [item("/", "Approvals", "activity")] },
+    {
+      id: "agents",
+      label: "Agents",
+      items: [
+        item("/policy", "Policy", "policy"),
+        templatesOn() && item(TEMPLATES_PATH, "Policy templates", "policy"),
+        item("/budget", "Budget", "budget"),
+        item(WALLETS_PATH, "Wallets", "wallet"),
+        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "agents"),
+      ],
+    },
+    {
+      id: "connections",
+      label: "Connections",
+      items: [item(NOTIFICATIONS_PATH, "Notifications", "notifications")],
+    },
+    { id: "reports", label: "Reports", items: [item(REPORT_PATH, "Report", "reports")] },
+    {
+      id: "settings",
+      label: "Settings",
+      items: [
+        item("/keys", "API keys", "keys"),
+        membersOn() && item(MEMBERS_PATH, "Members", "settings"),
+        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "settings"),
+      ],
+    },
+  ];
+  return groups.map((g) => ({
+    id: g.id,
+    label: g.label,
+    items: g.items.filter((i): i is NavItem => i !== false),
+  }));
 }
