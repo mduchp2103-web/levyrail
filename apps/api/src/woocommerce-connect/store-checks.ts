@@ -24,7 +24,7 @@ const TIMEOUT_MS = 5_000;
  * Levyrail's own hosts (spec §5): a store never names one. The same form as the worker's read, which
  * checks it again before any lookup.
  */
-const OWN = /(^|\.)levyrail\.com$|^levyrail-api\.onrender\.com$/;
+const OWN = /(^|\.)levyrail\.com$|^levyrail[a-z0-9-]*\.onrender\.com$/;
 /** The key's one form (spec §5): `ck_` and `cs_`, each with 40 hex, as the store made them. */
 const CONSUMER_KEY = /^ck_[0-9a-f]{40}$/;
 const CONSUMER_SECRET = /^cs_[0-9a-f]{40}$/;
@@ -47,8 +47,10 @@ export interface StoreNetwork {
   /** Development CA (tests, local stack); bounded-http refuses it outside development. */
   readonly ca?: string;
   readonly timeoutMs?: number;
-  /** A port for the local test stores of the development stack; never set in production. */
+  /** A port for the local test stores of the development stack; refused outside development. */
   readonly devPort?: number;
+  /** The hosts of the deployment a store may not be (from configuration), besides Levyrail's own. */
+  readonly ownHosts?: ReadonlySet<string>;
 }
 
 const fail = (code: StoreCheckCode): { ok: false; code: StoreCheckCode } => ({ ok: false, code });
@@ -56,10 +58,11 @@ const fail = (code: StoreCheckCode): { ok: false; code: StoreCheckCode } => ({ o
 /**
  * The store's host from what the person typed (spec §5, step 1): `https://shop.example.com/`, or the
  * bare name. Only the host is kept: a path, query or fragment is dropped, and the store is always
- * reached as `https://<host>`. Refused: another scheme, user info, a port, an IP literal (in any
- * spelling the URL parser reads as one), a name over 200 characters or with fewer than two labels,
- * a non-ASCII name that is not already punycode, and Levyrail's own hosts. `extraOwnHosts` adds the
- * API and app hosts of the deployment, from configuration.
+ * reached as `https://<host>`. Refused: another scheme, user info, a port other than the default
+ * (`:443` names the same store), an IP literal (in any spelling the URL parser reads as one), a name
+ * over 200 characters or with fewer than two labels, and Levyrail's own hosts. A non-ASCII name is
+ * converted to punycode by the URL parser and judged in that form. The route shows the person the
+ * host it kept. `extraOwnHosts` adds the hosts of the deployment, from configuration.
  */
 export function parseStoreUrl(
   input: unknown,
@@ -115,8 +118,24 @@ function options(
   };
 }
 
-const origin = (host: string, network: StoreNetwork): string =>
-  `https://${host}${network.devPort === undefined ? "" : `:${String(network.devPort)}`}`;
+const origin = (host: string, network: StoreNetwork): string => {
+  if (network.devPort === undefined) return `https://${host}`;
+  // A port is for the local test stores only: outside development the key would go to a service
+  // that is not the store's HTTPS port (as bounded-http refuses a development CA).
+  if ((network.env ?? process.env).LEVYRAIL_ENV !== "development")
+    throw new Error("dev_port_outside_development");
+  return `https://${host}:${String(network.devPort)}`;
+};
+
+/**
+ * The host again, before any lookup or any key: the checks do not trust their caller (spec §5,
+ * "every later read"). A host that is not a store's name, or is Levyrail's own, gets nothing.
+ */
+const storeHost = (host: unknown, network: StoreNetwork): host is string =>
+  typeof host === "string" &&
+  isWooStore(host) &&
+  !OWN.test(host) &&
+  network.ownHosts?.has(host) !== true;
 
 const code = (body: Buffer | null | undefined): unknown => {
   if (body === null || body === undefined) return undefined;
@@ -136,6 +155,7 @@ const code = (body: Buffer | null | undefined): unknown => {
  * object with a `namespaces` list is `rest_unavailable`; nothing else is sent to it.
  */
 export async function discoverRest(host: string, network: StoreNetwork): Promise<Checked<true>> {
+  if (!storeHost(host, network)) return fail("invalid_store");
   const lookup = pinnedLookup(network);
   const r = await boundedGet(
     `${origin(host, network)}/wp-json/?_fields=namespaces`,
@@ -183,6 +203,7 @@ export async function verifyReadOnlyKey(
   key: { readonly consumerKey: string; readonly consumerSecret: string },
   network: StoreNetwork,
 ): Promise<Checked<true>> {
+  if (!storeHost(host, network)) return fail("key_check_failed");
   if (!isConsumerKey(key.consumerKey) || !isConsumerSecret(key.consumerSecret))
     return fail("key_check_failed");
   const headers = {

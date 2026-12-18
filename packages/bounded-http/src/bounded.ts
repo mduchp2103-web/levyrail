@@ -192,7 +192,7 @@ export function boundedPostJson(
  */
 export function boundedDelete(
   link: string,
-  opts: Omit<BoundedGetOptions, "maxRedirects">,
+  opts: Omit<BoundedGetOptions, "maxRedirects" | "errorBodyBytes">,
   accept = "application/json",
 ): Promise<BoundedRead> {
   return bounded(link, { ...opts, maxRedirects: 0 }, accept, null, undefined, "DELETE");

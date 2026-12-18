@@ -56,12 +56,11 @@ describe("WooCommerce store checks", () => {
   const net = (store: Store, over: Partial<StoreNetwork> = {}): StoreNetwork =>
     devNetwork(store, cert, over);
   /** Production settings: no development CA, no development host, whatever the address. */
-  const prodNet = (store: Store, lookup: NonNullable<StoreNetwork["lookup"]>): StoreNetwork => ({
+  const prodNet = (_store: Store, lookup: NonNullable<StoreNetwork["lookup"]>): StoreNetwork => ({
     devPrivateHosts: new Set(),
     env: { LEVYRAIL_ENV: "production" },
     timeoutMs: 3_000,
     lookup,
-    devPort: store.port,
   });
   const readOnlyStore = (s: Store) => {
     s.readOnly();
@@ -327,7 +326,21 @@ describe("WooCommerce store checks", () => {
         status: 401,
         body: JSON.stringify({ code: "other", message: "woocommerce_rest_authentication_error" }),
       });
-      expect(await verifyReadOnlyKey(HOST_A, KEY, net(a))).toMatchObject({ ok: false });
+      expect(await verifyReadOnlyKey(HOST_A, KEY, net(a))).toEqual({
+        ok: false,
+        code: "key_check_failed",
+      });
+      // The code is matched exactly: not in another case, not with a space.
+      for (const code of [
+        "WOOCOMMERCE_REST_AUTHENTICATION_ERROR",
+        "woocommerce_rest_authentication_error ",
+      ]) {
+        a.replies.set(PROBE, { status: 401, body: JSON.stringify({ code }) });
+        expect(await verifyReadOnlyKey(HOST_A, KEY, net(a)), code).toEqual({
+          ok: false,
+          code: "key_check_failed",
+        });
+      }
     });
 
     it("stores nothing for a probe that hangs, and does not send it again", async () => {
@@ -338,6 +351,72 @@ describe("WooCommerce store checks", () => {
         code: "key_check_failed",
       });
       expect(a.seen.filter((s) => s.method === "DELETE")).toHaveLength(1);
+    });
+
+    it("treats a 3xx without a Location, a reply over the size cap and a 2xx as the probe's own answers", async () => {
+      readOnlyStore(a);
+      for (const status of [300, 304]) {
+        a.replies.set(PROBE, { status });
+        expect(await verifyReadOnlyKey(HOST_A, KEY, net(a)), String(status)).toEqual({
+          ok: false,
+          code: "key_check_failed",
+        });
+      }
+      a.replies.set(PROBE, { status: 401, body: `{"code":"x","pad":"${"y".repeat(70 * 1024)}"}` });
+      expect(await verifyReadOnlyKey(HOST_A, KEY, net(a))).toEqual({
+        ok: false,
+        code: "key_check_failed",
+      });
+      for (const status of [201, 299]) {
+        a.replies.set(PROBE, { status, body: "{}" });
+        expect(await verifyReadOnlyKey(HOST_A, KEY, net(a)), String(status)).toEqual({
+          ok: false,
+          code: "key_can_write",
+        });
+      }
+    });
+
+    it("does not trust its caller's host: an IP literal, Levyrail's own host or a deployment host gets no request", async () => {
+      readOnlyStore(a);
+      for (const host of [
+        "93.184.216.34",
+        "api.levyrail.com",
+        "levyrail-mcp.onrender.com",
+        "a.com/x?",
+        "localhost",
+        "",
+      ]) {
+        expect(await verifyReadOnlyKey(host, KEY, net(a)), host).toEqual({
+          ok: false,
+          code: "key_check_failed",
+        });
+        expect(await discoverRest(host, net(a)), host).toEqual({
+          ok: false,
+          code: "invalid_store",
+        });
+      }
+      const own = net(a, { ownHosts: new Set([HOST_A]) });
+      expect(await verifyReadOnlyKey(HOST_A, KEY, own)).toEqual({
+        ok: false,
+        code: "key_check_failed",
+      });
+      expect(await discoverRest(HOST_A, own)).toEqual({ ok: false, code: "invalid_store" });
+      expect(a.seen).toEqual([]);
+    });
+
+    it("refuses a development port outside development, before any request", async () => {
+      readOnlyStore(a);
+      const prod = (): StoreNetwork => ({
+        devPrivateHosts: new Set(),
+        env: { LEVYRAIL_ENV: "production" },
+        lookup: () => Promise.resolve([{ address: "93.184.216.34", family: 4 }]),
+        devPort: a.port,
+      });
+      await expect(verifyReadOnlyKey(HOST_A, KEY, prod())).rejects.toThrow(
+        "dev_port_outside_development",
+      );
+      await expect(discoverRest(HOST_A, prod())).rejects.toThrow("dev_port_outside_development");
+      expect(a.seen).toEqual([]);
     });
 
     it("refuses a key that is not of the store's form before any request", async () => {
@@ -360,10 +439,12 @@ describe("WooCommerce store checks", () => {
       readOnlyStore(a);
       let calls = 0;
       // The first answer is the loopback address the store listens on; a later one would be private.
-      // A second lookup would make the probe go elsewhere (here: refused as private in production).
+      // A second lookup would make the probe go elsewhere (here: a metadata address, refused whatever the host).
       const lookup = () => {
         calls += 1;
-        return Promise.resolve([{ address: calls === 1 ? "127.0.0.1" : "10.0.0.7", family: 4 }]);
+        return Promise.resolve([
+          { address: calls === 1 ? "127.0.0.1" : "169.254.169.254", family: 4 },
+        ]);
       };
       expect(await verifyReadOnlyKey(HOST_A, KEY, net(a, { lookup }))).toEqual({
         ok: true,
