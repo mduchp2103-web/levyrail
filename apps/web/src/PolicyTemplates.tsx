@@ -79,9 +79,12 @@ export function PolicyTemplates({
         {current.length === 0 && <p>No template is available.</p>}
         <ul className="template-list">
           {current.map((t) => (
-            <li key={t.id}>
+            // One bordered row a template; the button covers the row, so all of it is the target.
+            <li key={t.id} className="template-choice">
               <button
                 type="button"
+                className="template-choice-button"
+                aria-describedby={`${id}-needs-${t.id}`}
                 onClick={() => {
                   setErrors({});
                   setChosen(t);
@@ -89,7 +92,10 @@ export function PolicyTemplates({
               >
                 {t.title}
               </button>
-              <span> {needs(t)}</span>
+              <span className="template-choice-needs" id={`${id}-needs-${t.id}`}>
+                {" "}
+                {needs(t)}
+              </span>
             </li>
           ))}
         </ul>
