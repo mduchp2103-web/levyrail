@@ -3,7 +3,7 @@
 // it wait (the delivery closes `retry`, nothing is sent). Two orgs, an event each.
 import { randomBytes } from "node:crypto";
 import { WebhookBody } from "@levyrail/contracts/api";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   type Db,
   type SendWebhook,
@@ -69,17 +69,37 @@ describePg("the worker builds the webhook body (real Postgres)", () => {
       .sort((a, b) => a.seq - b.seq)
       .map((r) => r.status);
 
-  it("without the origin nothing is sent and the deliveries close retry; with it each body carries its own org's receipt address", async () => {
+  it("without a valid origin the sender is off and the deliveries wait; with it each body carries its own org's receipt address", async () => {
     const seen: string[] = [];
     const send: SendWebhook = (req) => {
       seen.push(req.body);
       return Promise.resolve({ kind: "response", status: 204, retryAfter: null });
     };
-    // No LEVYRAIL_APP_ORIGIN: the setting is null.
-    const off = webhookSendSettings({ devPrivateHosts: [], appOrigin: null }, env, send);
-    expect(await off?.run(pgx.worker)).toMatchObject({ retry: 2, delivered: 0 });
+    // No LEVYRAIL_APP_ORIGIN, or one that is not https://host: the sender is off, said once, and
+    // nothing is claimed, sent or closed (a delivery closed retry for it would run out its 24 hours
+    // and count toward switching a customer's endpoint off).
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((m: unknown) => {
+      errors.push(String(m));
+    });
+    try {
+      for (const bad of [
+        null,
+        "http://app.example.com",
+        "https://app.example.com/",
+        " https://app.example.com",
+      ])
+        expect(
+          webhookSendSettings({ devPrivateHosts: [], appOrigin: bad }, env, send),
+        ).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(errors).toHaveLength(4);
+    expect(errors.join("\n")).not.toContain("app.example.com");
     expect(seen).toEqual([]);
-    expect(await statuses(orgs.A)).toEqual(["pending", "claimed", "retry"]);
+    expect(await statuses(orgs.A)).toEqual(["pending"]);
+    expect(await statuses(orgs.B)).toEqual(["pending"]);
     // The same two orgs get new events (a retry is due later, by its backoff); the origin is set.
     for (const k of ["A", "B"] as const) {
       actions[k] = uuidv7();
@@ -88,11 +108,11 @@ describePg("the worker builds the webhook body (real Postgres)", () => {
       );
     }
     const on = webhookSendSettings({ devPrivateHosts: [], appOrigin: ORIGIN }, env, send);
-    expect(await on?.run(pgx.worker)).toMatchObject({ delivered: 2, retry: 0 });
-    expect(seen).toHaveLength(2);
-    // The retried events of the first pass were not sent either.
+    expect(await on?.run(pgx.worker)).toMatchObject({ delivered: 4, retry: 0 });
+    expect(seen).toHaveLength(4);
+    // The events that waited while the sender was off go out too.
     for (const k of ["A", "B"] as const)
-      expect(seen.some((b) => b.includes(firstActions[k]))).toBe(false);
+      expect(seen.some((b) => b.includes(firstActions[k]))).toBe(true);
     for (const [k, other] of [
       ["A", "B"],
       ["B", "A"],

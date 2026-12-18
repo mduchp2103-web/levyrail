@@ -7,6 +7,7 @@ import {
   RoleGuardError,
   type SendWebhook,
   connectorKeyFromEnv,
+  isAppOrigin,
   createPinnedPool,
   kekFromEnv,
   stopFailingEndpoint,
@@ -315,6 +316,18 @@ export function webhookSendSettings(
     kek = kekFromEnv(env);
   } catch {
     console.error("worker webhook send: off (LEVYRAIL_PII_KEK is not set or not usable)");
+    return undefined;
+  }
+  // No sender without an address to build `receipt_url` from (AC-B2): like a missing key, said once,
+  // and the deliveries wait. A delivery closed `retry` for it would run out its 24 hours and count
+  // toward switching a customer's endpoint off for a fault that is the operator's.
+  if (
+    config.appOrigin !== undefined &&
+    (config.appOrigin === null || !isAppOrigin(config.appOrigin))
+  ) {
+    console.error(
+      "worker webhook send: off (LEVYRAIL_APP_ORIGIN is not set or is not https://<host>, no path and no trailing slash)",
+    );
     return undefined;
   }
   const send = post ?? webhookPoster({ devPrivateHosts: new Set(config.devPrivateHosts), env });

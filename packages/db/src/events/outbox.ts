@@ -430,8 +430,10 @@ const retryAt = (now: Date, attempt: number, retryAfterSeconds: number | null): 
  *
  * `appOrigin` (ADR-028 §2.3, AC-B2): the dashboard origin the worker is configured with, or `null`
  * when it has none. When it is given the body is the contract's (`webhookBodyText`): a type that
- * needs `receipt_url` and has no origin, an address that is not valid, or a stored event that is
- * not a body of v1 closes the delivery `retry` and nothing is sent.
+ * needs `receipt_url` and has no origin, an origin that is not `https://host`, or a stored event that
+ * is not a body of v1 closes the delivery `retry` and nothing is sent. (The worker does not claim
+ * without a valid origin, so a missing one never runs a delivery out of its 24 hours and never
+ * counts toward switching an endpoint off.)
  */
 export async function deliver(
   db: Db,
@@ -528,10 +530,7 @@ export async function deliver(
     // contract's: `receipt_url` added, the allowlist checked, and a delivery that cannot be built
     // right is never sent (AC-B2). Without it (tests of the signing and the verdicts) the stored
     // event goes out as it is.
-    body =
-      appOrigin === undefined
-        ? JSON.stringify(event)
-        : webhookBodyText(event, appOrigin);
+    body = appOrigin === undefined ? JSON.stringify(event) : webhookBodyText(event, appOrigin);
     headers = signWebhook({
       id: event.id,
       timestamp: Math.floor(read().getTime() / 1000),

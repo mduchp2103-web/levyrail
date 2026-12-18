@@ -3,6 +3,7 @@
 // contract's, or an origin that is missing or not an https address, is never sent (the delivery
 // closes `retry`). Two orgs: an event of one never takes the other's address or id.
 import { randomBytes } from "node:crypto";
+import { verifyWebhook } from "@levyrail/contracts";
 import { WebhookBody } from "@levyrail/contracts/api";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -78,11 +79,11 @@ const approval = (action: string): OutboxEvent => ({
 async function queued(name: string, ev: OutboxEvent) {
   const id = await createOrg(db, name);
   const user = await createUser(db, id);
-  await registerWebhookEndpoint(db, kek, id, `https://${name}.example/h`, ["*"], user);
+  const ep = await registerWebhookEndpoint(db, kek, id, `https://${name}.example/h`, ["*"], user);
   await enqueueEvent(db, id, ev, t0);
   const [claim] = (await claimDueDeliveriesAt(db, 10, t0)).filter((c) => c.orgId === id);
   if (claim === undefined) throw new Error("nothing due");
-  return claim;
+  return Object.assign(claim, { secret: ep.secret });
 }
 const sent: { body: string; headers: Record<string, string> }[] = [];
 const send: SendWebhook = (req) => {
@@ -135,6 +136,11 @@ describe("webhookBodyText (AC-B1, AC-B2)", () => {
     const ev = approval(uuidv7());
     expect(() => webhookBodyText(ev, null)).toThrow(RangeError);
     for (const bad of [
+      "https://app.example.com/",
+      "https://app.example.com/foo",
+      " https://app.example.com",
+      "https://app.example.com ",
+      "http://localhost:3000",
       "http://app.example.com",
       "https://user:pw@app.example.com",
       "https://app.example.com/?q=1",
@@ -143,10 +149,6 @@ describe("webhookBodyText (AC-B1, AC-B2)", () => {
       "",
     ])
       expect(() => webhookBodyText(ev, bad), bad).toThrow(RangeError);
-    // The one development address the contract allows.
-    expect(JSON.parse(webhookBodyText(ev, "http://localhost:3000"))).toMatchObject({
-      receipt_url: expect.stringMatching(/^http:\/\/localhost:3000\/actions\//) as string,
-    });
   });
   it("throws for a stored event that is not a body of v1: an extra key, a wrong state, a missing key, a bad id", () => {
     const good = approval(uuidv7());
@@ -176,6 +178,10 @@ describe("deliver with an app origin (AC-B2)", () => {
     });
     expect(WebhookBody.safeParse(body).success).toBe(true);
     expect(sent[0]?.headers["webhook-id"]).toBe(`approval:${action}`);
+    // The signature is over the text that was sent, not over the stored event.
+    expect(verifyWebhook(sent[0]?.headers ?? {}, sent[0]?.body ?? "", [claim.secret], t0).ok).toBe(
+      true,
+    );
   });
   it("closes retry and sends nothing when the origin is not set (null), is not an https address, or the stored event is not a body of v1", async () => {
     for (const [name, origin, ev] of [
