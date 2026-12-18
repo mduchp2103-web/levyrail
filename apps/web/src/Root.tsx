@@ -42,7 +42,7 @@ export function Root({
     <>
       {/* In a landmark of its own, so no content of the page is outside one (axe "region"). */}
       {notice !== undefined && (
-        <aside aria-label="Development notice">
+        <aside className="dev-notice" aria-label="Development notice">
           <p role="note">{notice}</p>
         </aside>
       )}

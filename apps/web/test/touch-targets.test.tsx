@@ -41,7 +41,7 @@ describe("touch targets on a phone", () => {
     // A link sits in a sentence when text comes before it on its line ("New here? <Link…")
     // The header's links are 44px through `header nav a`.
     const loose = files.flatMap(([file, source]) => {
-      const header = /<header>[^]*?<\/header>/.exec(source);
+      const header = /<header\b[^>]*>[^]*?<\/header>/.exec(source);
       return (
         [...source.matchAll(/^(.*?)<Link\b[^>]*>/gm)]
           .filter((m) => !m[0].includes('className="go"'))

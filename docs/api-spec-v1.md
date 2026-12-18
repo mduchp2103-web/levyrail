@@ -313,6 +313,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/session/client`                         | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `GET /v1/members`                                 | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
 | `PUT /v1/members/{user_id}/role`                  | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
+| `GET /v1/agents/verified-rate`                    | session | –                   | `planned`     | C3 contract · ADR-016 (§4.18)        |
 | `GET /v1/api-keys`                                | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                               | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                   | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -523,7 +524,9 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     permission in the channel, which `POST /v1/actions` does **not** accept yet either; the
     provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
-    one the approval named)): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    one the approval named); the provider `mailchimp` is added for `mailchimp.create_campaign`
+    (docs/connectors/mailchimp.md §6), with no new error or `failed` value; ADR-011c adds the provider `woocommerce` and the error `clock_skew`, the store's own
+    clock and the time of the read being too far apart to trust the time of an object): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
@@ -902,7 +905,10 @@ ordinary `levyrail.policy.v1` document from a closed set of typed parameters. Th
 that lists or renders templates, no table and no org-made template. `renderPolicyTemplate(id,
 params)` returns `{ "ok": true, "document" }` or `{ "ok": false, "errors": [{ "param", "reason" }] }`,
 with `reason` one of `missing`, `unknown_key`, `out_of_bounds`, `invalid_host` and `duplicate`; it
-refuses, never clamps. An id is `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$`; a published id never changes, and
+refuses, never clamps. `param` is `id` (`unknown_key`) for an unknown or malformed template id,
+`params` (`out_of_bounds`, ahead of one `missing` per parameter) when `params` is not an object, and
+`cost_cap.<key>` for an unknown key inside `cost_cap`; an `invalid_host` or a `duplicate` also gives
+`index`, the entry's place in `hosts`. A refusal always has at least one error. An id is `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$`; a published id never changes, and
 a superseded one still renders but is not offered (`current: false`).
 
 Parameters (ADR-026 §2.2):
@@ -1310,9 +1316,9 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
   times are RFC 3339 in UTC with milliseconds. The settle note is not exported.
 - **The file.** RFC 4180, every field quoted, `CRLF` between rows, a header row, UTF-8 with a byte
   order mark. Control, bidirectional, separator and tag characters become `U+FFFD` first; then a
-  field whose first character that is not a space or tab is `=`, `+`, `-`, `@` (or their
-  full-width forms), or that starts with a tab, gets a leading `'`, so no formula runs (ADR-027
-  §2.8). No amount, count or time is changed by this.
+  field whose first character that is not a space (`U+0020`, `U+00A0`, `U+3000`) or a tab is `=`,
+  `+`, `-`, `@` (or their full-width forms), or that starts with a tab, gets a leading `'`, so no
+  formula runs (ADR-027 §2.8). No amount, count or time is changed by this.
 - **Bounded.** More than 50 000 rows or 32 MiB is `422 export_too_large` with the member `rows`
   (the month's number of rows); nothing is sent and nothing recorded. At most 10 requests per org
   per hour that pass CSRF, role and query (a `422` counts), then `429 rate_limited` with
@@ -2078,6 +2084,7 @@ those operations carry `x-levyrail-audience: dashboard` (§0) and SDKs do not ex
 | `GET /v1/session`, `DELETE /v1/session`, `/v1/api-keys/**`, `…/publication` | session only                |
 | `/v1/clients`, `POST /v1/session/client`                                    | session only                |
 | `/v1/members/**` (§6.3b)                                                    | session only                |
+| `GET /v1/agents/verified-rate` (§4.18)                                      | session only                |
 | `/v1/webhooks/**` (§4.19)                                                   | session only                |
 | `GET /v1/usage`                                                             | session or any API key      |
 | every route a human key may call (§3.4, §4.5–§4.8)                          | session or human key        |
@@ -2494,7 +2501,7 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
   "plan": "plan_1",
   "clients": 3,
   "consent": true,
-  "consent_text_version": "plan-reservation-v0",
+  "consent_text_version": "plan-reservation-v1",
   "human_check": "<Turnstile token>"
 }
 ```
@@ -2504,9 +2511,9 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
   `consent`: `true` only. `consent_text_version`: one id of the closed list
   `CONSENT_TEXT_VERSIONS` in the contract, naming the consent sentence and privacy text the
   submitter was shown. `plan-reservation-v1` is the approved consent sentence and privacy section
-  (maintainer decision of 17/12, ADR-022 §7); `plan-reservation-v0`, the placeholder wording of
-  ADR-022 §4, stays accepted only until the form sends `plan-reservation-v1`, then leaves the
-  list. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
+  (maintainer decision of 17/12, ADR-022 §7) and the only id in the list; `plan-reservation-v0`,
+  the placeholder wording of ADR-022 §4, left the list once the form sent `plan-reservation-v1`
+  and is `400 validation_failed`. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
   `human_check`: the Turnstile token, with the rules of `turnstile_token` in §6.2; any string, and
   a failed check is `400 turnstile_failed`.
 - There is no free-text field. The server sets `consented_at` from its own clock and stores no IP
