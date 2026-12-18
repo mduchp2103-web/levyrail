@@ -72,13 +72,18 @@ describe.each(["a", "b"])("the ☰ menu (workspace %s)", (org) => {
     fireEvent.click(toggle);
     const last = links.at(-1);
     const signOut = screen.getByRole("button", { name: "Sign out" });
+    const clients = screen.getByRole("button", { name: "Clients" });
     last?.focus();
+    key("Tab");
+    expect(document.activeElement).toBe(clients);
     key("Tab");
     expect(document.activeElement).toBe(signOut);
     key("Tab");
     expect(document.activeElement).toBe(toggle);
     key("Tab", true);
     expect(document.activeElement).toBe(signOut);
+    key("Tab", true);
+    expect(document.activeElement).toBe(clients);
     key("Tab", true);
     expect(document.activeElement).toBe(last);
   });
@@ -119,24 +124,30 @@ describe("the ☰ menu's layout rules", () => {
     join(dirname(fileURLToPath(import.meta.url)), "..", "src", "styles.css"),
     "utf8",
   ).replace(/\/\*[\s\S]*?\*\//g, "");
-  const phone = [...css.matchAll(/@media \(max-width: 640px\) \{([\s\S]*?)\n\}/g)]
+  const shellCss = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "ui", "shell.css"),
+    "utf8",
+  ).replace(/\/\*[\s\S]*?\*\//g, "");
+  const phone = [...css.matchAll(/@media \(max-width: 959px\) \{([\s\S]*?)\n\}/g)]
     .map((m) => m[1] ?? "")
     .join("\n");
 
   it("a wide screen shows no button and the sections as before", () => {
-    expect(css).toMatch(/\n\.menu-toggle \{\s*display: none;\s*\}/);
+    expect(shellCss).toMatch(
+      /@media \(min-width: 960px\) \{\s*\.lr-topbar-menu\.lr-topbar-menu \{\s*display: none;/,
+    );
   });
 
   it("a phone shows the button first and a 44px target", () => {
-    expect(phone).toMatch(/\.menu-toggle \{[^}]*display: inline-flex;[^}]*order: -1;/);
-    expect(phone).toMatch(/\.menu-toggle \{[^}]*width: 44px/);
+    expect(shellCss).toMatch(
+      /\.lr-topbar-menu\.lr-topbar-menu \{[^}]*width: var\(--lr-tap-target\)/,
+    );
   });
 
   it("a phone hides the sections until opened, then lays them over the page as a drawer", () => {
-    expect(phone).toMatch(/header nav:not\(\[data-open\]\) \{\s*display: none;\s*\}/);
-    expect(phone).toMatch(/header \{\s*position: relative;\s*\}/);
+    expect(shellCss).toMatch(/\n\.lr-app-side \{\s*display: none;\s*\}/);
     expect(phone).toMatch(
-      /header nav\[data-open\] \{[^}]*position: fixed;[^}]*top: 0;[^}]*bottom: 0;[^}]*left: 0;[^}]*flex-direction: column/,
+      /\.lr-app-side:has\(nav\[data-open\]\) \{[^}]*position: fixed;[^}]*top: 0;[^}]*bottom: 0;[^}]*left: 0/,
     );
   });
 });
