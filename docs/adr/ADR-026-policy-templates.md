@@ -232,9 +232,11 @@ must keep working for every client that uses it today.
 - **A serialization failure is not a conflict.** If the transaction ends with `40001` or `40P01`,
   the answer is the generic error of today, never `409`: the person has not learned that the policy
   changed.
-- **Order of refusals.** Credential, then scope (an agent key holding `actions:read` is
+- **Order of refusals.** Credential, then CSRF for a session (the shared check of the dashboard
+  writes, made with the credential, before scope and role; a `viewer` session without the header gets
+  `403 csrf_failed`, not `403 insufficient_role`), then scope (an agent key holding `actions:read` is
   `403 wrong_principal_kind`, one without it `403 forbidden_scope`, as for the `POST`), then the role
-  (`403 insufficient_role`), then CSRF for a session, then the body shape (`if_version` missing, or not an integer ≥ 1 or `null`:
+  (`403 insufficient_role`), then the body shape (`if_version` missing, or not an integer ≥ 1 or `null`:
   `400 validation_failed`), then the document (`422 invalid_policy`), then the version
   (`409 policy_version_conflict`). A bad document is therefore a `422` whatever the version.
 - **A lost answer.** The publish is never resent by itself (hard rule 5, spec §1.8; the screen

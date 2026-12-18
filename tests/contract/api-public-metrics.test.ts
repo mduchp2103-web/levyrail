@@ -42,7 +42,7 @@ const reservation = {
   plan: "plan_2",
   clients: 1,
   consent: true,
-  consent_text_version: "plan-reservation-v0",
+  consent_text_version: "plan-reservation-v1",
   human_check: "token",
 };
 const reserveOk = (v: unknown) => PlanReservationRequest.safeParse(v).success;
@@ -158,6 +158,12 @@ describe("POST /public/plan-reservations", () => {
     for (const email of ["no-at-sign", "a@b@c", "a b@c.d", ""])
       expect(reserveOk({ ...reservation, email }), email).toBe(false);
     expect(reserveOk({ ...reservation, human_check: 1 })).toBe(false);
+  });
+
+  it("takes the approved consent text, plan-reservation-v1 (ADR-022 §7)", () => {
+    expect(CONSENT_TEXT_VERSIONS).toContain("plan-reservation-v1");
+    expect(reserveOk({ ...reservation, consent_text_version: "plan-reservation-v1" })).toBe(true);
+    expect(reserveOk({ ...reservation, consent_text_version: "plan-reservation-v2" })).toBe(false);
   });
 
   it("every consent text id has the format the database checks", () => {

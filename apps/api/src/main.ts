@@ -15,6 +15,7 @@ import {
 import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
+import { parseAnchorAddresses } from "./anchor-addresses.js";
 import { createApp } from "./app.js";
 import {
   AuthConfigError,
@@ -333,9 +334,13 @@ export function apiKeyOptions(
 export function webhookDeps(
   db: Db,
   env: Record<string, string | undefined>,
-): { webhooks?: ReturnType<typeof dbWebhookStore> } {
+): {
+  webhooks?: ReturnType<typeof dbWebhookStore>;
+  webhookDeliveries?: ReturnType<typeof dbWebhookStore>;
+} {
   try {
-    return { webhooks: dbWebhookStore(db, kekFromEnv(env)) };
+    const store = dbWebhookStore(db, kekFromEnv(env));
+    return { webhooks: store, webhookDeliveries: store };
   } catch (e) {
     if (!(e instanceof PiiKeyError)) throw e;
     if ((env.LEVYRAIL_PII_KEK ?? "") !== "") {
@@ -392,6 +397,20 @@ async function startApi(
       console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);
     },
   };
+  // The published anchor addresses (ADR-023 §5.4). Unset: the route answers 503 and nothing is said.
+  // Set and refused: the route answers 503 too, and one line names the reason, never a value; the
+  // API still starts, since signing and anchoring do not depend on this document.
+  const anchorRaw = env.LEVYRAIL_ANCHOR_ADDRESSES;
+  const anchorAddresses =
+    anchorRaw === undefined || anchorRaw === ""
+      ? undefined
+      : config.receiptIssuer === null
+        ? ({ ok: false, reason: "no_issuer" } as const)
+        : parseAnchorAddresses(anchorRaw, config.receiptIssuer, runtimeEnv);
+  if (anchorAddresses !== undefined && !anchorAddresses.ok)
+    console.error(
+      `LEVYRAIL_ANCHOR_ADDRESSES refused (${anchorAddresses.reason}): the anchor addresses route answers 503`,
+    );
   // Outside development the login must be the runtime login, not the owner's (issue #514, spec
   // LEV-005 §1.3): checked before the app and the port exist. The auth pool shares the login of
   // the app pool unless it has a URL of its own. A check that cannot run leaves /v1 and /public
@@ -447,6 +466,7 @@ async function startApi(
     ...(config.tokenKeys === null ? {} : { tokenKeys: config.tokenKeys }),
     tokenTtlSeconds: config.tokenTtlSeconds,
     ...(config.receiptIssuer === null ? {} : { receiptIssuer: config.receiptIssuer }),
+    ...(anchorAddresses === undefined ? {} : { anchorAddresses }),
     logger,
     rateLimit: {
       ipHashKey: auth.ipHashKey,

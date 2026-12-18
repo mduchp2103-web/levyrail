@@ -241,7 +241,7 @@ the action `type`, the `actor.kind` of a receipt event (`user`, `agent`, `system
 (`no_policy`, `policy_unreadable` today), the `status` of a receipt signing key, the
 `unsigned_reason` of a receipt (§6.6d), the `reason` of a `chain_payment` result (§4.14a,
 `planned`), and the `event_types` of a webhook endpoint and the `type` and `error` of a webhook
-delivery (§4.19, `planned`). Their documented values are listed, a new value is **not**
+delivery (§4.19). Their documented values are listed, a new value is **not**
 a breaking change, and a client treats a value it does not know as "unknown" and never fails on it
 (a key `status` it does not know as `revoked`, and a key of another shape as absent; an
 `unsigned_reason` as the neutral "Not signed"). In OpenAPI they are plain strings. Every other enum
@@ -268,7 +268,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/budget`                                  | any     | `actions:read`      | `implemented` | C3 · ADR-007 §2.7 (§4.4)             |
 | `GET /v1/policy`                                  | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5)                  |
 | `POST /v1/policy/versions`                        | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)             |
-| `PUT /v1/policy`                                  | human   | `policies:write`    | `planned`     | C1 · ADR-026 §2.5 (§4.5b)            |
+| `PUT /v1/policy`                                  | human   | `policies:write`    | `implemented` | C1 · ADR-026 §2.5 (§4.5b)            |
 | `GET /v1/kill-switch`                             | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
 | `POST /v1/kill-switch`                            | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
 | `GET /v1/anomaly/alerts`                          | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)              |
@@ -277,13 +277,13 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/policy/preview`                         | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                  | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/onboarding`                              | session | –                   | `implemented` | C3 contract, C1 db (§4.17)           |
-| `GET /v1/report/export`                           | session | CSRF                | `planned`     | C2 · ADR-027 §2.7 (§4.12b)           |
-| `GET /v1/webhooks/endpoints`                      | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints`                     | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints/{id}/state`          | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/endpoints/{id}/test`           | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `GET /v1/webhooks/deliveries`                     | session | –                   | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
-| `POST /v1/webhooks/deliveries/{event_id}/resend`  | session | CSRF                | `planned`     | C2 · ADR-028 §2.6 (§4.19)            |
+| `GET /v1/report/export`                           | session | CSRF                | `implemented` | C2 · ADR-027 §2.7 (§4.12b)           |
+| `GET /v1/webhooks/endpoints`                      | session | CSRF                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints`                     | session | CSRF                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints/{id}/state`          | session | CSRF                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/endpoints/{id}/test`           | session | CSRF                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `GET /v1/webhooks/deliveries`                     | session | –                   | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
+| `POST /v1/webhooks/deliveries/{event_id}/resend`  | session | CSRF                | `implemented` | C2 · ADR-028 §2.6 (§4.19)            |
 | `GET /v1/report/branding`                         | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `PUT /v1/report/branding`                         | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                          | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -326,7 +326,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /public/metrics`                             | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
 | `POST /public/plan-reservations`                  | none    | –                   | `planned`     | C2 · ADR-022 §4 (§6.6c, dashboard)   |
 | `GET /.well-known/levyrail-receipt-keys.json`     | none    | –                   | `implemented` | C2 · ADR-018 §5 (§6.6d)              |
-| `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                   | `planned`     | C2 · ADR-023 §5.4 (§6.6e)            |
+| `GET /.well-known/levyrail-anchor-addresses.json` | none    | –                   | `implemented` | C2 · ADR-023 §5.4 (§6.6e)            |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -523,7 +523,8 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     permission in the channel, which `POST /v1/actions` does **not** accept yet either; the
     provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
-    one the approval named)): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    one the approval named); ADR-011c adds the provider `woocommerce` and the error `clock_skew`, the store's own
+    clock and the time of the read being too far apart to trust the time of an object): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
@@ -902,7 +903,10 @@ ordinary `levyrail.policy.v1` document from a closed set of typed parameters. Th
 that lists or renders templates, no table and no org-made template. `renderPolicyTemplate(id,
 params)` returns `{ "ok": true, "document" }` or `{ "ok": false, "errors": [{ "param", "reason" }] }`,
 with `reason` one of `missing`, `unknown_key`, `out_of_bounds`, `invalid_host` and `duplicate`; it
-refuses, never clamps. An id is `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$`; a published id never changes, and
+refuses, never clamps. `param` is `id` (`unknown_key`) for an unknown or malformed template id,
+`params` (`out_of_bounds`, ahead of one `missing` per parameter) when `params` is not an object, and
+`cost_cap.<key>` for an unknown key inside `cost_cap`; an `invalid_host` or a `duplicate` also gives
+`index`, the entry's place in `hosts`. A refusal always has at least one error. An id is `^[a-z0-9-]{1,48}\.v[1-9][0-9]*$`; a published id never changes, and
 a superseded one still renders but is not offered (`current: false`).
 
 Parameters (ADR-026 §2.2):
@@ -937,7 +941,7 @@ No template has a `default` of `ALLOW`, an `ALLOW` rule without one exact `actio
 start with `tpl-`; that is a hint for a reader, **not proof** that a rule came from a template,
 since anyone may write such an id. No field records which template a version came from.
 
-**`PUT /v1/policy`** (`planned`): a person publishes a version only if the org is still at the
+**`PUT /v1/policy`** (`implemented`): a person publishes a version only if the org is still at the
 version they saw. A human key with `policies:write` or a session with the CSRF header (§6.1),
 minimum role `admin` (ADR-017 §2.2). Body, closed, both members required:
 `{ "if_version": integer ≥ 1 | null, "document": PolicyDocument }`, `null` meaning "the org has no
@@ -951,10 +955,10 @@ one.
   `GET /v1/policy` and let the person decide again. The server never merges two saves.
 - The check holds under concurrency: of two saves made from one version exactly one succeeds. A
   serialization failure of the database is the generic error, never this `409`.
-- Order of refusals: credential, scope (`403 wrong_principal_kind` for an agent key holding
-  `actions:read`, otherwise `403 forbidden_scope`), role (`403 insufficient_role`), CSRF for a
-  session (`403 csrf_failed`), body shape (`400 validation_failed`), document
-  (`422 invalid_policy`), version (`409 policy_version_conflict`).
+- Order of refusals: credential, CSRF for a session (`403 csrf_failed`, checked with the
+  credential), scope (`403 wrong_principal_kind` for an agent key holding `actions:read`, otherwise
+  `403 forbidden_scope`), role (`403 insufficient_role`), body shape (`400 validation_failed`),
+  document (`422 invalid_policy`), version (`409 policy_version_conflict`).
 - A lost answer is never resent by itself (§1.8). The save applied if `GET /v1/policy` shows the
   version sent plus one (`1` after `null`) with the `document_hash` of the document sent.
 
@@ -1288,15 +1292,16 @@ client org**, the session's client (§6.3a). The body never names an org or a cl
 fetched by the server: the page shows it in one `<img>` (F3 §5). The row is **not** erased with an
 action's content (LEV-010): it is the org's own setting.
 
-### 4.12b `GET /v1/report/export` — the month as a CSV file (ADR-027, `planned`)
+### 4.12b `GET /v1/report/export` — the month as a CSV file (ADR-027, `implemented`)
 
 `GET /v1/report/export?month=YYYY-MM` returns the month's actions of the session's client (§6.3a,
 never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
 
-- **Who.** A **session** of a person of the org with the role **`admin` or above**: a key is
-  `403 session_required`; a `viewer` or an `approver` is `403 insufficient_role` (§6.3b names this
-  read as the exception). It asks for `X-CSRF-Token`, a read with a record (§6.1): missing or wrong
-  is `403 csrf_failed` before anything is read or recorded.
+- **Who.** A **session** of a person of the org with the role **`admin` or above**: an agent key is
+  `403 wrong_principal_kind` and a person's key `403 session_required`; a `viewer` or an
+  `approver` is `403 insufficient_role` (§6.3b names this read as the exception). It asks for
+  `X-CSRF-Token`, a read with a record (§6.1): missing or wrong is `403 csrf_failed` before
+  anything is read or recorded.
 - **The query** is closed: `month` only, `YYYY-MM`; anything else is `400 validation_failed`. A
   month with no action gives the header row only.
 - **The rows** are all of §4.12's `rows` for the month (not 500), newest first, from one database
@@ -1309,9 +1314,9 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
   times are RFC 3339 in UTC with milliseconds. The settle note is not exported.
 - **The file.** RFC 4180, every field quoted, `CRLF` between rows, a header row, UTF-8 with a byte
   order mark. Control, bidirectional, separator and tag characters become `U+FFFD` first; then a
-  field whose first character that is not a space or tab is `=`, `+`, `-`, `@` (or their
-  full-width forms), or that starts with a tab, gets a leading `'`, so no formula runs (ADR-027
-  §2.8). No amount, count or time is changed by this.
+  field whose first character that is not a space (`U+0020`, `U+00A0`, `U+3000`) or a tab is `=`,
+  `+`, `-`, `@` (or their full-width forms), or that starts with a tab, gets a leading `'`, so no
+  formula runs (ADR-027 §2.8). No amount, count or time is changed by this.
 - **Bounded.** More than 50 000 rows or 32 MiB is `422 export_too_large` with the member `rows`
   (the month's number of rows); nothing is sent and nothing recorded. At most 10 requests per org
   per hour that pass CSRF, role and query (a `422` counts), then `429 rate_limited` with
@@ -1323,6 +1328,7 @@ never a client from the query) as one CSV file (ADR-027 §2.7, §2.8).
 - **Headers.** `200` with `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment;
 filename="levyrail-actions-YYYY-MM.csv"` (no text from the org), `Cache-Control: no-store` and
   `X-Content-Type-Options: nosniff`.
+- **Only `GET`.** Only `GET` is served; `HEAD` is `405` with `Allow: GET`, nothing recorded.
 
 The file is not a receipt, an invoice or a signed record.
 
@@ -1892,7 +1898,7 @@ The answer is computed when asked; nothing is stored. A later class or field is 
 This section is the agreed shape. The route joins the §2 endpoint index together with its contract
 schema and OpenAPI operation (`planned`), so the index and the OpenAPI document stay one list.
 
-### 4.19 Outbound webhooks (ADR-028, `planned`)
+### 4.19 Outbound webhooks (ADR-028, `implemented`)
 
 Levyrail sends a short signed request to a URL a person of the org typed when something happens to
 an action or a kill switch (ADR-028). A webhook is a notification: it is **never evidence and never
@@ -1904,7 +1910,7 @@ repeat by `webhook-id` and reads the API with its own key when it needs more.
 key is `403 wrong_principal_kind` and a person's key `403 session_required`. Every write needs
 `X-CSRF-Token` (§6.1), and so does `GET /v1/webhooks/endpoints`, since it can return a URL that is
 a secret. Creating, switching, testing and resending need the role **`admin` or above**; below is
-`403 insufficient_role` (`planned`, §6.3b). Any person of the org may read both lists. Contract:
+`403 insufficient_role` (§6.3b). Any person of the org may read both lists. Contract:
 `packages/contracts/src/api/webhook-endpoints.ts`.
 
 | Route                                             | Body                   | Answer                              |
@@ -1926,8 +1932,9 @@ a secret. Creating, switching, testing and resending need the role **`admin` or 
   (which can be longer, by percent-encoding or punycode), no userinfo, no fragment, the default port or
   `:443`, and a host name of at least two labels that is not an IP literal (`https://127.1/` and
   `https://0x7f.1/` parse to one) and not under `.localhost`, `.local`, `.internal`, `.arpa`,
-  `.invalid`, `.test` or `.example`. Anything else is `400 validation_failed` with `field: "url"`
-  and nothing is stored. A query is allowed, so **the URL is a secret**: the list shows it in full
+  `.invalid`, `.test` or `.example`. Anything else is `400 validation_failed` with
+  `errors: [{ path: "$.url", message }]` (as every body check of this API; no problem has a `field`
+  member) and nothing is stored. A query is allowed, so **the URL is a secret**: the list shows it in full
   to `admin` and `owner` only, and the scheme and host to a `viewer` or an `approver`; it is never
   in a log, an error, an event or a delivery. The destination is checked again on every delivery
   (public addresses only, no redirect followed).
@@ -1962,7 +1969,9 @@ a secret. Creating, switching, testing and resending need the role **`admin` or 
   answer said what happened. **`resend`** is the only way it is sent again: it queues the pair once
   more with the same `webhook-id` and body, and records who pressed. Only a pair whose current
   state is `failed` or `unknown` can be resent; anything else, and the second of two concurrent
-  resends, is `409 delivery_not_resendable`. `{event_id}` is the textual event id below.
+  resends, is `409 delivery_not_resendable`. A resend of a pair whose endpoint was switched off since
+  is answered `202` and the delivery then closes `failed` with `endpoint_inactive`, without a request
+  (the check is the claim's in the database and the sender's, not the route's). `{event_id}` is the textual event id below.
 - **Bounded.** `test` and `resend` together allow 10 requests a minute per org, then
   `429 rate_limited` with `Retry-After`; if the limiter's store cannot be read, `503` and nothing is
   written.
@@ -2489,7 +2498,7 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
   "plan": "plan_1",
   "clients": 3,
   "consent": true,
-  "consent_text_version": "plan-reservation-v0",
+  "consent_text_version": "plan-reservation-v1",
   "human_check": "<Turnstile token>"
 }
 ```
@@ -2498,8 +2507,10 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
   `plan_3`, placeholders until the plan names are approved. `clients`: an integer from 1 to 1000.
   `consent`: `true` only. `consent_text_version`: one id of the closed list
   `CONSENT_TEXT_VERSIONS` in the contract, naming the consent sentence and privacy text the
-  submitter was shown; `plan-reservation-v0` is the placeholder wording of ADR-022 §4 until its
-  text is approved. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
+  submitter was shown. `plan-reservation-v1` is the approved consent sentence and privacy section
+  (maintainer decision of 17/12, ADR-022 §7) and the only id in the list; `plan-reservation-v0`,
+  the placeholder wording of ADR-022 §4, left the list once the form sent `plan-reservation-v1`
+  and is `400 validation_failed`. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
   `human_check`: the Turnstile token, with the rules of `turnstile_token` in §6.2; any string, and
   a failed check is `400 turnstile_failed`.
 - There is no free-text field. The server sets `consented_at` from its own clock and stores no IP
@@ -2693,8 +2704,10 @@ as "not anchored"). Each entry is a `levyrail.receipt_anchor.v1` object (`Receip
   and it says nothing about completeness. "Anchored on-chain" is shown only once production
   anchors on mainnet.
 
-`GET /.well-known/levyrail-anchor-addresses.json` (`planned`, C2's route) takes no credential and
-answers `200` with `Cache-Control: public, max-age=300`. The body (`AnchorAddressesResponse`)
+`GET /.well-known/levyrail-anchor-addresses.json` (C2's route) takes no credential and answers
+`200` with `Cache-Control: public, max-age=300`. A deployment with no list, or whose list was
+refused at start, answers `503 service_unavailable` with `Cache-Control: no-store` and a constant
+`Retry-After`: never an empty or trimmed list, which a verifier would read as complete. The body (`AnchorAddressesResponse`)
 lists every anchor address this deployment has used:
 
 ```json

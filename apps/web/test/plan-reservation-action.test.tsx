@@ -7,7 +7,7 @@ import { button, drop, press } from "./keyboard-helpers.js";
 afterEach(cleanup);
 
 const CONSENT =
-  "Levyrail stores my e-mail and chosen plan for up to 12 months so it can e-mail me to confirm the address and then tell me once about this plan. Nothing is charged.";
+  "Levyrail may keep my email address, the plan I chose and my number of clients for up to 12 months, to ask me to confirm the address and then to write to me once about this plan. Nothing is charged and nothing is promised.";
 
 describe("the reservation form asks for its own human-check action (ADR-022 §4)", () => {
   it("asks the human check for the plan_reservation action, never the default magic_link", async () => {

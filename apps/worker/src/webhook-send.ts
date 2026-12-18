@@ -30,6 +30,17 @@ export interface WebhookSendDeps {
   /** The one function that makes a request; `webhookPoster` in production. */
   readonly send: SendWebhook;
   readonly now?: () => Date;
+  /**
+   * Asks the database whether an endpoint has failed 50 deliveries in a row and switches it off
+   * (`stopFailingEndpoint`, ADR-028 §2.5, AC-D6). Called once per endpoint that had a `failed` or
+   * `unknown` closing that `deliver` wrote in the pass, after the pass's answers are written (a
+   * `deliver` that closes `failed/endpoint_inactive` asks too, which does nothing: the endpoint is
+   * off). The closings that `claim_due_deliveries` writes itself (`lease_lost`, `endpoint_inactive`)
+   * do not ask: an endpoint whose 50th failure is a `lease_lost` stays on until its next closing
+   * written by `deliver` (ADR-028 §2.5 note; a lease lost means the worker failed, not the
+   * receiver). A rejection is logged by class and never stops the pass.
+   */
+  readonly stop?: (db: Db, endpointId: string) => Promise<boolean>;
 }
 
 /** The poster of this process: the bounded sender with the worker's development settings. */
@@ -103,6 +114,25 @@ export async function sendWebhooks(
     }
   };
   await Promise.all(Array.from({ length: Math.min(WEBHOOK_PARALLEL, claims.length) }, lane));
+  if (deps.stop !== undefined) {
+    const failing = new Set<string>();
+    claims.forEach((c, i) => {
+      const o = outcomes[i];
+      if (o?.status === "fulfilled" && (o.value === "failed" || o.value === "unknown"))
+        failing.add(c.endpointId);
+    });
+    for (const endpointId of failing) {
+      try {
+        await deps.stop(deps.db, endpointId);
+      } catch (e) {
+        // The class only (a message can carry a tenant's id): a check that fails every time, say a
+        // lost grant, must not be silent. The next closing written by `deliver` asks again.
+        console.error(
+          `worker webhook send: the check that switches off a failing endpoint failed (${e instanceof Error ? e.name : "error"})`,
+        );
+      }
+    }
+  }
   for (const r of outcomes) {
     if (r.status === "rejected") report.unrecorded += 1;
     else if (r.value === "delivered") report.delivered += 1;

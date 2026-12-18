@@ -21,55 +21,17 @@ import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkWebhookUrl, webhookUrlOrigin } from "../webhook-url.js";
 import { parseBody } from "./actions.js";
+import {
+  type StoredWebhookEndpoint,
+  TooManyWebhookEndpoints,
+  WebhookRoleRefused,
+  type WebhookStore,
+} from "./webhook-store.js";
+
+export * from "./webhook-store.js";
 import { signedInGate } from "./signed-in.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** One endpoint as the store hands it back: the URL in full, the secret never. */
-export interface StoredWebhookEndpoint {
-  readonly id: string;
-  readonly url: string;
-  readonly eventTypes: readonly string[];
-  readonly active: boolean;
-  /** `person` or `failing` while off; `null` while on, or off with no endpoint event. */
-  readonly disabledReason: "person" | "failing" | null;
-  readonly createdAt: Date;
-}
-
-/** A sixth active endpoint, or a 51st row (`LRO01` in the database). */
-export class TooManyWebhookEndpoints extends Error {
-  override readonly name = "TooManyWebhookEndpoints";
-}
-
-/** The database re-checked the caller's role and it is below admin now (a demotion since the session was read). */
-export class WebhookRoleRefused extends Error {
-  override readonly name = "WebhookRoleRefused";
-}
-
-export interface WebhookStore {
-  /** Every row of the org, newest first. */
-  list(orgId: string): Promise<readonly StoredWebhookEndpoint[]>;
-  /**
-   * Store the endpoint and its secret, the secret in the vault and the endpoint with its `created`
-   * event in one transaction. Throws `TooManyWebhookEndpoints` (or `WebhookRoleRefused`) and writes nothing.
-   */
-  create(
-    orgId: string,
-    userId: string,
-    url: string,
-    eventTypes: readonly string[],
-  ): Promise<{ readonly endpoint: StoredWebhookEndpoint; readonly secret: string }>;
-  /**
-   * Switch an endpoint on or off, logged with `userId`. `null` when the org has no such endpoint
-   * (another org's id is the same answer). Throws `TooManyWebhookEndpoints` when switching a sixth on.
-   */
-  setActive(
-    orgId: string,
-    userId: string,
-    id: string,
-    active: boolean,
-  ): Promise<StoredWebhookEndpoint | null>;
-}
 
 function shown(e: StoredWebhookEndpoint, full: boolean): WebhookEndpoint {
   const out = WebhookEndpoint.safeParse({
