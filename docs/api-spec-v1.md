@@ -388,7 +388,7 @@ self-reported result never reads as `verified` (hard rule 6).
 
 `undoes`, `undo` and `undone_by` (ADR-020 §3.6) are additive: a client that ignores them is
 unaffected. They are always present, as null when there is none (`GET /v1/actions/{id}` and
-`GET /v1/actions` fill them since 18/12/2026). An undo has no undo of its own, so on an action
+`GET /v1/actions` fill them since #1821). An undo has no undo of its own, so on an action
 with `undoes` set the other two are null.
 
 Status values (each axis stands alone; none is derived from another):
