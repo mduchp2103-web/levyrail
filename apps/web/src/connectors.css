@@ -28,6 +28,7 @@
   display: block;
   font-size: var(--lr-text-sm);
   color: var(--lr-color-text-muted);
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
 
@@ -46,4 +47,15 @@
 
 .connectors-page .lr-table td {
   vertical-align: top;
+}
+
+/* The intro stays a readable line length at wide widths. */
+.connectors-lede {
+  max-width: 70ch;
+}
+
+/* "Connected: Notion." reads as the outcome, in the normal text colour. */
+.connectors-result[role="status"] {
+  color: var(--lr-color-text);
+  font-weight: 600;
 }

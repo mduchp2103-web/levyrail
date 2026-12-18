@@ -261,7 +261,7 @@ export function Connectors({
       <h1 ref={title} tabIndex={-1} id="connectors-title">
         Connectors
       </h1>
-      <p>
+      <p className="connectors-lede">
         A connector lets Levyrail read what an agent did in another service, so it can check the
         result. Connecting goes through that service&apos;s own page; Levyrail asks for read-only
         access.
@@ -290,7 +290,7 @@ export function Connectors({
         >
           <button
             type="button"
-            className={buttonClass("primary")}
+            className={buttonClass("secondary")}
             disabled={v.busy}
             onClick={() => void start(() => api.startNotionConnect(), notionSentence)}
           >
@@ -315,7 +315,7 @@ export function Connectors({
                 setStore(e.target.value);
               }}
             />
-            <button type="submit" className={buttonClass("primary")} disabled={v.busy}>
+            <button type="submit" className={buttonClass("secondary")} disabled={v.busy}>
               Connect store
             </button>
           </form>
