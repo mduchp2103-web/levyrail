@@ -16,7 +16,7 @@ import {
   type WooProductReadParams,
   type WooProductReadRequest,
 } from "./port.js";
-import { WOO_REFUND_ID, correctedTime, isWooStore } from "./woocommerce.js";
+import { WOO_POST_ID, correctedTime, isWooStore } from "./woocommerce.js";
 
 export const WOOCOMMERCE_CREATE_PRODUCT_PAYLOAD_SCHEMA = "levyrail.woocommerce_create_product.v1";
 
@@ -44,6 +44,8 @@ function onlyKeys(o: Obj, allowed: readonly string[], path: string): void {
 /** Lower-case words joined by single hyphens: WordPress's own slug form, at most 200 characters. */
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STATUSES = ["publish", "draft"] as const;
+/** Characters a store may rewrite in a title (`&` to `&amp;`, tags stripped): refused at prepare. */
+const NORMALISED = /[&<>]/;
 // One line (spec §1): no control character, and no Unicode line or paragraph separator.
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
@@ -70,6 +72,10 @@ export const woocommerceCreateProductAdapter: Adapter = {
     const name = payload.name;
     if (typeof name !== "string" || name.trim() === "" || length(name) > 255 || CONTROL.test(name))
       fail("invalid_name", "$.name");
+    // WordPress trims a title when it saves it, and encodes `&` and strips tags for a key without
+    // `unfiltered_html` (spec §4, to check): a name it would store differently could never match, so
+    // it is refused here rather than ending in a false mismatch.
+    if (name !== name.trim() || NORMALISED.test(name)) fail("invalid_name", "$.name");
     const status = payload.status;
     if (typeof status !== "string" || !(STATUSES as readonly string[]).includes(status))
       fail("invalid_status", "$.status");
@@ -95,13 +101,10 @@ export const woocommerceCreateProductAdapter: Adapter = {
     if (snapshot.schema !== ACTION_SNAPSHOT_SCHEMA) return [];
     if (snapshot.payload_schema !== WOOCOMMERCE_CREATE_PRODUCT_PAYLOAD_SCHEMA) return [];
     const p = snapshot.payload;
-    if (
-      typeof p.store !== "string" ||
-      typeof p.slug !== "string" ||
-      typeof p.name !== "string" ||
-      typeof p.status !== "string"
-    )
-      return [];
+    // The store and the slug end up in a URL and in a key: re-check their form, as prepare did.
+    if (typeof p.store !== "string" || !isWooStore(p.store)) return [];
+    if (typeof p.slug !== "string" || p.slug.length > 200 || !SLUG.test(p.slug)) return [];
+    if (typeof p.name !== "string" || typeof p.status !== "string") return [];
     const params: WooProductReadParams = {
       provider: "woocommerce",
       store: p.store,
@@ -147,7 +150,10 @@ const validPlan = (p: Partial<WooProductReadParams> | null): p is WooProductRead
   typeof p === "object" &&
   p.provider === "woocommerce" &&
   typeof p.store === "string" &&
+  isWooStore(p.store) &&
   typeof p.slug === "string" &&
+  p.slug.length <= 200 &&
+  SLUG.test(p.slug) &&
   typeof p.name === "string" &&
   typeof p.status === "string" &&
   (STATUSES as readonly string[]).includes(p.status);
@@ -182,7 +188,7 @@ export function judgeWooProduct(
       verdict,
       // A product id of the wrong form is never part of a key (spec §4).
       object_id:
-        o === null || plan === null || !WOO_REFUND_ID.test(o.id)
+        o === null || plan === null || !WOO_POST_ID.test(o.id)
           ? null
           : `${plan.store}/product/${o.id}`,
       // The product's status, never its name or slug (spec §4, "the evidence").
@@ -215,8 +221,11 @@ export function judgeWooProduct(
     evidence: evidence("mismatch", o, { failed }),
   });
   // 2. belongs to the payload: a product of this slug, and not a variation; an id of this form.
-  if (!WOO_REFUND_ID.test(o.id) || o.slug !== p.slug || o.type === "variation")
+  if (!WOO_POST_ID.test(o.id) || o.slug !== p.slug || o.type === "variation")
     return unknown("malformed", o);
+  // A field of the wrong type or an empty type is a broken answer, not a mismatch (spec §4).
+  if (typeof o.name !== "string" || typeof o.status !== "string") return unknown("malformed", o);
+  if (typeof o.type !== "string" || o.type === "") return unknown("malformed", o);
   // 3. made after the token, as the store says
   const t = correctedTime(o.created_gmt, o.store_date, o.sent_at, o.fetched_at, issuedMs);
   if (t.kind === "unknown") return unknown(t.error, o);

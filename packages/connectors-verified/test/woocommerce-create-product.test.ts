@@ -93,6 +93,27 @@ describe("woocommerce.create_product prepare", () => {
       expect(refused({ ...ok, slug: bad }), String(bad)).toBe("invalid_slug $.slug");
   });
 
+  it("a name the store would save differently is refused: trimmed, or with & < > (spec §4)", () => {
+    for (const bad of [" Blue mug", "Blue mug ", "Salt & Pepper", "a <b>", "x > y", "\tBlue"])
+      expect(refused({ ...ok, name: bad }), JSON.stringify(bad)).toBe("invalid_name $.name");
+    expect(prepare({ ...ok, name: "Blue mug, 350 ml (new)" })).toBeDefined();
+  });
+
+  it("a plan is built only for a store and a slug of the right form (both end up in a URL)", () => {
+    for (const bad of [
+      { store: "10.0.0.1" },
+      { store: "shop.example.com/x" },
+      { store: "SHOP.example.com" },
+      { slug: "a/../b" },
+      { slug: "a&status=x" },
+      { slug: "a".repeat(201) },
+    ])
+      expect(
+        adapter.verification_plan({ ...snap(), payload: { ...snap().payload, ...bad } }),
+        JSON.stringify(bad),
+      ).toEqual([]);
+  });
+
   it("the name is one line of 1 to 255 characters", () => {
     expect(prepare({ ...ok, name: "é".repeat(255) })).toBeDefined();
     for (const bad of ["", "   ", "x".repeat(256), "two\nlines", "a\u2028b", "a\u0000b", 5])
@@ -239,6 +260,37 @@ describe("what a read proves (spec §4)", () => {
         },
       },
     ]);
+  });
+
+  it("a tampered plan (a store or slug of the wrong form, a status that cannot pass) is invalid_plan", async () => {
+    const f = fakeWooProducts(STORE, [PRODUCT]);
+    const port = f.port({ token_issued_at: T0, reported_object_id: null });
+    for (const bad of [{ store: "10.0.0.1" }, { slug: "a&status=x" }, { status: "pending" }]) {
+      const p = { ...(plan() as object), ...bad };
+      const r = judgeWooProduct(
+        p,
+        await port({
+          provider: "woocommerce",
+          operation: "product_by_slug",
+          params: p as never,
+          action_id: "a1",
+        }),
+      );
+      expect(r.evidence, JSON.stringify(bad)).toMatchObject({ error: "invalid_plan" });
+    }
+  });
+
+  it("a field of the wrong type, an empty type or a status of another form is malformed or null", async () => {
+    for (const bad of [{ name: 5 }, { status: null }, { type: "" }, { type: 7 }]) {
+      const r = await read(fakeWooProducts(STORE, [{ ...PRODUCT, ...bad } as never]));
+      expect(r.result, JSON.stringify(bad)).toBe("unknown");
+      expect(r.evidence, JSON.stringify(bad)).toMatchObject({ error: "malformed" });
+    }
+    // a status that is not a plain lower-case word never reaches evidence
+    const odd = await read(fakeWooProducts(STORE, [{ ...PRODUCT, status: "Publish" }]));
+    expect(odd.evidence).toMatchObject({ failed: "status", object_status: null });
+    const long = await read(fakeWooProducts(STORE, [{ ...PRODUCT, status: "x".repeat(30) }]));
+    expect(long.evidence).toMatchObject({ failed: "status", object_status: null });
   });
 
   it("a draft is what a draft was approved to be, and passes only as a draft", async () => {

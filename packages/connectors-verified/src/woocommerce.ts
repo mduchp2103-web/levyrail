@@ -7,6 +7,8 @@ export const WOO_ORDER_ID = /^[1-9][0-9]{0,19}$/;
 
 /** A refund's id, as an order's: plain digits, no leading zero, at most 20 (the key holds no other form). */
 export const WOO_REFUND_ID = /^[1-9][0-9]{0,19}$/;
+/** A WordPress post id (a product): the same form as a refund's. */
+export const WOO_POST_ID = WOO_REFUND_ID;
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
