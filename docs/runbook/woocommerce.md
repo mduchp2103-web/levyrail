@@ -138,12 +138,62 @@ throw-away.
 
 _Not yet recorded._
 
-## 8. When the connect routes exist (for a later edit of this page)
+## 8. Connecting a store, and what to do when it does not finish
 
-Connecting a store, the screen WooCommerce opens ("Approve this application") and what the
-dashboard then shows, deleting a key that a failed connect left behind, and revoking an account are
-written here by the PR of the connect routes, with the screens it saw. Two "to check" items of the
-spec can be answered only through the connect route and are recorded then: whether the state
-survives WooCommerce's sanitising of `user_id` (spec §5, step 1) and whether the store keeps the
-key when the connect fails (step 4). No read-only endpoint tells a key's permission (spec §5), so
-that is not checked here.
+The connect routes (spec §5, ADR-011c §2) exist behind the switch `LEVYRAIL_WOOCOMMERCE_CONNECT`,
+which is `off` by default: the three routes answer 404 until it is `on`. It is turned on by hand
+(Render, **Save only**, then **Deploy a specific commit**) only after §3 and §4 are answered in §7
+and the first live connect below has been done and recorded. Screens that the author of this page has
+not seen are marked _(not seen)_.
+
+**What a person does.** The dashboard's connectors page (not built yet: until it is, this is what the
+routes do) asks for the store's address and calls `POST /v1/connectors/woocommerce/start`. Levyrail first checks that the store answers on `https`, that
+`/wp-json/` lists `wc/v3` (otherwise the answer is `rest_unavailable`: turn on pretty permalinks and
+check that WooCommerce is active) and that the store is not one of Levyrail's own hosts or a private
+address. The browser then opens the store's own page **Approve this application** _(not seen)_, which
+names the application "Levyrail", the access "Read" and the user it creates the key for. The person
+presses **Approve**. WooCommerce's server then posts the key to Levyrail's callback, and the browser
+comes back to the connectors page (`/connectors?connected=woocommerce` or `/connectors?error=<code>`),
+which shows the store as connected or one sentence for what went wrong. Only a person who is an **owner or admin** of the org can start; the key is the person's
+approval, never a pasted value.
+
+**What Levyrail does with the key.** The callback holds the key sealed as a pending secret for at
+most ten minutes. At the return Levyrail takes it once, checks it with one read
+(`GET /wp-json/wc/v3/products?per_page=1&_fields=id` must be `200`), then proves that it cannot
+write with one `DELETE …/products/0` (§4: it must be `401` with `woocommerce_rest_authentication_error`;
+`404`, `400` or any `2xx` means the key can write and it is refused). Only then is the account stored,
+sealed for its own id. A failed check ends with `?error=key_can_write` or `?error=key_check_failed`
+and **no account**.
+
+**The key that stays in the store.** Levyrail deletes its own sealed copy at every failure, but the
+store keeps the key it created, because the store's server created it before Levyrail could check it.
+So when a connect ends in any error, or the person never comes back (the pending copy is removed by
+the sweep within ten minutes; no migration, spec §9 case 14), a key named "Levyrail" may be left:
+
+1. In the store's admin: **WooCommerce → Settings → Advanced → REST API** _(not seen)_.
+2. Find the key whose description starts with "Levyrail" and whose last access is empty or recent.
+3. Press **Revoke** (or **Delete**) and confirm.
+
+The same two clicks revoke a connected store's key at its source, after the person has pressed
+**Revoke** on the dashboard's connector row (which stops Levyrail from using it).
+
+**Notes.**
+
+- A store whose `/wp-json/` answer begins with a UTF-8 byte order mark is refused as
+  `rest_unavailable` (the answer is not valid JSON). The fix is on the store (a plugin or a file that
+  prints the mark before the answer).
+- Both calls of a connect go to one address that Levyrail resolved once; a store behind a redirect to
+  another host is refused (no redirect is followed).
+- The callback reaches Levyrail through the dashboard's origin (`/v1/connectors/woocommerce/callback`),
+  as the other connect buttons' callbacks do. If the first live connect shows no key arriving, check
+  that the origin forwards `POST` with its body to the API.
+
+**To check on the first live connect** (they can be answered only through the route; record each in §7):
+
+1. The state survives WooCommerce's handling of `user_id`: the callback finds the flow. (If the store
+   changes the value, the return shows `oauth_failed` and no key arrives.)
+2. Whether the store keeps the key when the connect fails, as the paragraph above assumes.
+3. That `/wp-json/?_fields=namespaces` is honoured by the store. If it is not, the store's full index
+   answer must fit the size cap of the check; otherwise the connect says `rest_unavailable`.
+4. The wording and the buttons of the **Approve this application** page, which replace the _(not seen)_
+   above.
