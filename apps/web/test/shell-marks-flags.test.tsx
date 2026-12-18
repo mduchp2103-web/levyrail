@@ -37,7 +37,7 @@ function client(body: unknown) {
 }
 
 describe.each(["a", "b"])("the rail with every flag on (workspace %s)", (org) => {
-  it("no two sections share a mark, but Policy and Policy templates", async () => {
+  it("no two sections share a mark", async () => {
     for (const flag of [
       "VITE_OVERVIEW",
       "VITE_POLICY_TEMPLATES",
