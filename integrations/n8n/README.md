@@ -76,6 +76,23 @@ key (for example because it was typed into a payload), that text is replaced wit
   `idempotency_key` of the error, never with a new key. If the work itself (step 4 below) may
   have happened, do not repeat it: report the outcome `unknown`.
 
+## The Levyrail Connector node
+
+A second node in the same package, for the verified action types the API accepts today:
+`stripe.refund`, `shopify.refund_order` and `slack.post_message`. It is the **Propose Action**
+operation with typed fields instead of a JSON payload: the same call, the same Idempotency-Key rule
+and the same errors. It does not approve, holds no key of any provider, and uses the same
+"Levyrail API" credential.
+
+- **Pick an Action Type**, fill its fields, set Expires At. The estimate is declared `0` (Estimate
+  Currency only names its currency).
+- **A refund's money is its own field** (Refund Amount, whole micro-units as text, and Refund
+  Currency). It is never the estimate. A number is refused before anything is sent.
+- **A message's text is never sent.** The node sends the SHA-256 of the exact Text you give (UTF-8,
+  no normalisation, no trimming) and a Summary for the approver. Use the **same expression** in the
+  node that posts, so what is verified is what was approved.
+- Discord, Teams and Bluesky messages join when the API accepts those types.
+
 ## A connector action
 
 To refund a Stripe payment, Propose Action takes Type `stripe.refund` and the payload of
