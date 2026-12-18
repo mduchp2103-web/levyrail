@@ -502,21 +502,37 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   Shopify's events of that object:
   - the object, read by id, is unpublished as §3.2 says (`published_at` null; a product also
     `draft`), and
-  - an event of that object (`subject_id`, `subject_type` `Product` or `Article`) with verb
-    `unpublished` exists **after the undo's token, by the second**. The port reads
-    `GET …/events.json?filter=Product|Article&verb=unpublished` for that object from the token's
-    second on, and gives the latest such time, in UTC, or none.
-  - No such event is `unknown` / `no_unpublish_event` (missing evidence, never a pass and never a
-    fail); an event before the token's second is `mismatch` / `object_older_than_token`; one in the
+  - the **latest** event of that object with verb `unpublished` is **after the undo's token, by
+    the second**. The port reads the object's own events,
+    `GET …/products/{id}/events.json?verb=unpublished` (an article: its own events path, or the
+    shop's `events.json?filter=Article&verb=unpublished` with the port matching `subject_id` and
+    `subject_type` itself; to check), with `limit=250`, following the `Link` header to the end,
+    and with no lower time bound, so an event before the token is seen. It gives the latest such
+    time in UTC, or none. A list not read to the end, or a `403`, `429` or `5xx`, is `unknown`,
+    never "no event".
+  - No such event is `unknown` / `no_unpublish_event` (missing evidence: never a pass, never a
+    fail; it covers an event no longer listed, too). The latest event before the token's second is
+    `mismatch` / `object_older_than_token` (a person unpublished it before the undo); one in the
     token's second is `unknown` / `same_second_as_token`, as F1. `updated_at` is no longer part of
     the proof.
-  - The evidence key is `<id>@<event time>`, so one unpublish verifies one undo.
+  - Events may be listed after a delay. An undo that ends `UNKNOWN` this way is read again only by
+    the read-only reconciliation of ADR-007 §2.4 (`observe_result`), for its bounded time, before it
+    stays `UNKNOWN` for manual review (rule 5); the reverse call is never sent again.
+  - The evidence's `object_id` is `<id>@<event time>`, so the key of §3.2 is
+    `(org_id, "shopify", "<id>@<event time>#undo")`: one unpublish verifies one undo, and the key
+    never equals the original's (`<id>@<published_at>`).
+  - The receipt's connector evidence gains the `error` value `no_unpublish_event` (contract, C3).
 - **To check (manual, needs maintainer approval, as Webflow's `lastUpdated` in §3.2):** on a
-  development store, that setting a product to `draft`, and hiding an article, each emit an
-  `unpublished` event with the object's id. Until that is checked, neither Shopify reverse is in a
-  worker registry (C1). If Shopify emits no such event, every correct undo ends `unknown` (fails
-  closed); the stated-limit alternative (a limit "(e)" for an object hidden by a person between the
-  propose read and the token) is then the maintainer's to choose, by another amendment.
+  development store, that
+  - setting a product's `status` to `draft` emits an `unpublished` event with the product's id (and
+    not only an Online Store unpublication), and that `published_at` becomes null;
+  - hiding an article emits one, and which path lists an article's events;
+  - a later edit of a draft emits no `unpublished` event.
+- **Until then.** Neither Shopify reverse is in a worker registry (C1). If Shopify emits no such
+  event, every correct undo ends `unknown` (fails closed); the stated-limit alternative (a limit
+  "(f)" for an object hidden by a person between the propose read and the token) is then the
+  maintainer's to choose, by another amendment.
 - **Reading of this ADR.** In the §3.2 table, "`updated_at` after the undo's token" of both Shopify
-  rows reads as the event of this amendment; the limits paragraph's "(`cms`, Shopify, Notion) do not
+  rows reads as the event of this amendment, and §3.2's key `"<object_id>#undo"` holds with that
+  `object_id`; the limits paragraph's "(`cms`, Shopify, Notion) do not
   have this limit" holds for Shopify only with this amendment.
