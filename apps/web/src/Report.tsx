@@ -286,10 +286,8 @@ export function Report({
         settled && <ReportExport api={exporter.api} month={month} />}
       {branding !== undefined && settled && (
         <p>
-          <Link className="go" to={CLIENT_REPORT_PATH}>
-            Client version
-          </Link>
-          : this month under your name, to print or save as a PDF.
+          This month under your name, to print or save as a PDF:{" "}
+          <Link to={CLIENT_REPORT_PATH}>Client version</Link>
         </p>
       )}
       {branding !== undefined && (
