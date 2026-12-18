@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AtomicAmount } from "./api/x402.js";
+import { NOT_UNDOABLE_REASONS, type NotUndoableReason } from "./api/undo.js";
 
 export const PROBLEM_BASE = "https://levyrail.com/problems/";
 
@@ -306,6 +307,18 @@ export const PROBLEMS = {
     title: "The receipt of a sandbox action cannot be made public",
     retryable: false,
   },
+  // Undo (ADR-020 §3.1, §3.4; spec §4.1b).
+  not_undoable: {
+    status: 409,
+    title: "This action cannot be undone",
+    retryable: false,
+  },
+  undo_exists: { status: 409, title: "The action already has a live undo", retryable: false },
+  undo_only_type: {
+    status: 422,
+    title: "This action type is proposed only as the undo of another action",
+    retryable: false,
+  },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
 
@@ -337,6 +350,8 @@ export const Problem = z
     rows: z.number().int().nonnegative().optional(),
     /** Of an `insufficient_role` only: the least role the route needs (ADR-017 §2.2, spec §6.3b). */
     required_role: z.enum(["viewer", "approver", "admin", "owner"]).optional(),
+    /** Of a `not_undoable` only, and always there: why the action cannot be undone (ADR-020 §3.4). */
+    reason: z.enum(NOT_UNDOABLE_REASONS).optional(),
   })
   .strict()
   .superRefine((p, ctx) => {
@@ -373,6 +388,12 @@ export const Problem = z
         path: ["required_role"],
         message: "required_role is a member of an insufficient_role only",
       });
+    if ((p.reason !== undefined) !== (p.code === "not_undoable"))
+      ctx.addIssue({
+        code: "custom",
+        path: ["reason"],
+        message: "reason is a member of a not_undoable, and a not_undoable has one",
+      });
     const def = PROBLEMS[p.code];
     if (p.type !== PROBLEM_BASE + p.code)
       ctx.addIssue({ code: "custom", path: ["type"], message: "type must match code" });
@@ -399,6 +420,7 @@ export function problem(
     held?: string;
     rows?: number;
     required_role?: "viewer" | "approver" | "admin" | "owner";
+    reason?: NotUndoableReason;
   } = {},
 ): Problem {
   const def = PROBLEMS[code];
