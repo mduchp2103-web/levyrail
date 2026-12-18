@@ -374,6 +374,27 @@ const rpcUrlAllowed = (value: unknown): boolean => {
 };
 
 /**
+ * The checks `checkAnchorOnChain` makes of its options, made at once for one trusted address of
+ * `chain` (a CAIP-2 id): a caller that checks several entries can refuse out-of-form options
+ * before any read. Throws a `TypeError`, as `checkAnchorOnChain` would.
+ */
+export const checkAnchorChainOptions = (chain: string, options: AnchorChainOptions): void => {
+  timeMs(options.from);
+  if (options.until !== undefined && options.until !== null) timeMs(options.until);
+  if (!rpcUrlAllowed(options.rpcUrl))
+    throw new TypeError("rpcUrl is an https URL, or http for a loopback host");
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  if (!Number.isInteger(timeoutMs) || !(timeoutMs > 0 && timeoutMs <= 86_400_000))
+    throw new TypeError("timeoutMs is a whole number of milliseconds above 0, at most one day");
+  if (options.fetch !== undefined && typeof options.fetch !== "function")
+    throw new TypeError("fetch is a function");
+  const address = options.expectedAnchorAddress;
+  const evm = chain.startsWith("eip155:");
+  if (typeof address !== "string" || !(evm ? EVM_ADDRESS : SOLANA_ADDRESS).test(address))
+    throw new TypeError("expectedAnchorAddress is an address of the entry's chain");
+};
+
+/**
  * Reads one chain's record of an anchor entry (ADR-023 §4.2) from the reader's own RPC and checks,
  * in this order, that the transaction exists and is final; that it was sent by
  * `expectedAnchorAddress` in a block whose time is in that address's window; that its data is

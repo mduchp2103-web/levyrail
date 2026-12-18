@@ -480,6 +480,64 @@ describe("verifyReceiptAnchors (ADR-023 §4.2, §4.3)", () => {
     ]);
   });
 
+  it("refuses out-of-form trust before any read, even for a receipt without anchors (review S5)", async () => {
+    const ok = { address: ADDR, from: "2026-12-01T00:00:00Z" };
+    const bad: [string, Record<string, unknown>][] = [
+      ["a from that is no time", { ...ok, from: "soon" }],
+      ["an until that is no time", { ...ok, until: "later" }],
+      [
+        "a Solana address on Base",
+        { ...ok, address: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin" },
+      ],
+      ["an address that is no string", { ...ok, address: 7 }],
+    ];
+    let calls = 0;
+    const f: typeof fetch = () => {
+      calls += 1;
+      return Promise.reject(new Error("no read expected"));
+    };
+    for (const [name, a] of bad)
+      await expect(
+        verifyReceiptAnchors({}, MAIN, trust(f, [ok, a] as never)),
+        name,
+      ).rejects.toThrow(TypeError);
+    const http = {
+      chains: { [BASE]: { rpcUrl: "http://rpc.example", addresses: [ok] } },
+      fetch: f,
+    };
+    await expect(verifyReceiptAnchors({}, MAIN, http)).rejects.toThrow(TypeError);
+    expect(calls).toBe(0);
+  });
+
+  it("reads the chain only for a signature that checked out, and once per record and address (review S4)", async () => {
+    const both = byName("valid beside revoked anchored: valid").receipt;
+    const sigs = both["signatures"] as { jws: string }[];
+    const receipt = await anchored(both, [0, 1]);
+    const methods: string[] = [];
+    const counted =
+      (f: typeof fetch): typeof fetch =>
+      (url, init) => {
+        methods.push((JSON.parse(init?.body as string) as { method: string }).method);
+        return f(url, init);
+      };
+    const f = counted(baseRpc((receipt.anchors as unknown[])[0], "2026-12-05T00:00:00Z"));
+    // two entries, one record: one read of the transaction for both
+    const a = await verifyReceiptAnchors(receipt, MAIN, trust(f));
+    expect(a.signatures.map((x) => x.chains[0]?.result)).toEqual(["anchored", "anchored"]);
+    expect(methods.filter((m) => m === "eth_getTransactionByHash")).toHaveLength(1);
+    // a JWS whose signature does not check out is never read for, though its proof is included
+    methods.length = 0;
+    const broken = sigs[1]?.jws.replace(/.$/, (c) => (c === "A" ? "B" : "A")) ?? "";
+    const forged = await anchored({ ...both, signatures: [{ ...sigs[1], jws: broken }] }, [0]);
+    const g = await verifyReceiptAnchors(forged, MAIN, trust(f));
+    expect([
+      g.signatures[0]?.signature,
+      g.signatures[0]?.proof?.result,
+      g.signatures[0]?.chains,
+    ]).toEqual(["invalid_signature", "included", []]);
+    expect(methods).toEqual([]);
+  });
+
   it("gives results for a receipt out of form, never a throw", async () => {
     for (const r of [null, 7, {}, { signatures: "x" }, { signatures: [null], anchors: "x" }])
       for (const s of (await verifyReceiptAnchors(r, MAIN)).signatures)
