@@ -56,16 +56,16 @@ type Row = Record<
 >;
 
 /**
- * The verified rate of every agent of `orgId` (ADR-016 §2.7), by name then id. `tx` is inside
- * `withOrg(orgId)`, the org of the credential. Every table read also has an explicit filter on
- * `orgId`: RLS lets an agency see its client orgs' rows, and they are never mixed in (§2.5). An
- * `agentId` that is not a UUID, or not one of the org's agents, gives an empty list. The query
- * never reads the clock: a "recent open job" is one created less than 24 hours before `until`, and
- * not after it, so a window gives the same counts as long as the states do not change (§2.1, §2.4).
+ * The verified rate of every agent of the session's org (ADR-016 §2.7), by name then id. `tx` is
+ * inside `withOrg`, and the org is always `app_current_org_id()`, the credential's: no caller can
+ * name another. Every table read also filters on it explicitly: RLS lets an agency see its client
+ * orgs' rows, and they are never mixed in (§2.5). An `agentId` that is not a UUID, or not one of the
+ * org's agents, gives an empty list. The query never reads the clock: a "recent open job" is one
+ * created less than 24 hours before `until`, and not after it, so a window gives the same counts as
+ * long as the states do not change (§2.1, §2.4).
  */
 export async function agentVerifiedRates(
   tx: Db,
-  orgId: string,
   w: { readonly since: Date; readonly until: Date; readonly agentId?: string },
 ): Promise<AgentVerifiedRate[]> {
   const since = w.since.getTime();
@@ -78,7 +78,7 @@ export async function agentVerifiedRates(
   const u = w.until.toISOString();
   const recent = (kind: "verify" | "reconcile") => sql`EXISTS (
       SELECT 1 FROM jobs j
-       WHERE j.org_id = ${orgId}::uuid AND j.action_id = a.id AND j.kind = ${kind}
+       WHERE j.org_id = app_current_org_id() AND j.action_id = a.id AND j.kind = ${kind}
          AND j.status IN ('queued', 'claimed')
          AND j.created_at > ${u}::timestamptz - interval '24 hours'
          AND j.created_at <= ${u}::timestamptz)`;
@@ -106,9 +106,9 @@ export async function agentVerifiedRates(
              END AS c
         FROM action_agents g
         LEFT JOIN actions a
-          ON a.agent_id = g.id AND a.org_id = ${orgId}::uuid
+          ON a.agent_id = g.id AND a.org_id = app_current_org_id()
          AND a.created_at >= ${s}::timestamptz AND a.created_at < ${u}::timestamptz
-       WHERE g.org_id = ${orgId}::uuid
+       WHERE g.org_id = app_current_org_id()
          ${w.agentId === undefined ? sql`` : sql`AND g.id = ${w.agentId}::uuid`}
     )
     SELECT agent_id, agent_name,
@@ -125,7 +125,7 @@ export async function agentVerifiedRates(
            count(*) FILTER (WHERE c = 'sandbox')::text AS sandbox
       FROM classed
      GROUP BY agent_id, agent_name
-     ORDER BY agent_name, agent_id`);
+     ORDER BY agent_name COLLATE "C", agent_id`);
   const rows = Array.isArray(result) ? (result as Row[]) : (result as { rows: Row[] }).rows;
   return rows.map((r) => {
     const n = (k: keyof Row) => Number(r[k]);

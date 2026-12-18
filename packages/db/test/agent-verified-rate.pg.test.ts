@@ -23,7 +23,13 @@ const SINCE = new Date(UNTIL.getTime() - 30 * 86_400_000);
 const HOUR = 3_600_000;
 const at = (ms: number) => new Date(UNTIL.getTime() + ms);
 
-type Job = { kind: "verify" | "reconcile"; status: "queued" | "claimed" | "done"; at: Date };
+type Job = {
+  kind: "verify" | "reconcile";
+  status: "queued" | "claimed" | "done";
+  at: Date;
+  /** Another org's job on this action (a row only the explicit org filter keeps out). */
+  org?: string;
+};
 
 /** ADR-016 §2.1, written again from the table: the class of one action. */
 function expected(auth: string, exec: string, ver: string, jobs: readonly Job[] = []): string {
@@ -91,7 +97,7 @@ describePg("agent verified rate (ADR-016, real Postgres)", () => {
   /** As the tenant role, for the session's org. */
   const read = (org: string, w: { since?: Date; until?: Date; agentId?: string } = {}) =>
     withOrg(pgx.app, org, (tx) =>
-      agentVerifiedRates(tx, org, { since: w.since ?? SINCE, until: w.until ?? UNTIL, ...w }),
+      agentVerifiedRates(tx, { since: w.since ?? SINCE, until: w.until ?? UNTIL, ...w }),
     );
   const agent = async (t: Tenant, name = `agent-${String(++n)}`) =>
     (
@@ -129,7 +135,7 @@ describePg("agent verified rate (ADR-016, real Postgres)", () => {
       for (const j of jobs)
         await tx.execute(
           sql`insert into jobs (id, org_id, kind, action_id, status, run_after, lease_until, claim_token, created_at)
-              values (${randomUUID()}::uuid, ${t.org}::uuid, ${j.kind}, ${id}::uuid, ${j.status}, ${j.at.toISOString()}::timestamptz,
+              values (${randomUUID()}::uuid, ${j.org ?? t.org}::uuid, ${j.kind}, ${id}::uuid, ${j.status}, ${j.at.toISOString()}::timestamptz,
                       ${j.status === "claimed" ? at(HOUR).toISOString() : null}::timestamptz,
                       ${j.status === "claimed" ? randomUUID() : null}::uuid, ${j.at.toISOString()}::timestamptz)`,
         );
@@ -255,7 +261,7 @@ describePg("agent verified rate (ADR-016, real Postgres)", () => {
       sandbox: 0,
       scoreBp: null,
     });
-    expect(rows.every((r) => r.agentId !== template[a.org])).toBe(true);
+    expect(rows.every((r) => r.agentId !== a.agent)).toBe(true);
     // B's agent through A's read, an unknown id, and a value that is not a UUID: empty, never an error.
     expect(await read(a.org, { agentId: busy })).toEqual([]);
     expect(await read(a.org, { agentId: randomUUID() })).toEqual([]);
@@ -282,12 +288,44 @@ describePg("agent verified rate (ADR-016, real Postgres)", () => {
     );
     const seen = await withOrg(pgx.app, agency, async (tx) => ({
       visible: Number((await queryRows<{ n: string }>(tx, sql`select count(*)::text as n from action_agents`))[0]?.n), // prettier-ignore
-      rows: await agentVerifiedRates(tx, agency, { since: SINCE, until: UNTIL }),
-      client: await agentVerifiedRates(tx, agency, { since: SINCE, until: UNTIL, agentId: ga }),
+      rows: await agentVerifiedRates(tx, { since: SINCE, until: UNTIL }),
+      client: await agentVerifiedRates(tx, { since: SINCE, until: UNTIL, agentId: ga }),
     }));
     expect(seen.visible).toBeGreaterThan(0);
     expect(seen.rows).toEqual([]);
     expect(seen.client).toEqual([]);
+  });
+
+  it("an agency's client rows, which RLS shows it, never count: a client action of the agency's agent, a client job on the agency's action", async () => {
+    const agency = await tenant(pgx.admin, "RateAgency2", 1);
+    const client = await tenant(pgx.admin, "RateClient2", 1);
+    await pgx.admin.execute(
+      sql`update organizations set parent_org_id = ${agency.org}::uuid where id = ${client.org}::uuid`,
+    );
+    for (const t of [agency, client]) {
+      const w = await workflow(pgx.admin, t, `w-${t.org}`);
+      template[t.org] = (await action(pgx.admin, t, w, `k-${t.org}`)).id;
+    }
+    const g = await agent(agency, "agency agent");
+    // The agency's own action, done and not checked, with only the client's open verify job on it.
+    await act(agency, g, { ver: "NOT_CHECKED" }, [
+      { kind: "verify", status: "queued", at: at(-HOUR), org: client.org },
+    ]);
+    // A client action naming the agency's agent.
+    await act(client, g, { ver: "VERIFIED" });
+    const visible = await withOrg(pgx.app, agency.org, async (tx) => ({
+      actions: Number((await queryRows<{ n: string }>(tx, sql`select count(*)::text as n from actions where agent_id = ${g}::uuid`))[0]?.n), // prettier-ignore
+      jobs: Number((await queryRows<{ n: string }>(tx, sql`select count(*)::text as n from jobs where org_id = ${client.org}::uuid`))[0]?.n), // prettier-ignore
+    }));
+    expect(visible).toEqual({ actions: 2, jobs: 1 });
+    expect((await read(agency.org, { agentId: g }))[0]).toMatchObject({
+      proposed: 1,
+      notChecked: 1,
+      pending: 0,
+      verified: 0,
+    });
+    // The client, for its part, never sees the agency's agents.
+    expect((await read(client.org)).some((r) => r.agentId === g)).toBe(false);
   });
 
   it("a window that is reversed, empty, longer than 366 days or not a time is refused, never an empty answer", async () => {
