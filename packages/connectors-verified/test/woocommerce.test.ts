@@ -116,9 +116,25 @@ describe("correctedTime (spec §4: time on a self-hosted store)", () => {
       kind: "unknown",
       error: "same_second_as_token",
     });
-    expect(at("2026-12-05T09:59:57", date(sent), sent, arrived)).toEqual({ kind: "older" });
+    // Provably older even with the 5 s of latency added back (09:59:50 + 5 s is before 09:59:58).
+    expect(at("2026-12-05T09:59:50", date(sent), sent, arrived)).toEqual({ kind: "older" });
     // Seen from the arrival the same answer would have passed (the old, wrong rule).
     expect(at("2026-12-05T09:59:58", date(sent), arrived, arrived)).toEqual({ kind: "after" });
+  });
+
+  it("a slow read cannot make a genuine refund a mismatch: older needs the whole latency interval older", () => {
+    // The store wrote `Date` 4 s after the send (the answer was slow), and the refund was made 1 s
+    // AFTER the token (10:00:01 on the store's exact clock). Corrected from the send it reads
+    // 09:59:57, which alone is older than the window; with the latency added back (4 s) it is
+    // 10:00:01, inside the window: unknown, never `older`.
+    const sent = "2026-12-05T10:00:00.000Z";
+    const arrived = "2026-12-05T10:00:04.000Z";
+    expect(at("2026-12-05T10:00:01", date(arrived), sent, arrived)).toEqual({
+      kind: "unknown",
+      error: "same_second_as_token",
+    });
+    // The same stamp from a fast read is a real mismatch only when it is older than the window.
+    expect(at("2026-12-05T09:59:57", date(sent), sent, sent)).toEqual({ kind: "older" });
   });
 
   it("a read slower than the skew bound is clock_skew, never a pass", () => {

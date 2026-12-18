@@ -489,9 +489,14 @@ describe("what a read proves (spec §4)", () => {
     const tie = await read(slow("2026-12-05T09:59:58"));
     expect(tie.result).toBe("unknown");
     expect(tie.evidence).toMatchObject({ error: "same_second_as_token" });
-    expect((await read(slow("2026-12-05T09:59:57"))).evidence).toMatchObject({
+    // Provably older even with the 5 s of latency added back.
+    expect((await read(slow("2026-12-05T09:59:50"))).evidence).toMatchObject({
       failed: "object_older_than_token",
     });
+    // A stamp that is older only because the read was slow is unknown, not a mismatch.
+    const mid = await read(slow("2026-12-05T09:59:57"));
+    expect(mid.result).toBe("unknown");
+    expect(mid.evidence).toMatchObject({ error: "same_second_as_token" });
   });
 
   it("port contract: the key goes only to the account's store, another store in the payload gets no request", async () => {

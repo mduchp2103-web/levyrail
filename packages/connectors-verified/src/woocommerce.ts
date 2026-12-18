@@ -83,13 +83,16 @@ export function correctedTime(
     return { kind: "unknown", error: "malformed" };
   const date = parseHttpDate(storeDate);
   // The offset is read from when the request was SENT: the store wrote `Date` after that and before
-  // the answer arrived, so a slow read makes the store look later, never earlier, than it is, and the
-  // object's corrected time earlier (the safe direction). `fetched_at` only bounds the future.
+  // the answer arrived, so the object's true time on our clock lies in [corrected, corrected + rtt],
+  // rtt being the read's own latency. A slow read can therefore never make an object pass (the
+  // lower end is used for a pass) and must not make a genuine one a mismatch (the upper end is used
+  // for "older"). `fetched_at` also bounds the future.
   if (!Number.isFinite(date) || Math.abs(date - sent) > WOO_MAX_SKEW_MS)
     return { kind: "unknown", error: "clock_skew" };
   const corrected = created - (date - sent);
   if (corrected > fetched + WOO_WINDOW_MS) return { kind: "unknown", error: "clock_skew" };
-  if (corrected < issuedMs - WOO_WINDOW_MS) return { kind: "older" };
+  const rtt = Math.max(0, fetched - sent);
+  if (corrected + rtt < issuedMs - WOO_WINDOW_MS) return { kind: "older" };
   if (corrected <= issuedMs + WOO_WINDOW_MS)
     return { kind: "unknown", error: "same_second_as_token" };
   return { kind: "after" };
