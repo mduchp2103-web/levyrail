@@ -37,6 +37,20 @@ export interface ActionSnapshotInput {
   readonly expires_at: string;
   /** `levyrail.vat_facts.v1` (ADR-012 §2.1), delegated only. Absent: the snapshot has no such key. */
   readonly vat?: VatFacts | undefined;
+  /** The original an undo reverses (ADR-020 §2.4). Absent: the snapshot has no such key. */
+  readonly undo?: UndoOfSnapshot | undefined;
+}
+
+/**
+ * What an undo's approval is bound to besides its own payload (ADR-020 §2.4, rule 4): the original,
+ * its snapshot hash and the target's last known state, from the original's stored evidence (never a
+ * new read, §3.1): the object as the independent read named it, and its status there.
+ */
+export interface UndoOfSnapshot {
+  readonly undoes_action_id: string;
+  /** Lowercase hex SHA-256. */
+  readonly original_snapshot_hash: string;
+  readonly target_state: { readonly object_id: string; readonly object_status: string | null };
 }
 
 /** What an approver approves for a generic action (ADR-006 §2.8). `client_id` = `org_id`. */
@@ -54,6 +68,8 @@ export interface ActionSnapshot {
   readonly expires_at: string;
   /** Present only when the proposal stated VAT facts: never null (ADR-012 §2.1). */
   readonly vat?: VatFacts;
+  /** Present only on an undo (ADR-020 §2.4): never null. */
+  readonly undo?: UndoOfSnapshot;
 }
 
 export const SNAPSHOT_ERROR_CODES = [
@@ -167,7 +183,40 @@ export function actionSnapshot(input: ActionSnapshotInput): {
   // The key exists only with facts: every snapshot without them hashes as it always did.
   const vat = checkedVatFacts(input.vat, input.execution_mode);
   const withVat: ActionSnapshot = vat === undefined ? snapshot : { ...snapshot, vat };
-  return { snapshot: withVat, hash: jcsSha256(withVat) };
+  // As `vat`: the key exists only on an undo, so every other snapshot hashes as it always did.
+  const undo = checkedUndo(input.undo);
+  const full: ActionSnapshot = undo === undefined ? withVat : { ...withVat, undo };
+  return { snapshot: full, hash: jcsSha256(full) };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The undo block with exactly its own fields; `undefined` when none was given. */
+function checkedUndo(u: UndoOfSnapshot | undefined): UndoOfSnapshot | undefined {
+  if (u === undefined) return undefined;
+  // Runtime checks: built by the database from stored rows, whatever its static type says.
+  const v = u as { undoes_action_id?: unknown; original_snapshot_hash?: unknown; target_state?: unknown }; // prettier-ignore
+  if (typeof v.undoes_action_id !== "string" || !UUID.test(v.undoes_action_id))
+    throw new SnapshotError("invalid_field", "undo.undoes_action_id");
+  if (
+    typeof v.original_snapshot_hash !== "string" ||
+    !/^[0-9a-f]{64}$/.test(v.original_snapshot_hash)
+  )
+    throw new SnapshotError("invalid_field", "undo.original_snapshot_hash");
+  const t = v.target_state as { object_id?: unknown; object_status?: unknown } | null | undefined;
+  if (typeof t !== "object" || t === null)
+    throw new SnapshotError("invalid_field", "undo.target_state");
+  if (t.object_status !== null && (typeof t.object_status !== "string" || t.object_status === ""))
+    throw new SnapshotError("invalid_field", "undo.target_state.object_status");
+  return {
+    undoes_action_id: v.undoes_action_id,
+    original_snapshot_hash: v.original_snapshot_hash,
+    target_state: {
+      object_id: str(t.object_id as string, "undo.target_state.object_id"),
+      object_status:
+        t.object_status === null ? null : str(t.object_status, "undo.target_state.object_status"),
+    },
+  };
 }
 
 /**
