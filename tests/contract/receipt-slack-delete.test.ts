@@ -113,8 +113,9 @@ function receipt(type: string, evidence: Record<string, unknown>, result: string
           check: "connector_read",
           result,
           checked_at: T,
-          // what the worker adds to the judge's evidence: the read's time, and the fields no
-          // Slack read fills
+          // the stored evidence as the receipt carries it: the worker adds the read's time
+          // (`fetched_at`), and the receipt's projection (apps/api/src/receipt-json.ts) the
+          // fields no Slack read fills, as null
           evidence: {
             fetched_at: T,
             amount_minor: null,

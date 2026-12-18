@@ -483,8 +483,19 @@ export interface ShopifyContentReadRequest {
 /**
  * ADR-020 §3.2: `conversations.history` of the channel with `latest=<ts>`, `inclusive=true` and
  * `limit=1`: at most one message, the newest at or before that `ts`. The port sends `channel` and
- * `ts` only if they have the forms the judge checks. A read error (not in the channel, a missing
- * scope) is `unavailable`, never an empty list: an absence is only what Slack answered. It joins
+ * `ts` only if they have the forms the judge checks. The judge passes on an empty list, so the port
+ * must make sure an empty list really means no message:
+ * - only an answer with `ok: true` and a `messages` array is a list; anything else, including a
+ *   read error (not in the channel, a missing scope), is `unavailable`;
+ * - an answer that says the history is limited (`is_limited` true, as on Slack's free plan, where
+ *   an old message is hidden rather than deleted) is `unavailable`, never an empty list (to check
+ *   on the live port);
+ * - `truncated` is always `false` for this read. `has_more` with `limit=1` only says an older
+ *   message exists, which is not a truncation.
+ * The object's `tombstone` is `subtype === "tombstone"` exactly: any other subtype at that `ts`
+ * (hidden, edited, a broadcast thread reply) is `false`, so the message counts as still there.
+ * The worker tells this plan from `slack.post_message`'s by its fields: a `ts` and no
+ * `text_sha256`, as `archivePlan` tells `notion.archive_page` from `notion.update_page`. It joins
  * `ConnectorReadRequest` in the PR that gives the worker this read, as `BlueskyReadRequest`.
  */
 export interface SlackMessageStateReadRequest {

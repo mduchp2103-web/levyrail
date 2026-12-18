@@ -237,6 +237,12 @@ describe("what a read proves (ADR-020 §3.2)", () => {
       expect(r.evidence, code).toMatchObject({ verdict: "unknown", error: code, object_id: null });
     }
     expect(judge(plan(), answer([], true)).evidence).toMatchObject({ error: "list_truncated" });
+    // a port that sets `truncated` for this read never gets a verdict, whatever it found
+    for (const objects of [[msg()], [msg({ tombstone: true })], [msg({ ts: "1766051999.000001" })]])
+      expect(judge(plan(), answer(objects, true)).evidence).toMatchObject({
+        verdict: "unknown",
+        error: "list_truncated",
+      });
   });
 
   it("an answer that is not the read the plan names is unknown / malformed", () => {
@@ -303,6 +309,12 @@ describe("observe_result (ADR-007 §2.4)", () => {
     expect(r).toMatchObject({ kind: "present", external_action_id: `${CHANNEL}:${TS}` });
   });
 
+  it("is present on a tombstone too", async () => {
+    expect(
+      await adapter.observe_result(ctx(portOf(answer([msg({ tombstone: true })])).port) as never),
+    ).toMatchObject({ kind: "present", external_action_id: `${CHANNEL}:${TS}` });
+  });
+
   it("is not seen while the message is there, and inconclusive on a read error or no port", async () => {
     expect(await adapter.observe_result(ctx(portOf(answer([msg()])).port) as never)).toMatchObject({
       kind: "not_seen",
@@ -312,6 +324,11 @@ describe("observe_result (ADR-007 §2.4)", () => {
         ctx(portOf({ result: "unavailable", code: "read_failed" }).port) as never,
       ),
     ).toEqual({ kind: "inconclusive", code: "read_failed" });
+    expect(
+      await adapter.observe_result(
+        ctx(portOf(answer([msg({ channel: "C9999999999" })])).port) as never,
+      ),
+    ).toEqual({ kind: "inconclusive", code: "malformed" });
     expect(await adapter.observe_result(ctx(undefined) as never)).toEqual({
       kind: "inconclusive",
       code: "no_port",
