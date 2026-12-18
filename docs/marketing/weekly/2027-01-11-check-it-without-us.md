@@ -32,8 +32,8 @@ signature. Nothing is overwritten.
 **Checked without asking Levyrail**
 
 Levyrail publishes its public keys at one fixed address. Retired and revoked keys stay listed. Save
-a copy, and anyone with the receipt and an Ed25519 library can check it off-line, without an account
-and without calling Levyrail.
+a copy, and anyone with the receipt can check it off-line by following the published steps (the
+receipt standard, §5), without an account and without calling Levyrail.
 
 A check gives one plain answer: valid, valid with a key that has since been retired, revoked,
 unknown key, wrong signature, wrong issuer, or malformed. A receipt with no signature says why: not
@@ -105,8 +105,8 @@ the result was read back from the source. levyrail.com
 
 ## Fact check
 
-Checked against `origin/main` at the commit of this draft (17 December 2026). Before posting, check
-that each file still says the same, and that the gate in the last column holds on production.
+Checked against `origin/main` at the commit of this draft (17–18 December 2026). Before posting,
+check that each file still says the same, and that the gate in the last column holds on production.
 
 | Claim                                                                                                                    | Backed by                                                                             | True at publish date if                                                                                                                                           |
 | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
