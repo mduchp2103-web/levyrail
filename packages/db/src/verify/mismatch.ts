@@ -11,8 +11,12 @@ export interface VerificationMismatchInput {
   readonly failedChecks: readonly string[];
   /** `seq` of the verification event the run has just written. */
   readonly verificationEventSeq: number;
-  /** The PRIVATE dashboard address of the receipt, built by the caller from LEVYRAIL_APP_URL. */
-  readonly receiptUrl: string;
+  /**
+   * The PRIVATE dashboard address of the receipt. Omitted by the verifier: ADR-028 §2.3 and the
+   * webhook body contract have the sender add it at send time, so it is not stored. When given it
+   * is checked and stored as before.
+   */
+  readonly receiptUrl?: string;
 }
 
 /**
@@ -44,7 +48,7 @@ export async function recordVerificationMismatch(
   tx: Db,
   input: VerificationMismatchInput,
 ): Promise<"recorded" | "already_recorded" | "not_a_mismatch"> {
-  assertReceiptUrl(input.receiptUrl);
+  if (input.receiptUrl !== undefined) assertReceiptUrl(input.receiptUrl);
   if (input.failedChecks.length === 0) throw new RangeError("at least one failed check");
   if (!Number.isInteger(input.verificationEventSeq))
     throw new RangeError("verificationEventSeq must be an integer");
@@ -69,7 +73,7 @@ export async function recordVerificationMismatch(
       claimed_by: row.claimedBy,
       failed_checks: row.failedChecks,
       recorded_at: row.recordedAt.toISOString(),
-      receipt_url: input.receiptUrl,
+      ...(input.receiptUrl === undefined ? {} : { receipt_url: input.receiptUrl }),
     },
     row.recordedAt,
   );

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { contentErasedAt } from "../actions/erasure.js";
 import { type HeldJob, finish } from "../jobs/outcome.js";
+import { recordVerificationMismatch } from "./mismatch.js";
 
 /** One check of one verifier run (LEV-003 spec §1.3, §3). */
 export interface CheckOutcome {
@@ -49,6 +50,11 @@ export function conclude(
  * The database reads the org and the action from the job row; `job.orgId` and `job.actionId` are
  * not sent. It also applies "one provider object verifies one action per org" (F1 spec §4a.3)
  * and concludes by the rule of `conclude`. Call it inside the org's session, as before.
+ *
+ * A run that ends FAILED is then checked for a mismatch (f8 spec §3, LEV-021) in the same
+ * transaction: an execution that SUCCEEDED by a report or a dispatch and is now proved wrong gets
+ * its one `verification_mismatches` row and its `action.verification_mismatch` outbox event, or,
+ * if anything fails, neither they nor the verification are stored.
  */
 export async function recordVerification(
   db: Db,
@@ -71,6 +77,7 @@ export async function recordVerification(
       );
       const to = (r as { rows: { verification: Verification }[] }).rows[0]?.verification;
       if (to === undefined) throw new Error("record_verification returned no row");
+      if (to === "FAILED") await recordMismatchOfRun(tx, job.jobId);
       return to;
     });
   } catch (e) {
@@ -78,6 +85,38 @@ export async function recordVerification(
       if (x.message.includes("not a live")) return "claim_lost";
     throw e;
   }
+}
+
+/**
+ * The facts of the run `record_verification` has just written, read from what it stored: the
+ * action of the job row (not the caller's), the seq of that action's latest verification event,
+ * and the checks of the rows that event cites whose result is `fail` (a pass the database turned
+ * into `object_reused` included). `record_verification_mismatch` checks them again and decides.
+ */
+async function recordMismatchOfRun(tx: Db, jobId: string): Promise<void> {
+  const r: unknown = await tx.execute(
+    sql`select e.action_id, e.seq,
+          coalesce((select array_agg(distinct v."check" order by v."check")
+                      from verification_results v
+                     where v.action_id = e.action_id and v.org_id = e.org_id and v.result = 'fail'
+                       and v.id::text in (select jsonb_array_elements_text(e.data->'results'))),
+                   '{}'::text[]) as failed
+          from jobs j
+          join action_events e on e.action_id = j.action_id and e.org_id = j.org_id
+         where j.id = ${jobId}::uuid and e.axis = 'verification'
+         order by e.seq desc
+         limit 1`,
+  );
+  const row = (r as { rows: { action_id: string; seq: number | string; failed: string[] }[] })
+    .rows[0];
+  if (row === undefined) throw new Error("the verification event of the run is not readable");
+  // FAILED is concluded from at least one `fail` row; none would be a broken invariant.
+  if (row.failed.length === 0) throw new Error("a FAILED run cites no failed check");
+  await recordVerificationMismatch(tx, {
+    actionId: row.action_id,
+    failedChecks: row.failed,
+    verificationEventSeq: Number(row.seq),
+  });
 }
 
 /**
