@@ -43,8 +43,10 @@ export function registerAgentVerifiedRateRoutes(app: Hono<Env>, deps: ApiDeps): 
       );
 
     // The window the answer echoes is exactly the one counted: the parsed instants, in UTC.
+    // A default `until` is the request's time in whole seconds, as the dashboard asks (#1695).
+    const now = (deps.now?.() ?? new Date()).getTime();
     const until =
-      q.data.until === undefined ? (deps.now?.() ?? new Date()) : new Date(q.data.until);
+      q.data.until === undefined ? new Date(now - (now % 1000)) : new Date(q.data.until);
     const since =
       q.data.since === undefined
         ? new Date(until.getTime() - DEFAULT_DAYS * DAY_MS)

@@ -122,7 +122,7 @@ describePg("agents verified-rate route (api-spec §4.18, real Postgres)", () => 
     await act(a, new Date(NOW.getTime() - 31 * DAY)); // before the default window
     await act(b, new Date(NOW.getTime() - 3_600_000), "FAILED");
     const ra = await read(ca);
-    expect(ra.window).toEqual({ since: "2026-11-16T10:00:00.250Z", until: "2026-12-16T10:00:00.250Z" }); // prettier-ignore
+    expect(ra.window).toEqual({ since: "2026-11-16T10:00:00.000Z", until: "2026-12-16T10:00:00.000Z" }); // prettier-ignore
     expect(ra.agents).toEqual([
       {
         agent_id: a.agent,
@@ -154,6 +154,30 @@ describePg("agents verified-rate route (api-spec §4.18, real Postgres)", () => 
     expect(await read(ca, q)).toEqual(await read(ca, q));
   });
 
+  it("an open verify job makes a done, unchecked action pending; a cancelled or done one does not", async () => {
+    const { a, ca } = await pair();
+    await act(a, new Date(NOW.getTime() - 3_600_000), "NOT_CHECKED");
+    const [row] = await queryRows<{ id: string }>(pgx.admin, sql`select id from actions where org_id = ${a.org}::uuid and verification_status = 'NOT_CHECKED' and created_at > '2001-01-01'`); // prettier-ignore
+    const job = (status: string) =>
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.execute(sql`insert into jobs (id, org_id, kind, action_id, status, run_after, lease_until, claim_token, created_at)
+            values (${randomUUID()}::uuid, ${a.org}::uuid, 'verify', ${row?.id}::uuid, ${status}, ${NOW.toISOString()}::timestamptz - interval '1 hour',
+                    ${status === "claimed" ? NOW.toISOString() : null}::timestamptz, ${status === "claimed" ? randomUUID() : null}::uuid,
+                    ${NOW.toISOString()}::timestamptz - interval '1 hour')`);
+      });
+    const cls = async () => {
+      const [x] = (await read(ca)).agents;
+      return { pending: x?.pending, not_checked: x?.not_checked };
+    };
+    expect(await cls()).toEqual({ pending: 0, not_checked: 1 });
+    await job("cancelled");
+    await job("done");
+    expect(await cls()).toEqual({ pending: 0, not_checked: 1 });
+    await job("queued");
+    expect(await cls()).toEqual({ pending: 1, not_checked: 0 });
+  });
+
   it("the window is the parsed one, in UTC; a bad window is 400 naming since or until, never an empty answer", async () => {
     const { a, ca } = await pair();
     await act(a, new Date("2026-12-10T08:00:00Z"));
@@ -162,7 +186,9 @@ describePg("agents verified-rate route (api-spec §4.18, real Postgres)", () => 
     expect(r.agents[0]?.verified).toBe(1);
     expect((await read(ca, "?since=2026-12-10T08:00:00.001Z")).agents[0]?.verified).toBe(0);
     // Only `since`: `until` is now. Only `until`: `since` is 30 days before it.
-    expect((await read(ca, "?since=2026-12-01T00:00:00Z")).window.until).toBe(NOW.toISOString());
+    expect((await read(ca, "?since=2026-12-01T00:00:00Z")).window.until).toBe(
+      "2026-12-16T10:00:00.000Z",
+    ); // the request time in whole seconds
     expect((await read(ca, "?until=2026-12-02T00:00:00Z")).window.since).toBe("2026-11-02T00:00:00.000Z"); // prettier-ignore
     const bad: [string, string][] = [
       ["?since=yesterday", "$.since"],
