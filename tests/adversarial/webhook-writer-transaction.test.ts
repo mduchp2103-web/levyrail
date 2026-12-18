@@ -6,6 +6,14 @@ import { createOrg, createUser } from "../../packages/db/test/fixtures.js";
 import { describePg, freshPostgres } from "../../packages/db/test/pg.js";
 import { personSession } from "./person-session-fixture.js";
 
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 describePg("webhook ledger transaction and erasure (ADR-028)", () => {
   it("writes the authorization event and pending delivery together, then rolls both back", async () => {
     const pg = await freshPostgres();
@@ -77,8 +85,8 @@ describePg("webhook ledger transaction and erasure (ADR-028)", () => {
       );
       const flow = await workflow(pg.admin, t, "erasure-flow");
       const proposed = await action(pg.admin, t, flow, "erasure-action");
-      const written = Promise.withResolvers<void>();
-      const commit = Promise.withResolvers<void>();
+      const written = signal();
+      const commit = signal();
       const writer = withOrg(pg.app, t.org, async (tx) => {
         await authorize(tx, t, proposed);
         written.resolve();
