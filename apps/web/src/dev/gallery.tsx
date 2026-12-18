@@ -172,6 +172,16 @@ function Panel({ dark }: { dark: boolean }) {
           rowKey={(r) => r.id}
         />
       </Card>
+      <Card title="Stacked on a phone" padding="flush">
+        <Table
+          caption="Stacked on a phone"
+          captionHidden
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(r) => r.id}
+          stack
+        />
+      </Card>
       <Card title="Loading table" padding="flush">
         <Table
           caption="Loading table"
