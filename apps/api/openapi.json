@@ -18624,7 +18624,8 @@
                                 "discord",
                                 "bluesky",
                                 "teams",
-                                "mailchimp"
+                                "mailchimp",
+                                "woocommerce"
                               ]
                             },
                             "verdict": {
@@ -18826,6 +18827,7 @@
                                     "malformed",
                                     "reported_missing",
                                     "scope_missing",
+                                    "clock_skew",
                                     "credential_can_write",
                                     "unrecognised"
                                   ]

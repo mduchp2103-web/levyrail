@@ -241,6 +241,8 @@ export const CONNECTOR_PROVIDERS = [
   "teams",
   // docs/connectors/mailchimp.md §6 (no new error or failed value: every code it uses exists)
   "mailchimp",
+  // ADR-011c (docs/connectors/woocommerce.md)
+  "woocommerce",
 ] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
@@ -357,6 +359,8 @@ const ConnectorReadEvidence = z
         "reported_missing",
         // F1c §5 (D-c1): the account lacks the scope the type needs
         "scope_missing",
+        // ADR-011c: the store's clock and the time of the read are too far apart to trust the object's time (its `Date` is missing or off, or the object is from its future)
+        "clock_skew",
         // ADR-029 §2.2: the verifier bot holds a write permission in the channel, so it is not read with
         "credential_can_write",
         "unrecognised",

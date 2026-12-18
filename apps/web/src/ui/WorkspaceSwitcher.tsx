@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef } from "react";
+import { useDisclosure } from "./useDisclosure.js";
 import "./switcher.css";
 
 export interface Workspace {
@@ -44,58 +45,27 @@ export function WorkspaceSwitcher({
   footer,
   label = "Workspaces",
 }: WorkspaceSwitcherProps) {
-  const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useId();
   const current = workspaces.find((w) => w.id === currentId);
-
-  useEffect(() => {
-    if (!open) return;
-    const first =
+  const { open, close, toggle, rootProps } = useDisclosure(
+    root,
+    button,
+    () =>
       root.current?.querySelector<HTMLElement>("[data-current]") ??
-      root.current?.querySelector<HTMLElement>(".lr-switcher-option");
-    first?.focus();
-    const away = (e: PointerEvent) => {
-      if (e.target instanceof Node && root.current?.contains(e.target) !== true) setOpen(false);
-    };
-    document.addEventListener("pointerdown", away);
-    return () => {
-      document.removeEventListener("pointerdown", away);
-    };
-  }, [open]);
-
-  const close = () => {
-    setOpen(false);
-    button.current?.focus();
-  };
+      root.current?.querySelector<HTMLElement>(".lr-switcher-option"),
+  );
 
   return (
-    <div
-      className="lr-switcher"
-      ref={root}
-      onBlur={(e) => {
-        // The focus leaving for another control on the page (Tab) closes it, as a press outside
-        // does. No new focus (the window lost it) leaves it as it is.
-        const to = e.relatedTarget;
-        if (open && to instanceof Node && root.current?.contains(to) !== true) setOpen(false);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && open) {
-          e.stopPropagation();
-          close();
-        }
-      }}
-    >
+    <div className="lr-switcher" ref={root} {...rootProps}>
       <button
         type="button"
         ref={button}
         className="lr-switcher-button"
         aria-expanded={open}
         aria-controls={panel}
-        onClick={() => {
-          setOpen((o) => !o);
-        }}
+        onClick={toggle}
       >
         <span className="lr-avatar" aria-hidden="true">
           {initials(current?.name ?? "?")}
