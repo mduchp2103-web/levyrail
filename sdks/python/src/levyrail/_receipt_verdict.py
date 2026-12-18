@@ -385,7 +385,15 @@ def verify_receipt_signatures(
     `key_revoked_anchored_before` (ADR-023 §4.3); without it, that signature stays `key_revoked`.
     Any other value raises TypeError."""
     raised = () if anchors is None else anchored_before_of(anchors, receipt, jwks, expected_issuer)
-    return _verdict_with(receipt, jwks, expected_issuer, raised)
+    verdict = _verdict_with(receipt, jwks, expected_issuer, raised)
+    # stale by the end of the verdict (inputs changed meanwhile): nothing is raised
+    if (
+        any(raised)
+        and anchors is not None
+        and not any(anchored_before_of(anchors, receipt, jwks, expected_issuer))
+    ):
+        return _verdict_with(receipt, jwks, expected_issuer, ())
+    return verdict
 
 
 def _verdict_with(

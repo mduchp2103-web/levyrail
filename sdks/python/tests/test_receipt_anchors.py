@@ -816,6 +816,8 @@ def test_stale_evidence_raises_nothing(change: Any) -> None:
         return got
 
     a = verify_receipt_anchors(receipt, jwks, chains=trust(), post=mutating)
+    # the result itself is not raised either (C13 delta read of #1664)
+    assert "key_revoked_anchored_before" not in [x.signature for x in a.signatures]
     assert verify_receipt_signatures(receipt, jwks, anchors=a).result != (
         "key_revoked_anchored_before"
     )
@@ -826,6 +828,7 @@ def test_inputs_without_a_json_form_raise_nothing_and_never_throw() -> None:
     jwks["self"] = jwks
     post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
     a = verify_receipt_anchors(receipt, jwks, chains=trust(), post=post)
+    assert a.signatures[0].signature == "key_revoked"
     assert verify_receipt_signatures(receipt, jwks, anchors=a).result != (
         "key_revoked_anchored_before"
     )

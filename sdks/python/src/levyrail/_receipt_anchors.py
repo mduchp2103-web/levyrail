@@ -332,6 +332,9 @@ def verify_receipt_anchors(
         part = jws.split(".")[1] if isinstance(jws, str) and v.kid is not None else None
         rows.append(_Row(v.result, v.kid, part, proof, tuple(checks)))
 
+    # every read is done: changed since the start, or not writable, and nothing is raised
+    end = _snapshot_of(receipt, jwks, expected_issuer)
+    snapshot = start if start is not None and start == end else None
     out: list[SignatureAnchors] = []
     raised: list[bool] = []
 
@@ -369,7 +372,12 @@ def verify_receipt_anchors(
                     trusted = c
         untrusted = _untrusted_from(jwks, row.kid) if row.signature == "key_revoked" else None
         trusted_ms = _rfc3339_ms(trusted.block_time) if trusted is not None else None
-        before = trusted_ms is not None and untrusted is not None and trusted_ms < untrusted
+        before = (
+            snapshot is not None
+            and trusted_ms is not None
+            and untrusted is not None
+            and trusted_ms < untrusted
+        )
         raised.append(before)
         out.append(
             SignatureAnchors(
@@ -382,11 +390,10 @@ def verify_receipt_anchors(
             )
         )
     verdict = ReceiptAnchorsVerdict(tuple(out))
-    end = _snapshot_of(receipt, jwks, expected_issuer)
     _ISSUED[verdict] = (
         receipt,
         jwks,
-        start if start is not None and start == end else None,
+        snapshot,
         tuple(raised),
     )
     return verdict
