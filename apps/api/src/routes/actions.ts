@@ -15,7 +15,7 @@ import {
   ProposeActionRequest,
   type ProposeActionResponse,
   normalizeText,
-  parseIdempotencyKey,
+  parseAgentIdempotencyKey,
   problem,
   validationProblem,
 } from "@levyrail/contracts";
@@ -191,7 +191,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     if (key.agentId === undefined) return fail(c, "wrong_principal_kind", "needs an agent key");
     const body = await parseBody(c, OpenWorkflowRequest);
     if (body instanceof Response) return body;
-    const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
+    const idem = parseAgentIdempotencyKey(c.req.header("Idempotency-Key"));
     if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);
     const agentId = key.agentId;
     try {
@@ -237,7 +237,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     }
     const body = checkBody(ProposeActionRequest, raw.json);
     if (body instanceof Response) return body;
-    const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
+    const idem = parseAgentIdempotencyKey(c.req.header("Idempotency-Key"));
     if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);
     const agentId = key.agentId;
     const t = now();
