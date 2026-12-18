@@ -253,6 +253,7 @@ describe("first run: magic link → workspace → key → first action → recei
     const w = world([A]);
     render(<App client={w.client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Sample workspace");
+    fireEvent.click(screen.getAllByRole("link", { name: "Approvals" })[0] as HTMLElement);
     await screen.findByText(/New here\?/);
     const stateFilter = () => screen.getByLabelText(/^State/);
     // A state filter: an empty filtered list says nothing about the workspace.
