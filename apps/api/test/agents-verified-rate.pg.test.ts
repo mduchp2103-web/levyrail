@@ -25,7 +25,7 @@ import { PEPPER, call } from "./actions-harness.js";
 
 const SECRET = "s".repeat(40);
 const PATH = "/v1/agents/verified-rate";
-const NOW = new Date("2026-12-16T10:00:00.250Z");
+const NOW = new Date("2026-12-16T10:17:42.250Z");
 const DAY = 86_400_000;
 
 describePg("agents verified-rate route (api-spec §4.18, real Postgres)", () => {
@@ -76,7 +76,14 @@ describePg("agents verified-rate route (api-spec §4.18, real Postgres)", () => 
   /** One real action per tenant; the others are copies of it with their state set (as in packages/db). */
   const template: Record<string, string> = {};
   /** One action of the tenant's agent, in the given state, created at `at`. */
-  const act = async (t: DelegatedTenant, at: Date, ver = "VERIFIED", sandbox = false) => {
+  const act = async (
+    t: DelegatedTenant,
+    at: Date,
+    ver = "VERIFIED",
+    sandbox = false,
+    auth = "AUTHORIZED",
+    exec = "SUCCEEDED",
+  ) => {
     const k = String(++n);
     if (template[t.org] === undefined) {
       const w = await workflow(pgx.admin, t, `w-${k}`);
@@ -93,8 +100,8 @@ describePg("agents verified-rate route (api-spec §4.18, real Postgres)", () => 
       id: randomUUID(),
       idempotency_key: `copy-${k}`,
       post_id: `p-${k}`,
-      authorization_status: "AUTHORIZED",
-      execution_status: "SUCCEEDED",
+      authorization_status: auth,
+      execution_status: exec,
       verification_status: ver,
       sandbox,
       created_at: at.toISOString(),
@@ -122,7 +129,7 @@ describePg("agents verified-rate route (api-spec §4.18, real Postgres)", () => 
     await act(a, new Date(NOW.getTime() - 31 * DAY)); // before the default window
     await act(b, new Date(NOW.getTime() - 3_600_000), "FAILED");
     const ra = await read(ca);
-    expect(ra.window).toEqual({ since: "2026-11-16T10:00:00.000Z", until: "2026-12-16T10:00:00.000Z" }); // prettier-ignore
+    expect(ra.window).toEqual({ since: "2026-11-16T10:17:42.000Z", until: "2026-12-16T10:17:42.000Z" }); // prettier-ignore
     expect(ra.agents).toEqual([
       {
         agent_id: a.agent,
@@ -187,9 +194,10 @@ describePg("agents verified-rate route (api-spec §4.18, real Postgres)", () => 
     expect((await read(ca, "?since=2026-12-10T08:00:00.001Z")).agents[0]?.verified).toBe(0);
     // Only `since`: `until` is now. Only `until`: `since` is 30 days before it.
     expect((await read(ca, "?since=2026-12-01T00:00:00Z")).window.until).toBe(
-      "2026-12-16T10:00:00.000Z",
+      "2026-12-16T10:17:42.000Z",
     ); // the request time in whole seconds
-    expect((await read(ca, "?until=2026-12-02T00:00:00Z")).window.since).toBe("2026-11-02T00:00:00.000Z"); // prettier-ignore
+    expect((await read(ca, "?until=2026-12-02T00:00:00Z")).window).toEqual({ since: "2026-11-02T00:00:00.000Z", until: "2026-12-02T00:00:00.000Z" }); // prettier-ignore
+    expect((await read(ca, `?until=${encodeURIComponent("2026-12-02T03:00:00+03:00")}`)).window.until).toBe("2026-12-02T00:00:00.000Z"); // prettier-ignore
     const bad: [string, string][] = [
       ["?since=yesterday", "$.since"],
       ["?until=2026-12-01", "$.until"],
@@ -199,6 +207,15 @@ describePg("agents verified-rate route (api-spec §4.18, real Postgres)", () => 
       ["?until=2026-12-02T00:00:00Z&since=2026-12-03T00:00:00Z", "$.since"],
       ["?org_id=x", "$.org_id"],
       ["?since=2026-12-01T00:00:00Z&since=2026-12-02T00:00:00Z", "$.since"],
+      ["?until=0001-01-20T00:00:00Z", "$.since"], // the default since is before year 1
+      [
+        `?since=${encodeURIComponent("0001-01-01T00:00:00+01:00")}&until=0001-01-02T00:00:00Z`,
+        "$.since",
+      ],
+      [
+        `?since=9999-12-31T00:00:00Z&until=${encodeURIComponent("9999-12-31T23:59:59-23:59")}`,
+        "$.until",
+      ],
     ];
     for (const [query, path] of bad) {
       const p = await problem(await get(ca, query));
@@ -206,6 +223,55 @@ describePg("agents verified-rate route (api-spec §4.18, real Postgres)", () => 
     }
     // 366 days is allowed.
     expect((await get(ca, "?since=2025-12-01T00:00:00Z&until=2026-12-02T00:00:00Z")).status).toBe(200); // prettier-ignore
+  });
+
+  it("every class field carries its own count", async () => {
+    const { a, ca } = await pair();
+    const at = new Date(NOW.getTime() - 3_600_000);
+    const each: [number, string, string, string][] = [
+      [1, "DENIED", "NOT_STARTED", "NOT_CHECKED"],
+      [2, "REJECTED", "NOT_STARTED", "NOT_CHECKED"],
+      [3, "INVALIDATED", "NOT_STARTED", "NOT_CHECKED"],
+      [4, "EXPIRED", "NOT_STARTED", "NOT_CHECKED"],
+      [5, "AUTHORIZED", "NOT_STARTED", "NOT_CHECKED"],
+      [6, "AUTHORIZED", "FAILED", "NOT_CHECKED"],
+      [7, "AUTHORIZED", "UNKNOWN", "NOT_CHECKED"],
+      [8, "AUTHORIZED", "SUCCEEDED", "FAILED"],
+      [9, "AUTHORIZED", "SUCCEEDED", "VERIFIED"],
+      [10, "AUTHORIZED", "SUCCEEDED", "NOT_CHECKED"],
+    ];
+    for (const [count, auth, exec, ver] of each)
+      for (let i = 0; i < count; i++) await act(a, at, ver, false, auth, exec);
+    const [x] = (await read(ca)).agents;
+    expect(x).toEqual({
+      agent_id: a.agent,
+      agent_name: "writer",
+      proposed: 55,
+      denied_by_policy: 1,
+      rejected: 2,
+      invalidated: 3,
+      lapsed: 4,
+      pending: 5,
+      execution_failed: 6,
+      unknown: 7,
+      verification_failed: 8,
+      verified: 9,
+      not_checked: 10,
+      sandbox: 0,
+      finished: 40,
+      verified_rate_bp: 2250,
+    });
+  });
+
+  it("a database failure stays a server error, never a validation answer", async () => {
+    const { ca } = await pair();
+    await pgx.admin.execute(sql`revoke select on action_agents from levyrail_app`);
+    try {
+      expect((await get(ca)).status).toBe(500);
+    } finally {
+      await pgx.admin.execute(sql`grant select on action_agents to levyrail_app`);
+    }
+    expect((await get(ca)).status).toBe(200);
   });
 
   it("an agency's session never sees its client org's agents, and a client org's session sees only its own", async () => {

@@ -51,6 +51,14 @@ export function registerAgentVerifiedRateRoutes(app: Hono<Env>, deps: ApiDeps): 
       q.data.since === undefined
         ? new Date(until.getTime() - DEFAULT_DAYS * DAY_MS)
         : new Date(q.data.since);
+    // RFC 3339 has four-digit years: an instant outside 0001–9999 in UTC (an offset or the 30-day
+    // default can push a valid-looking bound there) cannot be echoed, so it is refused.
+    const outside = (d: Date) => d.getUTCFullYear() < 1 || d.getUTCFullYear() > 9999;
+    const off = [...(outside(since) ? ["since"] : []), ...(outside(until) ? ["until"] : [])];
+    if (off.length > 0)
+      return invalid(
+        off.map((f) => ({ path: `$.${f}`, message: "a year from 0001 to 9999 in UTC" })),
+      );
     let rows;
     try {
       rows = await withOrgSnapshot(deps.db, state.session.orgId, (tx) =>
