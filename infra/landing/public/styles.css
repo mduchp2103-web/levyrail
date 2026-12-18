@@ -1283,3 +1283,109 @@ pre code {
     transform: none;
   }
 }
+/* Section 4: differentiator tiles (C12; C6's outline docs/marketing/landing-sections.md).
+   Markup: <ul class="tiles"><li class="tile"><div class="tile-art" aria-hidden="true">
+   <span class="tile-step">…</span> (up to 4 steps)</div><h3>…</h3><p>…</p></li></ul>.
+   A tile is added or removed per gate with no other change. The art box has a fixed height, so
+   nothing shifts. Motion: once when the tile scrolls into view (CSS scroll-driven, where the
+   browser has it), and again on hover or keyboard focus; opacity and transform only; none under
+   reduced motion. With fewer than three tiles the grid stays one row. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.tile:focus-within {
+  border-color: var(--ink);
+}
+.tile h3 {
+  margin: 8px 0 0;
+  font-size: 18px;
+  line-height: 1.3;
+}
+.tile p {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--muted);
+}
+.tile-art {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  height: 120px;
+  padding: 12px 14px;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  font: 500 13px/1.4 var(--mono);
+  color: var(--ink);
+}
+.tile-step {
+  display: block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Once on scroll into view; the steps then stay shown. */
+  @supports (animation-timeline: view()) {
+    /* The tile's own view timeline: view() on a step would take the art box (overflow: hidden)
+       as its scroller, which never scrolls. */
+    .tile {
+      view-timeline: --tile block;
+    }
+    .tile .tile-step {
+      animation: tile-step linear both;
+      animation-timeline: --tile;
+    }
+    .tile .tile-step:nth-child(1) {
+      animation-range: entry 10% entry 40%;
+    }
+    .tile .tile-step:nth-child(2) {
+      animation-range: entry 30% entry 60%;
+    }
+    .tile .tile-step:nth-child(3) {
+      animation-range: entry 50% entry 80%;
+    }
+    .tile .tile-step:nth-child(4) {
+      animation-range: entry 70% entry 100%;
+    }
+  }
+  /* Again on hover or keyboard focus: a second keyframes name restarts the steps. */
+  .tile:is(:hover, :focus-within) .tile-step {
+    animation: tile-step-again var(--lr-duration-slower, 560ms) var(--lr-ease-enter, ease-out) both;
+    animation-timeline: auto;
+  }
+  .tile:is(:hover, :focus-within) .tile-step:nth-child(2) {
+    animation-delay: 160ms;
+  }
+  .tile:is(:hover, :focus-within) .tile-step:nth-child(3) {
+    animation-delay: 320ms;
+  }
+  .tile:is(:hover, :focus-within) .tile-step:nth-child(4) {
+    animation-delay: 480ms;
+  }
+}
+@keyframes tile-step {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes tile-step-again {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
