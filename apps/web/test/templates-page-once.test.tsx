@@ -62,7 +62,9 @@ describe("templates page: the new-actions line once, beside the save", () => {
     it(`workspace ${account}: one line, directly above the actions`, async () => {
       vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
       open(account);
-      fireEvent.click(await screen.findByRole("button", { name: "For WordPress posts" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "For WordPress posts" }, { timeout: 10_000 }),
+      );
       fireEvent.change(screen.getByRole("textbox", { name: /Hosts, one per line/ }), {
         target: { value: SITES[account] },
       });

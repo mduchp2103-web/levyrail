@@ -31,6 +31,13 @@ export interface WebhookSendDeps {
   readonly send: SendWebhook;
   readonly now?: () => Date;
   /**
+   * `LEVYRAIL_APP_ORIGIN` of this process, or `null` when it is not set (ADR-028 §2.3, AC-B2): the
+   * body of each delivery is built from it, with `receipt_url`, and a type that needs it is not
+   * sent while it is `null`. Left out (`undefined`, tests of the signing) the stored event goes
+   * out as it is.
+   */
+  readonly appOrigin?: string | null;
+  /**
    * Asks the database whether an endpoint has failed 50 deliveries in a row and switches it off
    * (`stopFailingEndpoint`, ADR-028 §2.5, AC-D6). Called once per endpoint that had a `failed` or
    * `unknown` closing that `deliver` wrote in the pass, after the pass's answers are written (a
@@ -107,7 +114,7 @@ export async function sendWebhooks(
     for (let i = next++; i < claims.length; i = next++) {
       const c = claims[i];
       if (c === undefined) continue;
-      outcomes[i] = await deliver(deps.db, deps.kek, c, send, now).then(
+      outcomes[i] = await deliver(deps.db, deps.kek, c, send, now, deps.appOrigin).then(
         (value) => ({ status: "fulfilled", value }) as const,
         (reason: unknown) => ({ status: "rejected", reason }) as const,
       );
