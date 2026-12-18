@@ -101,10 +101,11 @@ class ReceiptAnchorsVerdict:
     signatures: tuple[SignatureAnchors, ...]
 
 
-#: The verdicts this library made, with the receipt and JWKS each was made for.
-_ISSUED: weakref.WeakKeyDictionary[ReceiptAnchorsVerdict, tuple[Any, Any, tuple[bool, ...]]] = (
-    weakref.WeakKeyDictionary()
-)
+#: The verdicts this library made: the receipt and JWKS each was made for, a snapshot of what
+#: decides a raise (the receipt's `signatures` and `anchors`, the JWKS and the issuer), the raise.
+_ISSUED: weakref.WeakKeyDictionary[
+    ReceiptAnchorsVerdict, tuple[Any, Any, str | None, tuple[bool, ...]]
+] = weakref.WeakKeyDictionary()
 
 #: The results whose signature checked out: only their anchors say when Levyrail's bytes existed.
 _SIGNED = frozenset(("valid", "valid_key_retired", "key_revoked"))
@@ -118,16 +119,38 @@ class _Absent:
 _ABSENT: Any = _Absent()
 
 
-def anchored_before_of(anchors: Any, receipt: Any, jwks: Any) -> tuple[bool, ...]:
+def _snapshot_of(receipt: Any, jwks: Any, issuer: str | None) -> str | None:
+    """Canonical JSON (keys sorted) of the inputs a raise rests on; None when they cannot be
+    written (a cycle, a value JSON has no form for, too deep), and then nothing is raised."""
+    try:
+        return json.dumps(
+            [_own(receipt, "signatures"), _own(receipt, "anchors"), jwks, issuer],
+            sort_keys=True,
+            default=lambda x: None if x is _ABSENT else _unwritable(x),
+        )
+    except (TypeError, ValueError, RecursionError):
+        return None
+
+
+def _unwritable(x: Any) -> Any:
+    raise TypeError(f"{type(x).__name__} has no JSON form")
+
+
+def anchored_before_of(
+    anchors: Any, receipt: Any, jwks: Any, expected_issuer: str | None = LEVYRAIL_ISSUER
+) -> tuple[bool, ...]:
     """For `verify_receipt_signatures`: which entries of `signatures[]` are
     `key_revoked_anchored_before`. `anchors` must be what `verify_receipt_anchors` returned for this
-    same receipt and JWKS object; anything else raises TypeError (the caller's error)."""
+    same receipt and JWKS object; anything else raises TypeError (the caller's error). If the
+    receipt's signatures or anchors, the JWKS or the issuer changed since, the evidence is stale and
+    nothing is raised (Codex CX15-1664)."""
     made = _ISSUED.get(anchors) if isinstance(anchors, ReceiptAnchorsVerdict) else None
     if made is None or made[0] is not receipt or made[1] is not jwks:
         raise TypeError(
             "anchors is the result of verify_receipt_anchors for this same receipt and jwks"
         )
-    return made[2]
+    now = _snapshot_of(receipt, jwks, expected_issuer)
+    return made[3] if now is not None and now == made[2] else ()
 
 
 def _own(o: Any, k: str) -> Any:
@@ -271,6 +294,8 @@ def verify_receipt_anchors(
     `key_revoked_anchored_before`. Raises ImportError without `levyrail[verify]`, as
     `verify_receipt` does."""
     trust = _trust_of(chains, post, timeout)
+    # what a raise rests on, before any read: changed by the end of this call, nothing is raised
+    start = _snapshot_of(receipt, jwks, expected_issuer)
     cache: dict[str, AnchorChainVerdict] = {}
     raw_signatures, raw_anchors = _own(receipt, "signatures"), _own(receipt, "anchors")
     signatures = raw_signatures[:1000] if isinstance(raw_signatures, list) else []
@@ -357,5 +382,11 @@ def verify_receipt_anchors(
             )
         )
     verdict = ReceiptAnchorsVerdict(tuple(out))
-    _ISSUED[verdict] = (receipt, jwks, tuple(raised))
+    end = _snapshot_of(receipt, jwks, expected_issuer)
+    _ISSUED[verdict] = (
+        receipt,
+        jwks,
+        start if start is not None and start == end else None,
+        tuple(raised),
+    )
     return verdict

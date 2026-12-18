@@ -384,7 +384,7 @@ def verify_receipt_signatures(
     it, a revoked key's signature whose payload was anchored before the key's `untrusted_from` is
     `key_revoked_anchored_before` (ADR-023 §4.3); without it, that signature stays `key_revoked`.
     Any other value raises TypeError."""
-    raised = () if anchors is None else anchored_before_of(anchors, receipt, jwks)
+    raised = () if anchors is None else anchored_before_of(anchors, receipt, jwks, expected_issuer)
     return _verdict_with(receipt, jwks, expected_issuer, raised)
 
 

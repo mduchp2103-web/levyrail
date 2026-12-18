@@ -766,3 +766,66 @@ def test_the_same_record_under_another_transaction_is_read_again() -> None:
     a = verify_receipt_anchors(receipt, MAIN, chains=trust(), post=post)
     assert a.signatures[0].chains[0].result == "anchored"
     assert a.signatures[1].chains[0].result != "anchored"
+
+
+def _key_of(jwks: dict[str, Any], kid: str) -> dict[str, Any]:
+    key: dict[str, Any] = next(k for k in jwks["keys"] if k["kid"] == kid)
+    return key
+
+
+def _replace_jws(r: dict[str, Any], _j: dict[str, Any]) -> None:
+    other = by_name("v1 by a revoked key, v2 by a revoked key anchored")["receipt"]
+    r["signatures"][0] = {**r["signatures"][0], "jws": other["signatures"][1]["jws"]}
+
+
+def _drop_anchors(r: dict[str, Any], _j: dict[str, Any]) -> None:
+    r["anchors"] = []
+
+
+def _move_untrusted_from(_r: dict[str, Any], j: dict[str, Any]) -> None:
+    _key_of(j, REVOKED["signatures"][0]["kid"])["untrusted_from"] = "2026-11-01T00:00:00.000Z"
+
+
+@pytest.mark.parametrize("change", [_move_untrusted_from, _replace_jws, _drop_anchors])
+def test_stale_evidence_raises_nothing(change: Any) -> None:
+    """Codex CX15-1664: inputs changed after, or during, the check raise nothing."""
+
+    def fresh() -> tuple[dict[str, Any], dict[str, Any]]:
+        return copy.deepcopy(anchored(REVOKED, [0])), copy.deepcopy(MAIN)
+
+    receipt, jwks = fresh()
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    a = verify_receipt_anchors(receipt, jwks, chains=trust(), post=post)
+    assert a.signatures[0].signature == "key_revoked_anchored_before"
+    assert verify_receipt_signatures(receipt, jwks, anchors=a).result == (
+        "key_revoked_anchored_before"
+    )
+    change(receipt, jwks)
+    assert verify_receipt_signatures(receipt, jwks, anchors=a).result != (
+        "key_revoked_anchored_before"
+    )
+    # during the check, between the reads
+    receipt, jwks = fresh()
+    done: list[bool] = []
+
+    def mutating(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+        if not done:
+            done.append(True)
+            change(receipt, jwks)
+        got: tuple[int, bytes] = post(url, body, timeout)
+        return got
+
+    a = verify_receipt_anchors(receipt, jwks, chains=trust(), post=mutating)
+    assert verify_receipt_signatures(receipt, jwks, anchors=a).result != (
+        "key_revoked_anchored_before"
+    )
+
+
+def test_inputs_without_a_json_form_raise_nothing_and_never_throw() -> None:
+    receipt, jwks = copy.deepcopy(anchored(REVOKED, [0])), copy.deepcopy(MAIN)
+    jwks["self"] = jwks
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    a = verify_receipt_anchors(receipt, jwks, chains=trust(), post=post)
+    assert verify_receipt_signatures(receipt, jwks, anchors=a).result != (
+        "key_revoked_anchored_before"
+    )
