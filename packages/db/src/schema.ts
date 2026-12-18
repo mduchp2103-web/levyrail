@@ -1796,7 +1796,7 @@ export const oauthFlows = pgTable(
     hexSha256Check("oauth_flows", t.ipHmac, "ip_hmac"),
     check(
       "oauth_flows_purpose",
-      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow', 'google') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' WHEN 'google' THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$' ELSE ${t.host} IS NULL END) OR (${t.purpose} = 'slack_install' AND ${t.provider} = 'slack' AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND ${t.host} IS NULL)`,
+      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow', 'google') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' WHEN 'google' THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$' ELSE ${t.host} IS NULL END) OR (${t.purpose} = 'slack_install' AND ${t.provider} = 'slack' AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'woocommerce_connect' AND ${t.provider} = 'woocommerce' AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 200 AND ${t.host} ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' AND ${t.host} !~ '\\.(0x[0-9a-f]*|[0-9]+)$')`,
     ),
     check(
       "oauth_flows_times",
@@ -3499,6 +3499,38 @@ export const connectorSecrets = pgTable(
       "connector_secrets_sizes",
       sql`octet_length(${t.nonce}) = 12 AND octet_length(${t.ciphertext}) BETWEEN 17 AND 4112`,
     ),
+  ],
+);
+
+/**
+ * WooCommerce only (ADR-011c §2 item 1; issue #1669 part B): the store's read key, sealed, between
+ * the store's sessionless callback and the person's return. One row per `woocommerce_connect`
+ * flow at most, of the flow's org. No runtime role has a grant: written by
+ * `woocommerce_store_pending()`, read once and deleted by the return functions, and deleted by the
+ * purge of stale flows (`woocommerce_purge_pending()`, run by every start and by
+ * `auth_housekeeping()`) ten minutes after it was written, or with its flow.
+ */
+export const connectorPendingSecrets = pgTable(
+  "connector_pending_secrets",
+  {
+    flowId: uuid("flow_id")
+      .primaryKey()
+      .references(() => oauthFlows.id, { onDelete: "cascade" }),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    keyId: text("key_id").notNull(),
+    nonce: bytea("nonce").notNull(),
+    ciphertext: bytea("ciphertext").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("connector_pending_secrets_key_id", sql`${t.keyId} ~ '^[a-z0-9_-]{1,32}$'`),
+    check(
+      "connector_pending_secrets_sizes",
+      sql`octet_length(${t.nonce}) = 12 AND octet_length(${t.ciphertext}) BETWEEN 17 AND 4112`,
+    ),
+    index("connector_pending_secrets_created_idx").on(t.createdAt),
   ],
 );
 

@@ -1006,8 +1006,15 @@
     {
       "idx": 143,
       "version": "7",
+      "when": 1797572448424,
+      "tag": "0143_woocommerce_connect",
+      "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
       "when": 1797583798834,
-      "tag": "0143_webhook_events_ledger",
+      "tag": "0144_webhook_events_ledger",
       "breakpoints": true
     }
   ]

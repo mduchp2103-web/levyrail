@@ -62,6 +62,7 @@ const HANDLED = [
   // mutable tenant content
   "cms_site_secrets",
   "connector_account_objects",
+  "connector_pending_secrets",
   "connector_accounts",
   "connector_secrets",
   "idempotency_keys",
