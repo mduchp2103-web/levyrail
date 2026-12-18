@@ -27,7 +27,7 @@
   - the event types and the body of §2.2 and §2.3;
   - one migration (§2.5), written by C1: it adds the `unknown` state, closed error codes, the
     claim rules and the reason of a switched-off endpoint. It adds one table,
-    `kill_switch_events_progress` (§2.2, amended 18/12, accepted; org ids only, RLS with no policy), and the function
+    `kill_switch_events_progress` (§2.2, amended 18/12, accepted; switch and org ids, no other tenant data; RLS with no policy), and the function
     `store_kill_switch_events`.
   - No receipt meaning: a webhook is a notification, never evidence (rule 6) and never a receipt.
 - Gate: `core`, C4 (it holds a secret and makes an outbound call to an address a person typed).
@@ -159,9 +159,12 @@ never subscribed, §2.6), is `400 validation_failed`.
     one event and its deliveries, in its own rows; an erased org has no active endpoint and stores
     nothing. The event is `INSERT … ON CONFLICT (org_id, id) DO NOTHING`, and delivery rows are
     written only for an event this call inserted, so a repeat stores nothing. An endpoint whose
-    transaction began before the change but committed after the worker passed its org gets no event
-    (it was made concurrently with the change); that is not a lost event. The event's `occurred_at`
-    keeps microseconds, so an `off` and an `on` within one millisecond stay distinct.
+    transaction began at or before the change's `occurred_at` but committed after the call that
+    covered its org (or after the change was marked complete) gets no event (it was made
+    concurrently with the change); that is not a lost event. The event's `occurred_at`
+    keeps microseconds, so an `off` and an `on` within one millisecond stay distinct (see
+    `unlock_account` below); a receiver parses `occurred_at` as a time and does not compare it as a
+    string, because the other types carry milliseconds.
   - Lock order: each org's erasure pass comes first (ADR-010 §2.8), orgs in ascending `org_id`, and
     the function takes no `kill_switch_locks` row (neither gate nor hold), so it never holds a
     kill-switch row before an erasure row.
@@ -170,8 +173,8 @@ never subscribed, §2.6), is `400 validation_failed`.
     `off` row and an `on` row, writes them with distinct, ordered times.
   - The key switch of a **sandbox** key sends no event (ADR-014: nothing outside the account hears
     of a test); the other scopes do.
-  - Storing starts within one worker poll interval of the change and runs in batches of at most 100
-    orgs until done; the stop of dispatch is not delayed (it is the setter's own effect). This is rule 3 met by the row: the unmarked row is
+  - Storing starts at the next worker poll, after any older change that is still being written, and
+    runs in batches of at most 100 orgs, at most 50 batches per poll, until done; the stop of dispatch is not delayed (it is the setter's own effect). This is rule 3 met by the row: the unmarked row is
     the job, committed with the change, and no event is lost. The event id carries the org id
     (§2.2's table), so a receiver that serves two orgs, an agency's endpoints for example, gets two
     distinct `webhook-id`s for one global switch and a repeat-dropping receiver keeps both. The org
