@@ -85,8 +85,7 @@ export async function startConnectorSite() {
         res
           .writeHead(a.status, { "content-type": "application/json", ...a.headers })
           .end(JSON.stringify(a.json));
-      }
-      else res.writeHead(a.status).end(a.text);
+      } else res.writeHead(a.status).end(a.text);
     });
   });
   server.listen(0, "127.0.0.1");
