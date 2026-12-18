@@ -1,6 +1,6 @@
 # Debut feature 3: white-label report
 
-Status: **founder decisions recorded (§8, 5 Dec 2026).** Owner: C2 (web, the settings
+Status: **founder decisions recorded (§8, 5 Dec 2026; item 5: 18 Dec 2026).** Owner: C2 (web, the settings
 screen, the printable page). The read behind it is C1's (database) and its route and contract are
 C3's. No code before this spec is agreed and not before the staging check of 7 Dec (founder,
 #278 7425398621), hard rule 8.
@@ -9,7 +9,7 @@ C3's. No code before this spec is agreed and not before the staging check of 7 D
 
 A person who runs agents for **their own client** (an agency, a freelancer) wants to hand that
 client a page that says what the agents did in a month, **under the agency's name, not
-Levyrail's**: how many actions, how many a person approved or refused, what ended well, what is
+Levyrail's** (on the free plan one small footer line names Levyrail, §2 item 6): how many actions, how many a person approved or refused, what ended well, what is
 still unknown, and what it cost. The client is not a Levyrail user and has no login.
 
 It is a **report**, not a receipt and not an invoice. It never says "compliant", "audited",
@@ -43,11 +43,18 @@ For one org and one calendar month (UTC, chosen from a list of the last 12):
 5. **Legend:** one fixed paragraph defining the three evidence words: _verified_ = Levyrail
    checked it with an independent read and stored the evidence; _observed_ = Levyrail saw it
    through a read-only check; _self-reported_ = the customer said so and Levyrail did not check.
-   Under the agency's name "verified" must not read as the agency's own audit.
+   The printed paragraph says this without naming Levyrail ("the outcome was checked with an
+   independent read…", "…and it was not checked"). Under the agency's name "verified" must not read as the agency's own audit.
 6. **Footer:** the agency's own text (≤ 300 characters, plain text) and a fixed line:
    "Generated from the action records of this account. Not an invoice or a tax document."
-   No Levyrail name or logo anywhere on the page, but the footer states the report is generated
-   from system records, so no claim is made about who produced the records.
+   On a **paid plan** there is no Levyrail name or logo anywhere on the page, but the footer states
+   the report is generated from system records, so no claim is made about who produced the records.
+   On the **free plan** the footer ends with one more fixed line, "Generated with Levyrail", after
+   the two above; it is the only place the name appears (not in the header, the logo or the tab
+   title). The plan is the org's, as `GET /v1/usage` gives it (`plan`, api-spec §6.5). The page fails
+   closed to white-label: a plan it cannot read, or any value other than `free`, shows no line
+   (decision of 18 Dec 2026, §8 item 5). `free` is the only plan value today (api-spec §6.5), so
+   until paid plans exist every report shows the line.
 
 Not in version 1: several clients in one report, custom colours beyond one accent, scheduled
 e-mail, a signed PDF, a public link (public receipts are after the debut, #278 7413430256).
@@ -71,6 +78,8 @@ numbers itself. A new route is an API change: it needs an amendment of `docs/api
 contract, by C3, before code (hard rule 8). **A number the page computes in JavaScript
 is a bug** (hard rule 1: amounts are `bigint` strings, and counts come from the server). The
 contract of the route is C3's; the read is C1's. Until it exists the screen is built on the fake.
+The page also reads the org's `plan` from `GET /v1/usage` (api-spec §6.5), only to decide the free
+plan's footer line (§2 item 6); a failed read is the white-label page.
 
 ## 5. Delivery
 
@@ -86,7 +95,10 @@ Web (jsdom, fake API with two orgs, two logos): the preview shows org A's name a
 nothing of org B; "pending" for an unknown cost; the three evidence words stay distinct; the
 word "verified" never appears for a self-reported success; the settle note is not printed; a
 `logo_url` that is not https is refused before sending; the footer's text is escaped (a `<script>`
-in it prints as text); changing the month while a response is late shows the new month only.
+in it prints as text); changing the month while a response is late shows the new month only;
+plan `free` shows "Generated with Levyrail" exactly once, last in the footer, and not in the header
+or the tab title; a paid or unknown plan value, a failed `GET /v1/usage` or no plan read shows no
+"Levyrail" anywhere on the page.
 API/DB (C1, C3): a tenant reads its own month only; an agent key cannot write the branding;
 the totals equal the receipts (a property test over a seeded ledger).
 
@@ -97,15 +109,19 @@ the totals equal the receipts (a property test over a seeded ledger).
   pages, not for this report (the report read returns its own rows, capped at 500 with a visible
   "more rows exist" line).
 
-## 8. Founder decisions (#278 comment 7434341657, 5 Dec 2026, 08:42 Warsaw)
+## 8. Founder decisions (#278 comment 7434341657, 5 Dec 2026, 08:42 Warsaw; item 5: 18 Dec 2026)
 
 1. **Meaning: yes.** A page an agency shows its own client, with the agency's name.
 2. **Branding: enough.** Name, logo, one colour and a footer text.
 3. **Delivery: enough.** The browser's "Save as PDF" (print stylesheet), as §5 says. (E-mail and a
    share link stay out of version 1, §2.)
 4. **One org per report: fine.**
+5. **Branding by plan (levyrail-ops #4 7843798518 item 1, 18 Dec 2026).** The free plan shows a
+   small "Generated with Levyrail" line in the footer; paid plans stay fully white-label (only the
+   org's own name and logo). §2 item 6 says where the line goes and that the page fails closed to
+   white-label. This changes the page only: no API, contract or receipt meaning changes.
 
-Nothing else in §2 to §6 changes. Next steps, in order: C1 and C3 agree to §7 (read, branding
+Nothing else in §2 to §6 changes beyond item 5. Next steps, in order: C1 and C3 agree to §7 (read, branding
 table, contract, api-spec amendment); then the tests of §6 first; code only after the staging
 check of 7 Dec. Cut-off for starting: 10 Jan 2027 (#278 7434341810); later means after the
 debut.
