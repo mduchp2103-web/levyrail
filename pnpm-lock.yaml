@@ -330,6 +330,9 @@ importers:
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../money
       '@noble/curves':
         specifier: 1.9.7
         version: 1.9.7

@@ -261,6 +261,9 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "shopify.publish_article": "shopify",
   // docs/connectors/mailchimp.md §1, §6: the campaign is read back, never sent
   "mailchimp.create_campaign": "mailchimp",
+  // ADR-011c: the store's own refund, read back with the order's refunds.
+  "woocommerce.refund_order": "woocommerce",
+  "woocommerce.create_product": "woocommerce",
 };
 const ConnectorReadEvidence = z
   .object({
