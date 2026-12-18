@@ -1,0 +1,383 @@
+import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
+import { ApiProblem, isDefiniteRefusal } from "./api.js";
+import {
+  type ConnectorAccount,
+  type ConnectorsApi,
+  type ConnectResult,
+  forgetConnectResult,
+  isHttpsUrl,
+  providerName,
+  takeConnectResult,
+} from "./connectors.js";
+import { EmptyState } from "./EmptyState.js";
+import { refocus } from "./focus.js";
+import { LoadFailed, Loading } from "./PageState.js";
+import { Badge } from "./ui/Badge.js";
+import { buttonClass } from "./ui/Button.js";
+import { Card } from "./ui/Card.js";
+import { type Column, Table } from "./ui/Table.js";
+import { Time } from "./ui/Time.js";
+import "./connectors.css";
+
+export type { ConnectorsApi } from "./connectors.js";
+
+const START_FAILED = "Could not start the connection. Try again.";
+const UNCLEAR_REVOKE =
+  "No clear answer arrived, so the connector may or may not be revoked. Its state below is what the server has now.";
+const GONE = "This connector is no longer in the organization.";
+
+/** The status and code of the server's own refusal, or of a 503; anything else is null. */
+function refusal(err: unknown): { status: number; code: string } | null {
+  if (isDefiniteRefusal(err)) return err.problem;
+  if (err instanceof ApiProblem && err.problem.status === 503) return err.problem;
+  return null;
+}
+
+/** Why a Notion start gave no address to open. */
+export function notionSentence(err: unknown): string {
+  const p = refusal(err);
+  if (p === null) return START_FAILED;
+  if (p.status === 404 || p.status === 503) return "Connecting Notion is not available yet.";
+  if (p.code === "connector_exists")
+    return "Notion is already connected. Revoke it first to connect it again.";
+  if (p.code === "insufficient_role") return "Only an owner or an admin can connect an account.";
+  return START_FAILED;
+}
+
+/** Why a WooCommerce start gave no address to open. */
+export function storeSentence(err: unknown): string {
+  const p = refusal(err);
+  if (p === null) return START_FAILED;
+  if (p.status === 404 || p.status === 503) return "Connecting a store is not available yet.";
+  if (p.status === 400 && p.code === "validation_failed")
+    return "That does not look like a public https store address.";
+  if (p.status === 422 && p.code === "rest_unavailable")
+    return "The store does not answer on the WooCommerce REST API. Turn on pretty permalinks and check that WooCommerce is active.";
+  if (p.status === 409 && p.code === "connector_exists")
+    return "This store is already connected. Revoke it first to connect it again.";
+  if (p.status === 403 && p.code === "insufficient_role")
+    return "Only an owner or an admin can connect a store.";
+  return START_FAILED;
+}
+
+/** Everything shown, tied to the API (the session) it came from: a new session starts afresh. */
+interface View {
+  readonly api: ConnectorsApi;
+  readonly load: "loading" | "ready" | "failed";
+  readonly accounts: readonly ConnectorAccount[];
+  readonly more: boolean;
+  readonly busy: boolean; // a start or a revoke is in flight
+  readonly confirming: string | null; // the account whose revoke is asked first
+  readonly message: string; // the answer to the last start or revoke
+  readonly result: ConnectResult | null; // what the address said after a connect
+}
+const fresh = (api: ConnectorsApi, result: ConnectResult | null): View => ({
+  api,
+  load: "loading",
+  accounts: [],
+  more: false,
+  busy: false,
+  confirming: null,
+  message: "",
+  result,
+});
+
+/** Opens a provider's page: a real navigation, away from the dashboard. */
+const openPage = (url: string) => {
+  window.location.assign(url);
+};
+
+/**
+ * The org's connectors. Connecting goes through the provider's own page: the dashboard never sees
+ * or holds a key. Who may connect or revoke is the server's decision (owner or admin): the page
+ * shows the same controls to everyone and says so when the server refuses.
+ */
+export function Connectors({
+  api,
+  open = openPage,
+}: {
+  api: ConnectorsApi;
+  /** Tests pass their own; the browser leaves for the address. */
+  open?: (url: string) => void;
+}) {
+  const [view, setView] = useState(() => fresh(api, takeConnectResult()));
+  // Another session (org): nothing of the old one is shown, not even for one frame.
+  const v = view.api === api ? view : fresh(api, null);
+  if (view.api !== api) setView(v);
+  // Every update checks that the answer still belongs to the session shown.
+  const update = (f: (s: View) => View) => {
+    setView((s) => (s.api === api ? f(s) : s));
+  };
+  useEffect(() => {
+    forgetConnectResult(); // shown once: the next visit starts without it
+  }, []);
+  const storeId = useId();
+  const [store, setStore] = useState("");
+  const title = useRef<HTMLHeadingElement>(null);
+  const messageEl = useRef<HTMLParagraphElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  const settled = useRef(false);
+
+  const reload = () =>
+    api.listConnectorAccounts().then(
+      (page) => {
+        update((s) => ({ ...s, load: "ready", accounts: page.data, more: page.more }));
+      },
+      () => {
+        update((s) => ({ ...s, load: "failed" }));
+      },
+    );
+  useEffect(() => {
+    update((s) => ({ ...s, load: "loading" }));
+    void reload(); // one read per session (api)
+  }, [api]);
+
+  // Once a start or a revoke has settled: the answer takes the focus if the control was lost.
+  useEffect(() => {
+    if (v.busy || !settled.current) return;
+    settled.current = false;
+    refocus(v.message !== "" ? messageEl.current : title.current);
+  });
+  const asking = v.confirming;
+  useEffect(() => {
+    if (asking !== null) dialog.current?.focus();
+  }, [asking]);
+
+  async function start(begin: () => Promise<string>, sentence: (err: unknown) => string) {
+    update((s) => ({ ...s, busy: true, message: "", result: null }));
+    let url: string | null = null;
+    let message = START_FAILED;
+    try {
+      url = await begin();
+    } catch (err) {
+      message = sentence(err);
+    }
+    if (url !== null && isHttpsUrl(url)) {
+      open(url); // the page is left; it stays busy so nothing is pressed twice
+      return;
+    }
+    settled.current = true;
+    update((s) => ({ ...s, busy: false, message }));
+  }
+
+  function connectStore(e: SyntheticEvent) {
+    e.preventDefault();
+    const value = store.trim();
+    if (value === "") {
+      settled.current = true;
+      update((s) => ({
+        ...s,
+        message: "That does not look like a public https store address.",
+      }));
+      return;
+    }
+    void start(() => api.startWooCommerceConnect(value), storeSentence);
+  }
+
+  async function revoke(account: ConnectorAccount) {
+    update((s) => ({ ...s, busy: true, confirming: null, message: "", result: null }));
+    let message = "";
+    let saved: ConnectorAccount | null = null;
+    try {
+      saved = await api.revokeConnectorAccount(account.id);
+    } catch (err) {
+      message = !isDefiniteRefusal(err)
+        ? UNCLEAR_REVOKE
+        : err.problem.code === "insufficient_role"
+          ? "Only an owner or an admin can revoke a connector."
+          : err.problem.status === 404
+            ? GONE
+            : `The connector was not revoked (${err.problem.code}).`;
+    }
+    // Without a clear answer, or after a 404, the list is read again to show what holds now.
+    const page =
+      saved === null && (message === UNCLEAR_REVOKE || message === GONE)
+        ? await api.listConnectorAccounts().catch(() => null)
+        : undefined;
+    settled.current = true;
+    const revoked = saved;
+    update((s) => ({
+      ...s,
+      busy: false,
+      message,
+      load: page === null ? "failed" : s.load,
+      more: page?.more ?? s.more,
+      accounts:
+        page?.data ??
+        (revoked === null
+          ? s.accounts
+          : s.accounts.map((a) => (a.id === account.id ? revoked : a))),
+    }));
+  }
+
+  const toConfirm = v.accounts.find((a) => a.id === v.confirming && a.revoked_at === null);
+  const columns: readonly Column<ConnectorAccount>[] = [
+    {
+      key: "account",
+      header: "Connector",
+      cell: (a) => (
+        <>
+          <span className="connector-label">{a.label}</span>
+          {a.host !== null && <span className="connector-host">{a.host}</span>}
+        </>
+      ),
+    },
+    { key: "provider", header: "Provider", cell: (a) => providerName(a.provider) },
+    { key: "created", header: "Connected", cell: (a) => <Time at={a.created_at} /> },
+    {
+      key: "state",
+      header: "State",
+      cell: (a) =>
+        a.revoked_at !== null ? (
+          <span className="connector-state">
+            <Badge>Revoked</Badge> <Time at={a.revoked_at} />
+          </span>
+        ) : (
+          <span className="connector-state">
+            <Badge tone="success">Live</Badge>{" "}
+            <button
+              type="button"
+              className={buttonClass("secondary", "sm")}
+              aria-label={`Revoke ${a.label}`}
+              disabled={v.busy || v.confirming !== null}
+              onClick={() => {
+                update((s) => ({ ...s, confirming: a.id, message: "" }));
+              }}
+            >
+              Revoke
+            </button>
+          </span>
+        ),
+    },
+  ];
+  const empty = v.load === "ready" && v.accounts.length === 0;
+
+  return (
+    <section className="connectors-page">
+      <h1 ref={title} tabIndex={-1} id="connectors-title">
+        Connectors
+      </h1>
+      <p>
+        A connector lets Levyrail read what an agent did in another service, so it can check the
+        result. Connecting goes through that service&apos;s own page; Levyrail asks for read-only
+        access.
+      </p>
+      {v.result !== null &&
+        (v.result.kind === "error" ? (
+          <p role="alert" className="connectors-result">
+            {v.result.sentence}
+          </p>
+        ) : (
+          <p role="status" className="connectors-result">
+            {v.result.sentence}
+          </p>
+        ))}
+      {v.message !== "" && (
+        <p role="alert" tabIndex={-1} ref={messageEl}>
+          {v.message}
+        </p>
+      )}
+      <div className="connectors-connect">
+        <Card
+          title="Connect Notion"
+          description="Opens Notion, where you choose the pages to share."
+        >
+          <button
+            type="button"
+            className={buttonClass("primary")}
+            disabled={v.busy}
+            onClick={() => void start(() => api.startNotionConnect(), notionSentence)}
+          >
+            Connect Notion
+          </button>
+        </Card>
+        <Card
+          title="Connect a WooCommerce store"
+          description="Opens your store, where you approve a read-only key for Levyrail."
+        >
+          <form className="connectors-store" onSubmit={connectStore} noValidate>
+            <label htmlFor={storeId}>Store address</label>
+            <input
+              id={storeId}
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://shop.example.com"
+              value={store}
+              onChange={(e) => {
+                setStore(e.target.value);
+              }}
+            />
+            <button type="submit" className={buttonClass("primary")} disabled={v.busy}>
+              Connect store
+            </button>
+          </form>
+        </Card>
+      </div>
+      <h2>Connected accounts</h2>
+      {toConfirm !== undefined && (
+        // Away from the Revoke button, so the second click of a double click cannot confirm.
+        <div
+          role="alertdialog"
+          aria-label="Confirm revoke"
+          className="connectors-confirm"
+          ref={dialog}
+          tabIndex={-1}
+        >
+          <p>
+            Revoke {toConfirm.label}? Levyrail stops reading from it at once, and its key is
+            deleted.
+          </p>
+          <div className="connectors-confirm-actions">
+            <button
+              type="button"
+              className={buttonClass("danger")}
+              disabled={v.busy}
+              onClick={() => void revoke(toConfirm)}
+            >
+              Confirm: revoke {toConfirm.label}
+            </button>
+            <button
+              type="button"
+              className={buttonClass("secondary")}
+              onClick={() => {
+                update((s) => ({ ...s, confirming: null }));
+                title.current?.focus(); // this button goes away
+              }}
+            >
+              Keep it
+            </button>
+          </div>
+        </div>
+      )}
+      {v.load === "loading" && <Loading />}
+      {v.load === "failed" && (
+        <LoadFailed
+          onRetry={() => {
+            update((s) => ({ ...s, load: "loading" }));
+            void reload();
+          }}
+        >
+          Could not load the connectors.
+        </LoadFailed>
+      )}
+      {empty && (
+        <EmptyState>
+          <p>No connectors yet.</p>
+        </EmptyState>
+      )}
+      {v.load === "ready" && !empty && (
+        <Table
+          caption="Connectors of this organization"
+          captionHidden
+          stack
+          columns={columns}
+          rows={v.accounts}
+          rowKey={(a) => a.id}
+        />
+      )}
+      {v.load === "ready" && v.more && <p>Only the 100 newest connectors are shown.</p>}
+    </section>
+  );
+}
