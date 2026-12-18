@@ -68,7 +68,7 @@ export const cmsUnpublishAdapter: Adapter = {
   /**
    * An undo is proposed only as an undo (§3.1): never from a payload. This throw alone does not
    * give the API's `422 invalid_payload` / `undo_only_type`: the registry refuses a managed-only
-   * type in delegated mode before `prepare` runs, so the propose route checks `isUndoOnly` first
+   * type in delegated mode before `prepare` runs, so the propose route is to ask `registry.undoOnly` first
    * (ADR-020 §6 item 5, amendment A1).
    */
   prepare: () => {

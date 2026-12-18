@@ -87,9 +87,9 @@ export interface Adapter {
   readonly capabilities: Capabilities;
   /**
    * A reverse type (ADR-020 §3.1): only the undo path builds its payload, from the original's
-   * evidence. `POST /v1/actions` refuses it before any mode or payload check, as
-   * `422 invalid_payload` with `detail` `undo_only_type` (amendment A1). Absent on every
-   * forward type.
+   * evidence. The propose route is to refuse it through `AdapterRegistry.undoOnly`, before any
+   * mode or payload check, as `422 invalid_payload` with `detail` `undo_only_type` (amendment A1,
+   * ADR-020 §6 item 5). Absent on every forward type; exact types only (checked at start-up).
    */
   readonly undo_only?: true;
   /** Pure. Validates and normalises a canonical payload; throws `AdapterPayloadError`. */
