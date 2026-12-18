@@ -42,6 +42,7 @@ import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
 import { registerOnboardingRoutes } from "./routes/onboarding.js";
+import { registerAgentVerifiedRateRoutes } from "./routes/agents-verified-rate.js";
 import { registerReportBrandingRoutes } from "./routes/report-branding.js";
 import { registerWebhookDeliveryRoutes } from "./routes/webhook-deliveries.js";
 import { registerWebhookRoutes } from "./routes/webhooks.js";
@@ -266,6 +267,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);
   registerOnboardingRoutes(app, deps);
+  registerAgentVerifiedRateRoutes(app, deps);
   registerPublicReceiptRoute(app, deps);
   registerReceiptKeysRoute(app, deps);
   registerAnchorAddressesRoute(app, deps);

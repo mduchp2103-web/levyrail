@@ -313,7 +313,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/session/client`                         | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `GET /v1/members`                                 | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
 | `PUT /v1/members/{user_id}/role`                  | session | –                   | `planned`     | C3 contract, C2 routes (§6.3b)       |
-| `GET /v1/agents/verified-rate`                    | session | –                   | `planned`     | C3 contract · ADR-016 (§4.18)        |
+| `GET /v1/agents/verified-rate`                    | session | –                   | `implemented` | C3 contract · ADR-016 (§4.18)        |
 | `GET /v1/api-keys`                                | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                               | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                   | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -1824,7 +1824,7 @@ own reads; it never shows a step as done from a guess. An agent that will connec
 (ADR-011a, proposed) holds OAuth tokens rather than an API key: `agent_key` is revisited when that
 lands.
 
-### 4.18 `GET /v1/agents/verified-rate` — each agent's verified rate (ADR-016, `planned`)
+### 4.18 `GET /v1/agents/verified-rate` — each agent's verified rate (ADR-016, `implemented`)
 
 The private dashboard's per-agent numbers (ADR-016). Session only, any person of the org; no CSRF (a
 read). Without a session it is `401`. A key is refused as on the other session routes: an agent key
@@ -1897,8 +1897,8 @@ The agents of a client org never appear in the agency's answer, nor the reverse.
 The answer is computed when asked; nothing is stored. A later class or field is an additive change
 (§1.9), and a client ignores a field it does not know. No new problem code: §1.7 and §6.7.
 
-This section is the agreed shape. The route joins the §2 endpoint index together with its contract
-schema and OpenAPI operation (`planned`), so the index and the OpenAPI document stay one list.
+This section is the agreed shape. The route is in the §2 endpoint index together with its contract
+schema and OpenAPI operation (`implemented`), so the index and the OpenAPI document stay one list.
 
 ### 4.19 Outbound webhooks (ADR-028, `implemented`)
 
