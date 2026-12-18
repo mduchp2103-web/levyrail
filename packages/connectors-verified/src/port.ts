@@ -320,6 +320,42 @@ export interface SearchConsoleSitemapReadParams {
   readonly feedpath: string;
 }
 
+/**
+ * A WooCommerce refund as the port normalises it from `GET /wp-json/wc/v3/orders/{id}` (its
+ * `currency`) and `…/orders/{id}/refunds` (docs/connectors/woocommerce.md §3, §4), read with `dp=6`
+ * and `_fields`: no reason, no line items, no customer. `amount` and `created_gmt` are the strings
+ * the store sent, for the judge to parse strictly; `store_date` is the store's `Date` header as sent
+ * (null when missing) and `fetched_at` is Levyrail's own time (RFC 3339) when that answer arrived:
+ * a self-hosted store's clock is not trusted, so the judge corrects the object's time by the two.
+ */
+export interface WooRefundObject {
+  readonly id: string;
+  /** The order whose refunds the port read (the path's), not a field the store was asked for. */
+  readonly order_id: string;
+  readonly order_currency: string;
+  /** Decimal string at `dp=6`, positive (the order's `refunds[].total` is negative; never read). */
+  readonly amount: string;
+  /** WooCommerce's read-only flag: the payment gateway was asked to refund. */
+  readonly refunded_payment: boolean;
+  /** `date_created_gmt`, `YYYY-MM-DDTHH:MM:SS` with no offset; the local `date_created` is never read. */
+  readonly created_gmt: string;
+  readonly store_date: string | null;
+  readonly fetched_at: string;
+}
+
+export interface WooRefundReadParams {
+  readonly provider: "woocommerce";
+  /**
+   * The store the payload names. The port reads **only** the host of the connected account and
+   * answers `account_mismatch` (sending nothing) when this is another one (spec §1, §5).
+   */
+  readonly store: string;
+  readonly order: { readonly id: string };
+  /** The approved amount, whole micro-units (an integer string); the read pins `dp=6`. */
+  readonly amount_micros: string;
+  readonly currency: string;
+}
+
 export interface StripeReadRequest {
   readonly provider: "stripe";
   readonly operation: "refunds_for_payment";
@@ -392,8 +428,19 @@ export interface SearchConsoleReadRequest {
   readonly params: SearchConsoleSitemapReadParams;
   readonly action_id: string;
 }
-// `BlueskyReadRequest` joins this union in the PR that gives the worker its read: until then the
-// worker's exhaustive switch over the providers has no case for it.
+/**
+ * `GET …/orders/{id}` then `GET …/orders/{id}/refunds/{reported id}` (or the list, `per_page=100`)
+ * of the account's store, `dp=6` (docs/connectors/woocommerce.md §3). `X-WP-TotalPages` above 1 or
+ * missing sets `truncated`.
+ */
+export interface WooRefundReadRequest {
+  readonly provider: "woocommerce";
+  readonly operation: "refunds_for_order";
+  readonly params: WooRefundReadParams;
+  readonly action_id: string;
+}
+// `BlueskyReadRequest` and `WooRefundReadRequest` join this union in the PR that gives the worker
+// its read: until then the worker's exhaustive switch over the providers has no case for them.
 export type ConnectorReadRequest =
   | StripeReadRequest
   | ShopifyReadRequest
@@ -439,6 +486,7 @@ export interface ConnectorPort {
   (req: TeamsReadRequest): Promise<ConnectorRead<TeamsMessageObject>>;
   (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
   (req: SearchConsoleReadRequest): Promise<ConnectorRead<SearchConsoleSitemapObject>>;
+  (req: WooRefundReadRequest): Promise<ConnectorRead<WooRefundObject>>;
 }
 
 /** What a check stores and returns, in the shape of `http_check` (the verifier treats both alike). */
