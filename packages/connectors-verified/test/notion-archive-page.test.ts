@@ -15,6 +15,7 @@ import {
   NOTION_ARCHIVE_PAGE_ERROR_CODES,
   type NotionPageObject,
   judgeNotionArchivedPage as judge,
+  judgeNotionPage,
   notionArchivePageAdapter as adapter,
   notionUpdatePageAdapter,
 } from "../src/index.js";
@@ -320,6 +321,44 @@ describe("what a read proves (ADR-020 §3.2)", () => {
   });
 });
 
+describe("the plan is told apart from notion.update_page's by its empty properties", () => {
+  it("each judge refuses the other type's plan as invalid_plan, never a verdict", async () => {
+    const answer = await patched({});
+    const archivePlan = plan();
+    expect(judgeNotionPage(archivePlan, answer).evidence).toMatchObject({
+      verdict: "unknown",
+      error: "invalid_plan",
+    });
+    const updatePlan = (
+      notionUpdatePageAdapter.verification_plan(
+        actionSnapshot({
+          action_type: "notion.update_page",
+          execution_mode: "delegated",
+          org_id: "org-a",
+          agent_id: "agent-a",
+          ...(() => {
+            const p = notionUpdatePageAdapter.prepare(
+              canonicalPayload({ page_id: PAGE, properties: { S: "x" } }),
+            );
+            return { payload_schema: p.payload_schema, payload: p.payload, target: p.target };
+          })(),
+          estimate: {
+            state: "known",
+            amount_micros: "0",
+            currency: "USD",
+            basis: "customer_estimate",
+          },
+          expires_at: "2026-12-20T00:00:00Z",
+        }).snapshot,
+      )[0] ?? never()
+    ).params;
+    expect(judge(updatePlan, answer).evidence).toMatchObject({
+      verdict: "unknown",
+      error: "invalid_plan",
+    });
+  });
+});
+
 describe("observe_result (leaving UNKNOWN)", () => {
   const ctx = (ports: Record<string, unknown>) => ({
     org_id: "org-a",
@@ -342,6 +381,11 @@ describe("observe_result (leaving UNKNOWN)", () => {
     const live = fakeNotion([{ ...TRASHED, archived: false }]);
     expect((await observe(ctx(port(live)))).kind).toBe("not_seen");
     expect(await observe(ctx({}))).toEqual({ kind: "inconclusive", code: "no_port" });
+    const other = {
+      ...ctx(port(fakeNotion([TRASHED]))),
+      snapshot: { ...snap(), payload_schema: "levyrail.custom.v1" },
+    };
+    expect(await observe(other)).toEqual({ kind: "inconclusive", code: "no_plan" });
     const down = fakeNotion([TRASHED]);
     down.state.mode = "unavailable";
     expect(await observe(ctx(port(down)))).toEqual({

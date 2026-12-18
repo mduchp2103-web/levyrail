@@ -78,6 +78,8 @@ export const notionArchivePageAdapter: Adapter = {
     if (snapshot.payload_schema !== NOTION_ARCHIVE_PAGE_PAYLOAD_SCHEMA) return [];
     const p = snapshot.payload;
     if (typeof p.page_id !== "string" || !UUID.test(p.page_id)) return [];
+    // The empty `properties` is what tells this plan from `notion.update_page`'s (which names at
+    // least one); each judge refuses the other's plan as `invalid_plan`.
     // No property is named: the read needs only the id, the trash state and the edit time, and
     // the port then reads no property of the page at all (customer content).
     const params: NotionPageReadParams = {
