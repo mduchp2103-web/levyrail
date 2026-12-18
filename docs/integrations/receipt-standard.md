@@ -321,8 +321,8 @@ No library is needed to check the on-chain part:
 Shared by both libraries:
 
 - `tests/contract/fixtures/signed-receipts/` (on `main`): the canonical form (`canonicalize.json`),
-  the payload check (`payloads.json`) and the JWS results of §5 (`jws.json`, run by the TypeScript
-  library today), with test keys made for the vectors and marked so. The receipt-level cases (`payload_mismatch`,
+  the payload check (`payloads.json`) and the JWS results of §5 (`jws.json`, run by both the
+  TypeScript and the Python library), with test keys made for the vectors and marked so. The receipt-level cases (`payload_mismatch`,
   `older_version_signed`) are planned;
 - `tests/contract/fixtures/receipt-anchors/` (planned): proofs for `included`, `not_included`,
   `label_mismatch` and `malformed`, plus the transparency-dev Merkle reference vectors.
@@ -338,14 +338,14 @@ A verifier in another language should pass both sets.
 
 ## 9. Status of each part
 
-| Part                                                 | Status                                                                   |
-| ---------------------------------------------------- | ------------------------------------------------------------------------ |
-| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020) | Specified; signing not live                                              |
-| `verifyReceipt` (TypeScript)                         | Written, JWS level; not published                                        |
-| Python verifier                                      | Canonical form and payload check written; `verify_receipt` (JWS) planned |
-| Anchoring (ADR-023)                                  | Specified; not live                                                      |
-| Anchor addresses document                            | Specified; no address published                                          |
-| Test vectors                                         | JWS level on `main`; rest planned                                        |
+| Part                                                 | Status                            |
+| ---------------------------------------------------- | --------------------------------- |
+| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020) | Specified; signing not live       |
+| `verifyReceipt` (TypeScript)                         | Written, JWS level; not published |
+| `verify_receipt` (Python, `levyrail[verify]`)        | Written, JWS level; not published |
+| Anchoring (ADR-023)                                  | Specified; not live               |
+| Anchor addresses document                            | Specified; no address published   |
+| Test vectors                                         | JWS level on `main`; rest planned |
 
 This table is updated in the same PR that makes a part live. Public pages say "signed" or "anchored"
 only once that part runs on production.
