@@ -216,6 +216,15 @@ describePg("proposing the undo of a published post (real Postgres)", () => {
     ).toBe(0);
   });
 
+  it("the undo stores its type's plan, rest_readback only; a forward publish keeps the default", async () => {
+    for (const t of [ten.A, ten.B]) {
+      const o = await published(t);
+      const r = await undo(t, agent(t), input(o, `plan-${t.org}`));
+      expect((await fx.read(r.actionId)).plannedChecks).toEqual(["rest_readback"]);
+      expect((await fx.read(o.id)).plannedChecks).toBeNull();
+    }
+  });
+
   it("a closed undo that is still live: its own index (0146) answers undo_exists", async () => {
     const t = await fx.undoTenant("PuLive");
     const o = await published(t);
@@ -630,5 +639,59 @@ describePg("proposing the undo of a published post (real Postgres)", () => {
     );
     expect(keys.filter(([c]) => c === "proposed")).toHaveLength(1);
     expect(keys.filter(([c]) => c === "undo_exists")).toHaveLength(3);
+  });
+
+  it("race: the same key committed between the replay and the live-undo check answers the winner, never undo_exists", async () => {
+    const t = await fx.undoTenant("PuSame");
+    const o = await published(t);
+    let won: Awaited<ReturnType<typeof undo>> | undefined;
+    // Holds the second `select` of the proposal (the original's read, after the replay found
+    // nothing) until the same key's winner has committed on another connection.
+    const commitWinner = async () => {
+      won ??= await undo(t, agent(t), input(o, "same-key"));
+    };
+    const gate = <T extends object>(b: T): T =>
+      new Proxy(b, {
+        get(target, prop, receiver) {
+          const v: unknown = Reflect.get(target, prop, receiver);
+          if (prop === "then")
+            return (res: (x: unknown) => unknown, rej: (e: unknown) => unknown) =>
+              commitWinner().then(
+                () => (target as unknown as PromiseLike<unknown>).then(res, rej),
+                rej,
+              );
+          if (typeof v !== "function") return v;
+          return (...a: unknown[]) => {
+            const out: unknown = (v as (...x: unknown[]) => unknown).apply(target, a);
+            return out === target
+              ? (receiver as unknown)
+              : typeof out === "object" && out !== null
+                ? gate(out)
+                : out;
+          };
+        },
+      });
+    const hooked = (db: Db): Db => {
+      let selects = 0;
+      return new Proxy(db, {
+        get(target, prop, receiver) {
+          if (prop === "select")
+            return (...a: unknown[]) => {
+              const b = (target.select as (...x: unknown[]) => object)(...a);
+              return ++selects === 2 ? gate(b) : b;
+            };
+          const v: unknown = Reflect.get(target, prop, receiver);
+          return typeof v === "function" ? (v.bind(target) as unknown) : v;
+        },
+      });
+    };
+    const late = await withOrg(pgx.app, t.org, (tx) =>
+      proposeUndo(hooked(tx), agent(t), input(o, "same-key"), NOW),
+    );
+    expect(won?.created).toBe(true);
+    expect(late).toEqual({ ...won, created: false });
+    expect(
+      (await pgx.admin.select().from(actions).where(eq(actions.undoesActionId, o.id))).length,
+    ).toBe(1);
   });
 });
