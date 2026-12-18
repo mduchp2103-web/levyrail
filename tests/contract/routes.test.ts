@@ -164,6 +164,10 @@ describe("the routes of the app, every dependency wired", () => {
         "completeOAuthSignIn",
         "startConnectorOAuth",
         "completeConnectorOAuth",
+        // ADR-011c §2: the WooCommerce connect
+        "startWoocommerceConnect",
+        "receiveWoocommerceKey",
+        "completeWoocommerceConnect",
         "createChatLink",
         "listChatIdentities",
         "confirmChatIdentity",
