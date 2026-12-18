@@ -198,18 +198,21 @@ export function connectResultOf(search: string): ConnectResult | null {
   return null;
 }
 
-let held: ConnectResult | null = null;
+let held: { owner: object; result: ConnectResult | null } | null = null;
 
 /**
  * Reads `?connected=` or `?error=` once, then takes the query out of the address bar, so a reload
  * does not say it again. Later calls answer the same result until `forgetConnectResult`.
+ * The result belongs to `owner`, the API (session) it was read under: another session, such as
+ * another workspace in the same tab, never gets it.
  */
-export function takeConnectResult(): ConnectResult | null {
+export function takeConnectResult(owner: object): ConnectResult | null {
   if (window.location.pathname === CONNECTORS_PATH && window.location.search !== "") {
-    held = connectResultOf(window.location.search);
+    held = { owner, result: connectResultOf(window.location.search) };
     window.history.replaceState(null, "", window.location.pathname);
   }
-  return held;
+  if (held !== null && held.owner !== owner) held = null;
+  return held?.result ?? null;
 }
 /** Shown once: a later visit of the page starts without it. */
 export function forgetConnectResult(): void {

@@ -295,6 +295,8 @@ describe("the sentences after a connect", () => {
 });
 
 describe("the address after a connect", () => {
+  const workspaceA = {};
+  const workspaceB = {};
   afterEach(() => {
     forgetConnectResult();
     window.history.replaceState(null, "", "/");
@@ -302,24 +304,33 @@ describe("the address after a connect", () => {
 
   it("is read once, then the query leaves the address bar", () => {
     window.history.replaceState(null, "", "/connectors?error=oauth_denied");
-    expect(takeConnectResult()?.sentence).toBe(CONNECT_ERROR_SENTENCES.oauth_denied);
+    expect(takeConnectResult(workspaceA)?.sentence).toBe(CONNECT_ERROR_SENTENCES.oauth_denied);
     expect(window.location.pathname).toBe("/connectors");
     expect(window.location.search).toBe("");
     // The same answer until forgotten, then none: a reload does not say it again.
-    expect(takeConnectResult()?.sentence).toBe(CONNECT_ERROR_SENTENCES.oauth_denied);
+    expect(takeConnectResult(workspaceA)?.sentence).toBe(CONNECT_ERROR_SENTENCES.oauth_denied);
     forgetConnectResult();
-    expect(takeConnectResult()).toBeNull();
+    expect(takeConnectResult(workspaceA)).toBeNull();
+  });
+
+  it("a result read under one workspace is never shown to another", () => {
+    window.history.replaceState(null, "", "/connectors?error=oauth_denied");
+    expect(takeConnectResult(workspaceA)?.sentence).toBe(CONNECT_ERROR_SENTENCES.oauth_denied);
+    // The same tab, switched to workspace B before the page forgot it.
+    expect(takeConnectResult(workspaceB)).toBeNull();
+    // And it is gone for A too: it was dropped, not parked.
+    expect(takeConnectResult(workspaceA)).toBeNull();
   });
 
   it("the query of another path is left alone", () => {
     window.history.replaceState(null, "", "/keys?error=oauth_denied");
-    expect(takeConnectResult()).toBeNull();
+    expect(takeConnectResult(workspaceA)).toBeNull();
     expect(window.location.search).toBe("?error=oauth_denied");
   });
 
   it("an unknown provider is cleaned too", () => {
     window.history.replaceState(null, "", "/connectors?connected=evil");
-    expect(takeConnectResult()).toBeNull();
+    expect(takeConnectResult(workspaceA)).toBeNull();
     expect(window.location.search).toBe("");
   });
 });

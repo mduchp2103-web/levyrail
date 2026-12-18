@@ -162,20 +162,20 @@ describePg("the worker runs an undo (real Postgres)", () => {
     }
   });
 
-  it("the verify job of an undo reads and records nothing until its own judgement", async () => {
+  it("the verify job of an undo is judged as an undo: no read is unknown, never the publish judgement", async () => {
     const u = await queuedUndo(ten.B);
     const c = cms([post()]);
     expect(await runDispatch(deps(c), await claim(u, "dispatch"))).toBe("published");
     const v = await runVerify(
-      { ...deps(cms([])), publicCheck: {} as never },
+      { ...deps(cms([])), db: pgx.worker, publicCheck: {} as never },
       await claim(u, "verify"),
     );
-    expect(v).toBe("skipped");
+    expect(v).toBe("UNKNOWN");
     const rows = await queryRows<{ n: number }>(
       pgx.admin,
-      sql`select count(*)::int as n from verification_results where action_id = ${u.id}::uuid`,
+      sql`select count(*)::int as n from verification_results where action_id = ${u.id}::uuid and result = 'unknown'`,
     );
-    expect(rows[0]?.n).toBe(0);
+    expect(rows[0]?.n).toBe(1);
   });
 
   it("an unknown write is not sent again; a read of the moved draft settles it", async () => {

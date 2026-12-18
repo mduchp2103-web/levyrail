@@ -8,6 +8,7 @@ import {
 } from "react";
 import { ApiProblem } from "./api.js";
 import type { BrandingApi, ReportBranding } from "./branding.js";
+import type { AccountApi } from "./planned-account.js";
 import type { MonthlyReport, ReportApi } from "./report.js";
 import {
   CLIENT_REPORT_PATH,
@@ -120,7 +121,10 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
 /**
  * `/report/client`: the month's report under the agency's name, for the agency's own client
  * (F3 spec §2, §5). It is drawn without the app's header and names Levyrail nowhere, not even in
- * the tab title a browser prints. Every figure is the server's (api-spec §4.12); the page adds
+ * the tab title a browser prints, except one footer line on the free plan (maintainer decision of
+ * 18/12): "Generated with Levyrail". A paid plan stays fully white-label, and so does a plan that
+ * could not be read: the line is shown only when the plan is read as free. Every figure is the
+ * server's (api-spec §4.12); the page adds
  * nothing up. Stored text is rendered as React text, and the logo is the only thing loaded from
  * another origin.
  */
@@ -128,7 +132,8 @@ export function ClientReport({
   api,
   now = () => new Date(),
 }: {
-  api: ReportApi & BrandingApi;
+  /** `getUsage` gives the org's plan; without it, or when it fails, the page stays white-label. */
+  api: ReportApi & BrandingApi & { readonly getUsage?: AccountApi["getUsage"] };
   now?: () => Date;
 }) {
   const months = lastMonths(now());
@@ -174,6 +179,23 @@ export function ClientReport({
     },
     [api],
   );
+
+  // The free plan carries one "Generated with Levyrail" line; any other answer, or none, does not.
+  const [free, setFree] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setFree(false);
+    if (api.getUsage === undefined) return;
+    api.getUsage().then(
+      (usage) => {
+        if (current) setFree(usage.plan === "free");
+      },
+      () => undefined, // unread: white-label, as a paid plan
+    );
+    return () => {
+      current = false;
+    };
+  }, [api]);
 
   useEffect(readBrand, [readBrand]);
   useEffect(() => {
@@ -286,6 +308,7 @@ export function ClientReport({
         branding={brand.value}
         report={report.value}
         current={report.value.month === months[0]}
+        free={free}
       />
     </>
   );
@@ -295,10 +318,13 @@ function ClientBody({
   branding,
   report,
   current,
+  free,
 }: {
   branding: ReportBranding;
   report: MonthlyReport;
   current: boolean;
+  /** The org is on the free plan: the footer carries "Generated with Levyrail". */
+  free: boolean;
 }) {
   const { totals, cost, x402_payments: x402, budget, rows } = report;
   const accent =
@@ -510,6 +536,7 @@ function ClientBody({
           <p className="client-footer-text">{branding.footer_text}</p>
         )}
         <p>Generated from the action records of this account. Not an invoice or a tax document.</p>
+        {free && <p className="client-generated-with">Generated with Levyrail</p>}
       </div>
     </article>
   );

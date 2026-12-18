@@ -8,16 +8,18 @@ import {
   actions,
   cmsSites,
   endVerifyOfErased,
+  publishAttempts,
   recordVerification,
   withOrg,
 } from "@levyrail/db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { type CmsFor, cmsOfJob } from "../credentials.js";
 import { checkConnector } from "./connector-check.js";
 import { type ConnectorReadDeps, connectorReadPort } from "./connector-read.js";
 import { checkHttp } from "./http-check.js";
 import { type PublicCheckOptions, checkPublicPage } from "./public.js";
 import { restReadback } from "./rest.js";
+import { undoReadback } from "./undo-readback.js";
 
 export interface VerifyDeps {
   readonly db: Db;
@@ -78,10 +80,7 @@ export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
     if (ended !== false) return ended === true ? ("skipped" as const) : ended;
   }
   if (kind?.targetKind === "generic") return runGenericVerify(deps, job);
-  // The read-back of an undo is judged as a draft after its token (ADR-020 §3.2, §6 item 2a,
-  // part iii). Until it is here nothing is read or recorded: the job stays for that judgement,
-  // never the publish one, which would record a correct undo as a fail (rule 6).
-  if (kind?.type === "cms.unpublish_post") return "skipped" as const;
+  if (kind?.type === "cms.unpublish_post") return runUndoVerify(deps, job);
   const [t] = await withOrg(deps.db, job.orgId, (tx) =>
     tx
       .select({
@@ -124,6 +123,59 @@ export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
     });
   }
   return withOrg(deps.db, job.orgId, (tx) => recordVerification(tx, job, checks, deps.now()));
+}
+
+/**
+ * The verify job of an undo (ADR-020 §3.2, §6 item 2a): one `rest_readback` judged as a draft
+ * after the undo's token, the only check of its stored plan (`planned_checks`, set at propose).
+ * The post, the expected hash and the token come from this action's own rows under its org: the
+ * approved snapshot's `target_state.content_hash` and the latest attempt's `started_at`. A row
+ * without them is read as nothing to compare: `unknown`, never a pass.
+ */
+async function runUndoVerify(deps: VerifyDeps, job: ClaimedJob) {
+  const [t] = await withOrg(deps.db, job.orgId, (tx) =>
+    tx
+      .select({
+        postId: actions.postId,
+        siteId: cmsSites.id,
+        baseUrl: cmsSites.baseUrl,
+        credentialRef: cmsSites.credentialRef,
+        snapshot: actionSnapshots.content,
+        token: publishAttempts.startedAt,
+      })
+      .from(actions)
+      .innerJoin(cmsSites, eq(cmsSites.id, actions.siteId))
+      .innerJoin(actionSnapshots, eq(actionSnapshots.actionId, actions.id))
+      .leftJoin(
+        publishAttempts,
+        and(eq(publishAttempts.actionId, actions.id), eq(publishAttempts.orgId, actions.orgId)),
+      )
+      .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId)))
+      .orderBy(desc(publishAttempts.attemptNo))
+      .limit(1),
+  );
+  if (t?.postId == null) return "skipped" as const;
+  const site = { id: t.siteId, baseUrl: t.baseUrl, credentialRef: t.credentialRef };
+  const state = (t.snapshot as { target_state?: { content_hash?: unknown } } | null)?.target_state;
+  const hash = state?.content_hash;
+  const now = deps.now();
+  const check: CheckOutcome =
+    t.token === null || typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)
+      ? {
+          check: "rest_readback",
+          result: "unknown",
+          evidence: { post_id: t.postId, fetched_at: now.toISOString(), error: "no_undo_target" },
+          checkedAt: now,
+        }
+      : await undoReadback(
+          (await cmsOfJob(deps, job.orgId, site)).reader,
+          site,
+          t.postId,
+          hash,
+          t.token,
+          deps.now,
+        );
+  return withOrg(deps.db, job.orgId, (tx) => recordVerification(tx, job, [check], deps.now()));
 }
 
 /**

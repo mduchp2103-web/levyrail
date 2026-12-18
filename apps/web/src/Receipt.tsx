@@ -24,6 +24,8 @@ import { anchorsOf } from "./anchor-lines.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { VerificationBadge } from "./StateBadge.js";
+import { receiptSteps } from "./receipt-steps.js";
+import { Timeline } from "./ui/Timeline.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
 type State =
@@ -220,6 +222,11 @@ export function ReceiptPage({
         className={`receipt-layout${setPublication === undefined ? "" : " receipt-layout--side"}`}
       >
         <div className="receipt-main">
+          {/* The steps at a glance (redesign spec v1); the sections under it hold the detail. */}
+          <section aria-label="Steps" className="lr-card receipt-card">
+            <h2>Steps</h2>
+            <Timeline label="Steps of this action" steps={receiptSteps(receipt, erasedAt)} />
+          </section>
           <section aria-label="Authorization" className="lr-card receipt-card">
             <h2>Authorization</h2>
             {/* The API's word as given; the tone never carries the meaning alone. */}
