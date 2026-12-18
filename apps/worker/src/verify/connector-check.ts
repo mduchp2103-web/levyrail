@@ -9,6 +9,7 @@ import {
   CONNECTOR_CHECK,
   judgeDiscordMessage,
   judgeMailchimpCampaign,
+  judgeNotionArchivedPage,
   judgeNotionCreatedPage,
   judgeNotionPage,
   judgeSearchConsoleSitemap,
@@ -62,6 +63,19 @@ const f1c = (
   return null;
 };
 
+/** A Notion page plan with no parent and an empty `properties`: the read-back of an archive. */
+const archivePlan = (params: unknown): boolean => {
+  const p = params as Record<string, unknown>;
+  const props = p.properties;
+  return (
+    !Object.hasOwn(p, "parent") &&
+    typeof props === "object" &&
+    props !== null &&
+    !Array.isArray(props) &&
+    Object.keys(props).length === 0
+  );
+};
+
 /** The request a plan's params ask for, or null when they name no provider this worker reads. */
 export function connectorRequest(params: unknown, actionId: string): ConnectorReadRequest | null {
   const provider = providerOf(params);
@@ -80,6 +94,11 @@ export function judgeConnectorRead(
   read: ConnectorRead<unknown>,
 ): ConnectorCheckRead {
   const provider = providerOf(params);
+  // `notion.archive_page` (ADR-020 §3.2): the same page read as `notion.update_page`, told apart by
+  // its plan naming no property (`notion.update_page` names at least one); each judge refuses the
+  // other's plan as `invalid_plan`.
+  if (provider === "notion" && archivePlan(params))
+    return judgeNotionArchivedPage(params, read as Parameters<typeof judgeNotionArchivedPage>[1]);
   const content = f1c(provider, params);
   if (content === "created_page")
     return judgeNotionCreatedPage(params, read as Parameters<typeof judgeNotionCreatedPage>[1]);

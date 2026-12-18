@@ -232,6 +232,7 @@ role check, not the list.
 - [ ] Staging has anchored on Base Sepolia and Solana devnet for **a week without an `unknown`** (ADR-023 §10).
 - [ ] The cost per day is measured and the three numbers of §3 are written down and approved by the maintainer.
 - [ ] Both production wallets exist, are funded to the target, and their addresses are published (§6).
+- [ ] The backup window of §9 is re-read from the dashboard for the production database and the page is updated.
 - [ ] The maintainer has given the go-ahead for mainnet. Nobody else can.
 - [ ] After the first production anchors, check one proof end to end with the libraries (`verifyReceiptAnchors`) against an explorer or
       an RPC of your own (not Levyrail's two sources), and read the fee of each transaction from `fee_paid`.
@@ -242,5 +243,37 @@ role check, not the list.
 - The format of `LEVYRAIL_ANCHOR_KEY_*` and the key-generation commands (C1).
 - The ops role and script that call `record_anchor_manual` (actions `clear_key_alert`, rebroadcast, replacement), and the exact read
   of `receipt_anchor_attempts` (C1, ADR-023 §6).
-- How the maintainer sweeps or moves a float safely (§5.2), and the backup retention window that ADR-023 §6 leaves to this
-  runbook for erased salts (C1 states the backup facts; C2 writes them here).
+- How the maintainer sweeps or moves a float safely (§5.2).
+
+## 9. Backup window for erased salts (ADR-023 §6)
+
+An erased org's salts are deleted from the live database at once; a copy stays in a backup until that backup expires. The window,
+as read from the Render dashboard and Render's documentation (https://render.com/docs/postgresql-backups) on 17/12/2026 (workspace
+plan Hobby, one database `levyrail-db`; re-read it for the production database, see §7):
+
+| Copy                                                | Kept                        | Source                                                        |
+| --------------------------------------------------- | --------------------------- | ------------------------------------------------------------- |
+| Point-in-time recovery of `levyrail-db`             | 3 days                      | Render, Hobby plan                                            |
+| Logical backups (exports made by hand in Render)    | 7 days                      | Render, "regardless of your workspace plan"                   |
+| `levyrail-backup` job (encrypted dumps, own bucket) | none while it has never run | Render dashboard, 17/12/2026: the job is suspended; see below |
+
+The dashboard reading (exports made by hand) is what holds today; it supersedes the "daily backups" of `docs/lev-005/deploy-spec.md`
+§5 until the dashboard shows otherwise.
+
+So the longest copy Render keeps is **7 days**, and the claim "Levyrail can no longer prove it" holds 7 days after an erasure.
+
+**If the `levyrail-backup` job runs** (`render.yaml` defines it as an ordinary cron, so a production blueprint creates it active; it
+only fails today because its `BACKUP_*` values are not set): its defaults keep 14 daily and 8 weekly dumps (the oldest about 56 days),
+which is longer than the 30-day target of `docs/lev-010/spec-erasure.md` §7 (D2). Before the job is resumed, or its `BACKUP_*` values
+are filled in, on any environment, set `BACKUP_KEEP_WEEKLY=4` (the script accepts 4 as the minimum; `BACKUP_KEEP_DAILY` stays at 28
+or below, the default is 14): the oldest dump is then at most 28 days old, **while the job succeeds every night**. A failed run
+prunes nothing (the script prunes only after an upload), and a suspended job leaves its dumps in the bucket: the maintainer then
+deletes copies older than 28 days by hand. Putting `BACKUP_KEEP_WEEKLY: "4"` in `render.yaml` is a separate `core` change.
+
+Any downloaded export or dump made outside the job (for example a `drill.sh` file) is deleted by the maintainer within the same
+window. After a restore from a backup, re-apply the erasures made after that backup before the service opens again
+(`docs/lev-010/spec-erasure.md` §7; keep the person id and date of each erasure outside the database, as it asks, because a restored
+`erasure_requests` table lacks the later rows).
+
+The privacy text on the site does not state a backup window yet; the number written there must be the one of this section, once the
+production database is read.
