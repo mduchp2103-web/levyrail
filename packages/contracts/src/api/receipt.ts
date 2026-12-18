@@ -264,6 +264,8 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   // ADR-011c: the store's own refund, read back with the order's refunds.
   "woocommerce.refund_order": "woocommerce",
   "woocommerce.create_product": "woocommerce",
+  // ADR-020 §3.2: the reverse of notion.create_page, the same page read back, now in the trash.
+  "notion.archive_page": "notion",
   // ADR-020 §3.2: the reverses of the F1c Shopify types, the same object read back by id.
   "shopify.unpublish_product": "shopify",
   "shopify.unpublish_article": "shopify",

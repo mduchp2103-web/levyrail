@@ -232,7 +232,9 @@ async function read(
   // The order first: its currency is the refunds' (they carry none, spec §3).
   const orderId = req.params.order.id;
   const order = await get(`/orders/${orderId}?_fields=id,currency`, NO_ORDER);
-  if (order.status === "not_found") return ok([], false);
+  // No such order: nothing can be looked up, with or without a reported refund id; never `ok([])`,
+  // which the judge would read as "the reported refund is not this order's" (spec §3, issue #1697).
+  if (order.status === "not_found") throw new Unavailable("item_not_found");
   if (!isObj(order.body) || idOf(order.body.id) !== orderId) throw new Unavailable("read_failed");
   const currency = order.body.currency;
   if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency))
