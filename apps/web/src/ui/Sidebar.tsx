@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import "./shell.css";
 
 export interface NavItem {
@@ -54,10 +54,16 @@ export function Sidebar({
 }: SidebarProps) {
   // Escape hides the rail's tooltips until the focus or the pointer moves on (WCAG 1.4.13).
   const [hush, setHush] = useState(false);
+  // The link under the pointer, and the one it was on at Escape: moving within that link (icon to
+  // label) is not moving on, so only another link shows the tooltips again.
+  const under = useRef<Element | null>(null);
+  const hushedOn = useRef<Element | null>(null);
   useEffect(() => {
     // Anywhere on the page: a tooltip shown by the pointer alone must also yield to Escape.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setHush(true);
+      if (e.key !== "Escape") return;
+      hushedOn.current = under.current;
+      setHush(true);
     };
     document.addEventListener("keydown", onKey);
     return () => {
@@ -102,8 +108,14 @@ export function Sidebar({
         onFocus={() => {
           setHush(false);
         }}
-        onPointerOver={() => {
-          setHush(false);
+        onPointerOver={(e) => {
+          const a = e.target instanceof Element ? e.target.closest("a") : null;
+          under.current = a;
+          if (a !== hushedOn.current) setHush(false);
+        }}
+        onPointerLeave={() => {
+          under.current = null;
+          hushedOn.current = null;
         }}
       >
         {sections.map((s) => (
