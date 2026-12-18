@@ -322,9 +322,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `DELETE /v1/connectors/accounts/{id}`             | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/oauth/{provider}/start`      | session | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `GET /v1/connectors/oauth/{provider}/callback`    | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
-| `POST /v1/connectors/woocommerce/start`           | session | –                   | `planned`     | C2 · ADR-011c §2 (§6.6f, dashboard)  |
-| `POST /v1/connectors/woocommerce/callback`        | none    | –                   | `planned`     | C2 · ADR-011c §2 (§6.6f, dashboard)  |
-| `GET /v1/connectors/woocommerce/return`           | none    | –                   | `planned`     | C2 · ADR-011c §2 (§6.6f, dashboard)  |
+| `POST /v1/connectors/woocommerce/start`           | session | –                   | `implemented`     | C2 · ADR-011c §2 (§6.6f, dashboard)  |
+| `POST /v1/connectors/woocommerce/callback`        | none    | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
+| `GET /v1/connectors/woocommerce/return`           | none    | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
 | `POST /v1/actions/{id}/publication`               | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/receipts/{public_id}`                | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/metrics`                             | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |

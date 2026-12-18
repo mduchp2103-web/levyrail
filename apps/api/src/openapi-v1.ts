@@ -1438,12 +1438,13 @@ const DEFS: readonly Def[] = [
     ],
   },
   // WooCommerce connect (ADR-011c §2; docs/connectors/woocommerce.md §5; spec §6.6f): the store
-  // hands Levyrail a read key through its own authorize page. Planned: C2 builds the routes.
+  // hands Levyrail a read key through its own authorize page. The routes exist when the switch
+  // LEVYRAIL_WOOCOMMERCE_CONNECT is on (off by default until the live-store run is recorded).
   {
     method: "post",
     path: "/v1/connectors/woocommerce/start",
     id: "startWoocommerceConnect",
-    status: "planned",
+    status: "implemented",
     summary:
       "Start a WooCommerce connect: checks the store serves wc/v3, stores the flow for this session's org and answers the store's authorize page (ADR-011c §2)",
     credential: "session",
@@ -1462,7 +1463,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/connectors/woocommerce/callback",
     id: "receiveWoocommerceKey",
-    status: "planned",
+    status: "implemented",
     summary:
       "Where the store's server posts the read key; single-use state, 4 KiB body cap, no tenant from the body; the key is held pending until the return route checks it (ADR-011c §2 items 2 and 5)",
     credential: "none",
@@ -1478,7 +1479,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/connectors/woocommerce/return",
     id: "completeWoocommerceConnect",
-    status: "planned",
+    status: "implemented",
     summary:
       "Where the store sends the browser back; bound by the cookie, checks the key reads and cannot write, then stores the account; every case is a 303 to the connectors page (ADR-011c §2 item 5)",
     credential: "none",
