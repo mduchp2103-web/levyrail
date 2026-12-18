@@ -150,6 +150,10 @@ finding. Items grow from `docs/escapes.md`.
       `tools.json`, which `packages/mcp-server/test/tools-json.test.ts` compares with the server,
       changes with it, and `tools.py` dispatches the new tool. This is the second time, after
       `docs/escapes/2026-12-07-mcp-report-result-pinned-tool-lists.md`.
+- [ ] Does a test that asserts on work a database function schedules from the calendar (midnight,
+      day, month, window) pin its clock, or read the database clock and derive the expectation,
+      and was it run with the clock at each edge of the window (escape of #1619,
+      docs/escapes/2026-12-18-1619-anchor-pass-midnight-window.md)?
 
 ## 10. Known bug patterns
 
