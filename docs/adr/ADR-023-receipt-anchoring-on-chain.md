@@ -359,7 +359,8 @@ It returns the results per signature and per chain.
   - The result is bound to what a raise rests on: the receipt's `signatures` and `anchors`, the
     JWKS and the expected issuer. `verifyReceiptAnchors` reads its options once at entry (the
     issuer and a private copy of the trusted chains and addresses) and copies `signatures`,
-    `anchors` and the JWKS once, each member read once; it reads only those copies, so a change
+    `anchors` and the JWKS once, each member read once and only as JSON sees it (own,
+    enumerable string keys); it reads only those copies, so a change
     while it awaits is not read. The result records the canonical JSON of the copy. The verdict
     copies the whole receipt and the JWKS once at entry, verifies only that copy, and raises
     only if the copy's `signatures`, `anchors` and JWKS give the recorded canonical JSON (stale
