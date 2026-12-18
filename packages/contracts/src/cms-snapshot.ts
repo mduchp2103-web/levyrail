@@ -49,3 +49,67 @@ export function cmsPublishSnapshot(input: CmsPublishInput): {
 /** Hash of title and body only, to compare with what the CMS holds after publishing. */
 export const cmsContentHash = (title: string, content: string): string =>
   jcsSha256({ title: normalizeText(title), content: normalizeText(content) });
+
+export const CMS_UNPUBLISH_SCHEMA = "levyrail.cms_unpublish.v1";
+
+/**
+ * The undo of a published post (ADR-020 §2.4, §3.1, §3.2): what the approver sees and what the
+ * worker unpublishes. The target is the original's last stored evidence, never a new read and
+ * never the request: `expected_version` is the post's `modified_gmt` from the original's
+ * independent read, which the executor must find again before it unpublishes (otherwise the
+ * undo is INVALIDATED). The post's text is not part of it: the undo changes the status only.
+ */
+export interface CmsUnpublishSnapshot {
+  readonly schema: typeof CMS_UNPUBLISH_SCHEMA;
+  readonly action_type: "cms.unpublish_post";
+  readonly org_id: string;
+  readonly client_id: string;
+  readonly agent_id: string;
+  readonly site_id: string;
+  readonly post_id: string;
+  readonly undoes_action_id: string;
+  /** The approval of the original was bound to this hash (rule 4). */
+  readonly original_snapshot_hash: string;
+  readonly expected_version: string;
+  /** The target's last known state, from the original's stored evidence (§2.4). */
+  readonly target_state: {
+    readonly status: string;
+    readonly modified_gmt: string;
+    readonly content_hash: string;
+  };
+  /** The proposer's own words for the approver (§3.5), or null. */
+  readonly summary: string | null;
+  readonly expires_at: string;
+}
+
+export type CmsUnpublishInput = Omit<
+  CmsUnpublishSnapshot,
+  "schema" | "action_type" | "client_id" | "expected_version"
+>;
+
+/** Builds the undo's snapshot and its hash; `expected_version` is the evidence's version. */
+export function cmsUnpublishSnapshot(input: CmsUnpublishInput): {
+  snapshot: CmsUnpublishSnapshot;
+  hash: string;
+} {
+  const snapshot: CmsUnpublishSnapshot = {
+    schema: CMS_UNPUBLISH_SCHEMA,
+    action_type: "cms.unpublish_post",
+    org_id: input.org_id,
+    client_id: input.org_id,
+    agent_id: input.agent_id,
+    site_id: input.site_id,
+    post_id: input.post_id,
+    undoes_action_id: input.undoes_action_id,
+    original_snapshot_hash: input.original_snapshot_hash,
+    expected_version: input.target_state.modified_gmt,
+    target_state: {
+      status: input.target_state.status,
+      modified_gmt: input.target_state.modified_gmt,
+      content_hash: input.target_state.content_hash,
+    },
+    summary: input.summary === null ? null : normalizeText(input.summary),
+    expires_at: input.expires_at,
+  };
+  return { snapshot, hash: jcsSha256(snapshot) };
+}
