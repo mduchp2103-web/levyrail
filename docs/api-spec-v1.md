@@ -141,6 +141,12 @@ ASCII characters, e.g. `Idempotency-Key: "8e03978e-40d5-43e8-bc93-6894a57f9324"`
 | Same key, other input                           | `409 idempotency_key_mismatch`; nothing is written           |
 | Header missing, empty or not an RFC 9651 string | `400 idempotency_key_missing` / `400 validation_failed`      |
 
+A key sent with an **agent key** must not start with `user:`; such a key is
+`400 validation_failed` on every route that takes `Idempotency-Key`. That prefix is reserved for
+keys sent by a person (a dashboard session or a human key), which Levyrail stores as
+`user:<user id>:<key>` (ADR-020 §2.1). The match is exact and case-sensitive (`User:x` is an
+ordinary key).
+
 A key is scoped to (org, agent, route); the route of §4.2 and §4.3 names the action, so there a key
 is one action's. A replay is answered from the stored resource before any
 business check, so it still returns the original body after the offer has expired. Decision and
