@@ -6,6 +6,8 @@
  * as a pass, and nothing here is coloured as good. The amount is the stored digit string in the
  * provider's minor unit (hard rule 1: never a JS number, nothing rounded).
  */
+import { typeLine } from "./connector-lines.js";
+
 export const PROVIDERS: Readonly<Record<string, string>> = {
   stripe: "Stripe",
   shopify: "Shopify",
@@ -121,10 +123,13 @@ function amount(e: Readonly<Record<string, unknown>>): string | null {
 export function ConnectorRead({
   evidence,
   result: rowResult,
+  type,
 }: {
   evidence: Readonly<Record<string, unknown>>;
   /** The result of the verification row this evidence belongs to. */
   result: string;
+  /** The receipt's action type: some types carry a closed line about what a pass does not prove. */
+  type?: string;
 }) {
   const time = matching(RFC3339);
   const lines: [string, string | null][] = [
@@ -159,6 +164,7 @@ export function ConnectorRead({
               </div>
             ))}
         </dl>
+        {rowResult === "pass" && typeLine(type) !== null && <p>{typeLine(type)}</p>}
       </div>
       <details>
         <summary>Show stored evidence</summary>
