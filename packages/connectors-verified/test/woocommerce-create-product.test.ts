@@ -396,7 +396,7 @@ describe("what a read proves (spec §4)", () => {
     expect(fb.calls.every((c) => c.host === "two.example.org")).toBe(true);
   });
 
-  it("no content: a name, a slug and a description canary are not in the evidence, pass or fail", async () => {
+  it("no content: a name, a slug and a description canary are not in the evidence, pass or fail", () => {
     const canary = "CANARY-name-4711";
     const planned = (
       adapter.verification_plan(snap({ ...ok, slug: "canary-slug", name: canary }))[0] ?? never()
