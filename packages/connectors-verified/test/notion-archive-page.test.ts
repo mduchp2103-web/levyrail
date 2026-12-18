@@ -47,6 +47,8 @@ describe("notion.archive_page is a reverse type (ADR-020 §3.1, amendment A1)", 
     const reg = createRegistry([notionCreatePageAdapter, adapter]);
     expect(reg.undoOnly("notion.archive_page")).toBe(true);
     expect(reg.undoOnly("notion.create_page")).toBe(false);
+    // The marker does not hide it: the worker and the undo path still resolve it.
+    expect(reg.resolve("notion.archive_page", "delegated")).toBe(adapter);
   });
 });
 
