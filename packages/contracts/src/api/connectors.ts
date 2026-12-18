@@ -156,3 +156,49 @@ export const ConnectorConnectError = z.enum([
   "rest_unavailable",
 ]);
 export type ConnectorConnectError = z.infer<typeof ConnectorConnectError>;
+
+/*
+ * Mailchimp connect (docs/connectors/mailchimp.md §1, §5, D-m1 to D-m4; spec §6.6g). Mailchimp issues
+ * no read-only key, so this is not the read-only paste of `POST /v1/connectors/accounts` (whose body
+ * stays closed): the person pastes the key, acknowledges that it can write, and names the audiences
+ * an agent may draft for. The route takes the data center from the key's suffix only, makes the one
+ * account read on `<data center>.api.mailchimp.com`, seals the key and stores the account.
+ */
+
+/**
+ * A Mailchimp API key: 32 hexadecimal characters, a hyphen and the data center (`us` and one or two
+ * digits). The data center is read from this suffix and nowhere else, so no part of a request can
+ * name another host (docs/connectors/mailchimp.md §5 guard 1). Write-only: no answer, log line,
+ * event or problem holds it or a part of it.
+ */
+export const MAILCHIMP_API_KEY = /^[0-9a-f]{32}-us[0-9]{1,2}$/;
+
+/** An audience id, as the account row stores it (the CHECK of 0138) and a payload names it. */
+export const MAILCHIMP_AUDIENCE_ID = /^[0-9a-z]{1,20}$/;
+
+/** At most 20 audiences per account (D-m4; the CHECK of 0138). */
+export const MAILCHIMP_AUDIENCES_MAX = 20;
+
+/**
+ * `POST /v1/connectors/mailchimp/connect`. Closed (an unknown member is `400 validation_failed`),
+ * at most 8 KiB. No tenant is read from it: the org is the session's (hard rule 2).
+ */
+export const MailchimpConnectRequest = z
+  .object({
+    /** What the person calls it; 1 to 80 characters, no control character. */
+    label: z.string().min(1).max(80).regex(NoControl),
+    secret: z.string().regex(MAILCHIMP_API_KEY),
+    /** 1 to 20 distinct audience ids; the only audiences a `mailchimp.create_campaign` may name. */
+    audience_ids: z
+      .array(z.string().regex(MAILCHIMP_AUDIENCE_ID))
+      .min(1)
+      .max(MAILCHIMP_AUDIENCES_MAX)
+      .refine((ids) => new Set(ids).size === ids.length, { message: "an audience id is repeated" }),
+    /**
+     * The person's statement that they read the sentence of docs/connectors/mailchimp.md §5 guard 5:
+     * the key can write, including sending email. Only `true` is accepted.
+     */
+    writes_acknowledged: z.literal(true),
+  })
+  .strict();
+export type MailchimpConnectRequest = z.infer<typeof MailchimpConnectRequest>;

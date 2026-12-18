@@ -343,6 +343,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/connectors/woocommerce/start`           | session | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
 | `POST /v1/connectors/woocommerce/callback`        | none    | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
 | `GET /v1/connectors/woocommerce/return`           | none    | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
+| `POST /v1/connectors/mailchimp/connect`           | session | –                   | `planned`     | C2 · D-m1 (§6.6g, dashboard)         |
 | `POST /v1/actions/{id}/publication`               | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/receipts/{public_id}`                | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/metrics`                             | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
@@ -2881,6 +2882,80 @@ write (the one refused-write probe of ADR-011c §2 item 5), and only then stores
 three for this flow: `key_can_write` (the probe shows the key can write: nothing is stored, and the
 person deletes the key in WooCommerce), `key_check_failed` (the key check or the probe gave any
 other answer) and `rest_unavailable`.
+
+### 6.6g Mailchimp connect (docs/connectors/mailchimp.md §5, D-m1 to D-m4; `planned`)
+
+Mailchimp issues no read-only key (docs/connectors/mailchimp.md §5), so the read-only paste of
+§6.6a does not fit it and its body stays as it is. The person pastes a Mailchimp API key, says that
+they know it can write, and names the audiences an agent may draft for. Levyrail still only reads
+with the key (§4.1b). The contract is `MailchimpConnectRequest` in
+`packages/contracts/src/api/connectors.ts`. The route exists only while the switch
+`LEVYRAIL_MAILCHIMP_CONNECT` is on, and it is off by default: while it is off the answer is the
+generic `404`.
+
+`POST /v1/connectors/mailchimp/connect` takes a session of an owner or admin of the org and the
+CSRF header. A lower role gets `403 insufficient_role` with `required_role` `admin`, an agent key
+gets `403 wrong_principal_kind`, and a person's key gets `403 session_required`. The org comes from
+the session, never from the body (hard rule 2). There is no `Idempotency-Key`.
+
+**Body.** The body is closed: an unknown member, or a body over 8 KiB, is `400 validation_failed`.
+
+- `label`: 1 to 80 characters, with no control character.
+- `secret`: the API key, 32 lower-case hexadecimal characters, a hyphen, then the data center,
+  which is `us` and one or two digits (`^[0-9a-f]{32}-us[0-9]{1,2}$`).
+- `audience_ids`: 1 to 20 distinct audience ids, each `^[0-9a-z]{1,20}$`.
+- `writes_acknowledged`: exactly `true`. It is the person's statement that they read the sentence of
+  docs/connectors/mailchimp.md §5 guard 5, which the dashboard shows before this call. Any other
+  value is `400 validation_failed`.
+
+A body that fails these checks is answered with a code and the field's name only. No answer,
+problem, log line, event or evidence holds the key or a part of it, nor its `credential_ref` name.
+
+**The one account read.**
+
+- The data center comes from the key's suffix only. Nothing else in the request names a host, so
+  the only host is `https://<data center>.api.mailchimp.com`.
+- The route makes one call there: `GET /3.0/?fields=account_id`, with the key as Mailchimp's Basic
+  authentication. It goes through `packages/bounded-http`, with the host pinned, no redirect
+  followed, and a timeout and a size bound.
+- That call and its fixed query are the connect-time entry of guard 1's allowlist, and guard 2's
+  test covers them.
+- Its `account_id` must match `^[0-9a-z]{1,64}$` (the CHECK of migration 0138). Mailchimp
+  answering `401` or `403`, or an answer without such an id, is `422 credential_refused`. A timeout,
+  a `429` or a `5xx` is `503 provider_unavailable`. Either way nothing is stored.
+
+**The audiences are not read at connect**, so the route does not check that each id belongs to the
+account. D-m4 keeps the connector to one read (no audience list, no pagination). The check would add
+nothing that a verdict needs:
+
+- prepare refuses a `list_id` that is not on the account's list;
+- the verify read is made with this key, so it can see only this account's campaigns, and a
+  campaign of another account is not found;
+- the read also compares the campaign's audience with the payload's (docs/connectors/mailchimp.md
+  §4).
+
+An id the person mistyped therefore gives no `verified` result. It can never give a false one.
+
+**What is stored.** In one call to `connect_connector_account`, the route stores:
+
+- the account with `provider` `mailchimp`;
+- `host` `<data center>.api.mailchimp.com`, which shows the person the data center (D-m2);
+- the sealed key;
+- the `account_id` as `provider_account_id`;
+- the audience ids as `allowed_object_ids`.
+
+The answer is `201` with the `ConnectorAccount` of §6.6a.
+
+**One live account.** The org may have one live Mailchimp account (F1 §5). A second connect while
+one is live is `409 connector_exists`. The database decides this when it stores the account: two
+concurrent or replayed connects leave one live account, and the other is `409`. Revoking is
+`DELETE /v1/connectors/accounts/{id}` (§6.6a).
+
+**Limits.** The route shares the bucket of `POST /v1/connectors/accounts` (§6.6a): ten per org per
+hour, refused ones included, and over it is `429 rate_limited`. No sealing key is
+`503 service_unavailable`. A locked org is `403 account_locked`.
+
+All the codes are already in `PROBLEMS`; this route adds none.
 
 ### 6.7 Problem codes of ADR-005
 
