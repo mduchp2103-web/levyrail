@@ -1,5 +1,4 @@
-// The rail with every flagged section on (C9 nit on #1711): each section has a mark of its own,
-// except Policy templates, which shares Policy's, as the page under it.
+// The rail with every flagged section on (C9 nit on #1711): each section has a mark of its own.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
