@@ -93,6 +93,64 @@
 .client-target {
   overflow-wrap: break-word;
 }
+/* Eight columns fit the page's width at 1440 without a sideways scroll: tighter cells than the
+   app's tables. */
+@media screen and (min-width: 641px) {
+  .client-report .lr-table.lr-table th,
+  .client-report .lr-table.lr-table td {
+    padding: var(--lr-space-3);
+  }
+}
+/* A value on its own line, what kind of value it is under it, small and muted. */
+.client-amount {
+  display: block;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.client-sub {
+  display: block;
+  white-space: normal;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+}
+/* The cost table fills its frame (styles.css draws a bare table as a block that keeps its own
+   width). It keeps its row header, which ui/Table has no column for. */
+.client-report table.client-cost {
+  display: table;
+  width: 100%;
+}
+/* On a phone the cost table stacks like ui/Table's stack: one block per currency, each value
+   under its column's name. Screen only: the printed page keeps the table. */
+@media screen and (max-width: 640px) {
+  .client-report table.client-cost thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .client-report table.client-cost,
+  .client-report table.client-cost tbody,
+  .client-report table.client-cost tr,
+  .client-report table.client-cost th,
+  .client-report table.client-cost td {
+    display: block;
+  }
+  .client-report table.client-cost td {
+    border: 0;
+    text-align: left;
+    padding: var(--lr-space-1) var(--lr-space-3);
+  }
+  .client-report table.client-cost td::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    display: block;
+    color: var(--lr-color-text-muted);
+    font-size: var(--lr-text-xs);
+    font-weight: var(--lr-weight-semibold);
+  }
+}
 .client-counts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -146,11 +204,18 @@
   .client-tile-value {
     font-size: 16pt;
   }
-  .client-report table {
+  .client-report table,
+  .client-report .lr-table-frame {
     overflow: visible;
   }
-  .client-report table {
+  .client-report table,
+  .client-report .lr-table.lr-table {
     font-size: 8pt;
+  }
+  .client-report .lr-table.lr-table th,
+  .client-report .lr-table.lr-table td {
+    height: auto;
+    padding: 4px 6px;
   }
   .client-report th,
   .client-report td {

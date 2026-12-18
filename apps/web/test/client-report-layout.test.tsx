@@ -186,9 +186,60 @@ describe("the client report's summary, print button and pills", () => {
     const cells = within(screen.getByText("type.1").closest("tr") as HTMLElement).getAllByRole(
       "cell",
     );
-    expect(cells.at(-1)?.className).toContain("num");
+    expect(cells.at(-1)?.getAttribute("data-align")).toBe("end");
     const css = readFileSync(join(import.meta.dirname, "..", "src", "client-report.css"), "utf8");
     expect(css).toMatch(/@page client-report \{\s*size: A4 portrait;/);
     expect(css).toMatch(/body:has\(\.client-report\) \{\s*page: client-report;/);
+  });
+
+  it("stacks both tables on a phone, each value under its column's name", async () => {
+    render(<ClientReport api={api("a")} now={DEC_8} />);
+    await ready();
+    const actions = screen.getByRole("table", { name: "Each action" });
+    expect(actions.className).toContain("lr-table--stack");
+    const outcome = within(screen.getByText("type.4").closest("tr") as HTMLElement).getAllByRole(
+      "cell",
+    )[5];
+    expect(outcome?.getAttribute("data-label")).toBe("Outcome");
+    const eur = within(screen.getByRole("table", { name: "Cost" }))
+      .getByRole("rowheader", { name: "EUR" })
+      .closest("tr") as HTMLElement;
+    expect(
+      within(eur)
+        .getAllByRole("cell")
+        .map((c) => c.getAttribute("data-label")),
+    ).toEqual([
+      "Checked against a provider's bill",
+      "Self-reported",
+      "Measured",
+      "Actions with cost still pending",
+    ]);
+  });
+
+  it("puts a row's amount on its own line and its kind under it", async () => {
+    const metered = {
+      ...api("a"),
+      getReport: () =>
+        Promise.resolve({
+          ...report("a"),
+          rows: [
+            row(7, {
+              cost: {
+                state: "reconciled",
+                amount: { amount_micros: "420000", currency: "EUR", self_reported_micros: "0" },
+              },
+            }),
+          ],
+        }),
+    };
+    render(<ClientReport api={metered} now={DEC_8} />);
+    await ready();
+    const cost = within(screen.getByText("type.7").closest("tr") as HTMLElement)
+      .getAllByRole("cell")
+      .at(-1) as HTMLElement;
+    expect(cost.querySelector(".client-amount")?.textContent).toBe("0.42 EUR");
+    expect(cost.querySelector(".client-sub")?.textContent).toBe(
+      "checked against a provider's bill",
+    );
   });
 });

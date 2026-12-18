@@ -14,6 +14,7 @@ import { Link } from "./router.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { Badge, StatusBadge, type Tone } from "./ui/Badge.js";
 import { buttonClass } from "./ui/Button.js";
+import { type Column, Table } from "./ui/Table.js";
 import "./client-report.css";
 
 export { CLIENT_REPORT_PATH };
@@ -48,6 +49,61 @@ function decision(r: MonthlyReport["rows"][number]): string {
   if (r.policy_decision === "DENY") return "Refused by policy";
   return "Needed a person; no answer recorded";
 }
+
+type Row = MonthlyReport["rows"][number];
+
+/** "0.42 EUR, metered" as the amount on one line and what kind of amount it is under it. */
+function CostCell({ cost }: { cost: Row["cost"] }) {
+  const words = rowCost(cost);
+  const at = words.indexOf(", ");
+  if (at === -1) return <>{words}</>;
+  return (
+    <>
+      <span className="client-amount">{words.slice(0, at)}</span>
+      <span className="client-sub">{words.slice(at + 2)}</span>
+    </>
+  );
+}
+
+/** The actions table: on a phone each action is a block with its column names (ui/Table stack). */
+const ACTION_COLUMNS: readonly Column<Row>[] = [
+  {
+    key: "time",
+    header: "Time (UTC)",
+    cell: (r) => <span className="nowrap">{minute(r.created_at)}</span>,
+  },
+  { key: "type", header: "Action", cell: (r) => r.type },
+  {
+    key: "target",
+    header: "Target",
+    cell: (r) => <span className="client-target">{r.target ?? "none"}</span>,
+  },
+  { key: "agent", header: "Agent", cell: (r) => <span className="nowrap">{r.agent_name}</span> },
+  { key: "decision", header: "Decision", cell: (r) => decision(r) },
+  {
+    key: "outcome",
+    header: "Outcome",
+    cell: (r) => (
+      <>
+        {r.outcome === null ? "not ended" : <StatusBadge status={r.outcome} label={r.outcome} />}
+        {r.settled_by_customer && (
+          <span className="client-sub"> (settled by the customer, self-reported)</span>
+        )}
+      </>
+    ),
+  },
+  {
+    key: "evidence",
+    header: "Evidence",
+    cell: (r) =>
+      r.evidence_level === null ? (
+        "none"
+      ) : (
+        <Badge tone={EVIDENCE_TONES[r.evidence_level]}>{EVIDENCE[r.evidence_level]}</Badge>
+      ),
+  },
+  { key: "cost", header: "Cost", align: "end", cell: (r) => <CostCell cost={r.cost} /> },
+];
 
 /** An amount beside actions whose cost is not known yet never reads as the whole (hard rule 7). */
 const withPending = (amount: string, pending: number) =>
@@ -314,51 +370,14 @@ function ClientBody({
       ) : (
         <>
           {report.more && <p>Showing the newest actions only: more exist this month.</p>}
-          <table tabIndex={0} aria-labelledby="client-rows">
-            <thead>
-              <tr>
-                <th scope="col">Time (UTC)</th>
-                <th scope="col">Action</th>
-                <th scope="col">Target</th>
-                <th scope="col">Agent</th>
-                <th scope="col">Decision</th>
-                <th scope="col">Outcome</th>
-                <th scope="col">Evidence</th>
-                <th scope="col" className="num">
-                  Cost
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.action_id}>
-                  <td className="nowrap">{minute(r.created_at)}</td>
-                  <td>{r.type}</td>
-                  <td className="client-target">{r.target ?? "none"}</td>
-                  <td>{r.agent_name}</td>
-                  <td>{decision(r)}</td>
-                  <td>
-                    {r.outcome === null ? (
-                      "not ended"
-                    ) : (
-                      <StatusBadge status={r.outcome} label={r.outcome} />
-                    )}
-                    {r.settled_by_customer && " (settled by the customer, self-reported)"}
-                  </td>
-                  <td>
-                    {r.evidence_level === null ? (
-                      "none"
-                    ) : (
-                      <Badge tone={EVIDENCE_TONES[r.evidence_level]}>
-                        {EVIDENCE[r.evidence_level]}
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="num">{rowCost(r.cost)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Table
+            caption="Each action"
+            captionHidden
+            stack
+            columns={ACTION_COLUMNS}
+            rows={rows}
+            rowKey={(r) => r.action_id}
+          />
         </>
       )}
 
@@ -383,7 +402,7 @@ function ClientBody({
       {cost.length === 0 ? (
         <p>No cost this month.</p>
       ) : (
-        <table tabIndex={0} aria-labelledby="client-cost">
+        <table tabIndex={0} aria-labelledby="client-cost" className="client-cost">
           <thead>
             <tr>
               <th scope="col">Currency</th>
@@ -405,16 +424,18 @@ function ClientBody({
             {cost.map((c) => (
               <tr key={c.currency}>
                 <th scope="row">{c.currency}</th>
-                <td className="num">
+                <td className="num" data-label="Checked against a provider's bill">
                   {withPending(money(c.reconciled_micros, c.currency), c.pending_actions)}
                 </td>
-                <td className="num">
+                <td className="num" data-label="Self-reported">
                   {withPending(money(c.self_reported_micros, c.currency), c.pending_actions)}
                 </td>
-                <td className="num">
+                <td className="num" data-label="Measured">
                   {withPending(money(c.measured_micros, c.currency), c.pending_actions)}
                 </td>
-                <td className="num">{c.pending_actions}</td>
+                <td className="num" data-label="Actions with cost still pending">
+                  {c.pending_actions}
+                </td>
               </tr>
             ))}
           </tbody>
