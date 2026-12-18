@@ -2497,7 +2497,7 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
   "plan": "plan_1",
   "clients": 3,
   "consent": true,
-  "consent_text_version": "plan-reservation-v0",
+  "consent_text_version": "plan-reservation-v1",
   "human_check": "<Turnstile token>"
 }
 ```
@@ -2507,9 +2507,9 @@ and closed, at most 4 KiB; an unknown field, a larger body or another content ty
   `consent`: `true` only. `consent_text_version`: one id of the closed list
   `CONSENT_TEXT_VERSIONS` in the contract, naming the consent sentence and privacy text the
   submitter was shown. `plan-reservation-v1` is the approved consent sentence and privacy section
-  (maintainer decision of 17/12, ADR-022 §7); `plan-reservation-v0`, the placeholder wording of
-  ADR-022 §4, stays accepted only until the form sends `plan-reservation-v1`, then leaves the
-  list. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
+  (maintainer decision of 17/12, ADR-022 §7) and the only id in the list; `plan-reservation-v0`,
+  the placeholder wording of ADR-022 §4, left the list once the form sent `plan-reservation-v1`
+  and is `400 validation_failed`. Ids match `^[a-z0-9][a-z0-9-]{0,62}$`, the format `reserve_plan` checks.
   `human_check`: the Turnstile token, with the rules of `turnstile_token` in §6.2; any string, and
   a failed check is `400 turnstile_failed`.
 - There is no free-text field. The server sets `consented_at` from its own clock and stores no IP
