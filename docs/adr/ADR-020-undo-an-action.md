@@ -509,9 +509,8 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     shop's `events.json?filter=Article&verb=unpublished` with the port matching `subject_id` and
     `subject_type` itself; which of the two is the manual check below), with `limit=250`,
     following the `Link` header to the end, and with no lower time bound, so an event before the
-    token is seen. It gives the latest such
-    time in UTC, or none. A list not read to the end, or a `403`, `429` or `5xx`, is `unknown`,
-    never "no event".
+    token is seen. It gives the latest such time in UTC, or none. A list not read to the end, or a
+    `403`, `429` or `5xx`, is `unknown`, never "no event".
   - No such event is `unknown` / `no_unpublish_event` (missing evidence: never a pass, never a
     fail; it covers an event no longer listed, too). The latest event before the token's second is
     `mismatch` / `object_older_than_token` (a person unpublished it before the undo); one in the
