@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import weakref
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -50,7 +50,7 @@ class AnchorChainTrust:
     """How to read one chain: the reader's own RPC and the addresses the reader trusts on it."""
 
     rpc_url: str
-    addresses: Sequence[TrustedAnchorAddress]
+    addresses: list[TrustedAnchorAddress] | tuple[TrustedAnchorAddress, ...]
 
 
 @dataclass(frozen=True)
@@ -173,6 +173,8 @@ def _trust_of(
         raise TypeError("chains is a mapping keyed by CAIP-2 id")
     out: dict[str, AnchorChainTrust] = {}
     for chain, t in chains.items():
+        if not isinstance(chain, str):
+            raise TypeError("chains is keyed by CAIP-2 id strings")
         if t is None:
             continue
         if not isinstance(t, AnchorChainTrust) or not isinstance(t.addresses, (list, tuple)):
@@ -180,6 +182,8 @@ def _trust_of(
         if len(t.addresses) == 0:
             raise TypeError("each chain has at least one trusted address")
         for a in t.addresses:
+            if not isinstance(a, TrustedAnchorAddress):
+                raise TypeError("each trusted address is a TrustedAnchorAddress")
             check_anchor_chain_options(
                 chain,
                 rpc_url=t.rpc_url,

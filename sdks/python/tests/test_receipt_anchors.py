@@ -222,6 +222,9 @@ def test_each_trusted_address_until_one_is_the_sender() -> None:
     ]
     got = verify_receipt_anchors(receipt, MAIN, chains=trust(two), post=post)
     assert got.signatures[0].chains[0].result == "anchored"
+    # the first that is not wrong_sender stands: a later address never overwrites it (review S5)
+    got = verify_receipt_anchors(receipt, MAIN, chains=trust(two[::-1]), post=post)
+    assert got.signatures[0].chains[0].result == "anchored"
     none = [TrustedAnchorAddress(OTHER_ADDR, "2026-12-01T00:00:00Z")]
     got = verify_receipt_anchors(receipt, MAIN, chains=trust(none), post=post)
     assert got.signatures[0].chains[0].result == "wrong_sender"
@@ -598,3 +601,168 @@ def test_reads_only_for_signatures_that_checked_out_once_per_record() -> None:
         (),
     )
     assert methods == []
+
+
+def test_an_anchor_over_another_payload_raises_nothing() -> None:
+    """Python review S1: v2 is valid over another payload and anchored; v1 stays key_revoked."""
+    receipt = anchored(by_name("v1 by a revoked key anchored, v2 valid")["receipt"], [1])
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    a = verify_receipt_anchors(receipt, MAIN, chains=trust(), post=post)
+    assert (a.signatures[0].signature, a.signatures[0].existed_by) == ("key_revoked", None)
+    assert a.signatures[1].chains[0].result == "anchored"
+
+
+def test_a_proof_not_included_is_never_read() -> None:
+    """Python review S2."""
+    receipt = anchored(REVOKED, [0])
+    bad = {**receipt["anchors"][0], "salt": "ff" * 32}
+    good = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    calls: list[bytes] = []
+
+    def counted(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+        calls.append(body)
+        got: tuple[int, bytes] = good(url, body, timeout)
+        return got
+
+    a = verify_receipt_anchors({**receipt, "anchors": [bad]}, MAIN, chains=trust(), post=counted)
+    s = a.signatures[0]
+    assert (s.proof.result if s.proof else None, s.chains, s.signature) == (
+        "not_included",
+        (),
+        "key_revoked",
+    )
+    assert calls == []
+
+
+def test_both_strict_boundaries_across_signatures() -> None:
+    """Python review S3: a block exactly at an untrusted_from neither raises nor lends."""
+    both = by_name("valid beside revoked anchored: valid")["receipt"]
+    receipt = anchored(both, [1])
+    early = trust([TrustedAnchorAddress(ADDR, "2026-11-01T00:00:00Z")])
+    # a valid lender at exactly the revoked row's untrusted_from (2026-12-10)
+    post = base_rpc(receipt["anchors"][0], "2026-12-10T00:00:00Z")
+    a = verify_receipt_anchors(receipt, MAIN, chains=early, post=post)
+    assert a.signatures[0].signature == "key_revoked"
+    # a revoked lender at exactly its own untrusted_from (2026-12-01)
+    jwks = _revoke(
+        MAIN,
+        both["signatures"][1]["kid"],
+        status="revoked",
+        untrusted_from="2026-12-01T00:00:00.000Z",
+        revoked_at="2026-12-20T00:00:00.000Z",
+    )
+    post = base_rpc(receipt["anchors"][0], "2026-12-01T00:00:00Z")
+    a = verify_receipt_anchors(receipt, jwks, chains=early, post=post)
+    assert [s.signature for s in a.signatures] == ["key_revoked", "key_revoked"]
+
+
+def test_another_record_under_the_same_transaction_is_read_again() -> None:
+    """Python review S4: the record's parts are in the read cache key."""
+    both = by_name("valid beside revoked anchored: valid")["receipt"]
+    made = anchored(both, [0, 1])
+    a0, first1 = made["anchors"]
+    a1 = {**first1, "period": "2026-12-03"}
+    receipt = {**made, "anchors": [a0, a1]}
+    good = base_rpc(a0, "2026-12-05T00:00:00Z")
+    methods: list[str] = []
+
+    def counted(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+        methods.append(json.loads(body)["method"])
+        got: tuple[int, bytes] = good(url, body, timeout)
+        return got
+
+    a = verify_receipt_anchors(receipt, MAIN, chains=trust(), post=counted)
+    assert [s.chains[0].result for s in a.signatures] == ["anchored", "wrong_data"]
+    assert methods.count("eth_getTransactionByHash") == 2
+
+
+@pytest.mark.parametrize(
+    "windows",
+    [
+        # differ only in until
+        [
+            TrustedAnchorAddress(ADDR, "2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"),
+            TrustedAnchorAddress(ADDR, "2026-12-01T00:00:00Z"),
+        ],
+        # differ only in from
+        [
+            TrustedAnchorAddress(ADDR, "2026-12-06T00:00:00Z"),
+            TrustedAnchorAddress(ADDR, "2026-12-01T00:00:00Z"),
+        ],
+    ],
+)
+def test_each_window_part_is_in_the_read_cache_key(windows: list[TrustedAnchorAddress]) -> None:
+    """Python review S4."""
+    receipt = anchored(REVOKED, [0])
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    a = verify_receipt_anchors(receipt, MAIN, chains=trust(windows), post=post)
+    assert a.signatures[0].chains[0].result == "anchored"
+
+
+@pytest.mark.parametrize(
+    "chains",
+    [
+        {
+            8453: AnchorChainTrust(
+                "https://rpc.example", [TrustedAnchorAddress(ADDR, "2026-12-01T00:00:00Z")]
+            )
+        },
+        {
+            BASE: AnchorChainTrust(
+                "https://rpc.example",
+                [{"address": ADDR, "from_": "2026-12-01T00:00:00Z"}],  # type: ignore[list-item]
+            )
+        },
+        {BASE: AnchorChainTrust("https://rpc.example", [None])},  # type: ignore[list-item]
+    ],
+)
+def test_trust_of_the_wrong_type_raises_type_error(chains: Any) -> None:
+    """Python review S6: TypeError, as documented, never AttributeError."""
+    with pytest.raises(TypeError):
+        verify_receipt_anchors({}, MAIN, chains=chains, post=lambda *_a: (500, b""))
+
+
+def test_another_tree_under_the_same_transaction_is_read_again() -> None:
+    """Python review S4: same chain, transaction, period and size, another root."""
+    both = by_name("valid beside revoked anchored: valid")["receipt"]
+    made = anchored(both, [0])
+    sigs = both["signatures"]
+    # entry 1 in a tree of the same size whose filler leaves differ: another root
+    leaves = [
+        leaf_hash(bytes.fromhex(salt(i)) + sigs[i]["jws"].encode("ascii"))
+        if i < len(sigs)
+        else leaf_hash(f"other filler {i}".encode())
+        for i in range(16)
+    ]
+    a1 = {
+        **made["anchors"][0],
+        "receipt_version": sigs[1]["receipt_version"],
+        "kid": sigs[1]["kid"],
+        "leaf_index": 1,
+        "salt": salt(1),
+        "path": [p.hex() for p in inclusion_path(1, leaves)],
+        "root": tree_hash(leaves).hex(),
+    }
+    assert a1["root"] != made["anchors"][0]["root"]
+    receipt = {**made, "anchors": [made["anchors"][0], a1]}
+    post = base_rpc(made["anchors"][0], "2026-12-05T00:00:00Z")
+    a = verify_receipt_anchors(receipt, MAIN, chains=trust(), post=post)
+    assert [(s.proof.result if s.proof else None, s.chains[0].result) for s in a.signatures] == [
+        ("included", "anchored"),
+        ("included", "wrong_data"),
+    ]
+
+
+def test_the_same_record_under_another_transaction_is_read_again() -> None:
+    """Python review S4: only the transaction differs; its read is its own."""
+    both = by_name("valid beside revoked anchored: valid")["receipt"]
+    made = anchored(both, [0, 1])
+    a0, first1 = made["anchors"]
+    tx1 = "0x" + "ce" * 32
+    a1 = {**first1, "chains": [{**c, "tx": tx1} for c in first1["chains"]]}
+    receipt = {**made, "anchors": [a0, a1]}
+    # the RPC knows only TX: a read of tx1 cannot be anchored
+    post = base_rpc(a0, "2026-12-05T00:00:00Z")
+    a = verify_receipt_anchors(receipt, MAIN, chains=trust(), post=post)
+    assert a.signatures[0].chains[0].result == "anchored"
+    assert a.signatures[1].chains[0].result != "anchored"
