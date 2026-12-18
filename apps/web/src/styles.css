@@ -143,6 +143,16 @@ header .account {
   align-items: center;
   gap: 8px;
 }
+/* In the drawer's foot the Clients toggle is as wide as Sign out under it, not a pill at the
+   end of the row (C12 nit on #1711). */
+.lr-sidebar-foot .client-picker > :first-child {
+  margin-left: 0;
+}
+@media (min-width: 641px) {
+  .lr-sidebar-foot .client-picker > :first-child {
+    flex: 1 1 auto;
+  }
+}
 /* What the open picker shows: in the row on a wider screen, a bottom sheet on a phone. */
 .client-sheet {
   display: inline-flex;
@@ -1026,6 +1036,107 @@ html.no-splash #splash {
   font-size: var(--lr-text-sm);
 }
 
+/* Overview (redesign spec v1): the KPI row, then lists with one action per line. */
+.overview-stats {
+  display: grid;
+  gap: var(--lr-space-4);
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}
+/* Activity (redesign spec v1): the filters, then the tabs over one table. */
+.activity {
+  display: grid;
+  gap: var(--lr-space-5);
+}
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--lr-space-3);
+}
+.activity-filters label {
+  display: grid;
+  gap: var(--lr-space-1);
+  font-size: var(--lr-text-sm);
+}
+/* The form's gap spaces its controls: the global `label > input` margin would push the input off
+   its label and the page heading (C12 S1 on #1745). Same specificity as that rule, and later. */
+.activity-filters > label > input:not([type="checkbox"]) {
+  margin: 0;
+}
+.activity-more {
+  margin-top: var(--lr-space-4);
+}
+.overview {
+  display: grid;
+  gap: var(--lr-space-6);
+}
+.overview-lists {
+  display: grid;
+  gap: var(--lr-space-6);
+  /* Each card is as tall as its own rows, not its neighbour's (C12 O2 on #1718). */
+  align-items: start;
+}
+/* The grid gap alone spaces the setup line: a paragraph's own margin would add to it. */
+.overview-setup-failed {
+  margin: 0;
+}
+@media (min-width: 1100px) {
+  .overview-lists {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The private receipt (redesign spec v1): the record in the main column, a side panel with the
+   public link. One column under 1100px; the side panel then follows
+   the record. Each part is a C12 card surface; the sections keep their own headings. */
+.receipt-layout {
+  display: grid;
+  gap: var(--lr-space-6);
+  align-items: start;
+}
+.receipt-main,
+.receipt-side,
+.receipt-full {
+  display: grid;
+  gap: var(--lr-space-6);
+  min-width: 0;
+}
+.receipt-card {
+  padding: var(--lr-space-5);
+}
+.receipt-card > h2:first-child,
+.receipt-card > section > h2:first-child {
+  margin-top: 0;
+}
+.receipt-full {
+  margin-top: var(--lr-space-6);
+}
+@media (min-width: 1100px) {
+  .receipt-layout--side {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+}
+
+/* The receipt's meta line (C12 B3 on #1666): its ids in monospace, muted, broken anywhere rather than past the edge. */
+.receipt-meta {
+  color: var(--lr-color-text-muted);
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  overflow-wrap: anywhere;
+}
+/* A receipt with no events says so (C12 V1 on #1690). */
+.receipt-empty {
+  color: var(--lr-color-text-muted);
+}
+/* Evidence is the proof of hard rule 6: on a phone it wraps whole, it is never cut off (C12 V2). */
+.receipt-card pre {
+  overflow-x: visible;
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* The signed-in frame on C12's Sidebar and TopBar, in one banner (App.tsx). From 960px the banner
    lays its two parts on the frame's grid (subgrid): the Sidebar is the column on the left, over
    both rows, and the TopBar runs above the page. Below 960px the column is the drawer the ☰
@@ -1143,7 +1254,36 @@ html.no-splash #splash {
     top: var(--lr-above-app, 0px);
     height: calc(100dvh - var(--lr-above-app, 0px));
   }
-  .lr-app-top .lr-topbar {
+  /* The bar stays whole under the notice when the page scrolls (C12 on #1693): the bar's own box
+     is only as tall as the bar, so the sticky part is its row. */
+  .lr-app-top {
+    position: sticky;
     top: var(--lr-above-app, 0px);
+    z-index: var(--lr-z-sticky);
+    align-self: start;
+  }
+}
+/* Below 960px the dev notice stays above the open drawer, so its warning is always readable. */
+@media (max-width: 959px) {
+  #root > .dev-notice {
+    position: relative;
+    z-index: calc(var(--lr-z-drawer) + 2);
+  }
+  /* Here too the notice is one 40px line, so the drawer can count on its height. */
+  :root:has(#root > .dev-notice) {
+    --lr-above-app: 40px;
+  }
+  #root > .dev-notice > [role="note"] {
+    box-sizing: border-box;
+    height: var(--lr-above-app);
+    overflow: hidden;
+    line-height: 24px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* The open drawer starts under the bar and the notice, so its brand row is whole (C12 S1 on
+     #1725). Without the notice (production) the variable is unset: the bar's height alone. */
+  .lr-app-side:has(nav[data-open]) {
+    padding-top: calc(var(--lr-topbar-height) + var(--lr-above-app, 0px));
   }
 }

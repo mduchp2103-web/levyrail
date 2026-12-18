@@ -690,3 +690,21 @@ describe("review: nits", () => {
     expect(seen[0]?.url).toBe("https://api.example.test/v1/usage?d=0&e=-1");
   });
 });
+
+describe("ADR-020 §2.1: a key that starts with user: is a person's", () => {
+  it("refuses an idempotencyKey that starts with user: before anything is sent", async () => {
+    for (const bad of ["user:", "user:x", "user:0190a7c2-1111-7000-8000-000000000001:k"])
+      expect(
+        () => setup([]).transport.prepare({ ...create, options: { idempotencyKey: bad } }),
+        bad,
+      ).toThrow(TypeError);
+    const { transport, seen } = setup([json({}), json({}), json({})]);
+    for (const ok of ["User:x", "xuser:x", "user-x"])
+      await transport.send({ ...create, options: { idempotencyKey: ok } });
+    expect(seen.map((s) => s.headers["Idempotency-Key"])).toEqual([
+      '"User:x"',
+      '"xuser:x"',
+      '"user-x"',
+    ]);
+  });
+});

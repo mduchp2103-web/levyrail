@@ -10,9 +10,11 @@ import { join } from "node:path";
 import type { IExecuteFunctions, INodeProperties } from "n8n-workflow";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  discordPostMessageAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
+  teamsPostMessageAdapter,
 } from "@levyrail/connectors-verified";
 import { CONNECTOR_TYPE_PROVIDER } from "@levyrail/contracts/api";
 import { buildNode } from "../scripts/build.js";
@@ -39,6 +41,20 @@ const PARAMS: Record<string, Record<string, unknown>> = {
     reason: "damaged in transit",
   },
   "slack.post_message": { channel: "C0123456789", text: TEXT, summary: "Shipping notice" },
+  "discord.post_message": {
+    guildId: "123456789012345678",
+    channelId: "234567890123456789",
+    text: TEXT,
+    summary: "Shipping notice",
+  },
+  "teams.post_message": {
+    teamId: "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+    channelId: "19:abc123_def-456@thread.tacv2",
+    bodyType: "html",
+    text: TEXT,
+    senderId: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
+    summary: "Shipping notice",
+  },
 };
 type Adapter = typeof stripeRefundAdapter;
 const HASH = createHash("sha256").update(TEXT, "utf8").digest("hex");
@@ -56,11 +72,27 @@ const EXPECTED: Record<string, unknown> = {
     reason: "damaged in transit",
   },
   "slack.post_message": { channel: "C0123456789", text_sha256: HASH, summary: "Shipping notice" },
+  "discord.post_message": {
+    guild_id: "123456789012345678",
+    channel_id: "234567890123456789",
+    text_sha256: HASH,
+    summary: "Shipping notice",
+  },
+  "teams.post_message": {
+    team_id: "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+    channel_id: "19:abc123_def-456@thread.tacv2",
+    body_type: "html",
+    text_sha256: HASH,
+    sender_id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
+    summary: "Shipping notice",
+  },
 };
 const ADAPTERS: Record<string, Adapter> = {
   "stripe.refund": stripeRefundAdapter,
   "shopify.refund_order": shopifyRefundAdapter,
   "slack.post_message": slackPostMessageAdapter,
+  "discord.post_message": discordPostMessageAdapter,
+  "teams.post_message": teamsPostMessageAdapter,
 };
 
 const node = new LevyrailConnector();

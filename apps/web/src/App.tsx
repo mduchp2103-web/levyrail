@@ -42,6 +42,10 @@ import { ReceiptPage } from "./Receipt.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
+import { Activity } from "./Activity.js";
+import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
+import { Overview } from "./Overview.js";
+import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { type BrandingApi, createBrandingApi } from "./branding.js";
@@ -49,7 +53,7 @@ import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
-import { createOnboardingApi } from "./onboarding.js";
+import { createOnboardingApi, type OnboardingApi } from "./onboarding.js";
 import {
   createPolicyApi,
   createPolicySaveApi,
@@ -341,12 +345,12 @@ export function App({ client, humanCheck }: AppProps) {
   }, [guard, load]);
 
   const signedIn = useCallback(
-    (session: SignedIn) => {
+    (session: SignedIn, home = "/") => {
       base.resetScope();
       forgetSignInError();
       setSignOutFailed(false);
       setState({ kind: "signed-in", session });
-      navigate("/", { replace: true }); // Back must not return to the used sign-in link
+      navigate(home, { replace: true }); // Back must not return to the used sign-in link
       announce();
     },
     [announce, base],
@@ -418,7 +422,14 @@ export function App({ client, humanCheck }: AppProps) {
     if (path === "/auth/callback")
       return (
         <AuthFrame title="Sign in to Levyrail">
-          <Callback api={api} onSignedIn={signedIn} />
+          <Callback
+            api={api}
+            // A fresh sign-in opens the home page, the Overview (coordinator 7835787166); a client
+            // switch stays on the action list.
+            onSignedIn={(session) => {
+              signedIn(session, OVERVIEW_PATH);
+            }}
+          />
         </AuthFrame>
       );
     const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
@@ -513,7 +524,7 @@ export function App({ client, humanCheck }: AppProps) {
             <Sidebar
               id="sections"
               brand={
-                <Link to="/" current={false} className="lr-brand">
+                <Link to={OVERVIEW_PATH} current={false} className="lr-brand">
                   <Logo size={28} />
                   <span className="lr-brand-name">Levyrail</span>
                 </Link>
@@ -591,7 +602,8 @@ function route(
     WebhooksApi &
     WebhookDeliveriesApi &
     VerifiedRateApi &
-    ReportExportApi,
+    ReportExportApi &
+    OnboardingApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -605,6 +617,8 @@ function route(
     return (
       <Onboarding api={api} setup={api} userId={session.user.id} workspace={session.org.name} />
     );
+  if (path === OVERVIEW_PATH) return <Overview api={api} />;
+  if (path === ACTIVITY_PATH && activityOn()) return <Activity api={api} />;
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
   if (path === "/usage") return <UsageAndSwitch api={api} alerts={api} />;
@@ -686,36 +700,44 @@ function navSections(path: string): NavSection[] {
       id: "overview",
       label: "Overview",
       items: [
+        item(OVERVIEW_PATH, "Overview", "overview"),
         item("/start", "Get started", "overview"),
         mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
           item("/install", "Install", "overview"),
       ],
     },
-    { id: "activity", label: "Activity", items: [item("/", "Approvals", "activity")] },
+    {
+      id: "activity",
+      label: "Activity",
+      items: [
+        activityOn() && item(ACTIVITY_PATH, "Activity", "activity"),
+        item("/", "Approvals", "activity"),
+      ],
+    },
     {
       id: "agents",
       label: "Agents",
       items: [
-        item("/policy", "Policy", "agents"),
-        templatesOn() && item(TEMPLATES_PATH, "Policy templates", "agents"),
-        item("/budget", "Budget", "agents"),
-        item(WALLETS_PATH, "Wallets", "agents"),
+        item("/policy", "Policy", "policy"),
+        templatesOn() && item(TEMPLATES_PATH, "Policy templates", "policy"),
+        item("/budget", "Budget", "budget"),
+        item(WALLETS_PATH, "Wallets", "wallet"),
         verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "agents"),
       ],
     },
     {
       id: "connections",
       label: "Connections",
-      items: [item(NOTIFICATIONS_PATH, "Notifications", "connections")],
+      items: [item(NOTIFICATIONS_PATH, "Notifications", "notifications")],
     },
     { id: "reports", label: "Reports", items: [item(REPORT_PATH, "Report", "reports")] },
     {
       id: "settings",
       label: "Settings",
       items: [
-        item("/keys", "API keys", "settings"),
-        membersOn() && item(MEMBERS_PATH, "Members", "settings"),
-        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "settings"),
+        item("/keys", "API keys", "keys"),
+        membersOn() && item(MEMBERS_PATH, "Members", "clients"),
+        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "connections"),
       ],
     },
   ];

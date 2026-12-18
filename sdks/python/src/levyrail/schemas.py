@@ -582,7 +582,7 @@ class ActionReceiptV1VerificationResultsOption2(TypedDict):
 
 class _ActionReceiptV1VerificationResultsOption3EvidenceRequired(TypedDict):
     fetched_at: str
-    provider: Literal["stripe", "shopify", "notion", "slack", "webflow", "search_console", "discord", "bluesky", "teams", "woocommerce"]
+    provider: Literal["stripe", "shopify", "notion", "slack", "webflow", "search_console", "discord", "bluesky", "teams", "mailchimp", "woocommerce"]
     verdict: Literal["pass", "mismatch", "unknown"]
     object_id: str | None
     object_status: str | None
