@@ -1375,3 +1375,31 @@ html.no-splash #splash {
   color: var(--lr-color-text-muted);
   font-size: var(--lr-text-sm);
 }
+
+/* Overview (redesign spec v1): the KPI row, then lists with one action per line. */
+.overview-stats {
+  display: grid;
+  gap: var(--lr-space-4);
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}
+.overview-actions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.overview-actions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+  padding: var(--lr-space-3) var(--lr-space-5);
+  border-top: 1px solid var(--lr-color-border);
+}
+.overview-actions-site {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}

@@ -50,14 +50,15 @@ export function OverviewActions({
   }, [api, status, limit]);
   useEffect(read, [read]);
 
+  const list = typeof rows === "string" ? undefined : rows;
   return (
     <Card title={title} actions={<Link to={allHref}>See all</Link>} padding="flush">
       {rows === "loading" && <Loading />}
       {rows === "failed" && <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>}
-      {Array.isArray(rows) && rows.length === 0 && <EmptyState message={empty} />}
-      {Array.isArray(rows) && rows.length > 0 && (
+      {list?.length === 0 && <EmptyState message={empty} />}
+      {list !== undefined && list.length > 0 && (
         <ul className="overview-actions">
-          {rows.map((a) => (
+          {list.map((a) => (
             <li key={a.action_id}>
               <Link to={`/actions/${encodeURIComponent(a.action_id)}`}>{a.type}</Link>
               <span className="overview-actions-site">{a.site_id ?? "no site"}</span>
