@@ -21,7 +21,6 @@ export function Overview({
     <div className="overview">
       <h1>Overview</h1>
       <OverviewStats api={api} now={now} />
-      <OverviewSetup api={api} />
       <div className="overview-lists">
         <OverviewActions
           api={api}
@@ -40,6 +39,9 @@ export function Overview({
           empty="No actions yet."
         />
       </div>
+      {/* Last, as spec v1 lists it: it appears only once its read answers, so nothing below it
+          can move when it does (C12, Lighthouse CLS on #1718). */}
+      <OverviewSetup api={api} />
     </div>
   );
 }
