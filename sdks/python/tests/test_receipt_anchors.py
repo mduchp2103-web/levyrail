@@ -110,7 +110,7 @@ def anchored(receipt: dict[str, Any], which: list[int]) -> dict[str, Any]:
     return {**receipt, "anchors": anchors}
 
 
-def base_rpc(anchor: Any, block_time: str) -> Any:
+def base_rpc(anchor: Any, block_time: str, tx: str = TX) -> Any:
     """A fake Base RPC whose record is the anchor's, sent by ADDR in a block at `block_time`."""
     entry = _parse_entry(anchor)
     assert entry is not None
@@ -120,7 +120,7 @@ def base_rpc(anchor: Any, block_time: str) -> Any:
         results: dict[str, Any] = {
             "eth_chainId": "0x2105",
             "eth_getTransactionByHash": {
-                "hash": TX,
+                "hash": tx,
                 "from": ADDR,
                 "to": ADDR,
                 "value": "0x0",
@@ -130,7 +130,7 @@ def base_rpc(anchor: Any, block_time: str) -> Any:
             },
             "eth_getTransactionReceipt": {
                 "status": "0x1",
-                "transactionHash": TX,
+                "transactionHash": tx,
                 "blockHash": BLOCK_HASH,
                 "blockNumber": "0x64",
             },
@@ -148,10 +148,12 @@ def base_rpc(anchor: Any, block_time: str) -> Any:
     return post
 
 
-def trust(addresses: list[TrustedAnchorAddress] | None = None) -> dict[str, AnchorChainTrust]:
+def trust(
+    addresses: list[TrustedAnchorAddress] | None = None, rpc_url: str = "https://rpc.example"
+) -> dict[str, AnchorChainTrust]:
     return {
         BASE: AnchorChainTrust(
-            "https://rpc.example",
+            rpc_url,
             addresses or [TrustedAnchorAddress(ADDR, "2026-12-01T00:00:00Z")],
         )
     }
@@ -237,7 +239,8 @@ def test_it_reads_only_the_callers_rpc(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def spy(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
         seen.append((url, json.loads(body)["jsonrpc"]))
-        return rpc(url, body, timeout)
+        got: tuple[int, bytes] = rpc(url, body, timeout)
+        return got
 
     def no_network(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("the default transport was used")
@@ -252,15 +255,15 @@ def test_it_reads_only_the_callers_rpc(monkeypatch: pytest.MonkeyPatch) -> None:
     assert seen and set(seen) == {("https://rpc.example", "2.0")}
     before = len(seen)
     # an entry naming its own RPC or addresses is out of form: nothing is read for it
-    hostile = {
-        **receipt,
-        "anchors": [
-            {**first, "chains": [{**c, "rpc_url": well_known} for c in first["chains"]]},
-            {**first, "anchor_addresses": well_known},
-        ],
-    }
-    h = verify_receipt_anchors(hostile, MAIN, chains=trust(), post=spy)
-    assert [(x.chains, x.existed_by) for x in h.signatures] == [((), None)]
+    # each alone: two entries with the same labels would be malformed for that reason only
+    for entry in (
+        {**first, "chains": [{**c, "rpc_url": well_known} for c in first["chains"]]},
+        {**first, "anchor_addresses": well_known},
+    ):
+        h = verify_receipt_anchors({**receipt, "anchors": [entry]}, MAIN, chains=trust(), post=spy)
+        assert [
+            (x.proof.result if x.proof else None, x.chains, x.existed_by) for x in h.signatures
+        ] == [("malformed", (), None)], sorted(entry)
     # without chains in the options nothing is read, even with a post given
     verify_receipt_anchors(receipt, MAIN, post=spy)
     verify_receipt_anchors(receipt, MAIN)
@@ -327,3 +330,271 @@ def test_anchors_must_be_its_own_result_for_this_receipt_and_jwks() -> None:
 def test_chains_out_of_form_raise(chains: Any) -> None:
     with pytest.raises(TypeError):
         verify_receipt_anchors(anchored(REVOKED, [0]), MAIN, chains=chains)
+
+
+def _revoke(jwks: dict[str, Any], kid: str, **over: Any) -> dict[str, Any]:
+    keys = [({**k, **over} if k["kid"] == kid else k) for k in jwks["keys"]]
+    return {**jwks, "keys": keys}
+
+
+def test_a_revoked_key_lends_its_anchor_only_from_before_its_own_untrusted_from() -> None:
+    """Review B1: entry 0 by the revoked key (untrusted_from 12-10), entry 1 by a second key revoked
+    here with untrusted_from 12-01; only entry 1 is anchored. At 12-05 its holder could have made
+    those bytes, so entry 0 is not raised by that anchor; at 11-30 it is."""
+    both = by_name("valid beside revoked anchored: valid")["receipt"]
+    second = both["signatures"][1]["kid"]
+    jwks = _revoke(
+        MAIN,
+        second,
+        status="revoked",
+        untrusted_from="2026-12-01T00:00:00.000Z",
+        revoked_at="2026-12-20T00:00:00.000Z",
+    )
+    receipt = anchored(both, [1])
+    early_trust = trust([TrustedAnchorAddress(ADDR, "2026-11-01T00:00:00Z")])
+
+    def at(t: str) -> Any:
+        post = base_rpc(receipt["anchors"][0], t)
+        return verify_receipt_anchors(receipt, jwks, chains=early_trust, post=post)
+
+    late = at("2026-12-05T00:00:00Z")
+    assert [(s.signature, s.existed_by) for s in late.signatures] == [
+        ("key_revoked", "2026-12-05T00:00:00.000Z"),
+        ("key_revoked", "2026-12-05T00:00:00.000Z"),
+    ]
+    assert verify_receipt_signatures(receipt, jwks, anchors=late).result == "key_revoked"
+    early = at("2026-11-30T00:00:00Z")
+    assert [(s.signature, s.existed_by) for s in early.signatures] == [
+        ("key_revoked_anchored_before", "2026-11-30T00:00:00.000Z"),
+        ("key_revoked_anchored_before", "2026-11-30T00:00:00.000Z"),
+    ]
+
+
+def _patched(good: Any, patch: Any) -> Any:
+    def post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+        req = json.loads(body)
+        _status, raw = good(url, body, timeout)
+        result = patch(req["method"], json.loads(raw)["result"])
+        return 200, json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}).encode()
+
+    return post
+
+
+def test_fails_closed_on_every_answer_that_is_not_a_final_matching_record() -> None:
+    receipt = anchored(REVOKED, [0])
+    good = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+
+    def tx(**over: Any) -> Any:
+        return _patched(good, lambda m, r: {**r, **over} if m == "eth_getTransactionByHash" else r)
+
+    cases: list[tuple[str, Any, str]] = [
+        ("HTTP 500", lambda *_a: (500, b""), "source_error"),
+        ("a broken answer", _patched(good, lambda _m, _r: "0xnot"), "source_error"),
+        (
+            "not final yet",
+            _patched(
+                good,
+                lambda m, r: (
+                    {"number": "0x10"}
+                    if m == "eth_getBlockByNumber" and r == {"number": "0x70"}
+                    else r
+                ),
+            ),
+            "not_final",
+        ),
+        (
+            "a failed transaction",
+            _patched(
+                good, lambda m, r: {**r, "status": "0x0"} if m == "eth_getTransactionReceipt" else r
+            ),
+            "failed_tx",
+        ),
+        ("another record", tx(input="0x4c524131" + "00" * 40), "wrong_data"),
+        ("another sender", tx(**{"from": OTHER_ADDR}), "wrong_sender"),
+    ]
+    for name, post, result in cases:
+        a = verify_receipt_anchors(receipt, MAIN, chains=trust(), post=post)
+        s = a.signatures[0]
+        assert (s.chains[0].result, s.signature, s.existed_by) == (result, "key_revoked", None), (
+            name
+        )
+        assert verify_receipt_signatures(receipt, MAIN, anchors=a).result == "key_revoked", name
+
+
+@pytest.mark.parametrize(
+    "untrusted", ["absent", None, "2026-12-10", "not a time", 7, "2026-12-21T00:00:00Z"]
+)
+def test_no_raise_without_a_usable_untrusted_from(untrusted: Any) -> None:
+    # the last: later than the key's revoked_at (2026-12-20), which ADR-018a never allows
+    receipt = anchored(REVOKED, [0])
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    kid = REVOKED["signatures"][0]["kid"]
+    keys = []
+    for k in MAIN["keys"]:
+        if k["kid"] == kid:
+            k = {n: x for n, x in k.items() if n != "untrusted_from"}
+            if untrusted != "absent":
+                k["untrusted_from"] = untrusted
+        keys.append(k)
+    a = verify_receipt_anchors(receipt, {**MAIN, "keys": keys}, chains=trust(), post=post)
+    assert (a.signatures[0].signature, a.signatures[0].existed_by) == (
+        "key_revoked",
+        "2026-12-05T00:00:00.000Z",
+    )
+
+
+@pytest.mark.parametrize(
+    ("at", "result"),
+    [
+        ("2026-12-03T00:00:00Z", "anchored"),
+        ("2026-12-05T23:59:59Z", "anchored"),
+        ("2026-12-06T00:00:00Z", "wrong_sender"),
+        ("2026-12-02T23:59:59Z", "wrong_sender"),
+    ],
+)
+def test_a_trusted_window_is_from_inclusive_until_exclusive(at: str, result: str) -> None:
+    receipt = anchored(REVOKED, [0])
+    window = [TrustedAnchorAddress(ADDR, "2026-12-03T00:00:00Z", "2026-12-06T00:00:00Z")]
+    post = base_rpc(receipt["anchors"][0], at)
+    a = verify_receipt_anchors(receipt, MAIN, chains=trust(window), post=post)
+    raised = "key_revoked_anchored_before" if result == "anchored" else "key_revoked"
+    assert (a.signatures[0].chains[0].result, a.signatures[0].signature) == (result, raised)
+
+
+def test_the_earliest_of_two_anchors_wins_and_a_failing_one_is_skipped() -> None:
+    both = by_name("valid beside revoked anchored: valid")["receipt"]
+    made = anchored(both, [0, 1])
+    a0, first1 = made["anchors"]
+    tx1 = "0x" + "ce" * 32
+    # another period: another record on chain (the same tree, so the proof still holds)
+    a1 = {**first1, "period": "2026-12-03", "chains": [{**c, "tx": tx1} for c in first1["chains"]]}
+    receipt = {**made, "anchors": [a0, a1]}
+
+    def rpc(fail: str | None) -> Any:
+        # the calls of one check run in turn: a call naming no transaction is the last one's
+        current = [TX]
+
+        def post(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+            params = json.loads(body)["params"]
+            if tx1 in params:
+                current[0] = tx1
+            elif TX in params:
+                current[0] = TX
+            if current[0] == fail:
+                return 500, b""
+            # the second check's eth_chainId is served under the first's transaction: harmless here
+            one = (
+                base_rpc(a1, "2026-12-04T00:00:00Z", tx1)
+                if current[0] == tx1
+                else base_rpc(a0, "2026-12-08T00:00:00Z")
+            )
+            got: tuple[int, bytes] = one(url, body, timeout)
+            return got
+
+        return post
+
+    got = verify_receipt_anchors(receipt, MAIN, chains=trust(), post=rpc(None))
+    assert [(s.signature, s.existed_by) for s in got.signatures] == [
+        ("key_revoked_anchored_before", "2026-12-04T00:00:00.000Z"),
+        ("valid", "2026-12-04T00:00:00.000Z"),
+    ]
+    got = verify_receipt_anchors(receipt, MAIN, chains=trust(), post=rpc(tx1))
+    assert [(s.signature, s.existed_by, s.chains[0].result) for s in got.signatures] == [
+        ("key_revoked_anchored_before", "2026-12-08T00:00:00.000Z", "anchored"),
+        ("valid", "2026-12-08T00:00:00.000Z", "source_error"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "address", "rpc_url"),
+    [
+        ("a from that is no time", TrustedAnchorAddress(ADDR, "soon"), "https://rpc.example"),
+        (
+            "an until that is no time",
+            TrustedAnchorAddress(ADDR, "2026-12-01T00:00:00Z", "later"),
+            "https://rpc.example",
+        ),
+        (
+            "a Solana address on Base",
+            TrustedAnchorAddress(
+                "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", "2026-12-01T00:00:00Z"
+            ),
+            "https://rpc.example",
+        ),
+        (
+            "plain http to another host",
+            TrustedAnchorAddress(ADDR, "2026-12-01T00:00:00Z"),
+            "http://rpc.example",
+        ),
+    ],
+)
+def test_trust_out_of_form_raises_before_any_read(
+    name: str, address: TrustedAnchorAddress, rpc_url: str
+) -> None:
+    """Review S5: even for a receipt without anchors."""
+    calls: list[bytes] = []
+
+    def post(_url: str, body: bytes, _timeout: float) -> tuple[int, bytes]:
+        calls.append(body)
+        raise AssertionError("no read expected")
+
+    ok = TrustedAnchorAddress(ADDR, "2026-12-01T00:00:00Z")
+    with pytest.raises(TypeError):
+        verify_receipt_anchors({}, MAIN, chains=trust([ok, address], rpc_url), post=post)
+    assert calls == [], name
+
+
+def test_reads_an_address_again_for_each_of_its_windows() -> None:
+    """Delta review 1."""
+    receipt = anchored(REVOKED, [0])
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    windows = [
+        TrustedAnchorAddress(ADDR, "2026-11-01T00:00:00Z", "2026-11-10T00:00:00Z"),
+        TrustedAnchorAddress(ADDR, "2026-12-01T00:00:00Z"),
+    ]
+    a = verify_receipt_anchors(receipt, MAIN, chains=trust(windows), post=post)
+    s = a.signatures[0]
+    assert (s.chains[0].result, s.signature) == ("anchored", "key_revoked_anchored_before")
+
+
+def test_no_raise_for_untrusted_from_without_revoked_at() -> None:
+    """Delta review 4."""
+    receipt = anchored(REVOKED, [0])
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    kid = REVOKED["signatures"][0]["kid"]
+    keys = [
+        {n: x for n, x in k.items() if n != "revoked_at"} if k["kid"] == kid else k
+        for k in MAIN["keys"]
+    ]
+    a = verify_receipt_anchors(receipt, {**MAIN, "keys": keys}, chains=trust(), post=post)
+    assert a.signatures[0].signature == "key_revoked"
+
+
+def test_reads_only_for_signatures_that_checked_out_once_per_record() -> None:
+    """Review S4."""
+    both = by_name("valid beside revoked anchored: valid")["receipt"]
+    receipt = anchored(both, [0, 1])
+    good = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    methods: list[str] = []
+
+    def counted(url: str, body: bytes, timeout: float) -> tuple[int, bytes]:
+        methods.append(json.loads(body)["method"])
+        got: tuple[int, bytes] = good(url, body, timeout)
+        return got
+
+    a = verify_receipt_anchors(receipt, MAIN, chains=trust(), post=counted)
+    assert [s.chains[0].result for s in a.signatures] == ["anchored", "anchored"]
+    assert methods.count("eth_getTransactionByHash") == 1
+    methods.clear()
+    sigs = both["signatures"]
+    jws = sigs[1]["jws"]
+    broken = jws[:-1] + ("B" if jws[-1] == "A" else "A")
+    forged = anchored({**both, "signatures": [{**sigs[1], "jws": broken}]}, [0])
+    g = verify_receipt_anchors(forged, MAIN, chains=trust(), post=counted)
+    s = g.signatures[0]
+    assert (s.signature, s.proof.result if s.proof else None, s.chains) == (
+        "invalid_signature",
+        "included",
+        (),
+    )
+    assert methods == []

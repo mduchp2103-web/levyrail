@@ -7,6 +7,7 @@ valid one, and `chains[]` from the receipt alone never counts."""
 
 from __future__ import annotations
 
+import json
 import weakref
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -15,8 +16,10 @@ from typing import Any, Literal
 from levyrail._anchor import AnchorProofVerdict, verify_anchor_proof
 from levyrail._anchor_onchain import (
     AnchorChainResult,
+    AnchorChainVerdict,
     Post,
     _rfc3339_ms,
+    check_anchor_chain_options,
     check_anchor_on_chain,
 )
 from levyrail._verify_receipt import LEVYRAIL_ISSUER, SignatureResult, verify_receipt
@@ -67,14 +70,19 @@ class SignatureAnchors:
     """One entry of `signatures[]`, by its `index`.
 
     - `signature`: its own result (`verify_receipt`), raised from `key_revoked` to
-      `key_revoked_anchored_before` when the key is revoked and `existed_by` is before the key's
-      `untrusted_from` in the JWKS. The entry's labels and action are checked by
+      `key_revoked_anchored_before` when an anchored block over equal payload bytes is strictly
+      before the key's `untrusted_from` in the JWKS and came from a signature whose key was
+      trusted at that block (ADR-023 §4.2 edges). Do not re-derive the raise from `existed_by`.
+      The entry's labels and action are checked by
       `verify_receipt_signatures` (ADR-018 §6 step 2), not here.
     - `proof`: the proof of its anchor entry; None when the receipt has none for it.
     - `chains`: one check per chain of the entry, in its order; empty without an included proof.
     - `existed_by`: the earliest block time at which its payload bytes were anchored, read on
       chain by the reader, over every signature of the receipt with the same payload bytes whose
       own signature checked out (`valid`, `valid_key_retired`, `key_revoked`); None when none was.
+      Beside an un-raised `key_revoked` it shows only that the bytes existed then, not that
+      Levyrail made them: it may come from an anchor under a key already untrusted, so never
+      compare it with `untrusted_from`.
     - `existed_by_chain`: the chain of `existed_by`."""
 
     index: int
@@ -145,11 +153,20 @@ def _untrusted_from(jwks: Any, kid: str | None) -> int | None:
     if kid is None or not isinstance(keys, list):
         return None
     matches = [k for k in keys if _same(_own(k, "kid"), kid)]
-    return _rfc3339_ms(_own(matches[0], "untrusted_from")) if len(matches) == 1 else None
+    if len(matches) != 1:
+        return None
+    start = _rfc3339_ms(_own(matches[0], "untrusted_from"))
+    # never later than revoked_at (ADR-018a), which must be there: a key that says otherwise, or
+    # is revoked without one, is out of form and not raised
+    at = _rfc3339_ms(_own(matches[0], "revoked_at"))
+    return start if start is not None and at is not None and start <= at else None
 
 
-def _trust_of(chains: Mapping[str, AnchorChainTrust | None] | None) -> dict[str, AnchorChainTrust]:
-    """The caller's chains, checked before any read: an entry out of form raises TypeError."""
+def _trust_of(
+    chains: Mapping[str, AnchorChainTrust | None] | None, post: Post | None, timeout: float
+) -> dict[str, AnchorChainTrust]:
+    """The caller's chains, every entry checked before any read (even for a receipt without
+    anchors): an entry out of form raises TypeError, as `check_anchor_on_chain` would."""
     if chains is None:
         return {}
     if not isinstance(chains, Mapping):
@@ -162,28 +179,60 @@ def _trust_of(chains: Mapping[str, AnchorChainTrust | None] | None) -> dict[str,
             raise TypeError("each chain is an AnchorChainTrust")
         if len(t.addresses) == 0:
             raise TypeError("each chain has at least one trusted address")
+        for a in t.addresses:
+            check_anchor_chain_options(
+                chain,
+                rpc_url=t.rpc_url,
+                expected_anchor_address=a.address,
+                from_=a.from_,
+                until=a.until,
+                post=post,
+                timeout=timeout,
+            )
         out[chain] = t
     return out
 
 
 def _check_chain(
-    anchor: Any, entry: Any, trust: AnchorChainTrust, post: Post | None, timeout: float
+    anchor: Any,
+    entry: Any,
+    trust: AnchorChainTrust,
+    post: Post | None,
+    timeout: float,
+    cache: dict[str, AnchorChainVerdict],
 ) -> AnchorChainCheck:
     """One chain entry against every trusted address of its chain: the first that is not
-    `wrong_sender` stands, since a record has one sender."""
+    `wrong_sender` stands, since a record has one sender. One read per record and trusted
+    address (with its window):
+    entries naming the same record share it."""
     chain, status = entry["chain"], entry["status"]
     last = AnchorChainCheck(chain, status, "wrong_sender")
     for a in trust.addresses:
-        v = check_anchor_on_chain(
-            anchor,
-            entry,
-            rpc_url=trust.rpc_url,
-            expected_anchor_address=a.address,
-            from_=a.from_,
-            until=a.until,
-            post=post,
-            timeout=timeout,
+        key = json.dumps(
+            [
+                chain,
+                entry.get("tx"),
+                _own(anchor, "period"),
+                _own(anchor, "tree_size"),
+                _own(anchor, "root"),
+                a.address,
+                a.from_,
+                a.until,
+            ]
         )
+        v = cache.get(key)
+        if v is None:
+            v = check_anchor_on_chain(
+                anchor,
+                entry,
+                rpc_url=trust.rpc_url,
+                expected_anchor_address=a.address,
+                from_=a.from_,
+                until=a.until,
+                post=post,
+                timeout=timeout,
+            )
+            cache[key] = v
         last = AnchorChainCheck(chain, status, v.result, v.block_time, v.block)
         if v.result != "wrong_sender":
             break
@@ -217,7 +266,8 @@ def verify_receipt_anchors(
     Pass the result to `verify_receipt_signatures` as `anchors` for the verdict of ADR-018 §6 with
     `key_revoked_anchored_before`. Raises ImportError without `levyrail[verify]`, as
     `verify_receipt` does."""
-    trust = _trust_of(chains)
+    trust = _trust_of(chains, post, timeout)
+    cache: dict[str, AnchorChainVerdict] = {}
     raw_signatures, raw_anchors = _own(receipt, "signatures"), _own(receipt, "anchors")
     signatures = raw_signatures[:1000] if isinstance(raw_signatures, list) else []
     anchors = raw_anchors[:1000] if isinstance(raw_anchors, list) else []
@@ -240,13 +290,14 @@ def verify_receipt_anchors(
         elif len(mine) == 1:
             proof = verify_anchor_proof(jws, mine[0])
         checks: list[AnchorChainCheck] = []
-        if proof is not None and proof.result == "included":
+        # only a signature that checked out has anchors worth reading: none other can lend or rise
+        if proof is not None and proof.result == "included" and v.result in _SIGNED:
             for c in mine[0]["chains"]:
                 t = trust.get(c["chain"])
                 checks.append(
                     AnchorChainCheck(c["chain"], c["status"], "not_checked")
                     if t is None
-                    else _check_chain(mine[0], c, t, post, timeout)
+                    else _check_chain(mine[0], c, t, post, timeout, cache)
                 )
         # the payload bytes, as the JWS's payload part: base64url is canonical in a verified JWS
         part = jws.split(".")[1] if isinstance(jws, str) and v.kid is not None else None
@@ -254,28 +305,42 @@ def verify_receipt_anchors(
 
     out: list[SignatureAnchors] = []
     raised: list[bool] = []
+
+    def lends(other: _Row, c: AnchorChainCheck) -> bool:
+        """Whether `c`, an anchor of `other`'s entry, can raise a revoked key's signature over the
+        same bytes: `other`'s key was trusted at that block. A revoked key lends only an anchor
+        from before its own `untrusted_from`; from then on its holder may have made the bytes."""
+        if other.signature != "key_revoked":
+            return True
+        start = _untrusted_from(jwks, other.kid)
+        at = _rfc3339_ms(c.block_time) if c.block_time is not None else None
+        return start is not None and at is not None and at < start
+
+    def earlier(c: AnchorChainCheck, than: AnchorChainCheck | None) -> bool:
+        return c.block_time is not None and (
+            than is None or than.block_time is None or c.block_time < than.block_time
+        )
+
     for index, row in enumerate(rows):
         # "existed by": the earliest anchored block over the signatures with the same payload bytes
+        # that checked out; `trusted` is the earliest of those whose own key was trusted then
         existed: AnchorChainCheck | None = None
+        trusted: AnchorChainCheck | None = None
         for other in rows:
             if row.payload_part is None or other.payload_part != row.payload_part:
                 continue
             if other.signature not in _SIGNED:
                 continue
             for c in other.chains:
-                if (
-                    c.result == "anchored"
-                    and c.block_time is not None
-                    and (
-                        existed is None
-                        or existed.block_time is None
-                        or c.block_time < existed.block_time
-                    )
-                ):
+                if c.result != "anchored":
+                    continue
+                if earlier(c, existed):
                     existed = c
+                if lends(other, c) and earlier(c, trusted):
+                    trusted = c
         untrusted = _untrusted_from(jwks, row.kid) if row.signature == "key_revoked" else None
-        existed_ms = _rfc3339_ms(existed.block_time) if existed is not None else None
-        before = existed_ms is not None and untrusted is not None and existed_ms < untrusted
+        trusted_ms = _rfc3339_ms(trusted.block_time) if trusted is not None else None
+        before = trusted_ms is not None and untrusted is not None and trusted_ms < untrusted
         raised.append(before)
         out.append(
             SignatureAnchors(

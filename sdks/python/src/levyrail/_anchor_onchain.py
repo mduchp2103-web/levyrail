@@ -423,6 +423,36 @@ def _check_solana(
     return AnchorChainVerdict("anchored", block_time, str(slot))
 
 
+def check_anchor_chain_options(
+    chain: str,
+    *,
+    rpc_url: str,
+    expected_anchor_address: str,
+    from_: str,
+    until: str | None = None,
+    post: Post | None = None,
+    timeout: float = 10.0,
+) -> None:
+    """The checks `check_anchor_on_chain` makes of its arguments, made at once for one trusted
+    address of `chain` (a CAIP-2 id): a caller that checks several entries can refuse arguments
+    out of form before any read. Raises TypeError, as `check_anchor_on_chain` would."""
+    _time_ms(from_)
+    if until is not None:
+        _time_ms(until)
+    if not _rpc_url_allowed(rpc_url):
+        raise TypeError("rpc_url is an https URL, or http for a loopback host")
+    if not _number(timeout) or not 0 < timeout <= 86_400:
+        raise TypeError("timeout is a number of seconds above 0, at most one day")
+    if post is not None and not callable(post):
+        raise TypeError("post is a function")
+    form = _EVM_ADDRESS if chain.startswith("eip155:") else _SOLANA_ADDRESS
+    if (
+        not isinstance(expected_anchor_address, str)
+        or form.fullmatch(expected_anchor_address) is None
+    ):
+        raise TypeError("expected_anchor_address is an address of the entry's chain")
+
+
 def check_anchor_on_chain(
     anchor: Any,
     chain_entry: Any,
