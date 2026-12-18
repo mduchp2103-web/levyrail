@@ -6,10 +6,10 @@
     the code and `render.yaml` use, not `LEVYRAIL_APP_URL`.
   - The sections marked "amended 18/12" (a sandbox action stores no event; kill switch events written
     by the worker, with `kill_switch_events_progress` and `store_kill_switch_events`; AC-E2 narrowed;
-    AC-E5; plan steps 3 and 5) are **Proposed, needs maintainer approval**. They were written after
-    the acceptance above. Slice 2 (the kill switch events) waits for that approval. The sandbox rule is
-    already built in the ledger events (#1738, gated by C4); ADR-014 §2.5 implies it but does not
-    state it, so it is listed here as proposed too.
+    AC-E5; plan steps 3 and 5) are **Accepted** on 18/12/2026 (levyrail-ops #4, 7843229459; the
+    proposal is 7838358915). They were written after the first acceptance above. AC-E2 and plan steps
+    3 and 5 carry no marker in the body; they are accepted as changed by the amendment. The sandbox
+    rule is already built in the ledger events (#1738); ADR-014 §2.5 implies it but does not state it.
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 2, 3, 5, 6, 8, 10 and 16
 - Follows:
@@ -124,11 +124,11 @@ never subscribed, §2.6), is `400 validation_failed`.
 - **Only when someone listens.** An outbox event is stored only if the org has at least one active
   endpoint that lists its type, so an org with no endpoint stores nothing. An endpoint made later
   never receives earlier events.
-- **A sandbox action stores no event** (amended 18/12, proposed; ADR-014: nothing outside the account hears of
+- **A sandbox action stores no event** (amended 18/12, accepted; ADR-014: nothing outside the account hears of
   a test, and the body has no field that says it is one). This holds for the four action types and
   for `action.verification_mismatch`.
 - **Kill switch events are written by the worker, from the row, not by the setter** (amended 18/12,
-  proposed).
+  accepted).
   A trigger in the setter would write the outbox rows while the setter holds the switch's gate and
   hold rows; the erasure guard of an outbox insert then takes the org's erasure rows after them, the
   reverse of the order of ADR-010 §2.8 (a deadlock with `erase_account`), and a global switch would
@@ -449,7 +449,7 @@ A test names the case it covers. Every database, worker or route test uses two o
 - **AC-E4, one receiver, two orgs.** A global kill switch reaching org A and org B, whose
   endpoints have the same URL, gives two deliveries with two distinct `webhook-id`s
   (`kill_switch:<id>:<org A>` and `…:<org B>`); no body or header of one holds the other's org id.
-- **AC-E5, the setter stays fast and ordered (amended 18/12, proposed).** A global switch with many orgs that
+- **AC-E5, the setter stays fast and ordered (amended 18/12, accepted).** A global switch with many orgs that
   have a listening endpoint takes as long to set as with none (the setter writes no outbox row); a
   setter racing `erase_account` on the same org neither deadlocks nor waits for the outbox, and an
   erased org stores nothing; a worker pass interrupted after one batch resumes at the next org and
