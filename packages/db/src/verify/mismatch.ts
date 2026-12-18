@@ -1,3 +1,4 @@
+import { WEBHOOK_BODY_SCHEMA, webhookEventId } from "@levyrail/contracts/api";
 import { desc, eq, gte, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { enqueueEvent } from "../events/outbox.js";
@@ -11,26 +12,6 @@ export interface VerificationMismatchInput {
   readonly failedChecks: readonly string[];
   /** `seq` of the verification event the run has just written. */
   readonly verificationEventSeq: number;
-  /** The PRIVATE dashboard address of the receipt, built by the caller from LEVYRAIL_APP_URL. */
-  readonly receiptUrl: string;
-}
-
-/**
- * The receipt address goes out in a webhook that customers forward: https (or http://localhost
- * in development), with no user, password, query or fragment that could carry a credential.
- */
-function assertReceiptUrl(value: string): void {
-  let u: URL;
-  try {
-    u = new URL(value);
-  } catch {
-    throw new RangeError("receiptUrl is not a URL");
-  }
-  const local = u.protocol === "http:" && u.hostname === "localhost";
-  if (u.protocol !== "https:" && !local) throw new RangeError("receiptUrl must be https");
-  // The raw text is checked too: `https://host/x?` and `https://@host/x` parse to empty parts.
-  if (u.username !== "" || u.password !== "" || /[?#@]/.test(value))
-    throw new RangeError("receiptUrl must carry no user, query or fragment");
 }
 
 /**
@@ -39,12 +20,16 @@ function assertReceiptUrl(value: string): void {
  * inside the `withOrg` transaction of the run, after its verification event: the row and the
  * event commit with the run or not at all. The database decides everything (tenant, state, whose
  * claim, the failed checks); see `record_verification_mismatch()` in migration 0073.
+ *
+ * The stored event is the `levyrail.webhook.v1` body without `receipt_url` (ADR-028 §2.3): the
+ * address is never stored; the sender adds it from its app origin when it sends. A sandbox action
+ * keeps its row (its receipt shows the mismatch) but stores no event: nothing outside the account
+ * hears of a test (ADR-014), as for the other action events (ADR-028 slice 1).
  */
 export async function recordVerificationMismatch(
   tx: Db,
   input: VerificationMismatchInput,
 ): Promise<"recorded" | "already_recorded" | "not_a_mismatch"> {
-  assertReceiptUrl(input.receiptUrl);
   if (input.failedChecks.length === 0) throw new RangeError("at least one failed check");
   if (!Number.isInteger(input.verificationEventSeq))
     throw new RangeError("verificationEventSeq must be an integer");
@@ -59,17 +44,23 @@ export async function recordVerificationMismatch(
     .from(verificationMismatches)
     .where(eq(verificationMismatches.actionId, input.actionId));
   if (row === undefined) throw new Error("verification mismatch not readable after its insert");
+  const [a] = await tx
+    .select({ sandbox: actions.sandbox })
+    .from(actions)
+    .where(eq(actions.id, row.actionId));
+  if (a === undefined) throw new Error("the action of a mismatch is not readable");
+  if (a.sandbox) return "recorded";
   await enqueueEvent(
     tx,
     row.orgId,
     {
-      id: `mismatch:${row.actionId}`,
+      schema: WEBHOOK_BODY_SCHEMA,
+      id: webhookEventId("action.verification_mismatch", row.actionId),
       type: "action.verification_mismatch",
+      occurred_at: row.recordedAt.toISOString(),
       action_id: row.actionId,
       claimed_by: row.claimedBy,
       failed_checks: row.failedChecks,
-      recorded_at: row.recordedAt.toISOString(),
-      receipt_url: input.receiptUrl,
     },
     row.recordedAt,
   );

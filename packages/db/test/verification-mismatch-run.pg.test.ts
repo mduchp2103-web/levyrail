@@ -11,6 +11,7 @@ import {
   type Db,
   actionEvents,
   actions,
+  apiKeys,
   jobs,
   outboxEvents,
   recordVerification,
@@ -23,6 +24,7 @@ import {
   type Tenant,
   action,
   authorize,
+  hex,
   move,
   queue,
   tenant,
@@ -217,6 +219,45 @@ describePg("the verifier's run records its mismatch (real Postgres)", () => {
     expect([ev?.orgId, (ev?.event as { claimed_by?: string }).claimed_by]).toEqual([da.org, "report"]); // prettier-ignore
     expect(await mismatches(sb.action)).toEqual([]);
     expect(await events(sb.action)).toEqual([]);
+  });
+
+  it("a sandbox action keeps its mismatch row but stores no event; a real action of the same org stores one (ADR-014)", async () => {
+    const http = (result: CheckOutcome["result"]): CheckOutcome => ({
+      check: "http_check",
+      result,
+      ...(result === "pass" ? { addressClass: "public" as const } : {}),
+      evidence: { url: "https://alpha.example/p/1" },
+      checkedAt: T1,
+    });
+    const t = await delegatedTenant(pgx, "MmSbx", 1_000_000n);
+    const [k] = await pgx.admin
+      .insert(apiKeys)
+      .values({
+        orgId: t.org,
+        prefix: "lr_test_mmsbx001",
+        secretHash: hex("mm-sandbox"),
+        scopes: ["actions:write"],
+        agentId: t.agent,
+        sandbox: true,
+      })
+      .returning({ id: apiKeys.id });
+    const [box] = await withOrg(app, t.org, (tx) =>
+      queryRows<{ id: string }>(tx, sql`select ensure_sandbox_budget('USD', 10000::numeric) as id`),
+    );
+    const sbx = await startDelegated(pgx.app, { ...t, budget: box?.id ?? "" }, k?.id ?? "", {
+      plan: ["http_check"],
+      sandbox: true,
+    });
+    const real = await startDelegated(pgx.app, t, t.keys[0], { plan: ["http_check"] });
+    await reportDelegated(pgx.app, sbx, "succeeded");
+    await reportDelegated(pgx.app, real, "succeeded");
+    expect(await verify(t, sbx.action, [http("fail")])).toBe("FAILED");
+    expect(await verify(t, real.action, [http("fail")])).toBe("FAILED");
+    const [row] = await mismatches(sbx.action);
+    expect([row?.orgId, row?.claimedBy, row?.failedChecks]).toEqual([t.org, "report", ["http_check"]]); // prettier-ignore
+    expect(await events(sbx.action)).toEqual([]);
+    expect(await mismatches(real.action)).toHaveLength(1);
+    expect((await events(real.action)).map((e) => e.orgId)).toEqual([t.org]);
   });
 
   it("if the mismatch step fails, nothing of the run is stored and the job stays claimed (hard rule 3)", async () => {
