@@ -722,7 +722,7 @@ function navSections(path: string): NavSection[] {
       label: "Activity",
       items: [
         activityOn() && item(ACTIVITY_PATH, "Activity", "activity"),
-        item("/", "Approvals", "activity"),
+        item("/", "Approvals", "approvals"),
       ],
     },
     {
