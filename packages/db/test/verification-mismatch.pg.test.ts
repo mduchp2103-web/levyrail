@@ -1,5 +1,6 @@
 // REAL POSTGRES: verification_mismatches (migration 0073, LEV-021 slice 1; f8 spec §3 to §6)
 // under role levyrail_app. Two tenants, a delegated and a managed action each.
+import { WebhookVerificationMismatch } from "@levyrail/contracts/api";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -26,7 +27,6 @@ import {
 import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
 
 type K = "A" | "B";
-const URL_OF = (id: string) => `https://app.levyrail.test/actions/${id}`;
 
 describePg("verification_mismatches (real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -142,19 +142,12 @@ describePg("verification_mismatches (real Postgres)", () => {
       return ev?.seq ?? -1;
     });
   };
-  const record = (
-    k: K,
-    actionId: string,
-    seq: number,
-    failedChecks: string[] = ["http_check"],
-    receiptUrl = URL_OF(actionId),
-  ) =>
+  const record = (k: K, actionId: string, seq: number, failedChecks: string[] = ["http_check"]) =>
     withOrg(app, ten[k].org, (tx) =>
       recordVerificationMismatch(tx, {
         actionId,
         failedChecks,
         verificationEventSeq: seq,
-        receiptUrl,
       }),
     );
   const rowsOf = (actionId: string) =>
@@ -187,13 +180,13 @@ describePg("verification_mismatches (real Postgres)", () => {
     expect(await eventsOf(a)).toEqual([
       {
         org: ten.A.org,
+        schema: "levyrail.webhook.v1",
         id: `mismatch:${a}`,
         type: "action.verification_mismatch",
+        occurred_at: row?.recordedAt.toISOString(),
         action_id: a,
         claimed_by: "report",
         failed_checks: ["http_check"],
-        recorded_at: row?.recordedAt.toISOString(),
-        receipt_url: URL_OF(a),
       },
     ]);
     const read = (k: K) => withOrg(app, ten[k].org, (tx) => readVerificationMismatch(tx, a));
@@ -324,7 +317,6 @@ describePg("verification_mismatches (real Postgres)", () => {
             actionId: a,
             failedChecks: ["http_check"],
             verificationEventSeq: seq,
-            receiptUrl: URL_OF(a),
           }),
         ).toBe("recorded");
         throw new Error("injected after the insert");
@@ -375,26 +367,19 @@ describePg("verification_mismatches (real Postgres)", () => {
     expect((await rowsOf(a))[0]?.failedChecks).toEqual(["connector_read", "http_check"]);
   });
 
-  it("the receipt address is a private dashboard address: https (or http://localhost), no user, query or fragment", async () => {
+  it("the stored event is the v1 body without receipt_url: with the address the sender adds it parses, alone it does not", async () => {
     const a = await delegated("A", "succeeded");
     const seq = await run("A", a, [["http_check", "fail"]], "FAILED");
-    for (const bad of [
-      "http://app.levyrail.test/actions/1",
-      "ftp://app.levyrail.test/x",
-      "https://user:pw@app.levyrail.test/x",
-      "https://user@app.levyrail.test/x",
-      "https://app.levyrail.test/x?token=1",
-      "https://app.levyrail.test/x#f",
-      "http://localhost.evil.test/x",
-      "not a url",
-      "",
-    ])
-      await expect(record("A", a, seq, ["http_check"], bad)).rejects.toThrow(RangeError);
-    expect(await rowsOf(a)).toEqual([]);
-    expect(await record("A", a, seq, ["http_check"], "http://localhost:3000/actions/x")).toBe(
-      "recorded",
-    );
-    expect((await eventsOf(a))[0]?.receipt_url).toBe("http://localhost:3000/actions/x");
+    expect(await record("A", a, seq)).toBe("recorded");
+    const [ev] = await pgx.admin
+      .select()
+      .from(outboxEvents)
+      .where(sql`${outboxEvents.event}->>'id' = ${`mismatch:${a}`}`);
+    const stored = ev?.event as Record<string, unknown>;
+    expect(Object.keys(stored)).not.toContain("receipt_url");
+    expect(WebhookVerificationMismatch.safeParse(stored).success).toBe(false);
+    const sent = { ...stored, receipt_url: `https://app.example.com/actions/${a}/receipt` };
+    expect(WebhookVerificationMismatch.safeParse(sent).success).toBe(true);
   });
 
   it("no runtime role writes the table; the database refuses a row that is not SUCCEEDED + FAILED or names another org", async () => {
@@ -449,7 +434,6 @@ describePg("verification_mismatches (real Postgres)", () => {
           actionId: b,
           failedChecks: ["http_check"],
           verificationEventSeq: bSeq,
-          receiptUrl: URL_OF(b),
         }),
       ),
     ).toBe("not_a_mismatch");

@@ -2,7 +2,7 @@
 
 - Status: **specified, not live.** Neither signing nor anchoring runs on production yet. Read every
   "Levyrail does" below as "Levyrail will do, as specified", until the table in §9 marks that part
-  live. The verifier libraries named here are specified and not published.
+  live. The verifier libraries named here are written and not published.
 - Sources: ADR-018 (the signed payload and the verifier), ADR-018a (keys and signatures), ADR-020
   §2.7 and §3.6 (`v2`), ADR-023 (anchoring). When this document and an ADR disagree, the ADR wins
   and this document is fixed.
@@ -320,10 +320,10 @@ No library is needed to check the on-chain part:
 
 Shared by both libraries:
 
-- `tests/contract/fixtures/signed-receipts/` (on `main`): the canonical form (`canonicalize.json`),
-  the payload check (`payloads.json`) and the JWS results of §5 (`jws.json`, run by the TypeScript
-  library today), with test keys made for the vectors and marked so. The receipt-level cases (`payload_mismatch`,
-  `older_version_signed`) are planned;
+- `tests/contract/fixtures/signed-receipts/` (on `main`, run by both): the canonical form
+  (`canonicalize.json`), the payload check (`payloads.json`), the JWS results of §5 (`jws.json`) and
+  the receipt-level cases (`receipts.json`, with `payload_mismatch` and `older_version_signed`), with
+  test keys made for the vectors and marked so;
 - `tests/contract/fixtures/receipt-anchors/` (planned): proofs for `included`, `not_included`,
   `label_mismatch` and `malformed`, plus the transparency-dev Merkle reference vectors.
 
@@ -338,14 +338,14 @@ A verifier in another language should pass both sets.
 
 ## 9. Status of each part
 
-| Part                                                 | Status                                                                   |
-| ---------------------------------------------------- | ------------------------------------------------------------------------ |
-| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020) | Specified; signing not live                                              |
-| `verifyReceipt` (TypeScript)                         | Written, JWS level; not published                                        |
-| Python verifier                                      | Canonical form and payload check written; `verify_receipt` (JWS) planned |
-| Anchoring (ADR-023)                                  | Specified; not live                                                      |
-| Anchor addresses document                            | Specified; no address published                                          |
-| Test vectors                                         | JWS level on `main`; rest planned                                        |
+| Part                                                 | Status                                                 |
+| ---------------------------------------------------- | ------------------------------------------------------ |
+| Signed payload v1/v2, JWS, JWKS (ADR-018, 018a, 020) | Specified; signing not live                            |
+| `verifyReceipt` (TypeScript)                         | Written, JWS level; not published                      |
+| `verify_receipt` (Python, `levyrail[verify]`)        | Written, JWS level; not published                      |
+| Anchoring (ADR-023)                                  | Specified; not live                                    |
+| Anchor addresses document                            | Specified; no address published                        |
+| Test vectors                                         | JWS and receipt level on `main`; anchor proofs planned |
 
 This table is updated in the same PR that makes a part live. Public pages say "signed" or "anchored"
 only once that part runs on production.

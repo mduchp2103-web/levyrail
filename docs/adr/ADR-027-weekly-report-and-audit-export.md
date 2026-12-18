@@ -1,6 +1,6 @@
 # ADR-027 — The weekly report e-mail and the audit export
 
-- Status: **Proposed** (wave 2, weekly report and audit export)
+- Status: **Accepted** on 18/12/2026, as written (levyrail-ops #4, 7835787166). Wave 2, weekly report and audit export.
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 1, 2, 3, 5, 7, 8, 10 and 16
 - Follows:
