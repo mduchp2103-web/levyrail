@@ -874,19 +874,70 @@ class _Loud(dict):  # type: ignore[type-arg]
         raise AssertionError("caller code ran")
 
 
+def test_subclasses_are_read_as_their_base_type_and_run_no_caller_code() -> None:
+    receipt, jwks = copy.deepcopy(anchored(REVOKED, [0])), copy.deepcopy(MAIN)
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    a = verify_receipt_anchors(receipt, jwks, chains=trust(), post=post)
+    plain = verify_receipt_signatures(receipt, jwks, anchors=a)
+    assert plain.result == "key_revoked_anchored_before"
+    odd = _Loud({**receipt, "signatures": [_Loud(receipt["signatures"][0])]})
+    o = verify_receipt_anchors(odd, jwks, chains=trust(), post=post)
+    assert o.signatures == a.signatures
+    assert verify_receipt_signatures(odd, jwks, anchors=o) == plain
+
+
 def test_inputs_that_cannot_be_copied_raise_nothing_and_never_throw() -> None:
     receipt, jwks = copy.deepcopy(anchored(REVOKED, [0])), copy.deepcopy(MAIN)
     post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
-    odd = {**receipt, "signatures": [_Loud(receipt["signatures"][0])]}
-    a = verify_receipt_anchors(odd, jwks, chains=trust(), post=post)
-    assert a.signatures == ()
-    assert verify_receipt_signatures(odd, jwks, anchors=a).result == "malformed"
-    keys = {**jwks, "extra": {1, 2}}
-    k = verify_receipt_anchors(receipt, keys, chains=trust(), post=post)
-    assert "key_revoked_anchored_before" not in [x.signature for x in k.signatures]
-    assert verify_receipt_signatures(receipt, keys, anchors=k).result != (
+    # outside what a raise rests on, an unreadable value changes nothing
+    extra = {**receipt, "extra": {1, 2}}
+    e = verify_receipt_anchors(extra, jwks, chains=trust(), post=post)
+    assert verify_receipt_signatures(extra, jwks, anchors=e).result == (
         "key_revoked_anchored_before"
     )
+    for r, j in [
+        ({**receipt, "signatures": [{**receipt["signatures"][0], "x": {1}}]}, jwks),
+        (receipt, {**jwks, "extra": {1, 2}}),
+        ({**receipt, "anchors": [*receipt["anchors"], object()]}, jwks),
+    ]:
+        k = verify_receipt_anchors(r, j, chains=trust(), post=post)
+        assert "key_revoked_anchored_before" not in [x.signature for x in k.signatures]
+        assert verify_receipt_signatures(r, j, anchors=k).result != ("key_revoked_anchored_before")
+
+
+def test_the_trusted_chains_are_read_once_at_entry() -> None:
+    """Review S1: a caller changing its `chains` while a read is pending changes nothing."""
+    receipt, jwks = copy.deepcopy(anchored(REVOKED, [0])), copy.deepcopy(MAIN)
+    post = base_rpc(receipt["anchors"][0], "2026-12-05T00:00:00Z")
+    untouched = verify_receipt_anchors(receipt, jwks, chains=trust(), post=post)
+    assert untouched.signatures[0].signature == "key_revoked_anchored_before"
+    other = TrustedAnchorAddress("0x" + "ab" * 20, "2026-12-01T00:00:00Z")
+    for change in ("swap", "replace"):
+        chains = trust()
+        addresses = chains[BASE].addresses
+        assert isinstance(addresses, list)
+        urls: list[str] = []
+
+        def changing(
+            url: str,
+            body: bytes,
+            timeout: float,
+            chains: dict[str, AnchorChainTrust] = chains,
+            addresses: list[TrustedAnchorAddress] = addresses,
+            urls: list[str] = urls,
+            change: str = change,
+        ) -> tuple[int, bytes]:
+            urls.append(url)
+            if change == "swap":
+                chains[BASE] = AnchorChainTrust("https://other.example", [other])
+            else:
+                addresses[:] = [other]
+            got: tuple[int, bytes] = post(url, body, timeout)
+            return got
+
+        a = verify_receipt_anchors(receipt, jwks, chains=chains, post=changing)
+        assert a.signatures == untouched.signatures, change
+        assert set(urls) == {"https://rpc.example"}, change
 
 
 def test_inputs_without_a_json_form_raise_nothing_and_never_throw() -> None:

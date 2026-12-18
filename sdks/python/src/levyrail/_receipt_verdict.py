@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Hashable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
 
@@ -21,8 +21,7 @@ from levyrail._canonical import canonical_bytes
 from levyrail._receipt_anchors import (
     AnchoredSignatureResult,
     ReceiptAnchorsVerdict,
-    _copy,
-    _Uncopyable,
+    _copy_whole,
     anchored_before_of,
     frozen_inputs,
 )
@@ -366,10 +365,6 @@ def _best_of(xs: list[_Checked]) -> _Checked:
     return best
 
 
-#: A receipt that could not be copied.
-_ABSENT_RECEIPT: Any = object()
-
-
 def verify_receipt_signatures(
     receipt: Any,
     jwks: Any,
@@ -392,27 +387,22 @@ def verify_receipt_signatures(
     `key_revoked_anchored_before` (ADR-023 §4.3); without it, that signature stays `key_revoked`.
     Any other value raises TypeError."""
     # one private copy at entry, which the whole verdict reads: caller code running meanwhile
-    # (another thread) cannot change it (Codex CX15-1664). A receipt that cannot be copied is out
-    # of form; a JWKS that cannot be copied gives no key.
-    try:
-        r: Any = _copy(receipt)
-    except (_Uncopyable, RecursionError):
-        r = _ABSENT_RECEIPT
-    try:
-        j: Any = _copy(jwks)
-    except (_Uncopyable, RecursionError):
-        j = None
-    # the raise holds only if the copy is what `verify_receipt_anchors` read for this receipt
-    inputs = frozen_inputs(r, j)
-    if r is _ABSENT_RECEIPT or (j is None and jwks is not None):
-        inputs = replace(inputs, complete=False)
+    # (another thread) cannot change it (Codex CX15-1664). A value that cannot be copied reads as
+    # out of form; in the signatures, the anchors or the JWKS, nothing is then raised.
+    r, _ = _copy_whole(receipt)
+    j, _ = _copy_whole(jwks)
     raised = (
         ()
         if anchors is None
-        else anchored_before_of(anchors, receipt, jwks, expected_issuer, inputs)
+        else anchored_before_of(
+            anchors,
+            receipt,
+            jwks,
+            expected_issuer,
+            # an unreadable value inside the parts a raise rests on stays unreadable in this copy
+            inputs=frozen_inputs(r, j),
+        )
     )
-    if r is _ABSENT_RECEIPT:
-        return ReceiptVerdict("malformed", None, None)
     return _verdict_with(r, j, expected_issuer, raised)
 
 

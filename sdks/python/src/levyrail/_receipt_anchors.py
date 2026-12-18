@@ -119,50 +119,61 @@ class _Absent:
 _ABSENT: Any = _Absent()
 
 
-class _Uncopyable(Exception):
-    pass
+class _Unreadable:
+    """What a copy holds in place of a value it could not read as JSON data."""
+
+    def __repr__(self) -> str:
+        return "UNREADABLE"
 
 
-_SCALARS = (str, int, float, bool, type(None))
+_UNREADABLE: Any = _Unreadable()
 
 
-def _copy(x: Any, depth: int = 0, memo: dict[int, Any] | None = None) -> Any:
-    """A private copy of a decoded JSON value, of exact built-in types only; a cycle is kept as a
-    cycle. Anything else (a subclass, a set, an object with its own methods) or deeper than 64
-    raises `_Uncopyable`: no caller code runs while the copy is read."""
-    if depth > 64:
-        raise _Uncopyable
-    t = type(x)
-    if t in _SCALARS or x is _ABSENT:
-        return x
-    memo = {} if memo is None else memo
-    if id(x) in memo:
-        return memo[id(x)]
-    if t is list:
-        items: list[Any] = []
-        memo[id(x)] = items
-        items.extend(_copy(y, depth + 1, memo) for y in list.__iter__(x))
-        return items
-    if t is tuple:
-        return tuple(_copy(y, depth + 1, memo) for y in tuple.__iter__(x))
-    if t is dict:
-        out: dict[str, Any] = {}
-        memo[id(x)] = out
+class _Copier:
+    """A private copy of a decoded JSON value, read once through the built-in types' own methods,
+    so no caller code runs while copying (a subclass of `dict`, `list`, `str`, `int` or `float` is
+    read as its base type). A cycle stays a cycle. A value of any other type, or deeper than 64,
+    becomes `_UNREADABLE` and `complete` turns False: then nothing is raised."""
+
+    def __init__(self) -> None:
+        self.complete = True
+        self._memo: dict[int, Any] = {}
+
+    def copy(self, x: Any, depth: int = 0) -> Any:
+        if x is None or x is _ABSENT or type(x) is bool:
+            return x
+        if isinstance(x, str):
+            return str.__getitem__(x, slice(None))
+        if isinstance(x, int) and not isinstance(x, bool):
+            return int.__int__(x)
+        if isinstance(x, float):
+            return float.__float__(x)
+        if depth > 64 or not isinstance(x, (list, tuple, dict)):
+            self.complete = False
+            return _UNREADABLE
+        if id(x) in self._memo:
+            return self._memo[id(x)]
+        if isinstance(x, list):
+            items: list[Any] = []
+            self._memo[id(x)] = items
+            items.extend(self.copy(y, depth + 1) for y in list.__iter__(x))
+            return items
+        if isinstance(x, tuple):
+            return tuple(self.copy(y, depth + 1) for y in tuple.__iter__(x))
+        out: dict[Any, Any] = {}
+        self._memo[id(x)] = out
         for k, v in dict.items(x):
-            if type(k) is not str:
-                raise _Uncopyable
-            out[k] = _copy(v, depth + 1, memo)
+            out[self.copy(k, depth + 1)] = self.copy(v, depth + 1)
         return out
-    raise _Uncopyable
 
 
 @dataclass(frozen=True)
 class FrozenInputs:
-    """A private copy of what a check reads, taken once at entry: the receipt's `signatures` and
-    `anchors`, and the JWKS. Every later step reads only this copy, so caller code that runs
-    meanwhile (a `post` callback, another thread) cannot change what is checked (Codex
-    CX15-1664). A part that cannot be copied reads as absent, and `complete` is False: then
-    nothing is raised."""
+    """Internal. A private copy of what a check reads, taken once at entry: the receipt's
+    `signatures` and `anchors`, and the JWKS. Every later step reads only this copy, so caller
+    code that runs meanwhile (a `post` callback, another thread) cannot change what is checked
+    (Codex CX15-1664). `complete` is False when a part could not be copied whole: then nothing is
+    raised."""
 
     signatures: Any
     anchors: Any
@@ -170,19 +181,26 @@ class FrozenInputs:
     complete: bool
 
 
-def frozen_inputs(receipt: Any, jwks: Any) -> FrozenInputs:
-    complete = True
+def _copy_whole(x: Any) -> tuple[Any, bool]:
+    """A private copy of `x` and whether it is whole."""
+    c = _Copier()
+    try:
+        return c.copy(x), c.complete
+    except RecursionError:
+        return _UNREADABLE, False
 
-    def copy(x: Any) -> Any:
-        nonlocal complete
-        try:
-            return _copy(x)
-        except (_Uncopyable, RecursionError):
-            complete = False
-            return _ABSENT
 
+def frozen_inputs(receipt: Any, jwks: Any, complete: bool = True) -> FrozenInputs:
+    """Internal. The copy of what a check reads; `receipt` and `jwks` may already be copies."""
+    r, whole_r = _copy_whole(
+        {"signatures": _own(receipt, "signatures"), "anchors": _own(receipt, "anchors")}
+    )
+    j, whole_j = _copy_whole(jwks)
     return FrozenInputs(
-        copy(_own(receipt, "signatures")), copy(_own(receipt, "anchors")), copy(jwks), complete
+        r["signatures"] if isinstance(r, dict) else _UNREADABLE,
+        r["anchors"] if isinstance(r, dict) else _UNREADABLE,
+        j,
+        complete and whole_r and whole_j,
     )
 
 
@@ -210,12 +228,13 @@ def anchored_before_of(
     receipt: Any,
     jwks: Any,
     expected_issuer: str | None = LEVYRAIL_ISSUER,
-    inputs: FrozenInputs | None = None,
+    *,
+    inputs: FrozenInputs,
 ) -> tuple[bool, ...]:
     """For `verify_receipt_signatures`: which entries of `signatures[]` are
     `key_revoked_anchored_before`. `anchors` must be what `verify_receipt_anchors` returned for this
     same receipt and JWKS object; anything else raises TypeError (the caller's error). `inputs` is
-    the copy the verdict reads (by default one taken now): if it differs from what the check read
+    the copy the verdict reads: if it differs from what the check read
     (the receipt's signatures or anchors, the JWKS or the issuer changed since), the evidence is
     stale and nothing is raised (Codex CX15-1664)."""
     made = _ISSUED.get(anchors) if isinstance(anchors, ReceiptAnchorsVerdict) else None
@@ -223,7 +242,7 @@ def anchored_before_of(
         raise TypeError(
             "anchors is the result of verify_receipt_anchors for this same receipt and jwks"
         )
-    now = _snapshot_of(frozen_inputs(receipt, jwks) if inputs is None else inputs, expected_issuer)
+    now = _snapshot_of(inputs, expected_issuer)
     return made[3] if now is not None and now == made[2] else ()
 
 
@@ -274,23 +293,32 @@ def _trust_of(
             raise TypeError("chains is keyed by CAIP-2 id strings")
         if t is None:
             continue
-        if not isinstance(t, AnchorChainTrust) or not isinstance(t.addresses, (list, tuple)):
+        if not isinstance(t, AnchorChainTrust):
             raise TypeError("each chain is an AnchorChainTrust")
-        if len(t.addresses) == 0:
+        # read once, into a private copy that the whole check uses: a caller changing its
+        # `chains` while a read is pending cannot change which senders are trusted (review S1)
+        rpc_url, addresses = t.rpc_url, t.addresses
+        if not isinstance(addresses, (list, tuple)):
+            raise TypeError("each chain is an AnchorChainTrust")
+        addresses = tuple(addresses)
+        if len(addresses) == 0:
             raise TypeError("each chain has at least one trusted address")
-        for a in t.addresses:
+        fixed: list[TrustedAnchorAddress] = []
+        for a in addresses:
             if not isinstance(a, TrustedAnchorAddress):
                 raise TypeError("each trusted address is a TrustedAnchorAddress")
+            one = TrustedAnchorAddress(a.address, a.from_, a.until)
             check_anchor_chain_options(
                 chain,
-                rpc_url=t.rpc_url,
-                expected_anchor_address=a.address,
-                from_=a.from_,
-                until=a.until,
+                rpc_url=rpc_url,
+                expected_anchor_address=one.address,
+                from_=one.from_,
+                until=one.until,
                 post=post,
                 timeout=timeout,
             )
-        out[chain] = t
+            fixed.append(one)
+        out[chain] = AnchorChainTrust(rpc_url, tuple(fixed))
     return out
 
 
@@ -371,7 +399,7 @@ def verify_receipt_anchors(
     # one private copy at entry; every step below reads it, never the caller's objects
     inputs = frozen_inputs(receipt, jwks)
     snapshot = _snapshot_of(inputs, expected_issuer)
-    keys = inputs.jwks if inputs.jwks is not _ABSENT else None
+    keys = inputs.jwks
     cache: dict[str, AnchorChainVerdict] = {}
     raw_signatures, raw_anchors = inputs.signatures, inputs.anchors
     signatures = raw_signatures[:1000] if isinstance(raw_signatures, list) else []
