@@ -1,4 +1,4 @@
-// ADR-027 §2.7 (spec §4.12b): `GET /v1/report/export`, `planned` until C2's route serves it, and
+// ADR-027 §2.7 (spec §4.12b): `GET /v1/report/export`, `implemented`: C2's route serves it (#1574), and
 // its problem `422 export_too_large`. A session read of `admin` or above that asks for the CSRF
 // token, bounded, recorded before it is sent.
 import { PROBLEMS } from "../../packages/contracts/src/problem.js";
@@ -25,10 +25,10 @@ describe("export_too_large", () => {
 });
 
 describe("GET /v1/report/export in the OpenAPI document", () => {
-  it("is a planned dashboard read of a session that asks for the CSRF token", () => {
+  it("is an implemented dashboard read of a session that asks for the CSRF token", () => {
     const get = op();
     expect(get?.["operationId"]).toBe("exportMonthlyReport");
-    expect(get?.["x-levyrail-status"]).toBe("planned");
+    expect(get?.["x-levyrail-status"]).toBe("implemented");
     expect(get?.["x-levyrail-audience"]).toBe("dashboard");
     expect(get?.["security"]).toEqual([{ sessionCookie: [] }]);
     expect(text(get?.["parameters"])).toContain('"X-CSRF-Token"');
@@ -65,9 +65,9 @@ describe("the spec (§4.12b, §4.15, §6.3b and the index)", () => {
   const spec = loadSpec();
   const flat = spec.replace(/\s+/g, " ");
 
-  it("lists the route as planned, session, CSRF", () => {
+  it("lists the route as implemented, session, CSRF", () => {
     const rows = specTable(spec, "## 2. Endpoint index").map((r) => r.slice(0, 4).join(" | "));
-    expect(rows).toContain("`GET /v1/report/export` | session | CSRF | `planned`");
+    expect(rows).toContain("`GET /v1/report/export` | session | CSRF | `implemented`");
   });
 
   it("states who, the bounds, the record, the safe cells and the money rules", () => {
