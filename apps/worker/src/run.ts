@@ -11,6 +11,7 @@ import {
   type AdapterRegistry,
   type AnySnapshot,
   cmsPublishAdapter,
+  cmsUnpublishAdapter,
   createRegistry,
   customAdapter,
   httpRequestAdapter,
@@ -127,6 +128,7 @@ export function enoughLeaseLeft(deps: WorkerDeps, claimedAt: Date, leaseSeconds:
  */
 export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   cmsPublishAdapter,
+  cmsUnpublishAdapter,
   httpRequestAdapter,
   stripeRefundAdapter,
   shopifyRefundAdapter,
