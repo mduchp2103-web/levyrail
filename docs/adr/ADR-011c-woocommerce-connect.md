@@ -139,12 +139,12 @@ D-w1 to D-w4 of the spec §8, all **approved as proposed** on 18/12/2026 (levyra
 Gates follow the coordinator's routing (levyrail-ops #1, 7783121718).
 
 1. Spec and this ADR (docs): C4 for the ADR; C9 may give a first pass.
-2. The receipt contract: provider `woocommerce`, the two type rows, `clock_skew`, with the API
+2. The receipt contract: provider `woocommerce`, `clock_skew`, with the API
    projection, the web words and the generated clients that merged guard tests force: C9.
 3. `packages/money`: the strict micros parser, with its own tests: C4 (money).
 4. The adapters, judges, fake and tests (`packages/connectors-verified`, pure): C9. One PR per type
-   (`refund_order` first), each with the two-line edit of
-   `tests/contract/api-receipt-connector.test.ts` under the standing rule 9 OK.
+   (`refund_order` first), each with its own type row (`CONNECTOR_TYPE_PROVIDER`) and the two-line
+   edit of `tests/contract/api-receipt-connector.test.ts` under the standing rule 9 OK.
 5. The worker read with the allowlist and the host pinning: C4. It edits
    `apps/worker/src/verify/connector-read.ts` (C1's), so C1 confirms on levyrail-ops #1.
 6. The `need-migration` issue for C1 (provider, per-host rule, the flow table), then the migration:
