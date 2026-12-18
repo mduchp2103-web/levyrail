@@ -1,0 +1,41 @@
+/* Members on the design system: the role controls on one line, the answer under them. */
+.member-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+
+.member-status {
+  margin: var(--lr-space-1) 0 0;
+  min-height: 1lh;
+  font-size: var(--lr-text-sm);
+}
+
+.member-confirm {
+  margin-top: var(--lr-space-2);
+}
+
+.member-confirm p {
+  margin: 0 0 var(--lr-space-2);
+}
+
+.member-roles {
+  display: grid;
+  gap: var(--lr-space-3);
+  margin: 0;
+  max-width: 70ch;
+}
+
+.member-roles dt {
+  font-weight: 600;
+}
+
+.member-roles dd {
+  margin: 0;
+}
+
+/* A name sits level with its row's controls, not centred against the answer under them. */
+.members-page .lr-table td {
+  vertical-align: top;
+}
