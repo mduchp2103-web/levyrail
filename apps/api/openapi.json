@@ -22659,7 +22659,7 @@
           "agent_name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 64
           },
           "proposed": {
             "type": "integer",
@@ -22790,7 +22790,7 @@
                 "agent_name": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 200
+                  "maxLength": 64
                 },
                 "proposed": {
                   "type": "integer",

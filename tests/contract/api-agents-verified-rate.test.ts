@@ -77,7 +77,10 @@ describe("GET /v1/agents/verified-rate: the answer", () => {
   it("refuses a rate its counts contradict: floor(10000 × verified / finished), null below 5", () => {
     expect(agentOk({ ...AGENT, verified_rate_bp: 9334 })).toBe(false);
     expect(agentOk({ ...AGENT, verified_rate_bp: null })).toBe(false);
-    // 2 of 3: floor, not round
+    // floor, never round: 4 of 6 is 6666, not 6667; 5 of 6 is 8333
+    expect(verifiedRateBp(4, 6)).toBe(6666);
+    expect(verifiedRateBp(5, 6)).toBe(8333);
+    expect(agentOk({ ...agent({ verified: 4, unknown: 2 }), verified_rate_bp: 6667 })).toBe(false);
     expect(agent({ verified: 2, unknown: 1, not_checked: 2 }).verified_rate_bp).toBe(4000);
     expect(verifiedRateBp(2, 3)).toBeNull();
     expect(verifiedRateBp(2, 6)).toBe(3333);
@@ -101,8 +104,16 @@ describe("GET /v1/agents/verified-rate: the answer", () => {
   });
 
   it("refuses a count that is not a whole number ≥ 0, a rate out of 0–10000, and any other field", () => {
-    for (const bad of [-1, 1.5, "3", null])
-      expect(agentOk({ ...AGENT, invalidated: bad }), String(bad)).toBe(false);
+    for (const field of ["invalidated", "sandbox", "proposed", "finished", "verified"])
+      for (const bad of [-1, 1.5, "3", null])
+        expect(agentOk({ ...AGENT, [field]: bad }), `${field} ${String(bad)}`).toBe(false);
+    expect(agentOk({ ...AGENT, agent_name: "" })).toBe(false);
+    expect(agentOk({ ...AGENT, agent_name: "a".repeat(64) })).toBe(true);
+    expect(agentOk({ ...AGENT, agent_name: "a".repeat(65) })).toBe(false);
+    // the answer's window is in UTC (§1.5)
+    expect(ok({ ...EXAMPLE, window: { ...WINDOW, since: "2026-11-16T11:00:00+01:00" } })).toBe(
+      false,
+    );
     expect(agentOk({ ...AGENT, verified_rate_bp: 10001 })).toBe(false);
     expect(agentOk({ ...AGENT, trust_score: 93 })).toBe(false);
     expect(agentOk({ ...AGENT, agent_id: "a1" })).toBe(false);
@@ -110,14 +121,14 @@ describe("GET /v1/agents/verified-rate: the answer", () => {
     expect(ok({ ...EXAMPLE, window: { ...WINDOW, extra: 1 } })).toBe(false);
   });
 
-  it("is ordered by agent_name, then agent_id, each agent once", () => {
-    const a = agent({ verified: 5 }, "a1", "Alpha");
-    const b1 = agent({ verified: 5 }, "b1", "Beta");
-    const b2 = agent({ verified: 5 }, "b2", "Beta");
-    expect(ok({ window: WINDOW, agents: [a, b1, b2] })).toBe(true);
-    expect(ok({ window: WINDOW, agents: [b1, a] })).toBe(false);
-    expect(ok({ window: WINDOW, agents: [a, b2, b1] })).toBe(false);
+  it("holds each agent once, in the server's order: no collation is checked (review S1)", () => {
+    const a = agent({ verified: 5 }, "a1", "alpha");
+    const b = agent({ verified: 5 }, "b1", "Beta");
+    // a linguistic collation puts "alpha" first, a byte order "Beta": both are the server's to pick
+    expect(ok({ window: WINDOW, agents: [a, b] })).toBe(true);
+    expect(ok({ window: WINDOW, agents: [b, a] })).toBe(true);
     expect(ok({ window: WINDOW, agents: [a, a] })).toBe(false);
+    expect(ok({ window: WINDOW, agents: [a, { ...b, agent_id: a.agent_id }] })).toBe(false);
   });
 
   it("refuses a window whose since is not before its until", () => {
@@ -148,6 +159,13 @@ describe("GET /v1/agents/verified-rate: the query", () => {
     const errors = VerifiedRateQuery.safeParse({ since: WINDOW.until, until: WINDOW.since }).error
       ?.issues;
     expect(errors?.map((i) => i.path)).toEqual([["since"]]);
+    const long = VerifiedRateQuery.safeParse({
+      since: "2025-12-15T09:59:59Z",
+      until: "2026-12-16T10:00:00Z",
+    }).error?.issues;
+    expect(long?.map((i) => [i.path, i.message])).toEqual([
+      [["since"], "a window of at most 366 days"],
+    ]);
   });
 });
 

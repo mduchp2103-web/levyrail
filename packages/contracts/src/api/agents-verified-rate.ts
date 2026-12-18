@@ -54,6 +54,7 @@ export const VerifiedRateQuery = z
   .strict()
   .superRefine((q, ctx) => {
     if (q.since === undefined || q.until === undefined) return;
+    // compared to the millisecond: two bounds closer than that are one instant here
     const since = Date.parse(q.since);
     const until = Date.parse(q.until);
     if (!(since < until))
@@ -77,7 +78,7 @@ export const verifiedRateBp = (verified: number, finished: number): number | nul
 export const AgentVerifiedRate = z
   .object({
     agent_id: Uuid,
-    agent_name: z.string().min(1).max(200),
+    agent_name: z.string().min(1).max(64),
     proposed: Count,
     denied_by_policy: Count,
     rejected: Count,
@@ -109,21 +110,16 @@ export const AgentVerifiedRate = z
   });
 export type AgentVerifiedRate = z.infer<typeof AgentVerifiedRate>;
 
-const byNameThenId = (a: AgentVerifiedRate, b: AgentVerifiedRate): number =>
-  a.agent_name < b.agent_name
-    ? -1
-    : a.agent_name > b.agent_name
-      ? 1
-      : a.agent_id < b.agent_id
-        ? -1
-        : a.agent_id > b.agent_id
-          ? 1
-          : 0;
-
 /**
  * The answer: the window used, and every agent of the session's org (also one with no action in
- * the window), ordered by `agent_name`, then `agent_id`; each agent once. One answer holds every
- * agent: a deliberate exception to the cursor convention (§1.9, §4.18).
+ * the window), each agent once. The server orders them by `agent_name`, then `agent_id` (§4.18);
+ * the order is not checked here, since §4.18 names no collation. One answer holds every agent: a
+ * deliberate exception to the cursor convention (§1.9, §4.18).
+ *
+ * The schemas here are the server's current shape, strict as the other response contracts: a
+ * later class or field is an additive change (§1.9) that updates them in the same PR. A client
+ * reading the answer ignores a field it does not know, and counts a class it does not know into
+ * `proposed` (as `apps/web/src/verified-rate.ts` does); it never adopts this strictness.
  */
 export const VerifiedRateResponse = z
   .object({
@@ -139,8 +135,8 @@ export const VerifiedRateResponse = z
     message: "since is before until",
     path: ["window"],
   })
-  .refine((r) => r.agents.every((a, i) => i === 0 || byNameThenId(r.agents[i - 1] ?? a, a) < 0), {
-    message: "ordered by agent_name, then agent_id, each agent once",
+  .refine((r) => new Set(r.agents.map((a) => a.agent_id)).size === r.agents.length, {
+    message: "each agent once",
     path: ["agents"],
   });
 export type VerifiedRateResponse = z.infer<typeof VerifiedRateResponse>;
