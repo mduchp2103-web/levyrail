@@ -16,7 +16,10 @@ import {
   cmsPublishAdapter,
   cmsUnpublishAdapter,
   createRegistry,
+  customAdapter,
   effectiveCapabilities,
+  httpRequestAdapter,
+  isUndoOnly,
 } from "../src/index.js";
 
 const ORG_A = "0195f3a0-0000-7000-8000-00000000000a";
@@ -243,5 +246,13 @@ describe("cms.unpublish_post adapter", () => {
       kind: "inconclusive",
       code: "adapter_misconfigured",
     });
+  });
+
+  it("is the one undo-only adapter here: a forward adapter is never marked (A1)", () => {
+    expect(isUndoOnly(cmsUnpublishAdapter)).toBe(true);
+    for (const forward of [cmsPublishAdapter, httpRequestAdapter, customAdapter])
+      expect(isUndoOnly(forward)).toBe(false);
+    // Only `true` counts: a stray value is not a reverse type.
+    expect(isUndoOnly({ ...cmsPublishAdapter, undo_only: false as unknown as true })).toBe(false);
   });
 });
