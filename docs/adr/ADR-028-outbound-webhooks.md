@@ -27,7 +27,7 @@
   - the event types and the body of §2.2 and §2.3;
   - one migration (§2.5), written by C1: it adds the `unknown` state, closed error codes, the
     claim rules and the reason of a switched-off endpoint. It adds one table,
-    `kill_switch_events_progress` (§2.2, amended 18/12; no tenant data), and the function
+    `kill_switch_events_progress` (§2.2, amended 18/12, accepted; org ids only, RLS with no policy), and the function
     `store_kill_switch_events`.
   - No receipt meaning: a webhook is a notification, never evidence (rule 6) and never a receipt.
 - Gate: `core`, C4 (it holds a secret and makes an outbound call to an address a person typed).
@@ -120,7 +120,7 @@ never subscribed, §2.6), is `400 validation_failed`.
   the mechanism (a trigger on the ledger events, or an explicit call in each writer); the test is
   AC-E2, which covers **every** writer of a transition, so no path is missed. The stored event holds
   ids and states only (§2.3), so a trigger can write it. The one exception is `kill_switch.changed`,
-  which the worker writes from the switch row (below, amended 18/12).
+  which the worker writes from the switch row (below, amended 18/12, accepted).
 - **Only when someone listens.** An outbox event is stored only if the org has at least one active
   endpoint that lists its type, so an org with no endpoint stores nothing. An endpoint made later
   never receives earlier events.
@@ -140,8 +140,11 @@ never subscribed, §2.6), is `400 validation_failed`.
     role only, is **one transaction per call**: it takes the oldest row without a completion mark,
     writes the events of at most `limit` orgs (`limit` is at most 100; the function refuses a larger
     value instead of clamping it),
-    advances that row's progress in the **same transaction**, and returns whether work remains. The
-    worker calls it again until it returns none. A function cannot commit part-way, so each call is
+    advances that row's progress in the **same transaction**, and returns whether it found a change to
+    work on. `false` means "nothing claimable now", not "nothing will ever be left" (a change another
+    worker is claiming, or one whose progress row a concurrent call is creating, can show up on the
+    next call). The worker calls it again until it returns `false`, at most 50 calls per pass (the
+    next poll goes on from the stored cursor), and again on every poll. A function cannot commit part-way, so each call is
     its own short transaction.
   - The progress row (last org written; the completion mark after the last batch) lives in
     `kill_switch_events_progress` (switch id, last org, done). It holds org ids, so RLS is enabled
@@ -155,7 +158,10 @@ never subscribed, §2.6), is `400 validation_failed`.
     `occurred_at` (an endpoint made later never receives an earlier event). Each listening org gets
     one event and its deliveries, in its own rows; an erased org has no active endpoint and stores
     nothing. The event is `INSERT … ON CONFLICT (org_id, id) DO NOTHING`, and delivery rows are
-    written only for an event this call inserted, so a repeat stores nothing.
+    written only for an event this call inserted, so a repeat stores nothing. An endpoint whose
+    transaction began before the change but committed after the worker passed its org gets no event
+    (it was made concurrently with the change); that is not a lost event. The event's `occurred_at`
+    keeps microseconds, so an `off` and an `on` within one millisecond stay distinct.
   - Lock order: each org's erasure pass comes first (ADR-010 §2.8), orgs in ascending `org_id`, and
     the function takes no `kill_switch_locks` row (neither gate nor hold), so it never holds a
     kill-switch row before an erasure row.
