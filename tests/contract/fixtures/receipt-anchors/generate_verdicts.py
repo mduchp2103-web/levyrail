@@ -75,6 +75,11 @@ case("valid beside revoked anchored: valid", shown(V1, signatures=[entry(REVOKED
 case("retired beside revoked anchored: retired",
      shown(V1, signatures=[entry(REVOKED, V1), entry(RETIRED, V1)]), [True, False],
      "valid_key_retired", 1)
+# invalid_signature, malformed and wrong_issuer rank below unknown_kid (the cap of the rank,
+# moved by one with the anchored result; Python review S7)
+case("invalid then unknown kid: unknown kid",
+     shown(V1, signatures=[{**entry(ACTIVE, V1), "jws": rc.jws.flip_payload_byte(
+         entry(ACTIVE, V1)["jws"])}, entry(UNLISTED, V1)]), [False, False], "unknown_kid", 1)
 case("two revoked anchored signatures over different payloads",
      shown(V1, signatures=[entry(REVOKED, V1),
                            entry(REVOKED, payload(1, verification__status="FAILED"))]),
