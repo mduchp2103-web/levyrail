@@ -31,6 +31,7 @@ describe("the WooCommerce connect switch in render.yaml", () => {
   });
 
   it("is a value the API accepts, and it keeps the routes off", () => {
-    expect(woocommerceConnectEnabled({ [KEY]: "off" })).toBe(false);
+    const committed = blueprint.services.flatMap(withKey)[0]?.value;
+    expect(woocommerceConnectEnabled({ [KEY]: committed })).toBe(false);
   });
 });
