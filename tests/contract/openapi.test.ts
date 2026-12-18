@@ -145,14 +145,22 @@ describe("the OpenAPI document", () => {
     // The one exception of spec §1.4 (ADR-005 §12 item 15): the switch names the client it asks
     // for, and the server accepts only one the session's credential already allows. Exactly this
     // field of exactly this body, and the body names nothing else.
-    const EXCEPTION = "SwitchClientRequest.client_id";
+    const EXCEPTIONS = new Set([
+      "SwitchClientRequest.client_id",
+      // ADR-011c §2 item 2: WooCommerce's own field name; it carries the flow's state, never a principal.
+      "WoocommerceConnectCallback.user_id",
+    ]);
     expect(properties(schemaOf("SwitchClientRequest")).map(([p]) => p)).toEqual(["client_id"]);
+    // The exception cannot carry a real id: the field is exactly the state's form.
+    expect(schemaOf("WoocommerceConnectCallback")).toMatchObject({
+      properties: { user_id: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" } },
+    });
     for (const name of reachableSchemas(
       doc,
       v1.map((o) => o.op.requestBody),
     ))
       for (const [prop] of properties(schemaOf(name)))
-        if (`${name}.${prop}` !== EXCEPTION)
+        if (!EXCEPTIONS.has(`${name}.${prop}`))
           expect(PRINCIPAL, `request body schema ${name}.${prop}`).not.toContain(prop);
   });
 });
