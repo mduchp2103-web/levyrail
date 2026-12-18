@@ -92,7 +92,7 @@ OK (`landing.test.ts:491`, `landing-about-founder.test.ts:25`); the README line 
 | `README.md:5`                  | "Levyrail is a control layer for AI agents."                                                                    | "Levyrail checks what your AI agents actually did, and asks a person first when it matters."                                          |
 | `faq.html:140` and its JSON-LD | "Levyrail is a control layer for AI agents."                                                                    | "Levyrail checks what your AI agents actually did, and asks a person first when it matters."                                          |
 | `about.html:91`                | "a control layer that requires approval before AI agents act and independently verifies what they actually did" | "a service that independently verifies what AI agents actually did, and requires a person's approval before they act when it matters" |
-| `index.html:382` (h3)          | "Add a control layer with a few calls"                                                                          | "Add approval and a receipt with a few calls"                                                                                         |
+| `index.html:386` (h3)          | "Add a control layer with a few calls"                                                                          | "Add approval and a receipt with a few calls"                                                                                         |
 
 The rest of each paragraph stays; the FAQ answer's next sentence ("Before an agent takes a real
 action…") already carries the approval step.
