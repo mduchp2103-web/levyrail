@@ -187,14 +187,14 @@ const DRAFT: ShopifyContentStateObject = {
   blog_id: null,
   status: "draft",
   published_at: null,
-  updated_at: "2026-12-18T10:00:41Z",
+  unpublished_at: "2026-12-18T10:00:41Z",
 };
 const HIDDEN: ShopifyContentStateObject = {
   id: "9001",
   blog_id: "55",
   status: null,
   published_at: null,
-  updated_at: "2026-12-18T10:00:41Z",
+  unpublished_at: "2026-12-18T10:00:41Z",
 };
 const answer = (
   objects: readonly unknown[],
@@ -234,7 +234,10 @@ describe("what a read proves (ADR-020 §3.2)", () => {
 
   it("a time with the shop's offset is judged as its instant and stored in UTC, one spelling", () => {
     // 05:00:41-05:00 is 10:00:41Z: after the token's second
-    const r = judge(productPlan(), answer([{ ...DRAFT, updated_at: "2026-12-18T05:00:41-05:00" }]));
+    const r = judge(
+      productPlan(),
+      answer([{ ...DRAFT, unpublished_at: "2026-12-18T05:00:41-05:00" }]),
+    );
     expect(r.result).toBe("pass");
     expect(r.evidence).toMatchObject({
       object_id: "7001@2026-12-18T10:00:41.000Z",
@@ -243,24 +246,56 @@ describe("what a read proves (ADR-020 §3.2)", () => {
     // 05:00:39-05:00 is before the token
     const before = judge(
       productPlan(),
-      answer([{ ...DRAFT, updated_at: "2026-12-18T05:00:39-05:00" }]),
+      answer([{ ...DRAFT, unpublished_at: "2026-12-18T05:00:39-05:00" }]),
     );
     expect(before.evidence).toMatchObject({ failed: "object_older_than_token" });
   });
 
   it("the time is by the second: the token's second is unknown, an earlier one a mismatch", () => {
-    const same = judge(productPlan(), answer([{ ...DRAFT, updated_at: "2026-12-18T10:00:40Z" }]));
+    const same = judge(
+      productPlan(),
+      answer([{ ...DRAFT, unpublished_at: "2026-12-18T10:00:40Z" }]),
+    );
     expect(same.result).toBe("unknown");
     expect(same.evidence).toMatchObject({ verdict: "unknown", error: "same_second_as_token" });
-    const before = judge(productPlan(), answer([{ ...DRAFT, updated_at: "2026-12-18T10:00:39Z" }]));
+    const before = judge(
+      productPlan(),
+      answer([{ ...DRAFT, unpublished_at: "2026-12-18T10:00:39Z" }]),
+    );
     expect(before.result).toBe("fail");
     expect(before.evidence).toMatchObject({
       verdict: "mismatch",
       failed: "object_older_than_token",
     });
     // hidden long before the undo: proves nothing about it
-    const old = judge(articlePlan(), answer([{ ...HIDDEN, updated_at: "2026-12-01T08:00:00Z" }]));
+    const old = judge(
+      articlePlan(),
+      answer([{ ...HIDDEN, unpublished_at: "2026-12-01T08:00:00Z" }]),
+    );
     expect(old.evidence).toMatchObject({ failed: "object_older_than_token" });
+  });
+
+  it("no unpublish event is unknown no_unpublish_event: a state without its time proves nothing (A2)", () => {
+    for (const [plan, o] of [
+      [productPlan(), { ...DRAFT, unpublished_at: null }],
+      [articlePlan(), { ...HIDDEN, unpublished_at: null }],
+    ] as const) {
+      const r = judge(plan, answer([o]));
+      expect(r.result).toBe("unknown");
+      expect(r.evidence).toMatchObject({
+        verdict: "unknown",
+        error: "no_unpublish_event",
+        object_id: null,
+        last_edited_time: null,
+      });
+    }
+  });
+
+  it("hidden by a person before the token: its event is older, whatever changed since (A2)", () => {
+    // `updated_at` would have moved with a later inventory sync; the event's time does not
+    const r = judge(productPlan(), answer([{ ...DRAFT, unpublished_at: "2026-12-18T09:00:00Z" }]));
+    expect(r.result).toBe("fail");
+    expect(r.evidence).toMatchObject({ verdict: "mismatch", failed: "object_older_than_token" });
   });
 
   it("still published, or a product not draft, is a mismatch on status", () => {
@@ -291,8 +326,10 @@ describe("what a read proves (ADR-020 §3.2)", () => {
     });
     // the wrong object is named before its time is judged
     expect(
-      judge(productPlan(), answer([{ ...DRAFT, id: "7002", updated_at: "2026-12-01T00:00:00Z" }]))
-        .evidence,
+      judge(
+        productPlan(),
+        answer([{ ...DRAFT, id: "7002", unpublished_at: "2026-12-01T00:00:00Z" }]),
+      ).evidence,
     ).toMatchObject({ failed: "wrong_parent" });
     expect(judge(articlePlan(), answer([{ ...HIDDEN, blog_id: "56" }])).evidence).toMatchObject({
       verdict: "mismatch",
@@ -320,8 +357,7 @@ describe("what a read proves (ADR-020 §3.2)", () => {
       [productPlan(), [DRAFT, DRAFT], "two objects"],
       [productPlan(), [{ ...DRAFT, id: 7001 }], "id a number"],
       [productPlan(), [{ ...DRAFT, id: "07001" }], "id with a leading zero"],
-      [productPlan(), [{ ...DRAFT, updated_at: "2026" }], "updated_at not RFC 3339"],
-      [productPlan(), [{ ...DRAFT, updated_at: null }], "updated_at missing"],
+      [productPlan(), [{ ...DRAFT, unpublished_at: "2026" }], "unpublished_at not RFC 3339"],
       [productPlan(), [{ ...DRAFT, published_at: 5 }], "published_at a number"],
       [productPlan(), [{ ...DRAFT, status: null }], "product without status"],
       [productPlan(), [{ ...DRAFT, status: "ACTIVE" }], "status not Shopify's"],
@@ -439,7 +475,7 @@ describe("observe_result (leaving UNKNOWN)", () => {
     expect(await observe({ ...ctx(port(answer([DRAFT])).ports), snapshot: articleSnap() })).toEqual(
       { kind: "inconclusive", code: "no_plan" },
     );
-    const same = port(answer([{ ...DRAFT, updated_at: "2026-12-18T10:00:40Z" }]));
+    const same = port(answer([{ ...DRAFT, unpublished_at: "2026-12-18T10:00:40Z" }]));
     expect(await observe(ctx(same.ports))).toEqual({
       kind: "inconclusive",
       code: "same_second_as_token",

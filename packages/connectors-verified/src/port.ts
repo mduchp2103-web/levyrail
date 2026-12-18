@@ -154,10 +154,14 @@ export interface ShopifyContentReadParams {
 }
 
 /**
- * ADR-020 §3.2: a Shopify product or article read **by id** for an undo, as the port normalises it
- * from `products/{id}.json` or `blogs/{blog_id}/articles/{id}.json`. Its state and times only: no
- * title, handle, body or image. Unlike `ShopifyContentObject`, `published_at` is given as Shopify
- * gives it, a future time (a scheduled publication) included: scheduled is not unpublished.
+ * ADR-020 §3.2 and amendment A2: a Shopify product or article read **by id** for an undo, as the
+ * port normalises it from `products/{id}.json` or `blogs/{blog_id}/articles/{id}.json`, with the
+ * time of its latest `unpublished` event (the object's events with `verb=unpublished`, `limit=250`,
+ * followed to the end of the `Link` header, with no lower time bound; a list not read to the end
+ * is `unavailable`, never "no event"). Its state and times only: no title, handle, body or
+ * image. Unlike `ShopifyContentObject`, `published_at` is given as Shopify gives it, a future time
+ * (a scheduled publication) included: scheduled is not unpublished. Every time is in UTC (`Z`), in
+ * one canonical form, parsed once by the port.
  */
 export interface ShopifyContentStateObject {
   /** Digits, as Shopify's id. */
@@ -168,8 +172,11 @@ export interface ShopifyContentStateObject {
   readonly status: string | null;
   /** RFC 3339, or `null` when not published. */
   readonly published_at: string | null;
-  /** RFC 3339: when the object last changed (Shopify's resolution is the second). */
-  readonly updated_at: string;
+  /**
+   * RFC 3339: the time of the latest `unpublished` event of this object, or `null` when Shopify
+   * lists none (A2). Not `updated_at`, which moves on any change.
+   */
+  readonly unpublished_at: string | null;
 }
 
 export interface ShopifyContentStateReadParams {

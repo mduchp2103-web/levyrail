@@ -161,10 +161,10 @@ const evidence = (
   // (ADR-020 §3.2, migration 0148), so it never takes its original's key.
   // Shopify gives times with the shop's offset: one instant has one spelling here, in UTC, so the
   // key and the receipt's time (`Z` only) never depend on the shop's zone.
-  object_id: o === null ? null : `${o.id}@${utc(o.updated_at)}`,
+  object_id: o === null || o.unpublished_at === null ? null : `${o.id}@${utc(o.unpublished_at)}`,
   object_status:
     o === null ? null : (o.status ?? (o.published_at === null ? "hidden" : "published")),
-  last_edited_time: o === null ? null : utc(o.updated_at),
+  last_edited_time: o === null || o.unpublished_at === null ? null : utc(o.unpublished_at),
   failed: extra.failed ?? null,
   error: extra.error ?? null,
 });
@@ -194,19 +194,21 @@ const validPlan = (
 const wellFormed = (o: ShopifyContentStateObject, kind: Kind): boolean =>
   typeof o.id === "string" &&
   DIGITS.test(o.id) &&
-  isTime(o.updated_at) &&
+  (o.unpublished_at === null || isTime(o.unpublished_at)) &&
   (o.published_at === null || isTime(o.published_at)) &&
   (kind === "product"
     ? typeof o.status === "string" && PRODUCT_STATUS.includes(o.status) && o.blog_id === null
     : o.status === null && typeof o.blog_id === "string" && DIGITS.test(o.blog_id));
 
 /**
- * What a read by id proves about THIS undo (ADR-020 §3.2, hard rule 6): it is the payload's object
- * (and blog), it is not published (`published_at` null; a product is also `draft`), and it changed
- * **after the undo's token, by the second** (`updated_at`). An object already hidden before the
- * token is `object_older_than_token`: it proves nothing about this undo. The same second as the
- * token is `unknown` / `same_second_as_token`, as F1 §4a.1. The verdict and reason codes are those
- * of the forward judges. No answer, no object or a broken answer is `unknown`, never a fail.
+ * What a read by id proves about THIS undo (ADR-020 §3.2, amendment A2, hard rule 6): it is the
+ * payload's object (and blog), it is not published (`published_at` null; a product is also
+ * `draft`), and Shopify recorded its `unpublished` event **after the undo's token, by the second**.
+ * `updated_at` is not used: it moves on any change, so an object hidden by a person before the token
+ * and touched later would pass. No such event is `unknown` / `no_unpublish_event` (missing
+ * evidence); an event before the token is `object_older_than_token`; the token's own second is
+ * `unknown` / `same_second_as_token`, as F1 §4a.1. The other verdict and reason codes are those of
+ * the forward judges. No answer, no object or a broken answer is `unknown`, never a fail.
  */
 export function judgeShopifyUnpublished(
   params: unknown,
@@ -238,8 +240,9 @@ export function judgeShopifyUnpublished(
   if (p.kind === "article" && o.blog_id !== p.blog_id) return mismatch("wrong_parent");
   if (o.published_at !== null) return mismatch("status");
   if (p.kind === "product" && o.status !== "draft") return mismatch("status");
-  const updated = second(o.updated_at);
-  if (updated < token) return mismatch("object_older_than_token");
-  if (updated === token) return unknown("same_second_as_token", o);
+  if (o.unpublished_at === null) return unknown("no_unpublish_event", o);
+  const unpublished = second(o.unpublished_at);
+  if (unpublished < token) return mismatch("object_older_than_token");
+  if (unpublished === token) return unknown("same_second_as_token", o);
   return { result: "pass", evidence: evidence("pass", o) };
 }

@@ -369,6 +369,9 @@ const ConnectorReadEvidence = z
         "clock_skew",
         // ADR-029 §2.2: the verifier bot holds a write permission in the channel, so it is not read with
         "credential_can_write",
+        // ADR-020 amendment A2: the object is unpublished, but Shopify recorded no unpublish of it
+        // after the undo's token, so nothing proves this undo did it
+        "no_unpublish_event",
         "unrecognised",
       ])
       .nullable(),
