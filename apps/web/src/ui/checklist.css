@@ -1,0 +1,90 @@
+/* Checklist.tsx: the Overview's setup card. Tokens only. */
+.lr-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-3);
+  padding: var(--lr-space-5);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+}
+.lr-checklist-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--lr-space-3);
+}
+.lr-checklist-title.lr-checklist-title {
+  margin: 0;
+  font-size: var(--lr-text-md);
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-checklist-count.lr-checklist-count {
+  margin: 0;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lr-checklist-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+}
+.lr-checklist-track {
+  fill: var(--lr-color-surface-sunken);
+}
+.lr-checklist-fill {
+  fill: var(--lr-color-accent);
+}
+.lr-checklist-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lr-checklist-step {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  min-height: var(--lr-tap-target);
+  padding-block: var(--lr-space-2);
+  border-top: 1px solid var(--lr-color-border);
+}
+.lr-checklist-step:first-child {
+  border-top: 0;
+}
+.lr-checklist-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--lr-color-border-strong);
+  border-radius: var(--lr-radius-full);
+}
+.lr-checklist-step[data-done] .lr-checklist-mark {
+  border-color: var(--lr-color-success);
+  background: var(--lr-color-success);
+  color: var(--lr-color-on-accent);
+}
+.lr-checklist-mark svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lr-checklist-label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--lr-text-sm);
+}
+.lr-checklist-step[data-done] .lr-checklist-label {
+  color: var(--lr-color-text-muted);
+}
+.lr-checklist-step[data-next] .lr-checklist-label {
+  font-weight: var(--lr-weight-semibold);
+}
+.lr-checklist-action {
+  flex: none;
+}

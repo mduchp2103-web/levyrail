@@ -57,7 +57,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_TEXT = /^[\x20-\x7e]{1,255}$/;
 
 /** A parameter refused before anything is sent. */
-class ParameterError extends Error {}
+export class ParameterError extends Error {}
 
 const text = (v: unknown, name: string): string => {
   if (typeof v !== "string") throw new ParameterError(`${name} must be text, not a ${typeof v}`);

@@ -23,11 +23,14 @@ afterAll(async () => {
 });
 
 describe("the n8n build", () => {
-  it("the manifest names one node and one credential, and the package is a community node", () => {
+  it("the manifest names its nodes and one credential, and the package is a community node", () => {
     expect(pkg.keywords).toContain("n8n-community-node-package");
     expect(pkg.n8n).toEqual({
       n8nNodesApiVersion: 1,
-      nodes: ["dist/nodes/Levyrail/Levyrail.node.js"],
+      nodes: [
+        "dist/nodes/Levyrail/Levyrail.node.js",
+        "dist/nodes/LevyrailConnector/LevyrailConnector.node.js",
+      ],
       credentials: ["dist/credentials/LevyrailApi.credentials.js"],
     });
     expect(
