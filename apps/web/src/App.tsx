@@ -45,7 +45,9 @@ import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
-import { Link, navigate, usePath } from "./router.js";
+import { go, Link, navigate, usePath } from "./router.js";
+import { type NavItem, type NavSection, Sidebar } from "./ui/Sidebar.js";
+import { TopBar } from "./ui/TopBar.js";
 import { AuthFrame, Logo } from "./AuthFrame.js";
 import { OAuthSignIn, prefetchProviders } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
@@ -440,131 +442,95 @@ export function App({ client, humanCheck }: AppProps) {
       >
         Skip to content
       </a>
-      <div className="shell">
-        <header>
-          <Link to="/" current={false}>
-            <Logo size={28} />
-            Levyrail
-          </Link>
-          {/* On a phone the account line is in the drawer: the closed header still names the client
-              this session acts for (spec §6.3a). A wider screen shows it in the account line. */}
-          <span className="current-client">{session.org.name}</span>
-          {/* On a phone the sections open from here (styles.css hides it on a wider screen). */}
-          <button
-            type="button"
-            className="menu-toggle"
-            ref={menu.button}
-            aria-label="Menu"
-            aria-expanded={menu.open}
-            aria-controls="sections"
-            onClick={menu.toggle}
-          >
-            <span aria-hidden="true">{menu.open ? "✕" : "☰"}</span>
-          </button>
-          <nav
-            id="sections"
-            ref={menu.nav}
-            data-open={menu.open || undefined}
+      <div className="lr-app lr-app--banner">
+        {/* The sections, the workspace, the ☰ and the account in one banner (C12's Sidebar and
+            TopBar). From 960px the Sidebar is the column on the left and the TopBar runs above
+            the page; below, the column is the drawer the ☰ opens. One Sidebar in the page, so
+            every link is there once. */}
+        <header className="lr-app-banner">
+          <div
+            className="lr-app-side"
+            ref={(el) => {
+              menu.nav.current = el;
+            }}
             onClick={menu.chosen}
           >
-            {/* The sections in groups (IA, #278 7744164532). A group with no live page is left
-                out (Clients has none yet); a page joins its group behind its flag. Paths and
-                names are the pages' own, so bookmarks keep working. */}
-            <NavGroup id="overview" label="Overview">
-              <li>
-                <Link to="/start">Get started</Link>
-              </li>
-              {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
-                <li>
-                  <Link to="/install">Install</Link>
-                </li>
-              )}
-            </NavGroup>
-            <NavGroup id="activity" label="Activity">
-              <li>
-                <Link to="/">Approvals</Link>
-              </li>
-            </NavGroup>
-            <NavGroup id="agents" label="Agents">
-              <li>
-                <Link to="/policy">Policy</Link>
-              </li>
-              <li>
-                <Link to="/budget">Budget</Link>
-              </li>
-              <li>
-                <Link to={WALLETS_PATH}>Wallets</Link>
-              </li>
-              {verifiedRateOn() && (
-                <li>
-                  <Link to={VERIFIED_RATE_PAGE}>Verified rate</Link>
-                </li>
-              )}
-            </NavGroup>
-            <NavGroup id="connections" label="Connections">
-              <li>
-                <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
-              </li>
-            </NavGroup>
-            <NavGroup id="reports" label="Reports">
-              <li>
-                <Link to={REPORT_PATH}>Report</Link>
-              </li>
-            </NavGroup>
-            <NavGroup id="settings" label="Settings">
-              <li>
-                <Link to="/keys">API keys</Link>
-              </li>
-              {membersOn() && (
-                <li>
-                  <Link to={MEMBERS_PATH}>Members</Link>
-                </li>
-              )}
-              {webhooksOn() && (
-                <li>
-                  <Link to={WEBHOOKS_PATH}>Webhooks</Link>
-                </li>
-              )}
-            </NavGroup>
-            {/* One click from every page: the switch itself keeps its own confirmation. */}
-            <p className="nav-pinned">
-              <Link to="/usage">Usage and kill switch</Link>
-            </p>
-          </nav>
-          {/* On a phone, the dim layer behind the open drawer: a tap on it closes the drawer and
-              goes no further (styles.css shows it only there). */}
-          {menu.open && <div className="menu-scrim" aria-hidden="true" onClick={menu.dismiss} />}
-          <div className="account">
-            <span>
-              Signed in as {session.user.email} · {session.org.name}
-            </span>
-            {/* Keyed by org: after a switch the list is read again for the new session. */}
-            <ClientPicker
-              key={session.org.id}
-              api={screens}
-              current={session.org.id}
-              onSwitched={(next) => {
-                focusAfterSwitch.current = session.org.id;
-                signedIn(next);
+            <Sidebar
+              id="sections"
+              brand={
+                <Link to="/" current={false} className="lr-brand">
+                  <Logo size={28} />
+                  <span className="lr-brand-name">Levyrail</span>
+                </Link>
+              }
+              sections={navSections(path)}
+              pinned={{
+                href: "/usage",
+                label: "Usage and kill switch",
+                current: path === "/usage",
               }}
-              onUnknown={() => {
-                focusAfterSwitch.current = session.org.id;
-                load(true);
+              onNavigate={(href, e) => {
+                e.preventDefault();
+                go(href);
               }}
+              footer={
+                <div className="account">
+                  <span>
+                    Signed in as {session.user.email} · {session.org.name}
+                  </span>
+                  {/* Keyed by org: after a switch the list is read again for the new session. */}
+                  <ClientPicker
+                    key={session.org.id}
+                    api={screens}
+                    current={session.org.id}
+                    onSwitched={(next) => {
+                      focusAfterSwitch.current = session.org.id;
+                      signedIn(next);
+                    }}
+                    onUnknown={() => {
+                      focusAfterSwitch.current = session.org.id;
+                      load(true);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="sign-out"
+                    ref={menu.after}
+                    onClick={() => void signOut()}
+                  >
+                    Sign out
+                  </button>
+                </div>
+              }
             />
-            <button
-              type="button"
-              className="sign-out"
-              ref={menu.after}
-              onClick={() => void signOut()}
-            >
-              Sign out
-            </button>
           </div>
-          {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
+          <div
+            className="lr-app-top"
+            ref={(el) => {
+              // The ☰ is the TopBar's button: the menu's focus ring and Esc reach it here.
+              menu.button.current = el?.querySelector<HTMLButtonElement>(".lr-topbar-menu") ?? null;
+            }}
+          >
+            <TopBar
+              menu={{ open: menu.open, onToggle: menu.toggle, controls: "sections" }}
+              /* On a phone the account line is in the drawer: the closed bar still names the
+                 client this session acts for (spec §6.3a). */
+              switcher={<span className="current-client">{session.org.name}</span>}
+            />
+            {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
+          </div>
         </header>
+        {/* On a phone, the dim layer behind the open drawer: a tap on it closes the drawer and
+            goes no further (styles.css shows it only there). */}
+        {menu.open && <div className="menu-scrim" aria-hidden="true" onClick={menu.dismiss} />}
         {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
-        <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
+        <main
+          key={`${session.org.id}:${session.user.id}`}
+          id="main"
+          tabIndex={-1}
+          ref={main}
+          className="lr-app-content lr-app-page"
+        >
           {page}
         </main>
       </div>
@@ -665,14 +631,49 @@ function route(
   );
 }
 
-/** One group of the sidebar: a list named by its label, shown above it where there is room. */
-function NavGroup({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  return (
-    <div className="nav-group">
-      <p className="nav-group-label" id={`nav-${id}`}>
-        {label}
-      </p>
-      <ul aria-labelledby={`nav-${id}`}>{children}</ul>
-    </div>
-  );
+/**
+ * The sections in groups (IA, #278 7744164532). A group with no live page is left out (Clients has
+ * none yet); a page joins its group behind its flag. Paths and names are the pages' own, so
+ * bookmarks keep working.
+ */
+function navSections(path: string): NavSection[] {
+  const item = (href: string, label: string): NavItem => ({ href, label, current: path === href });
+  const groups: { id: string; label: string; items: (NavItem | false)[] }[] = [
+    {
+      id: "overview",
+      label: "Overview",
+      items: [
+        item("/start", "Get started"),
+        mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
+          item("/install", "Install"),
+      ],
+    },
+    { id: "activity", label: "Activity", items: [item("/", "Approvals")] },
+    {
+      id: "agents",
+      label: "Agents",
+      items: [
+        item("/policy", "Policy"),
+        item("/budget", "Budget"),
+        item(WALLETS_PATH, "Wallets"),
+        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate"),
+      ],
+    },
+    { id: "connections", label: "Connections", items: [item(NOTIFICATIONS_PATH, "Notifications")] },
+    { id: "reports", label: "Reports", items: [item(REPORT_PATH, "Report")] },
+    {
+      id: "settings",
+      label: "Settings",
+      items: [
+        item("/keys", "API keys"),
+        membersOn() && item(MEMBERS_PATH, "Members"),
+        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks"),
+      ],
+    },
+  ];
+  return groups.map((g) => ({
+    id: g.id,
+    label: g.label,
+    items: g.items.filter((i): i is NavItem => i !== false),
+  }));
 }

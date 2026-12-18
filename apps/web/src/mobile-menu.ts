@@ -38,13 +38,13 @@ export function useMobileMenu(path: string) {
 
   useEffect(() => {
     if (!open) return;
-    nav.current?.querySelector<HTMLElement>("a")?.focus();
+    nav.current?.querySelector<HTMLElement>("nav a")?.focus();
     // The keyboard goes ☰ → the sections → Sign out → ☰; the rest of the header is under the
     // backdrop while the drawer is open.
     const ring = () =>
       [
         button.current,
-        ...(nav.current?.querySelectorAll<HTMLElement>("a") ?? []),
+        ...(nav.current?.querySelectorAll<HTMLElement>("nav a") ?? []),
         after.current,
       ].filter((el): el is HTMLElement => el !== null);
     const onKey = (e: KeyboardEvent) => {
