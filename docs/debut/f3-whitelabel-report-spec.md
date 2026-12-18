@@ -1,7 +1,8 @@
 # Debut feature 3: white-label report
 
-Status: **founder decisions recorded (§8, 5 Dec 2026; item 5: 18 Dec 2026).** Owner: C2 (web, the settings
-screen, the printable page). The read behind it is C1's (database) and its route and contract are
+Status: **founder decisions recorded (§8, 5 Dec 2026; items 5 and 6: 18 Dec 2026).** Owner: C2
+(web, the settings screen, the printable page); the client version's wave-2 changes (§2 items 6
+and 7) are C8's. The read behind it is C1's (database) and its route and contract are
 C3's. No code before this spec is agreed and not before the staging check of 7 Dec (founder,
 #278 7425398621), hard rule 8.
 
