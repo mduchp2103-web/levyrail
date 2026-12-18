@@ -1,0 +1,171 @@
+/* WorkspaceSwitcher.tsx. Tokens only; two classes where styles.css styles every button. */
+.lr-switcher {
+  position: relative;
+  min-width: 0;
+}
+.lr-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--lr-radius-sm);
+  background: var(--lr-color-accent-soft);
+  color: var(--lr-color-accent);
+  border: 1px solid var(--lr-color-accent-border);
+  font-size: var(--lr-text-xs);
+  font-weight: var(--lr-weight-bold);
+  line-height: 1;
+}
+.lr-switcher-button.lr-switcher-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lr-space-2);
+  max-width: 100%;
+  min-height: var(--lr-tap-target);
+  padding: 0 var(--lr-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--lr-radius-md);
+  background: transparent;
+  color: var(--lr-color-text);
+  font: var(--lr-weight-semibold) var(--lr-text-sm) / 1.2 var(--lr-font-sans);
+}
+@media (hover: hover) {
+  .lr-switcher-button.lr-switcher-button:hover {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+}
+.lr-switcher-button.lr-switcher-button[aria-expanded="true"] {
+  background: var(--lr-color-surface-sunken);
+}
+.lr-switcher-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lr-switcher-panel {
+  position: absolute;
+  top: calc(100% + var(--lr-space-1));
+  left: 0;
+  z-index: var(--lr-z-overlay);
+  width: 300px;
+  max-height: min(420px, 70dvh);
+  overflow-y: auto;
+  padding: var(--lr-space-1);
+  background: var(--lr-color-surface);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  box-shadow: var(--lr-shadow-lg);
+  animation: lr-switcher-in var(--lr-duration-normal) var(--lr-ease-enter);
+}
+.lr-switcher-panel[hidden] {
+  display: none;
+}
+@keyframes lr-switcher-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+/* A phone: the panel across the bottom of the screen, clear of the home bar. */
+@media (max-width: 640px) {
+  .lr-switcher-panel {
+    position: fixed;
+    top: auto;
+    right: var(--lr-space-2);
+    bottom: calc(var(--lr-space-2) + env(safe-area-inset-bottom));
+    left: var(--lr-space-2);
+    width: auto;
+  }
+}
+.lr-switcher-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lr-switcher-option.lr-switcher-option {
+  display: flex;
+  align-items: center;
+  gap: var(--lr-space-3);
+  width: 100%;
+  min-height: var(--lr-tap-target);
+  padding: var(--lr-space-2);
+  border: 0;
+  border-radius: var(--lr-radius-md);
+  background: transparent;
+  color: var(--lr-color-text);
+  font: var(--lr-weight-medium) var(--lr-text-sm) / 1.3 var(--lr-font-sans);
+  text-align: left;
+}
+@media (hover: hover) {
+  .lr-switcher-option.lr-switcher-option:hover {
+    background: var(--lr-color-surface-sunken);
+    color: var(--lr-color-text);
+  }
+}
+.lr-switcher-button.lr-switcher-button:focus-visible,
+.lr-switcher-option.lr-switcher-option:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--lr-ring);
+}
+.lr-switcher-option[aria-current="true"] {
+  color: var(--lr-color-accent);
+}
+.lr-switcher-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.lr-switcher-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lr-switcher-detail {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-xs);
+  font-weight: var(--lr-weight-regular);
+}
+.lr-switcher-foot {
+  margin-top: var(--lr-space-1);
+  padding: var(--lr-space-2);
+  border-top: 1px solid var(--lr-color-border);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lr-switcher-panel {
+    animation: none;
+  }
+}
+/* In the Sidebar's workspace slot: the full column, the name filling it, the chevron at the end. */
+.lr-sidebar-workspace .lr-switcher-button.lr-switcher-button {
+  width: 100%;
+  border-color: var(--lr-color-border);
+}
+.lr-sidebar-workspace .lr-switcher-name {
+  flex: 1;
+  text-align: left;
+}
+/* The rail (960–1099 px): the avatar alone; the name stays the button's, only visually hidden.
+   The panel opens beside the rail, not inside it. */
+@media (min-width: 960px) and (max-width: 1099px) {
+  .lr-app-side .lr-switcher-button.lr-switcher-button {
+    justify-content: center;
+    padding: 0;
+  }
+  .lr-app-side .lr-switcher-name,
+  .lr-app-side .lr-switcher-button > svg {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lr-app-side .lr-switcher-panel {
+    top: 0;
+    left: calc(100% + var(--lr-space-2));
+  }
+}
