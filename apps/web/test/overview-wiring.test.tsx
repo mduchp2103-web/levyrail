@@ -61,7 +61,7 @@ function open(path: string, account: "a" | "b") {
 }
 
 describe("Overview, the home page", () => {
-  it("flag on: the first link of its group, the page, its title and the workspace's actions", async () => {
+  it("the first link of its group, the page, its title and the workspace's actions", async () => {
     open("/overview", "a");
     await screen.findByRole("heading", { name: "Overview", level: 1 });
     const link = screen.getByRole("link", { name: "Overview" });
