@@ -249,14 +249,15 @@ const accountColumns = {
   allowed_object_ids: connectorAccounts.allowedObjectIds,
 };
 
-/** The providers of which an org holds one live account per host: a site, a guild, a tenant. */
-const PER_HOST: readonly ConnectorProvider[] = ["search_console", "discord", "teams"];
+/** The providers of which an org holds one live account per host: a site, a guild, a tenant, a store. */
+const PER_HOST: readonly ConnectorProvider[] = ["search_console", "discord", "teams", "woocommerce"];
 
 /**
  * The live account of `orgId` at `provider`, or null. `tx` is inside `withOrg(orgId)`. For
- * `search_console` an org has one account per site, and for `discord` and `teams` one per guild
- * or tenant: `host` (the canonical site URL, the guild id, the tenant id) selects it, and without
- * it the answer is null. Every other provider ignores `host`.
+ * `search_console` an org has one account per site, for `discord` and `teams` one per guild
+ * or tenant, and for `woocommerce` one per store: `host` (the canonical site URL, the guild id, the
+ * tenant id, the store's host name) selects it, and without it the answer is null. Every other
+ * provider ignores `host`.
  */
 export async function connectorAccountFor(
   tx: Db,
