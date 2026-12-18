@@ -24,8 +24,9 @@ function rule(selector: string): string | null {
 
 describe("UX pass, part 2", () => {
   it("navigation links are 44px touch targets", () => {
-    expect(rule("header nav a")).toMatch(/min-height:\s*44px/);
-    expect(rule("header > a:first-child")).toMatch(/min-height:\s*44px/);
+    const shell = file("src/ui/shell.css");
+    expect(shell).toMatch(/\n\.lr-nav-link\.lr-nav-link \{[^}]*min-height: var\(--lr-tap-target\)/);
+    expect(shell).toMatch(/\n\.lr-brand\.lr-brand \{[^}]*min-height: var\(--lr-tap-target\)/);
   });
 
   it("table cells keep numbers whole: a wide table scrolls instead of breaking amounts", () => {

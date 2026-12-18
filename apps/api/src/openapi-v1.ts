@@ -251,6 +251,8 @@ const RESPONSES = {
   WebhookDeliveryList: api.WebhookDeliveryList,
   PublicOutcomeCounts: api.PublicOutcomeCounts,
   PublicMetricsResponse: api.PublicMetricsResponse,
+  AgentVerifiedRate: api.AgentVerifiedRate,
+  VerifiedRateResponse: api.VerifiedRateResponse,
   PlanReservationAccepted: api.PlanReservationAccepted,
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
@@ -263,6 +265,7 @@ const QUERIES = {
   ReportQuery: api.ReportQuery,
   ListWebhookDeliveriesQuery: api.ListWebhookDeliveriesQuery,
   OAuthCallbackQuery: api.OAuthCallbackQuery,
+  VerifiedRateQuery: api.VerifiedRateQuery,
 };
 
 /**
@@ -464,7 +467,7 @@ const idempotencyKey = {
   in: "header",
   required: true,
   description:
-    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2).',
+    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed.',
   schema: { type: "string", pattern: IDEMPOTENCY_KEY_PATTERN, maxLength: 512 },
 };
 const csrfToken = (required: boolean) => ({
@@ -1067,6 +1070,22 @@ const DEFS: readonly Def[] = [
       "404": "not_found (generic body: another org's user, a user with no person, or no such id)",
       "409": "last_owner (no active owner would be left; nothing was written)",
     },
+  },
+  // ADR-016: each agent's verified rate over a window (spec §4.18). Session only, a read with no
+  // CSRF; an agent can never read its own rate. Every agent of the session's org, in one answer.
+  {
+    method: "get",
+    path: "/v1/agents/verified-rate",
+    id: "getAgentVerifiedRates",
+    status: "implemented",
+    summary:
+      "Each agent's verified rate over a window, with its counts; never a trust score (session; spec §4.18; ADR-016)",
+    credential: "session",
+    audience: "dashboard",
+    query: "VerifiedRateQuery",
+    forbiddenCodes:
+      "wrong_principal_kind (an agent key), session_required (a person's key) or account_locked",
+    ok: [["200", "Every agent of the session's org, by name", "VerifiedRateResponse"]],
   },
   // ADR-028 §2.6: outbound webhook endpoints and their deliveries (spec §4.19). An endpoint never
   // changes except `active`: no route edits or deletes one. Nothing here returns a body sent to a

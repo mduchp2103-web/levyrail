@@ -314,7 +314,7 @@ describe("the usage page does not hide the alerts for good behind a read that ne
         ...fake,
         getUsage: () => new Promise<never>(() => undefined), // never answers
       };
-      render(<UsageAndSwitch api={api} alerts={api} settleMs={20} />);
+      render(<UsageAndSwitch api={api} alerts={api} settleMs={250} />);
       await act(async () => {
         await new Promise((r) => setTimeout(r, 0));
       });

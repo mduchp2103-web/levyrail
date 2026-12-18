@@ -16,6 +16,10 @@ export const CONNECTOR_READ_ERRORS = [
   // docs/connectors/discord.md §5: the shared verifier bot holds a write permission in the channel,
   // so the port does not read with it; never a pass
   "credential_can_write",
+  // docs/connectors/woocommerce.md §3: the parent the read starts from does not exist (a refund's
+  // order), so no refund can be looked up; unknown, never a pass. A reported id does not change
+  // that, so the receipt says the same with or without one (issue #1697)
+  "item_not_found",
 ] as const;
 export type ConnectorReadError = (typeof CONNECTOR_READ_ERRORS)[number];
 
@@ -298,6 +302,30 @@ export interface WebflowItemReadParams {
 }
 
 /**
+ * A Mailchimp campaign as the port normalises it (docs/connectors/mailchimp.md §4): only the five
+ * fields the checks use. `data_center` is the one of the ACCOUNT ROW the port read from (never a
+ * value of the answer), so it names where the campaign was found. `subject_line` and `list_id` are
+ * null when Mailchimp gives none (a campaign with no recipients yet has no `list_id`).
+ */
+export interface MailchimpCampaignObject {
+  readonly id: string;
+  readonly data_center: string;
+  /** Mailchimp's status, lower case (`save` is a draft; to check). */
+  readonly status: string;
+  /** RFC 3339 with an offset, to the second. */
+  readonly create_time: string;
+  readonly subject_line: string | null;
+  readonly list_id: string | null;
+}
+
+export interface MailchimpCampaignReadParams {
+  readonly provider: "mailchimp";
+  /** The audience the proposal names (it is on the account's stored list, checked by prepare and the port). */
+  readonly list_id: string;
+  readonly subject_line: string;
+}
+
+/**
  * A Search Console sitemap as the port normalises it from
  * `GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}` (F1b §3.2). The times are RFC 3339 as
  * Google writes them, or null when Google gives none. `errors` and `warnings` are Google's int64
@@ -330,8 +358,10 @@ export interface SearchConsoleSitemapReadParams {
  * is not trusted, so the judge corrects the object's time by the store's offset, `Date − sent_at`:
  * the store writes `Date` after the request was sent and before the answer arrived, so reading the
  * offset from the arrival would credit the store with the read's own latency (spec §4). An order
- * the store does not have is an `ok` read with no objects (`item_not_found`, or
- * `reported_not_in_payment` when an id was reported); the order's currency is carried by each refund.
+ * the store does not have is an `unavailable` read with code `item_not_found`, whether or not an id
+ * was reported; a reported refund that is not this order's (a `404` of the refund's own path) is an
+ * `ok` read with no objects, which the judge says is `reported_not_in_payment`. The order's currency
+ * is carried by each refund.
  */
 export interface WooRefundObject {
   readonly id: string;
@@ -445,6 +475,18 @@ export interface DiscordReadRequest {
   readonly action_id: string;
 }
 /**
+ * `GET /3.0/campaigns/{reported id}?fields=…` of `<data center>.api.mailchimp.com`
+ * (docs/connectors/mailchimp.md §4, §5): one campaign, or none on a `404`. The host is built by the
+ * port from the data center stored on the account row, never from the plan or an answer; no reported
+ * id, no call.
+ */
+export interface MailchimpReadRequest {
+  readonly provider: "mailchimp";
+  readonly operation: "campaign";
+  readonly params: MailchimpCampaignReadParams;
+  readonly action_id: string;
+}
+/**
  * `GET /v2/collections/{collection}/items/{item}/live` of `api.webflow.com` (F1b §2): one item, or
  * none when Webflow answers `404` (the item is not live in that collection).
  */
@@ -491,8 +533,8 @@ export interface WooProductReadRequest {
   readonly params: WooProductReadParams;
   readonly action_id: string;
 }
-// `BlueskyReadRequest`, `WooRefundReadRequest` and `WooProductReadRequest` join this union in the PR that gives the worker
-// its read: until then the worker's exhaustive switch over the providers has no case for them.
+// `BlueskyReadRequest` joins this union in the PR that gives the worker its read: until then the
+// worker's exhaustive switch over the providers has no case for it.
 export type ConnectorReadRequest =
   | StripeReadRequest
   | ShopifyReadRequest
@@ -503,7 +545,10 @@ export type ConnectorReadRequest =
   | DiscordReadRequest
   | TeamsReadRequest
   | WebflowReadRequest
-  | SearchConsoleReadRequest;
+  | MailchimpReadRequest
+  | SearchConsoleReadRequest
+  | WooRefundReadRequest
+  | WooProductReadRequest;
 
 export type ConnectorRead<O = StripeRefundObject> =
   | {
@@ -537,6 +582,7 @@ export interface ConnectorPort {
   (req: BlueskyReadRequest): Promise<ConnectorRead<BlueskyPostObject>>;
   (req: TeamsReadRequest): Promise<ConnectorRead<TeamsMessageObject>>;
   (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
+  (req: MailchimpReadRequest): Promise<ConnectorRead<MailchimpCampaignObject>>;
   (req: SearchConsoleReadRequest): Promise<ConnectorRead<SearchConsoleSitemapObject>>;
   (req: WooRefundReadRequest): Promise<ConnectorRead<WooRefundObject>>;
   (req: WooProductReadRequest): Promise<ConnectorRead<WooProductObject>>;

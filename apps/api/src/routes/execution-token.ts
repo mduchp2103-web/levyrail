@@ -1,7 +1,7 @@
 // LEV-012 A5b (docs/api-spec-v1.md §4.2; ADR-007 §2.3): `POST /v1/actions/{id}/execution-token`.
 // The server builds the token (packages/actions-core/execution-token), the database stores only
 // its sha256 and enforces "one token per action, ever". The key never leaves the environment.
-import { type ProblemCode, parseIdempotencyKey, uuidv7 } from "@levyrail/contracts";
+import { type ProblemCode, parseAgentIdempotencyKey, uuidv7 } from "@levyrail/contracts";
 import { ExecutionTokenRequest, type ExecutionTokenResponse } from "@levyrail/contracts/api";
 import { TokenKeyError, mintExecutionToken } from "@levyrail/actions-core";
 import {
@@ -42,7 +42,7 @@ export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void
     const id = c.req.param("id");
     const body = await parseBody(c, ExecutionTokenRequest, {});
     if (body instanceof Response) return body;
-    const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
+    const idem = parseAgentIdempotencyKey(c.req.header("Idempotency-Key"));
     if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);
     if (!UUID.test(id)) return notFound();
     // Without signing keys no token can be built: nothing is written, the caller may retry.

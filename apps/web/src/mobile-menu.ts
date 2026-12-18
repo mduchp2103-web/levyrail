@@ -1,7 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-/** The width at and below which the sections hide behind the ☰ button (styles.css, same value). */
-export const PHONE = "(max-width: 640px)";
+/** The width at and below which the sections hide behind the ☰ button (styles.css and C12's shell.css). */
+export const PHONE = "(max-width: 959px)";
+
+/**
+ * Whether the window is phone-width (`PHONE`): the account then sits at the drawer's foot, and
+ * from 960px in the TopBar. Without `matchMedia` (a test's DOM) it counts as a phone, as before.
+ */
+export function usePhone(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      if (typeof window.matchMedia !== "function") return () => undefined;
+      const query = window.matchMedia(PHONE);
+      query.addEventListener("change", changed);
+      return () => {
+        query.removeEventListener("change", changed);
+      };
+    },
+    () => typeof window.matchMedia !== "function" || window.matchMedia(PHONE).matches,
+  );
+}
 
 /**
  * The ☰ menu of a narrow screen (Đức 7619947422 item 2). Open, it keeps the keyboard between the
@@ -38,15 +56,20 @@ export function useMobileMenu(path: string) {
 
   useEffect(() => {
     if (!open) return;
-    nav.current?.querySelector<HTMLElement>("a")?.focus();
-    // The keyboard goes ☰ → the sections → Sign out → ☰; the rest of the header is under the
-    // backdrop while the drawer is open.
-    const ring = () =>
-      [
-        button.current,
-        ...(nav.current?.querySelectorAll<HTMLElement>("a") ?? []),
-        after.current,
-      ].filter((el): el is HTMLElement => el !== null);
+    nav.current?.querySelector<HTMLElement>("nav a")?.focus();
+    // The keyboard goes ☰ → the sections → the foot's controls (Clients, …) → Sign out → ☰, in
+    // the drawer's order; the rest of the header is under the backdrop while the drawer is open.
+    const ring = () => [
+      ...new Set(
+        [
+          button.current,
+          ...(nav.current?.querySelectorAll<HTMLElement>(
+            "nav a, .lr-sidebar-foot :is(a, button, select):not([disabled])",
+          ) ?? []),
+          after.current,
+        ].filter((el): el is HTMLElement => el !== null),
+      ),
+    ];
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();

@@ -51,7 +51,7 @@ function show(account: "a" | "b") {
 }
 
 const GROUPS = [
-  ["Overview", ["Get started"]],
+  ["Overview", ["Overview", "Get started"]],
   ["Activity", ["Approvals"]],
   ["Agents", ["Policy", "Budget", "Wallets"]],
   ["Connections", ["Notifications"]],
@@ -66,7 +66,7 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     const nav = within(screen.getByRole("banner")).getByRole("navigation");
     const lists = within(nav).getAllByRole("list");
     expect(lists.map((l) => l.getAttribute("aria-labelledby"))).toEqual(
-      GROUPS.map(([label]) => `nav-${label.toLowerCase()}`),
+      GROUPS.map(([label]) => `lr-nav-${label.toLowerCase()}`),
     );
     for (const [i, [label, pages]] of GROUPS.entries()) {
       const list = lists[i];
@@ -149,27 +149,30 @@ describe("every link of the sidebar", () => {
   );
 });
 
-const css = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), "..", "src", "styles.css"),
+const shellCss = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), "..", "src", "ui", "shell.css"),
   "utf8",
 ).replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("group names in the stylesheet", () => {
   it("are hidden only visually in the row, and shown in the column and the ☰ drawer", () => {
-    expect(css).toMatch(/\.nav-group-label \{[^}]*clip-path: inset\(50%\)/);
-    expect(css).not.toMatch(/\.nav-group-label \{[^}]*display: none/);
-    const wide = css.slice(css.indexOf("@media (min-width: 960px)"));
-    expect(wide).toMatch(/header nav \.nav-group-label \{[^}]*clip-path: none/);
-    expect(css).toMatch(/header nav\[data-open\] \.nav-group-label \{[^}]*clip-path: none/);
+    const rail =
+      /@media \(min-width: 960px\) and \(max-width: 1099px\) \{([\s\S]*?)\n\}/.exec(
+        shellCss,
+      )?.[1] ?? "";
+    expect(rail).toMatch(
+      /\.lr-app-side \.lr-nav-group-label\.lr-nav-group-label,[^{]*\{[^}]*clip-path: inset\(50%\)/,
+    );
+    expect(shellCss.replace(rail, "")).not.toMatch(/\.lr-nav-group-label[^{]*\{[^}]*clip-path/);
+    expect(shellCss).not.toMatch(/\.lr-nav-group-label[^{]*\{[^}]*display: none/);
   });
 });
 
 describe("the pinned link in the column", () => {
   it("sticks to the foot of the sidebar, on its own background, so short screens keep it in view", () => {
-    const wide = css.slice(css.indexOf("@media (min-width: 960px)"));
-    const rule = /header nav \.nav-pinned \{([^}]*)\}/.exec(wide)?.[1] ?? "";
+    const rule = /\n\.lr-nav-pinned \{([^}]*)\}/.exec(shellCss)?.[1] ?? "";
     expect(rule).toMatch(/position: sticky/);
-    expect(rule).toMatch(/bottom: -?\d+px/);
-    expect(rule).toMatch(/background: var\(--card\)/);
+    expect(rule).toMatch(/bottom: 0/);
+    expect(rule).toMatch(/background: var\(--lr-color-surface\)/);
   });
 });

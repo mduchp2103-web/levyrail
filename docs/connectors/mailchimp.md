@@ -1,7 +1,9 @@
 # Connector: Mailchimp (create a campaign draft)
 
-- Status: **Draft**: interface for the ops tracker, waiting for objections and the decisions of §8.
-  No code before they are answered (hard rule 8).
+- Status: **Decisions D-m1 to D-m4 approved as proposed (maintainer decision of 18/12/2026)**; the
+  adapter (`packages/connectors-verified/src/mailchimp-create-campaign.ts`, template §4 step 6) is
+  written against this text. The contract (step 4), the connect routes (step 5) and the worker's
+  read (step 7) are later PRs of C3 and C1.
 - Owner: C2 (spec, adapter in `packages/connectors-verified`, runbook). C3: the receipt contract
   (template §4 step 4) and the connect routes. C1: the provider in the database and the stored
   data center, account id and audience ids of the account (`need-migration`), and the worker's read (template §4 steps 3 and 7).
@@ -160,15 +162,15 @@ spec §4.16). The default policy's answer for the type is the same as for the F1
 
 ## 8. Decisions
 
-- **D-m1: pasted API key or OAuth first?** Proposal: a pasted API key for the launch (no app to
+- **D-m1: pasted API key or OAuth first?** Approved: a pasted API key for the launch (no app to
   register), OAuth after launch.
-- **D-m2: the data center.** Proposal: stored on the account row at connect, parsed from the key's
+- **D-m2: the data center.** Approved: stored on the account row at connect, parsed from the key's
   suffix (or from the OAuth metadata call), validated against the form of §5 guard 1, and shown to
   the person. Stored with the account id and the audience ids of D-m4, one `need-migration` for C1 (template §4
   step 3).
-- **D-m3: scope of the type.** Proposal: drafts only, as in §1. The send type waits for a decision
+- **D-m3: scope of the type.** Approved: drafts only, as in §1. The send type waits for a decision
   of its own: it is irreversible and mails real people.
-- **D-m4: the audience list.** Proposal: the person enters the audience ids at connect and the
+- **D-m4: the audience list.** Approved: the person enters the audience ids at connect and the
   account row stores them (the cap is 20; the migration is C1's). The alternative, listing audiences
   from Mailchimp, adds a second allowlisted read and pagination to guard 1 for no gain; a payload
   without a check at prepare would deviate from template §2 item 4 and §5 item 6 and is not

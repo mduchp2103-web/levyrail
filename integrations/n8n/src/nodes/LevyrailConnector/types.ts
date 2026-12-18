@@ -77,10 +77,38 @@ export const CONNECTORS: readonly Connector[] = [
         summary: required(g, "summary"),
       }),
   },
+  {
+    value: "discord.post_message",
+    name: "Discord: Post Message",
+    build: (g) =>
+      withAccount(g, {
+        guild_id: required(g, "guildId"),
+        channel_id: required(g, "channelId"),
+        text_sha256: textHash(g),
+        summary: required(g, "summary"),
+      }),
+  },
+  {
+    value: "teams.post_message",
+    name: "Teams: Post Channel Message",
+    build: (g) => {
+      const bodyType = required(g, "bodyType");
+      if (bodyType !== "text" && bodyType !== "html")
+        throw new ParameterError("bodyType must be text or html");
+      return withAccount(g, {
+        team_id: required(g, "teamId"),
+        channel_id: required(g, "channelId"),
+        body_type: bodyType,
+        text_sha256: textHash(g),
+        sender_id: required(g, "senderId"),
+        summary: required(g, "summary"),
+      });
+    },
+  },
 ];
 
 const only = (...types: string[]) => ({ show: { connectorType: types } });
-const MESSAGES = ["slack.post_message"];
+const MESSAGES = ["slack.post_message", "discord.post_message", "teams.post_message"];
 const field = (
   displayName: string,
   name: string,
@@ -144,10 +172,42 @@ export const CONNECTOR_FIELDS: INodeProperties[] = [
   ),
   field("Channel", "channel", only("slack.post_message"), "The channel ID, e.g. C0123456789"),
   field(
+    "Guild ID",
+    "guildId",
+    only("discord.post_message"),
+    "The server's ID: 17 to 20 digits, never its name",
+  ),
+  field(
+    "Channel ID",
+    "channelId",
+    only("discord.post_message", "teams.post_message"),
+    "Discord: the channel's ID (17 to 20 digits). Teams: the channel's ID as Graph names it, 19:…@thread.tacv2",
+  ),
+  field("Team ID", "teamId", only("teams.post_message"), "The team's ID, a GUID"),
+  {
+    displayName: "Body Type",
+    name: "bodyType",
+    type: "options",
+    default: "text",
+    options: [
+      { name: "Text", value: "text" },
+      { name: "HTML", value: "html" },
+    ],
+    description:
+      "How your own node posts the body. It is part of what is verified: Teams returns the body in the form it stored, so post exactly that form.",
+    displayOptions: only("teams.post_message"),
+  },
+  field(
+    "Sender ID",
+    "senderId",
+    only("teams.post_message"),
+    "The ID (a GUID) of the user or app that posts: the message is only verified if it was sent by this one",
+  ),
+  field(
     "Text",
     "text",
     only(...MESSAGES),
-    'The exact text your own node will post. Only its SHA-256 is sent to Levyrail, never the text. Use the same expression in the node that posts, so what is verified is what was approved. Slack stores some text rewritten (& as &amp;, < as &lt;, > as &gt;), and the read hashes it as Slack returns it: write the text in that stored form and post exactly that, or the action ends self_reported (text mismatch). A short or guessable text such as "ok" can be recovered from its hash. Empty text is refused; a lone surrogate hashes as U+FFFD.',
+    'The exact text your own node will post. Only its SHA-256 is sent to Levyrail, never the text. Use the same expression in the node that posts, so what is verified is what was approved. Slack stores some text rewritten (& as &amp;, < as &lt;, > as &gt;), and the read hashes it as Slack returns it: write the text in that stored form and post exactly that, or the action ends self_reported (text mismatch). A short or guessable text such as "ok" can be recovered from its hash. Discord and Teams are read the same way: the hash is of the message as the provider returns it. Empty text is refused; a lone surrogate hashes as U+FFFD.',
     { typeOptions: { rows: 3 } },
   ),
   field(

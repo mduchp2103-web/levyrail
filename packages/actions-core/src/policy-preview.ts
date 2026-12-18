@@ -14,12 +14,19 @@ import {
 
 /**
  * What the policy is decided from, as stored (docs/debut/f5-sandbox-replay-spec.md §2). A generic
- * action is its `levyrail.action.v1` snapshot. A managed `cms.publish_post` snapshot holds no
- * target and no estimate: its target is the stored site's base URL and it has no per-publish fee.
+ * action is its `levyrail.action.v1` snapshot. A managed CMS snapshot holds no target and no
+ * estimate: its target is the stored site's base URL and it has no per-publish fee. Its type is
+ * the action's own: `cms.publish_post` when left out, `cms.unpublish_post` for the undo of a
+ * publish, so a rule on either type matches only its own rows (ADR-020 §2.4).
  */
+export type ManagedCmsType = "cms.publish_post" | "cms.unpublish_post";
 export type PolicySubject =
   | { readonly kind: "generic"; readonly snapshot: unknown }
-  | { readonly kind: "managed_cms"; readonly site_base_url: string };
+  | {
+      readonly kind: "managed_cms";
+      readonly site_base_url: string;
+      readonly action_type?: ManagedCmsType;
+    };
 
 /**
  * The target a policy sees for a managed CMS action: the stored site's base URL, never a request
@@ -41,7 +48,7 @@ function siteTarget(baseUrl: string): ActionTarget | null {
 export function policyInputFor(subject: PolicySubject, now: Date): PolicyInput | null {
   if (subject.kind === "managed_cms") {
     return {
-      action_type: "cms.publish_post",
+      action_type: subject.action_type ?? "cms.publish_post",
       estimate: { state: "not_applicable", note: "no_per_publish_fee" },
       target: siteTarget(subject.site_base_url),
       now,

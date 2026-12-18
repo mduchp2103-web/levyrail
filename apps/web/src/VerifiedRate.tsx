@@ -122,7 +122,8 @@ export function VerifiedRate({
 
   const read = (days: Period) => {
     const id = ++asked.current;
-    const until = now();
+    // Whole seconds: the window is echoed back and compared, and §4.18 writes instants in seconds.
+    const until = new Date(Math.floor(now().getTime() / 1000) * 1000);
     const since = new Date(until.getTime() - days * DAY_MS);
     setView((s) => (s.api === api ? { ...s, days, load: "loading" } : s));
     api.verifiedRates({ since, until }).then(

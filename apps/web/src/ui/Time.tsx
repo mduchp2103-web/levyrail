@@ -1,0 +1,56 @@
+import "./ui.css";
+
+/**
+ * A point in time as people read it in a list (spec v1: "relative time with absolute on hover").
+ * The words say how long ago or until; the exact time, in UTC, is in `title` and `dateTime`.
+ * Computed once per render: it does not tick, so nothing in a table moves while it is read.
+ */
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const words = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad = (n: number) => String(n).padStart(2, "0");
+// What the API sends (RFC 3339, as in packages/contracts/src/events.ts). Date.parse alone also
+// takes "1", "Dec 18" or a time with no zone, and would show them as confident wrong dates.
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const readable = (iso: string) => RFC3339.test(iso) && !Number.isNaN(Date.parse(iso));
+
+const day = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+
+/** "18 Dec 2026, 06:41 UTC". */
+export function absoluteUtc(iso: string): string {
+  const d = new Date(iso);
+  return `${day(d)}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+}
+
+/** "just now", "2 minutes ago", "in 2 hours", "yesterday"; a week or more away reads as the date. */
+export function relative(iso: string, now: number): string {
+  const t = Date.parse(iso);
+  const diff = t - now;
+  const away = Math.abs(diff);
+  if (away < 45_000) return "just now";
+  // Round the size, then put the sign back: Math.round(-1.5) is -1, which would make 90 s ago
+  // "1 minute ago" but 90 s ahead "in 2 minutes".
+  const n = (unit: number) => Math.sign(diff) * Math.round(away / unit);
+  if (away < 45 * MINUTE) return words.format(n(MINUTE), "minute");
+  if (away < 22 * HOUR) return words.format(n(HOUR), "hour");
+  if (away < 7 * DAY) return words.format(n(DAY), "day");
+  return day(new Date(t));
+}
+
+/**
+ * The exact time is in `title` for mouse users and in visually hidden text for everyone else
+ * (keyboard, touch, screen readers), so "3 hours ago" never stands without its instant.
+ */
+export function Time({ at, now = Date.now() }: { at: string; now?: number }) {
+  if (!readable(at)) return <span className="lr-time">time unknown</span>;
+  const exact = absoluteUtc(at);
+  return (
+    <time className="lr-time" dateTime={at} title={exact}>
+      {relative(at, now)}
+      <span className="lr-visually-hidden">, {exact}</span>
+    </time>
+  );
+}

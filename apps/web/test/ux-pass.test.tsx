@@ -85,7 +85,7 @@ describe("dashboard UX pass", () => {
     // A wrapped button label keeps room around it.
     expect(rule("button")).toMatch(/line-height:\s*1\.2/);
     // Printing shows whole tables and no navigation.
-    expect(css).toMatch(/@media print\s*\{[\s\S]*display:\s*table[\s\S]*header nav/);
+    expect(css).toMatch(/@media print\s*\{[\s\S]*display:\s*table[\s\S]*\.lr-app-banner/);
   });
 
   it("the favicon is the landing's, from the site itself", () => {
@@ -162,7 +162,9 @@ describe("dashboard UX pass", () => {
     expect(screen.getByRole("link", { name: "Approvals" }).getAttribute("aria-current")).toBe(
       "page",
     );
-    expect(file("src/App.tsx")).toContain('<Link to="/" current={false}>');
+    expect(file("src/App.tsx")).toContain(
+      '<Link to={OVERVIEW_PATH} current={false} className="lr-brand">',
+    );
   });
 
   it("a chosen month stays chosen when the list moves on to a new month", async () => {

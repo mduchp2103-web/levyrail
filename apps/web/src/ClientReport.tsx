@@ -16,6 +16,8 @@ import {
   money,
   REPORT_PATH,
   rowCostParts,
+  verifiedShare,
+  withPending,
 } from "./Report.js";
 import { Link } from "./router.js";
 import { LoadFailed, Loading } from "./PageState.js";
@@ -114,10 +116,6 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
   },
   { key: "cost", header: "Cost", align: "end", cell: (r) => <CostCell cost={r.cost} /> },
 ];
-
-/** An amount beside actions whose cost is not known yet never reads as the whole (hard rule 7). */
-const withPending = (amount: string, pending: number) =>
-  pending > 0 ? `${amount} + ${String(pending)} pending` : amount;
 
 /**
  * `/report/client`: the month's report under the agency's name, for the agency's own client
@@ -515,13 +513,4 @@ function ClientBody({
       </div>
     </article>
   );
-}
-
-/**
- * The verified share of the successes, rounded down so it never reads higher than it is: 199 of
- * 200 is 99 %, not 100 %.
- */
-function verifiedShare(verified: number, succeeded: number): string {
-  if (succeeded === 0) return "no action succeeded";
-  return `${String(Math.floor((verified * 100) / succeeded))} % of the successful actions`;
 }
