@@ -54,7 +54,7 @@ function startUp(env: Record<string, string>) {
 }
 
 describe("the stdio process", () => {
-  it("lists the six tools and answers check_budget, with no key on stderr", async () => {
+  it("lists the seven tools and answers check_budget, with no key on stderr", async () => {
     const transport = new StdioClientTransport({
       command: "pnpm",
       args: ["exec", "tsx", "src/main.ts"],
@@ -75,6 +75,7 @@ describe("the stdio process", () => {
         "list_actions",
         "propose_action",
         "report_result",
+        "undo_action",
       ]);
       const r = (await client.callTool({ name: "check_budget", arguments: {} })) as {
         isError?: boolean;
