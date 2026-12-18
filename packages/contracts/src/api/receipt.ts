@@ -239,6 +239,8 @@ export const CONNECTOR_PROVIDERS = [
   "bluesky",
   // ADR-030 (docs/connectors/teams-post-message.md)
   "teams",
+  // docs/connectors/mailchimp.md §6 (no new error or failed value: every code it uses exists)
+  "mailchimp",
 ] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
@@ -255,6 +257,8 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "notion.create_page": "notion",
   "shopify.publish_product": "shopify",
   "shopify.publish_article": "shopify",
+  // docs/connectors/mailchimp.md §1, §6: the campaign is read back, never sent
+  "mailchimp.create_campaign": "mailchimp",
 };
 const ConnectorReadEvidence = z
   .object({

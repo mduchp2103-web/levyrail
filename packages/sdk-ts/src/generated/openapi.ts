@@ -2060,7 +2060,7 @@ export interface components {
                         /** Format: date-time */
                         fetched_at: string;
                         /** @enum {string} */
-                        provider: "stripe" | "shopify" | "notion" | "slack" | "webflow" | "search_console" | "discord" | "bluesky" | "teams";
+                        provider: "stripe" | "shopify" | "notion" | "slack" | "webflow" | "search_console" | "discord" | "bluesky" | "teams" | "mailchimp";
                         /** @enum {string} */
                         verdict: "pass" | "mismatch" | "unknown";
                         object_id: string | null;

@@ -523,7 +523,8 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     permission in the channel, which `POST /v1/actions` does **not** accept yet either; the
     provider `bluesky` is added the same way (docs/connectors/bluesky.md), with no new error or
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
-    one the approval named)): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    one the approval named); the provider `mailchimp` is added for `mailchimp.create_campaign`
+    (docs/connectors/mailchimp.md §6), with no new error or `failed` value): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a

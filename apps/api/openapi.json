@@ -18623,7 +18623,8 @@
                                 "search_console",
                                 "discord",
                                 "bluesky",
-                                "teams"
+                                "teams",
+                                "mailchimp"
                               ]
                             },
                             "verdict": {
