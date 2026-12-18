@@ -197,7 +197,7 @@ describe("first run: magic link → workspace → key → first action → recei
     const w = world([A]);
     render(<App client={w.client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Sample workspace");
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/overview");
 
     // An empty workspace points to the way in; the link goes to /start.
     await screen.findByText("No actions.");
