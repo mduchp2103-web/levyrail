@@ -82,6 +82,12 @@ BEGIN
   LOOP
     n := n + 1;
     lastorg := o;
+    -- The org's erasure pass comes first (ADR-010 §2.8): when the org is being erased, this takes
+    -- its gate, waits for the erasure to finish, and an erased org stores nothing. The endpoints
+    -- below are read after it, in the same statement as the insert.
+    IF public.erasure_pass(o) IS NOT NULL THEN
+      CONTINUE;
+    END IF;
     WITH t AS (
       SELECT w.id FROM public.webhook_endpoints w
        WHERE w.org_id = o AND w.active AND 'kill_switch.changed' = ANY (w.event_types)
@@ -92,6 +98,7 @@ BEGIN
           'schema', 'levyrail.webhook.v1',
           'id', 'kill_switch:' || k.id::text || ':' || o::text,
           'type', 'kill_switch.changed',
+          -- Microseconds (.US), not the ledger's milliseconds: an off then on within one millisecond stay distinct.
           'occurred_at', to_char(k.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
           'kill_switch_id', k.id,
           'scope', k.scope,

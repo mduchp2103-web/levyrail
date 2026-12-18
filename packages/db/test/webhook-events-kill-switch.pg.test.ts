@@ -143,7 +143,9 @@ describePg("the worker writes the kill switch webhook events (real Postgres, ADR
         [p?.person_id],
       );
     };
-    return { org, set, erase };
+    const unlock = () =>
+      pgx.adminPool.query("select * from unlock_account($1::uuid, 'operator one', 'back')", [org]);
+    return { org, set, erase, person: p?.person_id ?? "", unlock };
   };
   const outboxCount = async () =>
     Number(
@@ -324,18 +326,6 @@ describePg("the worker writes the kill switch webhook events (real Postgres, ADR
     await drain();
   });
 
-  it("the unlock that restores a switch gives its off and on distinct, ordered times", async () => {
-    await newOrg("H");
-    await endpoint("H", "h", "https://h.example/h", [TYPE]);
-    const first = await setOrg("H", "on");
-    const second = await setOrg("H", "off");
-    await drain();
-    const got = [...(await stored(first)), ...(await stored(second))];
-    const times = got.map((g) => String(g.event["occurred_at"]));
-    expect(times.length).toBe(2);
-    expect((times[0] ?? "") < (times[1] ?? "")).toBe(true);
-  });
-
   it("an org erased since the change gets nothing: erase_account switches its endpoints off", async () => {
     const x = await soloOrg("X");
     const id = await x.set("on");
@@ -364,6 +354,83 @@ describePg("the worker writes the kill switch webhook events (real Postgres, ADR
       }
     }
     await drain();
+  });
+
+  it("an org whose erasure is under way: the pass comes first, the worker waits for it and stores nothing (AC-E5)", async () => {
+    const x = await soloOrg(`W${String(++n)}`);
+    const id = await x.set("on");
+    await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [
+      x.org,
+    ]);
+    const c = await pgx.adminPool.connect();
+    let finished = false;
+    let run: Promise<boolean | undefined> | undefined;
+    try {
+      await c.query("begin");
+      await c.query("select * from erase_account($1::uuid, 'operator one', 'request #1', false)", [
+        x.person,
+      ]);
+      run = call(100).then((r) => {
+        finished = true;
+        return r;
+      });
+      // The call is held at the org's erasure pass while the erasure is open.
+      await new Promise((r) => setTimeout(r, 700));
+      expect(finished).toBe(false);
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    await run;
+    await drain();
+    expect(await stored(id)).toEqual([]);
+    const [d] = await queryRows<{ c: string }>(
+      pgx.admin,
+      sql`select count(*) as c from outbox_deliveries where org_id = ${x.org}::uuid`,
+    );
+    expect(Number(d?.c)).toBe(0);
+  });
+
+  it("a second worker skips a switch whose batch another worker holds open, and never waits for it (the row lock of §2.2)", async () => {
+    const id = await setGlobal("on");
+    // The first batch is committed, so the progress row exists and the switch is not done.
+    expect(await call(1)).toBe(true);
+    expect((await progress(id))?.done).toBe(false);
+    const idle = new Promise<string>((r) => {
+      setTimeout(() => {
+        r("waited");
+      }, 4000);
+    });
+    const second = await pgx.worker.transaction(async (tx) => {
+      // This batch is open: it holds the switch's progress row.
+      await tx.execute(sql`select store_kill_switch_events(1::integer)`);
+      return Promise.race([call(100).then((r) => `answered ${String(r)}`), idle]);
+    });
+    expect(second).toBe("answered false");
+    await drain();
+    const got = await stored(id);
+    expect(new Set(got.map((g) => g.org_id)).size).toBe(got.length);
+    await setGlobal("off");
+    await drain();
+  });
+
+  it("the unlock that restores a switch gives its off and on distinct, ordered times (unlock_account writes both in one transaction)", async () => {
+    const y = await soloOrg(`U${String(++n)}`);
+    await y.set("on");
+    await pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'hold')", [y.org]);
+    await y.unlock();
+    await drain();
+    const rows = await queryRows<{ state: string; at: string }>(
+      pgx.admin,
+      sql`select event ->> 'state' as state, event ->> 'occurred_at' as at from outbox_events
+           where org_id = ${y.org}::uuid and event ->> 'type' = ${TYPE}
+           order by event ->> 'occurred_at'`,
+    );
+    // on (the person), on (the lock), then the unlock: off, and on again for the person.
+    expect(rows.map((r) => r.state)).toEqual(["on", "on", "off", "on"]);
+    const times = rows.map((r) => r.at);
+    expect(new Set(times).size).toBe(4);
+    expect([...times].sort()).toEqual(times);
   });
 
   it("only the worker role can run the function, the limit is 1 to 100 (a larger one is refused, not clamped), and no runtime role touches the progress table", async () => {
