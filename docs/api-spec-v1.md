@@ -160,7 +160,8 @@ cancel are idempotent by their natural key (the action): they take no `Idempoten
 RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/problems/<code>`),
 `title`, `status`, `code`, `retryable`, optional `detail`, `instance`, `remediation`,
 `errors[]` (`{path, message}`, for `validation_failed`), `required_role` (for
-`insufficient_role`, §6.3b) and `reason` (for `not_undoable`, §4.1b). Clients branch on `code`, never on `title` or `detail`.
+`insufficient_role`, §6.3b) and `reason` (for `not_undoable`, §4.1b). Clients branch on `code`,
+never on `title` or `detail`, except as below.
 
 | Code                       | Status | Retryable | Meaning                                                           |
 | -------------------------- | ------ | --------- | ----------------------------------------------------------------- |
@@ -184,10 +185,12 @@ RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/prob
 | `internal`                 | 500    | yes       | Unexpected error; no detail is revealed.                          |
 | `cms_unavailable`          | 502    | yes       | `internal`: the CMS draft read failed; nothing was written.       |
 
-**Proposed** (ADR-020 §8, needs maintainer approval; on acceptance the rule above reads "never on
-`title` or `detail`, except as below"): for `invalid_payload`, a client may branch on `detail` for
-two values only, `account_mismatch` (F1 §5) and `undo_only_type` (ADR-020 §3.1); every other
-`detail` of `invalid_payload` is text.
+For `invalid_payload`, a client may branch on `detail` for two values only, `account_mismatch`
+(F1 §5) and `undo_only_type` (ADR-020 §3.1, amendment A1 of §8); every other `detail` of
+`invalid_payload` is text. Other closed `detail` values named by this spec (such as
+`wallet_limit_changed` of `action_not_executable`, §4.14) are unchanged. `undo_only_type` is
+answered by the propose route's reverse-type check (ADR-020 §6 item 5); until then it is not on the
+wire.
 
 Codes of delegated mode (policy, budget, execution token, result report, kill switch, quota) are
 added with their ADRs. Tax-era codes (`quote_*`, `tax_quote_unavailable`, `idempotency_key_reused`,
