@@ -60,6 +60,9 @@ export async function recordVerificationMismatch(
       occurred_at: row.recordedAt.toISOString(),
       action_id: row.actionId,
       claimed_by: row.claimedBy,
+      // The contract bounds this list to 32 checks (`WebhookVerificationMismatch`, 4 KiB body).
+      // A run's checks are the managed set or the action's planned checks (at most 8, a CHECK);
+      // test/mismatch-check-bound.pg.test.ts pins both under 32.
       failed_checks: row.failedChecks,
     },
     row.recordedAt,

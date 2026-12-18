@@ -51,7 +51,7 @@ function show(account: "a" | "b") {
 }
 
 const GROUPS = [
-  ["Overview", ["Get started"]],
+  ["Overview", ["Overview", "Get started"]],
   ["Activity", ["Approvals"]],
   ["Agents", ["Policy", "Budget", "Wallets"]],
   ["Connections", ["Notifications"]],
