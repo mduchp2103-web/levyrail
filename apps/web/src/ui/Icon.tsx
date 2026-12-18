@@ -57,6 +57,13 @@ const PATHS = {
       <path d="m9 12 2 2 4-4" />
     </>
   ),
+  // Lucide "inbox": Approvals, the actions that wait for a person.
+  approvals: (
+    <>
+      <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
+      <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+    </>
+  ),
   // Lucide "gauge".
   budget: (
     <>
@@ -77,6 +84,14 @@ const PATHS = {
       <path d="M9 8V2" />
       <path d="M15 8V2" />
       <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+    </>
+  ),
+  // Lucide "link": Connectors, the accounts linked to an outside service (the plug above stays
+  // with Webhooks).
+  connectors: (
+    <>
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
     </>
   ),
   // Lucide "bell".

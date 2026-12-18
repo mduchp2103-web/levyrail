@@ -267,3 +267,16 @@
     print-color-adjust: exact;
   }
 }
+
+/* The free plan's one line (maintainer decision of 18/12): small and quiet, under the agency's own
+   footer, on screen and on paper. */
+.client-foot .client-generated-with {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  margin-top: 8px;
+}
+@media print {
+  .client-foot .client-generated-with {
+    color: #444;
+  }
+}
