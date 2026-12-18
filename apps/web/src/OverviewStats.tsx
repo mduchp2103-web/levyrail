@@ -97,10 +97,10 @@ export function OverviewStats({ api, now }: { api: OverviewStatsApi; now: () => 
               : undefined
         }
         trend={
-          w && w.dailyBp.length >= 2 ? (
+          w && w.dailyBp.filter((b) => b !== null).length >= 2 ? (
             <Sparkline
               values={w.dailyBp}
-              label={`Verified share per day with finished actions: ${w.dailyBp.map((b) => formatBp(Number(b))).join(", ")}`}
+              label={`Verified share per day: ${w.dailyBp.map((b) => (b === null ? "no finished actions" : formatBp(Number(b)))).join(", ")}`}
             />
           ) : undefined
         }

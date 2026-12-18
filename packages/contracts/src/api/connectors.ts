@@ -75,3 +75,84 @@ export const ConnectorAccountList = z
   .object({ data: z.array(ConnectorAccount).max(100), more: z.boolean() })
   .strict();
 export type ConnectorAccountList = z.infer<typeof ConnectorAccountList>;
+
+/*
+ * WooCommerce connect (docs/connectors/woocommerce.md §5; ADR-011c §2; spec §6.6f). The store hands
+ * Levyrail a read key through its application authentication endpoint: the dashboard starts the
+ * flow, the store's server POSTs the key to the callback, and the person's browser comes back to the
+ * return route, which checks the key and stores the account. A pasted key is refused (ADR-011c §2
+ * item 1), so no other route takes one.
+ */
+
+/**
+ * `POST /v1/connectors/woocommerce/start`: the store as the person typed it, a URL or a host. The
+ * route normalises it to the host of the spec §1 (at most 200 characters, https, no IP literal);
+ * this bound is only the size the route will read.
+ */
+export const WoocommerceConnectStartRequest = z
+  .object({ store: z.string().min(1).max(2048) })
+  .strict();
+export type WoocommerceConnectStartRequest = z.infer<typeof WoocommerceConnectStartRequest>;
+
+/** The store's authorize page (`https://<store>/wc-auth/v1/authorize?…`), for the dashboard to open. */
+export const WoocommerceConnectStartResponse = z
+  .object({ authorize_url: z.string().regex(/^https:\/\/[^\s]{1,2040}$/) })
+  .strict();
+export type WoocommerceConnectStartResponse = z.infer<typeof WoocommerceConnectStartResponse>;
+
+/**
+ * `POST /v1/connectors/woocommerce/callback`, sent by the store's server, never by a client. Closed:
+ * exactly these five members (ADR-011c §2 item 2). `user_id` is the flow's single-use state, which
+ * Levyrail put in the authorize URL (32 random bytes, base64url). No tenant is read from the body:
+ * the org, user and host come from the flow the state names (hard rule 2). `consumer_key` and
+ * `consumer_secret` are write-only: they never appear in an answer, a log, an event or evidence.
+ * `key_permissions` is a claim of an unauthenticated caller: only `read` is accepted, and it proves
+ * nothing (the return route's probe does, ADR-011c §2 item 5).
+ */
+export const WoocommerceConnectCallback = z
+  .object({
+    key_id: z.union([z.number().int().min(0), z.string().regex(/^[0-9]{1,20}$/)]),
+    user_id: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    consumer_key: z.string().regex(/^ck_[0-9a-f]{40}$/),
+    consumer_secret: z.string().regex(/^cs_[0-9a-f]{40}$/),
+    key_permissions: z.string().min(1).max(32),
+  })
+  .strict();
+export type WoocommerceConnectCallback = z.infer<typeof WoocommerceConnectCallback>;
+
+/** The callback's only success answer: an empty object. Every refusal is the same `400`. */
+export const WoocommerceConnectCallbackResponse = z.object({}).strict();
+export type WoocommerceConnectCallbackResponse = z.infer<typeof WoocommerceConnectCallbackResponse>;
+
+/**
+ * `GET /v1/connectors/woocommerce/return`: where the store sends the person's browser. Only
+ * `success` (`1` or `0`) and `user_id` (the state) are read; any other parameter the store appends
+ * passes through untrusted. Every case is the same `303` to the connectors page.
+ */
+export const WoocommerceConnectReturnQuery = z
+  .object({
+    success: z.string().min(1).max(8).optional(),
+    user_id: z.string().min(1).max(512).optional(),
+  })
+  .loose();
+export type WoocommerceConnectReturnQuery = z.infer<typeof WoocommerceConnectReturnQuery>;
+
+/**
+ * The `error` of a connect that ends on the connectors page (`/connectors?error=<code>`): the list
+ * of ADR-011 §2.1 as amended by F1b §5, `insufficient_role` of spec §6.3b (ADR-017), and for
+ * WooCommerce the three of ADR-011c §2 (a key that can write, a key check that failed, a store
+ * without the REST API). Closed: the dashboard has a sentence for each and a generic one otherwise.
+ */
+export const ConnectorConnectError = z.enum([
+  "oauth_denied",
+  "oauth_failed",
+  "provider_unavailable",
+  "scope_refused",
+  "connector_exists",
+  "credential_refused",
+  "insufficient_role",
+  "key_can_write",
+  "key_check_failed",
+  "rest_unavailable",
+]);
+export type ConnectorConnectError = z.infer<typeof ConnectorConnectError>;
