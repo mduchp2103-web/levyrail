@@ -73,7 +73,7 @@ describe("the recent actions table", () => {
     expect(body[0]?.querySelectorAll(".lr-badge")).toHaveLength(1);
     within(body[0] as HTMLElement).getByText("Verified");
     expect(body[0]?.querySelector("time")?.getAttribute("dateTime")).toBe("2026-12-18T01:00:00Z");
-    within(body[1] as HTMLElement).getByText("open");
+    within(body[1] as HTMLElement).getByText("Still open");
     expect(table.textContent).not.toContain(SITE_A);
     expect(table.textContent).not.toContain(SITE_B);
   });
