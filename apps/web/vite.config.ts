@@ -14,6 +14,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["test/**/*.test.{ts,tsx}"],
+    // One async wait for the whole suite (findBy*/waitFor up to 5 s): see test/setup-async.ts.
+    setupFiles: ["test/setup-async.ts"],
     // CI under coverage ran two tests past the 5000 ms default (keyboard-moved-on on #1070,
     // policy-preview "whole app over the fake" on #1174). A hung test still goes red; a flake at
     // 15 s is a slowness to find, not a reason to raise this again (C4, #278 7574651770).

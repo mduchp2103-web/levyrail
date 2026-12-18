@@ -162,7 +162,9 @@ describe("dashboard UX pass", () => {
     expect(screen.getByRole("link", { name: "Approvals" }).getAttribute("aria-current")).toBe(
       "page",
     );
-    expect(file("src/App.tsx")).toContain('<Link to="/" current={false} className="lr-brand">');
+    expect(file("src/App.tsx")).toContain(
+      '<Link to={OVERVIEW_PATH} current={false} className="lr-brand">',
+    );
   });
 
   it("a chosen month stays chosen when the list moves on to a new month", async () => {
