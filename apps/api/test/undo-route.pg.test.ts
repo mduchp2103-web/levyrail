@@ -17,6 +17,7 @@ import {
   jobs,
   recordVerification,
   setKillSwitch,
+  users,
   withOrg,
 } from "@levyrail/db";
 import { and, eq, like, sql } from "drizzle-orm";
@@ -340,6 +341,32 @@ describePg("POST /v1/actions/{id}/undo (spec §4.1b, real Postgres)", () => {
       // Before the lookup: the same answer for an id that does not exist.
       expect((await undo(vk.key, randomUUID(), "v-2")).status).toBe(403);
       expect(await undoesOf(o.id)).toBe(0);
+    });
+
+    it("a personless user's key (a viewer, 0109) gets the same 403 for another org's action and a missing id", async () => {
+      const [u] = await pgx.admin
+        .insert(users)
+        .values({ orgId: ten.B.org, displayName: "No person" })
+        .returning();
+      const k = await createApiKey(pgx.admin, ten.B.org, ["approvals:decide"], {
+        pepper: PEPPER,
+        userId: u?.id ?? "",
+      });
+      const foreign = await undo(k.key, (await published(ten.C)).id, "np-1");
+      const missing = await undo(k.key, randomUUID(), "np-2");
+      expect([foreign.status, missing.status]).toEqual([403, 403]);
+      const [ft, mt] = [await foreign.text(), await missing.text()];
+      expect(JSON.parse(ft)).toMatchObject({
+        code: "insufficient_role",
+        required_role: "approver",
+      });
+      // Byte-identical once the request's own path (`instance`) is left out.
+      const strip = (t: string) => {
+        const o = JSON.parse(t) as Record<string, unknown>;
+        delete o["instance"];
+        return JSON.stringify(o);
+      };
+      expect(strip(ft)).toBe(strip(mt));
     });
 
     it("with a session needs its CSRF token, then proposes as the session's user", async () => {
