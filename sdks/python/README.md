@@ -216,6 +216,24 @@ that it succeeded. It returns a frozen `AnchorChainVerdict`: `result` (`anchored
 and raises `TypeError` only for arguments out of form. `post` replaces the HTTP call; `timeout` is
 in seconds. The TypeScript SDK's `checkAnchorOnChain` gives the same results.
 
+## Anchors of a whole receipt
+
+`levyrail.verify_receipt_anchors(receipt, jwks, expected_issuer=..., chains=...)` runs both checks
+above for every signature of a receipt (ADR-023 §4.2). `chains` maps a CAIP-2 id to an
+`AnchorChainTrust(rpc_url, addresses)`, each address a `TrustedAnchorAddress(address, from_,
+until)`; a chain you leave out is `not_checked`. For each signature it gives its own result, the
+proof, each chain's result and `existed_by`: the earliest block time of an anchor checked on chain
+for the same payload signed by a signature that checks out. A `key_revoked` signature is raised to
+`key_revoked_anchored_before` only when an anchored block over the same payload, from a signature
+whose key was trusted at that block, is before the key's `untrusted_from` in the JWKS (never for a
+key without one, or without `revoked_at`). Do not derive the raise from `existed_by` yourself: it
+can come from an anchor under a key already untrusted. An anchor never makes an invalid signature
+valid. Pass the
+result as `verify_receipt_signatures(receipt, jwks, expected_issuer=..., anchors=...)` to use it in
+the receipt verdict; anchors made for another receipt or JWKS, or a copy of the result, raise
+`TypeError`. Without `anchors` the verdict is unchanged. The TypeScript SDK's
+`verifyReceiptAnchors` gives the same results.
+
 ## Checks
 
 ```sh
