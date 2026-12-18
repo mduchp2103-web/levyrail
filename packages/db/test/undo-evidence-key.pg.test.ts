@@ -10,6 +10,7 @@ import {
   connectorEvidenceKeys,
   jobs,
   recordVerification,
+  settleConnectorObjects,
   verificationResults,
   withOrg,
 } from "../src/index.js";
@@ -141,7 +142,33 @@ describePg("the evidence key of an undo (0148, real Postgres)", () => {
     const forward = await fx.cmsOriginal(t, "SUCCEEDED");
     expect(await verify(t, forward, [rest, page, read("page-2")])).toBe("VERIFIED");
 
+    expect(await keys(t.org)).toEqual(
+      expect.arrayContaining([
+        { objectId: "page-2", actionId: forward.id },
+        { objectId: "page-2#undo", actionId: first.id },
+      ]),
+    );
+
     const other = await succeededUndo(ten.B, await fx.cmsOriginal(ten.B, "SUCCEEDED"));
     expect(await verify(ten.B, other, [read("page-2")])).toBe("VERIFIED");
+  });
+
+  it("settleConnectorObjects looks up the same key: an undo's read of its original's object passes", async () => {
+    const t = ten.B;
+    const o = await fx.cmsOriginal(t, "SUCCEEDED");
+    expect(await verify(t, o, [rest, page, read("page-3")])).toBe("VERIFIED");
+    const u = await succeededUndo(t, o);
+    const settle = (a: Action) =>
+      withOrg(pgx.worker, t.org, (tx) => settleConnectorObjects(tx, t.org, a.id, [read("page-3")]));
+    expect((await settle(u)).map((c) => c.result)).toEqual(["pass"]);
+    expect(await verify(t, u, [read("page-3")])).toBe("VERIFIED");
+    const second = await succeededUndo(t, await fx.cmsOriginal(t, "SUCCEEDED"));
+    expect(await settle(second)).toEqual([
+      {
+        ...read("page-3"),
+        result: "fail",
+        evidence: { ...read("page-3").evidence, verdict: "mismatch", failed: "object_reused" },
+      },
+    ]);
   });
 });

@@ -2,7 +2,8 @@
 -- so one reversal verifies one undo and never collides with its original's key. The adapter keeps
 -- the provider's real object id in the evidence; the database derives the key from the action's
 -- `undoes_action_id` (C3 and C1 on levyrail-ops #4, 7843650490). Both readers of the key change
--- together: the key writer of 0059 and the `object_reused` lookup of record_verification (0106).
+-- together: the key writer of 0059 and the `object_reused` lookup of record_verification (0106)
+-- (and settleConnectorObjects in packages/db/src/actions/connectors.ts, the same look in TS).
 -- Bodies are copied from those migrations with only the key changed; CREATE OR REPLACE keeps each
 -- function's owner and grants (0107).
 CREATE OR REPLACE FUNCTION claim_connector_evidence_key() RETURNS trigger
