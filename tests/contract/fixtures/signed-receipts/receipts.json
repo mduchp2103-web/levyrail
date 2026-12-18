@@ -808,7 +808,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.checks"]
+        "fields": [
+          "verification.checks"
+        ]
       }
     },
     {
@@ -855,7 +857,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["type"]
+        "fields": [
+          "type"
+        ]
       }
     },
     {
@@ -902,7 +906,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["snapshot.hash"]
+        "fields": [
+          "snapshot.hash"
+        ]
       }
     },
     {
@@ -949,7 +955,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["target.host"]
+        "fields": [
+          "target.host"
+        ]
       }
     },
     {
@@ -995,7 +1003,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["target.host"]
+        "fields": [
+          "target.host"
+        ]
       }
     },
     {
@@ -1042,7 +1052,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["execution.status"]
+        "fields": [
+          "execution.status"
+        ]
       }
     },
     {
@@ -1089,7 +1101,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["execution.closed_at"]
+        "fields": [
+          "execution.closed_at"
+        ]
       }
     },
     {
@@ -1136,7 +1150,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.status"]
+        "fields": [
+          "verification.status"
+        ]
       }
     },
     {
@@ -1183,7 +1199,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.evidence_level"]
+        "fields": [
+          "verification.evidence_level"
+        ]
       }
     },
     {
@@ -1235,7 +1253,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.checks"]
+        "fields": [
+          "verification.checks"
+        ]
       }
     },
     {
@@ -1276,7 +1296,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.checks"]
+        "fields": [
+          "verification.checks"
+        ]
       }
     },
     {
@@ -1416,7 +1438,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.checks"]
+        "fields": [
+          "verification.checks"
+        ]
       }
     },
     {
@@ -1774,7 +1798,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["type"]
+        "fields": [
+          "type"
+        ]
       }
     },
     {
@@ -1826,7 +1852,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["snapshot.hash"]
+        "fields": [
+          "snapshot.hash"
+        ]
       }
     },
     {
@@ -1878,7 +1906,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["target.host"]
+        "fields": [
+          "target.host"
+        ]
       }
     },
     {
@@ -1929,7 +1959,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["target.host"]
+        "fields": [
+          "target.host"
+        ]
       }
     },
     {
@@ -1981,7 +2013,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["execution.status"]
+        "fields": [
+          "execution.status"
+        ]
       }
     },
     {
@@ -2135,7 +2169,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.checks"]
+        "fields": [
+          "verification.checks"
+        ]
       }
     },
     {
@@ -2212,7 +2248,10 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["execution.status", "execution.closed_at"]
+        "fields": [
+          "execution.status",
+          "execution.closed_at"
+        ]
       }
     },
     {
@@ -2468,7 +2507,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["target.host"]
+        "fields": [
+          "target.host"
+        ]
       }
     },
     {
@@ -2513,7 +2554,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["target.host"]
+        "fields": [
+          "target.host"
+        ]
       }
     },
     {
@@ -2560,7 +2603,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["target.host"]
+        "fields": [
+          "target.host"
+        ]
       }
     },
     {
@@ -2612,7 +2657,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["execution.closed_at"]
+        "fields": [
+          "execution.closed_at"
+        ]
       }
     },
     {
@@ -2853,7 +2900,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["undoes"]
+        "fields": [
+          "undoes"
+        ]
       }
     },
     {
@@ -2899,7 +2948,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["undoes"]
+        "fields": [
+          "undoes"
+        ]
       }
     },
     {
@@ -2946,7 +2997,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["undoes"]
+        "fields": [
+          "undoes"
+        ]
       }
     },
     {
@@ -2994,7 +3047,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["undoes"]
+        "fields": [
+          "undoes"
+        ]
       }
     },
     {
@@ -3146,7 +3201,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["undoes"]
+        "fields": [
+          "undoes"
+        ]
       }
     },
     {
@@ -3199,7 +3256,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["undoes"]
+        "fields": [
+          "undoes"
+        ]
       }
     },
     {
@@ -3327,7 +3386,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["target.host"]
+        "fields": [
+          "target.host"
+        ]
       }
     },
     {
@@ -3525,7 +3586,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["execution.status"]
+        "fields": [
+          "execution.status"
+        ]
       }
     },
     {
@@ -3570,7 +3633,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.status"]
+        "fields": [
+          "verification.status"
+        ]
       }
     },
     {
@@ -3608,7 +3673,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.status"]
+        "fields": [
+          "verification.status"
+        ]
       }
     },
     {
@@ -3767,7 +3834,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.checks"]
+        "fields": [
+          "verification.checks"
+        ]
       }
     },
     {
@@ -4088,7 +4157,9 @@
         "result": "payload_mismatch",
         "receipt_version": 1,
         "signed_result": "valid",
-        "fields": ["verification.evidence_level"]
+        "fields": [
+          "verification.evidence_level"
+        ]
       }
     },
     {
