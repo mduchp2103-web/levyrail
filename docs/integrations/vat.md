@@ -1,10 +1,9 @@
 # VAT information on a receipt
 
-> **Status: planned.** The contract is frozen (OpenAPI v1, spec §4.13), but the route work is not
-> done: today a delegated proposal that carries `vat` is accepted, but the object is ignored (not
-> stored, not part of the approved snapshot) and no receipt carries a `vat` block. Do not rely on it.
-> This page says what the feature will do and how a client should read it. It changes to "live"
-> only when the spec's endpoint index (§2) shows the work as `implemented`.
+> **Status: partly implemented, not live.** The database, worker and receipt parts are on `main`
+> (spec §4.13), but `POST /v1/actions` does not yet pass `vat` on: today a delegated proposal that
+> carries it is accepted and the object is ignored, so every receipt shows `vat: null`. Do not rely
+> on it. This page changes to "live" once a production receipt shows the block.
 
 When an action carries a sale, you can tell Levyrail the facts of that sale and the receipt will
 show, as **information**, which VAT rule row applies and what the tax would be at the rate in a
@@ -62,7 +61,7 @@ without `vat` keeps the snapshot hash it always had.
 
 `receipt.vat` has three shapes, and an older receipt has none (read absent as `null`):
 
-- `null`: the action has no facts, or never executed.
+- `null`: the action has no facts, never executed, or the org's content was erased.
 - `{ "status": "pending" }`: settled, the information block is not made yet. A pending result is
   never shown as a result; show "being worked out", not a rate.
 - A block, the latest version: `outcome` (`domestic`, `reverse_charge`,
