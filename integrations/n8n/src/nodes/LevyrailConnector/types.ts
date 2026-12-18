@@ -110,7 +110,12 @@ export const CONNECTOR_FIELDS: INodeProperties[] = [
     ],
     displayOptions: only("stripe.refund"),
   },
-  field("Payment ID", "paymentId", only("stripe.refund"), "pi_… or ch_…"),
+  field(
+    "Payment ID",
+    "paymentId",
+    only("stripe.refund"),
+    "pi_… for a payment intent; ch_… or py_… for a charge",
+  ),
   {
     displayName: "Reason",
     name: "stripeReason",
@@ -142,7 +147,7 @@ export const CONNECTOR_FIELDS: INodeProperties[] = [
     "Text",
     "text",
     only(...MESSAGES),
-    "The exact text your own node will post. Only its SHA-256 is sent to Levyrail, never the text. Use the same expression in the node that posts, so what is verified is what was approved.",
+    'The exact text your own node will post. Only its SHA-256 is sent to Levyrail, never the text. Use the same expression in the node that posts, so what is verified is what was approved. Slack stores some text rewritten (& as &amp;, < as &lt;, > as &gt;), and the read hashes it as Slack returns it: write the text in that stored form and post exactly that, or the action ends self_reported (text mismatch). A short or guessable text such as "ok" can be recovered from its hash. Empty text is refused; a lone surrogate hashes as U+FFFD.',
     { typeOptions: { rows: 3 } },
   ),
   field(

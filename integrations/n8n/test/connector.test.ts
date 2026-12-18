@@ -27,20 +27,36 @@ const PARAMS: Record<string, Record<string, unknown>> = {
   "stripe.refund": {
     paymentKind: "payment_intent",
     paymentId: "pi_3Nabc123XYZ",
-    refundAmountMicros: "250000",
-    refundCurrency: "USD",
+    refundAmountMicros: "1230000",
+    refundCurrency: "EUR",
     stripeReason: "requested_by_customer",
   },
   "shopify.refund_order": {
     shop: "acme-test.myshopify.com",
     orderId: "450789469",
-    refundAmountMicros: "250000",
-    refundCurrency: "USD",
+    refundAmountMicros: "4560000",
+    refundCurrency: "GBP",
     reason: "damaged in transit",
   },
   "slack.post_message": { channel: "C0123456789", text: TEXT, summary: "Shipping notice" },
 };
 type Adapter = typeof stripeRefundAdapter;
+const HASH = createHash("sha256").update(TEXT, "utf8").digest("hex");
+/** What each type sends: the whole payload, so a wrong field, id or currency is red. */
+const EXPECTED: Record<string, unknown> = {
+  "stripe.refund": {
+    payment_intent: "pi_3Nabc123XYZ",
+    amount: { amount_micros: "1230000", currency: "EUR" },
+    reason: "requested_by_customer",
+  },
+  "shopify.refund_order": {
+    shop: "acme-test.myshopify.com",
+    order_id: "450789469",
+    amount: { amount_micros: "4560000", currency: "GBP" },
+    reason: "damaged in transit",
+  },
+  "slack.post_message": { channel: "C0123456789", text_sha256: HASH, summary: "Shipping notice" },
+};
 const ADAPTERS: Record<string, Adapter> = {
   "stripe.refund": stripeRefundAdapter,
   "shopify.refund_order": shopifyRefundAdapter,
@@ -56,40 +72,68 @@ let baseUrl: string;
 let executions = 0;
 const expiresAt = () => new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
 
-/** Runs the node on one item; `read` records the parameter names the node asked for. */
-async function run(
-  params: Record<string, unknown>,
-  o: { executionId?: string; read?: string[] } = {},
-): Promise<Record<string, unknown>> {
-  const executionId = o.executionId ?? `exec-${String(++executions)}`;
-  const ctx = {
-    getInputData: () => [{ json: {} }],
-    getExecutionId: () => executionId,
-    evaluateExpression: () => 0,
-    getNodeParameter: (name: string, _i: number, fallback?: unknown) => {
-      o.read?.push(name);
-      if (Object.hasOwn(params, name)) return params[name];
-      return byName.get(name)?.default ?? fallback;
-    },
-    getCredentials: () => Promise.resolve({ baseUrl, apiKey: AGENT }),
-    continueOnFail: () => true,
-    getNode: () => ({
+/**
+ * A class, as n8n's execute context is: its methods read `this`, so a derived context that loses
+ * the prototype chain (a spread, a lost `this`) breaks here as it would in n8n. One params map per item.
+ */
+class FakeContext {
+  constructor(
+    private readonly executionId: string,
+    private readonly items: readonly Record<string, unknown>[],
+  ) {}
+  getInputData() {
+    return this.items.map(() => ({ json: {} }));
+  }
+  getExecutionId() {
+    return this.executionId;
+  }
+  evaluateExpression() {
+    return 0;
+  }
+  getNodeParameter(name: string, i: number, fallback?: unknown) {
+    const params = this.items[i] ?? {};
+    if (Object.hasOwn(params, name)) return params[name];
+    return byName.get(name)?.default ?? fallback;
+  }
+  getCredentials() {
+    return Promise.resolve({ baseUrl, apiKey: AGENT });
+  }
+  continueOnFail() {
+    return true;
+  }
+  getNode() {
+    return {
       id: "n2",
       name: "Levyrail Connector",
       type: "levyrailConnector",
       typeVersion: 1,
       position: [0, 0],
       parameters: {},
-    }),
-    logger: {
-      debug: () => undefined,
-      info: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
-    },
-  } as unknown as IExecuteFunctions;
+    };
+  }
+  logger = {
+    debug: () => undefined,
+    info: () => undefined,
+    warn: () => undefined,
+    error: () => undefined,
+  };
+}
+
+/** Runs the node on items (one params map each) in one execution; returns each item's output. */
+async function runAll(
+  items: Record<string, unknown>[],
+  o: { executionId?: string } = {},
+): Promise<Record<string, unknown>[]> {
+  const executionId = o.executionId ?? `exec-${String(++executions)}`;
+  const ctx = new FakeContext(executionId, items) as unknown as IExecuteFunctions;
   const out = await node.execute.call(ctx);
-  return out[0]?.[0]?.json ?? {};
+  return (out[0] ?? []).map((d) => d.json);
+}
+async function run(
+  params: Record<string, unknown>,
+  o: { executionId?: string } = {},
+): Promise<Record<string, unknown>> {
+  return (await runAll([params], o))[0] ?? {};
 }
 const withCommon = (type: string, extra: Record<string, unknown> = {}) => ({
   connectorType: type,
@@ -189,10 +233,7 @@ describe("proposing", () => {
       const sent = JSON.stringify(req?.body);
       expect(sent).not.toContain("ünïcode");
       expect(sent).not.toContain("hunter2");
-      if (body.payload.text_sha256 !== undefined)
-        expect(body.payload.text_sha256).toBe(
-          createHash("sha256").update(TEXT, "utf8").digest("hex"),
-        );
+      expect(body.payload, c.value).toEqual(EXPECTED[c.value]);
     }
   });
 
@@ -209,6 +250,40 @@ describe("proposing", () => {
     const c = await run(params, { executionId: "other" });
     expect(b.action_id).toBe(a.action_id);
     expect(c.action_id).not.toBe(a.action_id);
+  });
+
+  it("two items of one execution are two actions, each with its own payload", async () => {
+    const [a, b] = await runAll(
+      [
+        withCommon("slack.post_message"),
+        withCommon("slack.post_message", { text: "another text", summary: "Second" }),
+      ],
+      { executionId: "two-items" },
+    );
+    expect(a?.action_id).toBeTypeOf("string");
+    expect(b?.action_id).toBeTypeOf("string");
+    expect(a?.action_id).not.toBe(b?.action_id);
+    const posts = mock.requests.filter((r) => r.method === "POST" && r.path === "/v1/actions");
+    const last = posts
+      .slice(-2)
+      .map((r) => (r.body as { payload: { summary: string } }).payload.summary);
+    expect(last).toEqual(["Shipping notice", "Second"]);
+  });
+
+  it("the same execution with another text is another action, not a conflict", async () => {
+    const a = await run(withCommon("slack.post_message"), { executionId: "changed" });
+    const b = await run(withCommon("slack.post_message", { text: "changed text" }), {
+      executionId: "changed",
+    });
+    expect(b.error).toBeUndefined();
+    expect(b.action_id).not.toBe(a.action_id);
+  });
+
+  it("tells the user what the Slack hash needs: the stored form, and a guessable text", () => {
+    const d = String(byName.get("text")?.description);
+    expect(d).toContain("&amp;");
+    expect(d).toMatch(/guess/i);
+    expect(String(byName.get("paymentId")?.description)).toMatch(/py_/);
   });
 
   it("refuses an empty text, a numeric amount and a bad payload before sending anything", async () => {

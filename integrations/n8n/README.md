@@ -91,6 +91,15 @@ and the same errors. It does not approve, holds no key of any provider, and uses
 - **A message's text is never sent.** The node sends the SHA-256 of the exact Text you give (UTF-8,
   no normalisation, no trimming) and a Summary for the approver. Use the **same expression** in the
   node that posts, so what is verified is what was approved.
+  - **Slack stores some text rewritten**: `&` as `&amp;`, `<` and `>` as `&lt;` and `&gt;` (a link
+    stays `<url|label>`, a mention `<@U…>`). The read hashes the text as Slack returns it, so write
+    the Text in that stored form and post exactly that. Otherwise the action ends `self_reported`
+    with a text mismatch, which is the safe side and never a false `verified`.
+  - A short or guessable text ("ok") can be recovered from its hash; the hash hides nothing there.
+  - An empty or all-space text is refused, and a lone surrogate hashes as U+FFFD (the UTF-8 rule).
+  - If the Text or the Summary holds a time (`{{ $now }}`), set the **Idempotency Key** from a
+    stable ID: the derived key follows the payload, so Retry On Fail would otherwise make a second
+    action.
 - Discord, Teams and Bluesky messages join when the API accepts those types.
 
 ## A connector action
