@@ -78,7 +78,9 @@ reports (`POST /v1/actions/{id}/result`) → the worker reads → receipt. No ne
 
 - `create_product`: the read is by the approved `slug`; a reported id is not used.
 - `refund_order`: first the order (`currency`); a `404` with code
-  `woocommerce_rest_shop_order_invalid_id` is `unknown` / `item_not_found` (to check: the code).
+  `woocommerce_rest_shop_order_invalid_id` is `unknown` / `item_not_found` (to check: the code),
+  with or without a reported refund id: the port answers `unavailable` with the read error
+  `item_not_found` (a code of the closed list of port errors, issue #1697).
   With a reported refund id, the read is `GET …/orders/{order_id}/refunds/{id}`
   (`matched_by: "reported"`); a `404` there (a refund of another order, or none) is `unknown` /
   `reported_not_in_payment` (F1 §4a). To check on a live store (issue #1700): whether

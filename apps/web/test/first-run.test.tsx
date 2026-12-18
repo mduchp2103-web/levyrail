@@ -197,9 +197,10 @@ describe("first run: magic link → workspace → key → first action → recei
     const w = world([A]);
     render(<App client={w.client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Sample workspace");
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/overview");
 
     // An empty workspace points to the way in; the link goes to /start.
+    fireEvent.click(screen.getAllByRole("link", { name: "Approvals" })[0] as HTMLElement);
     await screen.findByText("No actions.");
     const hint = (await screen.findByText(/New here\?/)).closest("p");
     expect(hint?.textContent).toBe(
@@ -253,6 +254,7 @@ describe("first run: magic link → workspace → key → first action → recei
     const w = world([A]);
     render(<App client={w.client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Sample workspace");
+    fireEvent.click(screen.getAllByRole("link", { name: "Approvals" })[0] as HTMLElement);
     await screen.findByText(/New here\?/);
     const stateFilter = () => screen.getByLabelText(/^State/);
     // A state filter: an empty filtered list says nothing about the workspace.
@@ -294,6 +296,7 @@ describe("first run: magic link → workspace → key → first action → recei
     const first = world([A]);
     render(<App client={first.client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Sample workspace");
+    fireEvent.click(screen.getAllByRole("link", { name: "Approvals" })[0] as HTMLElement);
     await screen.findByText(/New here\?/);
     fireEvent.click(screen.getAllByRole("link", { name: "Get started" })[0] as HTMLElement);
     fireEvent.click(await screen.findByRole("button", { name: "Create the key for sample-agent" }));
@@ -305,6 +308,7 @@ describe("first run: magic link → workspace → key → first action → recei
     const second = world([B]);
     render(<App client={second.client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as ben@b.example · Sample workspace");
+    fireEvent.click(screen.getAllByRole("link", { name: "Approvals" })[0] as HTMLElement);
     await screen.findByText(/New here\?/);
     fireEvent.click(screen.getAllByRole("link", { name: "Get started" })[0] as HTMLElement);
     await screen.findByRole("heading", { name: "Get started" });

@@ -26,6 +26,7 @@ import {
 } from "../src/auth/session-cookie.js";
 import { dbWoocommerceConnectStore } from "../src/db-woocommerce-connect-store.js";
 import { signedInGate } from "../src/routes/signed-in.js";
+import { accountLabel } from "../src/woocommerce-connect/flow.js";
 import { woocommerceLimits } from "../src/woocommerce-connect/limits.js";
 import { registerWoocommerceConnectRoutes } from "../src/woocommerce-connect/routes.js";
 import { APP, SEALING } from "./woo-fake-store.js";
@@ -294,6 +295,43 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     expect(await accounts(b.t)).toEqual([]);
     expect(await adapter.abort(stateHash)).toBe(true);
     expect(await flows(a.t)).toBe(0);
+  });
+
+  it("a store host of 194 characters connects: the database takes the cut label and keeps the whole host", async () => {
+    const [a] = await pair();
+    const adapter = dbWoocommerceConnectStore(pgx.app);
+    const long = `${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.example.com`;
+    const stateHash = sha256Hex("long-host-state");
+    const sealed = {
+      keyId: "k1",
+      nonce: new Uint8Array(12).fill(1),
+      ciphertext: new Uint8Array(40).fill(2),
+    };
+    expect(
+      await adapter.begin(a.t.org, {
+        userId: a.p.user,
+        sessionId: a.p.session,
+        stateHash,
+        host: long,
+        ttlSeconds: 600,
+      }),
+    ).toBe("begun");
+    expect(await adapter.storePending(a.t.org, { stateHash, sealed })).toBe("stored");
+    expect((await adapter.takePending(a.t.org, stateHash)).outcome).toBe("take");
+    expect(
+      await adapter.complete(a.t.org, {
+        stateHash,
+        accountId: randomUUID(),
+        label: accountLabel(long),
+        sealed,
+      }),
+    ).toBe("connected");
+    const [row] = await queryRows<{ host: string; label: string }>(
+      pgx.admin,
+      sql`select host, label from connector_accounts where org_id = ${a.t.org}::uuid and provider = 'woocommerce'`,
+    );
+    expect(row?.host).toBe(long);
+    expect(row?.label).toHaveLength(80);
   });
 
   it("a key the store accepts for writing connects nothing and leaves no key behind", async () => {

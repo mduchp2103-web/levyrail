@@ -25,6 +25,15 @@ from levyrail._anchor_onchain import (
 from levyrail._canonical import CanonicalizeError, canonical_bytes, canonicalize
 from levyrail._client import Client
 from levyrail._public import get_public_receipt
+from levyrail._receipt_anchors import (
+    AnchorChainCheck,
+    AnchorChainTrust,
+    AnchoredSignatureResult,
+    ReceiptAnchorsVerdict,
+    SignatureAnchors,
+    TrustedAnchorAddress,
+    verify_receipt_anchors,
+)
 from levyrail._receipt_payload import (
     SIGNED_RECEIPT_V1,
     SIGNED_RECEIPT_V2,
@@ -36,6 +45,7 @@ from levyrail._receipt_verdict import (
     Comparison,
     ReceiptResult,
     ReceiptVerdict,
+    SignedResult,
     compare_receipt,
     instant_ms,
     verify_receipt_signatures,
@@ -74,10 +84,13 @@ __all__ = [
     "SIGNED_RECEIPT_V2",
     "WEBHOOK_SCHEMA",
     "WEBHOOK_TOLERANCE_SECONDS",
+    "AnchorChainCheck",
     "AnchorChainResult",
+    "AnchorChainTrust",
     "AnchorChainVerdict",
     "AnchorProofResult",
     "AnchorProofVerdict",
+    "AnchoredSignatureResult",
     "CanonicalizeError",
     "Client",
     "ComparedField",
@@ -90,12 +103,16 @@ __all__ = [
     "NetworkFailure",
     "PayloadCheck",
     "ProblemFailure",
+    "ReceiptAnchorsVerdict",
     "ReceiptResult",
     "ReceiptVerdict",
     "RetryAfter",
     "RetryDecision",
+    "SignatureAnchors",
     "SignatureResult",
     "SignatureVerdict",
+    "SignedResult",
+    "TrustedAnchorAddress",
     "WebhookCheck",
     "WebhookReason",
     "canonical_bytes",
@@ -119,6 +136,7 @@ __all__ = [
     "tree_hash",
     "verify_anchor_proof",
     "verify_receipt",
+    "verify_receipt_anchors",
     "verify_receipt_signatures",
     "verify_webhook",
 ]

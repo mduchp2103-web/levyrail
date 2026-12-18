@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   type WoocommerceConnectDeps,
   WOOCOMMERCE_FLOW_TTL_SECONDS,
+  accountLabel,
   acceptCallback,
   authorizeUrl,
   finishReturn,
@@ -38,6 +39,9 @@ import {
   USER_B,
 } from "./woo-fake-store.js";
 
+/** A store host of 194 characters (the limit is 200): longer than a connector label may be. */
+const LONG_HOST = `${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.example.com`;
+
 describe("WooCommerce connect flow", () => {
   let stores: Stores;
   let db: FakeStore;
@@ -45,7 +49,7 @@ describe("WooCommerce connect flow", () => {
   let deps: WoocommerceConnectDeps;
 
   beforeAll(async () => {
-    const made = makeCert();
+    const made = makeCert([LONG_HOST]);
     stores = new Stores(made.cert, made.key);
     await stores.start();
   });
@@ -338,6 +342,22 @@ describe("WooCommerce connect flow", () => {
   });
 
   describe("return", () => {
+    it("connects a store whose host is 194 characters: the label is cut to 80, the host is kept whole", async () => {
+      const long = LONG_HOST;
+      expect(long).toHaveLength(194);
+      deps = { ...deps, network: stores.network({ devPrivateHosts: new Set([long]) }) };
+      stores.of(long).readOnly();
+      const state = await pending(sessionA, long);
+      expect(await ret(state)).toEqual({ kind: "connected" });
+      const acct = db.accounts[0];
+      expect(acct?.host).toBe(long);
+      expect(acct?.label).toHaveLength(80);
+      expect(acct?.label).toBe(`${long.slice(0, 79)}…`);
+      expect(accountLabel("shop.example.com")).toBe("shop.example.com");
+      expect(accountLabel("x".repeat(80))).toBe("x".repeat(80));
+      expect(accountLabel("x".repeat(81))).toHaveLength(80);
+    });
+
     it("stores the account after the key check and the refused-write probe, for the flow's org and store only, sealed for that account", async () => {
       const state = await pending(sessionB, HOST_B);
       stores.clearSeen();

@@ -81,7 +81,7 @@ export function OverviewActions({
       header: "Result",
       cell: (a) => {
         const r = resultOf(a);
-        return <StatusBadge status={r} label={r} />;
+        return <StatusBadge status={r} />;
       },
     },
     waiting
@@ -89,7 +89,7 @@ export function OverviewActions({
       : {
           key: "when",
           header: "Closed",
-          cell: (a) => (a.closed_at === null ? "open" : <Time at={a.closed_at} />),
+          cell: (a) => (a.closed_at === null ? "Still open" : <Time at={a.closed_at} />),
         },
   ];
   return (
