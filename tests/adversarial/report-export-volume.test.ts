@@ -56,12 +56,13 @@ it("returns a complete 10,000-row UTF-8 export for the session organization (ADR
       session: { sessionSecret: sessionKey },
       now: () => T0,
       reportExport: {
-        read: async (org) => {
+        read: (org) => {
           expect(org).toBe(fixture.A.org);
-          return { rowCount: rows.length, rows, more: false };
+          return Promise.resolve({ rowCount: rows.length, rows, more: false });
         },
-        record: async (event) => {
+        record: (event) => {
           events.push(event);
+          return Promise.resolve();
         },
       },
     });
