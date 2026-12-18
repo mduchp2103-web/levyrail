@@ -31,7 +31,6 @@ export default function PolicyTemplatesPage({
           Back to the policy
         </Link>
       </p>
-      <p>A new version applies to new actions only; actions already decided stay as they were.</p>
       <div hidden={rendered !== null}>
         <PolicyTemplates catalog={liveCatalog} onReview={setRendered} />
       </div>
