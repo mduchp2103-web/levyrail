@@ -25,10 +25,10 @@ Agencies run WooCommerce stores for clients, and agents there create products an
 Today Levyrail can approve those only as `http.request`, which ends `self_reported`. This adds two
 `delegated` types whose result Levyrail checks by an independent read with the org's key:
 
-| Type                         | Payload (closed, canonical JSON)                                                                                                                     | Estimate | The reads that verify it                                                                                                                                                                    |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `woocommerce.create_product` | `store` (a host, below), `slug` (1–200, `^[a-z0-9]+(-[a-z0-9]+)*$`), `name` (1–255, one line), `status` (`publish` or `draft`), `account` (optional) | `0`      | `GET /wp-json/wc/v3/products?slug=…&status=any&_fields=id,slug,name,status,type,date_created_gmt`                                                                                           |
-| `woocommerce.refund_order`   | `store`, `order_id` (digits, 1–20), `amount` `{amount_micros, currency}`, `reason` (1–200, one line), `account` (optional)                           | `0`      | `GET /wp-json/wc/v3/orders/{order_id}?_fields=id,currency`, then `GET …/orders/{order_id}/refunds/{reported id}?dp=6&_fields=id,amount,refunded_payment,date_created_gmt` (or the list, §3) |
+| Type                         | Payload (closed, canonical JSON)                                                                                                                                                                       | Estimate | The reads that verify it                                                                                                                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `woocommerce.create_product` | `store` (a host, below), `slug` (1–200, `^[a-z0-9]+(-[a-z0-9]+)*$`), `name` (1–255, one line, no leading or trailing space, no `&`, `<` or `>`), `status` (`publish` or `draft`), `account` (optional) | `0`      | `GET /wp-json/wc/v3/products?slug=…&status=any&_fields=id,slug,name,status,type,date_created_gmt`                                                                                           |
+| `woocommerce.refund_order`   | `store`, `order_id` (digits, 1–20), `amount` `{amount_micros, currency}`, `reason` (1–200, one line), `account` (optional)                                                                             | `0`      | `GET /wp-json/wc/v3/orders/{order_id}?_fields=id,currency`, then `GET …/orders/{order_id}/refunds/{reported id}?dp=6&_fields=id,amount,refunded_payment,date_created_gmt` (or the list, §3) |
 
 - **`store`** is the store's **host name**, lower case, at most 200 characters, no scheme, port,
   path, user info or IP literal; an international domain is given already in punycode (`xn--…`), and
@@ -81,7 +81,10 @@ reports (`POST /v1/actions/{id}/result`) → the worker reads → receipt. No ne
   `woocommerce_rest_shop_order_invalid_id` is `unknown` / `item_not_found` (to check: the code).
   With a reported refund id, the read is `GET …/orders/{order_id}/refunds/{id}`
   (`matched_by: "reported"`); a `404` there (a refund of another order, or none) is `unknown` /
-  `reported_not_in_payment` (F1 §4a). Without it, the read lists the order's refunds
+  `reported_not_in_payment` (F1 §4a). To check on a live store (issue #1700): whether
+  `…/orders/{a}/refunds/{b}` answers `200` with a refund that belongs to another order; if it does,
+  the read must also compare the refund's `parent_id` with the order before it accepts the refund.
+  Without it, the read lists the order's refunds
   (`?per_page=100&dp=6&_fields=…`) and exactly one refund made after the token with the approved
   amount passes (`matched_by: "search"`); none is `unknown` / `item_not_found`; two or more
   candidates that are not provably older (a second gateway refund, but also a manual one, a tie or a
@@ -150,8 +153,11 @@ not caught (limit (c)).
    (limit (a)), so an existing product can be re-dated. The receipt line says so (§6).
    `date_modified_gmt` is never part of the proof.
 4. **What was approved.** `name` equals the payload's exactly, as WooCommerce returns it (code
-   `title`; to check: whether WordPress trims or entity-encodes a name, e.g. `&` → `&amp;`; if so
-   the comparison applies the same rule, written in the adapter and tested). `status` equals the
+   `title`). WordPress trims a title when it saves it and, for a key without `unfiltered_html`,
+   encodes `&` and strips tags (to check on a live store), so prepare refuses a name that has a
+   leading or trailing space or contains `&`, `<` or `>` (`invalid_name`): such a name could never
+   match what the store keeps and would end in a false mismatch. The limit is lifted when a live
+   check shows what a store keeps. `status` equals the
    payload's (`status`); `pending`, `private`, `future` and `trash` never pass.
 5. **Used once.** Evidence key `(org_id, "woocommerce", "<store>/product/<id>")` (F1 §4a.3), with
    **no time** in it: a product's `date_created` is writable through the API and in wp-admin, so a

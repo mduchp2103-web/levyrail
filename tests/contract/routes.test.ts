@@ -189,6 +189,8 @@ describe("the routes of the app, every dependency wired", () => {
         // ADR-022 (§6.6c): the website's public numbers and plan reservations
         "getPublicMetrics",
         "createPlanReservation",
+        // ADR-016 (§4.18): each agent's verified rate
+        "getAgentVerifiedRates",
       ].sort(),
     );
     // a dashboard operation answers to a session or to no one (a magic link is asked for signed out)

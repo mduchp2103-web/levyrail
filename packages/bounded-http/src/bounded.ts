@@ -16,6 +16,21 @@ export interface BoundedGetOptions {
    * with `maxRedirects: 0`, so a credential is never sent to a second URL.
    */
   readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * Response headers to return, by lower-case name, from the final answer (2xx or not). Only these
+   * are returned, each as one string; a header that is absent or sent more than once is left out
+   * (never joined). Default:
+   * none, and the result has no `headers` field.
+   */
+  readonly keepHeaders?: readonly string[];
+  /**
+   * A `GET` only: read at most this many bytes of a final answer outside 200–299 and return them as
+   * `body` of its `http_error` (a provider's error code tells one refusal from another), never more
+   * than `maxBytes`. A longer body, or one cut off or still arriving at the deadline, is not
+   * returned (`body: null`) and is not an error: the status stands. A whole number, 0 or more, else
+   * the call throws. Default: the body is not read.
+   */
+  readonly errorBodyBytes?: number;
   /** Development CA (tests, local stack); refused outside LEVYRAIL_ENV=development. */
   readonly ca?: string;
   readonly lookup?: (host: string) => Promise<{ address: string; family: number }[]>;
@@ -89,6 +104,10 @@ export type BoundedRead = Trace &
         readonly error: "http_error";
         readonly finalUrl: string;
         readonly status: number;
+        /** With `keepHeaders` only. */
+        readonly headers?: Readonly<Record<string, string>>;
+        /** With `errorBodyBytes` only: the body, or null when it was longer than allowed. */
+        readonly body?: Buffer | null;
       }
     /**
      * A final 2xx response whose whole body was read within the cap. From `boundedPostForm` and
@@ -99,8 +118,23 @@ export type BoundedRead = Trace &
         readonly finalUrl: string;
         readonly status: number;
         readonly body: Buffer;
+        /** With `keepHeaders` only. */
+        readonly headers?: Readonly<Record<string, string>>;
       }
   );
+
+/** The named headers of an answer, each as one string; absent or repeated ones are left out. */
+function kept(res: IncomingMessage, names: readonly string[] | undefined) {
+  if (names === undefined) return {};
+  const headers: Record<string, string> = {};
+  for (const name of names) {
+    // `headersDistinct`: Node joins a repeated header into one string ("1, 999") in `headers`, and a
+    // caller reading the first number of it would read a value the server did not send alone.
+    const v = res.headersDistinct[name.toLowerCase()];
+    if (v?.length === 1 && v[0] !== undefined) headers[name.toLowerCase()] = v[0];
+  }
+  return { headers };
+}
 
 /**
  * The bounded anonymous read of ADR-001 §8 / ADR-001b / ADR-001c §3–§4, shared by `public_url`
@@ -159,6 +193,9 @@ async function bounded(
   if (opts.ca !== undefined && !development) throw new Error("dev_ca_outside_development");
   if (opts.headers !== undefined && opts.maxRedirects !== 0)
     throw new Error("headers_need_no_redirect");
+  const cap = opts.errorBodyBytes;
+  if (cap !== undefined && !(Number.isSafeInteger(cap) && cap >= 0))
+    throw new Error("error_body_bytes_invalid");
   const signal = AbortSignal.timeout(opts.timeoutMs ?? 10_000);
   const maxBytes = opts.maxBytes ?? 2 * 1024 * 1024;
   const lookup = opts.lookup ?? ((h: string) => dnsLookup(h, { all: true }));
@@ -245,6 +282,24 @@ async function bounded(
         continue;
       }
       if (form === null && (status < 200 || status >= 300)) {
+        let body: { body?: Buffer | null } = {};
+        if (cap !== undefined) {
+          // Never more than the size cap of a read, whatever the caller asked.
+          const limit = Math.min(cap, maxBytes);
+          const chunks: Buffer[] = [];
+          let bytes = 0;
+          try {
+            for await (const chunk of res as AsyncIterable<Buffer>) {
+              bytes += chunk.length;
+              if (bytes > limit) break;
+              chunks.push(chunk);
+            }
+          } catch {
+            // A body cut off or stalled to the deadline: the status is known, the body is not.
+            bytes = Number.POSITIVE_INFINITY;
+          }
+          body = { body: bytes > limit ? null : Buffer.concat(chunks) };
+        }
         res.destroy();
         return {
           ...trace(),
@@ -252,6 +307,8 @@ async function bounded(
           error: "http_error",
           finalUrl: cleanUrl(target),
           status,
+          ...kept(res, opts.keepHeaders),
+          ...body,
         };
       }
       const chunks: Buffer[] = [];
@@ -270,6 +327,7 @@ async function bounded(
         finalUrl: cleanUrl(target),
         status,
         body: Buffer.concat(chunks),
+        ...kept(res, opts.keepHeaders),
       };
     }
   } catch (e) {

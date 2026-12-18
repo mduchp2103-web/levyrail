@@ -28,6 +28,8 @@ import {
   slackPostMessageAdapter,
   stripeRefundAdapter,
   teamsPostMessageAdapter,
+  woocommerceCreateProductAdapter,
+  woocommerceRefundOrderAdapter,
 } from "@levyrail/connectors-verified";
 import {
   type ClaimedJob,
@@ -137,6 +139,8 @@ export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   discordPostMessageAdapter,
   teamsPostMessageAdapter,
   gmailSendMessageAdapter,
+  woocommerceRefundOrderAdapter,
+  woocommerceCreateProductAdapter,
   customAdapter,
 ]);
 

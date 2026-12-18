@@ -3337,6 +3337,7 @@ export const CONNECTOR_PROVIDERS = [
   "mailchimp",
   "discord",
   "teams",
+  "woocommerce",
 ] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 
@@ -3399,16 +3400,17 @@ export const connectorAccounts = pgTable(
   },
   (t) => [
     // One live account per org and provider. Search Console: one per site (ADR-011b §2.5); Discord
-    // and Teams: one per guild or tenant (ADR-029 §2.4, ADR-030 §2.4).
+    // and Teams: one per guild or tenant (ADR-029 §2.4, ADR-030 §2.4); WooCommerce: one per store
+    // (ADR-011c §2 item 3), with no uniqueness of a store across orgs.
     uniqueIndex("connector_accounts_live_unique")
       .on(t.orgId, t.provider)
       .where(
-        sql`${t.revokedAt} IS NULL AND ${t.provider} NOT IN ('search_console', 'discord', 'teams')`,
+        sql`${t.revokedAt} IS NULL AND ${t.provider} NOT IN ('search_console', 'discord', 'teams', 'woocommerce')`,
       ),
     uniqueIndex("connector_accounts_live_site_unique")
       .on(t.orgId, t.provider, t.host)
       .where(
-        sql`${t.revokedAt} IS NULL AND ${t.provider} IN ('search_console', 'discord', 'teams')`,
+        sql`${t.revokedAt} IS NULL AND ${t.provider} IN ('search_console', 'discord', 'teams', 'woocommerce')`,
       ),
     // A Discord guild is bound to one org at a time, across orgs (ADR-029 §2.3).
     uniqueIndex("connector_accounts_discord_guild_unique")
@@ -3434,6 +3436,8 @@ export const connectorAccounts = pgTable(
         THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[0-9]{17,20}$'
         WHEN 'teams'
         THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        WHEN 'woocommerce'
+        THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 200 AND ${t.host} ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' AND ${t.host} !~ '\\.(0x[0-9a-f]*|[0-9]+)$'
         ELSE ${t.host} IS NULL END`,
     ),
     check(

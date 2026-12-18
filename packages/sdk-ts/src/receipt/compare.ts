@@ -54,6 +54,7 @@ const RFC3339 =
  * An RFC 3339 time as an instant in whole milliseconds, the digits after them dropped (the signer
  * truncates, never rounds: migration 0116), or `null` when it is not one. A date or time that does
  * not exist (30 February, hour 24, year 0, a second 60) is `null`, never moved to another day.
+ * Years 0001-0099 are read as written (`Date.UTC` alone would read them as 1900-1999).
  */
 export const instantMs = (t: unknown): number | null => {
   if (typeof t !== "string") return null;
@@ -63,8 +64,11 @@ export const instantMs = (t: unknown): number | null => {
   const [year, month, day, hour, minute, second] = [n(1), n(2), n(3), n(4), n(5), n(6)];
   const ms = Number((m[7] ?? "").padEnd(3, "0").slice(0, 3));
   if (year < 1 || hour > 23 || minute > 59 || second > 59) return null;
-  const local = Date.UTC(year, month - 1, day, hour, minute, second, ms);
-  const back = new Date(local);
+  // setUTCFullYear keeps the year as written, where Date.UTC moves 0-99 to 1900-1999
+  const back = new Date(0);
+  back.setUTCFullYear(year, month - 1, day);
+  back.setUTCHours(hour, minute, second, ms);
+  const local = back.getTime();
   // the components must come back unchanged: no overflow into the next day or month
   if (
     back.getUTCFullYear() !== year ||

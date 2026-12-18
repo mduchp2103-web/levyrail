@@ -396,3 +396,17 @@
     display: none;
   }
 }
+
+/* Time: relative words; the exact time on hover. Tabular figures so a column of times aligns. */
+.lr-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The hover hint only where hover exists; on touch the exact time is in the hidden text. */
+@media (hover: hover) {
+  time.lr-time {
+    text-decoration: underline dotted var(--lr-color-border-strong, currentColor);
+    text-underline-offset: 3px;
+    cursor: help;
+  }
+}
