@@ -409,7 +409,7 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
     expect(site.seen.every((x) => x.path === `${API}/orders/1001?_fields=id,currency`)).toBe(true);
   });
 
-  it("no Date header from the store, or one 6 seconds off, is clock_skew", async () => {
+  it("no Date header from the store, or one 8 seconds off, is clock_skew", async () => {
     const s = await started(a, "77");
     const created = await after(s);
     order(SHOP);
@@ -417,7 +417,8 @@ describePg("connector_read port: WooCommerce (real Postgres, fake stores)", () =
     site.routes.set(path, { status: 200, json: refund(77, created), sendDate: false });
     const judge = async () => judgeConnectorRead(refundReq(s).params, await call(a, refundReq(s)));
     expect(await judge()).toMatchObject({ result: "unknown", evidence: { error: "clock_skew" } });
-    const off = new Date(Date.now() + 6_000).toUTCString();
+    // whole seconds in the header: 8 s stays more than 5 s off after the truncation
+    const off = new Date(Date.now() + 8_000).toUTCString();
     site.routes.set(path, { status: 200, json: refund(77, created), headers: { date: off } });
     expect(await judge()).toMatchObject({ result: "unknown", evidence: { error: "clock_skew" } });
   });
