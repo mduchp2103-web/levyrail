@@ -209,7 +209,6 @@ describePg("alerts enter the chat queue with their cause (0100, real Postgres)",
         actionId: s.action,
         failedChecks: ["http_check"],
         verificationEventSeq: seq,
-        receiptUrl: `https://app.levyrail.test/actions/${s.action}`,
       });
       return { action: s.action, outcome };
     });
