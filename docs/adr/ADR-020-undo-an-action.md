@@ -2,7 +2,7 @@
 
 - Status: **Accepted** on 18/12/2026: the decisions D-u1 to D-u4 of §7 were approved as proposed
   (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) was accepted on 18/12/2026
-  (levyrail-ops #4, 7843798518).
+  (levyrail-ops #4, 7843798518). Amendment A3 (§10) is proposed, not yet accepted.
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -487,3 +487,42 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   `detail` `undo_only_type`.
 - **When.** The refusal is written with the propose route's reverse-type check (§6 item 5). Until
   then nothing changes on the wire.
+
+## 10. Amendment A3 (proposed 18/12/2026): the snapshot of a delegated undo
+
+- Status: **Proposed, needs maintainer approval.** Raised by the independent review of §6 item 2b
+  (`proposeUndo` for a delegated original), plan on levyrail-ops #4 (C1 7848787190). The numbering
+  follows A2 (§9, proposed in its own PR).
+- **Why (rule 8).** §2.4 says what an undo's snapshot includes (`undoes_action_id`, the original's
+  snapshot hash, the target's last known state from the original's evidence) but not where. A
+  `cms.unpublish_post` undo has its own snapshot schema (`levyrail.cms_unpublish.v1`), whose fields
+  say it. A delegated undo uses the generic `levyrail.action.v1` snapshot of ADR-006 §2.8, whose
+  rule is that a change of its fields is a new schema id unless an ADR says otherwise, as ADR-012
+  §2.1 did for `vat`.
+- **Decision.** `levyrail.action.v1` gains one optional top-level key, `undo`, present only on an
+  undo, with exactly these fields:
+
+  ```json
+  {
+    "undoes_action_id": "<the original's id, lowercase UUID>",
+    "original_snapshot_hash": "<the original's snapshot hash, lowercase hex SHA-256>",
+    "target_state": {
+      "object_id": "<as in the evidence>",
+      "object_status": "<as in the evidence, or null>"
+    }
+  }
+  ```
+
+  - `target_state` is copied from the `connector_read` evidence that made the target known
+    (§2.2 item 5): its `object_id` (which already carries the object's version or time, as
+    `<id>@<time>`: F1 §4a.3, F1c §4) and its `object_status`. Nothing is read anew (§3.1).
+  - As `vat`: when absent, the key is absent, never `null`, and every snapshot without it keeps
+    its bytes and hash; a test pins that hash. An extra field anywhere in the block is dropped, a
+    malformed one is refused (`invalid_field`).
+  - The block is part of the hash, so the approval is bound to the original and its target
+    (rule 4). It is shown to the approver with the rest of the snapshot.
+  - No new schema id, no receipt change: the receipt carries the snapshot as stored and gains
+    `undoes` as §2.7 and §3.6 already say.
+
+- **When.** Written with §6 item 2b: the snapshot key first (packages/actions-core), then the
+  propose path.
