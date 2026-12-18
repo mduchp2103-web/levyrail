@@ -52,7 +52,7 @@
   stroke: var(--lr-color-warning);
 }
 .lr-timeline-step[data-state="pending"] .lr-timeline-marker {
-  stroke: var(--lr-color-border);
+  stroke: var(--lr-color-border-strong); /* 3:1 against the surface (WCAG 1.4.11) */
   stroke-dasharray: 3 3;
 }
 .lr-timeline-head {
