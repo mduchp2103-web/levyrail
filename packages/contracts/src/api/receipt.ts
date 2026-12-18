@@ -266,6 +266,8 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "woocommerce.create_product": "woocommerce",
   // ADR-020 §3.2: the reverse of notion.create_page, the same page read back, now in the trash.
   "notion.archive_page": "notion",
+  // ADR-020 §3.2: the reverse of slack.post_message, the channel read at exactly the message's ts.
+  "slack.delete_message": "slack",
 };
 const ConnectorReadEvidence = z
   .object({
