@@ -3,7 +3,7 @@
 // a person's keys are stored in (`user:<user id>:<key>`). Each case sends the same request with a
 // key that is not refused (the control) and with a `user:` key; nothing is written for the second.
 // PGlite, all migrations; tenants A and B.
-import { actions, workflows } from "@levyrail/db";
+import { actions, idempotencyKeys, workflows } from "@levyrail/db";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HOUR, T0, call, setupActions } from "./actions-harness.js";
@@ -31,7 +31,7 @@ const generic = (text: string) => ({
 const passesKey = (r: Response, what: string) => {
   expect(r.status, what).not.toBe(400);
 };
-const count = async (table: typeof actions | typeof workflows) =>
+const count = async (table: typeof actions | typeof workflows | typeof idempotencyKeys) =>
   (await t.db.select().from(table)).length;
 
 describe("an agent key's Idempotency-Key that starts with user: (ADR-020 §2.1)", () => {
@@ -46,6 +46,7 @@ describe("an agent key's Idempotency-Key that starts with user: (ADR-020 §2.1)"
         expect((await problem(r)).code, idem).toBe("validation_failed");
       }
       expect(await count(actions)).toBe(0);
+      expect(await count(idempotencyKeys)).toBe(0);
       // The control: the same body with a key that only contains `user:` later passes the key check.
       passesKey(
         await call(t.app, "POST", "/v1/actions", key, generic("c"), "k-user:x"),
@@ -62,27 +63,45 @@ describe("an agent key's Idempotency-Key that starts with user: (ADR-020 §2.1)"
       expect(await count(workflows)).toBe(0);
       expect((await call(t.app, "POST", "/v1/workflows", key, body, "w-1")).status).toBe(201);
     });
+
+    it(`POST /v1/actions with a managed proposal (workflow_id) refuses it and writes nothing (org ${tenant})`, async () => {
+      const key = await t.agentKey(org());
+      const w = (await (
+        await call(t.app, "POST", "/v1/workflows", key, { site_id: org().sites[0] }, "w-m")
+      ).json()) as { workflow_id: string };
+      const body = {
+        workflow_id: w.workflow_id,
+        title: "Title",
+        content: "Body",
+        expires_at: new Date(T0.getTime() + HOUR).toISOString(),
+      };
+      const r = await call(t.app, "POST", "/v1/actions", key, body, "user:m");
+      expect(r.status).toBe(400);
+      expect((await problem(r)).code).toBe("validation_failed");
+      expect(await count(actions)).toBe(0);
+      expect((await call(t.app, "POST", "/v1/actions", key, body, "m-1")).status).toBe(201);
+    });
+
+    it(`POST /v1/actions/{id}/execution-token refuses it before the id is looked at (org ${tenant})`, async () => {
+      const key = await t.agentKey(org());
+      const path = `/v1/actions/${randomUUID()}/execution-token`;
+      // The control: an ordinary key gets past the key check (here 503: no signing keys are set).
+      passesKey(await call(t.app, "POST", path, key, {}, "tok-1"), "tok-1");
+      const r = await call(t.app, "POST", path, key, {}, "user:tok");
+      expect(r.status).toBe(400);
+      expect((await problem(r)).code).toBe("validation_failed");
+    });
+
+    it(`POST /v1/actions/{id}/result refuses it before the id is looked at (org ${tenant})`, async () => {
+      const key = await t.agentKey(org());
+      const path = `/v1/actions/${randomUUID()}/result`;
+      const body = { execution_token: "x", outcome: "unknown", cost: { state: "unknown" } };
+      passesKey(await call(t.app, "POST", path, key, body, "res-1"), "res-1");
+      const r = await call(t.app, "POST", path, key, body, "user:res");
+      expect(r.status).toBe(400);
+      expect((await problem(r)).code).toBe("validation_failed");
+    });
   }
-
-  it("POST /v1/actions/{id}/execution-token refuses it before the id is looked at", async () => {
-    const key = await t.agentKey(t.A);
-    const path = `/v1/actions/${randomUUID()}/execution-token`;
-    // The control: an ordinary key gets past the key check (here 503: no signing keys are set).
-    passesKey(await call(t.app, "POST", path, key, {}, "tok-1"), "tok-1");
-    const r = await call(t.app, "POST", path, key, {}, "user:tok");
-    expect(r.status).toBe(400);
-    expect((await problem(r)).code).toBe("validation_failed");
-  });
-
-  it("POST /v1/actions/{id}/result refuses it before the id is looked at", async () => {
-    const key = await t.agentKey(t.B);
-    const path = `/v1/actions/${randomUUID()}/result`;
-    const body = { execution_token: "x", outcome: "unknown", cost: { state: "unknown" } };
-    passesKey(await call(t.app, "POST", path, key, body, "res-1"), "res-1");
-    const r = await call(t.app, "POST", path, key, body, "user:res");
-    expect(r.status).toBe(400);
-    expect((await problem(r)).code).toBe("validation_failed");
-  });
 
   it("is case-sensitive and a prefix only: User:x and xuser:x are ordinary keys", async () => {
     const key = await t.agentKey(t.A);
