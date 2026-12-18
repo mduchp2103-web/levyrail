@@ -159,15 +159,21 @@ const evidence = (
   verdict,
   // The change that unpublished it: the database keys an undo's evidence as `<object_id>#undo`
   // (ADR-020 §3.2, migration 0148), so it never takes its original's key.
-  object_id: o === null ? null : `${o.id}@${o.updated_at}`,
+  // Shopify gives times with the shop's offset: one instant has one spelling here, in UTC, so the
+  // key and the receipt's time (`Z` only) never depend on the shop's zone.
+  object_id: o === null ? null : `${o.id}@${utc(o.updated_at)}`,
   object_status:
     o === null ? null : (o.status ?? (o.published_at === null ? "hidden" : "published")),
-  last_edited_time: o === null ? null : o.updated_at,
+  last_edited_time: o === null ? null : utc(o.updated_at),
   failed: extra.failed ?? null,
   error: extra.error ?? null,
 });
 
 const second = (iso: unknown): number => Math.floor(parseTime(iso) / 1000);
+/** Only for a time `wellFormed` already checked. */
+const utc = (iso: string): string => new Date(parseTime(iso)).toISOString();
+/** Shopify's product statuses; anything else is a broken answer (and the receipt's status pattern). */
+const PRODUCT_STATUS: readonly string[] = ["active", "draft", "archived", "unlisted"];
 
 const validPlan = (
   p: Partial<ShopifyContentStateReadParams> | null,
@@ -191,7 +197,7 @@ const wellFormed = (o: ShopifyContentStateObject, kind: Kind): boolean =>
   isTime(o.updated_at) &&
   (o.published_at === null || isTime(o.published_at)) &&
   (kind === "product"
-    ? typeof o.status === "string" && o.status !== "" && o.blog_id === null
+    ? typeof o.status === "string" && PRODUCT_STATUS.includes(o.status) && o.blog_id === null
     : o.status === null && typeof o.blog_id === "string" && DIGITS.test(o.blog_id));
 
 /**
