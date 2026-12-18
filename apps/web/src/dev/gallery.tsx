@@ -13,6 +13,7 @@ import { Skeleton } from "../ui/Skeleton.js";
 import { Sparkline } from "../ui/Sparkline.js";
 import { StatCard } from "../ui/StatCard.js";
 import { Table } from "../ui/Table.js";
+import { Tabs } from "../ui/Tabs.js";
 import { Time } from "../ui/Time.js";
 import { Sheet } from "../ui/Sheet.js";
 import { ToastProvider, useToast } from "../ui/Toast.js";
@@ -54,6 +55,35 @@ const STATES = [
   "NOT_CHECKED",
   "INVALIDATED",
 ];
+
+function TabsDemo() {
+  const [tab, setTab] = useState("all");
+  const rows = tab === "all" ? ROWS : ROWS.filter((r) => r.state.toLowerCase() === tab);
+  return (
+    <Card title="Activity" padding="flush">
+      <Tabs
+        label="Activity"
+        tabs={[
+          { id: "all", label: "All" },
+          { id: "pending", label: "Waiting", count: 1 },
+          { id: "verified", label: "Verified" },
+          { id: "failed", label: "Failed", count: 1 },
+        ]}
+        selected={tab}
+        onSelect={setTab}
+      >
+        <Table
+          caption="Activity"
+          captionHidden
+          columns={COLUMNS}
+          rows={rows}
+          rowKey={(r) => r.id}
+          stack
+        />
+      </Tabs>
+    </Card>
+  );
+}
 
 function SheetDemo() {
   const [open, setOpen] = useState(false);
@@ -225,6 +255,7 @@ function Panel({ dark }: { dark: boolean }) {
           <Skeleton width="3/4" />
         </Card>
       </div>
+      <TabsDemo />
       <Card title="Recent actions" padding="flush">
         <Table
           caption="Recent actions"

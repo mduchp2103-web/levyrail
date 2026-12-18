@@ -26,6 +26,8 @@ import {
   slackPostMessageAdapter,
   stripeRefundAdapter,
   teamsPostMessageAdapter,
+  woocommerceCreateProductAdapter,
+  woocommerceRefundOrderAdapter,
 } from "@levyrail/connectors-verified";
 import {
   ActionError,
@@ -64,6 +66,8 @@ const DEFAULT_REGISTRY = createRegistry([
   slackPostMessageAdapter,
   discordPostMessageAdapter,
   teamsPostMessageAdapter,
+  woocommerceRefundOrderAdapter,
+  woocommerceCreateProductAdapter,
   gmailSendMessageAdapter,
   // api-spec §4.14, ADR-009: the proposal takes the wallet hold in the database (`wallet_hold()`).
   x402PaymentAdapter,
