@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../design/tokens.css";
 import "../ui/ui.css";
@@ -9,6 +9,7 @@ import { Button, buttonClass } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
 import { Skeleton } from "../ui/Skeleton.js";
 import { Table } from "../ui/Table.js";
+import { Sheet } from "../ui/Sheet.js";
 import { ToastProvider, useToast } from "../ui/Toast.js";
 
 /**
@@ -46,6 +47,50 @@ const STATES = [
   "INVALIDATED",
 ];
 
+function SheetDemo() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        Open sheet
+      </Button>
+      <Sheet
+        open={open}
+        onClose={() => {
+          setOpen(false);
+        }}
+        title="Edit spending limit"
+        description="Applies to new actions of this agent."
+        footer={
+          <>
+            <Button
+              onClick={() => {
+                setOpen(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setOpen(false);
+              }}
+            >
+              Save
+            </Button>
+          </>
+        }
+      >
+        <p>Per action: 0.50 USD. Per day: 20.00 USD.</p>
+      </Sheet>
+    </>
+  );
+}
+
 function Toasts() {
   const show = useToast();
   return (
@@ -75,6 +120,7 @@ function Toasts() {
       >
         Danger toast
       </Button>
+      <SheetDemo />
     </div>
   );
 }
@@ -124,6 +170,16 @@ function Panel({ dark }: { dark: boolean }) {
           columns={COLUMNS}
           rows={ROWS}
           rowKey={(r) => r.id}
+        />
+      </Card>
+      <Card title="Stacked on a phone" padding="flush">
+        <Table
+          caption="Stacked on a phone"
+          captionHidden
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(r) => r.id}
+          stack
         />
       </Card>
       <Card title="Loading table" padding="flush">

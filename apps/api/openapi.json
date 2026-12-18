@@ -2586,7 +2586,7 @@
       "put": {
         "operationId": "putPolicy",
         "summary": "Publish a policy version only if the org is still at `if_version`, the version it was made from (person only; spec §4.5b)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "human",
         "security": [
           {
@@ -2700,7 +2700,7 @@
             }
           },
           "403": {
-            "description": "wrong_principal_kind (an agent key holding actions:read), forbidden_scope, csrf_failed (with a cookie), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked",
+            "description": "wrong_principal_kind (an agent key holding actions:read), forbidden_scope, csrf_failed (with a cookie), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3479,7 +3479,7 @@
       "get": {
         "operationId": "exportMonthlyReport",
         "summary": "The month's actions of the session's client as one CSV file, recorded before it is sent (session, admin; spec §4.12b)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3593,7 +3593,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, session_required (a key), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4352,7 +4352,7 @@
       "get": {
         "operationId": "listWebhookEndpoints",
         "summary": "Every webhook endpoint of the session's org, newest first; the full URL for admin and owner only, never a secret (session; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -4533,7 +4533,7 @@
       "post": {
         "operationId": "createWebhookEndpoint",
         "summary": "Add a webhook endpoint; the answer holds its signing secret, this once (session, admin; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -4639,7 +4639,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4757,7 +4757,7 @@
       "post": {
         "operationId": "setWebhookEndpointState",
         "summary": "Switch a webhook endpoint on or off; nothing else of it changes (session, admin; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -4873,7 +4873,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5013,7 +5013,7 @@
       "post": {
         "operationId": "testWebhookEndpoint",
         "summary": "Queue one `webhook.ping` delivery to this endpoint; the answer is the queued delivery, not the receiver's answer (session, admin; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -5119,7 +5119,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5289,7 +5289,7 @@
       "get": {
         "operationId": "listWebhookDeliveries",
         "summary": "The current state of each delivery of the org, newest first, paged; no body, URL or secret (session; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -5524,7 +5524,7 @@
       "post": {
         "operationId": "resendWebhookDelivery",
         "summary": "Send a failed or unknown delivery again, with the same webhook-id; the only way an unknown one is sent again (session, admin; spec §4.19)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -5640,7 +5640,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)",
+            "description": "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16310,7 +16310,7 @@
           },
           "consent_text_version": {
             "type": "string",
-            "enum": ["plan-reservation-v0"]
+            "enum": ["plan-reservation-v0", "plan-reservation-v1"]
           },
           "human_check": {
             "type": "string"

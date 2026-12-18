@@ -707,7 +707,7 @@ const CLIENT_ROUTE_429 =
 // asks for the CSRF token, as does the endpoint list.
 const WEBHOOKS_403 =
   "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
-const WEBHOOKS_WRITE_403 = `${WEBHOOKS_403}, or insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it)`;
+const WEBHOOKS_WRITE_403 = `${WEBHOOKS_403}, or insufficient_role (ADR-017 §2.2: below admin; required_role names it)`;
 const WEBHOOK_ENDPOINT_ID = pathParam("id", undefined, "The endpoint's id.");
 const WEBHOOK_EVENT_ID = pathParam(
   "event_id",
@@ -939,14 +939,14 @@ const DEFS: readonly Def[] = [
     method: "put",
     path: "/v1/policy",
     id: "putPolicy",
-    status: "planned",
+    status: "implemented",
     summary:
       "Publish a policy version only if the org is still at `if_version`, the version it was made from (person only; spec §4.5b)",
     credential: "human",
     scope: "policies:write",
     request: "PutPolicyRequest",
     forbiddenCodes:
-      "wrong_principal_kind (an agent key holding actions:read), forbidden_scope, csrf_failed (with a cookie), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked",
+      "wrong_principal_kind (an agent key holding actions:read), forbidden_scope, csrf_failed (with a cookie), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
     ok: [["201", "Published", "PublishPolicyResponse"]],
     errors: {
       "409":
@@ -980,12 +980,12 @@ const DEFS: readonly Def[] = [
     ok: [["200", "The report", "MonthlyReport"]],
   },
   // ADR-027 §2.7: the month as a CSV file. Session only, `admin` or above, CSRF on the read (a read
-  // with a record, as §6.1). `planned` until C2's route serves it.
+  // with a record, as §6.1). Only GET: a HEAD is 405 with `Allow: GET`, nothing recorded.
   {
     method: "get",
     path: "/v1/report/export",
     id: "exportMonthlyReport",
-    status: "planned",
+    status: "implemented",
     summary:
       "The month's actions of the session's client as one CSV file, recorded before it is sent (session, admin; spec §4.12b)",
     credential: "session",
@@ -993,7 +993,7 @@ const DEFS: readonly Def[] = [
     query: "ReportQuery",
     csrfOnRead: true,
     forbiddenCodes:
-      "csrf_failed, session_required (a key), insufficient_role (planned, ADR-017 §2.2: below admin; required_role names it) or account_locked",
+      "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
     ok: [
       [
         "200",
@@ -1075,7 +1075,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/webhooks/endpoints",
     id: "listWebhookEndpoints",
-    status: "planned",
+    status: "implemented",
     summary:
       "Every webhook endpoint of the session's org, newest first; the full URL for admin and owner only, never a secret (session; spec §4.19)",
     credential: "session",
@@ -1088,7 +1088,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/webhooks/endpoints",
     id: "createWebhookEndpoint",
-    status: "planned",
+    status: "implemented",
     summary:
       "Add a webhook endpoint; the answer holds its signing secret, this once (session, admin; spec §4.19)",
     credential: "session",
@@ -1105,7 +1105,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/webhooks/endpoints/{id}/state",
     id: "setWebhookEndpointState",
-    status: "planned",
+    status: "implemented",
     summary:
       "Switch a webhook endpoint on or off; nothing else of it changes (session, admin; spec §4.19)",
     credential: "session",
@@ -1129,7 +1129,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/webhooks/endpoints/{id}/test",
     id: "testWebhookEndpoint",
-    status: "planned",
+    status: "implemented",
     summary:
       "Queue one `webhook.ping` delivery to this endpoint; the answer is the queued delivery, not the receiver's answer (session, admin; spec §4.19)",
     credential: "session",
@@ -1147,7 +1147,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/webhooks/deliveries",
     id: "listWebhookDeliveries",
-    status: "planned",
+    status: "implemented",
     summary:
       "The current state of each delivery of the org, newest first, paged; no body, URL or secret (session; spec §4.19)",
     credential: "session",
@@ -1162,7 +1162,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/webhooks/deliveries/{event_id}/resend",
     id: "resendWebhookDelivery",
-    status: "planned",
+    status: "implemented",
     summary:
       "Send a failed or unknown delivery again, with the same webhook-id; the only way an unknown one is sent again (session, admin; spec §4.19)",
     credential: "session",
