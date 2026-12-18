@@ -1,0 +1,97 @@
+// The App shell on C12's Sidebar and TopBar (redesign spec v1, shell): one banner, the account
+// rendered once (at the drawer's foot on a phone, in the TopBar from 960px), every section with
+// an icon for the rail, and in-app moves that ask the page's leave check. Two workspaces.
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../src/App.js";
+import { createApiClient } from "../src/api.js";
+import { PHONE } from "../src/mobile-menu.js";
+import { go, setLeaveCheck } from "../src/router.js";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  setLeaveCheck(null);
+});
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
+});
+
+const session = (org: string) => ({
+  user: { id: `u-${org}`, display_name: `User ${org}`, email: `user@${org}.example` },
+  org: { id: `org-${org}`, name: `Client ${org.toUpperCase()}` },
+  expires_at: "2026-12-01T08:00:00Z",
+  locked: false,
+});
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+function client(body: unknown) {
+  return createApiClient(
+    (url: RequestInfo | URL) =>
+      (url instanceof Request ? url.url : url.toString()).endsWith("/v1/session")
+        ? Promise.resolve(json(200, body))
+        : Promise.reject(new TypeError("network")),
+    () => "__Host-levyrail_csrf=csrf",
+  );
+}
+const noHumanCheck = () => Promise.reject(new Error("not used"));
+
+/** A window that is phone-width or not, as `matchMedia(PHONE)` reports it. */
+function width(phone: boolean) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === PHONE && phone,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}
+
+describe.each(["a", "b"])("the shell (workspace %s)", (org) => {
+  it.each([
+    [true, ".lr-sidebar-foot"],
+    [false, ".lr-topbar-actions"],
+  ])("phone=%s: the account is rendered once, in %s", async (phone, place) => {
+    width(phone);
+    render(<App client={client(session(org))} humanCheck={noHumanCheck} />);
+    const signOut = await screen.findByRole("button", { name: "Sign out" });
+    expect(screen.getAllByRole("button", { name: "Sign out" })).toHaveLength(1);
+    expect(screen.getAllByText(/^Signed in as /)).toHaveLength(1);
+    expect(signOut.closest(place)).not.toBeNull();
+    const banner = within(screen.getByRole("banner"));
+    banner.getByText(`Signed in as user@${org}.example · Client ${org.toUpperCase()}`);
+    banner.getByRole("button", { name: "Menu" });
+  });
+
+  it("every section and the pinned link carry an icon for the rail", async () => {
+    render(<App client={client(session(org))} humanCheck={noHumanCheck} />);
+    await screen.findByRole("button", { name: "Sign out" });
+    const links = within(screen.getByRole("navigation")).getAllByRole("link");
+    expect(links.length).toBeGreaterThan(5);
+    for (const a of links) {
+      expect(a.querySelector(".lr-nav-icon svg")?.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
+  it("a section's click moves in the app and asks the page's leave check", async () => {
+    render(<App client={client(session(org))} humanCheck={noHumanCheck} />);
+    await screen.findByRole("button", { name: "Sign out" });
+    const policy = within(screen.getByRole("navigation")).getByRole("link", { name: "Policy" });
+    setLeaveCheck(() => false);
+    fireEvent.click(policy);
+    expect(window.location.pathname).toBe("/");
+    setLeaveCheck(() => true);
+    fireEvent.click(policy);
+    expect(window.location.pathname).toBe("/policy");
+  });
+});
+
+describe("go()", () => {
+  it("moves only when the leave check allows it", () => {
+    setLeaveCheck(() => false);
+    go("/keys");
+    expect(window.location.pathname).toBe("/");
+    setLeaveCheck(null);
+    go("/keys");
+    expect(window.location.pathname).toBe("/keys");
+  });
+});
