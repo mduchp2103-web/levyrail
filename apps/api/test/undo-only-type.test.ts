@@ -1,12 +1,16 @@
 // ADR-020 amendment A1 (§6 item 5, acceptance test 22): a reverse type is proposed only by the
 // undo path. `POST /v1/actions` with `notion.archive_page`, which the API registry lists and marks
-// `undo_only`, is 422 `invalid_payload` with detail `undo_only_type`, whatever the payload or the
-// mode, before the kill switch, and stores nothing. The forward type is still proposable.
+// `undo_only`, is 422 `invalid_payload` with detail `undo_only_type` for an agent's real key,
+// whatever the payload (also one that fails canonicalisation) or the mode, before the kill switch,
+// and stores nothing. A sandbox key keeps ADR-014 §2.4 (`sandbox_type_unsupported`). The forward
+// type is still proposable.
 // PGlite, all migrations. Tenants A and B, two sites each, one budget each (USD).
-import { actions, budgets, setKillSwitch } from "@levyrail/db";
+import { actions, budgets, createApiKey, setKillSwitch } from "@levyrail/db";
+import { loadTokenKeys } from "@levyrail/actions-core";
+import { createApp } from "../src/app.js";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { HOUR, T0, call, setupActions } from "./actions-harness.js";
+import { HOUR, PEPPER, T0, call, setupActions } from "./actions-harness.js";
 
 let t: Awaited<ReturnType<typeof setupActions>>;
 beforeEach(async () => {
@@ -45,6 +49,9 @@ describe("a reverse type at POST /v1/actions (ADR-020 A1)", () => {
         { payload: { page_id: "not-a-page" } },
         { payload: {} },
         { payload: { page_id: PAGE }, execution_mode: "managed" },
+        // Refused before canonicalisation: a payload that would fail it still names the reason.
+        { payload: { page_id: 1.5 } },
+        { payload: { page_id: "\ud800" } },
       ]) {
         const r = await propose(o, "notion.archive_page", crypto.randomUUID(), body);
         expect(r.status, JSON.stringify(body)).toBe(422);
@@ -77,5 +84,43 @@ describe("a reverse type at POST /v1/actions (ADR-020 A1)", () => {
     });
     expect((await json(fwd)).code).toBe("kill_switch_active");
     expect(await rows(t.A)).toEqual([]);
+  });
+  it("a sandbox key keeps ADR-014 §2.4: sandbox_type_unsupported, as for every other type", async () => {
+    const app = createApp({
+      db: t.db,
+      apiKey: { pepper: PEPPER },
+      logger: { error: () => undefined },
+      cmsReader: t.cms,
+      now: () => T0,
+      tokenKeys: loadTokenKeys({
+        LEVYRAIL_TOKEN_KEYS: `k1=${Buffer.alloc(32, 1).toString("base64url")}`,
+        LEVYRAIL_TOKEN_ACTIVE_KID: "k1",
+      }),
+      sandboxBudgetLimitMicros: 600_000n,
+    });
+    for (const o of [t.A, t.B]) {
+      const { key } = await createApiKey(t.db, o.org, ["actions:write"], {
+        pepper: PEPPER,
+        agentId: o.agent,
+        sandbox: true,
+      });
+      for (const type of ["notion.archive_page", "notion.create_page"]) {
+        const r = await call(
+          app,
+          "POST",
+          "/v1/actions",
+          key,
+          {
+            type,
+            payload: { page_id: PAGE },
+            estimate: { amount_micros: "0", currency: "USD" },
+            expires_at: new Date(T0.getTime() + HOUR).toISOString(),
+          },
+          crypto.randomUUID(),
+        );
+        expect([r.status, (await json(r)).code], type).toEqual([422, "sandbox_type_unsupported"]);
+      }
+      expect(await rows(o)).toEqual([]);
+    }
   });
 });
