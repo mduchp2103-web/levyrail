@@ -101,6 +101,7 @@
         "sandbox_receipt_not_public",
         "not_undoable",
         "undo_exists",
+        "target_busy",
         "internal"
       ]
     },

@@ -16,7 +16,7 @@ ajv.addSchema(doc, "openapi");
 const escape = (s: string) => s.replaceAll("~", "~0").replaceAll("/", "~1");
 type Obj = Record<string, unknown>;
 
-const REASONS = [
+const REASONS: readonly api.NotUndoableReason[] = [
   "execution_not_succeeded",
   "is_undo",
   "type_has_no_undo",
@@ -27,9 +27,10 @@ const ID = "0190a7c2-1111-7000-8000-000000000001";
 const OTHER = "0190a7c2-1111-7000-8000-000000000002";
 
 describe("the problem codes of an undo (ADR-020 §3.1, §3.4)", () => {
-  it("not_undoable and undo_exists are 409 and not retryable", () => {
+  it("not_undoable, undo_exists and target_busy are 409 and not retryable", () => {
     expect(PROBLEMS.not_undoable).toMatchObject({ status: 409, retryable: false });
     expect(PROBLEMS.undo_exists).toMatchObject({ status: 409, retryable: false });
+    expect(PROBLEMS.target_busy).toMatchObject({ status: 409, retryable: false });
   });
 
   it("undo_only_type is no problem code of its own: it is an invalid_payload (ADR-020 §3.1)", () => {
@@ -42,9 +43,7 @@ describe("the problem codes of an undo (ADR-020 §3.1, §3.4)", () => {
 
   it("a not_undoable carries one of the reasons, and no other value", () => {
     for (const reason of REASONS)
-      expect(Problem.safeParse(problem("not_undoable", { reason } as never)).success, reason).toBe(
-        true,
-      );
+      expect(Problem.safeParse(problem("not_undoable", { reason })).success, reason).toBe(true);
     expect(Problem.safeParse({ ...problem("not_undoable"), reason: "other" }).success).toBe(false);
   });
 
@@ -65,6 +64,9 @@ describe("the body and the answer (§4.1b)", () => {
     expect(body({ summary: "" })).toBe(false);
     expect(body({ summary: "two\nlines" })).toBe(false);
     expect(body({ summary: "a\ttab" })).toBe(false);
+    expect(body({ summary: "a\u2028b" })).toBe(false);
+    expect(body({ summary: "a\u2029b" })).toBe(false);
+    expect(body({ summary: "a\rb" })).toBe(false);
   });
 
   it("refuses any other field: the target is never taken from the request (ADR-020 §3.1)", () => {
@@ -89,6 +91,11 @@ describe("the body and the answer (§4.1b)", () => {
     delete without.undoes;
     expect(api.UndoActionResponse.safeParse(without).success).toBe(false);
     expect(api.UndoActionResponse.safeParse({ ...answer, undoes: null }).success).toBe(false);
+    // an undo is never allowed without a person (ADR-020 §2.4)
+    const denied = { ...answer, policy: { version: 3, decision: "DENY" } };
+    expect(api.UndoActionResponse.safeParse(denied).success).toBe(true);
+    const allowed = { ...answer, policy: { version: 3, decision: "ALLOW" } };
+    expect(api.UndoActionResponse.safeParse(allowed).success).toBe(false);
   });
 });
 
@@ -151,6 +158,7 @@ describe("the OpenAPI operation undoAction", () => {
     for (const code of [
       "not_undoable",
       "undo_exists",
+      "target_busy",
       "idempotency_key_mismatch",
       "policy_changed",
     ])
@@ -164,6 +172,15 @@ describe("the OpenAPI operation undoAction", () => {
     const problemDoc = (doc.components as { schemas: Record<string, Obj> }).schemas.Problem;
     const reason = (problemDoc?.properties as Record<string, Obj>).reason;
     expect(reason?.enum).toEqual(REASONS);
+  });
+
+  it("names sandbox_type_unsupported as its 422, and the summary as one line", () => {
+    const responses = op.responses as Record<string, { description?: string }>;
+    expect(responses["422"]?.description).toContain("sandbox_type_unsupported");
+    const req = (doc.components as { schemas: Record<string, Obj> }).schemas.UndoActionRequest;
+    const summary = (req?.properties as Record<string, { description?: string }>).summary;
+    expect(summary?.description).toContain("one line");
+    expect(summary?.description).not.toContain("except a line feed or a tab");
   });
 
   it("names undo_only_type on propose", () => {
@@ -298,6 +315,13 @@ describe("the mock: POST /v1/actions/{id}/undo", () => {
         "not_undoable",
         "agent_must_propose",
       ]);
+    }
+  });
+
+  it("a person's 214-character key is 400 before the lookup, as any bad key", async () => {
+    for (const key of [P, Q]) {
+      const r = await undo(key, ID, "k".repeat(214));
+      expect([r.status, r.body.code]).toEqual([400, "validation_failed"]);
     }
   });
 

@@ -62,10 +62,10 @@ needs no key. The version in the path changes only for a change of meaning (§1.
 
 There are two kinds of key:
 
-| Kind          | Held by                                     | Can                                                                   |
-| ------------- | ------------------------------------------- | --------------------------------------------------------------------- |
-| **agent key** | An AI agent (or a script acting for it).    | Propose actions, read and cancel **its own** actions.                 |
-| **human key** | An approver (a person of the client's org). | Decide approvals, cancel and read **any** action of the client's org. |
+| Kind          | Held by                                     | Can                                                                                                                         |
+| ------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| **agent key** | An AI agent (or a script acting for it).    | Propose actions, read, cancel and undo **its own** actions.                                                                 |
+| **human key** | An approver (a person of the client's org). | Decide approvals, cancel and read **any** action of the client's org; propose the undo of a managed one (§4.1b, `planned`). |
 
 A route that needs the other kind answers `403 wrong_principal_kind`, checked after the scope.
 Agent keys never hold `approvals:decide`.
@@ -74,13 +74,13 @@ Agent keys never hold `approvals:decide`.
 
 A key holds a set of scopes; a route needs one. Missing scope → `403 forbidden_scope`.
 
-| Scope              | Allows                                 | Status        |
-| ------------------ | -------------------------------------- | ------------- |
-| `workflows:write`  | `POST /v1/workflows` (managed demo)    | `internal`    |
-| `actions:write`    | propose and cancel (agent keys)        | `implemented` |
-| `actions:read`     | read an action's status                | `implemented` |
-| `receipts:read`    | read a receipt                         | `implemented` |
-| `approvals:decide` | approve or reject; cancel (human keys) | `implemented` |
+| Scope              | Allows                                                                     | Status        |
+| ------------------ | -------------------------------------------------------------------------- | ------------- |
+| `workflows:write`  | `POST /v1/workflows` (managed demo)                                        | `internal`    |
+| `actions:write`    | propose and cancel (agent keys); propose an undo (§4.1b, `planned`)        | `implemented` |
+| `actions:read`     | read an action's status                                                    | `implemented` |
+| `receipts:read`    | read a receipt                                                             | `implemented` |
+| `approvals:decide` | approve or reject; cancel (human keys); propose an undo (§4.1b, `planned`) | `implemented` |
 
 Delegated mode reuses these scopes (§4). Two more arrive with migration 0036 (`0036_person_only_scopes`, ADR-008 §6) and
 need a **human** key, like `approvals:decide`: `policies:write` and `kill_switch:write`. The
@@ -148,7 +148,9 @@ keys sent by a person (a dashboard session or a human key), which Levyrail store
 ordinary key). On `POST /v1/actions/{id}/undo` (§4.1b), a key sent by a **session or a human key**
 is 1–213 characters.
 
-A key is scoped to (org, agent, route); the route of §4.2 and §4.3 names the action, so there a key
+A key is scoped to (org, agent, route); a person's key on `POST /v1/actions/{id}/undo` is scoped to
+(org, user), as it is stored under `user:<user id>:` (ADR-020 §2.1), so two people sending the same
+key do not collide; the route of §4.2 and §4.3 names the action, so there a key
 is one action's. A replay is answered from the stored resource before any
 business check, so it still returns the original body after the offer has expired. Decision and
 cancel are idempotent by their natural key (the action): they take no `Idempotency-Key`. A kill switch (§4.6) is idempotent by its **state**: the same request again shows the current row and writes nothing, so it takes no key. Publishing a policy version (§4.5) is **not** idempotent and takes no key: a resend publishes another version with the same `document_hash`, which is safe for decisions (a version only changes what is decided later) but is a new number.
@@ -755,13 +757,19 @@ A reverse type (`cms.unpublish_post`, and those of ADR-020 §3.2) is accepted on
 `POST /v1/actions` with one answers `422 invalid_payload`, for the reason `undo_only_type`
 (ADR-020 §3.1).
 
-| Status    | Code                                                                                                                              |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| 400       | `validation_failed`, `idempotency_key_missing`                                                                                    |
-| 401 / 403 | `unauthorized`; `forbidden_scope`, `csrf_failed`, `session_required`, `insufficient_role`, `kill_switch_active`, `account_locked` |
-| 404       | `not_found` (another agent's or org's action, or no such id; never `not_undoable`)                                                |
-| 409       | `not_undoable` (with `reason`); `undo_exists`; `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked`; `policy_changed`  |
-| 429       | `rate_limited`; `quota_exceeded` (an undo is an action, §6.5)                                                                     |
+| Status    | Code                                                                                                                                                                                                                              |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `validation_failed`, `idempotency_key_missing`, `ambiguous_credentials` (a cookie and a key together)                                                                                                                             |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `csrf_failed`, `session_required`, `insufficient_role`, `kill_switch_active`, `account_locked`                                                                                                 |
+| 404       | `not_found` (another agent's or org's action, or no such id; never `not_undoable`)                                                                                                                                                |
+| 409       | `not_undoable` (with `reason`); `undo_exists`; `target_busy` (another action on the same post is open, ADR-020 §2.1); `session_changed` (§6.3); `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked`; `policy_changed` |
+| 429       | `rate_limited`; `quota_exceeded` (an undo is an action, §6.5)                                                                                                                                                                     |
+| 422       | `sandbox_type_unsupported` (a sandbox undo of a delegated type, as its original type would be, §4.16)                                                                                                                             |
+
+**The order of the checks:** the lookup first (`404`); then the principal (a person and a
+delegated original: `agent_must_propose`); then the original, in the order of ADR-020 §2.2
+(`execution_not_succeeded`, `is_undo`, `type_has_no_undo`, then the live undo, `undo_exists`, then
+`no_known_target`). The first that fails is the answer.
 
 **`reason` of `409 not_undoable`** (ADR-020 §3.4), a closed list:
 
@@ -1262,6 +1270,7 @@ Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All 
 | `not_unknown`                    | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
 | `not_undoable` ◇                 | 409    | no        | The action cannot be undone; the problem has `reason` (§4.1b).                                                         |
 | `undo_exists` ◇                  | 409    | no        | The action already has a live undo (§4.1b).                                                                            |
+| `target_busy` ◇                  | 409    | no        | An undo was proposed while another action on the same post is open (§4.1b, ADR-020 §2.1).                              |
 
 ### 4.11 The `http.request` payload (public contract)
 

@@ -314,6 +314,11 @@ export const PROBLEMS = {
     retryable: false,
   },
   undo_exists: { status: 409, title: "The action already has a live undo", retryable: false },
+  target_busy: {
+    status: 409,
+    title: "Another action on the same target is still open",
+    retryable: false,
+  },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
 

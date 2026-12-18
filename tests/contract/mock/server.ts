@@ -446,7 +446,17 @@ export class MockLevyrail {
       ],
       "POST /v1/actions/{id}/undo": [
         ["actions:write", "approvals:decide"],
-        () => this.undo(idem(), it(), kind, body),
+        () => {
+          const k = idem();
+          // a person's key is stored as `user:<user id>:<key>` within 255 characters (spec §1.6),
+          // so it is refused with the other key errors, before the lookup
+          if (kind === "human" && k.length > 213)
+            throw invalid([
+              { path: ["Idempotency-Key"], message: "1 to 213 characters for a person" },
+            ]);
+          // every undo the mock holds is refused, and a refusal stores no key to replay
+          return this.undo(it(), kind, body);
+        },
       ],
       "POST /v1/approvals/{id}/decision": [
         ["approvals:decide"],
@@ -879,14 +889,12 @@ export class MockLevyrail {
   /**
    * The undo of an action (ADR-020 §3.5, spec §4.1b). The mock registers no reverse type yet
    * (ADR-020 §3.2 adapters come one provider per PR), so every action it holds answers
-   * `409 not_undoable`, with the reason the API gives, in its order: the lookup (`it`), the
-   * principal (a person and a delegated original), then the original's own state and type.
+   * `409 not_undoable`, with the reason the API gives, in the order of spec §4.1b: the lookup
+   * (`it`), the principal (a person and a delegated original), then the original's own state and
+   * type (ADR-020 §2.2).
    */
-  private undo(idemKey: string, a: Action, kind: Kind, body: unknown): [number, unknown] {
+  private undo(a: Action, kind: Kind, body: unknown): [number, unknown] {
     parse(api.UndoActionRequest, body ?? {});
-    // a person's key is stored as `user:<user id>:<key>` within 255 characters (spec §1.6)
-    if (kind === "human" && idemKey.length > 213)
-      throw invalid([{ path: ["Idempotency-Key"], message: "1 to 213 characters for a person" }]);
     // every action of the mock is delegated: only its agent can execute the undo
     if (kind === "human") throw new Refusal("not_undoable", { reason: "agent_must_propose" });
     if (a.execution !== "SUCCEEDED")

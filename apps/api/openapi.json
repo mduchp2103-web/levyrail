@@ -1242,7 +1242,29 @@
             }
           },
           "409": {
-            "description": "not_undoable (the problem has `reason`, spec §4.1b), undo_exists, idempotency_key_mismatch, budget_exceeded, budget_blocked or policy_changed, or session_changed (Levyrail-Expected-Session is not the session's tag)",
+            "description": "not_undoable (the problem has `reason`, spec §4.1b), undo_exists, target_busy (another action on the same post is open), idempotency_key_mismatch, budget_exceeded, budget_blocked or policy_changed, or session_changed (Levyrail-Expected-Session is not the session's tag)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16856,7 +16878,7 @@
         "properties": {
           "summary": {
             "type": "string",
-            "description": "At most 500 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
+            "description": "1 to 500 characters, counted as code points after Unicode NFC (spec §1.5), on one line: no control character, line break, U+2028, U+2029 or tab. The caller's own words for the approver."
           }
         },
         "additionalProperties": false
@@ -16969,7 +16991,7 @@
               },
               "decision": {
                 "type": "string",
-                "enum": ["ALLOW", "DENY", "REQUIRE_APPROVAL"]
+                "enum": ["REQUIRE_APPROVAL", "DENY"]
               }
             },
             "required": ["version", "decision"]

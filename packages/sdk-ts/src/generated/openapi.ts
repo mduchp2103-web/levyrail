@@ -1605,7 +1605,7 @@ export interface components {
             human_check: string;
         };
         UndoActionRequest: {
-            /** @description At most 500 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab. */
+            /** @description 1 to 500 characters, counted as code points after Unicode NFC (spec §1.5), on one line: no control character, line break, U+2028, U+2029 or tab. The caller's own words for the approver. */
             summary?: string;
         };
         ProposeGenericActionResponse: {
@@ -1637,7 +1637,7 @@ export interface components {
             policy: {
                 version: number | null;
                 /** @enum {string} */
-                decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
+                decision: "REQUIRE_APPROVAL" | "DENY";
             };
             /** Format: uuid */
             undoes: string;
@@ -3641,8 +3641,19 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not_undoable (the problem has `reason`, spec §4.1b), undo_exists, idempotency_key_mismatch, budget_exceeded, budget_blocked or policy_changed, or session_changed (Levyrail-Expected-Session is not the session's tag) */
+            /** @description not_undoable (the problem has `reason`, spec §4.1b), undo_exists, target_busy (another action on the same post is open), idempotency_key_mismatch, budget_exceeded, budget_blocked or policy_changed, or session_changed (Levyrail-Expected-Session is not the session's tag) */
             409: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16) */
+            422: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
                     "Levyrail-Session"?: string;

@@ -236,7 +236,7 @@ class ProposeGenericActionResponse(TypedDict):
 
 class UndoActionResponsePolicy(TypedDict):
     version: int | None
-    decision: Literal["ALLOW", "DENY", "REQUIRE_APPROVAL"]
+    decision: Literal["REQUIRE_APPROVAL", "DENY"]
 
 class UndoActionResponse(TypedDict):
     action_id: str
