@@ -21,6 +21,9 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is every public text of the PR (description, comments, commits, docs) neutral English, with
       no person's name, no "needs <person> approval", no decision list addressed to a person and no
       Vietnamese summary? Those go to the private ops tracker (CLAUDE.md rule 13).
+- [ ] Before a merge (a carry included), did you read every comment posted at the merged head
+      after the gate? An open finding there (a hold, or an independent pass's should-fix) blocks
+      the merge (escape of #1536).
 
 ## 1. Tenant
 
@@ -76,6 +79,10 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is every body read with a size limit?
 - [ ] Are URLs sanitised before they are stored (no userinfo, query or fragment in evidence)?
 - [ ] Are private, loopback, link-local and metadata addresses blocked (SSRF)?
+- [ ] Is a bound on a list's length checked on the input's own `length` before any copy, map or
+      iteration of it (`Array.from`, spread, `map`), so a sparse or huge input is refused without
+      work proportional to its length (escape of #1536,
+      docs/escapes/2026-12-18-1536-template-hosts-copy-before-bound.md)?
 
 ## 7. Secrets and configuration
 
