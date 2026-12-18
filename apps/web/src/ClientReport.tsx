@@ -1,5 +1,6 @@
 import {
   type CSSProperties,
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -9,7 +10,14 @@ import {
 import { ApiProblem } from "./api.js";
 import type { BrandingApi, ReportBranding } from "./branding.js";
 import type { MonthlyReport, ReportApi } from "./report.js";
-import { CLIENT_REPORT_PATH, COUNTS, lastMonths, money, REPORT_PATH, rowCost } from "./Report.js";
+import {
+  CLIENT_REPORT_PATH,
+  COUNTS,
+  lastMonths,
+  money,
+  REPORT_PATH,
+  rowCostParts,
+} from "./Report.js";
 import { Link } from "./router.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { Badge, StatusBadge, type Tone } from "./ui/Badge.js";
@@ -52,15 +60,33 @@ function decision(r: MonthlyReport["rows"][number]): string {
 
 type Row = MonthlyReport["rows"][number];
 
-/** "0.42 EUR, metered" as the amount on one line and what kind of amount it is under it. */
+/** The amount on one line and what kind of amount it is under it (C9's nit on #1654: no parsing). */
 function CostCell({ cost }: { cost: Row["cost"] }) {
-  const words = rowCost(cost);
-  const at = words.indexOf(", ");
-  if (at === -1) return <>{words}</>;
+  const { amount, kind } = rowCostParts(cost);
+  if (kind === null) return <>{amount}</>;
   return (
     <>
-      <span className="client-amount">{words.slice(0, at)}</span>
-      <span className="client-sub">{words.slice(at + 2)}</span>
+      <span className="client-amount">{amount}</span>
+      <span className="client-sub">{kind}</span>
+    </>
+  );
+}
+
+/** A dotted name ("wordpress.post.publish", a host) may break after a dot, never mid-word. */
+function Dotted({ text }: { text: string }) {
+  const parts = text.split(".");
+  return (
+    <>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {p}
+          {i < parts.length - 1 && (
+            <>
+              .<wbr />
+            </>
+          )}
+        </Fragment>
+      ))}
     </>
   );
 }
@@ -72,11 +98,15 @@ const ACTION_COLUMNS: readonly Column<Row>[] = [
     header: "Time (UTC)",
     cell: (r) => <span className="nowrap">{minute(r.created_at)}</span>,
   },
-  { key: "type", header: "Action", cell: (r) => r.type },
+  { key: "type", header: "Action", cell: (r) => <Dotted text={r.type} /> },
   {
     key: "target",
     header: "Target",
-    cell: (r) => <span className="client-target">{r.target ?? "none"}</span>,
+    cell: (r) => (
+      <span className="client-target">
+        {r.target === null ? "none" : <Dotted text={r.target} />}
+      </span>
+    ),
   },
   { key: "agent", header: "Agent", cell: (r) => <span className="nowrap">{r.agent_name}</span> },
   { key: "decision", header: "Decision", cell: (r) => decision(r) },

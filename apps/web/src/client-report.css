@@ -15,6 +15,20 @@
   align-items: center;
   gap: var(--lr-space-3);
 }
+/* On a phone the controls take two rows, not three (C12's N1 on #1654): Back and the print
+   button share the first, the month sits under them. */
+@media screen and (max-width: 640px) {
+  .client-controls {
+    gap: var(--lr-space-3);
+  }
+  .client-controls-end {
+    display: contents;
+  }
+  .client-controls-end label {
+    order: 2;
+    flex-basis: 100%;
+  }
+}
 .client-head {
   display: flex;
   flex-wrap: wrap;
@@ -99,6 +113,10 @@
   .client-report .lr-table.lr-table th,
   .client-report .lr-table.lr-table td {
     padding: var(--lr-space-3);
+  }
+  /* The cost's kind wraps at most once (C12's N3 on #1654); Action and Target give the room. */
+  .client-report .lr-table.lr-table td[data-align="end"] {
+    min-width: 18ch;
   }
 }
 /* A value on its own line, what kind of value it is under it, small and muted. */
