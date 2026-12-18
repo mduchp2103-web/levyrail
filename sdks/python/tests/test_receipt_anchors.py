@@ -128,7 +128,12 @@ def base_rpc(anchor: Any, block_time: str) -> Any:
                 "blockNumber": "0x64",
                 "blockHash": BLOCK_HASH,
             },
-            "eth_getTransactionReceipt": {"status": "0x1", "blockHash": BLOCK_HASH},
+            "eth_getTransactionReceipt": {
+                "status": "0x1",
+                "transactionHash": TX,
+                "blockHash": BLOCK_HASH,
+                "blockNumber": "0x64",
+            },
         }
         if req["method"] == "eth_getBlockByNumber":
             result: Any = (
