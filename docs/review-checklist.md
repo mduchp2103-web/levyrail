@@ -170,6 +170,9 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Does a boundary test built from the wall clock keep at least one whole unit of its coarsest
       format (a second for an HTTP date) between its value and the bound, or pin the clock (escape
       of 18/12/2026, #1698)?
+- [ ] For a new function or writer that another step must call, is there a production caller (in
+      the diff or on `main`), and a test that reaches it through that caller rather than calling it
+      directly (escape of 18/12/2026, LEV-021 mismatch writer)?
 
 ## 10. Known bug patterns
 
