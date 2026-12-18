@@ -95,15 +95,38 @@ export function createPolicyApi(client: ApiClient): PolicyApi & PolicyPublishApi
       const answer = await client.request<unknown>("POST", route("/v1/policy/versions"), {
         document,
       });
-      // A 2xx the page cannot read says nothing about whether it was published: an unknown outcome.
-      if (
-        !isObject(answer) ||
-        typeof answer["version"] !== "number" ||
-        typeof answer["document_hash"] !== "string" ||
-        typeof answer["created_at"] !== "string"
-      )
-        throw new ApiProblem({ status: 200, code: "invalid_response" });
-      return answer as PublishedPolicy;
+      return readPublished(answer);
     },
+  };
+}
+
+/** A 2xx the page cannot read says nothing about whether it was published: an unknown outcome. */
+function readPublished(answer: unknown): PublishedPolicy {
+  if (
+    !isObject(answer) ||
+    typeof answer["version"] !== "number" ||
+    typeof answer["document_hash"] !== "string" ||
+    typeof answer["created_at"] !== "string"
+  )
+    throw new ApiProblem({ status: 200, code: "invalid_response" });
+  return answer as PublishedPolicy;
+}
+
+/**
+ * `PUT /v1/policy` (ADR-026 §2.5, spec §4.5b): a publish that names the version it was made from.
+ * One request, never resent (hard rule 5); `409 policy_version_conflict` and every other refusal
+ * reach the screen as given. The org is the session's (hard rule 2).
+ */
+export function createPolicySaveApi(client: ApiClient): {
+  putPolicy(ifVersion: number | null, document: unknown): Promise<PublishedPolicy>;
+} {
+  return {
+    putPolicy: async (ifVersion, document) =>
+      readPublished(
+        await client.request<unknown>("PUT", route("/v1/policy"), {
+          if_version: ifVersion,
+          document,
+        }),
+      ),
   };
 }

@@ -1,0 +1,73 @@
+/* The policy templates screen (ADR-026 §2.6): choices as full-width rows, prose at 70ch, one
+   primary action a step (C12's visual review of #1541). */
+.templates-page p,
+.templates-page ul,
+.templates-page ol {
+  max-width: 70ch;
+}
+.template-list {
+  display: grid;
+  gap: var(--lr-space-3);
+  margin: var(--lr-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.template-choice {
+  position: relative;
+  min-height: 44px;
+  padding: var(--lr-space-3) var(--lr-space-4);
+  background: var(--lr-color-surface);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+}
+.template-choice:hover {
+  background: var(--lr-color-surface-hover);
+}
+.template-choice:focus-within {
+  outline: 2px solid var(--lr-color-focus);
+  outline-offset: 2px;
+}
+.template-choice-button.template-choice-button {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--lr-color-text);
+  font: inherit;
+  font-weight: var(--lr-weight-semibold);
+  text-align: left;
+}
+/* The button's area is the whole row: a tap anywhere on it chooses the template. */
+.template-choice-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.template-choice-button:focus-visible {
+  outline: none;
+}
+.template-choice-needs {
+  display: block;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lr-space-3);
+  margin-top: var(--lr-space-4);
+}
+.template-compare {
+  display: grid;
+  gap: var(--lr-space-4);
+  margin: var(--lr-space-4) 0;
+}
+@media (min-width: 960px) {
+  .template-compare {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}

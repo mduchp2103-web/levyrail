@@ -443,6 +443,17 @@ that Levyrail has not changed it since, because any change gives another leaf.
     its notes at start (`anchor_off`, `anchor_chain_off`, `anchor_source_refused`,
     `anchor_chain_on`; never a key, an address or a URL). The worker serves no `/ready`, so a
     `/ready` detail waits for an API-side read (issue #1624).
+  - **The worker anchors only from a published address** (#1628, C4's condition 2 for PR 5b). It
+    reads `LEVYRAIL_ANCHOR_ADDRESSES`, the list the API serves (§5.4), with the API's checks: the
+    contract, and the network rule above. An unset list (`anchor_off reason=addresses_unset`) or
+    a refused one (`anchor_off reason=addresses_refused`, refused whole, never trimmed) turns
+    anchoring off. A chain is on only when its key's derived address equals that chain's open
+    entry (`until` null) and that entry's `from` has passed at start-up. Otherwise it reads
+    `anchor_chain_off chain=<id> reason=address_not_published`, with no address. The check runs
+    once, at start-up. A rotation therefore publishes the new entry, with its `from` at or before
+    the restart, on the API and the worker (the same value on both, runbook anchor-wallets.md),
+    then restarts the worker with the new key. A rotation published ahead of time leaves the chain
+    off until a restart after its `from` (it fails closed).
   - A proof names its chain by CAIP-2, so a test-network anchor is never shown as mainnet.
 
 ### 5.2 Sources and finality (reused from ADR-019 §2.4, §2.6 and ADR-019a §3)
@@ -618,6 +629,29 @@ settles nothing.
   credential, `Cache-Control: public, max-age=300`). It returns `issuer`, plus per chain its CAIP-2
   id, the address, `from` and `until`. The same list is in the spec document and the libraries'
   README. The libraries never fetch it on their own (as ADR-018 §6).
+
+  **Where the list comes from (amendment, PR 5b, agreed with C4 in 7785509986).** From the
+  environment, not a table: it changes a few times a year, and a table would be a migration for
+  that. `LEVYRAIL_ANCHOR_ADDRESSES` is a JSON array of `{chain, address, from, until}`, with the
+  **same value on the API and the worker**. It is not a secret and not a trust input: the libraries
+  take the addresses they trust only from their options.
+  1. **Entries are never removed.** A receipt anchored from a retired address must stay explainable,
+     so a closed entry keeps its `from` and `until` for ever, and the runbook says "never delete an
+     entry; close it with `until`". The API serves the list sorted by chain, then `from`, and
+     refuses it whole (503, `no-store`, a log line with a reason and no value) when it does not
+     meet the contract: windows of one chain overlapping, a second open entry for a chain, an
+     address of the wrong family, `until` not after `from`, a chain off the closed list, or a key
+     the contract does not name. It never trims a list to what looks right.
+  2. **The worker's check is the gate.** The worker anchors on a chain only when the address derived
+     from that chain's key equals that chain's open entry. A test has them differ; the log line
+     names the chain only, never an address or anything of the key. (C1, with the worker start-up
+     check of PR 4.) The API does not try to detect a mismatch with the worker.
+  3. **Network by environment, on both services.** With `LEVYRAIL_ENV` exactly `production` only
+     mainnet CAIP-2 ids are accepted; with `staging` or `development` only the test networks; any
+     other value serves nothing. An unknown CAIP-2 id is refused. The API does this in PR 5b; the
+     worker's half is C1's (the worker does not read the variable before that PR).
+  4. **Setting the same value on both services is a deploy step of the maintainer** (Render), in the
+     numbered steps of `docs/runbook/anchor-wallets.md` §6.
 
 ## 6. Database (a `need-migration` for C1)
 

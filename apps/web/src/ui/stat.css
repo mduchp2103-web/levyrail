@@ -1,0 +1,56 @@
+/* The Overview's KPI cards (StatCard) and their trend lines (Sparkline). Tokens only. */
+.lr-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lr-space-1);
+  min-width: 0;
+  padding: var(--lr-space-5);
+  border: 1px solid var(--lr-color-border);
+  border-radius: var(--lr-radius-lg);
+  background: var(--lr-color-surface);
+}
+.lr-stat-label.lr-stat-label {
+  margin: 0;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+  font-weight: var(--lr-weight-medium);
+}
+.lr-stat-value.lr-stat-value {
+  display: flex;
+  align-items: center;
+  min-height: 36px; /* the figure's line: a placeholder takes the same room, nothing moves */
+  margin: 0;
+  color: var(--lr-color-text);
+  font-size: var(--lr-text-2xl);
+  font-weight: var(--lr-weight-semibold);
+  letter-spacing: var(--lr-tracking-snug);
+  font-variant-numeric: tabular-nums;
+}
+.lr-stat-value > .lr-skeleton {
+  width: 50%;
+}
+.lr-stat-hint.lr-stat-hint {
+  margin: 0;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+}
+.lr-stat-trend {
+  margin-top: var(--lr-space-3);
+}
+.lr-sparkline {
+  display: block;
+  width: 100%;
+  height: 32px;
+  overflow: visible;
+}
+.lr-sparkline-line {
+  fill: none;
+  stroke: var(--lr-color-accent);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lr-sparkline-area {
+  fill: var(--lr-color-accent-soft);
+  stroke: none;
+}

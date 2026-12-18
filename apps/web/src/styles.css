@@ -1338,13 +1338,6 @@ html.no-splash #splash {
   margin: 0;
 }
 
-/* Members (C8, ADR-017): each row's status line is always there and one line high, so an answer
-   moves nothing, without the empty margins of a paragraph. */
-.member-status {
-  margin: 4px 0 0;
-  min-height: 1.55em;
-}
-
 /* The phone drawer and sheet slide in; with no motion asked they just appear. */
 :root {
   --drawer: min(320px, 85vw);
@@ -1364,4 +1357,14 @@ html.no-splash #splash {
   header .client-sheet {
     animation: none;
   }
+}
+
+/* A state's reason on its own line under its pill (action page): the pill keeps one word and
+   does not wrap, the reason wraps, so a phone never scrolls sideways (C12 V1 on #1639). */
+.lr-state-reason {
+  display: block;
+  margin-top: var(--lr-space-1);
+  max-width: 70ch;
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
 }
