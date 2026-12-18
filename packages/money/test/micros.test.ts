@@ -18,6 +18,9 @@ describe("parseMicrosStrict", () => {
 
   it.each([
     ["more than six fraction digits", "10.0000001"],
+    ["seven fraction digits, all zeros (refused, not truncated)", "10.0000000"],
+    ["one micro above int64", "9223372036854.775808"],
+    ["far above int64", "1".repeat(25)],
     ["exponent", "1e1"],
     ["capital exponent", "1E1"],
     ["minus sign", "-10.00"],
@@ -41,16 +44,14 @@ describe("parseMicrosStrict", () => {
     expect(parseMicrosStrict(input)).toBeNull();
   });
 
-  it("accepts exactly 25 characters and refuses 26", () => {
+  it("looks at 25 characters at most and refuses 26, whatever they are", () => {
     expect(MICROS_STRICT_MAX_LENGTH).toBe(25);
-    const ok = "1".repeat(MICROS_STRICT_MAX_LENGTH);
-    expect(ok).toHaveLength(25);
-    expect(parseMicrosStrict(ok)).toBe(BigInt(ok) * 1_000_000n);
-    const withFraction = "1".repeat(18) + "." + "1".repeat(6);
+    expect(parseMicrosStrict("0".repeat(25))).toBe(0n);
+    const withFraction = "0".repeat(18) + "." + "1".repeat(6);
     expect(withFraction).toHaveLength(25);
-    expect(parseMicrosStrict(withFraction)).toBe(BigInt("1".repeat(24)));
-    expect(parseMicrosStrict("1".repeat(26))).toBeNull();
+    expect(parseMicrosStrict(withFraction)).toBe(111_111n);
     expect(parseMicrosStrict("0".repeat(26))).toBeNull();
+    expect(parseMicrosStrict("0".repeat(19) + "." + "1".repeat(6))).toBeNull();
   });
 
   it.each([[10], [10.5], [10n], [null], [undefined], [{}], [["10"]], [true], [NaN]])(
@@ -61,7 +62,8 @@ describe("parseMicrosStrict", () => {
   );
 
   it("keeps precision a JS number would lose", () => {
-    expect(parseMicrosStrict("9007199254740993.000001")).toBe(9_007_199_254_740_993_000_001n);
+    // 2^53 + 1 micro-units: the first whole number a JS number cannot hold
+    expect(parseMicrosStrict("9007199254.740993")).toBe(9_007_199_254_740_993n);
   });
 
   it("is exact and never rounds: no input gives a value between two micro-units", () => {
