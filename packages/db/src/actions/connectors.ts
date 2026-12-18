@@ -447,11 +447,24 @@ const PER_CUSTOMER_HOST: Record<string, { provider: ConnectorProvider; key: stri
   "shopify.publish_article": { provider: "shopify", key: "shop" },
 };
 
+/** The WooCommerce types: `store` selects the account (one per store host, 0142). */
+const WOOCOMMERCE_TYPES: readonly string[] = [
+  "woocommerce.refund_order",
+  "woocommerce.create_product",
+];
+
 /**
  * Spec §5, at propose: the host a credential would be sent to comes from the org's account row,
  * never from the payload. True when `type` has a per-customer host, the org has a live account
  * for it, and the payload names another host. With no account nothing is ever sent, and the read
  * ends `no_credential`. `tx` is inside `withOrg(orgId)`.
+ *
+ * Two more rules, each from its type's spec; the worker checks each again before its read:
+ * - `mailchimp.create_campaign` (docs/connectors/mailchimp.md §1, D-m4): with a live account, the
+ *   payload's `list_id` must be one of the audiences stored at connect, and an `account` it names
+ *   must be that account.
+ * - `woocommerce.*` (docs/connectors/woocommerce.md §1): the `store` selects the org's account, so
+ *   an `account` the payload names must be the live account of that store.
  */
 export async function connectorAccountMismatch(
   tx: Db,
@@ -459,14 +472,31 @@ export async function connectorAccountMismatch(
   type: string,
   payload: unknown,
 ): Promise<boolean> {
+  const p: Record<string, unknown> =
+    typeof payload === "object" && payload !== null && !Array.isArray(payload)
+      ? (payload as Record<string, unknown>)
+      : {};
+  const field = (key: string): unknown => (Object.hasOwn(p, key) ? p[key] : undefined);
+  if (type === "mailchimp.create_campaign") {
+    const account = await connectorAccountFor(tx, orgId, "mailchimp");
+    const named = field("account");
+    if (account === null) return named !== undefined;
+    if (named !== undefined && named !== account.id) return true;
+    const list = field("list_id");
+    return typeof list !== "string" || !(account.allowedObjectIds ?? []).includes(list);
+  }
+  if (WOOCOMMERCE_TYPES.includes(type)) {
+    const named = field("account");
+    if (named === undefined) return false;
+    const store = field("store");
+    const account =
+      typeof store === "string" ? await connectorAccountFor(tx, orgId, "woocommerce", store) : null;
+    return account?.id !== named;
+  }
   if (!Object.hasOwn(PER_CUSTOMER_HOST, type)) return false;
   const rule = PER_CUSTOMER_HOST[type];
   if (rule === undefined) return false;
   const account = await connectorAccountFor(tx, orgId, rule.provider);
   if (account === null) return false;
-  const named =
-    typeof payload === "object" && payload !== null && Object.hasOwn(payload, rule.key)
-      ? (payload as Record<string, unknown>)[rule.key]
-      : undefined;
-  return named !== account.host;
+  return field(rule.key) !== account.host;
 }
