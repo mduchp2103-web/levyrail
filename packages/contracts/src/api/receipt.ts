@@ -257,6 +257,8 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "notion.create_page": "notion",
   "shopify.publish_product": "shopify",
   "shopify.publish_article": "shopify",
+  // ADR-011c: the store's own refund, read back with the order's refunds.
+  "woocommerce.refund_order": "woocommerce",
 };
 const ConnectorReadEvidence = z
   .object({

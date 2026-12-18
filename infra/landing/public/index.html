@@ -25,6 +25,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Levyrail" />
     <meta name="application-name" content="Levyrail" />
+    <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
     <script type="application/ld+json">
       {
@@ -109,7 +110,10 @@
           <figure class="receipt" aria-labelledby="hero-receipt">
             <div class="receipt-head">
               <span>Receipt · cms_post</span>
-              <span class="badge b-ok">VERIFIED</span>
+              <span class="hero-stamp"
+                ><span class="badge b-wait" aria-hidden="true">CHECKING</span
+                ><span class="badge b-ok">VERIFIED</span></span
+              >
             </div>
             <p class="r-title" id="hero-receipt">Blog post published</p>
             <dl>
