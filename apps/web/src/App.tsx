@@ -43,7 +43,7 @@ import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { Overview } from "./Overview.js";
-import { OVERVIEW_PATH, overviewOn } from "./overview.js";
+import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { type BrandingApi, createBrandingApi } from "./branding.js";
@@ -343,12 +343,12 @@ export function App({ client, humanCheck }: AppProps) {
   }, [guard, load]);
 
   const signedIn = useCallback(
-    (session: SignedIn) => {
+    (session: SignedIn, home = "/") => {
       base.resetScope();
       forgetSignInError();
       setSignOutFailed(false);
       setState({ kind: "signed-in", session });
-      navigate("/", { replace: true }); // Back must not return to the used sign-in link
+      navigate(home, { replace: true }); // Back must not return to the used sign-in link
       announce();
     },
     [announce, base],
@@ -420,7 +420,14 @@ export function App({ client, humanCheck }: AppProps) {
     if (path === "/auth/callback")
       return (
         <AuthFrame title="Sign in to Levyrail">
-          <Callback api={api} onSignedIn={signedIn} />
+          <Callback
+            api={api}
+            // A fresh sign-in opens the home page, the Overview (coordinator 7835787166); a client
+            // switch stays on the action list.
+            onSignedIn={(session) => {
+              signedIn(session, OVERVIEW_PATH);
+            }}
+          />
         </AuthFrame>
       );
     const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
@@ -515,7 +522,7 @@ export function App({ client, humanCheck }: AppProps) {
             <Sidebar
               id="sections"
               brand={
-                <Link to="/" current={false} className="lr-brand">
+                <Link to={OVERVIEW_PATH} current={false} className="lr-brand">
                   <Logo size={28} />
                   <span className="lr-brand-name">Levyrail</span>
                 </Link>
@@ -608,7 +615,7 @@ function route(
     return (
       <Onboarding api={api} setup={api} userId={session.user.id} workspace={session.org.name} />
     );
-  if (path === OVERVIEW_PATH && overviewOn()) return <Overview api={api} />;
+  if (path === OVERVIEW_PATH) return <Overview api={api} />;
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
   if (path === "/usage") return <UsageAndSwitch api={api} alerts={api} />;
@@ -690,7 +697,7 @@ function navSections(path: string): NavSection[] {
       id: "overview",
       label: "Overview",
       items: [
-        overviewOn() && item(OVERVIEW_PATH, "Overview", "overview"),
+        item(OVERVIEW_PATH, "Overview", "overview"),
         item("/start", "Get started", "overview"),
         mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
           item("/install", "Install", "overview"),

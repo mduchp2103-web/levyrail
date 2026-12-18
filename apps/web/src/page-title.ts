@@ -7,7 +7,7 @@
 import { EMAIL_CHECK_PATH } from "./EmailCheck.js";
 import { MEMBERS_PATH, membersOn } from "./members.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
-import { OVERVIEW_PATH, overviewOn } from "./overview.js";
+import { OVERVIEW_PATH } from "./overview.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
 import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { REPORT_PATH } from "./Report.js";
@@ -17,6 +17,7 @@ import { WEBHOOKS_PATH, webhooksOn } from "./webhooks.js";
 
 const PAGES: Readonly<Record<string, string>> = {
   "/": "Approvals",
+  [OVERVIEW_PATH]: "Overview",
   "/install": "Install in two minutes",
   "/start": "Get started",
   "/keys": "API keys",
@@ -50,9 +51,7 @@ export function titleOf(path: string): string {
               ? "Webhooks"
               : path === TEMPLATES_PATH && templatesOn()
                 ? "Policy templates"
-                : path === OVERVIEW_PATH && overviewOn()
-                  ? "Overview"
-                  : undefined;
+                : undefined;
   return `${page ?? "Page not found"} · Levyrail`;
 }
 
