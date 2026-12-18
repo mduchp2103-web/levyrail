@@ -6,23 +6,27 @@
   gap: var(--lr-space-2);
 }
 
-.member-status {
-  margin: var(--lr-space-1) 0 0;
-  min-height: 1lh;
+/* The page's hints under a row's controls (the answer, the confirm note): one muted style. */
+.member-hint {
+  margin: var(--lr-space-2) 0 0;
   font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
 }
 
-.member-confirm {
+/* An empty answer takes no room, so every row ends the same distance below its controls. */
+.member-status:empty {
+  margin: 0;
+}
+
+.member-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lr-space-2);
   margin-top: var(--lr-space-2);
 }
 
-.member-confirm p {
-  margin: 0 0 var(--lr-space-2);
-}
-
 .member-roles {
-  display: grid;
-  gap: var(--lr-space-3);
+  gap: var(--lr-space-3) var(--lr-space-5);
   margin: 0;
   max-width: 70ch;
 }
@@ -35,7 +39,23 @@
   margin: 0;
 }
 
+/* On a phone a role's name sits close to its text, and the roles further apart. */
+@media (max-width: 640px) {
+  .member-roles {
+    row-gap: var(--lr-space-1);
+  }
+
+  .member-roles dd {
+    margin-bottom: var(--lr-space-3);
+  }
+}
+
 /* A name sits level with its row's controls, not centred against the answer under them. */
 .members-page .lr-table td {
   vertical-align: top;
+}
+
+/* The role guide stands apart from the list above it. */
+.members-page .lr-card {
+  margin-top: var(--lr-space-6);
 }

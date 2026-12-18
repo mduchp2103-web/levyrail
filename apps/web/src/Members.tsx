@@ -46,6 +46,8 @@ const fresh = (api: MembersApi): View => ({
   confirming: null,
   notice: "",
 });
+/** A role as a person reads it ("Admin"); the API word stays the option's value. */
+const labelOf = (r: MemberRole) => r.charAt(0).toUpperCase() + r.slice(1);
 const nameOf = (m: Member) => `${m.display_name ?? "(no name)"}${m.you ? " (you)" : ""}`;
 const without = <T,>(r: Readonly<Record<string, T>>, key: string) =>
   Object.fromEntries(Object.entries(r).filter(([k]) => k !== key));
@@ -183,13 +185,13 @@ export function Members({ api }: { api: MembersApi }) {
             >
               {MEMBER_ROLES.map((r) => (
                 <option key={r} value={r}>
-                  {r}
+                  {labelOf(r)}
                 </option>
               ))}
             </select>{" "}
             <button
               type="button"
-              className={buttonClass("secondary", "sm")}
+              className={buttonClass("secondary")}
               ref={mark(`button:${id}`)}
               aria-label={`Change role for ${name}`}
               disabled={v.busy !== null || v.confirming !== null}
@@ -203,31 +205,38 @@ export function Members({ api }: { api: MembersApi }) {
         ) : (
           <Badge>{m.role}</Badge>
         )}
-        {/* Always here, so an answer appearing does not move the page. */}
-        <p className="member-status" role="status" ref={mark(`status:${id}`)} tabIndex={-1}>
-          {note ?? " "}
+        {/* Always here, so the answer is announced; empty, it takes no room (members.css). */}
+        <p
+          className="member-status member-hint"
+          role="status"
+          ref={mark(`status:${id}`)}
+          tabIndex={-1}
+        >
+          {note ?? ""}
         </p>
         {asking?.user_id === id && (
           <div className="member-confirm">
-            <p>You can lower your role only while another owner remains.</p>
-            <button
-              type="button"
-              className={buttonClass("danger", "sm")}
-              ref={mark(`confirm:${id}`)}
-              onClick={() => void save(m, v.drafts[id] ?? m.role)}
-            >
-              Confirm: lower my role
-            </button>{" "}
-            <button
-              type="button"
-              className={buttonClass("secondary", "sm")}
-              onClick={() => {
-                focusNext.current = { id, on: "button" };
-                update((s) => ({ ...s, confirming: null, drafts: without(s.drafts, id) }));
-              }}
-            >
-              Keep owner
-            </button>
+            <p className="member-hint">You can lower your role only while another owner remains.</p>
+            <div className="member-confirm-actions">
+              <button
+                type="button"
+                className={buttonClass("danger")}
+                ref={mark(`confirm:${id}`)}
+                onClick={() => void save(m, v.drafts[id] ?? m.role)}
+              >
+                Confirm: lower my role
+              </button>
+              <button
+                type="button"
+                className={buttonClass("secondary")}
+                onClick={() => {
+                  focusNext.current = { id, on: "button" };
+                  update((s) => ({ ...s, confirming: null, drafts: without(s.drafts, id) }));
+                }}
+              >
+                Keep owner
+              </button>
+            </div>
           </div>
         )}
       </>
@@ -270,7 +279,7 @@ export function Members({ api }: { api: MembersApi }) {
         <dl className="member-roles">
           {MEMBER_ROLES.map((r) => (
             <div key={r}>
-              <dt>{r.charAt(0).toUpperCase() + r.slice(1)}</dt>
+              <dt>{labelOf(r)}</dt>
               <dd>{ROLE_LINES[r]}</dd>
             </div>
           ))}

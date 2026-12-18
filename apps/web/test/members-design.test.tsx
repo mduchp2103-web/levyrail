@@ -2,7 +2,7 @@
 // own caption, the role controls are ui buttons, and the role guide is a ui/Card. Two tenants
 // (rule 16): org A's owner sees controls; org B's admin reads each role as a badge, and nothing of
 // org A is shown there.
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Member, MemberRole } from "../src/members.js";
 import { Members, type MembersApi } from "../src/Members.js";
@@ -62,5 +62,35 @@ describe("Members on the design system", () => {
     const card = heading.closest(".lr-card");
     expect(card).not.toBeNull();
     expect(card?.querySelectorAll("dl dt")).toHaveLength(4);
+  });
+
+  it("a row with no answer yet has an empty status line, which takes no room", async () => {
+    await shown(api(ORG_A));
+    const row = screen.getByText("Viewer A", { selector: "td" }).closest("tr");
+    if (row === null) throw new Error("no row for Viewer A");
+    const status = within(row).getByRole("status");
+    expect(status.textContent).toBe("");
+    expect(status.classList.contains("member-status")).toBe(true);
+  });
+
+  it("both hints under the owner's own select share one style", async () => {
+    await shown(api(ORG_A));
+    fireEvent.change(screen.getByRole("combobox", { name: "Role for Owner A (you)" }), {
+      target: { value: "admin" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change role for Owner A (you)" }));
+    const lose = screen.getByText("You will lose owner rights.");
+    const remains = screen.getByText(/another owner remains/);
+    expect(lose.classList.contains("member-hint")).toBe(true);
+    expect(remains.classList.contains("member-hint")).toBe(true);
+  });
+
+  it("the select shows each role as the guide names it, the API word as its value", async () => {
+    await shown(api(ORG_A));
+    const options = [
+      ...screen.getByRole<HTMLSelectElement>("combobox", { name: "Role for Viewer A" }).options,
+    ];
+    expect(options.map((o) => o.textContent)).toEqual(["Viewer", "Approver", "Admin", "Owner"]);
+    expect(options.map((o) => o.value)).toEqual(["viewer", "approver", "admin", "owner"]);
   });
 });
