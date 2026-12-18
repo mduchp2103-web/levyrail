@@ -81,7 +81,10 @@ reports (`POST /v1/actions/{id}/result`) → the worker reads → receipt. No ne
   `woocommerce_rest_shop_order_invalid_id` is `unknown` / `item_not_found` (to check: the code).
   With a reported refund id, the read is `GET …/orders/{order_id}/refunds/{id}`
   (`matched_by: "reported"`); a `404` there (a refund of another order, or none) is `unknown` /
-  `reported_not_in_payment` (F1 §4a). Without it, the read lists the order's refunds
+  `reported_not_in_payment` (F1 §4a). To check on a live store (issue #1700): whether
+  `…/orders/{a}/refunds/{b}` answers `200` with a refund that belongs to another order; if it does,
+  the read must also compare the refund's `parent_id` with the order before it accepts the refund.
+  Without it, the read lists the order's refunds
   (`?per_page=100&dp=6&_fields=…`) and exactly one refund made after the token with the approved
   amount passes (`matched_by: "search"`); none is `unknown` / `item_not_found`; two or more
   candidates that are not provably older (a second gateway refund, but also a manual one, a tie or a

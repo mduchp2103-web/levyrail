@@ -93,4 +93,11 @@ describe("Members on the design system", () => {
     expect(options.map((o) => o.textContent)).toEqual(["Viewer", "Approver", "Admin", "Owner"]);
     expect(options.map((o) => o.value)).toEqual(["viewer", "approver", "admin", "owner"]);
   });
+
+  it("a role read as text is marked to show as the guide names it", async () => {
+    await shown(api(ORG_B));
+    const row = screen.getByText("Owner B", { selector: "td" }).closest("tr");
+    if (row === null) throw new Error("no row for Owner B");
+    expect(within(row).getByText("owner").closest(".member-role")).not.toBeNull();
+  });
 });
