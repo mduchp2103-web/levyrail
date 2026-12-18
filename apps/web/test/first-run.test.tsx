@@ -200,6 +200,7 @@ describe("first run: magic link → workspace → key → first action → recei
     expect(window.location.pathname).toBe("/overview");
 
     // An empty workspace points to the way in; the link goes to /start.
+    fireEvent.click(screen.getAllByRole("link", { name: "Approvals" })[0] as HTMLElement);
     await screen.findByText("No actions.");
     const hint = (await screen.findByText(/New here\?/)).closest("p");
     expect(hint?.textContent).toBe(
