@@ -315,8 +315,9 @@ describe("public receipt: signatures checked by the verifier (ADR-018 §6, §7)"
       release(keys);
       await Promise.resolve();
     });
-    await settle();
-    expect(note()?.textContent).toBe("This signature does not check out");
+    await waitFor(() => {
+      expect(note()?.textContent).toBe("This signature does not check out");
+    });
     expect(note()?.parentElement).toBe(region);
   });
 
