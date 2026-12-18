@@ -2077,7 +2077,7 @@ export interface components {
                         /** Format: date-time */
                         fetched_at: string;
                         /** @enum {string} */
-                        provider: "stripe" | "shopify" | "notion" | "slack" | "webflow" | "search_console" | "discord" | "bluesky" | "teams" | "woocommerce";
+                        provider: "stripe" | "shopify" | "notion" | "slack" | "webflow" | "search_console" | "discord" | "bluesky" | "teams" | "mailchimp" | "woocommerce";
                         /** @enum {string} */
                         verdict: "pass" | "mismatch" | "unknown";
                         object_id: string | null;

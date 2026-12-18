@@ -18,6 +18,7 @@ import {
 import {
   discordPostMessageAdapter,
   gmailSendMessageAdapter,
+  mailchimpCreateCampaignAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
@@ -139,6 +140,7 @@ export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   discordPostMessageAdapter,
   teamsPostMessageAdapter,
   gmailSendMessageAdapter,
+  mailchimpCreateCampaignAdapter,
   woocommerceRefundOrderAdapter,
   woocommerceCreateProductAdapter,
   customAdapter,
