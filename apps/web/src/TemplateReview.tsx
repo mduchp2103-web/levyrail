@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { buttonClass } from "./ui/Button.js";
+import { Card } from "./ui/Card.js";
 import type { RenderedTemplate } from "./PolicyTemplates.js";
 import type { PolicyApi, PolicyVersion } from "./policy.js";
 import type { PolicyPreview, PolicyPreviewApi } from "./policy-preview.js";
@@ -70,6 +71,26 @@ type Phase =
 
 const refusalWords = (e: ApiProblem) =>
   `Not saved: ${e.problem.title ?? e.problem.code} (${e.problem.status}).`;
+
+type Total = PolicyPreview["totals"][number];
+/** The decision words of the rules above, in the past for what happened and "would" for the draft. */
+const THEN: Readonly<Record<Total["then"], string>> = {
+  ALLOW: "allowed",
+  DENY: "refused",
+  REQUIRE_APPROVAL: "asked a person",
+};
+const WOULD: Readonly<Record<Total["draft"], string>> = {
+  ALLOW: "would allow",
+  DENY: "would refuse",
+  REQUIRE_APPROVAL: "would ask a person",
+  // The draft could not decide on what was stored for that action: said so, never guessed.
+  unreadable: "could not be read",
+};
+/** "4 actions: allowed then, would ask a person under the new policy" (C12's V4 on #1541). */
+export function totalLine(t: Total): string {
+  const n = t.count === 1 ? "1 action" : `${String(t.count)} actions`;
+  return `${n}: ${THEN[t.then]} then, ${WOULD[t.draft]} under the new policy`;
+}
 
 /**
  * The review and save of a policy template (ADR-026 §2.4–2.6, AC-S3 to AC-S9). Everything is shown
@@ -264,17 +285,25 @@ export function TemplateReview({
           {phase.notice}
         </p>
       )}
-      <h3>The new policy</h3>
-      <TextOf text={describe(rendered.document)} />
-      {rendered.template.id === "wordpress-ask-first.v1" && (
-        <p>Every other kind of action is denied.</p>
-      )}
-      <h3>{current.version === null ? "Now" : `Now: version ${current.version}`}</h3>
-      {current.version === null ? (
-        <p>No policy yet: every action waits for a person.</p>
-      ) : (
-        <TextOf text={describe(current.document)} />
-      )}
+      {/* Side by side from 960 px, so the change reads as a comparison (C12's N1 on #1541). */}
+      <div className="template-compare">
+        <Card title="The new policy" headingLevel={3}>
+          <TextOf text={describe(rendered.document)} />
+          {rendered.template.id === "wordpress-ask-first.v1" && (
+            <p>Every other kind of action is denied.</p>
+          )}
+        </Card>
+        <Card
+          title={current.version === null ? "Now" : `Now: version ${current.version}`}
+          headingLevel={3}
+        >
+          {current.version === null ? (
+            <p>No policy yet: every action waits for a person.</p>
+          ) : (
+            <TextOf text={describe(current.document)} />
+          )}
+        </Card>
+      </div>
       <h3>What goes away</h3>
       {away.length === 0 ? (
         <p>No rules go away.</p>
@@ -297,9 +326,7 @@ export function TemplateReview({
         <>
           <ul>
             {draft.preview.totals.map((t, i) => (
-              <li key={i}>
-                {t.count} decided {t.then} then, {t.draft} under the new policy
-              </li>
+              <li key={i}>{totalLine(t)}</li>
             ))}
           </ul>
           <p>Change in actions that wait for a person: {draft.preview.require_approval_net}</p>

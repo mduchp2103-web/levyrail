@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "./EmptyState.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { Card } from "./ui/Card.js";
 import { type Column, Table } from "./ui/Table.js";
+import "./verified-rate.css";
 import { CLASSES, MIN_FINISHED, type AgentRate, type RateClass } from "./verified-rate.js";
 import type { VerifiedRateApi, VerifiedRates } from "./verified-rate.js";
 
@@ -120,7 +122,8 @@ export function VerifiedRate({
 
   const read = (days: Period) => {
     const id = ++asked.current;
-    const until = now();
+    // Whole seconds: the window is echoed back and compared, and §4.18 writes instants in seconds.
+    const until = new Date(Math.floor(now().getTime() / 1000) * 1000);
     const since = new Date(until.getTime() - days * DAY_MS);
     setView((s) => (s.api === api ? { ...s, days, load: "loading" } : s));
     api.verifiedRates({ since, until }).then(
@@ -144,61 +147,70 @@ export function VerifiedRate({
   const agents = v.shown?.rates.agents ?? [];
   const shownDays = v.shown?.days ?? v.days;
   return (
-    <section>
+    <section className="verified-rate-page">
       <h1 id="verified-rate-title">Verified rate</h1>
-      <p>
-        For each agent: how many of its finished actions an independent read confirmed. Denied,
-        rejected, invalidated and lapsed actions are the controls working and do not count against
-        an agent; actions still in progress and sandbox actions are not counted. Not checked and
-        unknown outcomes count as not verified.
-      </p>
-      <p>This is not a guarantee, a certification or a compliance claim.</p>
-      <label>
-        Period{" "}
-        <select
-          value={v.days}
-          onChange={(e) => {
-            const days = Number(e.target.value);
-            if (isPeriod(days)) read(days);
-          }}
-        >
-          {PERIODS.map((d) => (
-            <option key={d} value={d}>
-              Last {d} days
-            </option>
-          ))}
-        </select>
-      </label>
-      {/* A first read shows "Loading…"; a later one keeps the table, marked busy, in place. */}
-      {v.load === "loading" && v.shown === null && <Loading />}
-      {v.load === "failed" && (
-        <LoadFailed
-          onRetry={() => {
-            read(v.days);
-          }}
-        >
-          Could not load the verified rates.
-        </LoadFailed>
-      )}
-      {v.shown !== null && agents.length === 0 && (
-        <EmptyState>
-          <p>This organization has no agents yet.</p>
-          <p>An agent appears here once it has a key.</p>
-        </EmptyState>
-      )}
-      {v.shown !== null && agents.length > 0 && (
-        // On a phone each row is a block, each value under its column's name (ui/Table stack); a
-        // later read keeps the rows in place, marked busy and dimmed.
-        <Table
-          caption="Verified rate by agent"
-          captionHidden
-          stack
-          busy={v.load === "loading"}
-          columns={columns(shownDays)}
-          rows={agents}
-          rowKey={(a) => a.agent_id}
-        />
-      )}
+      <div className="verified-rate-intro">
+        <p>
+          For each agent: how many of its finished actions an independent read confirmed. Denied,
+          rejected, invalidated and lapsed actions are the controls working and do not count against
+          an agent; actions still in progress and sandbox actions are not counted. Not checked and
+          unknown outcomes count as not verified.
+        </p>
+        <p>This is not a guarantee, a certification or a compliance claim.</p>
+      </div>
+      <Card
+        title="Agents"
+        padding="flush"
+        actions={
+          <label>
+            Period{" "}
+            <select
+              value={v.days}
+              onChange={(e) => {
+                const days = Number(e.target.value);
+                if (isPeriod(days)) read(days);
+              }}
+            >
+              {PERIODS.map((d) => (
+                <option key={d} value={d}>
+                  Last {d} days
+                </option>
+              ))}
+            </select>
+          </label>
+        }
+      >
+        {/* A first read shows "Loading…"; a later one keeps the table, marked busy, in place. */}
+        {v.load === "loading" && v.shown === null && <Loading />}
+        {v.load === "failed" && (
+          <LoadFailed
+            onRetry={() => {
+              read(v.days);
+            }}
+          >
+            Could not load the verified rates.
+          </LoadFailed>
+        )}
+        {v.shown !== null && agents.length === 0 && (
+          <EmptyState>
+            <p>This organization has no agents yet.</p>
+            <p>An agent appears here once it has a key.</p>
+          </EmptyState>
+        )}
+        {v.shown !== null && agents.length > 0 && (
+          // On a phone each row is a block, each value under its column's name (ui/Table stack); a
+          // later read keeps the rows in place, marked busy and dimmed.
+          <Table
+            caption="Verified rate by agent"
+            captionHidden
+            stack
+            busy={v.load === "loading"}
+            columns={columns(shownDays)}
+            rows={agents}
+            rowKey={(a) => a.agent_id}
+          />
+        )}
+      </Card>
     </section>
   );
 }
