@@ -684,3 +684,112 @@ and the time, never the text. A post cannot be edited, so a changed text is a ne
 **Which text is hashed.** The read hashes `record.text` exactly as the account's server returns it
 (UTF-8, no normalisation). A short or guessable text can be recovered from its hash; do not rely on
 the hash as a secret. A post with images or links is verified on its text only.
+
+## WooCommerce: `woocommerce.create_product` and `woocommerce.refund_order` (planned)
+
+**Planned: no WooCommerce store can be connected yet (the connect routes of ADR-011c are not
+built), so these actions cannot be verified yet; `POST /v1/actions` accepts the types only once
+their registration lands.** The payloads below are the contract the adapters check; the spec is
+[`docs/connectors/woocommerce.md`](../connectors/woocommerce.md) and the decision is ADR-011c.
+
+A WooCommerce store is a self-hosted WordPress site, so an org connects **one account per store**,
+and `store` picks it. `store` is the store's **host name**: lower case, at most 200 characters, at
+least two labels, no scheme, port, path, user info or IP address; an international name is given in
+punycode (`xn--…`). The store is always reached as `https://<store>`. Your read-only key only ever
+goes to the store of your connected account: a `store` that is not your account's, or an `account`
+that is not that store's, is refused at propose (`422 invalid_payload`, `account_mismatch`) and
+again when the read is made, and then nothing is sent.
+
+### `woocommerce.create_product`
+
+```json
+{
+  "type": "woocommerce.create_product",
+  "payload": {
+    "store": "shop.example.com",
+    "slug": "linen-shirt-blue",
+    "name": "Linen shirt, blue",
+    "status": "publish"
+  },
+  "estimate": { "amount_micros": "0", "currency": "EUR" },
+  "expires_at": "2026-12-20T00:00:00Z"
+}
+```
+
+| Field     | Rule                                                                                  |
+| --------- | ------------------------------------------------------------------------------------- |
+| `store`   | The store's host name, as above.                                                      |
+| `slug`    | 1 to 200 characters: lower-case letters and digits in words joined by single hyphens. |
+| `name`    | 1 to 255 characters on one line, no leading or trailing space, no `&`, `<` or `>`.    |
+| `status`  | `publish` or `draft`.                                                                 |
+| `account` | Optional. Your connected WooCommerce account for that store (UUID).                   |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_store`, `invalid_slug`, `invalid_name`, `invalid_status`, `invalid_account`. The estimate
+is `0`. A name with `&`, `<` or `>` or an outer space is refused because WordPress may store it
+differently, and it could then never match.
+
+Your agent creates the product with its own WooCommerce key. Levyrail reads the store's products by
+the approved slug and shows `verified` only if exactly one product has that slug, with the approved
+name and status, made after your token by the store's clock (below), and no other action used it.
+Two products with the slug are `unknown` (WordPress does not keep slugs unique among drafts); if
+WordPress gave your product another slug (`-2`), it is not found. The description, price, images and
+categories are not checked. A product's creation date can be changed by an administrator or by your
+agent's own key, so `verified` means "a product with this slug, name and status exists, dated after
+the token", not proof that this action made it; the receipt says that the date is the store's own
+and can be changed there.
+
+### `woocommerce.refund_order`
+
+```json
+{
+  "type": "woocommerce.refund_order",
+  "payload": {
+    "store": "shop.example.com",
+    "order_id": "1042",
+    "amount": { "amount_micros": "25500000", "currency": "EUR" },
+    "reason": "Customer returned the item"
+  },
+  "estimate": { "amount_micros": "0", "currency": "EUR" },
+  "expires_at": "2026-12-20T00:00:00Z"
+}
+```
+
+| Field      | Rule                                                                  |
+| ---------- | --------------------------------------------------------------------- |
+| `store`    | The store's host name, as above.                                      |
+| `order_id` | Plain digits, no leading zero, at most 20.                            |
+| `amount`   | As for Stripe: a whole minor unit of a known currency, never rounded. |
+| `reason`   | What the approver reads: 1 to 200 characters on one line.             |
+| `account`  | Optional. Your connected WooCommerce account for that store (UUID).   |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_store`, `invalid_order`, `invalid_amount`, `invalid_currency`, `invalid_reason`,
+`invalid_account`. The estimate is `0`: a refund is your customer's money, not a cost. `reason` is
+for the approver only; it is not compared with the store's refund reason and never in the evidence.
+
+Your agent refunds with its own key and reports the refund id (plain digits). Levyrail reads the
+order's currency, then that refund of that order (without an id, the order's refunds, where exactly
+one made after your token with the approved amount must exist), and shows `verified` only if the
+currency and the amount match to the micro-unit, the refund was made after your token, WooCommerce
+asked the payment gateway to refund (`refunded_payment`; a refund only noted in the store is a
+`mismatch`), and no other action used it. Two possible refunds are `unknown`, never a pass. A
+reported id that is not a refund of that order is `unknown` (`reported_not_in_payment`); an id that
+is not plain digits without a leading zero is `unknown` (`malformed`). A person who refunds the
+order by hand through the gateway after your token, for the approved amount, also passes: `verified`
+is not proof that your agent made the refund. The receipt says "WooCommerce recorded a gateway
+refund", never that the customer was paid: a gateway plugin can report success without moving money.
+
+### Time on a self-hosted store
+
+The store's clock is not trusted, and its times are whole seconds. Each read also takes the store's
+`Date` header: a `Date` that is missing, unreadable or more than 5 seconds from Levyrail's clock is
+`unknown` / `clock_skew`, and otherwise the object's time is corrected by that offset and compared
+with your token with a 2-second window. An object made within about 2 seconds of the token is
+`unknown` (`same_second_as_token`), not a pass, so let your agent act a few seconds after it gets
+the token. An object provably older than the token is a `mismatch` (`object_older_than_token`).
+
+The evidence holds the object (`<store>/product/<id>` or `<store>/refund/<id>`), its time, the
+product status or `gateway` / `manual` for a refund, and for a refund the amount and currency; never
+a name, slug, reason, e-mail or address. The store runs code Levyrail does not control (a plugin can
+change what its API returns), so the receipt names the store whose server answered.
