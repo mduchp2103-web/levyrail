@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
 import "./shell.css";
 
 export interface NavItem {
@@ -52,6 +52,18 @@ export function Sidebar({
   onNavigate,
   id,
 }: SidebarProps) {
+  // Escape hides the rail's tooltips until the focus or the pointer moves on (WCAG 1.4.13).
+  const [hush, setHush] = useState(false);
+  useEffect(() => {
+    // Anywhere on the page: a tooltip shown by the pointer alone must also yield to Escape.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setHush(true);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
   const link = (item: NavItem) => (
     <a
       href={item.href}
@@ -83,7 +95,17 @@ export function Sidebar({
     <div className="lr-sidebar">
       <div className="lr-sidebar-brand">{brand}</div>
       {workspace !== undefined && <div className="lr-sidebar-workspace">{workspace}</div>}
-      <nav id={id} className="lr-sidebar-nav" aria-label="Sections">
+      <nav
+        id={id}
+        className={hush ? "lr-sidebar-nav lr-sidebar-nav--hush" : "lr-sidebar-nav"}
+        aria-label="Sections"
+        onFocus={() => {
+          setHush(false);
+        }}
+        onPointerOver={() => {
+          setHush(false);
+        }}
+      >
         {sections.map((s) => (
           <div key={s.id} className="lr-nav-group">
             {s.label !== undefined && (
