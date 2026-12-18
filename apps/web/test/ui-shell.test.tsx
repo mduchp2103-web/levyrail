@@ -168,6 +168,38 @@ describe("Sidebar, every modified or non-left click", () => {
   });
 });
 
+describe("Sidebar rail tooltips (WCAG 1.4.13)", () => {
+  it("Escape hides the tooltips until the focus or the pointer moves on", () => {
+    render(<Sidebar brand="Levyrail" sections={SECTIONS} />);
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    const report = screen.getByRole("link", { name: "Report" });
+    fireEvent.keyDown(report, { key: "Escape" });
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(true);
+    fireEvent.focusIn(screen.getByRole("link", { name: "Approvals" }));
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(false);
+    fireEvent.keyDown(report, { key: "Escape" });
+    fireEvent.pointerOver(screen.getByRole("link", { name: "Approvals" }));
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(false);
+  });
+
+  it("Escape hides them while only the pointer rests on one (the focus elsewhere)", () => {
+    render(<Sidebar brand="Levyrail" sections={SECTIONS} />);
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(nav.classList.contains("lr-sidebar-nav--hush")).toBe(true);
+  });
+
+  it("shell.css: hushed tooltips are hidden; a tooltip can be hovered (no gap, takes the pointer)", () => {
+    const css = read("shell.css");
+    const rail = css.slice(css.indexOf("@media (min-width: 960px) and (max-width: 1099px)"));
+    expect(rail).toMatch(/\.lr-sidebar-nav--hush[^{]*\.lr-nav-label\s*\{[^}]*opacity:\s*0/);
+    const label = /\.lr-app-side \.lr-nav-label\s*\{([^}]*)\}/.exec(rail)?.[1] ?? "";
+    expect(label).toMatch(/left:\s*100%/);
+    expect(label).not.toMatch(/visibility|display:\s*none/); // it stays the link's name
+    expect(rail).toMatch(/:focus-visible \.lr-nav-label\s*\{[^}]*pointer-events:\s*auto/);
+  });
+});
+
 describe("TopBar", () => {
   it("the menu button says whether the drawer is open and which nav it controls", () => {
     let toggled = 0;

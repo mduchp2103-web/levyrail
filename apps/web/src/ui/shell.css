@@ -332,20 +332,25 @@
     justify-content: center;
     padding: 0;
   }
+  /* A tooltip that can be hovered: it starts at the link's edge (its transparent border is the
+     gap), takes the pointer while shown, and is part of the link, so moving onto it keeps it
+     open. Only opacity hides it: the label stays the link's name for assistive technology. */
   .lr-app-side .lr-nav-label {
     position: absolute;
-    left: calc(100% + var(--lr-space-2));
+    left: 100%;
     top: 50%;
     z-index: var(--lr-z-popover);
     flex: none;
     padding: var(--lr-space-1) var(--lr-space-2);
+    border-left: var(--lr-space-2) solid transparent;
     border-radius: var(--lr-radius-sm);
     background: var(--lr-color-text);
+    background-clip: padding-box;
     color: var(--lr-color-text-inverse);
     font-size: var(--lr-text-xs);
     font-weight: var(--lr-weight-medium);
-    pointer-events: none;
     opacity: 0;
+    pointer-events: none; /* hidden: it never covers the page */
     transform: translate(-4px, -50%);
     transition:
       opacity var(--lr-duration-fast) var(--lr-ease-standard),
@@ -354,7 +359,13 @@
   .lr-app-side .lr-nav-link:hover .lr-nav-label,
   .lr-app-side .lr-nav-link:focus-visible .lr-nav-label {
     opacity: 1;
+    pointer-events: auto; /* shown: the pointer can rest on it */
     transform: translate(0, -50%);
+  }
+  /* Escape: hidden until the focus or the pointer moves on. */
+  .lr-app-side .lr-sidebar-nav--hush .lr-nav-label.lr-nav-label {
+    opacity: 0;
+    pointer-events: none;
   }
   .lr-app-side .lr-nav-count {
     position: absolute;
