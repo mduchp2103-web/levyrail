@@ -7,7 +7,9 @@
   - The sections marked "amended 18/12" (a sandbox action stores no event; kill switch events written
     by the worker, with `kill_switch_events_progress` and `store_kill_switch_events`; AC-E2 narrowed;
     AC-E5; plan steps 3 and 5) are **Accepted** on 18/12/2026 (levyrail-ops #4, 7843229459; the
-    proposal is 7838358915). They were written after the first acceptance above.
+    proposal is 7838358915). They were written after the first acceptance above. AC-E2 and plan steps
+    3 and 5 carry no marker in the body; they are accepted as changed by the amendment. The sandbox
+    rule is already built in the ledger events (#1738); ADR-014 §2.5 implies it but does not state it.
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 2, 3, 5, 6, 8, 10 and 16
 - Follows:
