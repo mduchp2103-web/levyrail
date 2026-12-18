@@ -24,7 +24,7 @@ describe("receipt page: record and side panel", () => {
       const setPublication = () => Promise.reject(new Error("not asked in this test"));
       render(<ReceiptPage api={{ ...fake, setPublication }} id={id} />);
       await screen.findByRole("region", { name: "Execution" });
-      const side = screen.getByRole("complementary", { name: "Summary" });
+      const side = screen.getByRole("complementary", { name: "Public link" });
       expect(side.textContent).toMatch(/Public link/);
       for (const name of ["Authorization", "Execution", "Verification", "Cost", "Events"]) {
         const section = screen.getByRole("region", { name });
@@ -77,6 +77,33 @@ describe("receipt page: C12's part B notes on #1666", () => {
     );
     expect(css).toMatch(
       /\n\.receipt-meta \{[^}]*color: var\(--lr-color-text-muted\);[^}]*font-family: var\(--lr-font-mono\);[^}]*overflow-wrap: anywhere/,
+    );
+  });
+});
+
+describe("receipt page: C12's review of #1690", () => {
+  it.each([
+    [ORG_A, ACTION_A1],
+    [ORG_B, ACTION_B1],
+  ])("org %s: a receipt with no events says so instead of an empty card (V1)", async (org, id) => {
+    const fake = createFakeApi(twoOrgs());
+    fake.signInAs(org);
+    const api = {
+      getActionReceipt: async (x: string) => ({ ...(await fake.getActionReceipt(x)), events: [] }),
+    };
+    render(<ReceiptPage api={api} id={id} />);
+    const events = await screen.findByRole("region", { name: "Events" });
+    expect(events.textContent).toContain("No events recorded.");
+    expect(events.querySelector("ol")).toBeNull();
+  });
+
+  it("evidence wraps whole on a phone, in the mono face (V2)", () => {
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "src", "styles.css"),
+      "utf8",
+    );
+    expect(css).toMatch(
+      /\n\.receipt-card pre \{[^}]*font-family: var\(--lr-font-mono\);[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere/,
     );
   });
 });

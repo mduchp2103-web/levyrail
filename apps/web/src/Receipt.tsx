@@ -289,7 +289,7 @@ export function ReceiptPage({
             link. Cost and Events run the full width under it: the four cost values stay one
             table (hard rule 7) and need the room. */}
         {setPublication !== undefined && (
-          <aside className="receipt-side" aria-label="Summary">
+          <aside className="receipt-side" aria-label="Public link">
             <div className="lr-card receipt-card">
               <PublicLink api={{ setPublication }} actionId={receipt.action_id} />
             </div>
@@ -302,14 +302,18 @@ export function ReceiptPage({
         </div>
         <section aria-label="Events" className="lr-card receipt-card">
           <h2>Events</h2>
-          <ol>
-            {receipt.events.map((e) => (
-              <li key={e.seq}>
-                {e.occurred_at} · {e.axis}: {e.from} → {e.to} · {e.actor.kind} · {e.source}
-                {e.reason !== null && ` · ${e.reason}`}
-              </li>
-            ))}
-          </ol>
+          {receipt.events.length === 0 ? (
+            <p className="receipt-empty">No events recorded.</p>
+          ) : (
+            <ol>
+              {receipt.events.map((e) => (
+                <li key={e.seq}>
+                  {e.occurred_at} · {e.axis}: {e.from} → {e.to} · {e.actor.kind} · {e.source}
+                  {e.reason !== null && ` · ${e.reason}`}
+                </li>
+              ))}
+            </ol>
+          )}
         </section>
       </div>
       <p>

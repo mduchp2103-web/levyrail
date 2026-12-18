@@ -1414,3 +1414,15 @@ html.no-splash #splash {
   font-size: var(--lr-text-sm);
   overflow-wrap: anywhere;
 }
+/* A receipt with no events says so (C12 V1 on #1690). */
+.receipt-empty {
+  color: var(--lr-color-text-muted);
+}
+/* Evidence is the proof of hard rule 6: on a phone it wraps whole, it is never cut off (C12 V2). */
+.receipt-card pre {
+  overflow-x: visible;
+  font-family: var(--lr-font-mono);
+  font-size: var(--lr-text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
