@@ -2,7 +2,7 @@
 
 - Status: **Accepted** on 18/12/2026: the decisions D-u1 to D-u4 of §7 were approved as proposed
   (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) was accepted on 18/12/2026
-  (levyrail-ops #4, 7843798518). Amendment A3 (§10) is proposed, not yet accepted.
+  (levyrail-ops #4, 7843798518).
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -513,12 +513,17 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   }
   ```
 
-  - `target_state` is copied from the `connector_read` evidence that made the target known
-    (§2.2 item 5): its `object_id` (which already carries the object's version or time, as
-    `<id>@<time>`: F1 §4a.3, F1c §4) and its `object_status`. Nothing is read anew (§3.1).
+  - `target_state` is taken from the `connector_read` evidence that made the target known
+    (§2.2 item 5): its `object_id` and its `object_status`, as stored (canonicalised as every
+    snapshot string is). Nothing is read anew (§3.1). The `object_id` already carries the object's
+    version or time: `<id>@<time>` for Notion (F1 §4a.5, F1c §4 item 6), Shopify (F1c §4 item 6)
+    and Webflow (F1b §3); for Slack it is `<channel>:<ts>`, whose `ts` is the message's time.
   - As `vat`: when absent, the key is absent, never `null`, and every snapshot without it keeps
-    its bytes and hash; a test pins that hash. An extra field anywhere in the block is dropped, a
-    malformed one is refused (`invalid_field`).
+    its bytes and hash; a test pins that hash. An extra field anywhere in the block is dropped. A
+    block that is not an object (`null` included), or a field that is missing or malformed, is
+    refused (`invalid_field`).
+  - The key is written only by the propose path of an undo (§3.1); a forward proposal never
+    carries it.
   - The block is part of the hash, so the approval is bound to the original and its target
     (rule 4). It is shown to the approver with the rest of the snapshot.
   - No new schema id, no receipt change: the receipt carries the snapshot as stored and gains
