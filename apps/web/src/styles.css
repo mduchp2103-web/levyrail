@@ -1143,7 +1143,19 @@ html.no-splash #splash {
     top: var(--lr-above-app, 0px);
     height: calc(100dvh - var(--lr-above-app, 0px));
   }
-  .lr-app-top .lr-topbar {
+  /* The bar stays whole under the notice when the page scrolls (C12 on #1693): the bar's own box
+     is only as tall as the bar, so the sticky part is its row. */
+  .lr-app-top {
+    position: sticky;
     top: var(--lr-above-app, 0px);
+    z-index: var(--lr-z-sticky);
+    align-self: start;
+  }
+}
+/* Below 960px the dev notice stays above the open drawer, so its warning is always readable. */
+@media (max-width: 959px) {
+  #root > .dev-notice {
+    position: relative;
+    z-index: calc(var(--lr-z-drawer) + 2);
   }
 }
