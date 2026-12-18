@@ -158,9 +158,10 @@ export class PolicyMoved extends Error {}
  * 3. the original, by id in the credential's org only (§2.1); an agent sees its own agent's
  *    actions of its own kind (real or sandbox) only; otherwise `not_found`;
  * 4. a person and a delegated original: `agent_must_propose` (§3.5);
- * 5. the reasons of §2.2, in the order of §3.4; the type: only `cms.publish_post` has a reverse
- *    registered in v1, every other type is `type_has_no_undo` until one is (§3.3, default deny);
- *    then a live undo (`undo_exists`, item 4) before an unknown target (`no_known_target`, item 5);
+ * 5. the reasons of §2.2, in the order of §3.4; the type: `cms.publish_post` is reversed here, a
+ *    delegated type by {@link proposeDelegatedUndo} when its closed map names a reverse that
+ *    `input.registry` holds as `undo_only`; every other type is `type_has_no_undo` (§3.3, default
+ *    deny); then a live undo (`undo_exists`, item 4) before an unknown target (`no_known_target`);
  * 6. the kill switch on the org, the original's key or the system (D-u2), then the expiry;
  * 7. the insert, decided by the org's policy as a forward proposal is, except that ALLOW becomes
  *    REQUIRE_APPROVAL with the matched rules kept (§2.4); DENY closes it. The quota unit is taken
