@@ -1,5 +1,5 @@
 // The three steps of the WooCommerce connect flow (docs/connectors/woocommerce.md §5, ADR-011c §2),
-// as functions of a port and of plain values, so the routes (a later PR) are glue and the rules are
+// as functions of a port and of plain values, so the routes (`routes.ts`) are glue and the rules are
 // tested here with two orgs and two stores:
 //
 // * `startConnect`: the person's session, the store they typed. The org and the user are the
@@ -157,7 +157,9 @@ const BODY_KEYS = ["consumer_key", "consumer_secret", "key_id", "key_permissions
 export function pendingBinding(orgId: string, host: string, stateHash: string) {
   const h = sha256Hex(`levyrail:woocommerce:pending|${stateHash}`);
   const accountId = `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
-  return { orgId, accountId, provider: "woocommerce", host } as const;
+  // `pending:` in front of the host keeps this seal apart from every account's (whose host never
+  // starts so, spec §1): a pending ciphertext moved into `connector_secrets` does not open there.
+  return { orgId, accountId, provider: "woocommerce", host: `pending:${host}` } as const;
 }
 
 /**
@@ -234,8 +236,19 @@ export async function finishReturn(
     state === undefined ||
     !sameToken(cookie, state) ||
     !STATE.test(cookie)
-  )
+  ) {
+    // Another browser, no cookie, or a state the store changed on its way back (spec §9 case 14):
+    // nothing is live. A well-formed state names a flow; it is burnt with any pending key, after the
+    // comparison has failed and with no other read, so the person starts again.
+    if (state !== undefined && STATE.test(state)) {
+      try {
+        await deps.store.abort(sha256Hex(state));
+      } catch {
+        deps.logger?.error("woocommerce return: error");
+      }
+    }
     return failed("oauth_failed");
+  }
   const stateHash = sha256Hex(cookie);
 
   try {

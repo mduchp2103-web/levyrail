@@ -16,6 +16,7 @@ import {
 } from "../src/woocommerce-connect/flow.js";
 import {
   AUTH_ERROR,
+  BASIC,
   HOST_A,
   HOST_B,
   INDEX,
@@ -247,6 +248,15 @@ describe("WooCommerce connect flow", () => {
       expect(opened(ORG_A, HOST_B, sha256Hex(state))).toBeNull();
       expect(opened(ORG_B, HOST_A, sha256Hex(state))).toBeNull();
       expect(opened(ORG_B, HOST_B, sha256Hex("other"))).toBeNull();
+      // Not as an account's secret either: the pending seal has its own domain.
+      const { accountId } = pendingBinding(ORG_B, HOST_B, sha256Hex(state));
+      expect(
+        openConnectorSecret(
+          SEALING,
+          { orgId: ORG_B, accountId, provider: "woocommerce", host: HOST_B },
+          f?.pending as SealedSecret,
+        ),
+      ).toBeNull();
     });
 
     it("refuses an unknown, used or expired state, with no outbound call and nothing stored", async () => {
@@ -334,6 +344,8 @@ describe("WooCommerce connect flow", () => {
       stores.of(HOST_B).readOnly();
       expect(await ret(state)).toEqual({ kind: "connected" });
       expect(sent(HOST_B)).toEqual([PRODUCTS, PROBE]);
+      // The key that went out is the callback's own, in a Basic header.
+      expect(stores.of(HOST_B).seen.map((r) => r.headers.authorization)).toEqual([BASIC, BASIC]);
       expect(sent(HOST_A)).toEqual([]);
       expect(db.accounts).toHaveLength(1);
       const acct = db.accounts[0];
@@ -360,31 +372,43 @@ describe("WooCommerce connect flow", () => {
       expect(db.accounts).toHaveLength(1);
     });
 
-    it("needs the cookie of the browser that started the flow: none, another, or one that is not the state the store sent back, before any database read", async () => {
-      const state = await pending();
-      const other = await start(sessionB, HOST_B);
+    it("needs the cookie of the browser that started the flow: with none, another's, or a state the store changed, nothing is live and the named flow's key is deleted", async () => {
+      const refused = { kind: "failed", error: "oauth_failed" };
+      // No cookie at all.
+      let state = await pending();
       db.calls.length = 0;
       stores.clearSeen();
-      const refused = { kind: "failed", error: "oauth_failed" };
-      const s = state;
-      expect(await finishReturn(deps, { cookie: undefined, state: s, success: "1" })).toEqual(
-        refused,
-      );
-      expect(await finishReturn(deps, { cookie: other, state: s, success: "1" })).toEqual(refused);
-      expect(await finishReturn(deps, { cookie: s, state: other, success: "1" })).toEqual(refused);
-      expect(await finishReturn(deps, { cookie: s, state: undefined, success: "1" })).toEqual(
-        refused,
-      );
-      expect(await finishReturn(deps, { cookie: "short", state: "short", success: "1" })).toEqual(
-        refused,
-      );
+      expect(await finishReturn(deps, { cookie: undefined, state, success: "1" })).toEqual(refused);
+      expect(db.flows.has(sha256Hex(state))).toBe(false);
+      expect(db.calls).toEqual(["abort"]);
+      // The cookie of another flow: the flow the store named is burnt, the other one is not touched.
+      state = await pending();
+      const other = await pending(sessionB, HOST_B);
+      expect(await finishReturn(deps, { cookie: other, state, success: "1" })).toEqual(refused);
+      expect(db.flows.has(sha256Hex(state))).toBe(false);
+      expect(db.flows.get(sha256Hex(other))?.pending).not.toBeNull();
+      // A state the store changed on its way back: the cookie's flow is not the named one.
+      const mine = await pending();
       expect(
-        await finishReturn({ ...deps, key: null }, { cookie: s, state: s, success: "1" }),
+        await finishReturn(deps, { cookie: mine, state: "A".repeat(43), success: "1" }),
+      ).toEqual(refused);
+      expect(db.flows.get(sha256Hex(mine))?.pending).not.toBeNull();
+      // No state that has the form of one, or connecting is off: no database call at all.
+      db.calls.length = 0;
+      stores.clearSeen();
+      for (const bad of [undefined, "short", `${"A".repeat(42)}!`, "A".repeat(44)]) {
+        expect(await finishReturn(deps, { cookie: mine, state: bad, success: "1" })).toEqual(
+          refused,
+        );
+      }
+      expect(
+        await finishReturn({ ...deps, key: null }, { cookie: mine, state: mine, success: "1" }),
       ).toEqual(refused);
       expect(db.calls).toEqual([]);
       expect(sent(HOST_A)).toEqual([]);
-      // The flow is untouched by all of that: the real browser still connects.
-      expect(await ret(state)).toEqual({ kind: "connected" });
+      expect(sent(HOST_B)).toEqual([]);
+      // The flow of the real browser still works while nobody burnt it.
+      expect(await ret(mine)).toEqual({ kind: "connected" });
     });
 
     it("burns the flow when the person pressed Deny, with any key the store sent, and checks nothing", async () => {
@@ -412,7 +436,7 @@ describe("WooCommerce connect flow", () => {
       expect(db.flows.has(sha256Hex(state))).toBe(false);
     });
 
-    it("stores nothing for a flow that expired, and nothing is left of it", async () => {
+    it("stores nothing for a flow that expired: it is not live, and its key waits for the sweep", async () => {
       const state = await pending();
       db.now += (WOOCOMMERCE_FLOW_TTL_SECONDS + 1) * 1000;
       stores.clearSeen();
@@ -466,6 +490,23 @@ describe("WooCommerce connect flow", () => {
         stores.of(HOST_A).readOnly();
       }
       expect(db.accounts).toEqual([]);
+    });
+
+    it("judges a callback on the flow's own store: a key made for another store, sent with another org's state, is refused there and binds nothing", async () => {
+      const state = await start(sessionB, HOST_B);
+      // A key of the right form that store B does not know (it is store A's, say).
+      const foreign = {
+        consumer_key: `ck_${"c3".repeat(20)}`,
+        consumer_secret: `cs_${"d4".repeat(20)}`,
+      };
+      expect(await acceptCallback(deps, body(state, foreign))).toBe(true);
+      stores.clearSeen();
+      expect(await ret(state)).toEqual({ kind: "failed", error: "key_check_failed" });
+      // Only the flow's host was asked, once, and nothing was probed or stored for either org.
+      expect(sent(HOST_B)).toEqual([PRODUCTS]);
+      expect(sent(HOST_A)).toEqual([]);
+      expect(db.accounts).toEqual([]);
+      expect(db.flows.size).toBe(0);
     });
 
     it("sends the key to the flow's store only, even when a store redirects to the other", async () => {

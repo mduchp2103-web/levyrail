@@ -6,6 +6,7 @@
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { Env } from "../auth.js";
+import { requireRole } from "../auth/member-role.js";
 import { OAUTH_COOKIE, OAUTH_COOKIE_CLEAR, oauthCookie } from "../auth/oauth-login.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, readBounded } from "../routes/actions.js";
@@ -33,23 +34,34 @@ export interface WoocommerceRoutesDeps extends WoocommerceConnectDeps {
    */
   readonly signedIn:
     ((c: Context<Env>) => Promise<ActiveSession | Response>) | { readonly deps: ApiDeps };
-  /** Limits that run before the route: a per-user one for `start`, a per-IP one for the callback. */
-  readonly guards?: { readonly start?: MiddlewareHandler; readonly callback?: MiddlewareHandler };
+  /**
+   * The limits of spec §5, both required so that a wiring that leaves one out does not compile:
+   * `start` runs after the gate and the role check, on the person (a per-user limit), and answers a
+   * `Response` to refuse; `callback` runs first, on the address (a per-IP limit).
+   */
+  readonly limits: {
+    readonly start: (
+      c: Context<Env>,
+      who: { readonly orgId: string; readonly userId: string },
+    ) => Promise<Response | null>;
+    readonly callback: MiddlewareHandler;
+  };
 }
-
-const none: MiddlewareHandler = async (_c, next) => {
-  await next();
-};
 
 export function registerWoocommerceConnectRoutes(app: Hono<Env>, d: WoocommerceRoutesDeps): void {
   const { appOrigin } = d;
 
-  app.post("/v1/connectors/woocommerce/start", d.guards?.start ?? none, async (c) => {
+  app.post("/v1/connectors/woocommerce/start", async (c) => {
     const gate = d.signedIn;
     const state = typeof gate === "function" ? await gate(c) : await signedInGate(gate.deps)(c);
     if (state instanceof Response) return state;
     // The tenant is the session's only (hard rule 2).
-    const { orgId, userId } = state.session;
+    const { orgId, userId, role } = state.session;
+    // An owner or admin only (spec §5 step 1), before anything is sent to a store.
+    const refusedRole = requireRole(c, role, "admin");
+    if (refusedRole !== null) return refusedRole;
+    const limited = await d.limits.start(c, { orgId, userId });
+    if (limited !== null) return limited;
 
     const text = await readBounded(c.req.raw, START_MAX_BODY);
     if (text === null) return problemResponse(c, "validation_failed", { detail: "body too large" });
@@ -94,7 +106,7 @@ export function registerWoocommerceConnectRoutes(app: Hono<Env>, d: WoocommerceR
     }
   });
 
-  app.post("/v1/connectors/woocommerce/callback", d.guards?.callback ?? none, async (c) => {
+  app.post("/v1/connectors/woocommerce/callback", d.limits.callback, async (c) => {
     // One answer for every refusal: the store learns nothing from which rule it was.
     const refused = () =>
       problemResponse(c, "validation_failed", {}, { "Cache-Control": "no-store" });

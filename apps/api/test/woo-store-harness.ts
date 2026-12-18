@@ -39,6 +39,12 @@ export type Reply = {
   hang?: boolean;
 };
 
+/** WooCommerce's answer to a key it does not know, on its REST routes only. */
+const denied = (accept: string | null, url: string, got: string | undefined): Reply | null =>
+  accept !== null && url.startsWith("/wp-json/wc/v3") && got !== accept
+    ? { status: 401, body: AUTH_ERROR }
+    : null;
+
 /** A test certificate for both store names, and its key. */
 export function makeCert(): { cert: string; key: string } {
   const dir = mkdtempSync(join(tmpdir(), "levyrail-woo-"));
@@ -77,6 +83,8 @@ export function makeCert(): { cert: string; key: string } {
 export class Store {
   readonly seen: Seen[] = [];
   replies = new Map<string, Reply>();
+  /** The one `Authorization` value this store accepts on its REST routes; null: any. */
+  accept: string | null = null;
   server!: Server;
   port = 0;
   constructor(
@@ -89,7 +97,8 @@ export class Store {
       const url = req.url ?? "/";
       this.seen.push({ method, url, headers: req.headers });
       req.resume();
-      const r = this.replies.get(`${method} ${url}`) ?? { status: 404, body: "{}" };
+      const r = denied(this.accept, url, req.headers.authorization) ??
+        this.replies.get(`${method} ${url}`) ?? { status: 404, body: "{}" };
       if (r.hang === true) return;
       res.writeHead(r.status, {
         "content-type": r.type ?? "application/json",
@@ -142,10 +151,11 @@ export class Stores {
     private readonly key: string,
   ) {}
   /** The store of this host name. */
-  of(host: string): { seen: Seen[]; replies: Map<string, Reply>; readOnly: () => void } {
+  of(host: string): Store {
     let s = this.one.get(host);
     if (s === undefined) {
       s = new Store(this.cert, this.key);
+      s.accept = BASIC;
       this.one.set(host, s);
     }
     return s;
@@ -168,7 +178,8 @@ export class Stores {
       const url = req.url ?? "/";
       s.seen.push({ method, url, headers: req.headers });
       req.resume();
-      const r = s.replies.get(`${method} ${url}`) ?? { status: 404, body: "{}" };
+      const r = denied(s.accept, url, req.headers.authorization) ??
+        s.replies.get(`${method} ${url}`) ?? { status: 404, body: "{}" };
       if (r.hang === true) return;
       res.writeHead(r.status, {
         "content-type": r.type ?? "application/json",

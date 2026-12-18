@@ -59,6 +59,8 @@ export class FakeStore implements WoocommerceConnectStore {
 
   begin: WoocommerceConnectStore["begin"] = (orgId, f) => {
     this.enter("begin");
+    // The SQL refuses a lifetime over ten minutes.
+    if (f.ttlSeconds > 600) throw new Error("woocommerce_begin_connect: invalid argument");
     if (!this.live.has(`${orgId}|${f.userId}|${f.sessionId}`))
       return Promise.resolve("not_allowed");
     if (this.liveAccount(orgId, f.host)) return Promise.resolve("connector_exists");
@@ -89,8 +91,9 @@ export class FakeStore implements WoocommerceConnectStore {
     const f = this.flows.get(stateHash);
     if (f === undefined || f.consumed || f.expiresAt <= this.now)
       return Promise.resolve("flow_invalid");
-    f.consumed = true;
+    // A statement that raises rolls everything back: check first, then change.
     if (orgId !== f.orgId) throw new Error("the key is not for the org of the flow");
+    f.consumed = true;
     f.pending = sealed;
     return Promise.resolve("stored");
   };
@@ -117,8 +120,8 @@ export class FakeStore implements WoocommerceConnectStore {
     const f = this.flows.get(input.stateHash);
     if (f === undefined || !f.consumed || f.pending !== null || f.expiresAt <= this.now - 60_000)
       return Promise.resolve("flow_invalid");
-    this.flows.delete(input.stateHash);
     if (orgId !== f.orgId) throw new Error("the account is not for the org of the flow");
+    this.flows.delete(input.stateHash);
     if (!this.allowed(f)) return Promise.resolve("not_allowed");
     if (this.liveAccount(f.orgId, f.host)) return Promise.resolve("connector_exists");
     this.accounts.push({

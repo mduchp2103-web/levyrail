@@ -23,9 +23,13 @@ import {
 } from "./woo-fake-store.js";
 import { HOST_A, HOST_B, KEY, PROBE, PRODUCTS, Stores, makeCert } from "./woo-store-harness.js";
 
+const USER_V = "0190c0de-0000-7000-8000-0000000000a3";
+const SESSION_V = "0190c0de-0000-7000-8000-0000000000a4";
 const T = [
-  { org: ORG_A, user: USER_A, session: SESSION_A, cookie: "sid=a" },
-  { org: ORG_B, user: USER_B, session: SESSION_B, cookie: "sid=b" },
+  { org: ORG_A, user: USER_A, session: SESSION_A, cookie: "sid=a", role: "admin" },
+  { org: ORG_B, user: USER_B, session: SESSION_B, cookie: "sid=b", role: "owner" },
+  // A member of org A who may not connect a store.
+  { org: ORG_A, user: USER_V, session: SESSION_V, cookie: "sid=v", role: "viewer" },
 ];
 const gate: WoocommerceRoutesDeps["signedIn"] = (c) => {
   const t = T.find((x) => (c.req.header("Cookie") ?? "").includes(x.cookie));
@@ -34,7 +38,7 @@ const gate: WoocommerceRoutesDeps["signedIn"] = (c) => {
     kind: "active",
     sessionId: t.session,
     secretHash: "h",
-    session: { orgId: t.org, userId: t.user },
+    session: { orgId: t.org, userId: t.user, role: t.role },
   } as ActiveSession);
 };
 const BINDING = "__Host-levyrail_oauth";
@@ -68,6 +72,7 @@ describe("WooCommerce connect routes", () => {
       network: stores.network(),
       logger: { error: (m) => logged.push(m) },
       signedIn: gate,
+      limits: { start: () => Promise.resolve(null), callback: async (_c, next) => next() },
     };
     app = new Hono<Env>();
     registerWoocommerceConnectRoutes(app, deps);
@@ -112,7 +117,7 @@ describe("WooCommerce connect routes", () => {
       expect(db.flows.size).toBe(0);
     });
 
-    it("answers the authorize URL and the binding cookie, for the session's org, whatever the body says", async () => {
+    it("answers the authorize URL and the binding cookie, for the session's org; a body that names an org is refused", async () => {
       const res = await start(`https://${HOST_B}/`, "sid=b", { org_id: ORG_A });
       // A body that names an org is not the closed shape: refused, nothing stored.
       expect(res.status).toBe(400);
@@ -203,11 +208,27 @@ describe("WooCommerce connect routes", () => {
       expect(((await res.json()) as { type: string }).type).toContain("account_locked");
     });
 
-    it("runs the limit guard before the gate", async () => {
+    it("refuses a viewer or an approver before anything is sent to a store", async () => {
+      const res = await start(HOST_A, "sid=v");
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { type: string }).type).toContain("insufficient_role");
+      expect(sent(HOST_A)).toEqual([]);
+      expect(db.flows.size).toBe(0);
+      expect((await start(HOST_A, "sid=a")).status).toBe(200);
+    });
+
+    it("runs the per-user limit after the gate and the role, on the session's person, before any request to a store", async () => {
+      const who: { orgId: string; userId: string }[] = [];
       const limited = new Hono<Env>();
       registerWoocommerceConnectRoutes(limited, {
         ...deps,
-        guards: { start: () => Promise.resolve(new Response(null, { status: 429 })) },
+        limits: {
+          ...deps.limits,
+          start: (_c, w) => {
+            who.push(w);
+            return Promise.resolve(new Response(null, { status: 429 }));
+          },
+        },
       });
       const res = await limited.request("/v1/connectors/woocommerce/start", {
         method: "POST",
@@ -215,7 +236,16 @@ describe("WooCommerce connect routes", () => {
         body: JSON.stringify({ store: HOST_A }),
       });
       expect(res.status).toBe(429);
+      expect(who).toEqual([{ orgId: ORG_A, userId: USER_A }]);
       expect(sent(HOST_A)).toEqual([]);
+      // No session: the gate answers before the limit is asked.
+      const anon = await limited.request("/v1/connectors/woocommerce/start", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ store: HOST_A }),
+      });
+      expect(anon.status).toBe(401);
+      expect(who).toHaveLength(1);
     });
   });
 
@@ -265,7 +295,10 @@ describe("WooCommerce connect routes", () => {
       const limited = new Hono<Env>();
       registerWoocommerceConnectRoutes(limited, {
         ...deps,
-        guards: { callback: () => Promise.resolve(new Response(null, { status: 429 })) },
+        limits: {
+          ...deps.limits,
+          callback: () => Promise.resolve(new Response(null, { status: 429 })),
+        },
       });
       const res = await limited.request("/v1/connectors/woocommerce/callback", {
         method: "POST",
@@ -306,13 +339,13 @@ describe("WooCommerce connect routes", () => {
     });
 
     it("sends the person back with an error code, and never with a value of the store", async () => {
-      // No cookie: nothing is read.
-      const state = await stateOf(await start(HOST_A));
-      const none = await app.request(
-        `/v1/connectors/woocommerce/return?success=1&user_id=${state}`,
-      );
+      // No cookie: nothing is live, and the flow the store named is burnt.
+      const gone = await stateOf(await start(HOST_A));
+      const none = await app.request(`/v1/connectors/woocommerce/return?success=1&user_id=${gone}`);
       expect(none.headers.get("location")).toBe(`${APP}/connectors?error=oauth_failed`);
+      expect((await callback(cbBody(gone))).status).toBe(400);
       // The person pressed Deny.
+      const state = await stateOf(await start(HOST_A));
       expect((await callback(cbBody(state))).status).toBe(200);
       const denied = await back(state, "success=0");
       expect(denied.headers.get("location")).toBe(`${APP}/connectors?error=oauth_denied`);
@@ -337,7 +370,7 @@ describe("WooCommerce connect routes", () => {
       }
     });
 
-    it("needs the cookie of the browser that started the flow: another org's cookie, or none, binds nothing", async () => {
+    it("needs the cookie of the browser that started the flow: another org's cookie binds nothing and burns the flow it names", async () => {
       const a = await stateOf(await start(HOST_A));
       const b = await stateOf(await start(HOST_B, "sid=b"));
       expect((await callback(cbBody(a))).status).toBe(200);
@@ -349,17 +382,12 @@ describe("WooCommerce connect routes", () => {
       expect(sent(HOST_A)).toEqual([]);
       expect(sent(HOST_B)).toEqual([]);
       expect(db.accounts).toEqual([]);
-      // Each browser still connects its own org's store.
-      expect((await back(a)).headers.get("location")).toBe(
-        `${APP}/connectors?connected=woocommerce`,
-      );
+      // The flow the wrong cookie named is burnt; the other browser still connects its own org's store.
+      expect((await back(a)).headers.get("location")).toBe(`${APP}/connectors?error=oauth_failed`);
       expect((await back(b)).headers.get("location")).toBe(
         `${APP}/connectors?connected=woocommerce`,
       );
-      expect(db.accounts.map((x) => [x.orgId, x.host]).sort()).toEqual([
-        [ORG_A, HOST_A],
-        [ORG_B, HOST_B],
-      ]);
+      expect(db.accounts.map((x) => [x.orgId, x.host])).toEqual([[ORG_B, HOST_B]]);
     });
   });
 });
