@@ -71,12 +71,8 @@
   }
 }
 /* On a phone the cost table stacks like ui/Table's stack: one block per currency, each value under
-   its column's name, so nothing sits off-screen. The summary cards go two to a row. */
+   its column's name, so nothing sits off-screen. */
 @media screen and (max-width: 640px) {
-  .report-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--lr-space-3);
-  }
   .report-cost thead {
     position: absolute;
     width: 1px;
@@ -104,5 +100,14 @@
     color: var(--lr-color-text-muted);
     font-size: var(--lr-text-xs);
     font-weight: var(--lr-weight-semibold);
+  }
+}
+
+/* On a phone (640px and below) the summary cards stack one per row, as on Overview, so no
+   card sits alone at half width and no value wraps. */
+@media screen and (max-width: 640px) {
+  .report-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lr-space-3);
   }
 }
