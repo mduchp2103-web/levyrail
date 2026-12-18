@@ -120,89 +120,6 @@ main:focus {
   outline: none;
 }
 
-/* The frame of every signed-in screen. On a phone: a bar on top, the logo and the account on
-   one line, the sections on one line that scrolls sideways. From 960px: a column on the left,
-   the sections one under the other, the account at the bottom. */
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 16px;
-  padding: 8px 16px 0;
-  background: var(--card);
-  border-bottom: 1px solid var(--line);
-}
-header > a:first-child {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: -0.01em;
-  text-decoration: none;
-}
-@media (hover: hover) {
-  header > a:first-child:hover {
-    color: var(--ink);
-  }
-}
-header nav {
-  order: 3;
-  display: flex;
-  gap: 4px;
-  flex: 1 0 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin: 0 -16px;
-  /* Room above and below the links: a scroll box clips whatever passes its edge, so the
-     focus ring (3px + 2px offset) needs the 6px. */
-  padding: 6px 12px;
-}
-header nav a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px; /* a touch target, like the buttons */
-  padding: 0 12px;
-  border-radius: 999px;
-  white-space: nowrap;
-  text-decoration: none;
-  color: var(--muted);
-}
-@media (hover: hover) {
-  header nav a:hover {
-    background: var(--bg);
-    color: var(--ink);
-  }
-}
-header nav a[aria-current="page"] {
-  background: var(--ink);
-  color: var(--bg);
-  font-weight: 600;
-}
-/* The sections in groups (IA, #278 7744164532). In a row (641–959px) the groups sit side by side
-   and their names are for screen readers only; in the column (960px and up) and in the ☰ drawer
-   each name stands above its links. Usage and the kill switch stay apart, at the end. */
-header nav .nav-group,
-header nav ul {
-  display: flex;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-header nav .nav-pinned {
-  display: flex;
-  margin: 0;
-}
-.nav-group-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 /* The client of the session, beside the logo on a phone only (the account line names it on a
    wider screen). */
 .current-client {
@@ -210,10 +127,6 @@ header nav .nav-pinned {
 }
 /* The Clients sheet's own Close: a phone only, where the sheet is fixed at the bottom. */
 .sheet-close {
-  display: none;
-}
-/* The ☰ button of a phone (mobile-menu.ts); a wider screen shows the sections themselves. */
-.menu-toggle {
   display: none;
 }
 header .account {
@@ -243,171 +156,9 @@ header .account {
   align-items: flex-end;
   gap: 8px;
 }
-header .account span {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-header > [role="alert"] {
-  order: 4;
-  flex: 1 0 100%;
-  margin: 0 0 8px;
-}
 @media (max-width: 640px) {
-  /* The sections open from the ☰ button at the top left, over the page: nothing below moves. */
-  header {
-    position: relative;
-  }
-  .menu-toggle {
-    display: inline-flex;
-    order: -1;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    padding: 0;
-    font-size: 22px;
-    line-height: 1;
-  }
-  header nav:not([data-open]) {
-    display: none;
-  }
-  /* Open, the sections are a drawer from the left over a dim backdrop (7787472954): fixed, so
-     nothing under it moves, and it scrolls on its own. ☰ (now ✕) stays above it to close it;
-     who is signed in and Sign out sit at its foot. */
-  header nav[data-open] {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 30;
-    width: var(--drawer);
-    box-sizing: border-box;
-    flex-direction: column;
-    flex-wrap: nowrap;
-    margin: 0;
-    padding: calc(64px + env(safe-area-inset-top)) 12px calc(136px + env(safe-area-inset-bottom));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    background: var(--card);
-    border-right: 1px solid var(--line);
-    box-shadow: 8px 0 24px rgb(0 0 0 / 16%);
-    animation: drawer-in 0.18s ease-out;
-  }
-  .menu-scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 25;
-    background: rgb(0 0 0 / 40%);
-    touch-action: none;
-  }
-  /* Opaque strips at the drawer's top (under ✕) and foot (under who is signed in and Sign out):
-     the sections scroll under them instead of showing through. */
-  header nav[data-open]::before {
-    content: "";
-    position: fixed;
-    top: 0;
-    left: 0;
-    z-index: 1;
-    width: var(--drawer);
-    height: calc(64px + env(safe-area-inset-top));
-    background: var(--card);
-  }
-  header nav[data-open]::after {
-    content: "";
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    z-index: 1;
-    width: var(--drawer);
-    height: calc(136px + env(safe-area-inset-bottom));
-    background: var(--card);
-  }
-  .menu-toggle[aria-expanded="true"] {
-    position: relative;
-    z-index: 32;
-  }
-  header nav[data-open] a {
-    border-radius: 8px;
-  }
-  header nav[data-open] .nav-group,
-  header nav[data-open] ul {
-    flex-direction: column;
-  }
-  header nav[data-open] .nav-group + .nav-group,
-  header nav[data-open] .nav-pinned {
-    margin-top: 8px;
-  }
-  header nav[data-open] .nav-pinned {
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
-  }
-  header nav[data-open] .nav-group-label {
-    position: static;
-    width: auto;
-    height: auto;
-    clip-path: none;
-    margin: 0;
-    padding: 4px 12px 0;
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-  /* The header keeps ☰, the logo and Clients. Who is signed in, and where, and Sign out are in
-     the drawer: shown at its foot only while it is open. */
-  header .account {
-    display: contents;
-  }
-  header nav:not([data-open]) ~ .account > span,
-  header nav:not([data-open]) ~ .account > .sign-out {
-    display: none;
-  }
-  header nav[data-open] ~ .account > span {
-    position: fixed;
-    left: 0;
-    bottom: calc(68px + env(safe-area-inset-bottom));
-    z-index: 31;
-    width: var(--drawer);
-    box-sizing: border-box;
-    padding: 12px 24px 0;
-    border-top: 1px solid var(--line);
-    background: var(--card);
-  }
-  header nav[data-open] ~ .account > .sign-out {
-    position: fixed;
-    left: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom));
-    z-index: 31;
-    width: calc(var(--drawer) - 24px);
-    margin: 0;
-  }
   header .client-picker > :first-child {
     margin-left: auto;
-  }
-  header .current-client {
-    display: block;
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--muted);
-    font-size: 13px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  /* ☰, the logo, the client's name and Clients on one row down to 360px: tight gaps and buttons
-     (#278 7667927629; Sign out moved into the drawer, 7787472954). */
-  header {
-    column-gap: 8px;
-    padding: 8px 12px;
-  }
-  header > a:first-child {
-    gap: 8px;
-  }
-  header .account button,
-  header .client-picker > button {
-    padding: 10px 12px;
   }
   /* An open Clients list is a sheet from the bottom of the screen (7787472954), over the page,
      its buttons in one row of equal width. Tab still goes Clients → the sheet, the DOM order. */
@@ -531,92 +282,6 @@ header > [role="alert"] {
      the flow, so the line keeps room for both and the next label does not overlap it. */
   table.cards td:has(> input[type="checkbox"]) {
     min-height: calc(2 * var(--card-label-line) * var(--card-label-size) + 8px);
-  }
-}
-@media (min-width: 641px) and (max-width: 959px) {
-  /* A small laptop window: no swipe and no scrollbar, so the sections wrap instead. */
-  header nav {
-    flex-wrap: wrap;
-    overflow: visible;
-  }
-}
-@media (min-width: 960px) {
-  .shell {
-    display: grid;
-    grid-template-columns: 248px minmax(0, 1fr);
-    min-height: 100vh;
-  }
-  header {
-    position: sticky;
-    top: 0;
-    align-self: start;
-    height: 100vh;
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    gap: 16px;
-    padding: 20px 16px;
-    border-bottom: 0;
-    border-right: 1px solid var(--line);
-    overflow-y: auto;
-  }
-  header > a:first-child {
-    padding: 0 8px;
-  }
-  header nav {
-    order: 0;
-    flex: 0 0 auto;
-    flex-direction: column;
-    margin: 0;
-    padding: 0;
-    overflow: visible;
-  }
-  header nav a {
-    border-radius: 10px;
-  }
-  header nav .nav-group,
-  header nav ul {
-    flex-direction: column;
-  }
-  header nav .nav-group + .nav-group {
-    margin-top: 12px;
-  }
-  header nav .nav-group-label {
-    position: static;
-    width: auto;
-    height: auto;
-    clip-path: none;
-    margin: 0;
-    padding: 0 12px 2px;
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-  /* The kill switch stays in view on short screens: it sticks to the foot of the column. */
-  header nav .nav-pinned {
-    position: sticky;
-    bottom: -20px;
-    margin-top: 16px;
-    padding: 12px 0 20px;
-    border-top: 1px solid var(--line);
-    background: var(--card);
-  }
-  header .account {
-    margin: auto 0 0;
-    flex-direction: column;
-    align-items: stretch;
-    padding: 16px 8px 0;
-    border-top: 1px solid var(--line);
-  }
-  header > [role="alert"] {
-    order: 0;
-    flex: 0 0 auto;
-  }
-  .shell > main {
-    width: 100%;
-    padding: 32px 40px 64px;
   }
 }
 
@@ -894,17 +559,9 @@ label > select {
     display: table;
     overflow: visible;
   }
-  header nav,
-  header button {
+  /* The page only: the sections, the bar and the account are for the screen. */
+  .lr-app-banner {
     display: none;
-  }
-  /* A landscape page is wider than 960px: no sidebar column and no one-page-tall header. */
-  .shell {
-    display: block;
-  }
-  header {
-    position: static;
-    height: auto;
   }
   /* An empty state prints as its words only (EmptyState). */
   .empty-art {
@@ -1353,7 +1010,7 @@ html.no-splash #splash {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  header nav[data-open],
+  .lr-app-side:has(nav[data-open]),
   header .client-sheet {
     animation: none;
   }
@@ -1367,4 +1024,126 @@ html.no-splash #splash {
   max-width: 70ch;
   color: var(--lr-color-text-muted);
   font-size: var(--lr-text-sm);
+}
+
+/* The signed-in frame on C12's Sidebar and TopBar, in one banner (App.tsx). From 960px the banner
+   lays its two parts on the frame's grid (subgrid): the Sidebar is the column on the left, over
+   both rows, and the TopBar runs above the page. Below 960px the column is the drawer the ☰
+   opens over a dim backdrop; the bar names the session's client (spec §6.3a). */
+.lr-app-banner .account {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--lr-space-2);
+}
+.lr-app-banner .account > span {
+  color: var(--lr-color-text-muted);
+  font-size: var(--lr-text-sm);
+  overflow-wrap: anywhere;
+}
+/* In the TopBar (from 960px) the account is one row at its end. */
+.lr-topbar-actions .account {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--lr-space-3);
+}
+.lr-app-top > [role="alert"] {
+  margin: var(--lr-space-2) var(--lr-space-4);
+}
+@media (min-width: 960px) {
+  .lr-app--banner {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .lr-app-banner {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+    grid-template-columns: subgrid;
+    grid-template-rows: subgrid;
+    pointer-events: none;
+  }
+  .lr-app-banner > * {
+    pointer-events: auto;
+  }
+  .lr-app-side {
+    grid-column: 1;
+    grid-row: 1 / -1;
+  }
+  .lr-app-top {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .lr-app-page {
+    grid-column: 2;
+    grid-row: 2;
+    width: 100%;
+  }
+}
+@media (max-width: 959px) {
+  /* Open, the sections are a drawer from the left (7787472954): fixed, so nothing under it moves,
+     and it scrolls on its own. The bar with ☰ (now the way to close it) stays above it. */
+  .lr-app-side:has(nav[data-open]) {
+    display: block;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--lr-z-drawer);
+    width: var(--drawer);
+    padding-top: var(--lr-topbar-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--lr-color-surface);
+    border-right: 1px solid var(--lr-color-border);
+    box-shadow: var(--lr-shadow-lg);
+    animation: drawer-in 0.18s ease-out;
+  }
+  .menu-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--lr-z-drawer) - 1);
+    background: var(--lr-color-overlay);
+    touch-action: none;
+  }
+  .lr-app-top:has(.lr-topbar-menu[aria-expanded="true"]) .lr-topbar {
+    z-index: calc(var(--lr-z-drawer) + 1);
+  }
+  .lr-app-top .current-client {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--lr-color-text-muted);
+    font-size: var(--lr-text-sm);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+/* From 960px the column is as tall as the window under whatever stays above the shell, so its
+   foot (the kill switch) is always in view (C12 S1 on #1693). Only the dev notice sits above it
+   today: it gets one fixed line and stays at the top, and the column and the bar stick under it. */
+@media (min-width: 960px) {
+  :root:has(#root > .dev-notice) {
+    --lr-above-app: 40px;
+  }
+  #root > .dev-notice {
+    position: sticky;
+    top: 0;
+    z-index: calc(var(--lr-z-sticky) + 1);
+  }
+  #root > .dev-notice > [role="note"] {
+    box-sizing: border-box;
+    height: var(--lr-above-app);
+    overflow: hidden;
+    line-height: 24px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .lr-app-side {
+    top: var(--lr-above-app, 0px);
+    height: calc(100dvh - var(--lr-above-app, 0px));
+  }
+  .lr-app-top .lr-topbar {
+    top: var(--lr-above-app, 0px);
+  }
 }
