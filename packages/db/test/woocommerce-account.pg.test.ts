@@ -88,6 +88,12 @@ describePg("the WooCommerce account, one per store (0142, real Postgres)", () =>
     const b1 = await store(b, STORE_1, 3);
     expect(await account(a, null)).toBeNull();
     expect(await secret(a, null)).toBeNull();
+    // The older one-argument read never returns a store's key either (it would pick any store).
+    expect(
+      await withOrg(app, a.org, (tx) =>
+        queryRows(tx, sql`select 1 from connector_secret_for('woocommerce')`),
+      ),
+    ).toEqual([]);
     expect(await secret(a, STORE_1)).toMatchObject({ accountId: a1, orgId: a.org, host: STORE_1 });
     expect(Buffer.from((await secret(a, STORE_1))?.sealed.ciphertext ?? [])).toEqual(
       Buffer.alloc(40, 1),
@@ -144,6 +150,14 @@ describePg("the WooCommerce account, one per store (0142, real Postgres)", () =>
       [b, `${long200}c`],
       [a, `${"a".repeat(64)}.example.com`],
       [b, "[::1].example"],
+      // An IPv4 literal in any form the URL parser accepts: a number as the last label.
+      [a, "127.0.0.1"],
+      [b, "169.254.169.254"],
+      [a, "10.0.0.1"],
+      [b, "127.1"],
+      [a, "0x7f.0.0.1"],
+      [b, "shop.example.123"],
+      [a, "shop.example.0x1f"],
       [a, ""],
     ] as const)
       await expectDbError(store(t, host), /connector_accounts_host/);
@@ -194,15 +208,21 @@ describePg("the WooCommerce account, one per store (0142, real Postgres)", () =>
     expect(none[0]?.n).toBe(0);
   });
 
-  it("an erased woocommerce account gets a host of the store's shape; evidence keys accept the provider", async () => {
-    const [a] = await pair();
+  it("an erased store's placeholder host passes the real host check, once per account; evidence keys accept the provider", async () => {
+    const [a, b] = await pair();
     const id = await store(a, STORE_1);
-    const [r] = await admin<{ host: string; ok: boolean }>(
-      sql`select connector_erased_host('woocommerce', ${id}::uuid, ${STORE_1}) as host,
-                 connector_erased_host('woocommerce', ${id}::uuid, ${STORE_1})
-                   ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' as ok`,
+    const [r] = await admin<{ host: string }>(
+      sql`select connector_erased_host('woocommerce', ${id}::uuid, ${STORE_1}) as host`,
     );
-    expect(r).toEqual({ host: `erased-${id}.invalid`, ok: true });
+    expect(r?.host).toBe(`erased-${id}.invalid`);
+    // The placeholder is stored through the CHECK itself (not a copy of its pattern), in A and in
+    // B: each account's placeholder is its own, so two erased stores never collide.
+    for (const t of [a, b]) {
+      const [p] = await admin<{ host: string }>(
+        sql`select connector_erased_host('woocommerce', gen_random_uuid(), ${STORE_1}) as host`,
+      );
+      await store(t, p?.host ?? "");
+    }
     const [c] = await admin<{ def: string }>(
       sql`select pg_get_constraintdef(oid) as def from pg_constraint
            where conname = 'connector_evidence_keys_provider_known'`,
