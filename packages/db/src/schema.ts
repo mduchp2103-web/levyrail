@@ -3507,7 +3507,8 @@ export const connectorSecrets = pgTable(
  * the store's sessionless callback and the person's return. One row per `woocommerce_connect`
  * flow at most, of the flow's org. No runtime role has a grant: written by
  * `woocommerce_store_pending()`, read once and deleted by the return functions, and deleted by the
- * sweep of `auth_housekeeping()` ten minutes after it was written, or with its flow.
+ * purge of stale flows (`woocommerce_purge_pending()`, run by every start and by
+ * `auth_housekeeping()`) ten minutes after it was written, or with its flow.
  */
 export const connectorPendingSecrets = pgTable(
   "connector_pending_secrets",

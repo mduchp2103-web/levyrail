@@ -26,8 +26,8 @@ ALTER TABLE "oauth_flows" ADD CONSTRAINT "oauth_flows_purpose" CHECK (("oauth_fl
 -- * The person's browser returns: the pending key is taken out and deleted in one statement
 --   (woocommerce_take_pending), the route checks the key against the store, and then either stores
 --   the account (woocommerce_complete_connect) or burns the flow (woocommerce_abort_connect).
--- * A pending key is deleted ten minutes after it was written by auth_housekeeping(), and with its
---   flow (cascade) when the flow goes.
+-- * A pending key older than ten minutes is deleted with its flow (woocommerce_purge_pending), by
+--   every start and by auth_housekeeping(); and with its flow (cascade) whenever the flow goes.
 -- The tenant role has no privilege on oauth_flows or connector_pending_secrets: these functions
 -- are the only way in. The org is always the flow's; the functions that write check that the
 -- session's org (app.org_id) is that org.
@@ -37,6 +37,17 @@ ALTER TABLE "connector_pending_secrets" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE TRIGGER connector_pending_secrets_same_org BEFORE INSERT OR UPDATE ON "connector_pending_secrets"
   FOR EACH ROW EXECUTE FUNCTION check_refs_same_org('flow_id:oauth_flows');
+--> statement-breakpoint
+-- A store's pending key lives ten minutes. Its flow goes with it (the key cascades), so a flow that
+-- is consumed and has no pending key is always one whose key was taken (woocommerce_complete_connect
+-- relies on that). auth_housekeeping() calls this every run, and so does every start, so a key whose
+-- person never came back does not wait for the hourly run.
+CREATE FUNCTION woocommerce_purge_pending() RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  DELETE FROM public.oauth_flows f
+   USING public.connector_pending_secrets p
+   WHERE p.flow_id = f.id AND p.created_at < clock_timestamp() - interval '10 minutes'
+$$;
 --> statement-breakpoint
 -- A person who may connect a store: oauth_connect_allowed (0083), and the user is still an owner or
 -- admin of the org.
@@ -72,6 +83,7 @@ BEGIN
                 AND a.revoked_at IS NULL) THEN
     RETURN 'connector_exists';
   END IF;
+  PERFORM public.woocommerce_purge_pending();
   SELECT s.ip_hmac INTO v_ip FROM public.sessions s WHERE s.id = p_session;
   INSERT INTO public.oauth_flows (id, purpose, provider, state_hash, ip_hmac, created_at, expires_at,
                                   org_id, user_id, session_id, host)
@@ -133,7 +145,9 @@ $$;
 -- longer live, the user no longer an owner or admin, or the org is locked: the flow is burnt) or
 -- 'flow_invalid' (no live flow of this state with a pending key; nothing changes). After 'take'
 -- the flow has no pending key, so a second return finds nothing; the route then calls
--- woocommerce_complete_connect or woocommerce_abort_connect.
+-- woocommerce_complete_connect or woocommerce_abort_connect. A flow found expired here is burnt with
+-- its key; 'flow_invalid' is also what the loser of two concurrent returns gets, so a route must
+-- never abort on it.
 CREATE FUNCTION woocommerce_take_pending(p_state_hash text)
 RETURNS TABLE(outcome text, host text, key_id text, nonce bytea, ciphertext bytea)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -148,8 +162,12 @@ BEGIN
   SELECT x.* INTO f FROM public.oauth_flows x
    WHERE x.state_hash = p_state_hash AND x.purpose = 'woocommerce_connect'
      AND x.provider = 'woocommerce' AND x.consumed_at IS NOT NULL
-     AND x.expires_at > clock_timestamp()
    FOR UPDATE;
+  IF f.id IS NOT NULL AND f.expires_at <= clock_timestamp() THEN
+    -- Expired at the return: the key goes at once, with its flow (spec §5 step 3).
+    DELETE FROM public.oauth_flows x WHERE x.id = f.id;
+    f := NULL;
+  END IF;
   IF f.id IS NULL THEN
     RETURN QUERY SELECT 'flow_invalid'::text, NULL::text, NULL::text, NULL::bytea, NULL::bytea;
     RETURN;
@@ -193,8 +211,8 @@ BEGIN
   DELETE FROM public.oauth_flows x
    WHERE x.state_hash = p_state_hash AND x.purpose = 'woocommerce_connect'
      AND x.provider = 'woocommerce' AND x.consumed_at IS NOT NULL
-     -- The key checks after the take are bounded to five seconds each: a flow whose take was
-     -- longer ago than its expiry plus a minute is not completed.
+     -- The key checks after the take are bounded to five seconds each: a take is completed up to
+     -- a minute after its flow's expiry, never later.
      AND x.expires_at > clock_timestamp() - interval '1 minute'
      AND NOT EXISTS (SELECT 1 FROM public.connector_pending_secrets p WHERE p.flow_id = x.id)
   RETURNING x.* INTO f;
@@ -226,7 +244,8 @@ END
 $$;
 --> statement-breakpoint
 -- The person pressed "Deny", or the key failed its check: the flow of this state is deleted with
--- any pending key, whatever its stage. True if there was one.
+-- any pending key, whatever its stage. True if there was one. No org check: the state is the
+-- credential, and the route matches it to the browser's cookie first.
 CREATE FUNCTION woocommerce_abort_connect(p_state_hash text)
 RETURNS boolean
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -238,7 +257,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $
   SELECT EXISTS (SELECT 1 FROM gone)
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION woocommerce_connect_allowed(uuid, uuid, uuid),
+REVOKE ALL ON FUNCTION woocommerce_purge_pending(), woocommerce_connect_allowed(uuid, uuid, uuid),
   woocommerce_begin_connect(uuid, uuid, text, text, interval), woocommerce_find_connect(text),
   woocommerce_store_pending(text, uuid, text, bytea, bytea), woocommerce_take_pending(text),
   woocommerce_complete_connect(text, uuid, uuid, text, text, bytea, bytea),
@@ -334,10 +353,9 @@ BEGIN
     DELETE FROM public.email_checks c USING old WHERE c.id = old.id AND c.used_at IS NULL RETURNING 1
   ) SELECT count(*) INTO n_checks FROM gone;
 
-  -- A WooCommerce store's pending key (0143) lives ten minutes: older ones are deleted, so a key
-  -- whose person never came back is not kept. Not counted: the answer's columns stay as in 0099.
-  DELETE FROM public.connector_pending_secrets p
-   WHERE p.created_at < t - interval '10 minutes';
+  -- A WooCommerce store's pending key (0143) lives ten minutes: older ones go with their flows.
+  -- Not counted: the answer's columns stay as in 0099.
+  PERFORM public.woocommerce_purge_pending();
 
   RETURN QUERY SELECT n_tokens, n_buckets, n_sessions, n_events, n_flows, n_codes, n_checks;
 END

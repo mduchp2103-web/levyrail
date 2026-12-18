@@ -5,7 +5,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { type Db, withOrg } from "../src/index.js";
+import { type Db, revokeConnectorAccount, withOrg } from "../src/index.js";
 import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
@@ -207,7 +207,10 @@ describePg("the WooCommerce connect flow (0143, real Postgres)", () => {
     expect(await store(b.org, late.state)).toBe("stored");
     await admin(sql`update oauth_flows set created_at = created_at - interval '11 minutes', expires_at = expires_at - interval '11 minutes', consumed_at = consumed_at - interval '11 minutes' where state_hash = ${late.state}`); // prettier-ignore
     expect((await take(b.org, late.state)).outcome).toBe("flow_invalid");
-    expect(await pending(late.state)).toBe(1);
+    expect(await pending(late.state)).toBe(0);
+    expect(await admin(sql`select 1 from oauth_flows where state_hash = ${late.state}`)).toEqual(
+      [],
+    );
   });
 
   it("the return: refused when the flow's session ended, the user is no longer an owner or admin, or the org is locked; the key is gone and the flow burnt", async () => {
@@ -243,6 +246,10 @@ describePg("the WooCommerce connect flow (0143, real Postgres)", () => {
       /not (for|in) the org of the flow/,
     );
     await expectDbError(complete(b.org, f.state), /not (for|in) the org of the flow/);
+    await expectDbError(
+      complete(b.org, f.state, randomUUID(), a.org),
+      /not (for|in) the org of the flow/,
+    );
 
     const g = await begin(a, host); // a second flow of the same store, started before the first completes
     expect(await store(a.org, g.state)).toBe("stored");
@@ -264,8 +271,14 @@ describePg("the WooCommerce connect flow (0143, real Postgres)", () => {
     const k = await begin(c, host);
     expect(await store(c.org, k.state)).toBe("stored");
     expect((await take(c.org, k.state)).outcome).toBe("take");
-    await admin(sql`update oauth_flows set created_at = created_at - interval '12 minutes', expires_at = expires_at - interval '12 minutes', consumed_at = consumed_at - interval '12 minutes' where state_hash = ${k.state}`); // prettier-ignore
+    const age = (state: string, by: string) => admin(sql`update oauth_flows set created_at = created_at - ${by}::interval, expires_at = expires_at - ${by}::interval, consumed_at = consumed_at - ${by}::interval where state_hash = ${state}`); // prettier-ignore
+    await age(k.state, "11 minutes 1 second"); // expired 61 seconds ago
     expect(await complete(c.org, k.state)).toBe("flow_invalid");
+    const ok = await begin(c, host);
+    expect(await store(c.org, ok.state)).toBe("stored");
+    expect((await take(c.org, ok.state)).outcome).toBe("take");
+    await age(ok.state, "10 minutes 30 seconds"); // expired 30 seconds ago: still in the grace
+    expect(await complete(c.org, ok.state)).toBe("connected");
   });
 
   it("abort burns the flow and its pending key at any stage; the sweep deletes pending keys older than ten minutes", async () => {
@@ -288,7 +301,40 @@ describePg("the WooCommerce connect flow (0143, real Postgres)", () => {
     expect(Object.keys(counts ?? {})).toEqual(["magic_link_tokens", "rate_limit_buckets", "sessions", "auth_events", "oauth_flows", "chat_link_codes", "email_checks"]); // prettier-ignore
     expect([await pending(old.state), await pending(young.state)]).toEqual([0, 1]);
     expect((await take(a.org, old.state)).outcome).toBe("flow_invalid");
+    // The purge takes the flow too, so a swept key's flow can never be completed as if taken.
+    expect(await admin(sql`select 1 from oauth_flows where state_hash = ${old.state}`)).toEqual([]);
+    expect(await complete(a.org, old.state)).toBe("flow_invalid");
     expect((await take(b.org, young.state)).outcome).toBe("take");
+
+    // Every start purges too, whichever org's the stale key is.
+    const stale = await begin(b, `s.${host}`);
+    expect(await store(b.org, stale.state)).toBe("stored");
+    await admin(sql`update connector_pending_secrets p set created_at = p.created_at - interval '10 minutes 1 second' from oauth_flows f where f.id = p.flow_id and f.state_hash = ${stale.state}`); // prettier-ignore
+    await begin(a, `t.${host}`);
+    expect(await pending(stale.state)).toBe(0);
+    expect(await complete(b.org, stale.state)).toBe("flow_invalid");
+  });
+
+  it("a revoked store may be connected again; concurrent returns and completes take and store once", async () => {
+    const [a, , host] = await pair();
+    expect(await connect(a, host)).toBe("connected");
+    const [acc] = await accounts(a.org);
+    await revokeConnectorAccount(app, a.org, { userId: a.owner, accountId: acc?.id ?? "" });
+    const f = await begin(a, host);
+    expect(f.outcome).toBe("begun");
+    expect(await store(a.org, f.state)).toBe("stored");
+    const takes = await Promise.all([1, 2, 3, 4].map(() => take(a.org, f.state)));
+    expect(takes.map((t) => t.outcome).sort()).toEqual(["flow_invalid", "flow_invalid", "flow_invalid", "take"]); // prettier-ignore
+    const done = await Promise.all([1, 2, 3].map(() => complete(a.org, f.state)));
+    expect(done.sort()).toEqual(["connected", "flow_invalid", "flow_invalid"]);
+    expect(await accounts(a.org)).toHaveLength(1);
+    // The helpers are the functions' own business: the tenant role cannot call them.
+    for (const q of [
+      sql`select woocommerce_connect_allowed(${a.org}::uuid, ${a.owner}::uuid, ${a.session}::uuid)`,
+      sql`select woocommerce_purge_pending()`,
+    ])
+      // prettier-ignore
+      await expectDbError(withOrg(app, a.org, (tx) => tx.execute(q)), /permission denied/);
   });
 
   it("the tenant role reads no pending key, and a WooCommerce flow is no other flow (nor the reverse)", async () => {
