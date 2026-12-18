@@ -56,6 +56,13 @@ const ACCESS_TOKEN = /^[!-~]{1,4096}$/;
 /** A Webflow object id (F1b §2): 24 lower-case hex characters, never a path. */
 const WEBFLOW_ID = /^[0-9a-f]{24}$/;
 const SHOPIFY_API = "2025-01";
+/**
+ * Mailchimp (docs/connectors/mailchimp.md §4, §5 guard 1): the one read is a `GET` of one campaign
+ * with these fixed fields, on `<data center>.api.mailchimp.com` built from the account row only.
+ */
+const MAILCHIMP_HOST = /^([a-z]{2,3}[0-9]{1,2})\.api\.mailchimp\.com$/;
+const MAILCHIMP_ID = /^[A-Za-z0-9]{1,20}$/;
+const MAILCHIMP_FIELDS = "id,status,create_time,settings.subject_line,recipients.list_id";
 const NOTION_VERSION = "2022-06-28";
 
 export interface ConnectorReadDeps {
@@ -289,6 +296,19 @@ async function read(
     if (need === null) throw new Unavailable("read_failed");
     if (!(account.readScopes ?? []).includes(need)) throw new Unavailable("scope_missing");
     host = account.host;
+  } else if (req.provider === "mailchimp") {
+    // §5 guard 1: the data center comes from the account row, in its one form, never from the
+    // plan, the payload or an answer.
+    if (account.host === null || !MAILCHIMP_HOST.test(account.host))
+      throw new Unavailable("read_failed");
+    // §1, D-m4: the payload's audience is on the account's stored list, re-checked before the read;
+    // a list removed meanwhile is `account_mismatch`, and nothing is sent.
+    if (
+      (req.operation as string) !== "campaign" ||
+      !(account.allowedObjectIds ?? []).includes(req.params.list_id)
+    )
+      throw new Unavailable("account_mismatch");
+    host = account.host;
   } else {
     // The account the function chose is the one of the plan's site, or nothing is sent.
     if (req.provider === "search_console" && account.host !== site)
@@ -300,6 +320,8 @@ async function read(
   const get = async (
     path: string,
     headers: Record<string, string>,
+    /** Which refusals mean the credential (revoked or rotated there); the rest are `read_failed`. */
+    credentialRefused: (status: number) => boolean = (status) => status === 401 || status === 403,
   ): Promise<{ status: "ok"; body: Json } | { status: "not_found" }> => {
     const origin = `https://${host}${port}`;
     const r = await boundedGet(
@@ -321,7 +343,7 @@ async function read(
         (r.error === "http_error" && r.status >= 500);
       if (down) throw new Unavailable("provider_unavailable");
       // The provider refused the key (revoked or rotated there): what a person can fix is the credential.
-      const refused = r.error === "http_error" && (r.status === 401 || r.status === 403);
+      const refused = r.error === "http_error" && credentialRefused(r.status);
       throw new Unavailable(refused ? "no_credential" : "read_failed");
     }
     try {
@@ -568,6 +590,45 @@ async function read(
             is_pending: pending,
             errors: count(body.errors),
             warnings: count(body.warnings),
+          },
+        ],
+        false,
+      );
+    }
+    case "mailchimp": {
+      const dataCenter = MAILCHIMP_HOST.exec(host)?.[1];
+      if (dataCenter === undefined) throw new Unavailable("read_failed");
+      const id = found.reported;
+      // §4.1: no reported id, or one of another form (`../` included): no URL is built, nothing
+      // is sent, and the judge says `reported_missing` or `malformed`.
+      if (id === null || !MAILCHIMP_ID.test(id)) return ok([], false);
+      // A pasted API key (D-m1) goes as HTTP Basic, any user name. Only a `401` is the key
+      // (Mailchimp's "API Key Invalid" / "API Key Missing"); a `403` is another refusal (§4).
+      const basic = {
+        authorization: `Basic ${Buffer.from(`levyrail:${secret}`, "utf8").toString("base64")}`,
+      };
+      const r = await get(
+        `/3.0/campaigns/${id}?fields=${MAILCHIMP_FIELDS}`,
+        basic,
+        (status) => status === 401,
+      );
+      // §4.1: a deleted campaign, or one of another Mailchimp account, is not found.
+      if (r.status === "not_found") return ok([], false);
+      const body = bodyOf(r);
+      const settings = isObj(body.settings) ? body.settings : {};
+      const recipients = isObj(body.recipients) ? body.recipients : {};
+      const listId = str(recipients.list_id);
+      // Only the five fields the checks use. A missing one stays empty, so the judge calls the
+      // answer `malformed` (§4.1); no audience on the campaign is null, `wrong_parent` (§4.2).
+      return ok(
+        [
+          {
+            id: str(body.id) ?? "",
+            data_center: dataCenter,
+            status: (str(body.status) ?? "").toLowerCase(),
+            create_time: str(body.create_time) ?? "",
+            subject_line: str(settings.subject_line),
+            list_id: listId === "" ? null : listId,
           },
         ],
         false,

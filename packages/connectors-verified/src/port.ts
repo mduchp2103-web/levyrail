@@ -398,8 +398,7 @@ export interface DiscordReadRequest {
  * `GET /3.0/campaigns/{reported id}?fields=…` of `<data center>.api.mailchimp.com`
  * (docs/connectors/mailchimp.md §4, §5): one campaign, or none on a `404`. The host is built by the
  * port from the data center stored on the account row, never from the plan or an answer; no reported
- * id, no call. `MailchimpReadRequest` joins `ConnectorReadRequest` in the PR that gives the worker
- * its read, as Bluesky's does.
+ * id, no call.
  */
 export interface MailchimpReadRequest {
   readonly provider: "mailchimp";
@@ -441,6 +440,7 @@ export type ConnectorReadRequest =
   | DiscordReadRequest
   | TeamsReadRequest
   | WebflowReadRequest
+  | MailchimpReadRequest
   | SearchConsoleReadRequest;
 
 export type ConnectorRead<O = StripeRefundObject> =
