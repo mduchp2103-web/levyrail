@@ -1,13 +1,10 @@
 # Connector: WooCommerce (create a product; refund an order)
 
-- Status: **Spec for the gate**, drafted by C3 and taken over by C10 by the coordinator's
-  assignment (levyrail-ops #1, 7780276991). Gates (7783121718): C9 for this spec (docs only) and
-  for the receipt contract and the adapters; C4 for ADR-011c, the worker read, the migration and the
-  connect routes (a sealed credential). Decisions D-w1 to D-w4 of §8 need maintainer approval, and
-  they gate different PRs: **D-w1** the connect and worker PRs only; **D-w2** (what the judge does
-  with a manual refund), **D-w3** (the receipt lines) and **D-w4** (which types ship) gate the
-  receipt contract and the adapters too. No code before the decision that gates it is answered and
-  the ADR of §5 is accepted (hard rule 8).
+- Status: **Approved** on 18/12/2026: D-w1 to D-w4 of §8 were approved as proposed (levyrail-ops #4,
+  7826295765). Gates (7783121718): C9 for this spec (docs only) and for the receipt contract and the
+  adapters; C4 for ADR-011c, the worker read, the migration and the connect routes (a sealed
+  credential). Drafted by C3 and taken over by C10 by the coordinator's assignment (levyrail-ops #1,
+  7780276991). ADR-011c is accepted, so the code may follow.
 - Owner: C10 (spec, ADR-011c, adapters in `packages/connectors-verified`, the receipt contract). C2:
   the connect routes (OAuth and connect routes). C1: the provider in the database (`need-migration`),
   the worker's reads (template §4 steps 3 and 7).
@@ -206,7 +203,7 @@ endpoint tells a key's permission (to check). The `key_permissions` of the callb
 in an unauthenticated POST: whoever holds the state could send a Read/Write key with
 `key_permissions: "read"`. So the claim proves nothing, and **D-w1** decides between:
 
-- **(b) proposed: one refused-write probe at connect.** Before the key is stored, Levyrail sends
+- **(b) decided: one refused-write probe at connect.** Before the key is stored, Levyrail sends
   `DELETE /wp-json/wc/v3/products/0` with it. A read key is refused by WooCommerce's authentication
   **before routing** with `401` and code `woocommerce_rest_authentication_error`. The proof is a
   **pair**, because the same `401` is also what a key that does not authenticate at all gets: (i)
@@ -303,15 +300,14 @@ D-c3).
 - Default policy (ADR-008): both types `REQUIRE_APPROVAL`. A refund moves the customer's money,
   and `create_product` with `status: publish` puts a product live in a client's store.
 
-## 8. Open decisions (need maintainer approval)
+## 8. Decisions (approved 18/12/2026, levyrail-ops #4, 7826295765)
 
-- **D-w1: how Levyrail knows the key cannot write (§5).** Proposal: (b), the one refused-write
-  probe at connect, written into ADR-011c. Alternative: (a), the §2 item 1 exception. Pasted keys
-  are refused in both.
-- **D-w2: does a manual refund (`refunded_payment` false) verify?** Proposal: no, it is `mismatch`
-  / `status`. An agency that refunds by bank transfer gets `self_reported` and the reason.
-- **D-w3: the two receipt lines of §6.** Proposal: yes.
-- **D-w4: both types in the debut?** Proposal: yes; `refund_order` first, then `create_product`.
+- **D-w1: how Levyrail knows the key cannot write (§5).** Approved as proposed: (b), the one
+  refused-write probe at connect, written into ADR-011c. Pasted keys are refused.
+- **D-w2: does a manual refund (`refunded_payment` false) verify?** Approved as proposed: no, it is
+  `mismatch` / `status`. An agency that refunds by bank transfer gets `self_reported` and the reason.
+- **D-w3: the two receipt lines of §6.** Approved as proposed.
+- **D-w4: both types in the debut?** Approved as proposed; `refund_order` first, then `create_product`.
 
 ## 9. Tests (written first)
 
