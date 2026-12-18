@@ -16,6 +16,18 @@ export interface BoundedGetOptions {
    * with `maxRedirects: 0`, so a credential is never sent to a second URL.
    */
   readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * Response headers to return, by lower-case name, from the final answer (2xx or not). Only these
+   * are returned, each as one string; a header that is absent or repeated is left out. Default:
+   * none, and the result has no `headers` field.
+   */
+  readonly keepHeaders?: readonly string[];
+  /**
+   * A `GET` only: read at most this many bytes of a final answer outside 200–299 and return them as
+   * `body` of its `http_error` (a provider's error code tells one refusal from another). A longer
+   * body is not returned (`body: null`) and is not an error. Default: the body is not read.
+   */
+  readonly errorBodyBytes?: number;
   /** Development CA (tests, local stack); refused outside LEVYRAIL_ENV=development. */
   readonly ca?: string;
   readonly lookup?: (host: string) => Promise<{ address: string; family: number }[]>;
@@ -89,6 +101,10 @@ export type BoundedRead = Trace &
         readonly error: "http_error";
         readonly finalUrl: string;
         readonly status: number;
+        /** With `keepHeaders` only. */
+        readonly headers?: Readonly<Record<string, string>>;
+        /** With `errorBodyBytes` only: the body, or null when it was longer than allowed. */
+        readonly body?: Buffer | null;
       }
     /**
      * A final 2xx response whose whole body was read within the cap. From `boundedPostForm` and
@@ -99,8 +115,21 @@ export type BoundedRead = Trace &
         readonly finalUrl: string;
         readonly status: number;
         readonly body: Buffer;
+        /** With `keepHeaders` only. */
+        readonly headers?: Readonly<Record<string, string>>;
       }
   );
+
+/** The named headers of an answer, each as one string; absent or repeated ones are left out. */
+function kept(res: IncomingMessage, names: readonly string[] | undefined) {
+  if (names === undefined) return {};
+  const headers: Record<string, string> = {};
+  for (const name of names) {
+    const v = res.headers[name.toLowerCase()];
+    if (typeof v === "string") headers[name.toLowerCase()] = v;
+  }
+  return { headers };
+}
 
 /**
  * The bounded anonymous read of ADR-001 §8 / ADR-001b / ADR-001c §3–§4, shared by `public_url`
@@ -245,6 +274,18 @@ async function bounded(
         continue;
       }
       if (form === null && (status < 200 || status >= 300)) {
+        const cap = opts.errorBodyBytes;
+        let body: { body?: Buffer | null } = {};
+        if (cap !== undefined) {
+          const chunks: Buffer[] = [];
+          let bytes = 0;
+          for await (const chunk of res as AsyncIterable<Buffer>) {
+            bytes += chunk.length;
+            if (bytes > cap) break;
+            chunks.push(chunk);
+          }
+          body = { body: bytes > cap ? null : Buffer.concat(chunks) };
+        }
         res.destroy();
         return {
           ...trace(),
@@ -252,6 +293,8 @@ async function bounded(
           error: "http_error",
           finalUrl: cleanUrl(target),
           status,
+          ...kept(res, opts.keepHeaders),
+          ...body,
         };
       }
       const chunks: Buffer[] = [];
@@ -270,6 +313,7 @@ async function bounded(
         finalUrl: cleanUrl(target),
         status,
         body: Buffer.concat(chunks),
+        ...kept(res, opts.keepHeaders),
       };
     }
   } catch (e) {
