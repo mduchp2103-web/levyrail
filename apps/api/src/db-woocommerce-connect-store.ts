@@ -84,7 +84,7 @@ export function dbWoocommerceConnectStore(db: Db): WoocommerceConnectStore {
           sealed: { keyId: r.key_id, nonce: r.nonce, ciphertext: r.ciphertext },
         };
       }
-      return unknown("woocommerce_take_pending", r.outcome);
+      return unknown("woocommerce_take_pending", `${r.outcome} with a missing column`);
     },
     complete: async (orgId, input) => {
       const [r] = await withOrg(db, orgId, (tx) =>

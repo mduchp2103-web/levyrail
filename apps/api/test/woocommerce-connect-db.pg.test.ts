@@ -3,6 +3,7 @@
 // two local HTTPS stores. Two tenants (A, B), each with its own site, signed-in owner and session.
 import { randomUUID } from "node:crypto";
 import { openConnectorSecret } from "@levyrail/db";
+import { sha256Hex } from "@levyrail/oauth-core";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
@@ -160,8 +161,10 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
   it("connects a store for the session's org, seals the key for that account, and keeps the other org out", async () => {
     const [a, b] = await pair();
     const state = await begun(a.p, HOST_A);
+    // Org B has its own flow for the same store, waiting for its callback; A's connect leaves it alone.
+    const stateB = await begun(b.p, HOST_A);
     expect(await flows(a.t)).toBe(1);
-    expect(await flows(b.t)).toBe(0);
+    expect(await flows(b.t)).toBe(1);
 
     expect((await callback(state)).status).toBe(200);
     expect(await pending(a.t)).toBe(1);
@@ -173,6 +176,8 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     const [acct] = await accounts(a.t);
     expect(acct).toEqual(expect.objectContaining({ host: HOST_A, created_by_user_id: a.p.user }));
     expect(await accounts(b.t)).toEqual([]);
+    expect(await flows(b.t)).toBe(1);
+    expect(await pending(b.t)).toBe(0);
 
     const [row] = await queryRows<{ key_id: string; nonce: Uint8Array; ciphertext: Uint8Array }>(
       pgx.admin,
@@ -188,12 +193,15 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
       },
     );
     expect(opened).toBe(`${KEY.consumerKey}:${KEY.consumerSecret}`);
-    // The same store, connected again by the same org: refused; another org may connect it.
+    // The same store, connected again by the same org: refused; B's flow for it still finishes.
     expect((await start(a.p, HOST_A)).status).toBe(409);
-    expect((await start(b.p, HOST_A)).status).toBe(200);
+    expect((await callback(stateB)).status).toBe(200);
+    expect(await back(stateB)).toBe("/connectors?connected=woocommerce");
+    expect(await accounts(b.t)).toEqual([expect.objectContaining({ host: HOST_A })]);
+    expect(await accounts(a.t)).toHaveLength(1);
   });
 
-  it("a state of one org with the other org's binding cookie burns the flow and stores nothing", async () => {
+  it("the binding cookie of another org's flow, at the return, burns the flow named by the state and stores nothing", async () => {
     const [a, b] = await pair();
     const sa = await begun(a.p, HOST_A);
     const sb = await begun(b.p, HOST_B);
@@ -225,6 +233,67 @@ describePg("WooCommerce connect routes on the real flow store (0143)", () => {
     expect(await back(s2)).toBe("/connectors?connected=woocommerce");
     expect(await back(s2)).toBe("/connectors?error=oauth_failed");
     expect(await accounts(a.t)).toHaveLength(1);
+  });
+
+  it("an expired flow gives nothing live at the return; the sweep removes its sealed key (spec §9 case 14)", async () => {
+    const [a, b] = await pair();
+    const state = await begun(a.p, HOST_A);
+    const other = await begun(b.p, HOST_B);
+    expect((await callback(state)).status).toBe(200);
+    expect((await callback(other)).status).toBe(200);
+    expect(await pending(a.t)).toBe(1);
+    // The person comes back after the flow's ten minutes: the flow and its key are old.
+    await pgx.admin.execute(
+      sql`update oauth_flows set created_at = created_at - interval '20 minutes',
+            expires_at = expires_at - interval '20 minutes'
+          where org_id = ${a.t.org}::uuid and purpose = 'woocommerce_connect'`,
+    );
+    await pgx.admin.execute(
+      sql`update connector_pending_secrets set created_at = created_at - interval '20 minutes'
+          where org_id = ${a.t.org}::uuid`,
+    );
+    expect(await back(state)).toBe("/connectors?error=oauth_failed");
+    expect(await accounts(a.t)).toEqual([]);
+    // Nothing the route can do deletes the key at once (find hides an expired flow): the sweep does.
+    await pgx.admin.execute(sql`select woocommerce_purge_pending()`);
+    expect(await pending(a.t)).toBe(0);
+    expect(await flows(a.t)).toBe(0);
+    // The other org's live flow is untouched by the sweep and finishes.
+    expect(await pending(b.t)).toBe(1);
+    expect(await back(other)).toBe("/connectors?connected=woocommerce");
+  });
+
+  it("the adapter refuses another org's context for a flow: nothing of the flow's org changes", async () => {
+    const [a, b] = await pair();
+    const adapter = dbWoocommerceConnectStore(pgx.app);
+    const state = await begun(a.p, HOST_A);
+    const stateHash = sha256Hex(state);
+    const sealed = {
+      keyId: "k1",
+      nonce: new Uint8Array(12).fill(1),
+      ciphertext: new Uint8Array(40).fill(2),
+    };
+    // The key is sealed for B's org and the flow is A's: the function rolls the statement back.
+    await expect(adapter.storePending(b.t.org, { stateHash, sealed })).rejects.toThrow();
+    expect(await pending(a.t)).toBe(0);
+    expect(await adapter.find(stateHash)).toEqual({
+      orgId: a.t.org,
+      host: HOST_A,
+      stage: "callback",
+    });
+    // Stored properly for A, then B's context cannot take it or complete it.
+    expect(await adapter.storePending(a.t.org, { stateHash, sealed })).toBe("stored");
+    await expect(adapter.takePending(b.t.org, stateHash)).rejects.toThrow();
+    expect(await pending(a.t)).toBe(1);
+    const took = await adapter.takePending(a.t.org, stateHash);
+    expect(took).toEqual(expect.objectContaining({ outcome: "take", host: HOST_A }));
+    await expect(
+      adapter.complete(b.t.org, { stateHash, accountId: randomUUID(), label: HOST_A, sealed }),
+    ).rejects.toThrow();
+    expect(await accounts(a.t)).toEqual([]);
+    expect(await accounts(b.t)).toEqual([]);
+    expect(await adapter.abort(stateHash)).toBe(true);
+    expect(await flows(a.t)).toBe(0);
   });
 
   it("a key the store accepts for writing connects nothing and leaves no key behind", async () => {
