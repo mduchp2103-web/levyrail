@@ -5,6 +5,11 @@ import { refocus } from "./focus.js";
 import { isMemberRole, MEMBER_ROLES, type Member, type MemberRole } from "./members.js";
 import type { MembersApi } from "./members.js";
 import { LoadFailed, Loading } from "./PageState.js";
+import { Badge } from "./ui/Badge.js";
+import { buttonClass } from "./ui/Button.js";
+import { Card } from "./ui/Card.js";
+import { type Column, Table } from "./ui/Table.js";
+import "./members.css";
 
 export type { MembersApi } from "./members.js";
 
@@ -41,6 +46,8 @@ const fresh = (api: MembersApi): View => ({
   confirming: null,
   notice: "",
 });
+/** A role as a person reads it ("Admin"); the API word stays the option's value. */
+const labelOf = (r: MemberRole) => r.charAt(0).toUpperCase() + r.slice(1);
 const nameOf = (m: Member) => `${m.display_name ?? "(no name)"}${m.you ? " (you)" : ""}`;
 const without = <T,>(r: Readonly<Record<string, T>>, key: string) =>
   Object.fromEntries(Object.entries(r).filter(([k]) => k !== key));
@@ -158,8 +165,89 @@ export function Members({ api }: { api: MembersApi }) {
   }
 
   const asking = v.members.find((m) => m.user_id === v.confirming);
+  const roleCell = (m: Member) => {
+    const name = nameOf(m);
+    const id = m.user_id;
+    const note = v.confirming === id ? "You will lose owner rights." : v.notes[id];
+    return (
+      <>
+        {owner ? (
+          <div className="member-change">
+            <select
+              aria-label={`Role for ${name}`}
+              value={v.drafts[id] ?? m.role}
+              disabled={v.busy !== null || v.confirming !== null}
+              onChange={(e) => {
+                const role = e.target.value;
+                if (isMemberRole(role))
+                  update((s) => ({ ...s, drafts: { ...s.drafts, [id]: role } }));
+              }}
+            >
+              {MEMBER_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {labelOf(r)}
+                </option>
+              ))}
+            </select>{" "}
+            <button
+              type="button"
+              className={buttonClass("secondary")}
+              ref={mark(`button:${id}`)}
+              aria-label={`Change role for ${name}`}
+              disabled={v.busy !== null || v.confirming !== null}
+              onClick={() => {
+                ask(m);
+              }}
+            >
+              Change role
+            </button>
+          </div>
+        ) : (
+          <Badge>{m.role}</Badge>
+        )}
+        {/* Always here, so the answer is announced; empty, it takes no room (members.css). */}
+        <p
+          className="member-status member-hint"
+          role="status"
+          ref={mark(`status:${id}`)}
+          tabIndex={-1}
+        >
+          {note ?? ""}
+        </p>
+        {asking?.user_id === id && (
+          <div className="member-confirm">
+            <p className="member-hint">You can lower your role only while another owner remains.</p>
+            <div className="member-confirm-actions">
+              <button
+                type="button"
+                className={buttonClass("danger")}
+                ref={mark(`confirm:${id}`)}
+                onClick={() => void save(m, v.drafts[id] ?? m.role)}
+              >
+                Confirm: lower my role
+              </button>
+              <button
+                type="button"
+                className={buttonClass("secondary")}
+                onClick={() => {
+                  focusNext.current = { id, on: "button" };
+                  update((s) => ({ ...s, confirming: null, drafts: without(s.drafts, id) }));
+                }}
+              >
+                Keep owner
+              </button>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  };
+  const columns: readonly Column<Member>[] = [
+    { key: "member", header: "Member", cell: nameOf },
+    { key: "role", header: "Role", cell: roleCell },
+  ];
   return (
-    <section>
+    <section className="members-page">
       <h1 ref={title} tabIndex={-1} id="members-title">
         Members
       </h1>
@@ -177,113 +265,26 @@ export function Members({ api }: { api: MembersApi }) {
         </EmptyState>
       )}
       {v.load === "ready" && (
-        // `cards`: on a phone each row is a card, each value under its column's name.
-        <table role="table" className="cards" tabIndex={0} aria-labelledby="members-title">
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader" scope="col">
-                Member
-              </th>
-              <th role="columnheader" scope="col">
-                Role
-              </th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {v.members.map((m) => {
-              const name = nameOf(m);
-              const id = m.user_id;
-              const note = v.confirming === id ? "You will lose owner rights." : v.notes[id];
-              return (
-                <tr role="row" key={id}>
-                  <td role="cell" data-label="Member">
-                    {name}
-                  </td>
-                  <td role="cell" data-label="Role">
-                    {owner ? (
-                      <>
-                        <select
-                          aria-label={`Role for ${name}`}
-                          value={v.drafts[id] ?? m.role}
-                          disabled={v.busy !== null || v.confirming !== null}
-                          onChange={(e) => {
-                            const role = e.target.value;
-                            if (isMemberRole(role))
-                              update((s) => ({ ...s, drafts: { ...s.drafts, [id]: role } }));
-                          }}
-                        >
-                          {MEMBER_ROLES.map((r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ))}
-                        </select>{" "}
-                        <button
-                          type="button"
-                          ref={mark(`button:${id}`)}
-                          aria-label={`Change role for ${name}`}
-                          disabled={v.busy !== null || v.confirming !== null}
-                          onClick={() => {
-                            ask(m);
-                          }}
-                        >
-                          Change role
-                        </button>
-                      </>
-                    ) : (
-                      <span>{m.role}</span>
-                    )}
-                    {/* Always here, so an answer appearing does not move the page. */}
-                    <p
-                      className="member-status"
-                      role="status"
-                      ref={mark(`status:${id}`)}
-                      tabIndex={-1}
-                    >
-                      {note ?? " "}
-                    </p>
-                    {asking?.user_id === id && (
-                      <p>
-                        You can lower your role only while another owner remains.{" "}
-                        <button
-                          type="button"
-                          data-variant="danger"
-                          ref={mark(`confirm:${id}`)}
-                          onClick={() => void save(m, v.drafts[id] ?? m.role)}
-                        >
-                          Confirm: lower my role
-                        </button>{" "}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            focusNext.current = { id, on: "button" };
-                            update((s) => ({
-                              ...s,
-                              confirming: null,
-                              drafts: without(s.drafts, id),
-                            }));
-                          }}
-                        >
-                          Keep owner
-                        </button>
-                      </p>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        // On a phone each row is a block, each value under its column's name.
+        <Table
+          caption="Members of this organization"
+          captionHidden
+          stack
+          columns={columns}
+          rows={v.members}
+          rowKey={(m) => m.user_id}
+        />
       )}
-      <h2>What each role may do</h2>
-      <dl>
-        {MEMBER_ROLES.map((r) => (
-          <div key={r}>
-            <dt>{r.charAt(0).toUpperCase() + r.slice(1)}</dt>
-            <dd>{ROLE_LINES[r]}</dd>
-          </div>
-        ))}
-      </dl>
+      <Card title="What each role may do">
+        <dl className="member-roles">
+          {MEMBER_ROLES.map((r) => (
+            <div key={r}>
+              <dt>{labelOf(r)}</dt>
+              <dd>{ROLE_LINES[r]}</dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
     </section>
   );
 }
