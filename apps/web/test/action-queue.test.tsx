@@ -96,7 +96,7 @@ describe("work queue (spec LEV-005 §3.1, §3.4)", () => {
     render(<ActionQueue api={api} />);
     select(/^State/, "AUTHORIZED");
     waiting[1]?.(); // the AUTHORIZED answer first …
-    await screen.findByText("AUTHORIZED", { selector: "td" });
+    await screen.findByText("AUTHORIZED", { selector: "td > .lr-badge" });
     waiting[0]?.(); // … then the late PENDING answer
     await new Promise((r) => setTimeout(r, 0));
     expect(rows()).toHaveLength(1);
