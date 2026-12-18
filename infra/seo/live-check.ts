@@ -8,13 +8,18 @@
 //
 // It prints one JSON report on stdout and exits 1 when any check failed (2 when the sitemap itself
 // could not be read). A finding names the page and the rule, never a header or a body. At most
-// MAX_PAGES pages and MAX_LINKS_PER_PAGE links are fetched, one request at a time, with a timeout:
-// a hostile or broken site cannot make the run unbounded. Redirects are not followed off the origin.
+// MAX_PAGES pages and MAX_LINK_PROBES other internal links are fetched, one request at a time, each
+// with a timeout and a body limit of MAX_BODY_BYTES: a hostile or broken site cannot make the run
+// unbounded in time, requests or memory. Redirects are never followed.
 import { isMain } from "../seed/seed.js";
 
 export const DEFAULT_ORIGIN = "https://levyrail.com";
 export const MAX_PAGES = 200;
 export const MAX_LINKS_PER_PAGE = 200;
+/** Distinct internal links that are not in the sitemap and are probed, over the whole run. */
+export const MAX_LINK_PROBES = 300;
+/** A page or a probe larger than this is a finding, never read to its end. */
+export const MAX_BODY_BYTES = 2_000_000;
 export const REQUEST_TIMEOUT_MS = 15_000;
 export const DESCRIPTION_MIN = 70;
 export const DESCRIPTION_MAX = 160;
@@ -25,6 +30,8 @@ export type Fetch = (
 ) => Promise<{
   readonly status: number;
   readonly headers: { get(name: string): string | null };
+  /** Present on a real `fetch` answer: read in chunks so the body limit holds. */
+  readonly body?: ReadableStream<Uint8Array> | null;
   text(): Promise<string>;
 }>;
 
@@ -38,7 +45,10 @@ export interface Finding {
     | "json_ld"
     | "canonical"
     | "link"
-    | "orphan";
+    | "link_budget"
+    | "orphan"
+    | "noindex"
+    | "not_in_sitemap";
   readonly page: string;
   readonly detail: string;
 }
@@ -70,6 +80,11 @@ const titles = (html: string): string[] =>
 const canonicals = (html: string): string[] =>
   [...head(html).matchAll(/<link\s+rel="canonical"\s+href="([^"]*)"/g)].map((m) => m[1] ?? "");
 
+const noindexed = (html: string): boolean =>
+  [...head(html).matchAll(/<meta\s+name="robots"\s+content="([^"]*)"/g)].some((m) =>
+    /(^|[\s,])noindex([\s,]|$)/i.test(m[1] ?? ""),
+  );
+
 const jsonLdBlocks = (html: string): string[] =>
   [...html.matchAll(/<script\s+type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map(
     (m) => m[1] ?? "",
@@ -97,18 +112,45 @@ export function internalLinks(html: string, pageUrl: string, origin: string): st
 const sitemapLocs = (xml: string): string[] =>
   [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => decode(m[1] ?? ""));
 
-async function get(
-  fetchFn: Fetch,
-  url: string,
-): Promise<{ status: number; body: string } | { error: string }> {
+type Got = { status: number; body: string; html: boolean } | { error: string };
+
+/** The body of an answer, at most MAX_BODY_BYTES; `null` when it is larger. */
+async function readBody(res: Awaited<ReturnType<Fetch>>): Promise<string | null> {
+  const reader = res.body?.getReader();
+  if (reader === undefined) {
+    const text = await res.text();
+    return text.length > MAX_BODY_BYTES ? null : text;
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+async function get(fetchFn: Fetch, url: string): Promise<Got> {
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
   }, REQUEST_TIMEOUT_MS);
   try {
     const res = await fetchFn(url, { redirect: "manual", signal: controller.signal });
-    const body = res.status === 200 ? await res.text() : "";
-    return { status: res.status, body };
+    if (res.status !== 200) {
+      await res.body?.getReader().cancel();
+      return { status: res.status, body: "", html: false };
+    }
+    const body = await readBody(res);
+    if (body === null) return { error: "body too large" };
+    const html = /^text\/html\b/i.test(res.headers.get("content-type") ?? "");
+    return { status: 200, body, html };
   } catch (e) {
     return { error: e instanceof Error && e.name === "AbortError" ? "timeout" : "network" };
   } finally {
@@ -121,7 +163,7 @@ export async function checkSite(fetchFn: Fetch, origin: string): Promise<Report>
   const add = (check: Finding["check"], page: string, detail: string): void => {
     findings.push({ check, page, detail });
   };
-  const root = origin.replace(/\/+$/, "");
+  const root = new URL(origin).origin;
   const sm = await get(fetchFn, `${root}/sitemap.xml`);
   if ("error" in sm || sm.status !== 200) {
     add("sitemap", "/sitemap.xml", "error" in sm ? sm.error : `status ${String(sm.status)}`);
@@ -132,7 +174,13 @@ export async function checkSite(fetchFn: Fetch, origin: string): Promise<Report>
   if (locs.length > MAX_PAGES)
     add("sitemap", "/sitemap.xml", `more than ${String(MAX_PAGES)} pages`);
   const urls: string[] = [];
+  const seenLocs = new Set<string>();
   for (const l of locs) {
+    if (seenLocs.has(l)) {
+      add("sitemap", l.slice(0, 200), "listed twice");
+      continue;
+    }
+    seenLocs.add(l);
     let u: URL | undefined;
     try {
       u = new URL(l);
@@ -162,6 +210,7 @@ export async function checkSite(fetchFn: Fetch, origin: string): Promise<Report>
       continue;
     }
     const html = res.body;
+    if (noindexed(html)) add("noindex", page, "a sitemap page says noindex");
     const t = titles(html);
     if (t.length !== 1) add("title", page, `${String(t.length)} <title> elements`);
     else if (t[0] === "") add("title", page, "empty title");
@@ -201,7 +250,7 @@ export async function checkSite(fetchFn: Fetch, origin: string): Promise<Report>
           (o) =>
             typeof o !== "object" ||
             o === null ||
-            !("@context" in o || "@graph" in o) ||
+            !("@context" in o) ||
             !("@type" in o || "@graph" in o),
         );
         if (bad) add("json_ld", page, `block ${String(i + 1)} lacks @context or @type`);
@@ -216,11 +265,24 @@ export async function checkSite(fetchFn: Fetch, origin: string): Promise<Report>
     }
   }
 
-  for (const link of linkedFrom.keys()) {
-    if (inSitemap.has(link) || linkStatus.has(link)) continue;
+  const probeable = [...linkedFrom.keys()].filter((l) => !inSitemap.has(l));
+  for (const link of probeable.slice(0, MAX_LINK_PROBES)) {
     const res = await get(fetchFn, link);
     linkStatus.set(link, "error" in res ? res.error : res.status);
+    // A page that answers HTML, is linked and is neither in the sitemap nor noindex should be indexed.
+    if (!("error" in res) && res.status === 200 && res.html && !noindexed(res.body))
+      add(
+        "not_in_sitemap",
+        new URL(link).pathname,
+        "an HTML page that is linked and not in the sitemap",
+      );
   }
+  if (probeable.length > MAX_LINK_PROBES)
+    add(
+      "link_budget",
+      "/",
+      `${String(probeable.length - MAX_LINK_PROBES)} internal links were not probed (limit ${String(MAX_LINK_PROBES)})`,
+    );
   for (const [link, status] of linkStatus) {
     // A redirect from an internal link is allowed (301/308); only a missing or failing one is a finding.
     if (typeof status === "number" && status >= 200 && status < 400) continue;

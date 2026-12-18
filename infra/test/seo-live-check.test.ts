@@ -4,12 +4,16 @@
 // rule at a time. Two-tenant data: N/A (public static pages, no tenant data).
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkSite,
   internalLinks,
   main,
+  MAX_BODY_BYTES,
+  MAX_LINK_PROBES,
+  MAX_LINKS_PER_PAGE,
   MAX_PAGES,
+  REQUEST_TIMEOUT_MS,
   type Fetch,
   type Finding,
 } from "../seo/live-check.js";
@@ -17,16 +21,41 @@ import {
 const ORIGIN = "https://levyrail.example";
 const dir = resolve(import.meta.dirname, "../landing/public");
 
-type Site = Record<string, { status?: number; body?: string }>;
+type Entry = {
+  status?: number;
+  body?: string;
+  /** The content type; default none. */
+  type?: string;
+  /** Served as a stream of these chunks instead of `body`. */
+  chunks?: Uint8Array[];
+  cancelled?: { value: boolean };
+};
+type Site = Record<string, Entry>;
 
 const fakeFetch = (site: Site, calls: string[] = []): Fetch => {
   return (url, init) => {
     calls.push(`${url} ${init.redirect}`);
     const entry = site[url.replace(ORIGIN, "") || "/"];
     const status = entry?.status ?? 404;
+    const chunks = entry?.chunks;
+    const stream =
+      chunks === undefined
+        ? undefined
+        : new ReadableStream<Uint8Array>({
+            start(c) {
+              for (const x of chunks) c.enqueue(x);
+              c.close();
+            },
+            cancel() {
+              if (entry?.cancelled) entry.cancelled.value = true;
+            },
+          });
     return Promise.resolve({
       status,
-      headers: { get: () => null },
+      headers: {
+        get: (n: string) => (n.toLowerCase() === "content-type" ? (entry?.type ?? null) : null),
+      },
+      ...(stream === undefined ? {} : { body: stream }),
       text: () => Promise.resolve(entry?.body ?? ""),
     });
   };
@@ -82,7 +111,11 @@ describe("live site check", () => {
     };
     for (const f of files) {
       const body = readFileSync(resolve(dir, f), "utf8").replaceAll("https://levyrail.com", ORIGIN);
-      site[f === "index.html" ? "/" : `/${f.replace(/\.html$/, "")}`] = { status: 200, body };
+      site[f === "index.html" ? "/" : `/${f.replace(/\.html$/, "")}`] = {
+        status: 200,
+        body,
+        type: "text/html; charset=utf-8",
+      };
     }
     // The static host serves other files too (css, images, text); a link to one must answer 200.
     for (const f of readdirSync(dir).filter((x) => !x.endsWith(".html") && x !== "sitemap.xml"))
@@ -161,10 +194,7 @@ describe("live site check", () => {
   it("the same title or description on two pages is reported on the second", async () => {
     const dupe = good("/a", ["/"], "home"); // same description suffix as the home page
     const site = healthy({
-      "/a": {
-        status: 200,
-        body: dupe.replace("Page home", "Page home").replace("a</title>", "a</title>"),
-      },
+      "/a": { status: 200, body: dupe },
     });
     const { findings } = await checkSite(fakeFetch(site), ORIGIN);
     expect(findings).toContainEqual({
@@ -313,6 +343,169 @@ describe("live site check", () => {
     expect(internalLinks(html, `${ORIGIN}/dir/page`, ORIGIN)).toEqual([
       `${ORIGIN}/x`,
       `${ORIGIN}/dir/rel?a=1&b=2`,
+    ]);
+  });
+});
+
+describe("live site check: limits and the rest of spec §1.1", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("JSON-LD with @graph and no @context is reported (the spec asks for both)", async () => {
+    const body = page({
+      title: "A · Levyrail",
+      desc: `${DESC} a`,
+      canonical: `${ORIGIN}/a`,
+      ld: '{"@graph":[{"@type":"WebPage"}]}',
+      links: ["/"],
+    });
+    const { findings } = await checkSite(
+      fakeFetch(healthy({ "/a": { status: 200, body } })),
+      ORIGIN,
+    );
+    expect(findings).toContainEqual({
+      check: "json_ld",
+      page: "/a",
+      detail: "block 1 lacks @context or @type",
+    });
+  });
+
+  it("the home page is not an orphan even when no page links to it", async () => {
+    const site = healthy({
+      "/": { status: 200, body: good("/", ["/a"], "home") },
+      "/a": { status: 200, body: good("/a", [], "a") },
+    });
+    const { findings } = await checkSite(fakeFetch(site), ORIGIN);
+    expect(findings.filter((f) => f.check === "orphan")).toEqual([]);
+  });
+
+  it(`reads at most ${String(MAX_LINKS_PER_PAGE)} links of one page`, async () => {
+    const links = Array.from({ length: MAX_LINKS_PER_PAGE + 50 }, (_, i) => `/x${String(i)}`);
+    const calls: string[] = [];
+    const site = healthy({ "/": { status: 200, body: good("/", ["/a", ...links], "home") } });
+    await checkSite(fakeFetch(site, calls), ORIGIN);
+    expect(calls.filter((c) => /\/x\d+ /.test(c))).toHaveLength(MAX_LINKS_PER_PAGE - 1);
+  });
+
+  it(`probes at most ${String(MAX_LINK_PROBES)} links in all and says how many were left`, async () => {
+    const mk = (from: number) =>
+      Array.from({ length: MAX_LINKS_PER_PAGE }, (_, i) => `/y${String(from + i)}`);
+    const calls: string[] = [];
+    const site = healthy({
+      "/": { status: 200, body: good("/", ["/a", ...mk(0).slice(1)], "home") },
+      "/a": { status: 200, body: good("/a", ["/", ...mk(1000).slice(1)], "a") },
+    });
+    const { findings } = await checkSite(fakeFetch(site, calls), ORIGIN);
+    const probed = calls.filter((c) => /\/y\d+ /.test(c)).length;
+    expect(probed).toBe(MAX_LINK_PROBES);
+    const left = 2 * (MAX_LINKS_PER_PAGE - 1) - MAX_LINK_PROBES;
+    expect(findings).toContainEqual({
+      check: "link_budget",
+      page: "/",
+      detail: `${String(left)} internal links were not probed (limit ${String(MAX_LINK_PROBES)})`,
+    });
+  });
+
+  it("a request that never answers ends as a timeout after the limit, not a hang", async () => {
+    vi.useFakeTimers();
+    const hang: Fetch = (url, init) =>
+      url.endsWith("/a")
+        ? new Promise((_resolve, reject) => {
+            init.signal.addEventListener("abort", () => {
+              reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+            });
+          })
+        : fakeFetch(healthy())(url, init);
+    const run = checkSite(hang, ORIGIN);
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 1);
+    const { findings } = await run;
+    expect(findings).toContainEqual({ check: "status", page: "/a", detail: "timeout" });
+  });
+
+  it("a page larger than the body limit is a finding, and its stream is cancelled", async () => {
+    const cancelled = { value: false };
+    const big = new Uint8Array(MAX_BODY_BYTES / 2 + 1);
+    const site = healthy({
+      "/a": { status: 200, chunks: [big, big, big], cancelled },
+    });
+    const { findings } = await checkSite(fakeFetch(site), ORIGIN);
+    expect(findings).toContainEqual({ check: "status", page: "/a", detail: "body too large" });
+    expect(cancelled.value).toBe(true);
+  });
+
+  it("a body exactly at the limit is read; one byte over is not (no stream: text length)", async () => {
+    const html = good("/a", ["/"], "a");
+    const pad = (n: number) => html + " ".repeat(n - html.length);
+    const ok = await checkSite(
+      fakeFetch(healthy({ "/a": { status: 200, body: pad(MAX_BODY_BYTES) } })),
+      ORIGIN,
+    );
+    expect(ok.findings).toEqual([]);
+    const over = await checkSite(
+      fakeFetch(healthy({ "/a": { status: 200, body: pad(MAX_BODY_BYTES + 1) } })),
+      ORIGIN,
+    );
+    expect(over.findings).toContainEqual({ check: "status", page: "/a", detail: "body too large" });
+  });
+
+  it("a streamed page under the limit is read whole", async () => {
+    const bytes = new TextEncoder().encode(good("/a", ["/"], "a"));
+    const site = healthy({ "/a": { status: 200, chunks: [bytes.slice(0, 40), bytes.slice(40)] } });
+    expect((await checkSite(fakeFetch(site), ORIGIN)).findings).toEqual([]);
+  });
+
+  it("a sitemap page that says noindex is reported", async () => {
+    const body = good("/a", ["/"], "a").replace(
+      "</head>",
+      '<meta name="robots" content="noindex, follow"></head>',
+    );
+    const { findings } = await checkSite(
+      fakeFetch(healthy({ "/a": { status: 200, body } })),
+      ORIGIN,
+    );
+    expect(findings).toContainEqual({
+      check: "noindex",
+      page: "/a",
+      detail: "a sitemap page says noindex",
+    });
+  });
+
+  it("a linked HTML page outside the sitemap is reported unless it says noindex; a file is not", async () => {
+    const linked = (extra: string) => ({
+      "/": { status: 200, body: good("/", ["/a", extra], "home") },
+    });
+    const html = good("/hidden", [], "hidden");
+    const run = (entry: Entry) =>
+      checkSite(fakeFetch(healthy({ ...linked("/hidden"), "/hidden": entry })), ORIGIN);
+    expect(
+      (await run({ status: 200, body: html, type: "text/html; charset=utf-8" })).findings,
+    ).toContainEqual({
+      check: "not_in_sitemap",
+      page: "/hidden",
+      detail: "an HTML page that is linked and not in the sitemap",
+    });
+    const noindex = html.replace("</head>", '<meta name="robots" content="noindex"></head>');
+    expect((await run({ status: 200, body: noindex, type: "text/html" })).findings).toEqual([]);
+    expect((await run({ status: 200, body: "x", type: "text/css" })).findings).toEqual([]);
+  });
+
+  it("the origin is normalised: a capital letter or the default port changes nothing", async () => {
+    for (const origin of ["https://Levyrail.EXAMPLE", "https://levyrail.example:443"]) {
+      const report = await checkSite(fakeFetch(healthy()), origin);
+      expect(report, origin).toEqual({ origin: ORIGIN, checked: 2, findings: [] });
+    }
+  });
+
+  it("an address listed twice is fetched once and reported", async () => {
+    const calls: string[] = [];
+    const site = healthy({
+      "/sitemap.xml": { status: 200, body: sitemap(["/", "/a", "/a"]) },
+    });
+    const report = await checkSite(fakeFetch(site, calls), ORIGIN);
+    expect(calls.filter((c) => c.startsWith(`${ORIGIN}/a `))).toHaveLength(1);
+    expect(report.findings).toEqual([
+      { check: "sitemap", page: `${ORIGIN}/a`, detail: "listed twice" },
     ]);
   });
 });
