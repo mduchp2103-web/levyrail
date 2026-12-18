@@ -79,7 +79,9 @@ key (for example because it was typed into a payload), that text is replaced wit
 ## The Levyrail Connector node
 
 A second node in the same package, for the verified action types the API accepts today:
-`stripe.refund`, `shopify.refund_order` and `slack.post_message`. It is the **Propose Action**
+`stripe.refund`, `shopify.refund_order`, `slack.post_message`, `discord.post_message` and
+`teams.post_message` (the last two verify only once the connection for your Discord server or Teams
+team is set up). It is the **Propose Action**
 operation with typed fields instead of a JSON payload: the same call, the same Idempotency-Key rule
 and the same errors. It does not approve, holds no key of any provider, and uses the same
 "Levyrail API" credential.
