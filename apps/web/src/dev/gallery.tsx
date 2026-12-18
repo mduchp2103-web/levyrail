@@ -230,6 +230,16 @@ function Panel({ dark }: { dark: boolean }) {
           rowKey={(r) => r.id}
         />
       </Card>
+      <Card title="Reading again (busy, rows kept)" padding="flush">
+        <Table
+          caption="Reading again"
+          captionHidden
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(r) => r.id}
+          busy
+        />
+      </Card>
       <Card title="Stacked on a phone" padding="flush">
         <Table
           caption="Stacked on a phone"
