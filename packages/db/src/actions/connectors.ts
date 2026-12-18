@@ -7,6 +7,7 @@ import {
   type ConnectorProvider,
   type ConnectorReconnectReason,
   type ShopifyReadScope,
+  actions,
   connectorAccounts,
   connectorEvidenceKeys,
 } from "../schema.js";
@@ -392,7 +393,8 @@ interface ConnectorCheck {
  * take turns, so the second one sees the first one's key; the trigger of 0059 is the last net.
  *
  * Since 0106 the verifier's write applies this rule inside `record_verification` (ADR-015 §2.1),
- * with the same lock key; this function is the same look for a caller that only asks.
+ * with the same lock key; this function is the same look for a caller that only asks. An undo's
+ * key is `<object_id>#undo` (ADR-020 §3.2, 0148), as in both of those.
  */
 export async function settleConnectorObjects<C extends ConnectorCheck>(
   tx: Db,
@@ -401,6 +403,11 @@ export async function settleConnectorObjects<C extends ConnectorCheck>(
   checks: readonly C[],
 ): Promise<C[]> {
   const out: C[] = [];
+  const [row] = await tx
+    .select({ undoes: actions.undoesActionId })
+    .from(actions)
+    .where(and(eq(actions.orgId, orgId), eq(actions.id, actionId)));
+  const suffix = row?.undoes == null ? "" : "#undo";
   for (const c of checks) {
     const { provider, object_id: objectId } = c.evidence;
     if (
@@ -413,7 +420,7 @@ export async function settleConnectorObjects<C extends ConnectorCheck>(
       continue;
     }
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`connector:${orgId}:${provider}:${objectId}`}, 0))`,
+      sql`select pg_advisory_xact_lock(hashtextextended(${`connector:${orgId}:${provider}:${objectId}${suffix}`}, 0))`,
     );
     const [held] = await tx
       .select({ actionId: connectorEvidenceKeys.actionId })
@@ -422,7 +429,7 @@ export async function settleConnectorObjects<C extends ConnectorCheck>(
         and(
           eq(connectorEvidenceKeys.orgId, orgId),
           eq(connectorEvidenceKeys.provider, provider),
-          eq(connectorEvidenceKeys.objectId, objectId),
+          eq(connectorEvidenceKeys.objectId, `${objectId}${suffix}`),
         ),
       );
     out.push(
