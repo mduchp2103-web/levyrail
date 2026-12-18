@@ -67,7 +67,7 @@ describe.each(["a", "b"])("the rail with every flag on (workspace %s)", (org) =>
       byMark.set(mark, [...(byMark.get(mark) ?? []), l.textContent]);
     }
     const shared = [...byMark.values()].filter((n) => n.length > 1);
-    expect(shared).toEqual([["Policy", "Policy templates"]]);
+    expect(shared).toEqual([]);
   });
 });
 
