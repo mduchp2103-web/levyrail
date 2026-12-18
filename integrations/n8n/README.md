@@ -133,8 +133,7 @@ Not tested inside n8n: the repository checks the file's graph and parameter name
 
 ## The sample workflow
 
-The six calls of `templates/sample-workflow.json`. No importable workflow file is shipped (it is
-not checked against n8n here); build it from these nodes:
+The six calls of `templates/sample-workflow.json`, for any action type. A ready file for a Slack message is [above](#the-importable-workflow); for any other work, build the flow from these nodes:
 
 1. Levyrail, **Propose Action**: Type `http.request`, Payload `{"method", "url", "summary"}`,
    Estimate, Currency, Expires At, Idempotency Key from your stable ID.
