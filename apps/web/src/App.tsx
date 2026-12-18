@@ -81,6 +81,8 @@ import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
 
+import { Connectors } from "./Connectors.js";
+import { CONNECTORS_PATH, createConnectorsApi, type ConnectorsApi } from "./connectors.js";
 import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
 import { WebhookEndpoints } from "./WebhookEndpoints.js";
@@ -224,6 +226,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createClientsApi(api),
       ...createOnboardingApi(api),
       ...createMembersApi(api),
+      ...createConnectorsApi(api),
       ...createWebhooksApi(api),
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
@@ -599,6 +602,7 @@ function route(
     WalletsApi &
     AnomalyApi &
     MembersApi &
+    ConnectorsApi &
     WebhooksApi &
     WebhookDeliveriesApi &
     VerifiedRateApi &
@@ -636,6 +640,7 @@ function route(
     return <Report api={api} branding={api} exporter={{ api, role: sessionRole(session) }} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
   if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
+  if (path === CONNECTORS_PATH) return <Connectors api={api} />;
   if (path === WEBHOOKS_PATH && webhooksOn())
     return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
