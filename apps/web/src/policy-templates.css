@@ -71,3 +71,10 @@
     align-items: start;
   }
 }
+/* A policy card's text starts one small step below its title (C12's nit on #1699). */
+.template-compare .lr-card-body {
+  padding-top: var(--lr-space-3);
+}
+.template-compare .lr-card-body > :first-child {
+  margin-top: 0;
+}

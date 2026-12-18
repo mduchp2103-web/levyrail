@@ -59,3 +59,8 @@
 .members-page .lr-card {
   margin-top: var(--lr-space-6);
 }
+
+/* A role read as text matches the select and the guide: "Viewer", not "viewer" (C9's nit, #1681). */
+.member-role .lr-badge {
+  text-transform: capitalize;
+}

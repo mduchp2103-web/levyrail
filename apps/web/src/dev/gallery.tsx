@@ -13,6 +13,8 @@ import { Skeleton } from "../ui/Skeleton.js";
 import { Sparkline } from "../ui/Sparkline.js";
 import { StatCard } from "../ui/StatCard.js";
 import { Table } from "../ui/Table.js";
+import { Tabs } from "../ui/Tabs.js";
+import { Time } from "../ui/Time.js";
 import { Sheet } from "../ui/Sheet.js";
 import { ToastProvider, useToast } from "../ui/Toast.js";
 
@@ -26,17 +28,20 @@ interface Row {
   action: string;
   state: string;
   cost: string;
+  at: string;
 }
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const ROWS: Row[] = [
-  { id: "a1", action: "cms.publish_post", state: "VERIFIED", cost: "0.004210 USD" },
-  { id: "a2", action: "cms.update_post", state: "PENDING", cost: "pending" },
-  { id: "a3", action: "teams.send_message", state: "UNKNOWN", cost: "0.001900 USD" },
-  { id: "a4", action: "discord.post", state: "FAILED", cost: "0.000000 USD" },
+  { id: "a1", action: "cms.publish_post", state: "VERIFIED", cost: "0.004210 USD", at: ago(0) },
+  { id: "a2", action: "cms.update_post", state: "PENDING", cost: "pending", at: ago(12) },
+  { id: "a3", action: "teams.send_message", state: "UNKNOWN", cost: "0.001900 USD", at: ago(190) },
+  { id: "a4", action: "discord.post", state: "FAILED", cost: "0.000000 USD", at: ago(60 * 30) },
 ];
 const COLUMNS = [
   { key: "action", header: "Action", cell: (r: Row) => <code>{r.action}</code> },
   { key: "state", header: "Verification", cell: (r: Row) => <StatusBadge status={r.state} /> },
   { key: "cost", header: "Cost", align: "end" as const, cell: (r: Row) => r.cost },
+  { key: "at", header: "When", align: "end" as const, cell: (r: Row) => <Time at={r.at} /> },
 ];
 const STATES = [
   "VERIFIED",
@@ -50,6 +55,35 @@ const STATES = [
   "NOT_CHECKED",
   "INVALIDATED",
 ];
+
+function TabsDemo() {
+  const [tab, setTab] = useState("all");
+  const rows = tab === "all" ? ROWS : ROWS.filter((r) => r.state.toLowerCase() === tab);
+  return (
+    <Card title="Activity" padding="flush">
+      <Tabs
+        label="Activity"
+        tabs={[
+          { id: "all", label: "All" },
+          { id: "pending", label: "Waiting", count: 1 },
+          { id: "verified", label: "Verified" },
+          { id: "failed", label: "Failed", count: 1 },
+        ]}
+        selected={tab}
+        onSelect={setTab}
+      >
+        <Table
+          caption="Activity"
+          captionHidden
+          columns={COLUMNS}
+          rows={rows}
+          rowKey={(r) => r.id}
+          stack
+        />
+      </Tabs>
+    </Card>
+  );
+}
 
 function SheetDemo() {
   const [open, setOpen] = useState(false);
@@ -221,6 +255,7 @@ function Panel({ dark }: { dark: boolean }) {
           <Skeleton width="3/4" />
         </Card>
       </div>
+      <TabsDemo />
       <Card title="Recent actions" padding="flush">
         <Table
           caption="Recent actions"
