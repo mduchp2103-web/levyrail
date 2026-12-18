@@ -2257,6 +2257,15 @@ export const actions = pgTable(
       "actions_proposer_only_on_undo",
       sql`${t.proposedByUserId} IS NULL OR ${t.undoesActionId} IS NOT NULL`,
     ),
+    // ADR-020 §2.3: at most one live undo per action. Live: still pending, or ran and may have
+    // changed the target (execution SUCCEEDED or UNKNOWN).
+    uniqueIndex("actions_one_live_undo")
+      .on(t.undoesActionId)
+      .where(
+        sql`${t.undoesActionId} IS NOT NULL
+    AND ${t.authorizationStatus} IN ('PENDING', 'AUTHORIZED')
+    AND ${t.executionStatus} <> 'FAILED'`,
+      ),
     // ADR-014 §2.3: one key under a real and a sandbox key of one agent makes two actions. The
     // name is the one of 0013; 0090 only adds the column.
     unique("actions_org_id_agent_id_idempotency_key_key").on(
