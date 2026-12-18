@@ -391,6 +391,13 @@ async function startApi(
     connectorKey: slackClient !== null && auth.signIn !== null && connectorKeyFromEnv(env) !== null,
   });
   if (slackOff !== null) console.error(slackOff);
+  // The WooCommerce switch is on but a store cannot connect: one fixed line, never a value.
+  if (woocommerceConnect && (auth.signIn === null || connectorKeyFromEnv(env) === null))
+    console.error(
+      auth.signIn === null
+        ? "woocommerce connect off: sign-in is off"
+        : "woocommerce connect off: no connector key",
+    );
   progress.step = "pools";
   const pool = createPool(config);
   const signIn = auth.signIn;

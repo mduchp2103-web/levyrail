@@ -257,7 +257,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       network: { devPrivateHosts: new Set() },
       ownHosts: new Set([new URL(appOrigin).host]),
       signedIn: { deps },
-      // Without rate-limit settings (unit tests of routes) there is no limiting, as for every route.
+      // Without rate-limit settings there is no limiting, as for every route: only unit tests of routes
+      // run that way; main.ts always passes them.
       limits:
         deps.rateLimit === undefined
           ? { start: () => Promise.resolve(null), callback: async (_c, next) => next() }

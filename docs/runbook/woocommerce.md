@@ -157,8 +157,8 @@ comes back to the connectors page (`/connectors?connected=woocommerce` or `/conn
 which shows the store as connected or one sentence for what went wrong. Only a person who is an **owner or admin** of the org can start; the key is the person's
 approval, never a pasted value.
 
-**What Levyrail does with the key.** The callback holds the key sealed as a pending secret for at
-most ten minutes. At the return Levyrail takes it once, checks it with one read
+**What Levyrail does with the key.** The callback holds the key sealed as a pending secret. It is good for
+ten minutes (after that the return finds nothing, and what the return finds expired is burnt). At the return Levyrail takes it once, checks it with one read
 (`GET /wp-json/wc/v3/products?per_page=1&_fields=id` must be `200`), then proves that it cannot
 write with one `DELETE …/products/0` (§4: it must be `401` with `woocommerce_rest_authentication_error`;
 `404`, `400` or any `2xx` means the key can write and it is refused). Only then is the account stored,
@@ -167,8 +167,8 @@ and **no account**.
 
 **The key that stays in the store.** Levyrail deletes its own sealed copy at every failure, but the
 store keeps the key it created, because the store's server created it before Levyrail could check it.
-So when a connect ends in any error, or the person never comes back (the pending copy is removed by
-the sweep within ten minutes; no migration, spec §9 case 14), a key named "Levyrail" may be left:
+So when a connect ends in any error, or the person never comes back (the sealed pending copy cannot be used after ten minutes and is deleted by the next connect start or the hourly
+housekeeping, so it may stay in the database for up to about an hour; spec §9 case 14), a key named "Levyrail" may be left:
 
 1. In the store's admin: **WooCommerce → Settings → Advanced → REST API** _(not seen)_.
 2. Find the key whose description starts with "Levyrail" and whose last access is empty or recent.
