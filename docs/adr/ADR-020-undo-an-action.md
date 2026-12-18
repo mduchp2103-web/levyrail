@@ -522,8 +522,18 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     its bytes and hash; a test pins that hash. An extra field anywhere in the block is dropped. A
     block that is not an object (`null` included), or a field that is missing or malformed, is
     refused (`invalid_field`).
-  - The key is written only by the propose path of an undo (§3.1); a forward proposal never
-    carries it.
+  - Only the propose path of an undo (§3.5) sets the key; the generic propose (`POST /v1/actions`)
+    has no input for it, and nothing of a request body reaches it (test 21).
+  - **The database refuses a snapshot whose `undo` key does not match its action.** The snapshot
+    builder cannot see the action row, so the check is where both are: at insert into
+    `action_snapshots`, a `levyrail.action.v1` snapshot carries `undo` exactly when its action's
+    `undoes_action_id` is set, with that same id, and with `original_snapshot_hash` equal to that
+    original's `snapshot_hash`; otherwise `check_violation`. A `cms.unpublish_post` undo keeps its
+    own schema and is not concerned. Acceptance test (two orgs): a forward action's snapshot with
+    an `undo` key, an undo's snapshot without one, and one that names another original or another
+    hash are each refused at insert.
+  - `object_status` is `null` when the evidence's own `object_status` is `null`; that is a valid
+    block. A missing `object_status` or an empty string is `invalid_field`.
   - The block is part of the hash, so the approval is bound to the original and its target
     (rule 4). It is shown to the approver with the rest of the snapshot.
   - No new schema id, no receipt change: the receipt carries the snapshot as stored and gains
