@@ -1,6 +1,7 @@
 # ADR-028 — Outbound webhooks
 
-- Status: **Proposed** (wave 2, outbound webhooks)
+- Status: **Accepted** on 18/12/2026 (levyrail-ops #4, 7835787166), with the amendments of 18/12 marked
+  "amended 18/12" below. Wave 2, outbound webhooks.
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 2, 3, 5, 6, 8, 10 and 16
 - Follows:
@@ -112,9 +113,26 @@ never subscribed, §2.6), is `400 validation_failed`.
 - **Only when someone listens.** An outbox event is stored only if the org has at least one active
   endpoint that lists its type, so an org with no endpoint stores nothing. An endpoint made later
   never receives earlier events.
-- **A global kill switch** reaches several orgs from one writer. A named `SECURITY DEFINER`
-  function (C1) writes one event per covered org, each in that org's own rows, and only for orgs
-  with a listening endpoint. The event id carries the org id (§2.2's table), so a receiver that serves
+- **A sandbox action stores no event** (amended 18/12; ADR-014: nothing outside the account hears of
+  a test, and the body has no field that says it is one). This holds for the four action types and
+  for `action.verification_mismatch`.
+- **Kill switch events are written by the worker, from the row, not by the setter** (amended 18/12).
+  A trigger in the setter would write the outbox rows while the setter holds the switch's gate and
+  hold rows; the erasure guard of an outbox insert then takes the org's erasure rows after them, the
+  reverse of the order of ADR-010 §2.8 (a deadlock with `erase_account`), and a global switch would
+  hold the global gate for as long as one event per covered org takes to write (measured: seconds
+  for a thousand orgs, a failure for ten thousand). The switch must stay fast (ADR-008 §2.5). So:
+  the row of `kill_switches` is the record and commits with the change, as today; a named
+  `SECURITY DEFINER` function `store_kill_switch_events(limit)`, executable by the worker role only,
+  takes the rows that have no completion mark, in `seq` order, and for each one writes the events in
+  short transactions of at most 100 orgs each, every org with its own erasure pass first. A switch
+  of one org or key covers that org; a `global` switch covers every org. Each covered org with a
+  listening endpoint gets one event and its deliveries, in its own rows. The completion mark and the
+  last org written live in a small table `kill_switch_events_progress` (no tenant data; no runtime
+  role reads it), so a crash resumes where it stopped and the deterministic id (below) makes a
+  repeat store nothing. The event is a few seconds later than the change; the stop of dispatch is
+  not (it is the setter's own effect). This is rule 3 met by the row: the unmarked row is the job,
+  committed with the change, and no event is lost. The event id carries the org id (§2.2's table), so a receiver that serves
   two orgs, an agency's endpoints for example, gets two distinct `webhook-id`s for one global
   switch and a repeat-dropping receiver keeps both. The org id goes only to that org's own
   endpoints, so it discloses nothing.
@@ -165,7 +183,7 @@ The body is the stored event as JSON, at most 4 KiB, with these fields and no ot
     (`on` or `off`);
   - `webhook.ping`: nothing else.
 - `receipt_url` is the **dashboard address** of the receipt. It is **not stored** in the event: the
-  worker builds it at send from `LEVYRAIL_APP_URL` and the action id (https, no userinfo, query or
+  worker builds it at send from `LEVYRAIL_APP_ORIGIN` (amended 18/12: the name the code and `render.yaml` use; the worker's own setting, `https://host`) and the action id (https, no userinfo, query or
   fragment; `http://localhost` only in development, as `assertReceiptUrl` allows today). It shows
   nothing without a sign-in. The mismatch event stops storing its own copy (a change in
   `mismatch.ts`, with the rename above).
@@ -393,6 +411,11 @@ A test names the case it covers. Every database, worker or route test uses two o
 - **AC-E4, one receiver, two orgs.** A global kill switch reaching org A and org B, whose
   endpoints have the same URL, gives two deliveries with two distinct `webhook-id`s
   (`kill_switch:<id>:<org A>` and `…:<org B>`); no body or header of one holds the other's org id.
+- **AC-E5, the setter stays fast and ordered (amended 18/12).** A global switch with many orgs that
+  have a listening endpoint takes as long to set as with none (the setter writes no outbox row); a
+  setter racing `erase_account` on the same org neither deadlocks nor waits for the outbox; a
+  worker pass interrupted after one batch resumes at the next org and stores each org's event once;
+  the unlock that restores a switch gives `off` and `on` distinct ordered times.
 
 ### 3.3 Signature and secret (C3 both SDKs; C1 and C2 two tenants)
 
