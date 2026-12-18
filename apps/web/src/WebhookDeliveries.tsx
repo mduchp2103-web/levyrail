@@ -18,7 +18,10 @@ import {
 export const OFF_WORDS =
   "Its endpoint is off or no longer listed, so a resend would not go out. Switch it on to send again.";
 
-/** The word "unknown" as ADR-028 AC-U4 explains it, shown under the state. */
+/**
+ * The word "unknown" as ADR-028 AC-U4 explains it: the line under the "Unknown" pill, not the word
+ * itself. A screen that shows it alone must show "Unknown" with it.
+ */
 export const UNKNOWN_WORDS =
   "We sent it and did not hear back; we will not send it again by ourselves";
 
