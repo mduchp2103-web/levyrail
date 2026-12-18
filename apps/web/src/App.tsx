@@ -530,7 +530,7 @@ export function App({ client, humanCheck }: AppProps) {
               /* On a phone the account line is in the drawer: the closed bar still names the
                  client this session acts for (spec §6.3a). */
               switcher={<span className="current-client">{session.org.name}</span>}
-              actions={phone ? undefined : account}
+              account={phone ? undefined : account}
             />
             {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
           </div>
