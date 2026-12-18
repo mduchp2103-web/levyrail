@@ -165,6 +165,8 @@ export function ReceiptPage({
     verifiedHolds(execution.status, verification.status, results, erasedAt),
   );
   const signature = unsignedVerdict(receipt.signatures, receipt.unsigned_reason);
+  // A sandbox receipt cannot be made public (ADR-014 §2.6): its note says so, no button.
+  const setPublication = isSandboxFlag(receipt.sandbox) ? undefined : api.setPublication;
   return (
     <article>
       <h1>Receipt</h1>
@@ -214,88 +216,102 @@ export function ReceiptPage({
           />
         ))}
 
-      <section aria-label="Authorization">
-        <h2>Authorization</h2>
-        {/* The API's word as given; the tone never carries the meaning alone. */}
-        <p>
-          <StatusBadge status={authorization.status} label={authorization.status} />
-        </p>
-        {authorization.approval !== null && (
-          <p>
-            {authorization.approval.decision} by{" "}
-            {approverLabel(authorization.approval.approver.display_name)} at{" "}
-            {authorization.approval.decided_at}, on snapshot {authorization.approval.snapshot_hash}
-          </p>
+      <div
+        className={`receipt-layout${setPublication === undefined ? "" : " receipt-layout--side"}`}
+      >
+        <div className="receipt-main">
+          <section aria-label="Authorization" className="lr-card receipt-card">
+            <h2>Authorization</h2>
+            {/* The API's word as given; the tone never carries the meaning alone. */}
+            <p>
+              <StatusBadge status={authorization.status} label={authorization.status} />
+            </p>
+            {authorization.approval !== null && (
+              <p>
+                {authorization.approval.decision} by{" "}
+                {approverLabel(authorization.approval.approver.display_name)} at{" "}
+                {authorization.approval.decided_at}, on snapshot{" "}
+                {authorization.approval.snapshot_hash}
+              </p>
+            )}
+          </section>
+
+          <section aria-label="Execution" className="lr-card receipt-card">
+            <h2>Execution</h2>
+            <p>
+              <StatusBadge status={execution.status} label={execution.status} />
+            </p>
+            {execution.closed_at !== null && <p>Closed at {execution.closed_at}</p>}
+            {execution.manual_check_required && (
+              <p>The outcome is unknown: a manual check is required.</p>
+            )}
+            {execution.reconciliation_pending && (
+              <p>The outcome is unknown: a read-only check is pending.</p>
+            )}
+            <DelegatedParts execution={execution} />
+            <ul>
+              {execution.attempts.map((a) => (
+                <li key={a.attempt_no}>
+                  Attempt {a.attempt_no} at {a.started_at}: {a.outcome ?? "no outcome recorded"}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section aria-label="Verification" className="lr-card receipt-card">
+            <h2>Verification</h2>
+            <p>
+              <VerificationBadge status={verification.status} label={verificationShown} />
+            </p>
+            <ul>
+              {verification.results.map((r) => (
+                <li key={r.result_id}>
+                  {r.check}: {r.result} at {r.checked_at}
+                  {r.evidence === null ? (
+                    <p>
+                      {erasedAt !== null
+                        ? "The evidence was erased with the content."
+                        : "No evidence is stored for this check."}
+                    </p>
+                  ) : r.check === "connector_read" ? (
+                    <ConnectorRead evidence={r.evidence} result={r.result} />
+                  ) : (
+                    <pre role="region" tabIndex={0} aria-label="Evidence">
+                      {JSON.stringify(r.evidence, null, 2)}
+                    </pre>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+        {/* The side panel of redesign spec v1, only when it has something to hold: the public
+            link. Cost and Events run the full width under it: the four cost values stay one
+            table (hard rule 7) and need the room. */}
+        {setPublication !== undefined && (
+          <aside className="receipt-side" aria-label="Summary">
+            <div className="lr-card receipt-card">
+              <PublicLink api={{ setPublication }} actionId={receipt.action_id} />
+            </div>
+          </aside>
         )}
-      </section>
-
-      <section aria-label="Execution">
-        <h2>Execution</h2>
-        <p>
-          <StatusBadge status={execution.status} label={execution.status} />
-        </p>
-        {execution.closed_at !== null && <p>Closed at {execution.closed_at}</p>}
-        {execution.manual_check_required && (
-          <p>The outcome is unknown: a manual check is required.</p>
-        )}
-        {execution.reconciliation_pending && (
-          <p>The outcome is unknown: a read-only check is pending.</p>
-        )}
-        <DelegatedParts execution={execution} />
-        <ul>
-          {execution.attempts.map((a) => (
-            <li key={a.attempt_no}>
-              Attempt {a.attempt_no} at {a.started_at}: {a.outcome ?? "no outcome recorded"}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-label="Verification">
-        <h2>Verification</h2>
-        <p>
-          <VerificationBadge status={verification.status} label={verificationShown} />
-        </p>
-        <ul>
-          {verification.results.map((r) => (
-            <li key={r.result_id}>
-              {r.check}: {r.result} at {r.checked_at}
-              {r.evidence === null ? (
-                <p>
-                  {erasedAt !== null
-                    ? "The evidence was erased with the content."
-                    : "No evidence is stored for this check."}
-                </p>
-              ) : r.check === "connector_read" ? (
-                <ConnectorRead evidence={r.evidence} result={r.result} />
-              ) : (
-                <pre role="region" tabIndex={0} aria-label="Evidence">
-                  {JSON.stringify(r.evidence, null, 2)}
-                </pre>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <CostTable cost={cost} />
-
-      {/* A sandbox receipt cannot be made public (ADR-014 §2.6): its note says so, no button. */}
-      {api.setPublication !== undefined && !isSandboxFlag(receipt.sandbox) && (
-        <PublicLink api={{ setPublication: api.setPublication }} actionId={receipt.action_id} />
-      )}
-
-      <section aria-label="Events">
-        <h2>Events</h2>
-        <ol>
-          {receipt.events.map((e) => (
-            <li key={e.seq}>
-              {e.occurred_at} · {e.axis}: {e.from} → {e.to} · {e.actor.kind} · {e.source}
-              {e.reason !== null && ` · ${e.reason}`}
-            </li>
-          ))}
-        </ol>
-      </section>
+      </div>
+      <div className="receipt-full">
+        <div className="lr-card receipt-card">
+          <CostTable cost={cost} />
+        </div>
+        <section aria-label="Events" className="lr-card receipt-card">
+          <h2>Events</h2>
+          <ol>
+            {receipt.events.map((e) => (
+              <li key={e.seq}>
+                {e.occurred_at} · {e.axis}: {e.from} → {e.to} · {e.actor.kind} · {e.source}
+                {e.reason !== null && ` · ${e.reason}`}
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
       <p>
         <Link className="go" to={`/actions/${encodeURIComponent(receipt.action_id)}`}>
           Back to the action

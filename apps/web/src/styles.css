@@ -1375,3 +1375,34 @@ html.no-splash #splash {
   color: var(--lr-color-text-muted);
   font-size: var(--lr-text-sm);
 }
+
+/* The private receipt (redesign spec v1): the record in the main column, a side panel with the
+   public link. One column under 1100px; the side panel then follows
+   the record. Each part is a C12 card surface; the sections keep their own headings. */
+.receipt-layout {
+  display: grid;
+  gap: var(--lr-space-6);
+  align-items: start;
+}
+.receipt-main,
+.receipt-side,
+.receipt-full {
+  display: grid;
+  gap: var(--lr-space-6);
+  min-width: 0;
+}
+.receipt-card {
+  padding: var(--lr-space-5);
+}
+.receipt-card > h2:first-child,
+.receipt-card > section > h2:first-child {
+  margin-top: 0;
+}
+.receipt-full {
+  margin-top: var(--lr-space-6);
+}
+@media (min-width: 1100px) {
+  .receipt-layout--side {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+}
