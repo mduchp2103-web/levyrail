@@ -68,6 +68,14 @@ Run each; paste only what is asked.
    run the first command of step 3.1 with `-K write.curl`. Paste the HTTP status and the JSON
    `code` (the spec expects `woocommerce_rest_authentication_error`).
 
+7. **A refund read through another order.** Make a second test order B (paid and completed as in
+   step 1) and refund it by a small amount; note the refund's id `R` (the refund list of order B
+   shows it). With the read key, read it through the **first** order A:
+   `curl -sS -K read.curl -w '\n%{http_code}\n' "https://<store>/wp-json/wc/v3/orders/<A>/refunds/<R>?_fields=id,parent_id,amount"`
+   Paste: the HTTP status, the JSON `code` if it is an error, and, if it is `200`, whether
+   `parent_id` is A or B. If the store answers `200` with B's refund, the worker read must compare
+   `parent_id` (issue #1700).
+
 ## 4. The refused-write probe (D-w1)
 
 The connect route proves that a key cannot write by sending one `DELETE` to a product that never
