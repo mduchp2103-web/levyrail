@@ -1,7 +1,7 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through six tools. It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through seven tools. It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -25,7 +25,7 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
 ## The HTTP entry (remote MCP, header version)
 
 For a no-code user the agent is given a **URL and a header** instead of an install
-(`docs/debut/install-spec.md` §3.0). The same six tools, over the MCP "streamable HTTP"
+(`docs/debut/install-spec.md` §3.0). The same seven tools, over the MCP "streamable HTTP"
 transport, **stateless**: a `POST` carries one JSON-RPC message and the answer is one JSON reply.
 
 - **Endpoint:** `POST /mcp` (JSON body, at most 1 MiB, `Content-Type: application/json`). `GET /healthz`
@@ -47,7 +47,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **Configuration, from the environment only:** `LEVYRAIL_API_URL` (as for stdio), `PORT` (default
   3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty). **No key is configured here**: this entry
   holds none.
-- **The tools are the same six and there is no approval tool.** Errors and results never contain
+- **The tools are the same seven and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
 - **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
   own limits and quotas still apply to the key on top of these.
@@ -57,7 +57,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
-no `Authorization` is `401`; `tools/list` returns the same six tools and none that approves; one run of
+no `Authorization` is `401`; `tools/list` returns the same seven tools and none that approves; one run of
 the real process (`test/http-process.test.ts`).
 
 ### Rate limits of the HTTP entry (#844)
@@ -232,18 +232,46 @@ idempotency key per call, the token passed back to the agent) turns a test red, 
 `start_action`. A tool that asked for the token **before** the work would make the API's gates bite
 earlier, but the token lives at most 600 s, so a long task would end in `UNKNOWN` (`token_expired`).
 
+## The seventh tool: `undo_action` (ADR-020 §3.6)
+
+An agent that did something wrong proposes its undo. The undo is a **new action** that reverses the
+original, built by Levyrail from the original's snapshot and stored evidence (ADR-020 §3.1), never
+from the tool's input; it goes through approval, execution and verification like any other action.
+ADR-020 names the tool `levyrail_undo_action`; it is `undo_action` here, like the six shipped tools,
+which carry no prefix (an MCP client already shows the server's name next to a tool's).
+
+| Tool          | Calls                                              | Input                                                                                                                                                               | Result                                                                                       |
+| ------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `undo_action` | `POST /v1/actions/{id}/undo` (`undoAction`, §4.1b) | `action_id` (UUID), optional `summary` (one line, no control character; 1–500 characters after NFC, which the API checks), optional `idempotency_key`; nothing else | the API's `UndoActionResponse` as JSON, untouched (`action_id`, `policy.decision`, `undoes`) |
+
+Rules:
+
+1. **Like `propose_action`.** One `Idempotency-Key` per call, made by the server unless
+   `idempotency_key` is given; the same note next to the decision; the same rule for an unknown
+   outcome (repeat the same call with the same `idempotency_key`). A key that starts with `user:` is
+   a person's, and the SDK refuses it before anything is sent (`invalid_request`).
+2. **Never allowed without a person.** The API's decision for an undo is `REQUIRE_APPROVAL` or
+   `DENY`, never `ALLOW` (ADR-020 §2.4); the note says a person must still decide.
+3. **A refusal says why.** `409 not_undoable` carries `reason` (`execution_not_succeeded`, `is_undo`,
+   `type_has_no_undo`, `no_known_target`, `agent_must_propose`), and the error JSON of the tool
+   carries it too, so the agent can tell its user.
+4. **Only the agent's own actions.** The key's scope applies as for every other tool: another key's
+   action is the API's `404`.
+
+Tests: `test/undo-action.test.ts` and `sdks/python/tests/test_undo_tool.py`.
+
 ## Errors and the unknown outcome
 
 A failed call is a tool result with `isError: true` whose text is JSON with `code`, `status` (`null`
 for a network failure), `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the
 API sent them, `retry_after_seconds`, the field `errors`, `scope` (of a `kill_switch_active`), and
 `limit` and `held` (of a `wallet_limit_exceeded`; `held` only for `per_day` or `per_month`, a
-decimal string of atomic units). It never contains the key, the request body or the URL's
+decimal string of atomic units), and `reason` (of a `not_undoable`). It never contains the key, the request body or the URL's
 credentials.
 
-- The server makes one `Idempotency-Key` per `propose_action` call (or uses `idempotency_key`
-  if given) and the SDK resends with that same key and body (spec §1.8).
-- If the outcome of `propose_action` is unknown (`outcome_unknown: true`), the text tells the
+- The server makes one `Idempotency-Key` per `propose_action` or `undo_action` call (or uses
+  `idempotency_key` if given) and the SDK resends with that same key and body (spec §1.8).
+- If the outcome of `propose_action` or `undo_action` is unknown (`outcome_unknown: true`), the text tells the
   agent to repeat **the same call with the same `idempotency_key`**, which is safe, and not to
   make a new proposal with a new key. There is no other way to learn the outcome, because the
   `action_id` is not known.
@@ -254,7 +282,7 @@ credentials.
 Run in process with the SDK's mock API (`tests/contract/mock`), through a real MCP client over the
 SDK's in-memory transport, plus one run of the real stdio process:
 
-1. `tools/list` returns exactly the six tools, each with an input schema that refuses extra
+1. `tools/list` returns exactly the seven tools, each with an input schema that refuses extra
    fields; none has a field named like a tenant or a key.
 2. `propose_action`: an ALLOW and a REQUIRE_APPROVAL reply come back as the mock gave them; a
    second call with the same `idempotency_key` and body returns the same `action_id`, with

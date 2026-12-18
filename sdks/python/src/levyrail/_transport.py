@@ -477,6 +477,7 @@ class Transport:
                 scope=text_of("scope"),
                 limit=text_of("limit"),
                 held=held if held is not None and _ATOMIC.fullmatch(held) else None,
+                reason=text_of("reason"),
                 retry_after_seconds=seconds,
                 **known(maybe_done),
             )

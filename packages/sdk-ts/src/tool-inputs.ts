@@ -1,5 +1,5 @@
 /**
- * The inputs of the six agent tools, stated once as data (ADR-024 §2.2): the MCP server
+ * The inputs of the seven agent tools, stated once as data (ADR-024 §2.2): the MCP server
  * (`@levyrail/mcp-server`, zod 4) and the AgentKit action provider (`@levyrail/agentkit`, zod 3)
  * each build their schemas from this module, so the two cannot drift. No zod here: a builder per
  * zod major turns each spec into a schema with the `z` it is given, and a test checks that both
@@ -75,7 +75,15 @@ const costCheck: ToolInputCheck = (c) => {
   return issues;
 };
 
-/** The six tools' inputs, by tool name, each an object that refuses fields it does not name. */
+/**
+ * One line of the caller's own words: no control character, line break, U+2028 or U+2029, tab or
+ * DEL. Its length, counted after NFC, and the rest of the API's text rule (spec §1.5) are the
+ * API's to check: a pattern would count UTF-16 units here and code points in Python.
+ */
+// eslint-disable-next-line no-control-regex -- refusing control characters is the point
+const ONE_LINE = /^[^\x00-\x1F\x7F\u2028\u2029]+$/;
+
+/** The seven tools' inputs, by tool name, each an object that refuses fields it does not name. */
 export const TOOL_INPUTS = {
   propose_action: {
     type: "object",
@@ -185,6 +193,26 @@ export const TOOL_INPUTS = {
         optional: true,
         description:
           "What the work cost. Leave it out when you do not know: it is then recorded unknown.",
+      },
+    },
+  },
+  undo_action: {
+    type: "object",
+    fields: {
+      action_id: { ...actionId, description: "The action_id of the action to reverse." },
+      summary: {
+        type: "string",
+        pattern: ONE_LINE,
+        optional: true,
+        description:
+          "Why, in your own words, on one line (1 to 500 characters): shown to the person who decides.",
+      },
+      idempotency_key: {
+        type: "string",
+        pattern: /^[\x20-\x7E]{1,255}$/,
+        optional: true,
+        description:
+          "Give it only to repeat a call whose outcome was unknown, with the key that error reported.",
       },
     },
   },

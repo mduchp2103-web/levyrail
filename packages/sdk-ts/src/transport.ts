@@ -358,6 +358,7 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
           ...(typeof json.scope === "string" ? { scope: json.scope } : {}),
           ...(typeof json.limit === "string" ? { limit: json.limit } : {}),
           ...(typeof json.held === "string" && ATOMIC.test(json.held) ? { held: json.held } : {}),
+          ...(typeof json.reason === "string" ? { reason: json.reason } : {}),
           ...after,
         }),
       );
