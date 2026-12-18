@@ -143,8 +143,11 @@ _Not yet recorded._
 The connect routes (spec §5, ADR-011c §2) exist behind the switch `LEVYRAIL_WOOCOMMERCE_CONNECT`,
 which is `off` by default: the three routes answer 404 until it is `on`. It is turned on by hand
 (Render, **Save only**, then **Deploy a specific commit**) only after §3 and §4 are answered in §7
-and the first live connect below has been done and recorded. Screens that the author of this page has
-not seen are marked _(not seen)_.
+and the first live connect below has been done and recorded. **The switch stays `off` in production
+until the dashboard connectors page is merged, with its sentence for a connect that ends in
+`oauth_failed`** ("If you were connecting a WooCommerce store, a key named Levyrail may be left in it:
+revoke it under WooCommerce → Settings → Advanced → REST API."). Screens that the author of this page
+has not seen are marked _(not seen)_.
 
 **What a person does.** The dashboard's connectors page (not built yet: until it is, this is what the
 routes do) asks for the store's address and calls `POST /v1/connectors/woocommerce/start`. Levyrail first checks that the store answers on `https`, that
