@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import ID, KEY, Fake, problem, reply
+from conftest import ID, KEY, Fake, Reply, problem, reply
 from levyrail import Client, LevyrailError
 
 
-def setup(fake: Fake, *replies: object) -> Client:
+def setup(fake: Fake, *replies: Reply) -> Client:
     fake.script(*replies)
     return Client(api_key=KEY, base_url=fake.url, new_idempotency_key=lambda: "made-by-the-sdk")
 
