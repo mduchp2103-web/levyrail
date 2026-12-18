@@ -13,7 +13,9 @@ import {
   type ConnectorRead,
   type ConnectorReadError,
   type ConnectorReadRequest,
+  type DiscordReadRequest,
   type NotionPropertyValue,
+  type TeamsReadRequest,
   canonicalFeedpath,
   canonicalSearchConsoleSite,
   microsToMinor,
@@ -22,6 +24,9 @@ import {
   type ConnectorKey,
   type ConnectorProvider,
   type Db,
+  connectorAccountFor,
+  connectorAccountObjects,
+  connectorAccounts,
   connectorSecretFor,
   executionReports,
   executionTokens,
@@ -29,9 +34,11 @@ import {
   openConnectorSecret,
   withOrg,
 } from "@levyrail/db";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { type BoundedGetOptions, boundedGet, boundedPostForm } from "@levyrail/bounded-http";
+import type { discordReader } from "./discord-read.js";
 import type { GoogleConnectClient } from "./google-client.js";
+import type { teamsReader } from "./teams-read.js";
 
 export const CONNECTOR_READ_MAX_BYTES = 1024 * 1024;
 const FIXED_HOST = {
@@ -60,6 +67,16 @@ export interface ConnectorReadDeps {
   readonly devPort?: number;
   /** Google's connect app (ADR-011b §2.2). Absent: a Search Console read ends `no_credential`. */
   readonly google?: GoogleConnectClient | null;
+  /**
+   * The shared Discord verifier bot (ADR-029 §2.1), one reader per worker process so that its
+   * budget is the process's. Absent: a Discord read ends `no_credential`.
+   */
+  readonly discord?: ReturnType<typeof discordReader> | null;
+  /**
+   * The shared Teams verifier app (ADR-030 §2.1), one reader per worker process so that its tokens
+   * and budget are the process's. Absent: a Teams read ends `no_credential`.
+   */
+  readonly teams?: ReturnType<typeof teamsReader> | null;
   /** One outcome code per line, never a value (ADR-011b §2.3). Default: the worker's log. */
   readonly log?: (code: string) => void;
   /** The time of the read (F1c §4.5: a publication later than it is not live yet). */
@@ -124,11 +141,104 @@ export function connectorReadPort(deps: ConnectorReadDeps, orgId: string): Conne
   return port as ConnectorPort;
 }
 
+/**
+ * What Levyrail's own records say about the action of a read: when its execution token was issued
+ * and the object id the agent reported. `tx` is inside `withOrg(orgId)`; the org is the job's.
+ */
+async function actionFacts(tx: Db, orgId: string, actionId: string) {
+  const [token] = await tx
+    .select({ issuedAt: executionTokens.issuedAt })
+    .from(executionTokens)
+    .where(and(eq(executionTokens.orgId, orgId), eq(executionTokens.actionId, actionId)));
+  const [report] = await tx
+    .select({ id: executionReports.externalActionId })
+    .from(executionReports)
+    .where(
+      and(
+        eq(executionReports.orgId, orgId),
+        eq(executionReports.actionId, actionId),
+        isNotNull(executionReports.externalActionId),
+      ),
+    )
+    .orderBy(desc(executionReports.reportedAt))
+    .limit(1);
+  return { token, reported: report?.id ?? null };
+}
+
+/**
+ * The Discord read (ADR-029 §2.2): no secret of the org's is involved, the bot is Levyrail's own.
+ * The guild comes only from the org's live account row (`host`), read under the job's org, never
+ * from the plan: a plan naming another guild finds no account, or one the reader refuses.
+ */
+async function readDiscord(
+  deps: ConnectorReadDeps,
+  orgId: string,
+  req: DiscordReadRequest,
+): Promise<ConnectorRead<unknown>> {
+  const found = await withOrg(deps.db, orgId, async (tx) => ({
+    ...(await actionFacts(tx, orgId, req.action_id)),
+    account: await connectorAccountFor(tx, orgId, "discord", req.params.guild_id),
+  }));
+  // No token: the action is not one of this org that an agent was allowed to run.
+  if (found.token === undefined) throw new Unavailable("read_failed");
+  if (deps.discord === undefined || deps.discord === null) throw new Unavailable("no_credential");
+  const host = found.account?.host ?? null;
+  return deps.discord.read(req, {
+    orgId,
+    account: host === null ? null : { guildId: host },
+    tokenIssuedAt: found.token.issuedAt.toISOString(),
+    reported: found.reported,
+  });
+}
+
+/**
+ * The Teams read (ADR-030 §2.2, §2.4): no secret of the org's is involved, the app is Levyrail's
+ * own. The tenant and the team come only from the org's live binding: the live, unreleased team
+ * row of this org, joined to its live account whose `host` is the tenant id, read under `withOrg`
+ * for the job's org and never from the plan. A team that is not this org's finds no row, so the
+ * reader ends `no_credential` with no request, and no answer tells another org's team from none.
+ */
+async function readTeams(
+  deps: ConnectorReadDeps,
+  orgId: string,
+  req: TeamsReadRequest,
+): Promise<ConnectorRead<unknown>> {
+  const found = await withOrg(deps.db, orgId, async (tx) => {
+    const [bound] = await tx
+      .select({ tenant: connectorAccountObjects.host })
+      .from(connectorAccountObjects)
+      .innerJoin(connectorAccounts, eq(connectorAccounts.id, connectorAccountObjects.accountId))
+      .where(
+        and(
+          eq(connectorAccountObjects.orgId, orgId),
+          eq(connectorAccountObjects.provider, "teams"),
+          eq(connectorAccountObjects.objectId, req.params.team_id),
+          isNull(connectorAccountObjects.releasedAt),
+          eq(connectorAccounts.orgId, orgId),
+          isNull(connectorAccounts.revokedAt),
+        ),
+      );
+    return { ...(await actionFacts(tx, orgId, req.action_id)), tenant: bound?.tenant ?? null };
+  });
+  // No token: the action is not one of this org that an agent was allowed to run.
+  if (found.token === undefined) throw new Unavailable("read_failed");
+  if (deps.teams === undefined || deps.teams === null) throw new Unavailable("no_credential");
+  return deps.teams.read(req, {
+    orgId,
+    account:
+      found.tenant === null ? null : { tenantId: found.tenant, teamIds: [req.params.team_id] },
+    tokenIssuedAt: found.token.issuedAt.toISOString(),
+    reported: found.reported,
+  });
+}
+
 async function read(
   deps: ConnectorReadDeps,
   orgId: string,
   req: ConnectorReadRequest,
 ): Promise<ConnectorRead<unknown>> {
+  if (req.provider === "discord") return readDiscord(deps, orgId, req);
+  if (req.provider === "teams") return readTeams(deps, orgId, req);
   const provider: ConnectorProvider = req.provider;
   // An org has one account per Search Console site. The plan's site must be the canonical form
   // already (ADR-011b §2.1a): another spelling is refused here, before anything is looked up.
@@ -144,29 +254,10 @@ async function read(
     )
       throw new Unavailable("read_failed");
   }
-  const found = await withOrg(deps.db, orgId, async (tx) => {
-    const [token] = await tx
-      .select({ issuedAt: executionTokens.issuedAt })
-      .from(executionTokens)
-      .where(and(eq(executionTokens.orgId, orgId), eq(executionTokens.actionId, req.action_id)));
-    const [report] = await tx
-      .select({ id: executionReports.externalActionId })
-      .from(executionReports)
-      .where(
-        and(
-          eq(executionReports.orgId, orgId),
-          eq(executionReports.actionId, req.action_id),
-          isNotNull(executionReports.externalActionId),
-        ),
-      )
-      .orderBy(desc(executionReports.reportedAt))
-      .limit(1);
-    return {
-      token,
-      reported: report?.id ?? null,
-      secret: await connectorSecretFor(tx, provider, site),
-    };
-  });
+  const found = await withOrg(deps.db, orgId, async (tx) => ({
+    ...(await actionFacts(tx, orgId, req.action_id)),
+    secret: await connectorSecretFor(tx, provider, site),
+  }));
   // No token: the action is not one of this org that an agent was allowed to run.
   if (found.token === undefined) throw new Unavailable("read_failed");
   const account = found.secret;

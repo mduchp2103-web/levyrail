@@ -61,7 +61,7 @@ signature and replay checks, tenant secret separation, a payload allowlist and b
   switches, tests and resends. A `viewer` and an `approver` may read the list and the deliveries.
   No key, agent or person, may manage endpoints in v1. The org comes from the session, never from
   the body (rule 2).
-- **The URL, checked when it is saved** (a refusal is `400 validation_failed`, `field: "url"`):
+- **The URL, checked when it is saved** (a refusal is `400 validation_failed` with `errors: [{ path: "$.url", message }]`, as every body check of the API; no problem has a `field` member):
   - the checks run on the **parsed** URL (WHATWG), not on the raw text, and the stored `url` is the
     serialised `href`: `https://127.1/` and `https://0x7f.1/` parse to an IP and are refused;
   - `https` only, at most 2048 characters;
@@ -258,7 +258,17 @@ The delivery log is `outbox_deliveries`: one append-only row per state, the row 
   switched off with a `webhook_endpoint_events` row of the kind `auto_deactivated`. A ping does not
   count, and neither does a delivery closed `endpoint_inactive`. After a person switches it back
   on, the count starts at zero: one failure does not switch it off again. The dashboard shows it. A
-  notification of its own is left to a later spec.
+  notification of its own is left to a later spec. The database function that does it is called by the
+  worker role only, after each `failed` or `unknown` closing that the sender (`deliver`) writes (when
+  `deliver` closes `endpoint_inactive` the check runs and does nothing: the endpoint is already
+  off). The closings that the claim function writes itself, `lease_lost` and `endpoint_inactive`, do
+  not trigger the check. A `lease_lost` still counts in the 50, because what happened at the receiver
+  is unknown; it does not trigger the check because the worker failed, not the receiver, so a
+  switch-off that it would complete waits for the next `failed` or `unknown` closing that the sender
+  writes. An `endpoint_inactive` closing does not count. The function compares the stamps of the
+  rows (the sender's clock, or the database clock for the claim's own closings) with the database
+  clock of the switch-on: a sender clock that runs a few seconds ahead can count a failure that
+  finished just before it. That edge is accepted.
 - **A person's resend** appends a `pending` row with the next `seq`, `attempt` 0 and the new column
   `resent_by_user_id` (a user of the same org, checked in the database). It is allowed only for a
   pair that has a delivery row, and only when its current state is `unknown` or `failed`; two
@@ -298,8 +308,8 @@ Every route here is for a **session** of a person of the org. Writes need the CS
 the other reads that name secrets or tenants do (spec §6.1, §4.15); it joins the web's `CSRF_READ`
 list and the explicit list in spec §6.1. An agent key is `403 wrong_principal_kind` and a person
 key `403 session_required`, as for the other session routes. Roles are those of §2.1; every route
-is added to ADR-017 §2.2 by C2 (the drift test fails closed without it). Status `planned` until the
-code lands.
+is added to ADR-017 §2.2 by C2 (the drift test fails closed without it). Status `implemented`: the six
+routes are served (C2, #1604 and #1625).
 
 - `GET /v1/webhooks/endpoints`: every row of the org, newest first: `id`, `url` (in full for `admin`
   and `owner`; for a `viewer` or an `approver` the scheme and host only), `event_types`, `active`,
@@ -330,7 +340,7 @@ Errors:
 
 - another org's or an unknown id, and a resend of a pair that has no delivery row: the generic
   `404 not_found`;
-- a URL or event type out of form: `400 validation_failed` with `field`;
+- a URL or event type out of form: `400 validation_failed` with `errors: [{ path, message }]`;
 - a sixth active endpoint (on creation or when switching on) or a 51st row: `409 too_many_endpoints`
   (`retryable: false`);
 - a resend of a delivery that is not `unknown` or `failed`: `409 delivery_not_resendable`;
@@ -447,7 +457,7 @@ A test names the case it covers. Every database, worker or route test uses two o
   list. `webhook_endpoint_events` records the user.
 - **AC-R4.** A URL out of form (http, userinfo, fragment, a port other than 443, one label, an IP
   literal, `https://127.1/`, `https://0x7f.1/`, a `.internal` or `.localhost` name, 2049 characters)
-  is `400` with `field: "url"` and nothing is stored; the stored value is the serialised `href`.
+  is `400 validation_failed` with an `errors` entry whose `path` is `$.url`, and nothing is stored; the stored value is the serialised `href`.
 - **AC-R5.** No route changes a URL, events or secret, and none deletes a row.
 - **AC-R6.** ADR-017 §2.2 lists every route, the web's `CSRF_READ` has `GET /v1/webhooks/endpoints`,
   spec §6.1's list names it, and their drift tests pass.

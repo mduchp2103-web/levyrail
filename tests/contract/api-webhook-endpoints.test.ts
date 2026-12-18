@@ -1,5 +1,5 @@
-// ADR-028 §2.1, §2.2, §2.6 (spec §4.19): the dashboard routes of outbound webhooks, `planned` until
-// C2's routes serve them. Session only and CSRF on every call but the deliveries list; an endpoint
+// ADR-028 §2.1, §2.2, §2.6 (spec §4.19): the dashboard routes of outbound webhooks, `implemented`
+// (served by C2's routes). Session only and CSRF on every call but the deliveries list; an endpoint
 // never changes except `active`; the secret is in the create answer only; the delivery list holds
 // no body, URL or secret and shows the resolver's refusals as one code.
 import {
@@ -258,11 +258,11 @@ describe("the operations in the OpenAPI document", () => {
     ["/v1/webhooks/deliveries/{event_id}/resend", "post", "resendWebhookDelivery"],
   ];
 
-  it("are planned dashboard operations of a session", () => {
+  it("are implemented dashboard operations of a session", () => {
     for (const [path, method, id] of ROUTES) {
       const o = op(path, method);
       expect(o?.["operationId"], id).toBe(id);
-      expect(o?.["x-levyrail-status"], id).toBe("planned");
+      expect(o?.["x-levyrail-status"], id).toBe("implemented");
       expect(o?.["x-levyrail-audience"], id).toBe("dashboard");
       expect(o?.["security"], id).toEqual([{ sessionCookie: [] }]);
     }
@@ -332,15 +332,15 @@ describe("the spec (§4.19, §6.1 and the index)", () => {
   const section = spec.slice(spec.indexOf("### 4.19 "), spec.indexOf("## 5. Still open"));
   const t = section.replace(/\s+/g, " ");
 
-  it("lists the six routes as planned session routes", () => {
+  it("lists the six routes as implemented session routes", () => {
     const rows = specTable(spec, "## 2. Endpoint index").map((r) => r.slice(0, 4).join(" | "));
     for (const row of [
-      "`GET /v1/webhooks/endpoints` | session | CSRF | `planned`",
-      "`POST /v1/webhooks/endpoints` | session | CSRF | `planned`",
-      "`POST /v1/webhooks/endpoints/{id}/state` | session | CSRF | `planned`",
-      "`POST /v1/webhooks/endpoints/{id}/test` | session | CSRF | `planned`",
-      "`GET /v1/webhooks/deliveries` | session | – | `planned`",
-      "`POST /v1/webhooks/deliveries/{event_id}/resend` | session | CSRF | `planned`",
+      "`GET /v1/webhooks/endpoints` | session | CSRF | `implemented`",
+      "`POST /v1/webhooks/endpoints` | session | CSRF | `implemented`",
+      "`POST /v1/webhooks/endpoints/{id}/state` | session | CSRF | `implemented`",
+      "`POST /v1/webhooks/endpoints/{id}/test` | session | CSRF | `implemented`",
+      "`GET /v1/webhooks/deliveries` | session | – | `implemented`",
+      "`POST /v1/webhooks/deliveries/{event_id}/resend` | session | CSRF | `implemented`",
     ])
       expect(rows, row).toContain(row);
   });
@@ -358,7 +358,7 @@ describe("the spec (§4.19, §6.1 and the index)", () => {
       "**An endpoint never changes except `active`.**",
       "**At most 5 active endpoints and 50 rows** per org",
       "`https://127.1/` and `https://0x7f.1/` parse to one",
-      '`400 validation_failed` with `field: "url"`',
+      '`400 validation_failed` with `errors: [{ path: "$.url", message }]`',
       "**the URL is a secret**",
       "`*`, `webhook.ping`, an unknown type, a repeat and an empty list are `400 validation_failed`",
       "in the `201` answer only, this once",
