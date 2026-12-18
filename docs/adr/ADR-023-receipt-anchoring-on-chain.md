@@ -357,10 +357,12 @@ It returns the results per signature and per chain.
     made under a key already untrusted never raises another signature: whoever held that key
     could have made those bytes (review of 18/12).
   - The result is bound to what a raise rests on: the receipt's `signatures` and `anchors`, the
-    JWKS and the expected issuer, as canonical JSON taken before the first read and again at the
-    end. If they differ then, nothing in the result is raised; if they differ when the verdict
-    consumes the result, at its start or its end, the verdict raises nothing (stale evidence fails
-    closed; Codex CX15-1664).
+    JWKS and the expected issuer. Each call copies them once at entry and reads only that copy,
+    so a change while it awaits is not read; the result records the canonical JSON of the copy.
+    The verdict copies the receipt and JWKS once at entry in the same way and raises only if its
+    copy's canonical JSON equals the recorded one (stale evidence fails closed). Inputs that
+    cannot be copied (a function, a proxy) are not read across awaits and raise nothing; a
+    receipt the verdict cannot copy is `malformed` (Codex CX15-1664).
   - A revoked key without `untrusted_from`, with one that is not an RFC 3339 time, without an
     RFC 3339 `revoked_at`, or with an `untrusted_from` later than its `revoked_at`, is never
     raised and never lends a time.
