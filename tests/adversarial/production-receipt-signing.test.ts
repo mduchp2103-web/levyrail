@@ -43,8 +43,8 @@ const verifyPython = (jws: string, jwks: unknown): unknown =>
         [
           "import json, sys",
           "from levyrail import verify_receipt",
-          "jws, jwks = json.load(sys.stdin)",
-          "result = verify_receipt(jws, jwks)",
+          "jws, jwks, issuer = json.load(sys.stdin)",
+          "result = verify_receipt(jws, jwks, expected_issuer=issuer)",
           "print(json.dumps(dict(result=result.result, kid=result.kid)))",
         ].join("\n"),
       ],
@@ -54,7 +54,7 @@ const verifyPython = (jws: string, jwks: unknown): unknown =>
           ...process.env,
           PYTHONPATH: new URL("../../sdks/python/src", import.meta.url).pathname,
         },
-        input: JSON.stringify([jws, jwks]),
+        input: JSON.stringify([jws, jwks, issuer]),
       },
     ),
   );
@@ -346,6 +346,12 @@ describePg("production receipt signing (local only)", () => {
       });
       expect(words(signedLine)).toContain("Signed by Levyrail");
       expect(words(signedLine)).toContain(kid);
+      const changed = { ...receipt, verification: { ...receipt.verification, status: "FAILED" } };
+      const tampered = await check.verifier(changed, jwks, { expectedIssuer: issuer });
+      expect(tampered).toMatchObject({ verdict: "payload_mismatch" });
+      const tamperedLine = signatureLine(tampered, changed, issuer);
+      expect(words(tamperedLine)).toContain("This signature does not check out");
+      expect(words(tamperedLine)).not.toContain("Signed by Levyrail");
       const mismatch = "https://levyrail-api.onrender.com";
       const wrong = await check.verifier(receipt, jwks, { expectedIssuer: mismatch });
       const wrongLine = signatureLine(wrong, receipt, mismatch);
@@ -445,7 +451,7 @@ describePg("production receipt signing (local only)", () => {
       "select revoked_at from revoke_receipt_signing_key($1, 'compromised')",
       [kid],
     );
-    const revokedAt = revocation.rows[0]?.revoked_at?.toISOString();
+    const revokedAt = revocation.rows[0]?.revoked_at.toISOString();
     if (revokedAt === undefined) throw new Error("Missing revocation timestamp");
     const revokedKeys = ReceiptKeysResponse.parse({
       issuer,
