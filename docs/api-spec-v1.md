@@ -141,6 +141,12 @@ ASCII characters, e.g. `Idempotency-Key: "8e03978e-40d5-43e8-bc93-6894a57f9324"`
 | Same key, other input                           | `409 idempotency_key_mismatch`; nothing is written           |
 | Header missing, empty or not an RFC 9651 string | `400 idempotency_key_missing` / `400 validation_failed`      |
 
+A key sent with an **agent key** must not start with `user:`; such a key is
+`400 validation_failed` on every route that takes `Idempotency-Key`. That prefix is reserved for
+keys sent by a person (a dashboard session or a human key), which Levyrail stores as
+`user:<user id>:<key>` (ADR-020 §2.1). The match is exact and case-sensitive (`User:x` is an
+ordinary key).
+
 A key is scoped to (org, agent, route); the route of §4.2 and §4.3 names the action, so there a key
 is one action's. A replay is answered from the stored resource before any
 business check, so it still returns the original body after the offer has expired. Decision and
@@ -2411,8 +2417,10 @@ from the body.
 | `POST /v1/connectors/accounts`        | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                        |
 | `DELETE /v1/connectors/accounts/{id}` | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. |
 
-`ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify`, `notion` today), `label`,
-`host` (the Shopify shop host, else `null`), `created_at`, `revoked_at` (null while live). **No
+`ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify` and `notion` among others), `label`,
+`host` (the account's host or site as its provider defines it, such as the Shopify shop host or
+the Search Console property, at most 2048 characters; `null` for a provider without one),
+`created_at`, `revoked_at` (null while live). **No
 answer, log line, event or error holds the secret or a part of it, nor its `credential_ref` name.**
 
 `POST` body, closed (an unknown field is `400 validation_failed`): `provider` (`stripe`, `shopify` or
