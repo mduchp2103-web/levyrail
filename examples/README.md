@@ -1,6 +1,6 @@
 # Launch examples
 
-Start with [OpenAI Agents SDK](openai-agents-python/), [Claude MCP](claude-mcp/), [CrewAI](crewai-python/), [TypeScript SDK](typescript-sdk/) or [WordPress](wordpress-agent/). Every sample reads its agent key from `LEVYRAIL_API_KEY`.
+Start with [OpenAI Agents SDK](openai-agents-python/), [Claude MCP](claude-mcp/), [CrewAI](crewai-python/), [TypeScript SDK](typescript-sdk/), [WordPress](wordpress-agent/) or [Notion](notion-agent/). Every sample reads its agent key from `LEVYRAIL_API_KEY`.
 
 ## Run locally with the contract mock
 
