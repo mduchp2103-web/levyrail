@@ -230,6 +230,55 @@ describePg("proposing the undo of a published post (real Postgres)", () => {
     expect((await fx.read(u.id)).executionStatus).toBe("SUCCEEDED");
     expect(await refused(undo(t, agent(t), input(o, "l2")))).toEqual(["undo_exists", null]);
     expect(await refused(undo(t, person(t), input(o, "l3")))).toEqual(["undo_exists", null]);
+    // A live undo closed between the checks and the insert: its own index answers, by name.
+    const o2 = await published(t);
+    const close = async (id: string) => {
+      const x = await fx.read(id);
+      await withOrg(pgx.app, t.org, async (tx) => {
+        await authorize(tx, t, x);
+        await queue(tx, t, x);
+      });
+      await fx.event(t, id, "execution", "QUEUED", "DISPATCHING");
+      await fx.event(t, id, "execution", "DISPATCHING", "SUCCEEDED");
+    };
+    let raced = false;
+    const between = (db: Db): Db =>
+      new Proxy(db, {
+        get(target, prop, receiver) {
+          if (prop === "transaction")
+            return (fn: (inner: Db) => Promise<unknown>, ...rest: unknown[]) =>
+              (target.transaction as (...a: unknown[]) => Promise<unknown>)(
+                (inner: Db) => fn(between(inner)),
+                ...rest,
+              );
+          if (prop === "execute")
+            return async (...args: unknown[]) => {
+              if (!raced && sqlText(args[0]).includes("clock_timestamp")) {
+                raced = true;
+                await close((await undo(t, agent(t), input(o2, "l5"))).actionId);
+              }
+              return (target.execute as (...a: unknown[]) => Promise<unknown>)(...args);
+            };
+          const v: unknown = Reflect.get(target, prop, receiver);
+          return typeof v === "function" ? (v.bind(target) as unknown) : v;
+        },
+      });
+    expect(
+      await refused(
+        withOrg(pgx.app, t.org, (tx) => proposeUndo(between(tx), agent(t), input(o2, "l6"), NOW)),
+      ),
+    ).toEqual(["undo_exists", null]);
+    expect(raced).toBe(true);
+    // §2.2 item 4 comes before item 5: erased after its undo, the org is told of the live undo.
+    await pgx.adminPool.query(
+      `with p as (insert into people (id, email) values (gen_random_uuid(), 'gone-' || $1 || '@example.test') returning id),
+            r as (insert into erasure_requests (id, person_id, org_ids, email_sha256, requested_by, reason, counts)
+                  select gen_random_uuid(), p.id, array[$1]::uuid[], $2, 'op', 'asked', '{}'::jsonb from p returning id)
+       insert into org_content_erasures (org_id, erased_at, erasure_request_id)
+       select $1::uuid, now(), r.id from r`,
+      [t.org, "ee".repeat(32)],
+    );
+    expect(await refused(undo(t, agent(t), input(o, "l4")))).toEqual(["undo_exists", null]);
   });
 
   it("not found: another org's action, another agent's, or a real action for a sandbox key", async () => {

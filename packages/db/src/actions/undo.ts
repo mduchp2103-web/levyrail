@@ -146,6 +146,7 @@ class PolicyMoved extends Error {}
  * 4. a person and a delegated original: `agent_must_propose` (§3.5);
  * 5. the reasons of §2.2, in the order of §3.4; the type: only `cms.publish_post` has a reverse
  *    registered in v1, every other type is `type_has_no_undo` until one is (§3.3, default deny);
+ *    then a live undo (`undo_exists`, item 4) before an unknown target (`no_known_target`, item 5);
  * 6. the kill switch on the org, the original's key or the system (D-u2), then the expiry;
  * 7. the insert, decided by the org's policy as a forward proposal is, except that ALLOW becomes
  *    REQUIRE_APPROVAL with the matched rules kept (§2.4); DENY closes it. The quota unit is taken
@@ -232,6 +233,10 @@ export async function proposeUndo(
   if (o.executionStatus !== "SUCCEEDED") throw new UndoRefused("execution_not_succeeded");
   if (o.undoesActionId !== null) throw new UndoRefused("is_undo");
   if (o.type !== "cms.publish_post") throw new UndoRefused("type_has_no_undo");
+  // §2.2 item 4 before item 5: a live undo is named even when the target is no longer known
+  // (an org erased after its undo). The index of 0146 decides races at insert.
+  if (await hasLiveUndo(db, orgId, o.id))
+    throw new ActionError("undo_exists", "the action has a live undo");
   const target = await readUndoTarget(db, orgId, o.id);
   if (target === null) throw new UndoRefused("no_known_target");
   // A cms_post original has these (actions_target_shape); their absence is a broken invariant.
