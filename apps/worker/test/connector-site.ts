@@ -24,7 +24,14 @@ export const PROVIDER_HOSTS = [
 ] as const;
 
 export type Answer =
-  | { status: number; json: unknown }
+  | {
+      status: number;
+      json: unknown;
+      /** Extra response headers (a WooCommerce store's `Date`, `X-WP-TotalPages`); a list repeats one. */
+      headers?: Record<string, string | string[]>;
+      /** `false`: no `Date` header at all. */
+      sendDate?: false;
+    }
   | { status: number; text: string }
   | { redirect: string }
   | "hang";
@@ -73,8 +80,12 @@ export async function startConnectorSite() {
       if (a === "hang") return;
       if (a === undefined) res.writeHead(404, { "content-type": "application/json" }).end("{}");
       else if ("redirect" in a) res.writeHead(302, { location: a.redirect }).end();
-      else if ("json" in a)
-        res.writeHead(a.status, { "content-type": "application/json" }).end(JSON.stringify(a.json));
+      else if ("json" in a) {
+        if (a.sendDate === false) res.sendDate = false;
+        res
+          .writeHead(a.status, { "content-type": "application/json", ...a.headers })
+          .end(JSON.stringify(a.json));
+      }
       else res.writeHead(a.status).end(a.text);
     });
   });
