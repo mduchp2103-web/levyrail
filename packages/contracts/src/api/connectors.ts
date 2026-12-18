@@ -46,14 +46,23 @@ export const CreateConnectorAccountRequest = z
   });
 export type CreateConnectorAccountRequest = z.infer<typeof CreateConnectorAccountRequest>;
 
+/** The longest `host` an account answer carries: the Search Console bound (CHECK of 0142), the largest. */
+export const CONNECTOR_ACCOUNT_HOST_MAX = 2048;
+
 /** An account as it is answered. `provider` is an open string: a client ignores one it does not know. */
 export const ConnectorAccount = z
   .object({
     id: Uuid,
     provider: z.string().min(1).max(32),
     label: z.string().min(1).max(80),
-    /** The Shopify shop host; null for the other providers. */
-    host: z.string().max(80).nullable(),
+    /**
+     * The account's host or site, as its provider defines it (the Shopify shop host, the Search
+     * Console property, the WooCommerce store host, …); null for a provider without one. Bounded
+     * by the largest any provider stores (Search Console, 2048 bytes; the CHECK of 0142, in
+     * `schema.ts`): an answer
+     * never fails on a host the database accepted (issue #1688).
+     */
+    host: z.string().max(CONNECTOR_ACCOUNT_HOST_MAX).nullable(),
     created_at: OutRfc3339,
     /** Null while the account is live; a revoked account answers the same row again. */
     revoked_at: OutRfc3339.nullable(),
