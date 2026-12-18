@@ -54,7 +54,7 @@ const GROUPS = [
   ["Overview", ["Overview", "Get started"]],
   ["Activity", ["Approvals"]],
   ["Agents", ["Policy", "Budget", "Wallets"]],
-  ["Connections", ["Notifications"]],
+  ["Connections", ["Connectors", "Notifications"]],
   ["Reports", ["Report"]],
   ["Settings", ["API keys"]],
 ] as const;
