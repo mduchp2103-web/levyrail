@@ -31,8 +31,9 @@ dashboard. Three ways in:
 
 - **REST API.** Any agent that can make an HTTP call. Start with the
   [quickstart](docs/integrations/quickstart.md) (`curl`, from proposal to receipt).
-- **MCP server.** Six tools for an MCP client: `propose_action`, `check_budget`, `get_receipt`,
-  `report_result`, and `get_action` and `list_actions`, which only read. None of them approves: a
+- **MCP server.** Seven tools for an MCP client: `propose_action`, `check_budget`, `get_receipt`,
+  `report_result`, `undo_action` (proposes the undo of an action that succeeded; a person must
+  approve it), and `get_action` and `list_actions`, which only read. None of them approves: a
   person does. See
   [docs/integrations/mcp-server.md](docs/integrations/mcp-server.md).
 - **Python SDK.** Typed calls, standard library only, Python 3.10 or later. Not on PyPI yet; until
