@@ -66,12 +66,12 @@ describe("the logo while the dashboard opens", () => {
     expect(html.match(/class="sleepers"[\s\S]*?<\/g>/)?.[0].match(/<path/g)).toHaveLength(7);
   });
 
-  it("swallows taps while it covers the page, fades out about 2 s in, and is gone when turned off", () => {
+  it("swallows taps while it covers the page, fades out by 4 s at the latest, and is gone when turned off", () => {
     const splash = /\n#splash \{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(splash).toMatch(/position: fixed;/);
     // A tap on the logo must not land on a page the person cannot see yet (e.g. Approve on /actions/<id>).
     expect(splash).not.toMatch(/pointer-events/);
-    expect(splash).toMatch(/animation: splash-out 0\.4s ease-in 1\.7s forwards;/);
+    expect(splash).toMatch(/animation: splash-out 0\.15s linear 3\.85s forwards;/);
     expect(css).toMatch(/html\.no-splash #splash \{\s*display: none;\s*\}/);
     expect(css).toMatch(/@keyframes splash-out \{\s*to \{\s*opacity: 0;\s*visibility: hidden;/);
   });
@@ -82,7 +82,7 @@ describe("the logo while the dashboard opens", () => {
     expect(reduced).toMatch(
       /#splash \.rails path,\s*#splash \.sleepers path \{\s*animation: none;/,
     );
-    expect(reduced).toMatch(/#splash \{\s*animation: splash-out 0s linear 0\.8s forwards;/);
+    expect(reduced).toMatch(/#splash \{\s*animation: splash-out 0s linear 4s forwards;/);
   });
 
   it("an installed iPhone starts on the same colour: a startup image per size, each its size", () => {

@@ -126,6 +126,11 @@ services:
       # off (404); without the connector key it logs one line and starting a connect answers 503.
       - key: LEVYRAIL_WOOCOMMERCE_CONNECT
         value: "off"
+      # The Mailchimp connect (docs/connectors/mailchimp.md §5; spec §6.6g): "off" until the runbook's connect
+      # with a real key on a test account is recorded; then on by hand (Save only, then deploy a specific
+      # commit). The route also needs LEVYRAIL_CONNECTOR_SECRET_KEY: without it a connect answers 503.
+      - key: LEVYRAIL_MAILCHIMP_CONNECT
+        value: "off"
       # The key that opens the vault (ADR-028 §2.5): 32 random bytes in base64, a SECRET, typed by hand. The API
       # uses it to seal the signing secret of a webhook endpoint when a person creates one; the worker uses
       # it to open that secret when it sends. The SAME value on levyrail-api and levyrail-worker, on no other

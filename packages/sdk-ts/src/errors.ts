@@ -30,6 +30,8 @@ export class LevyrailError extends Error {
    * limit, in atomic units of the asset. A decimal string, never a number: use `BigInt(held)`.
    */
   readonly held?: string;
+  /** Of a `not_undoable`: why the action cannot be undone, e.g. `type_has_no_undo` (spec §4.1b). */
+  readonly reason?: string;
   /** Seconds the server asked to wait, from `Retry-After`. */
   readonly retryAfterSeconds?: number;
   /** How many times the SDK sent the request (1 when it was not retried). */
@@ -54,6 +56,7 @@ export class LevyrailError extends Error {
     scope?: string;
     limit?: string;
     held?: string;
+    reason?: string;
     retryAfterSeconds?: number;
     attempts: number;
     outcomeUnknown?: boolean;
@@ -73,6 +76,7 @@ export class LevyrailError extends Error {
     if (init.scope !== undefined) this.scope = init.scope;
     if (init.limit !== undefined) this.limit = init.limit;
     if (init.held !== undefined) this.held = init.held;
+    if (init.reason !== undefined) this.reason = init.reason;
     if (init.retryAfterSeconds !== undefined) this.retryAfterSeconds = init.retryAfterSeconds;
   }
 }
