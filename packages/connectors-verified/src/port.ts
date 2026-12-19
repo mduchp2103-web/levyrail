@@ -134,7 +134,7 @@ export interface ShopifyContentObject {
   readonly id: string;
   readonly handle: string;
   readonly title: string;
-  /** Product: `active`, `draft` or `archived`; article: `null` (an article has no status). */
+  /** Product: `active`, `draft`, `archived` or `unlisted`; article: `null` (an article has no status). */
   readonly status: string | null;
   /** Article: its blog's id; product: `null`. */
   readonly blog_id: string | null;

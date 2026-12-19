@@ -168,7 +168,8 @@ const evidence = (
   error: extra.error ?? null,
 });
 
-const PRODUCT_STATUS: readonly string[] = ["active", "draft", "archived"];
+/** Shopify's product statuses, as the reverse reads them; only `active` is live (F1c §4.5). */
+const PRODUCT_STATUS: readonly string[] = ["active", "draft", "archived", "unlisted"];
 const second = (iso: unknown): number => Math.floor(parseTime(iso) / 1000);
 const isKind = (k: unknown): boolean => k === "product" || k === "article";
 
