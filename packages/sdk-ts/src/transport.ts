@@ -103,6 +103,8 @@ const NOTHING_WRITTEN = new Set(["cms_unavailable", "kill_switch_busy"]);
 const PROBLEM_JSON = /^application\/problem\+json(?:\s*;|$)/i;
 /** An amount in atomic units of an asset: a decimal string, never a number (spec §4.14). */
 const ATOMIC = /^(0|[1-9][0-9]{0,77})$/;
+/** A `reason` is a word of a closed list (spec §4.1b), never prose: anything else is dropped. */
+const REASON = /^[a-z][a-z0-9_]{0,63}$/;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -358,6 +360,9 @@ export function createTransport(options: TransportOptions | NoCredentialTranspor
           ...(typeof json.scope === "string" ? { scope: json.scope } : {}),
           ...(typeof json.limit === "string" ? { limit: json.limit } : {}),
           ...(typeof json.held === "string" && ATOMIC.test(json.held) ? { held: json.held } : {}),
+          ...(typeof json.reason === "string" && REASON.test(json.reason)
+            ? { reason: json.reason }
+            : {}),
           ...after,
         }),
       );
