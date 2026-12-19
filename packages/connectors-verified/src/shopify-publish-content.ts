@@ -6,7 +6,15 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, isTime, length, type Obj, parseTime, zeroCostEstimate } from "./common.js";
+import {
+  UUID,
+  isTime,
+  length,
+  type Obj,
+  parseTime,
+  zeroCostEstimate,
+  SHOPIFY_PRODUCT_STATUS as PRODUCT_STATUS,
+} from "./common.js";
 import {
   CONNECTOR_CHECK,
   CONNECTOR_READ_PORT,
@@ -168,7 +176,6 @@ const evidence = (
   error: extra.error ?? null,
 });
 
-const PRODUCT_STATUS: readonly string[] = ["active", "draft", "archived"];
 const second = (iso: unknown): number => Math.floor(parseTime(iso) / 1000);
 const isKind = (k: unknown): boolean => k === "product" || k === "article";
 
