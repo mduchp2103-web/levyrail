@@ -31,6 +31,7 @@ import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
 import { dbWoocommerceConnectStore } from "./db-woocommerce-connect-store.js";
+import { mailchimpConnectEnabled } from "./mailchimp-connect/config.js";
 import { woocommerceConnectEnabled } from "./woocommerce-connect/config.js";
 import { dbReportExportStore } from "./db-report-export-store.js";
 import { dbSlackInstallStore } from "./db-slack-install-store.js";
@@ -381,6 +382,8 @@ async function startApi(
   const connectClients = connectClientsFromEnv(env);
   // The WooCommerce connect (spec §5): off until the live-store run is recorded; checked here too.
   const woocommerceConnect = woocommerceConnectEnabled(env);
+  // The Mailchimp connect (spec §6.6g): off until a real key is connected on a test account (runbook).
+  const mailchimpConnect = mailchimpConnectEnabled(env);
   // The Slack app (api-spec §4.15), by the same rule: half a pair stops the start-up here.
   const slackClient = slackClientFromEnv(env);
   // The pair set but the install routes absent (no sign-in, or in app.ts no connector key): one
@@ -514,6 +517,9 @@ async function startApi(
             appOrigin: signIn.appOrigin,
           },
         }),
+    // The Mailchimp connect: one route, a session and the sealing key's own answers. Nothing here sets
+    // the account read's network: it keeps its production defaults.
+    ...(mailchimpConnect ? { mailchimpConnect: {} } : {}),
     // The Slack installation (spec §4.15) ends on the dashboard's settings page: without sign-in
     // settings or the Slack app (or, in app.ts, the connector key) the four routes are not there.
     ...(signIn === null || slackClient === null
