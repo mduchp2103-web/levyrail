@@ -348,3 +348,20 @@ describe("on the Connectors page", () => {
     expect(screen.queryByRole("heading", { name: "Connect Mailchimp" })).toBeNull();
   });
 });
+
+describe("its place on the page (C12 S1, S2 on #1833)", () => {
+  const css = readFileSync(join(import.meta.dirname, "..", "src", "mailchimp-connect.css"), "utf8");
+
+  it("takes a full-width row of its own, and the form stays narrow", () => {
+    const { container } = show(vi.fn(() => Promise.resolve(account(ORGS[0].id))));
+    expect(container.firstElementChild?.className).toBe("mailchimp-slot");
+    expect(css).toMatch(/\.mailchimp-slot\s*\{\s*grid-column:\s*1\s*\/\s*-1;\s*\}/);
+    expect(css).toMatch(/\.mailchimp-form\s*\{[^}]*max-width:\s*28rem;/);
+  });
+
+  it("shows the guard 5 note as a caution callout", () => {
+    const rule = /\.mailchimp-slot \.mailchimp-note\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("background: var(--lr-color-warning-soft);");
+    expect(rule).toContain("border-left: 4px solid var(--lr-color-warning-border);");
+  });
+});
