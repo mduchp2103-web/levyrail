@@ -102,11 +102,12 @@ export const ActionStatusV1 = z
     /**
      * Undo (ADR-020 §3.6): the id of the action this one reverses; the id of this action's live
      * undo (§2.3); and that undo's id once it is VERIFIED. `undo` and `undone_by` are read live,
-     * never signed (§2.7). Optional until the reads fill them (ADR-020 §6 item 2), then required.
+     * never signed (§2.7). Always present: null when there is none (the reads fill them since
+     * ADR-020 §6 item 2 merged).
      */
-    undoes: Uuid.nullable().optional(),
-    undo: Uuid.nullable().optional(),
-    undone_by: Uuid.nullable().optional(),
+    undoes: Uuid.nullable(),
+    undo: Uuid.nullable(),
+    undone_by: Uuid.nullable(),
   })
   .strict()
   // A CMS target is a site and a post together (actions_target_shape).

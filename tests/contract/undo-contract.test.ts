@@ -113,8 +113,8 @@ describe("the action's undo fields (ADR-020 §3.6)", () => {
   };
   const ok = (extra: Obj) => api.ActionStatusV1.safeParse({ ...base, ...extra }).success;
 
-  it("may leave them out until the reads fill them, or carry each as an id or null", () => {
-    expect(ok({})).toBe(true);
+  it("carries each as an id or null, and never leaves them out now the reads fill them", () => {
+    expect(ok({})).toBe(false);
     expect(ok({ undoes: null, undo: null, undone_by: null })).toBe(true);
     expect(ok({ undoes: null, undo: OTHER, undone_by: null })).toBe(true);
     expect(ok({ undoes: null, undo: OTHER, undone_by: OTHER })).toBe(true);
@@ -137,9 +137,9 @@ describe("the OpenAPI operation undoAction", () => {
   const paths = doc.paths as Record<string, Record<string, Obj>>;
   const op = paths["/v1/actions/{id}/undo"]?.post as Obj;
 
-  it("is planned, takes either key or a session, and an Idempotency-Key", () => {
+  it("is implemented, takes either key or a session, and an Idempotency-Key", () => {
     expect(op.operationId).toBe("undoAction");
-    expect(op["x-levyrail-status"]).toBe("planned");
+    expect(op["x-levyrail-status"]).toBe("implemented");
     expect(op.security).toEqual([
       { apiKey: ["actions:write"] },
       { apiKey: ["approvals:decide"] },

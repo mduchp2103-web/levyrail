@@ -118,11 +118,12 @@ claimed about consent of the recipients, deliverability, or whether the audience
      configurable base URL cannot get around it: there is no pagination in this read, the port
      follows no redirect, and the host is built exactly as `https://<data center>.api.mailchimp.com`
      from the account's stored data center, which must match `^[a-z]{2,3}[0-9]{1,2}$` (to check the
-     form) before it is used. **Connect time:** the calls made with the credential at connect are
-     listed here too, each with its method, host and path (to check which exist: a ping or account
-     read on the same host, and for OAuth the token exchange and the metadata call on Mailchimp's
-     login host), and each is in the allowlist and the test. The account id comes from Mailchimp's account read at connect (a `GET` on the same host, to
-     check the path), which is in the allowlist for connect only.
+     form) before it is used. **Connect time (decided, API spec §6.6g):** the one call made with the key at connect is
+     `GET https://<data center>.api.mailchimp.com/3.0/?fields=account_id`, with Basic authentication, the user
+     name `levyrail` and the key as the password. The data center is the key's suffix (`^[0-9a-f]{32}-(us[0-9]{1,2})$`)
+     and nothing else in the request, the call follows no redirect, and its `account_id` (`^[0-9a-z]{1,64}$`) is
+     the account id that is stored. It is in the allowlist for connect only; the route's PR adds it to guard 2's test. The
+     OAuth token exchange of the first draft does not apply: Mailchimp connects by a pasted key.
   2. **A CI test** that goes red on any `POST`, `PUT`, `PATCH` or `DELETE`, on a path outside the
      allowlist, on a query key or value outside the fixed one, and on a host outside the allowlist of guard 1
      (the read is pinned to exactly `<data center>.api.mailchimp.com`; a base URL, a redirect or a

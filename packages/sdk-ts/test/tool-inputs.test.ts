@@ -17,7 +17,7 @@ const names = (o: ToolInputObject, path = ""): string[] =>
   ]);
 
 describe("TOOL_INPUTS", () => {
-  it("names the six tools", () => {
+  it("names the seven tools", () => {
     expect(Object.keys(TOOL_INPUTS)).toEqual([
       "propose_action",
       "check_budget",
@@ -25,6 +25,7 @@ describe("TOOL_INPUTS", () => {
       "get_action",
       "list_actions",
       "report_result",
+      "undo_action",
     ]);
   });
 
