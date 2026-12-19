@@ -203,6 +203,29 @@ export interface SlackMessageObject {
   readonly posted_at: string;
 }
 
+/**
+ * ADR-020 §3.2: what `conversations.history` of the channel answers with `latest=<ts>`,
+ * `inclusive=true` and `limit=1`: the newest message at or before that `ts`, as the port normalises
+ * it. Its id, channel and `ts` only, and whether it is a `tombstone` (a deleted message that had
+ * replies): never its text, user, files or thread. The `ts` is given exactly as Slack gives it.
+ */
+export interface SlackMessageStateObject {
+  /** `<channel>:<ts>`, as `SlackMessageObject.id`. */
+  readonly id: string;
+  readonly channel: string;
+  /** Slack's `ts`: ten digits, a dot, six digits. */
+  readonly ts: string;
+  /** The message's `subtype` is `tombstone`. */
+  readonly tombstone: boolean;
+}
+
+export interface SlackMessageStateReadParams {
+  readonly provider: "slack";
+  readonly channel: string;
+  /** The `ts` of the message the undo deletes, from the original's evidence. */
+  readonly ts: string;
+}
+
 export interface SlackReadParams {
   readonly provider: "slack";
   readonly channel: string;
@@ -505,6 +528,30 @@ export interface ShopifyContentStateReadRequest {
   readonly params: ShopifyContentStateReadParams;
   readonly action_id: string;
 }
+/**
+ * ADR-020 §3.2: `conversations.history` of the channel with `latest=<ts>`, `inclusive=true` and
+ * `limit=1`: at most one message, the newest at or before that `ts`. The port sends `channel` and
+ * `ts` only if they have the forms the judge checks. The judge passes on an empty list, so the port
+ * must make sure an empty list really means no message:
+ * - only an answer with `ok: true` and a `messages` array is a list; anything else, including a
+ *   read error (not in the channel, a missing scope), is `unavailable`;
+ * - an answer that says the history is limited (`is_limited` true, as on Slack's free plan, where
+ *   an old message is hidden rather than deleted) is `unavailable`, never an empty list (to check
+ *   on the live port);
+ * - `truncated` is always `false` for this read. `has_more` with `limit=1` only says an older
+ *   message exists, which is not a truncation.
+ * The object's `tombstone` is `subtype === "tombstone"` exactly: any other subtype at that `ts`
+ * (hidden, edited, a broadcast thread reply) is `false`, so the message counts as still there.
+ * The worker tells this plan from `slack.post_message`'s by its fields: a `ts` and no
+ * `text_sha256`, as `archivePlan` tells `notion.archive_page` from `notion.update_page`. It joins
+ * `ConnectorReadRequest` in the PR that gives the worker this read, as `BlueskyReadRequest`.
+ */
+export interface SlackMessageStateReadRequest {
+  readonly provider: "slack";
+  readonly operation: "message_at";
+  readonly params: SlackMessageStateReadParams;
+  readonly action_id: string;
+}
 /** The recent history of the channel after the token was issued (a mock until a Slack app exists). */
 export interface SlackReadRequest {
   readonly provider: "slack";
@@ -628,6 +675,7 @@ export interface ConnectorPort {
   (req: ShopifyContentReadRequest): Promise<ConnectorRead<ShopifyContentObject>>;
   (req: ShopifyContentStateReadRequest): Promise<ConnectorRead<ShopifyContentStateObject>>;
   (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
+  (req: SlackMessageStateReadRequest): Promise<ConnectorRead<SlackMessageStateObject>>;
   (req: DiscordReadRequest): Promise<ConnectorRead<DiscordMessageObject>>;
   (req: BlueskyReadRequest): Promise<ConnectorRead<BlueskyPostObject>>;
   (req: TeamsReadRequest): Promise<ConnectorRead<TeamsMessageObject>>;

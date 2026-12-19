@@ -269,6 +269,8 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   // ADR-020 §3.2: the reverses of the F1c Shopify types, the same object read back by id.
   "shopify.unpublish_product": "shopify",
   "shopify.unpublish_article": "shopify",
+  // ADR-020 §3.2: the reverse of slack.post_message, the channel read at exactly the message's ts.
+  "slack.delete_message": "slack",
 };
 const ConnectorReadEvidence = z
   .object({
