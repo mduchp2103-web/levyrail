@@ -25,6 +25,7 @@ import {
   shopifyPublishProductAdapter,
   webflowPublishItemAdapter,
   shopifyRefundAdapter,
+  slackDeleteMessageAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
   teamsPostMessageAdapter,
@@ -50,8 +51,11 @@ import { hasDuplicateKeys } from "../duplicate-keys.js";
 import { problemResponse } from "../problems.js";
 import { agentPrincipal } from "./agent-principal.js";
 
-/** ADR-006 §2.1: the worker's built-in adapters, plus `x402.payment`, which is delegated only. */
-const DEFAULT_REGISTRY = createRegistry([
+/**
+ * ADR-006 §2.1: the worker's built-in adapters, plus `x402.payment`, which is delegated only.
+ * Exported for the undo route (ADR-020 §3.5), whose `proposeUndo` resolves a delegated reverse here.
+ */
+export const DEFAULT_REGISTRY = createRegistry([
   cmsPublishAdapter,
   // ADR-020 §3.1: the reverse of `cms.publish_post`, managed and `undo_only`: listed so that
   // `POST /v1/actions` names it `undo_only_type` (amendment A1) and never resolves it.
@@ -72,6 +76,8 @@ const DEFAULT_REGISTRY = createRegistry([
   shopifyPublishProductAdapter,
   shopifyPublishArticleAdapter,
   slackPostMessageAdapter,
+  // ADR-020 §3.1: the reverse of `slack.post_message`, `undo_only` (A1), as `notion.archive_page`.
+  slackDeleteMessageAdapter,
   discordPostMessageAdapter,
   teamsPostMessageAdapter,
   woocommerceRefundOrderAdapter,
