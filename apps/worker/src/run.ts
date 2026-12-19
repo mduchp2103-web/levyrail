@@ -28,6 +28,7 @@ import {
   shopifyPublishProductAdapter,
   webflowPublishItemAdapter,
   shopifyRefundAdapter,
+  slackDeleteMessageAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
   teamsPostMessageAdapter,
@@ -148,6 +149,7 @@ export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   woocommerceCreateProductAdapter,
   // Reverse types (ADR-020 §3.1): proposed only through the undo route, verified here as any other.
   notionArchivePageAdapter,
+  slackDeleteMessageAdapter,
   customAdapter,
 ]);
 

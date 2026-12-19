@@ -543,8 +543,7 @@ export interface ShopifyContentStateReadRequest {
  * The object's `tombstone` is `subtype === "tombstone"` exactly: any other subtype at that `ts`
  * (hidden, edited, a broadcast thread reply) is `false`, so the message counts as still there.
  * The worker tells this plan from `slack.post_message`'s by its fields: a `ts` and no
- * `text_sha256`, as `archivePlan` tells `notion.archive_page` from `notion.update_page`. It joins
- * `ConnectorReadRequest` in the PR that gives the worker this read, as `BlueskyReadRequest`.
+ * `text_sha256`, as `archivePlan` tells `notion.archive_page` from `notion.update_page`.
  */
 export interface SlackMessageStateReadRequest {
   readonly provider: "slack";
@@ -638,6 +637,7 @@ export type ConnectorReadRequest =
   | NotionReadRequest
   | NotionCreatedPageReadRequest
   | SlackReadRequest
+  | SlackMessageStateReadRequest
   | DiscordReadRequest
   | TeamsReadRequest
   | WebflowReadRequest
