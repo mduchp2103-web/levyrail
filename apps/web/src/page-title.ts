@@ -5,6 +5,7 @@
  * the browser keeps titles in its history and may sync them.
  */
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
+import { CONNECTORS_PATH } from "./connectors.js";
 import { EMAIL_CHECK_PATH } from "./EmailCheck.js";
 import { MEMBERS_PATH, membersOn } from "./members.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
@@ -30,6 +31,7 @@ const PAGES: Readonly<Record<string, string>> = {
   [REPORT_PATH]: "Monthly report",
   [WALLETS_PATH]: "Wallet limits",
   [NOTIFICATIONS_PATH]: "Notifications",
+  [CONNECTORS_PATH]: "Connectors",
 };
 
 /** The same paths as the signed-in routes in App.tsx; anything else is "Page not found". */

@@ -62,10 +62,10 @@ needs no key. The version in the path changes only for a change of meaning (§1.
 
 There are two kinds of key:
 
-| Kind          | Held by                                     | Can                                                                   |
-| ------------- | ------------------------------------------- | --------------------------------------------------------------------- |
-| **agent key** | An AI agent (or a script acting for it).    | Propose actions, read and cancel **its own** actions.                 |
-| **human key** | An approver (a person of the client's org). | Decide approvals, cancel and read **any** action of the client's org. |
+| Kind          | Held by                                     | Can                                                                                                              |
+| ------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **agent key** | An AI agent (or a script acting for it).    | Propose actions, read, cancel and undo **its own** actions.                                                      |
+| **human key** | An approver (a person of the client's org). | Decide approvals, cancel and read **any** action of the client's org; propose the undo of a managed one (§4.1b). |
 
 A route that needs the other kind answers `403 wrong_principal_kind`, checked after the scope.
 Agent keys never hold `approvals:decide`.
@@ -74,13 +74,13 @@ Agent keys never hold `approvals:decide`.
 
 A key holds a set of scopes; a route needs one. Missing scope → `403 forbidden_scope`.
 
-| Scope              | Allows                                 | Status        |
-| ------------------ | -------------------------------------- | ------------- |
-| `workflows:write`  | `POST /v1/workflows` (managed demo)    | `internal`    |
-| `actions:write`    | propose and cancel (agent keys)        | `implemented` |
-| `actions:read`     | read an action's status                | `implemented` |
-| `receipts:read`    | read a receipt                         | `implemented` |
-| `approvals:decide` | approve or reject; cancel (human keys) | `implemented` |
+| Scope              | Allows                                                          | Status        |
+| ------------------ | --------------------------------------------------------------- | ------------- |
+| `workflows:write`  | `POST /v1/workflows` (managed demo)                             | `internal`    |
+| `actions:write`    | propose and cancel (agent keys); propose an undo (§4.1b)        | `implemented` |
+| `actions:read`     | read an action's status                                         | `implemented` |
+| `receipts:read`    | read a receipt                                                  | `implemented` |
+| `approvals:decide` | approve or reject; cancel (human keys); propose an undo (§4.1b) | `implemented` |
 
 Delegated mode reuses these scopes (§4). Two more arrive with migration 0036 (`0036_person_only_scopes`, ADR-008 §6) and
 need a **human** key, like `approvals:decide`: `policies:write` and `kill_switch:write`. The
@@ -145,9 +145,12 @@ A key sent with an **agent key** must not start with `user:`; such a key is
 `400 validation_failed` on every route that takes `Idempotency-Key`. That prefix is reserved for
 keys sent by a person (a dashboard session or a human key), which Levyrail stores as
 `user:<user id>:<key>` (ADR-020 §2.1). The match is exact and case-sensitive (`User:x` is an
-ordinary key).
+ordinary key). On `POST /v1/actions/{id}/undo` (§4.1b), a key sent by a **session or a human key**
+is 1–213 characters.
 
-A key is scoped to (org, agent, route); the route of §4.2 and §4.3 names the action, so there a key
+A key is scoped to (org, agent, route); a person's key on `POST /v1/actions/{id}/undo` is scoped to
+(org, user), as it is stored under `user:<user id>:` (ADR-020 §2.1), so two people sending the same
+key do not collide; the route of §4.2 and §4.3 names the action, so there a key
 is one action's. A replay is answered from the stored resource before any
 business check, so it still returns the original body after the offer has expired. Decision and
 cancel are idempotent by their natural key (the action): they take no `Idempotency-Key`. A kill switch (§4.6) is idempotent by its **state**: the same request again shows the current row and writes nothing, so it takes no key. Publishing a policy version (§4.5) is **not** idempotent and takes no key: a resend publishes another version with the same `document_hash`, which is safe for decisions (a version only changes what is decided later) but is a new number.
@@ -156,9 +159,9 @@ cancel are idempotent by their natural key (the action): they take no `Idempoten
 
 RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/problems/<code>`),
 `title`, `status`, `code`, `retryable`, optional `detail`, `instance`, `remediation`,
-`errors[]` (`{path, message}`, for `validation_failed`) and `required_role` (for
-`insufficient_role`, §6.3b). Clients branch on `code`, never on `title` or `detail`, except as
-below.
+`errors[]` (`{path, message}`, for `validation_failed`), `required_role` (for
+`insufficient_role`, §6.3b) and `reason` (for `not_undoable`, §4.1b). Clients branch on `code`,
+never on `title` or `detail`, except as below.
 
 | Code                       | Status | Retryable | Meaning                                                           |
 | -------------------------- | ------ | --------- | ----------------------------------------------------------------- |
@@ -271,6 +274,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/actions/{id}`                            | any     | `actions:read`      | `implemented` | C1 · lev-002 §2.3                    |
 | `GET /v1/actions/{id}/receipt`                    | any     | `receipts:read`     | `implemented` | C1 · lev-002 §2.4, §4                |
 | `POST /v1/actions/{id}/cancel`                    | any     | see §3.3            | `implemented` | C1 · lev-002 §2.5                    |
+| `POST /v1/actions/{id}/undo`                      | any     | see §4.1b           | `implemented` | C3 · ADR-020 §3.5 (§4.1b)            |
 | `POST /v1/approvals/{action_id}/decision`         | human   | `approvals:decide`  | `implemented` | C1 · lev-002 §2.6                    |
 | `POST /v1/workflows`                              | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
 | `POST /v1/actions` (managed `cms.publish_post`)   | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
@@ -370,6 +374,9 @@ Scope `actions:read`. Agent key: own actions; human key: every action of the key
 | `snapshot_hash`  | string          | 64 hex: what an approver must send back                                                                                     |
 | `expires_at`     | RFC 3339 (UTC)  | End of the approval offer                                                                                                   |
 | `closed_at`      | RFC 3339 / null | Set only when the action has a final outcome                                                                                |
+| `undoes`         | uuid / null     | The action this one reverses (an undo, §4.1b); null otherwise                                                               |
+| `undo`           | uuid / null     | The id of this action's live undo (ADR-020 §2.3); null when there is none                                                   |
+| `undone_by`      | uuid / null     | That undo's id once its verification is `VERIFIED`; null otherwise. Read live, never signed                                 |
 
 `verification` is `NOT_CHECKED` until `execution` is `SUCCEEDED` (a verification is about an executed
 effect), so `verified` is never shown on an action that did not succeed. `evidence_level` is null
@@ -378,6 +385,11 @@ while `execution` is `NOT_STARTED`, `QUEUED` or `DISPATCHING`; `observed` needs 
 
 An action with a site and a post (the managed WordPress demo) is always `managed`. A
 self-reported result never reads as `verified` (hard rule 6).
+
+`undoes`, `undo` and `undone_by` (ADR-020 §3.6) are additive: a client that ignores them is
+unaffected. Until the reads fill them (`planned`, with §4.1b) an answer may leave them out; once
+they ship they are always present. An undo has no undo of its own, so on an action with `undoes`
+set the other two are null.
 
 Status values (each axis stands alone; none is derived from another):
 
@@ -722,6 +734,67 @@ replay of the original action, never a `409`.
 | 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again)  |
 | 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                            |
 | 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`; `sandbox_type_unsupported` (§4.16) |
+
+### 4.1b `POST /v1/actions/{id}/undo` — propose the undo of an action (ADR-020)
+
+Proposes a **new action** that reverses `{id}`. It goes through policy, approval, execution and
+independent verification like any action, and has its own receipt. It never edits, hides or reopens
+the original, and it writes no event on it (ADR-020 §2.7).
+
+**Who may call it** (ADR-020 §3.5). Scope `actions:write` (an agent key) or `approvals:decide` (a
+human key; a session by its role):
+
+- An **agent key**, for its own agent's actions only. Another agent's action of the same org is
+  `404`. The agent then executes a delegated undo as any delegated action (§4.2, §4.3).
+- A **session** of a person with the approver role or above (§6.3b), for **managed** originals only
+  (`cms.publish_post`), because Levyrail executes those. For a delegated original the answer is
+  `409 not_undoable`, reason `agent_must_propose`: the agent proposes it with the SDK call.
+- A **human key**, as a session (`403 session_required` where the session rule applies, §6.4). The
+  undo records the person who proposed it, and the key takes that person's namespace (§1.6).
+
+**Body:** `{ "summary"?: string }`, closed. `summary` is 1–500 characters on one line: the caller's
+own words for the approver, never used to find the target. An unknown field is
+`400 validation_failed`. The undo's payload is built by Levyrail from the original's snapshot and
+stored evidence (ADR-020 §3.1), never taken from the request.
+
+**Header:** `Idempotency-Key`, as §1.6. Two different keys for one original: the second is
+`409 undo_exists`.
+
+**Answer `201`:** the new action in the shape of §4.1, plus `undoes` (the original's id). Its
+`policy.decision` is `REQUIRE_APPROVAL`, or `DENY` when the policy denies it. An undo is never
+allowed without a person's approval (ADR-020 §2.4).
+
+A reverse type (`cms.unpublish_post`, and those of ADR-020 §3.2) is accepted only here; how
+`POST /v1/actions` refuses one is written with the first reverse type (ADR-020 §3.1).
+
+| Status    | Code                                                                                                                                                                                                                              |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `validation_failed`, `idempotency_key_missing`, `ambiguous_credentials` (a cookie and a key together)                                                                                                                             |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `csrf_failed`, `session_required`, `insufficient_role`, `kill_switch_active`, `account_locked`                                                                                                 |
+| 404       | `not_found` (another agent's or org's action, or no such id; never `not_undoable`)                                                                                                                                                |
+| 409       | `not_undoable` (with `reason`); `undo_exists`; `target_busy` (another action on the same post is open, ADR-020 §2.1); `session_changed` (§6.3); `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked`; `policy_changed` |
+| 429       | `rate_limited`; `quota_exceeded` (an undo is an action, §6.5)                                                                                                                                                                     |
+| 422       | `sandbox_type_unsupported` (a sandbox undo of a delegated type, as its original type would be, §4.16)                                                                                                                             |
+
+**The order of the checks:** the lookup first (`404`); then the principal (a person and a
+delegated original: `agent_must_propose`); then the original, in the order of ADR-020 §2.2
+(`execution_not_succeeded`, `is_undo`, `type_has_no_undo`, then the live undo, `undo_exists`, then
+`no_known_target`). The first that fails is the answer.
+
+**`reason` of `409 not_undoable`** (ADR-020 §3.4), a closed list:
+
+| `reason`                  | When                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `execution_not_succeeded` | The original did not execute with `SUCCEEDED` (failed, unknown, or never started).                                                                                                                                                                                                                                    |
+| `is_undo`                 | The original is itself an undo.                                                                                                                                                                                                                                                                                       |
+| `type_has_no_undo`        | The original's type has no reverse (ADR-020 §3.3: money moved, a sent e-mail, `http.request`, …).                                                                                                                                                                                                                     |
+| `no_known_target`         | Levyrail has no stored evidence of the object to reverse: for a managed original, an independent read that found the post published, with its version; for a delegated one, an object id whose read passed the identity and time checks (ADR-020 §2.2 item 5). An original whose content was erased answers this too. |
+| `agent_must_propose`      | A person asked to undo a delegated original; only its agent can execute the undo.                                                                                                                                                                                                                                     |
+
+**What the undo's receipt says** (ADR-020 §3.6): "reverses action <id>" and its own verification.
+It never says the original did not happen, and the original's receipt is unchanged. The undo's
+signed receipt is `levyrail.signed_receipt.v2`, which is v1 plus `undoes` (§6.6). `undone_by` is
+never signed.
 
 ### 4.2 `POST /v1/actions/{id}/execution-token` — permission to execute
 
@@ -1205,6 +1278,9 @@ Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All 
 | `action_not_executable`          | 409    | no        | Token requested in a state that does not allow it.                                                                     |
 | `hold_expired`                   | 409    | no        | The budget hold of the action expired before the token was requested.                                                  |
 | `not_unknown`                    | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
+| `not_undoable` ◇                 | 409    | no        | The action cannot be undone; the problem has `reason` (§4.1b).                                                         |
+| `undo_exists` ◇                  | 409    | no        | The action already has a live undo (§4.1b).                                                                            |
+| `target_busy` ◇                  | 409    | no        | An undo was proposed while another action on the same post is open (§4.1b, ADR-020 §2.1).                              |
 
 ### 4.11 The `http.request` payload (public contract)
 
@@ -2574,7 +2650,8 @@ production and absent before that (a client reads an absent `signatures` as "not
   action's own rows, newest `receipt_version` first, then oldest `signed_at` first. Each `jws` is
   a compact JWS (RFC 7515) whose protected header is exactly
   `{"alg":"EdDSA","kid":"<kid>","typ":"levyrail-receipt+jws"}` and whose payload is the JCS bytes
-  of `levyrail.signed_receipt.v1` (ADR-018 §2; an undo's receipt will use v2, ADR-020 §3.6).
+  of `levyrail.signed_receipt.v1`, or `v2` for an undo's receipt, which is v1 plus `undoes`
+  (ADR-018 §2, ADR-020 §3.6; both are accepted by the TS and Python verifiers).
   `receipt_version`, `kid` and `signed_at` beside it are not signed: a verifier trusts only the JWS
   and refuses an entry whose labels differ from it. `signed_at` is when Levyrail recorded the
   signature.

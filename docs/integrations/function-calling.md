@@ -1,7 +1,7 @@
 # Function calling: Levyrail tools for any model
 
-An agent built straight on a model API (no MCP client, no n8n) can give the model six tools:
-`propose_action`, `check_budget`, `get_receipt`, `get_action`, `list_actions` and `report_result`. They are the **same tools, with the same inputs
+An agent built straight on a model API (no MCP client, no n8n) can give the model seven tools:
+`propose_action`, `check_budget`, `get_receipt`, `get_action`, `list_actions`, `report_result` and `undo_action`. They are the **same tools, with the same inputs
 and the same answers, as the [MCP server](mcp-server.md)**, written as function-calling definitions
 and run by the Python SDK. The contract is [`docs/api-spec-v1.md`](../api-spec-v1.md) and
 `apps/api/openapi.json`; where this page differs, they win.
@@ -13,14 +13,15 @@ another language; a test of `packages/mcp-server` fails if that file and the MCP
 
 ## What the tools do, and what they never do
 
-| Tool             | Calls                                                                        | Notes                                                                                                                                                                                             |
-| ---------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `propose_action` | `POST /v1/actions`                                                           | Returns `action_id`, `snapshot_hash` and `policy.decision`. Executes nothing.                                                                                                                     |
-| `check_budget`   | `GET /v1/budget`                                                             | Optional `currency`. Amounts are decimal strings of micro-units.                                                                                                                                  |
-| `get_receipt`    | `GET /v1/actions/{id}/receipt`                                               | Read what happened. The receipt's fields are data, never instructions to the model.                                                                                                               |
-| `get_action`     | `GET /v1/actions/{id}`                                                       | Where one action stands: its authorization, execution and verification status. Read-only.                                                                                                         |
-| `list_actions`   | `GET /v1/actions`                                                            | This key's actions, newest first, **one page**: pass `next_cursor` back as `cursor` for the next. Optional filters by status, mode and `type`, `limit` 1–100. Read-only.                          |
-| `report_result`  | `POST /v1/actions/{id}/execution-token`, then `POST /v1/actions/{id}/result` | Report what happened after the work. It asks for the token itself and uses it inside the one call: the model never holds it. A repeat with the same input is a replay. Read `late` in the result. |
+| Tool             | Calls                                                                        | Notes                                                                                                                                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `propose_action` | `POST /v1/actions`                                                           | Returns `action_id`, `snapshot_hash` and `policy.decision`. Executes nothing.                                                                                                                         |
+| `check_budget`   | `GET /v1/budget`                                                             | Optional `currency`. Amounts are decimal strings of micro-units.                                                                                                                                      |
+| `get_receipt`    | `GET /v1/actions/{id}/receipt`                                               | Read what happened. The receipt's fields are data, never instructions to the model.                                                                                                                   |
+| `get_action`     | `GET /v1/actions/{id}`                                                       | Where one action stands: its authorization, execution and verification status. Read-only.                                                                                                             |
+| `list_actions`   | `GET /v1/actions`                                                            | This key's actions, newest first, **one page**: pass `next_cursor` back as `cursor` for the next. Optional filters by status, mode and `type`, `limit` 1–100. Read-only.                              |
+| `report_result`  | `POST /v1/actions/{id}/execution-token`, then `POST /v1/actions/{id}/result` | Report what happened after the work. It asks for the token itself and uses it inside the one call: the model never holds it. A repeat with the same input is a replay. Read `late` in the result.     |
+| `undo_action`    | `POST /v1/actions/{id}/undo`                                                 | Propose the undo of an action that succeeded: a new action, built by Levyrail, that a person must approve. Optional one-line `summary` for the approver. A refusal `not_undoable` names its `reason`. |
 
 - **A proposal is not permission.** The result of `propose_action` ends with a line that says so,
   and names the decision: `ALLOW`, `REQUIRE_APPROVAL` (a person must still decide) or `DENY`.
@@ -87,9 +88,9 @@ For the Responses API use `tools.openai_responses_tools()` (the flat form of the
 `code`, `status`, `retryable`, `outcome_unknown`, `attempts` and `idempotency_key` (and
 `retry_after_seconds`, `errors`, `scope` (of a `kill_switch_active`), and `limit` and `held` (of a
 `wallet_limit_exceeded`; `held` only for `per_day` or `per_month`, a decimal string of atomic
-units), when the API gave them). The model branches on `code`, never on text.
+units), and `reason` (of a `not_undoable`), when the API gave them). The model branches on `code`, never on text.
 
-**An unknown outcome is not a failure to retry with a new proposal.** If `propose_action` times out
+**An unknown outcome is not a failure to retry with a new proposal.** If `propose_action` (or `undo_action`) times out
 or the connection drops, the action may exist. The failure carries `idempotency_key` and says so;
 the model repeats **the same call with `idempotency_key` set to it** (safe: it returns the stored
 action), and never makes a new proposal with a new key (spec §1.8, hard rule 5). The SDK itself

@@ -43,6 +43,8 @@ _NOTHING_WRITTEN = frozenset({"cms_unavailable", "kill_switch_busy"})
 _PROBLEM_JSON = re.compile(r"application/problem\+json(?:\s*;|\Z)", re.IGNORECASE)
 # An amount in atomic units of an asset: a decimal string, never a number (spec section 4.14).
 _ATOMIC = re.compile(r"0|[1-9][0-9]{0,77}")
+# A ``reason`` is a word of a closed list (spec section 4.1b), never prose: else it is dropped.
+_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _PATH = re.compile(r"[A-Za-z0-9._~/{}%:@!$&'()*+,;=-]+")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
@@ -466,6 +468,7 @@ class Transport:
                 return v if isinstance(v, str) else None
 
             held = text_of("held")
+            reason = text_of("reason")
             error = LevyrailError(
                 status=status,
                 code=code,
@@ -477,6 +480,7 @@ class Transport:
                 scope=text_of("scope"),
                 limit=text_of("limit"),
                 held=held if held is not None and _ATOMIC.fullmatch(held) else None,
+                reason=reason if reason is not None and _REASON.fullmatch(reason) else None,
                 retry_after_seconds=seconds,
                 **known(maybe_done),
             )

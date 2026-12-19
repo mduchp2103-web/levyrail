@@ -105,7 +105,8 @@ export const reserveRefusal = (
 class PolicyMoved extends Error {}
 
 /**
- * Proposes a delegated action. Order of the checks (spec §4.1): a replay of the key, the kill
+ * Proposes a delegated action. Order of the checks (spec §4.1): a reverse type of ADR-020 (A1,
+ * `invalid_payload` `undo_only_type`, a real key), a replay of the key, the kill
  * switch, the adapter's (`unknown_action_type`, `execution_mode_not_allowed`, `invalid_payload`,
  * `expired`), the policy decision, the budget hold. Throws {@link ActionError} (codes
  * `idempotency_conflict`, `unknown_action_type`, `execution_mode_not_allowed`, `invalid_payload`,
@@ -125,6 +126,12 @@ export async function proposeGenericAction(
   const sandboxLimit = input.sandboxBudgetLimitMicros;
   if (sandbox && (sandboxLimit === undefined || sandboxLimit <= 0n))
     throw new RangeError("a sandbox proposal needs sandboxBudgetLimitMicros above zero");
+  // ADR-020 §3.1, amendment A1: a reverse type is built only by the undo path, from the original's
+  // evidence; proposed here it is refused first, whatever its mode or payload. Nothing of this
+  // type is ever written here, so no replay is lost. A sandbox key keeps ADR-014 §2.4: the type is
+  // not one of its two, which is the same refusal for every other type, known or not.
+  if (!sandbox && input.registry.undoOnly(input.type))
+    throw new ActionError("invalid_payload", "undo_only_type");
   const adapterPayload = (): ReturnType<typeof canonicalPayload> => {
     try {
       return canonicalPayload(input.payload);
