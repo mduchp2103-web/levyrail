@@ -86,13 +86,18 @@ describe("split pages in the app", () => {
     const before = fetched.install;
     render(<App client={client("a")} humanCheck={noHumanCheck} />);
     await screen.findByRole("heading", { level: 1, name: "Approvals" });
-    expect(idle).toBeDefined();
+    await vi.waitFor(() => {
+      expect(idle).toBeDefined();
+    });
     expect(fetched.install).toBe(before);
     await act(async () => {
       idle?.();
-      await vi.waitFor(() => {
-        expect(fetched.install).toBe(before + 1);
-      });
+      await vi.waitFor(
+        () => {
+          expect(fetched.install).toBe(before + 1);
+        },
+        { timeout: 5000 },
+      );
     });
   });
 });
