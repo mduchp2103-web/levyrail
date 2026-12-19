@@ -169,6 +169,7 @@ describe("the routes of the app, every dependency wired", () => {
         "startWoocommerceConnect",
         "receiveWoocommerceKey",
         "completeWoocommerceConnect",
+        "connectMailchimp",
         "createChatLink",
         "listChatIdentities",
         "confirmChatIdentity",
