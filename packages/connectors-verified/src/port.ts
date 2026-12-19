@@ -158,7 +158,7 @@ export interface ShopifyContentReadParams {
  * port normalises it from `products/{id}.json` or `blogs/{blog_id}/articles/{id}.json`, with the
  * time of its latest `unpublished` event (the object's events with `verb=unpublished`, `limit=250`,
  * followed to the end of the `Link` header, with no lower time bound; a list not read to the end
- * is `unavailable`, never "no event"). Its state and times only: no title, handle, body or
+ * is `truncated`, and a broken one `unavailable`, never "no event"). Its state and times only: no title, handle, body or
  * image. Unlike `ShopifyContentObject`, `published_at` is given as Shopify gives it, a future time
  * (a scheduled publication) included: scheduled is not unpublished. Every time is in UTC (`Z`), in
  * one canonical form, parsed once by the port.
@@ -201,6 +201,29 @@ export interface SlackMessageObject {
   readonly text_sha256: string;
   /** RFC 3339 of Slack's `ts`. */
   readonly posted_at: string;
+}
+
+/**
+ * ADR-020 §3.2: what `conversations.history` of the channel answers with `latest=<ts>`,
+ * `inclusive=true` and `limit=1`: the newest message at or before that `ts`, as the port normalises
+ * it. Its id, channel and `ts` only, and whether it is a `tombstone` (a deleted message that had
+ * replies): never its text, user, files or thread. The `ts` is given exactly as Slack gives it.
+ */
+export interface SlackMessageStateObject {
+  /** `<channel>:<ts>`, as `SlackMessageObject.id`. */
+  readonly id: string;
+  readonly channel: string;
+  /** Slack's `ts`: ten digits, a dot, six digits. */
+  readonly ts: string;
+  /** The message's `subtype` is `tombstone`. */
+  readonly tombstone: boolean;
+}
+
+export interface SlackMessageStateReadParams {
+  readonly provider: "slack";
+  readonly channel: string;
+  /** The `ts` of the message the undo deletes, from the original's evidence. */
+  readonly ts: string;
 }
 
 export interface SlackReadParams {
@@ -505,6 +528,29 @@ export interface ShopifyContentStateReadRequest {
   readonly params: ShopifyContentStateReadParams;
   readonly action_id: string;
 }
+/**
+ * ADR-020 §3.2: `conversations.history` of the channel with `latest=<ts>`, `inclusive=true` and
+ * `limit=1`: at most one message, the newest at or before that `ts`. The port sends `channel` and
+ * `ts` only if they have the forms the judge checks. The judge passes on an empty list, so the port
+ * must make sure an empty list really means no message:
+ * - only an answer with `ok: true` and a `messages` array is a list; anything else, including a
+ *   read error (not in the channel, a missing scope), is `unavailable`;
+ * - an answer that says the history is limited (`is_limited` true, as on Slack's free plan, where
+ *   an old message is hidden rather than deleted) is `unavailable`, never an empty list (to check
+ *   on the live port);
+ * - `truncated` is always `false` for this read. `has_more` with `limit=1` only says an older
+ *   message exists, which is not a truncation.
+ * The object's `tombstone` is `subtype === "tombstone"` exactly: any other subtype at that `ts`
+ * (hidden, edited, a broadcast thread reply) is `false`, so the message counts as still there.
+ * The worker tells this plan from `slack.post_message`'s by its fields: a `ts` and no
+ * `text_sha256`, as `archivePlan` tells `notion.archive_page` from `notion.update_page`.
+ */
+export interface SlackMessageStateReadRequest {
+  readonly provider: "slack";
+  readonly operation: "message_at";
+  readonly params: SlackMessageStateReadParams;
+  readonly action_id: string;
+}
 /** The recent history of the channel after the token was issued (a mock until a Slack app exists). */
 export interface SlackReadRequest {
   readonly provider: "slack";
@@ -581,15 +627,17 @@ export interface WooProductReadRequest {
   readonly params: WooProductReadParams;
   readonly action_id: string;
 }
-// `BlueskyReadRequest` and `ShopifyContentStateReadRequest` join this union in the PR that gives
-// the worker its read: until then the worker's exhaustive switch has no case for them.
+// `BlueskyReadRequest` joins this union in the PR that gives the worker its read: until then the
+// worker's exhaustive switch has no case for it.
 export type ConnectorReadRequest =
   | StripeReadRequest
   | ShopifyReadRequest
   | ShopifyContentReadRequest
+  | ShopifyContentStateReadRequest
   | NotionReadRequest
   | NotionCreatedPageReadRequest
   | SlackReadRequest
+  | SlackMessageStateReadRequest
   | DiscordReadRequest
   | TeamsReadRequest
   | WebflowReadRequest
@@ -627,6 +675,7 @@ export interface ConnectorPort {
   (req: ShopifyContentReadRequest): Promise<ConnectorRead<ShopifyContentObject>>;
   (req: ShopifyContentStateReadRequest): Promise<ConnectorRead<ShopifyContentStateObject>>;
   (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
+  (req: SlackMessageStateReadRequest): Promise<ConnectorRead<SlackMessageStateObject>>;
   (req: DiscordReadRequest): Promise<ConnectorRead<DiscordMessageObject>>;
   (req: BlueskyReadRequest): Promise<ConnectorRead<BlueskyPostObject>>;
   (req: TeamsReadRequest): Promise<ConnectorRead<TeamsMessageObject>>;
