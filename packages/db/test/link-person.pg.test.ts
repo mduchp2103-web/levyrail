@@ -179,7 +179,12 @@ describePg("link-person: a new user of an org for a person who never signed in",
       await c.query(
         "insert into people (id, email) values (gen_random_uuid(), 'race@example.test')",
       );
-      const run = linkPerson(pgx.admin, org.B, "race@example.test");
+      // The outcome is caught at once: the script may reject as soon as the commit below releases
+      // the row, before this test reaches its assertion, and an unobserved rejection fails the run.
+      const run = linkPerson(pgx.admin, org.B, "race@example.test").then(
+        () => undefined,
+        (e: unknown) => e,
+      );
       for (let i = 0; i < 200; i++) {
         const w = await pgx.adminPool.query(
           "select count(*)::int as n from pg_locks where locktype = 'transactionid' and not granted",
@@ -188,7 +193,7 @@ describePg("link-person: a new user of an org for a person who never signed in",
         await new Promise((res) => setTimeout(res, 25));
       }
       await c.query("commit");
-      await expect(run).rejects.toBeInstanceOf(LinkUsageError);
+      expect(await run).toBeInstanceOf(LinkUsageError);
     } finally {
       c.release();
     }
