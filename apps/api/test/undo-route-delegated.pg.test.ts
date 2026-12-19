@@ -169,4 +169,27 @@ describePg("POST /v1/actions/{id}/undo of a delegated original (real Postgres)",
       (await pgx.admin.select().from(actions).where(eq(actions.undoesActionId, b.id))).length,
     ).toBe(0);
   });
+
+  it("a blocked budget refuses a delegated undo with 409 budget_blocked, nothing written; the other org is unaffected", async () => {
+    const { a } = await created(ten.A);
+    const { a: b } = await created(ten.B);
+    await pgx.admin.execute(
+      sql`update budgets set blocked_at = now(), blocked_reason = 'overage' where id = ${ten.A.budget}`,
+    );
+    try {
+      const r = await undo(ten.A.key, a.id);
+      expect(r.status).toBe(409);
+      const p = Problem.parse(await r.json());
+      expect([p.code, p.retryable]).toEqual(["budget_blocked", false]);
+      expect(
+        (await pgx.admin.select().from(actions).where(eq(actions.undoesActionId, a.id))).length,
+      ).toBe(0);
+      // B's budget is its own: B's undo is proposed.
+      expect((await undo(ten.B.key, b.id)).status).toBe(201);
+    } finally {
+      await pgx.admin.execute(
+        sql`update budgets set blocked_at = null, blocked_reason = null where id = ${ten.A.budget}`,
+      );
+    }
+  });
 });
