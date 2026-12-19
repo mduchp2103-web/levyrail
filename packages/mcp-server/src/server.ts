@@ -1,5 +1,5 @@
 /**
- * The six tools of docs/integrations/mcp-server.md over the SDK. The server adds no rule of its
+ * The seven tools of docs/integrations/mcp-server.md over the SDK. The server adds no rule of its
  * own: each result is the API's reply as JSON text, untouched (amounts stay strings of micro-units,
  * pending figures stay as the API states them), and the SDK's retry rule applies (spec §1.8). No
  * tool takes a tenant, a key or a token: the scope is the key's alone, and every input refuses extra
@@ -30,6 +30,7 @@ const receiptInput = toolInput("get_receipt");
 const actionInput = toolInput("get_action");
 const listInput = toolInput("list_actions");
 const reportInput = toolInput("report_result");
+const undoInput = toolInput("undo_action");
 
 const DECISION_NOTE: Readonly<Record<string, string>> = {
   ALLOW: "ALLOW: policy allows this action. Nothing has been executed.",
@@ -51,12 +52,17 @@ const NO_DECISION =
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The note next to a proposal's reply: only one of the three decisions is ever named. */
-function decisionNote(reply: unknown): string {
+/**
+ * The note next to a proposal's reply: only one of the three decisions is ever named. An undo is
+ * never allowed without a person (ADR-020 §2.4), so for one an `ALLOW` is no decision known.
+ */
+function decisionNote(reply: unknown, undo = false): string {
   const policy = isRecord(reply) ? reply.policy : undefined;
   const decision = isRecord(policy) ? policy.decision : undefined;
   const note =
-    typeof decision === "string" && Object.hasOwn(DECISION_NOTE, decision)
+    typeof decision === "string" &&
+    Object.hasOwn(DECISION_NOTE, decision) &&
+    !(undo && decision === "ALLOW")
       ? DECISION_NOTE[decision]
       : undefined;
   return `A proposal is not permission. ${note ?? NO_DECISION}`;
@@ -102,6 +108,7 @@ function failure(e: unknown, idempotencyKey: string | null): Record<string, unkn
       ...(e.scope === undefined ? {} : { scope: e.scope }),
       ...(e.limit === undefined ? {} : { limit: e.limit }),
       ...(e.held === undefined ? {} : { held: e.held }),
+      ...(e.reason === undefined ? {} : { reason: e.reason }),
     };
   if (e instanceof LevyrailNetworkError)
     return {
@@ -322,6 +329,31 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
       } catch (e) {
         return fail(e, "report", resultKey, [token]);
       }
+    },
+  );
+  server.registerTool(
+    "undo_action",
+    {
+      description:
+        "Propose the undo of an action that succeeded (POST /v1/actions/{id}/undo): a new action " +
+        "that reverses it, built by Levyrail from what was done, never from your input. Returns " +
+        "the new action_id and policy.decision, which is never ALLOW: a person must approve the " +
+        "undo, and nothing is reversed until it is approved and executed. A refusal " +
+        "not_undoable names its reason.",
+      inputSchema: undoInput,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    ({ action_id, summary, idempotency_key }) => {
+      // one key per call, made here so an unknown outcome can name it
+      const key = idempotency_key ?? crypto.randomUUID();
+      return run(
+        () =>
+          client.actions.undo(action_id, summary === undefined ? {} : { summary }, {
+            idempotencyKey: key,
+          }),
+        (reply) => [decisionNote(reply, true)],
+        key,
+      );
     },
   );
   return server;
