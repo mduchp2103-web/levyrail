@@ -28,6 +28,11 @@ import { tooMany } from "../auth/rate-limit.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, readBounded } from "../routes/actions.js";
+import {
+  CONNECTOR_POSTS_PER_ORG_PER_HOUR,
+  CONNECTOR_POST_WINDOW_SECONDS,
+  connectorPostBucket,
+} from "../routes/connectors.js";
 import { signedInGate } from "../routes/signed-in.js";
 import { type MailchimpNetwork, readAccount } from "./checks.js";
 
@@ -42,16 +47,6 @@ export interface MailchimpConnectDeps {
 
 /** The body is closed at 8 KiB, as the read-only paste's (§6.6a). */
 const MAX_BODY = 8 * 1024;
-const HOUR = 3600;
-/**
- * The bucket of `POST /v1/connectors/accounts` (§6.6a), shared on purpose: ten connects per org per
- * hour of any provider, refused ones included, so that this route is no way round that limit and no
- * oracle for testing stolen keys. `apps/api/test/mailchimp-connect.pg.test.ts` pins that the two
- * routes draw on the same count.
- */
-const POSTS_PER_ORG_PER_HOUR = 10;
-const bucket = (orgId: string): string => `connector_post:${orgId}`;
-
 /** The account as the contract says it. It holds no audience id, account id or credential name. */
 function bodyOf(a: ConnectorAccount): ConnectorAccountBody {
   const out = ConnectorAccountBody.safeParse({
@@ -82,9 +77,16 @@ export function registerMailchimpConnectRoute(
     const refusedRole = requireRole(c, role, "admin");
     if (refusedRole !== null) return refusedRole;
 
-    // 2. The limit, counted before the body is read and refused requests included.
-    const hit = await rateLimitHit(deps.db, bucket(orgId), HOUR, POSTS_PER_ORG_PER_HOUR);
-    if (!hit.allowed) return tooMany(hit, clock(), HOUR);
+    // 2. The limit, counted before the body is read and refused requests included. It is the bucket of
+    // `POST /v1/connectors/accounts` (§6.6a), shared on purpose: ten connects per org per hour of any
+    // provider, so this route is no way round that limit and no oracle for testing stolen keys.
+    const hit = await rateLimitHit(
+      deps.db,
+      connectorPostBucket(orgId),
+      CONNECTOR_POST_WINDOW_SECONDS,
+      CONNECTOR_POSTS_PER_ORG_PER_HOUR,
+    );
+    if (!hit.allowed) return tooMany(hit, clock(), CONNECTOR_POST_WINDOW_SECONDS);
 
     // 3. The body. The schema's messages name fields, never values: the key is not echoed.
     const tooLarge = () => problemResponse(c, "validation_failed", { detail: "body too large" });

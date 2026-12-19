@@ -65,6 +65,8 @@ describePg("Mailchimp connect route (spec §6.6g, real Postgres)", () => {
   let cert = "";
   let n = 0;
   let logged: unknown[] = [];
+  /** Delays the name lookup of the read, so that two connects both pass the pre-check first. */
+  let lookupDelayMs = 0;
   let app: ReturnType<typeof createApp>;
   const make = (key: ConnectorKey | null, over: { timeoutMs?: number } = {}) =>
     createApp({
@@ -79,7 +81,10 @@ describePg("Mailchimp connect route (spec §6.6g, real Postgres)", () => {
           env: { LEVYRAIL_ENV: "development" },
           ca: cert,
           timeoutMs: over.timeoutMs ?? 3_000,
-          lookup: () => Promise.resolve([{ address: "127.0.0.1", family: 4 }]),
+          lookup: async () => {
+            if (lookupDelayMs > 0) await new Promise((r) => setTimeout(r, lookupDelayMs));
+            return [{ address: "127.0.0.1", family: 4 }];
+          },
           devPort: store.port,
         },
       },
@@ -102,6 +107,7 @@ describePg("Mailchimp connect route (spec §6.6g, real Postgres)", () => {
     store.replies = new Map();
     store.replies.set(READ, ok("9a8b7c"));
     logged = [];
+    lookupDelayMs = 0;
   });
 
   const signIn = async (t: DelegatedTenant, role = "owner"): Promise<Person> => {
@@ -262,6 +268,20 @@ describePg("Mailchimp connect route (spec §6.6g, real Postgres)", () => {
     expect(await rows(a)).toEqual({ live: "1", all: "1", secrets: "1" });
   });
 
+  it("is not there without the dependency: the generic 404, for a signed-in owner too, and no read", async () => {
+    const { a, pa } = await pair();
+    const bare = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      session: { sessionSecret: SECRET },
+      connectors: { key: SEAL, get: () => Promise.reject(new Error("unused")) },
+    });
+    const r = await send(pa, body(), undefined, bare);
+    expect(r.status).toBe(404);
+    expect(store.seen).toEqual([]);
+    expect(await rows(a)).toEqual({ live: "0", all: "0", secrets: "0" });
+  });
+
   it("a replayed connect is 409 and reads nothing; a revoked account is replaced; another provider does not count", async () => {
     const { a, pa } = await pair();
     const first = ConnectorAccount.parse(await (await send(pa, body())).json());
@@ -278,7 +298,10 @@ describePg("Mailchimp connect route (spec §6.6g, real Postgres)", () => {
 
   it("two concurrent connects leave one live account; the other answer is 409", async () => {
     const { a, pa } = await pair();
+    lookupDelayMs = 300;
     const [one, two] = await Promise.all([send(pa, body()), send(pa, body({ label: "Two" }))]);
+    // Both got past the pre-check and read: the 409 below is the database's, not the pre-check's.
+    expect(store.seen).toHaveLength(2);
     const got = [one.status, two.status].sort();
     expect(got).toEqual([201, 409]);
     const loser = one.status === 409 ? one : two;
@@ -291,7 +314,9 @@ describePg("Mailchimp connect route (spec §6.6g, real Postgres)", () => {
     const texts: string[] = [];
     // A refused key, an unavailable provider, a bad body, a wrong role and a second connect.
     store.replies.set(READ, { status: 401, body: JSON.stringify({ detail: KEY_A, key: KEY_A }) });
-    texts.push((await send(pa, body())).status === 422 ? "" : "unexpected");
+    const refusedKey = await send(pa, body());
+    expect(refusedKey.status).toBe(422);
+    texts.push(await refusedKey.text());
     store.replies.set(READ, { status: 500, body: KEY_A });
     const unavailable = await send(pa, body());
     texts.push(await unavailable.text());
@@ -442,13 +467,13 @@ describePg("Mailchimp connect route (spec §6.6g, real Postgres)", () => {
 
   it("no sealing key is 503 service_unavailable and reads nothing", async () => {
     const { a, pa } = await pair();
-    const saved = process.env.LEVYRAIL_CONNECTOR_KEY;
-    delete process.env.LEVYRAIL_CONNECTOR_KEY;
+    const saved = process.env.LEVYRAIL_CONNECTOR_SECRET_KEY;
+    delete process.env.LEVYRAIL_CONNECTOR_SECRET_KEY;
     try {
       const r = await problemOf(await send(pa, body(), undefined, make(null)));
       expect([r.status, r.code]).toEqual([503, "service_unavailable"]);
     } finally {
-      if (saved !== undefined) process.env.LEVYRAIL_CONNECTOR_KEY = saved;
+      if (saved !== undefined) process.env.LEVYRAIL_CONNECTOR_SECRET_KEY = saved;
     }
     expect(store.seen).toEqual([]);
     expect(await rows(a)).toEqual({ live: "0", all: "0", secrets: "0" });
