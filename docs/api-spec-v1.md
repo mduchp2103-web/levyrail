@@ -62,10 +62,10 @@ needs no key. The version in the path changes only for a change of meaning (§1.
 
 There are two kinds of key:
 
-| Kind          | Held by                                     | Can                                                                   |
-| ------------- | ------------------------------------------- | --------------------------------------------------------------------- |
-| **agent key** | An AI agent (or a script acting for it).    | Propose actions, read and cancel **its own** actions.                 |
-| **human key** | An approver (a person of the client's org). | Decide approvals, cancel and read **any** action of the client's org. |
+| Kind          | Held by                                     | Can                                                                                                              |
+| ------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **agent key** | An AI agent (or a script acting for it).    | Propose actions, read, cancel and undo **its own** actions.                                                      |
+| **human key** | An approver (a person of the client's org). | Decide approvals, cancel and read **any** action of the client's org; propose the undo of a managed one (§4.1b). |
 
 A route that needs the other kind answers `403 wrong_principal_kind`, checked after the scope.
 Agent keys never hold `approvals:decide`.
@@ -74,13 +74,13 @@ Agent keys never hold `approvals:decide`.
 
 A key holds a set of scopes; a route needs one. Missing scope → `403 forbidden_scope`.
 
-| Scope              | Allows                                 | Status        |
-| ------------------ | -------------------------------------- | ------------- |
-| `workflows:write`  | `POST /v1/workflows` (managed demo)    | `internal`    |
-| `actions:write`    | propose and cancel (agent keys)        | `implemented` |
-| `actions:read`     | read an action's status                | `implemented` |
-| `receipts:read`    | read a receipt                         | `implemented` |
-| `approvals:decide` | approve or reject; cancel (human keys) | `implemented` |
+| Scope              | Allows                                                          | Status        |
+| ------------------ | --------------------------------------------------------------- | ------------- |
+| `workflows:write`  | `POST /v1/workflows` (managed demo)                             | `internal`    |
+| `actions:write`    | propose and cancel (agent keys); propose an undo (§4.1b)        | `implemented` |
+| `actions:read`     | read an action's status                                         | `implemented` |
+| `receipts:read`    | read a receipt                                                  | `implemented` |
+| `approvals:decide` | approve or reject; cancel (human keys); propose an undo (§4.1b) | `implemented` |
 
 Delegated mode reuses these scopes (§4). Two more arrive with migration 0036 (`0036_person_only_scopes`, ADR-008 §6) and
 need a **human** key, like `approvals:decide`: `policies:write` and `kill_switch:write`. The
@@ -145,9 +145,12 @@ A key sent with an **agent key** must not start with `user:`; such a key is
 `400 validation_failed` on every route that takes `Idempotency-Key`. That prefix is reserved for
 keys sent by a person (a dashboard session or a human key), which Levyrail stores as
 `user:<user id>:<key>` (ADR-020 §2.1). The match is exact and case-sensitive (`User:x` is an
-ordinary key).
+ordinary key). On `POST /v1/actions/{id}/undo` (§4.1b), a key sent by a **session or a human key**
+is 1–213 characters.
 
-A key is scoped to (org, agent, route); the route of §4.2 and §4.3 names the action, so there a key
+A key is scoped to (org, agent, route); a person's key on `POST /v1/actions/{id}/undo` is scoped to
+(org, user), as it is stored under `user:<user id>:` (ADR-020 §2.1), so two people sending the same
+key do not collide; the route of §4.2 and §4.3 names the action, so there a key
 is one action's. A replay is answered from the stored resource before any
 business check, so it still returns the original body after the offer has expired. Decision and
 cancel are idempotent by their natural key (the action): they take no `Idempotency-Key`. A kill switch (§4.6) is idempotent by its **state**: the same request again shows the current row and writes nothing, so it takes no key. Publishing a policy version (§4.5) is **not** idempotent and takes no key: a resend publishes another version with the same `document_hash`, which is safe for decisions (a version only changes what is decided later) but is a new number.
@@ -156,9 +159,9 @@ cancel are idempotent by their natural key (the action): they take no `Idempoten
 
 RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/problems/<code>`),
 `title`, `status`, `code`, `retryable`, optional `detail`, `instance`, `remediation`,
-`errors[]` (`{path, message}`, for `validation_failed`) and `required_role` (for
-`insufficient_role`, §6.3b). Clients branch on `code`, never on `title` or `detail`, except as
-below.
+`errors[]` (`{path, message}`, for `validation_failed`), `required_role` (for
+`insufficient_role`, §6.3b) and `reason` (for `not_undoable`, §4.1b). Clients branch on `code`,
+never on `title` or `detail`, except as below.
 
 | Code                       | Status | Retryable | Meaning                                                           |
 | -------------------------- | ------ | --------- | ----------------------------------------------------------------- |
@@ -271,6 +274,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/actions/{id}`                            | any     | `actions:read`      | `implemented` | C1 · lev-002 §2.3                    |
 | `GET /v1/actions/{id}/receipt`                    | any     | `receipts:read`     | `implemented` | C1 · lev-002 §2.4, §4                |
 | `POST /v1/actions/{id}/cancel`                    | any     | see §3.3            | `implemented` | C1 · lev-002 §2.5                    |
+| `POST /v1/actions/{id}/undo`                      | any     | see §4.1b           | `implemented` | C3 · ADR-020 §3.5 (§4.1b)            |
 | `POST /v1/approvals/{action_id}/decision`         | human   | `approvals:decide`  | `implemented` | C1 · lev-002 §2.6                    |
 | `POST /v1/workflows`                              | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
 | `POST /v1/actions` (managed `cms.publish_post`)   | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
@@ -339,6 +343,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/connectors/woocommerce/start`           | session | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
 | `POST /v1/connectors/woocommerce/callback`        | none    | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
 | `GET /v1/connectors/woocommerce/return`           | none    | –                   | `implemented` | C2 · ADR-011c §2 (§6.6f, dashboard)  |
+| `POST /v1/connectors/mailchimp/connect`           | session | –                   | `planned`     | C2 · D-m1 (§6.6g, dashboard)         |
 | `POST /v1/actions/{id}/publication`               | session | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/receipts/{public_id}`                | none    | –                   | `implemented` | C2 · ADR-005 §2.11 (§6.6)            |
 | `GET /public/metrics`                             | none    | –                   | `planned`     | C2 · ADR-022 §2 (§6.6c, dashboard)   |
@@ -370,6 +375,9 @@ Scope `actions:read`. Agent key: own actions; human key: every action of the key
 | `snapshot_hash`  | string          | 64 hex: what an approver must send back                                                                                     |
 | `expires_at`     | RFC 3339 (UTC)  | End of the approval offer                                                                                                   |
 | `closed_at`      | RFC 3339 / null | Set only when the action has a final outcome                                                                                |
+| `undoes`         | uuid / null     | The action this one reverses (an undo, §4.1b); null otherwise                                                               |
+| `undo`           | uuid / null     | The id of this action's live undo (ADR-020 §2.3); null when there is none                                                   |
+| `undone_by`      | uuid / null     | That undo's id once its verification is `VERIFIED`; null otherwise. Read live, never signed                                 |
 
 `verification` is `NOT_CHECKED` until `execution` is `SUCCEEDED` (a verification is about an executed
 effect), so `verified` is never shown on an action that did not succeed. `evidence_level` is null
@@ -378,6 +386,11 @@ while `execution` is `NOT_STARTED`, `QUEUED` or `DISPATCHING`; `observed` needs 
 
 An action with a site and a post (the managed WordPress demo) is always `managed`. A
 self-reported result never reads as `verified` (hard rule 6).
+
+`undoes`, `undo` and `undone_by` (ADR-020 §3.6) are additive: a client that ignores them is
+unaffected. They are always present, as null when there is none (`GET /v1/actions/{id}` and
+`GET /v1/actions` fill them since #1821). An undo has no undo of its own, so on an action
+with `undoes` set the other two are null.
 
 Status values (each axis stands alone; none is derived from another):
 
@@ -543,7 +556,9 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     `failed` value; ADR-030 adds the provider `teams` and the check `author` (the sender is not the
     one the approval named); the provider `mailchimp` is added for `mailchimp.create_campaign`
     (docs/connectors/mailchimp.md §6), with no new error or `failed` value; ADR-011c adds the provider `woocommerce` and the error `clock_skew`, the store's own
-    clock and the time of the read being too far apart to trust the time of an object): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    clock and the time of the read being too far apart to trust the time of an object; ADR-020 A2
+    adds the error `no_unpublish_event`, a Shopify reverse read that found the object hidden but no
+    `unpublished` event of it, so nothing proves the undo hid it): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
@@ -722,6 +737,67 @@ replay of the original action, never a `409`.
 | 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again)  |
 | 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                            |
 | 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`; `sandbox_type_unsupported` (§4.16) |
+
+### 4.1b `POST /v1/actions/{id}/undo` — propose the undo of an action (ADR-020)
+
+Proposes a **new action** that reverses `{id}`. It goes through policy, approval, execution and
+independent verification like any action, and has its own receipt. It never edits, hides or reopens
+the original, and it writes no event on it (ADR-020 §2.7).
+
+**Who may call it** (ADR-020 §3.5). Scope `actions:write` (an agent key) or `approvals:decide` (a
+human key; a session by its role):
+
+- An **agent key**, for its own agent's actions only. Another agent's action of the same org is
+  `404`. The agent then executes a delegated undo as any delegated action (§4.2, §4.3).
+- A **session** of a person with the approver role or above (§6.3b), for **managed** originals only
+  (`cms.publish_post`), because Levyrail executes those. For a delegated original the answer is
+  `409 not_undoable`, reason `agent_must_propose`: the agent proposes it with the SDK call.
+- A **human key**, as a session (`403 session_required` where the session rule applies, §6.4). The
+  undo records the person who proposed it, and the key takes that person's namespace (§1.6).
+
+**Body:** `{ "summary"?: string }`, closed. `summary` is 1–500 characters on one line: the caller's
+own words for the approver, never used to find the target. An unknown field is
+`400 validation_failed`. The undo's payload is built by Levyrail from the original's snapshot and
+stored evidence (ADR-020 §3.1), never taken from the request.
+
+**Header:** `Idempotency-Key`, as §1.6. Two different keys for one original: the second is
+`409 undo_exists`.
+
+**Answer `201`:** the new action in the shape of §4.1, plus `undoes` (the original's id). Its
+`policy.decision` is `REQUIRE_APPROVAL`, or `DENY` when the policy denies it. An undo is never
+allowed without a person's approval (ADR-020 §2.4).
+
+A reverse type (`cms.unpublish_post`, and those of ADR-020 §3.2) is accepted only here; how
+`POST /v1/actions` refuses one is written with the first reverse type (ADR-020 §3.1).
+
+| Status    | Code                                                                                                                                                                                                                              |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `validation_failed`, `idempotency_key_missing`, `ambiguous_credentials` (a cookie and a key together)                                                                                                                             |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `csrf_failed`, `session_required`, `insufficient_role`, `kill_switch_active`, `account_locked`                                                                                                 |
+| 404       | `not_found` (another agent's or org's action, or no such id; never `not_undoable`)                                                                                                                                                |
+| 409       | `not_undoable` (with `reason`); `undo_exists`; `target_busy` (another action on the same post is open, ADR-020 §2.1); `session_changed` (§6.3); `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked`; `policy_changed` |
+| 429       | `rate_limited`; `quota_exceeded` (an undo is an action, §6.5)                                                                                                                                                                     |
+| 422       | `sandbox_type_unsupported` (a sandbox undo of a delegated type, as its original type would be, §4.16); `budget_unavailable` (no budget in the currency of a delegated undo's zero hold)                                           |
+
+**The order of the checks:** the lookup first (`404`); then the principal (a person and a
+delegated original: `agent_must_propose`); then the original, in the order of ADR-020 §2.2
+(`execution_not_succeeded`, `is_undo`, `type_has_no_undo`, then the live undo, `undo_exists`, then
+`no_known_target`). The first that fails is the answer.
+
+**`reason` of `409 not_undoable`** (ADR-020 §3.4), a closed list:
+
+| `reason`                  | When                                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `execution_not_succeeded` | The original did not execute with `SUCCEEDED` (failed, unknown, or never started).                                                                                                                                                                                                                                    |
+| `is_undo`                 | The original is itself an undo.                                                                                                                                                                                                                                                                                       |
+| `type_has_no_undo`        | The original's type has no reverse (ADR-020 §3.3: money moved, a sent e-mail, `http.request`, …).                                                                                                                                                                                                                     |
+| `no_known_target`         | Levyrail has no stored evidence of the object to reverse: for a managed original, an independent read that found the post published, with its version; for a delegated one, an object id whose read passed the identity and time checks (ADR-020 §2.2 item 5). An original whose content was erased answers this too. |
+| `agent_must_propose`      | A person asked to undo a delegated original; only its agent can execute the undo.                                                                                                                                                                                                                                     |
+
+**What the undo's receipt says** (ADR-020 §3.6): "reverses action <id>" and its own verification.
+It never says the original did not happen, and the original's receipt is unchanged. The undo's
+signed receipt is `levyrail.signed_receipt.v2`, which is v1 plus `undoes` (§6.6). `undone_by` is
+never signed.
 
 ### 4.2 `POST /v1/actions/{id}/execution-token` — permission to execute
 
@@ -1205,6 +1281,9 @@ Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All 
 | `action_not_executable`          | 409    | no        | Token requested in a state that does not allow it.                                                                     |
 | `hold_expired`                   | 409    | no        | The budget hold of the action expired before the token was requested.                                                  |
 | `not_unknown`                    | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
+| `not_undoable` ◇                 | 409    | no        | The action cannot be undone; the problem has `reason` (§4.1b).                                                         |
+| `undo_exists` ◇                  | 409    | no        | The action already has a live undo (§4.1b).                                                                            |
+| `target_busy` ◇                  | 409    | no        | An undo was proposed while another action on the same post is open (§4.1b, ADR-020 §2.1).                              |
 
 ### 4.11 The `http.request` payload (public contract)
 
@@ -2574,7 +2653,8 @@ production and absent before that (a client reads an absent `signatures` as "not
   action's own rows, newest `receipt_version` first, then oldest `signed_at` first. Each `jws` is
   a compact JWS (RFC 7515) whose protected header is exactly
   `{"alg":"EdDSA","kid":"<kid>","typ":"levyrail-receipt+jws"}` and whose payload is the JCS bytes
-  of `levyrail.signed_receipt.v1` (ADR-018 §2; an undo's receipt will use v2, ADR-020 §3.6).
+  of `levyrail.signed_receipt.v1`, or `v2` for an undo's receipt, which is v1 plus `undoes`
+  (ADR-018 §2, ADR-020 §3.6; both are accepted by the TS and Python verifiers).
   `receipt_version`, `kid` and `signed_at` beside it are not signed: a verifier trusts only the JWS
   and refuses an entry whose labels differ from it. `signed_at` is when Levyrail recorded the
   signature.
@@ -2804,6 +2884,109 @@ write (the one refused-write probe of ADR-011c §2 item 5), and only then stores
 three for this flow: `key_can_write` (the probe shows the key can write: nothing is stored, and the
 person deletes the key in WooCommerce), `key_check_failed` (the key check or the probe gave any
 other answer) and `rest_unavailable`.
+
+### 6.6g Mailchimp connect (docs/connectors/mailchimp.md §5, D-m1 to D-m4; `planned`)
+
+Mailchimp issues no read-only key (docs/connectors/mailchimp.md §5), so the read-only paste of
+§6.6a does not fit it and its body stays as it is. The person pastes a Mailchimp API key, says that
+they know it can write, and names the audiences an agent may draft for. Levyrail still only reads
+with the key (§4.1b). The contract is `MailchimpConnectRequest` in
+`packages/contracts/src/api/connectors.ts`. The route exists only while the switch
+`LEVYRAIL_MAILCHIMP_CONNECT` is `on`. It is `off` by default, and while it is off the answer is the
+generic `404`. As with `LEVYRAIL_WOOCOMMERCE_CONNECT`, any value other than `off` or `on` stops the
+API at start-up.
+
+`POST /v1/connectors/mailchimp/connect` takes a session of an owner or admin of the org and the
+CSRF header. A lower role gets `403 insufficient_role` with `required_role` `admin`, an agent key
+gets `403 wrong_principal_kind`, and a person's key gets `403 session_required`. The org comes from
+the session, never from the body (hard rule 2). There is no `Idempotency-Key`. The checks run in
+this order: the credential, CSRF and role first, then the rate limit, then the body, and only then
+the account read. A refused request makes no call to Mailchimp.
+
+**Body.** The body is closed: an unknown member, or a body over 8 KiB, is `400 validation_failed`.
+
+- `label`: 1 to 80 characters, with no control character.
+- `secret`: the API key, 32 lower-case hexadecimal characters, a hyphen, then the data center,
+  which is `us` and one or two digits (`^[0-9a-f]{32}-us[0-9]{1,2}$`).
+- `audience_ids`: 1 to 20 distinct audience ids, each `^[0-9a-z]{1,20}$`.
+- `writes_acknowledged`: exactly `true`. It is the person's statement that they read the sentence of
+  docs/connectors/mailchimp.md §5 guard 5, which the dashboard shows before this call. Any other
+  value is `400 validation_failed`.
+
+A body that fails these checks is answered with a code and the field's name only. No answer,
+problem, log line, event or evidence holds the key or a part of it, nor its `credential_ref` name.
+
+**The one account read.**
+
+- The data center comes from the key's suffix only. Nothing else in the request names a host, so
+  the only host is `https://<data center>.api.mailchimp.com`.
+- The route makes one call there: `GET /3.0/?fields=account_id` (Mailchimp's API root), with the
+  key as the password of Basic authentication and a fixed user name, `levyrail` (Mailchimp ignores
+  the user name). It goes through `packages/bounded-http`, with the host pinned, no redirect
+  followed, and a timeout and a size bound.
+- That call and its fixed query are the connect-time entry of guard 1's allowlist, and guard 2's
+  test covers them.
+- Its `account_id` must match `^[0-9a-z]{1,64}$` (the CHECK of migration 0138).
+- The answers map to the following, and in every refused case nothing is stored:
+  - a `4xx` other than `429` (the key refused, the path not found): `422 credential_refused`;
+  - a `2xx` JSON object without such an `account_id`: `422 credential_refused`;
+  - a timeout, a network error, a `429`, a `5xx`, a `3xx` (never followed), or an answer that is cut
+    off, over the size bound or not JSON: `503 provider_unavailable`.
+
+**Before the switch goes on.** Mailchimp's documents give the key's form, the API root and its
+`account_id`, but Levyrail has not yet seen them on a real account (docs/connectors/mailchimp.md
+marks its Mailchimp facts "to check"). The route's runbook therefore records one connect with a
+real key on a test account before the switch is turned on. If a real key does not match the form,
+the pattern is widened; widening is additive (§1.9). The data center keeps the form
+`us[0-9]{1,2}`, and nothing in the request may name a host.
+
+**The audiences are not read at connect**, so the route does not check that each id belongs to the
+account. D-m4 keeps the connector to one read (no audience list, no pagination). The check would add
+nothing that a verdict needs:
+
+- prepare refuses a `list_id` that is not on the account's list;
+- the verify read is made with this key, so it can see only this account's campaigns, and a
+  campaign of another account is not found;
+- the read also compares the campaign's audience with the payload's (docs/connectors/mailchimp.md
+  §4).
+
+An id the person mistyped therefore gives no `verified` result. It can never give a false one.
+
+**What is stored.** In one call to `connect_connector_account`, the route stores:
+
+- the account with `provider` `mailchimp`;
+- `host` `<data center>.api.mailchimp.com`, which shows the person the data center (D-m2);
+- the sealed key;
+- the `account_id` as `provider_account_id`;
+- the audience ids as `allowed_object_ids`;
+- no read scopes (`p_read_scopes` null: Mailchimp keys have none, mailchimp.md §5).
+
+`writes_acknowledged` is not stored: a Mailchimp account can only be made through this route, and
+the route refuses any body without it. The answer is `201` with the `ConnectorAccount` of §6.6a. That
+object does not include the audience ids or the account id, so a mistyped id shows only at prepare,
+as `account_mismatch`.
+
+**One live account.** The org may have one live Mailchimp account (F1 §5). A second connect while
+one is live is `409 connector_exists`. The database decides this when it stores the account: two
+concurrent or replayed connects leave one live account, and the other is `409`. Revoking is
+`DELETE /v1/connectors/accounts/{id}` (§6.6a).
+
+**Limits.** The route shares the bucket of `POST /v1/connectors/accounts` (§6.6a): ten per org per
+hour, refused ones included, and over it is `429 rate_limited`. No sealing key is
+`503 service_unavailable`. A locked org is `403 account_locked`.
+
+All the codes are already in `PROBLEMS`; this route adds none.
+
+**Tests the route's PR carries** (C4's conditions, which the gate checks):
+
+- two orgs and two sites, with the org taken only from the session;
+- a replayed connect and two concurrent connects leave one live account, and the other answer is `409`;
+- the key, or any part of it, is absent from every answer, problem, log line and event, including a
+  refused one;
+- the connect read is in guard 2's allowlist test (method, host, path, fixed query), and a key whose
+  suffix is not `us[0-9]{1,2}` makes no call;
+- each answer of the mapping above;
+- the switch: `off` and unset answer `404`, and another value stops start-up.
 
 ### 6.7 Problem codes of ADR-005
 

@@ -48,7 +48,7 @@ try {
 
 A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of a
 `wallet_limit_exceeded` (`held` only for `per_day` or `per_month`, a decimal string of atomic units:
-`BigInt(e.held)`).
+`BigInt(e.held)`), and `reason` of a `not_undoable` (why the action cannot be undone).
 
 ## What it resends, and what it never does
 
