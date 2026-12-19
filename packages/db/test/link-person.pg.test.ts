@@ -185,13 +185,16 @@ describePg("link-person: a new user of an org for a person who never signed in",
         () => undefined,
         (e: unknown) => e,
       );
-      for (let i = 0; i < 200; i++) {
+      let waited = false;
+      for (let i = 0; i < 200 && !waited; i++) {
         const w = await pgx.adminPool.query(
           "select count(*)::int as n from pg_locks where locktype = 'transactionid' and not granted",
         );
-        if ((w.rows[0] as { n: number }).n > 0) break;
-        await new Promise((res) => setTimeout(res, 25));
+        waited = (w.rows[0] as { n: number }).n > 0;
+        if (!waited) await new Promise((res) => setTimeout(res, 25));
       }
+      // The script was blocked on the open insert: a race, not a sequential duplicate.
+      expect(waited).toBe(true);
       await c.query("commit");
       expect(await run).toBeInstanceOf(LinkUsageError);
     } finally {
