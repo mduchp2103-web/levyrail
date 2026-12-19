@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
 import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
@@ -17,7 +16,6 @@ import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { ClientPicker } from "./ClientPicker.js";
 import { createClientsApi } from "./clients.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
-import { ApiKeys } from "./ApiKeys.js";
 import {
   EMAIL_CHECK_PATH,
   EmailCheck,
@@ -25,7 +23,6 @@ import {
   takeEmailCheckToken,
   type EmailCheckApi,
 } from "./EmailCheck.js";
-import { Install } from "./Install.js";
 import { NOTIFICATIONS_PATH, NotificationSettings } from "./NotificationSettings.js";
 import {
   createChatApi,
@@ -35,14 +32,13 @@ import {
 } from "./notifications.js";
 import { mcpEndpoint } from "./install-prompt.js";
 import { useMobileMenu, usePhone } from "./mobile-menu.js";
-import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
+import { ActionDetail } from "./ActionDetail.js";
 import { ReceiptPage } from "./Receipt.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
-import { Activity } from "./Activity.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
@@ -52,7 +48,6 @@ import { type BrandingApi, createBrandingApi } from "./branding.js";
 import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
-import { PolicyScreen } from "./PolicyScreen.js";
 import { createOnboardingApi, type OnboardingApi } from "./onboarding.js";
 import {
   createPolicyApi,
@@ -61,8 +56,8 @@ import {
   type PolicyPublishApi,
 } from "./policy.js";
 import type { PolicySaveApi } from "./policy-save.js";
-import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
+import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
@@ -74,23 +69,19 @@ import { AuthFrame, Logo } from "./AuthFrame.js";
 import { OAuthSignIn, prefetchProviders } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
 import { forgetSignInError, takeSignInError } from "./oauth-login.js";
-import { Budget } from "./Budget.js";
 import { createBudgetApi, type BudgetApi } from "./budget.js";
 import { createResolutionApi, type ResolutionApi } from "./resolution.js";
-import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
+import { lazyPage, PageBoundary, preloadWhenIdle } from "./lazy-page.js";
 
-import { Connectors } from "./Connectors.js";
 import {
   CONNECTORS_PATH,
   connectResultOwner,
   createConnectorsApi,
   type ConnectorsApi,
 } from "./connectors.js";
-import { Members } from "./Members.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
-import { WebhookEndpoints } from "./WebhookEndpoints.js";
 import {
   createWebhookDeliveriesApi,
   createWebhooksApi,
@@ -99,13 +90,44 @@ import {
   WEBHOOKS_PATH,
   webhooksOn,
 } from "./webhooks.js";
-import { VerifiedRate } from "./VerifiedRate.js";
 import {
   createVerifiedRateApi,
   type VerifiedRateApi,
   VERIFIED_RATE_PAGE,
   verifiedRateOn,
 } from "./verified-rate.js";
+
+/**
+ * Every page but the first screens (Overview, Approvals) and an action's own two (its page and its
+ * receipt, where an approval leads) comes in its own file, fetched when it is first shown or when
+ * the browser is idle after the first page (mobile load, PR 2).
+ */
+const ApiKeys = lazyPage(() => import("./ApiKeys.js").then((m) => m.ApiKeys));
+const Install = lazyPage(() => import("./Install.js").then((m) => m.Install));
+const Onboarding = lazyPage(() => import("./Onboarding.js").then((m) => m.Onboarding));
+const Activity = lazyPage(() => import("./Activity.js").then((m) => m.Activity));
+const Budget = lazyPage(() => import("./Budget.js").then((m) => m.Budget));
+const UsageAndSwitch = lazyPage(() => import("./UsageAndSwitch.js").then((m) => m.UsageAndSwitch));
+const PolicyScreen = lazyPage(() => import("./PolicyScreen.js").then((m) => m.PolicyScreen));
+const Connectors = lazyPage(() => import("./Connectors.js").then((m) => m.Connectors));
+const Members = lazyPage(() => import("./Members.js").then((m) => m.Members));
+const WebhookEndpoints = lazyPage(() =>
+  import("./WebhookEndpoints.js").then((m) => m.WebhookEndpoints),
+);
+const VerifiedRate = lazyPage(() => import("./VerifiedRate.js").then((m) => m.VerifiedRate));
+const LAZY_PAGES = [
+  ApiKeys,
+  Install,
+  Onboarding,
+  Activity,
+  Budget,
+  UsageAndSwitch,
+  PolicyScreen,
+  Connectors,
+  Members,
+  WebhookEndpoints,
+  VerifiedRate,
+];
 
 /** Only this page carries the contract package (its catalog and `describePolicy`). */
 const PolicyTemplatesPage = lazy(() => import("./PolicyTemplatesPage.js"));
@@ -389,6 +411,10 @@ export function App({ client, humanCheck }: AppProps) {
   useLayoutEffect(() => {
     document.getElementById("sections")?.toggleAttribute("data-open", menu.open);
   });
+  // Once signed in and the first page is up, fetch the code of the other pages while idle, so a
+  // later tap on a section does not wait for it (on a phone, over a slow network).
+  const inSession = state.kind === "signed-in";
+  useEffect(() => (inSession ? preloadWhenIdle(LAZY_PAGES) : undefined), [inSession]);
   // The page itself does not depend on the ☰ menu: kept as the same element while the menu opens
   // and closes, React leaves the page as it is instead of rendering it again.
   const page = useMemo(
@@ -579,7 +605,10 @@ export function App({ client, humanCheck }: AppProps) {
           ref={main}
           className="lr-app-content lr-app-page"
         >
-          {page}
+          {/* Keyed by path: a page that did not load leaves nothing behind for the next one. */}
+          <PageBoundary key={path}>
+            <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
+          </PageBoundary>
         </main>
       </div>
     </>

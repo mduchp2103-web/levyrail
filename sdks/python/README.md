@@ -27,8 +27,8 @@ real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at i
 ([`docs/integrations/connectors.md`](../../docs/integrations/connectors.md)). Run it with
 `LEVYRAIL_MOCK=1` against the mock.
 
-**Function calling.** `levyrail.tools` gives a model that calls functions the six tools of the MCP
-server (`propose_action`, `check_budget`, `get_receipt`, `get_action`, `list_actions`, `report_result`) as Anthropic or OpenAI tool definitions, and
+**Function calling.** `levyrail.tools` gives a model that calls functions the seven tools of the MCP
+server (`propose_action`, `check_budget`, `get_receipt`, `get_action`, `list_actions`, `report_result`, `undo_action`) as Anthropic or OpenAI tool definitions, and
 `run_tool` runs the call the model made, with strict inputs and the same answers; see
 [`docs/integrations/function-calling.md`](../../docs/integrations/function-calling.md).
 
@@ -72,7 +72,7 @@ except LevyrailNetworkError as e:  # no answer
 
 A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of a
 `wallet_limit_exceeded` (`held` only for `per_day` or `per_month`, a decimal string of atomic units:
-`int(e.held)`).
+`int(e.held)`), and `reason` of a `not_undoable` (why the action cannot be undone).
 
 Answers are plain `dict`s; amounts are strings of micro-units, and a number with a fraction (the
 contract has none) is read as a `Decimal`, never a `float`.

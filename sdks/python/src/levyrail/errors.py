@@ -43,6 +43,7 @@ class LevyrailError(Exception):
         scope: str | None = None,
         limit: str | None = None,
         held: str | None = None,
+        reason: str | None = None,
         retry_after_seconds: int | None = None,
         outcome_unknown: bool = False,
         idempotency_key: str | None = None,
@@ -66,6 +67,9 @@ class LevyrailError(Exception):
         #: Of a ``wallet_limit_exceeded`` for ``per_day`` or ``per_month``: what pending proposals
         #: hold of that limit, in atomic units of the asset. A decimal string: use ``int(held)``.
         self.held = held
+        #: Of a ``not_undoable``: why the action cannot be undone, e.g. ``type_has_no_undo``
+        #: (spec section 4.1b).
+        self.reason = reason
         #: Seconds the server asked to wait, from ``Retry-After``.
         self.retry_after_seconds = retry_after_seconds
         #: The request changes state and the answer is not one the API itself gave (a gateway

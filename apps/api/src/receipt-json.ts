@@ -33,6 +33,7 @@ import {
   priceVersions,
   publishAttempts,
   readVatReceipt,
+  type UndoLink,
   users,
   verificationResults,
 } from "@levyrail/db";
@@ -412,7 +413,11 @@ function checked<S extends z.ZodType>(schema: S, value: unknown, what: string): 
 }
 
 /** `ActionStatusV1` of an action row (spec §3.1): one shape for a CMS and a generic target. */
-export function statusOf(a: typeof actions.$inferSelect): ActionStatusV1 {
+export function statusOf(
+  a: typeof actions.$inferSelect,
+  /** The action's live undo (ADR-020 §3.6), from `readUndoLinks`; absent: none. */
+  link?: UndoLink,
+): ActionStatusV1 {
   return checked(
     ActionStatusV1,
     {
@@ -432,6 +437,9 @@ export function statusOf(a: typeof actions.$inferSelect): ActionStatusV1 {
       snapshot_hash: a.snapshotHash,
       expires_at: iso(a.expiresAt),
       closed_at: a.closedAt === null ? null : iso(a.closedAt),
+      undoes: a.undoesActionId,
+      undo: link?.undo ?? null,
+      undone_by: link?.undoneBy ?? null,
     },
     "action status",
   );

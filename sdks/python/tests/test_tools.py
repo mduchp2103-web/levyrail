@@ -34,7 +34,7 @@ def first_line(r: tools.ToolResult) -> Any:
     return json.loads(r.content.split("\n")[0])
 
 
-def test_there_are_six_tools_and_no_tenant_key_or_token_field() -> None:
+def test_there_are_seven_tools_and_no_tenant_key_or_token_field() -> None:
     names = [t["name"] for t in tools.definitions()]
     assert names == [
         "propose_action",
@@ -43,6 +43,7 @@ def test_there_are_six_tools_and_no_tenant_key_or_token_field() -> None:
         "get_action",
         "list_actions",
         "report_result",
+        "undo_action",
     ]
     fields = [f for t in tools.definitions() for f in t["input_schema"]["properties"]]
     assert "idempotency_key" in fields
