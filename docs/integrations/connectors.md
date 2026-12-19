@@ -479,6 +479,24 @@ person publishes by hand after your token, with the approved title, shows `verif
 way. On Notion this rests on the page id your agent reports; on Shopify on the handle in the
 approved payload.
 
+## Undo reverses: `shopify.unpublish_product`, `shopify.unpublish_article` (planned)
+
+The reverses of `shopify.publish_product` and `shopify.publish_article` (ADR-020 §3.2). They are
+proposed only through the undo route (`POST /v1/actions/{id}/undo`), which builds the payload from
+the original's evidence; `POST /v1/actions` refuses them with `422 invalid_payload` /
+`undo_only_type`. The agent unpublishes with its own token (delegated); Levyrail reads the object
+back by id with the same read-only key as the forward type.
+
+- **What passes:** the payload's object (and blog), not published (`published_at` null; a product
+  is also `draft`), and its latest `unpublished` event is after the undo's execution token, by the
+  second (ADR-020 A2). `updated_at` is not used: it moves on any change.
+- **What does not:** still published, or another object, is a mismatch (`status`, `wrong_parent`);
+  an event before the token is `object_older_than_token`. No `unpublished` event is `unknown` /
+  `no_unpublish_event`; the token's own second is `unknown` / `same_second_as_token`.
+- **Evidence:** `object_id` is `<id>@<event time>` for a pass (the bare `<id>` when there is no
+  event), `object_status` is the product status or `hidden`/`published` for an article, and
+  `last_edited_time` is the event time in UTC.
+
 ## `gmail.send_message`
 
 ```json

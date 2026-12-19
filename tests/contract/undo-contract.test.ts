@@ -113,8 +113,8 @@ describe("the action's undo fields (ADR-020 §3.6)", () => {
   };
   const ok = (extra: Obj) => api.ActionStatusV1.safeParse({ ...base, ...extra }).success;
 
-  it("may leave them out until the reads fill them, or carry each as an id or null", () => {
-    expect(ok({})).toBe(true);
+  it("carries each as an id or null, and never leaves them out now the reads fill them", () => {
+    expect(ok({})).toBe(false);
     expect(ok({ undoes: null, undo: null, undone_by: null })).toBe(true);
     expect(ok({ undoes: null, undo: OTHER, undone_by: null })).toBe(true);
     expect(ok({ undoes: null, undo: OTHER, undone_by: OTHER })).toBe(true);
