@@ -630,7 +630,7 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     The answers count as follows, in this order:
     1. any failure of either read other than a `404` (a `401`, `403`, `429`, `5xx`, a timeout, or an
        answer of another shape) is `unknown`, never an absence;
-    2. an item whose id is not the plan's `item` is `unknown` / `malformed`;
+    2. a body (from the live or the staged read) whose id is not the plan's `item` is `unknown` / `malformed`;
     3. a live `200` is `mismatch` / `status` (still public), whatever the staged read says;
     4. a staged `404` with a live `404` is `unknown` / `item_not_found`, because a deletion is not
        an unpublish;
@@ -639,7 +639,7 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
        cannot say which publish the undo reversed (§3.1);
     6. otherwise, a live `404` with the staged item there is a pass. A draft or archived staged
        item still exists, so it does not block a pass. A staged `lastPublished` that is null is not
-       compared (limit (e) below).
+       compared (limit (g) below).
   - **Evidence:** `object_status` is `unpublished` on a pass and `live` on the mismatch; the
     `object_id` of a pass or the mismatch is the plan's `published`, and an `unknown` has none.
   - **Key:** the evidence's `object_id` is the plan's `published`, so the key of §3.2 is
@@ -647,14 +647,14 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
     Webflow does to `lastPublished` on unpublish.
   - **Time:** no time of the unpublish is claimed, so limit (d) of §3.2 applies. The evidence's
     `last_edited_time` is null for this type.
-  - **Limit (e), Webflow only.** If unpublishing clears the staged `lastPublished`, the read cannot
+  - **Limit (g), Webflow only.** If unpublishing clears the staged `lastPublished`, the read cannot
     tell a republish followed by an unpublish from the undo of the original publish. Such an undo
     passes under the original's key. The receipt still states only what the read showed.
 - **To check (manual, before the port goes live):**
   - the v2 paths;
   - whether unpublishing moves the staged item's `lastUpdated`. If it does, another amendment may
     require it to be after the undo's token and remove limit (d) for Webflow;
-  - whether unpublishing keeps or clears the staged `lastPublished`. If it keeps it, limit (e) does
+  - whether unpublishing keeps or clears the staged `lastPublished`. If it keeps it, limit (g) does
     not arise.
 - **Reading of this ADR.** In the §3.2 table, the Webflow row's payload and read-back read as this
   amendment. The limits paragraph's "(and `webflow.unpublish_item` when the staged item carries no
