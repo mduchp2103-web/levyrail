@@ -3,7 +3,7 @@
 - Status: **Accepted** on 18/12/2026: the decisions D-u1 to D-u4 of §7 were approved as proposed
   (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) was accepted on 18/12/2026
   (levyrail-ops #4, 7843798518). Amendments A2 (§9) and A3 (§10) were accepted on 18/12/2026
-  (levyrail-ops #4, 7854460735).
+  (levyrail-ops #4, 7854460735). Amendment A4 (§11, the Webflow reverse) is proposed.
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -598,3 +598,48 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
 
 - **When.** Written with §6 item 2b: the snapshot key first (packages/actions-core), then the
   propose path.
+
+## 11. Amendment A4 (proposed): the Webflow reverse
+
+- Status: **Proposed**; needs maintainer approval. Raised by the independent review of §6 item 4
+  (Webflow), levyrail-ops #4, C3 7857699034.
+- **Why.** The §3.2 row of `webflow.unpublish_item` cannot be followed as written:
+  - it lists `site` in the undo's payload, but `webflow.publish_item` carries no site, neither in
+    its payload nor in its evidence, so the undo path has none to copy. The read uses a site token,
+    which the account names;
+  - nothing in the row names **which publish** the undo reverses. The key of §3.2 would be built
+    from the staged item's `lastPublished` as read after the unpublish. If unpublishing clears it,
+    every undo of the item gets the same key, and a second publish-and-undo of that item can never
+    be verified (`object_reused`, migration 0149). If unpublishing keeps it, the judge still never
+    compares it with the original's publish;
+  - the plan of the reverse differs from the forward type's only by a missing member, so a worker
+    that dispatches by provider could hand one to the other's judge;
+  - the receipt's `last_edited_time` is, for Webflow, "when the item was last published"
+    (`receipt.ts`). Storing `lastUpdated` there for the reverse would change that meaning.
+- **Decision.**
+  - **Payload** (closed, built by Levyrail from the original): `collection_id`, `item_id`, and
+    `published`, which is the original's evidence `object_id`, `<item>@<lastPublished>`, plus the
+    optional `account`. There is no `site`.
+  - **Plan:** `{ provider: "webflow", expect: "unpublished", collection, item, published }`. The
+    worker dispatches on `expect` (C1's read). The forward judge refuses a plan with `expect`, and
+    the reverse judge refuses one without it.
+  - **Read:** the live item (`GET …/items/{id}/live`) and the staged item (`GET …/items/{id}`).
+    Read errors and answers count as follows:
+    - only a `404` of the live read is "not live";
+    - any other failure of either read is `unknown`, never an absence;
+    - a live `200` is `mismatch` / `status` (still public), whatever the staged read says;
+    - a staged `404` with a live `404` is `unknown` / `item_not_found`, because a deletion is not an
+      unpublish;
+    - a draft or archived staged item still exists, so it does not block a pass.
+  - **Key:** the evidence's `object_id` is the plan's `published`, so the key of §3.2 is
+    `(org_id, "webflow", "<item>@<lastPublished>#undo")`. One undo verifies per publish, whatever
+    Webflow does to `lastPublished` on unpublish.
+  - **Time:** no time of the unpublish is claimed, so limit (d) of §3.2 applies. The evidence's
+    `last_edited_time` is null for this type.
+- **To check (manual, before the port goes live):**
+  - the v2 paths;
+  - whether unpublishing moves the staged item's `lastUpdated`. If it does, another amendment may
+    require it to be after the undo's token and remove limit (d) for Webflow.
+- **Reading of this ADR.** In the §3.2 table, the Webflow row's payload and read-back read as this
+  amendment, and the limits paragraph's "(and `webflow.unpublish_item` when the staged item carries
+  no later time)" holds for every Webflow undo until the check above.
