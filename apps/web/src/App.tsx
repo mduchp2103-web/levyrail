@@ -82,6 +82,7 @@ import {
   createConnectorsApi,
   type ConnectorsApi,
 } from "./connectors.js";
+import { createMailchimpConnectApi, type MailchimpConnectApi } from "./mailchimp-connect.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
 import {
   createWebhookDeliveriesApi,
@@ -260,6 +261,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createOnboardingApi(api),
       ...createMembersApi(api),
       ...createConnectorsApi(api),
+      ...createMailchimpConnectApi(api),
       ...createWebhooksApi(api),
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
@@ -643,6 +645,7 @@ function route(
     AnomalyApi &
     MembersApi &
     ConnectorsApi &
+    MailchimpConnectApi &
     WebhooksApi &
     WebhookDeliveriesApi &
     VerifiedRateApi &
