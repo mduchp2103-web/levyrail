@@ -38,6 +38,8 @@ For connector tests, follow the [repository connector template](../connectors/TE
 - [#1773](https://github.com/mduchp2103-web/levyrail/pull/1773) tracks seven remaining ADR-020 integration cases. The undo route is implemented. Its two PostgreSQL route suites passed 21 cases, four database lifecycle suites passed 25 cases, and the local MCP undo suite passed nine cases on `31bbf3ea`. [#1774](https://github.com/mduchp2103-web/levyrail/pull/1774) tracks the ADR evidence, anonymous routes and the ten largest open verification gaps.
 - Use the pinned pnpm on child-process PATH and a PostgreSQL 17 client for the shuffled test suite. An order-dependent MCP test was reproduced on seed `4194392802`. The unshuffled control passed.
 
+At `a145e8ff`, the fake-RPC chain suites passed 171 cases, covering Base, Solana, shared verdicts and Builder Code. Run `pnpm --filter @levyrail/connectors-verified exec vitest run test/chain-evm-base.test.ts test/chain-solana.test.ts test/chain-shared.test.ts test/chain-builder-code.test.ts`. The loopback and fake provider suites do not supply evidence about live providers.
+
 ## Pending cases and activation areas
 
 The names below refer to files under `tests/adversarial/`. For a pending branch, read the commit and OpenAPI before enabling a test. Keep test-only changes on the authorized paths. On the confirmed release commit `a145e8ff`, Mailchimp connect, member routes and plan reservations remain planned.
