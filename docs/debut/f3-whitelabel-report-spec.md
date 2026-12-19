@@ -1,7 +1,8 @@
 # Debut feature 3: white-label report
 
-Status: **founder decisions recorded (§8, 5 Dec 2026; item 5: 18 Dec 2026).** Owner: C2 (web, the settings
-screen, the printable page). The read behind it is C1's (database) and its route and contract are
+Status: **founder decisions recorded (§8, 5 Dec 2026; items 5 and 6: 18 Dec 2026).** Owner: C2
+(web, the settings screen, the printable page); the client version's wave-2 changes (§2 items 6
+and 7) are C8's. The read behind it is C1's (database) and its route and contract are
 C3's. No code before this spec is agreed and not before the staging check of 7 Dec (founder,
 #278 7425398621), hard rule 8.
 
@@ -38,7 +39,7 @@ For one org and one calendar month (UTC, chosen from a list of the last 12):
    are in the self-reported column until an on-chain check exists (after the debut). The numbers
    are the route's (api-spec §4.12): the page adds or subtracts nothing.
 4. **Table of actions:** time, type, target host or site, agent name, decision, outcome, evidence
-   level, cost. The note a person typed to settle an UNKNOWN is **not** printed (it may hold
+   level, cost, and on the client version a "Verify online" column (item 7). The note a person typed to settle an UNKNOWN is **not** printed (it may hold
    personal data); the word "settled by the customer, self-reported" is.
 5. **Legend:** one fixed paragraph defining the three evidence words: _verified_ = Levyrail
    checked it with an independent read and stored the evidence; _observed_ = Levyrail saw it
@@ -56,8 +57,19 @@ For one org and one calendar month (UTC, chosen from a list of the last 12):
    (decision of 18 Dec 2026, §8 item 5). `free` is the only plan value today (api-spec §6.5), so
    until paid plans exist every report shows the line.
 
+7. **Verify online, proposed** (ADR-031, needs maintainer approval; the decision of 18 Dec 2026,
+   levyrail-ops #4 7843798518 item 2, is that there is a link and a QR): on the
+   client version, a row whose action is public (a person published its receipt, and it is still
+   eligible) shows a QR and a "Verify online" link to its public receipt page,
+   `<app origin>/r/<public_id>`, which opens without a login. Other rows show neither. Which plans
+   show it, and so whether item 6's "no Levyrail name … anywhere" admits the link's address, is
+   ADR-031 §2.5 (needs maintainer decision; until then the free plan only). One fixed line, above the table: "Links open each
+   receipt as it is now; a receipt withdrawn later no longer opens." The report never publishes
+   anything, and the report itself has no public link.
+
 Not in version 1: several clients in one report, custom colours beyond one accent, scheduled
-e-mail, a signed PDF, a public link (public receipts are after the debut, #278 7413430256).
+e-mail, a signed PDF, a public link **to the report itself** (each published receipt has its own,
+item 7).
 
 ## 3. Branding settings
 
@@ -96,6 +108,7 @@ nothing of org B; "pending" for an unknown cost; the three evidence words stay d
 word "verified" never appears for a self-reported success; the settle note is not printed; a
 `logo_url` that is not https is refused before sending; the footer's text is escaped (a `<script>`
 in it prints as text); changing the month while a response is late shows the new month only;
+the "Verify online" cases of ADR-031 §4;
 plan `free` shows "Generated with Levyrail" exactly once, last in the footer, and not in the header
 or the tab title; a paid or unknown plan value, a failed `GET /v1/usage` or no plan read shows no
 "Levyrail" anywhere on the page.
@@ -120,8 +133,11 @@ the totals equal the receipts (a property test over a seeded ledger).
    small "Generated with Levyrail" line in the footer; paid plans stay fully white-label (only the
    org's own name and logo). §2 item 6 says where the line goes and that the page fails closed to
    white-label. This changes the page only: no API, contract or receipt meaning changes.
+6. **Verify online before the debut** (levyrail-ops #4 7843798518 item 2, 18 Dec 2026): §2 item 7;
+   how it works is ADR-031, proposed until the maintainer accepts it. It adds `public_id` to the rows of `GET /v1/report`; the client version's page and
+   QR are C8's.
 
-Nothing else in §2 to §6 changes beyond item 5. Next steps, in order: C1 and C3 agree to §7 (read, branding
+Nothing else in §2 to §6 changes beyond items 5 and 6. Next steps, in order: C1 and C3 agree to §7 (read, branding
 table, contract, api-spec amendment); then the tests of §6 first; code only after the staging
 check of 7 Dec. Cut-off for starting: 10 Jan 2027 (#278 7434341810); later means after the
 debut.
