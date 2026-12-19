@@ -432,11 +432,11 @@ describe("Shopify verification, as the doc states it", () => {
       expect(r.evidence.object_id).toBeNull();
     }
   });
-  it("a product published but not active (draft or archived): mismatch with failed status", () => {
+  it("a product published but not active (draft, archived or unlisted): mismatch with failed status", () => {
     expect(SECTION).toMatch(
-      /published\s+but\s+not\s+`active`\s+\(draft\s+or\s+archived\)\s+is\s+a\s+`mismatch`\s+\(`status`\)/,
+      /published\s+but\s+not\s+`active`\s+\(draft,\s+archived\s+or\s+unlisted\)\s+is\s+a\s+`mismatch`\s+\(`status`\)/,
     );
-    for (const status of ["draft", "archived"]) {
+    for (const status of ["draft", "archived", "unlisted"]) {
       const r = judgeShopifyContent(shopifyPlan("product"), ok([shopifyObject({ status })]));
       expect(r.result, status).toBe("fail");
       expect(r.evidence.verdict).toBe("mismatch");

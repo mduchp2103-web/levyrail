@@ -1,0 +1,61 @@
+/* Connectors on the design system: the two ways to connect side by side, the list under them. */
+.connectors-connect {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: var(--lr-space-4);
+  margin-bottom: var(--lr-space-6);
+}
+
+.connectors-store {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+
+.connectors-store label {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+
+.connectors-store input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+/* A store's host under its label, muted; long hosts wrap instead of widening the table. */
+.connector-host {
+  display: block;
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.connector-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lr-space-2);
+}
+
+.connectors-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lr-space-2);
+}
+
+.connectors-page .lr-table td {
+  vertical-align: top;
+}
+
+/* The intro stays a readable line length at wide widths. */
+.connectors-lede {
+  max-width: 70ch;
+}
+
+/* "Connected: Notion." reads as the outcome, in the normal text colour. */
+.connectors-result[role="status"] {
+  color: var(--lr-color-text);
+  font-weight: 600;
+}

@@ -1,5 +1,11 @@
 import { cmsUnpublishSnapshot, jcsSha256, normalizeText, uuidv7 } from "@levyrail/contracts";
-import { type PolicyDecision, type PolicyResult, evaluateStored } from "@levyrail/actions-core";
+import {
+  type AdapterRegistry,
+  type PolicyDecision,
+  type PolicyResult,
+  cmsUnpublishAdapter,
+  evaluateStored,
+} from "@levyrail/actions-core";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { takeActionQuota } from "../api/limits.js";
 import { offerChatApproval } from "../chat/prompts.js";
@@ -9,6 +15,7 @@ import { ActionError, UndoRefused } from "./errors.js";
 import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
 import { latestPolicyVersion } from "./policies.js";
 import { transition } from "./transitions.js";
+import { proposeDelegatedUndo } from "./undo-delegated.js";
 
 /** The target's last known state, from the original's stored evidence (ADR-020 §2.2 item 5). */
 export interface UndoTarget {
@@ -100,6 +107,11 @@ export interface ProposeUndoInput {
   readonly maxExpiresAt?: Date;
   /** The org's daily action quota (ADR-005 §2.10), as for any proposal. */
   readonly dailyActionLimit?: number;
+  /**
+   * The registry the reverse adapter of a delegated original is taken from (ADR-020 §3.1): only an
+   * adapter marked `undo_only` counts. Absent: no delegated original has an undo (default deny).
+   */
+  readonly registry?: AdapterRegistry;
 }
 
 export interface ProposedUndo {
@@ -113,7 +125,7 @@ export interface ProposedUndo {
 const UNDO_ROLES = new Set(["owner", "admin", "approver"]);
 
 /** A unique violation's constraint name, through the driver's wrapping; else null. */
-function uniqueViolation(e: unknown): string | null {
+export function uniqueViolation(e: unknown): string | null {
   for (let x: unknown = e; x instanceof Error; x = x.cause) {
     const c = x as { code?: unknown; constraint?: unknown };
     if (c.code === "23505" && typeof c.constraint === "string") return c.constraint;
@@ -122,7 +134,7 @@ function uniqueViolation(e: unknown): string | null {
 }
 
 /** `check_action_policy_current` (0031) refused the insert: a newer version was published. */
-function isStalePolicy(e: unknown): boolean {
+export function isStalePolicy(e: unknown): boolean {
   for (let x: unknown = e; x instanceof Error; x = x.cause)
     if (
       (x as { code?: unknown }).code === "23514" &&
@@ -132,7 +144,7 @@ function isStalePolicy(e: unknown): boolean {
   return false;
 }
 
-class PolicyMoved extends Error {}
+export class PolicyMoved extends Error {}
 
 /**
  * Proposes the undo of a published post (ADR-020 §2, §3.1, §3.5; §6 item 2): a new
@@ -144,9 +156,10 @@ class PolicyMoved extends Error {}
  * 3. the original, by id in the credential's org only (§2.1); an agent sees its own agent's
  *    actions of its own kind (real or sandbox) only; otherwise `not_found`;
  * 4. a person and a delegated original: `agent_must_propose` (§3.5);
- * 5. the reasons of §2.2, in the order of §3.4; the type: only `cms.publish_post` has a reverse
- *    registered in v1, every other type is `type_has_no_undo` until one is (§3.3, default deny);
- *    then a live undo (`undo_exists`, item 4) before an unknown target (`no_known_target`, item 5);
+ * 5. the reasons of §2.2, in the order of §3.4; the type: `cms.publish_post` is reversed here, a
+ *    delegated type by {@link proposeDelegatedUndo} when its closed map names a reverse that
+ *    `input.registry` holds as `undo_only`; every other type is `type_has_no_undo` (§3.3, default
+ *    deny); then a live undo (`undo_exists`, item 4) before an unknown target (`no_known_target`);
  * 6. the kill switch on the org, the original's key or the system (D-u2), then the expiry;
  * 7. the insert, decided by the org's policy as a forward proposal is, except that ALLOW becomes
  *    REQUIRE_APPROVAL with the matched rules kept (§2.4); DENY closes it. The quota unit is taken
@@ -180,11 +193,10 @@ export async function proposeUndo(
       ? `user:${principal.userId}:${input.idempotencyKey}`
       : input.idempotencyKey;
   const summary = input.summary === null ? null : normalizeText(input.summary);
-  const fingerprint = jcsSha256({
-    type: "cms.unpublish_post",
-    undoes: input.actionId,
-    summary,
-  });
+  // The request is the original and the summary; the type is the reverse the undo was stored with,
+  // so a replay compares against the stored row's own type (cms rows replay as before).
+  const fingerprintOf = (type: string) => jcsSha256({ type, undoes: input.actionId, summary });
+  const fingerprint = fingerprintOf("cms.unpublish_post");
   const replay = async (): Promise<ProposedUndo | undefined> => {
     const [a] = await db
       .select()
@@ -203,7 +215,7 @@ export async function proposeUndo(
         ),
       );
     if (a === undefined) return undefined;
-    if (a.fingerprint !== fingerprint)
+    if (a.fingerprint !== fingerprintOf(a.type))
       throw new ActionError(
         "idempotency_conflict",
         "this Idempotency-Key was used with another input",
@@ -232,11 +244,27 @@ export async function proposeUndo(
     throw new UndoRefused("agent_must_propose");
   if (o.executionStatus !== "SUCCEEDED") throw new UndoRefused("execution_not_succeeded");
   if (o.undoesActionId !== null) throw new UndoRefused("is_undo");
-  if (o.type !== "cms.publish_post") throw new UndoRefused("type_has_no_undo");
+  if (o.type !== "cms.publish_post")
+    return proposeDelegatedUndo(db, {
+      orgId,
+      principal,
+      input,
+      now,
+      original: o,
+      storedKey,
+      fingerprint: fingerprintOf,
+      summary,
+      replay,
+      hasLiveUndo: () => hasLiveUndo(db, orgId, o.id),
+    });
   // §2.2 item 4 before item 5: a live undo is named even when the target is no longer known
   // (an org erased after its undo). The index of 0146 decides races at insert.
-  if (await hasLiveUndo(db, orgId, o.id))
+  if (await hasLiveUndo(db, orgId, o.id)) {
+    // The live undo may be this key's, committed since the first look: its answer, as at insert.
+    const raced = await replay();
+    if (raced !== undefined) return raced;
     throw new ActionError("undo_exists", "the action has a live undo");
+  }
   const target = await readUndoTarget(db, orgId, o.id);
   if (target === null) throw new UndoRefused("no_known_target");
   // A cms_post original has these (actions_target_shape); their absence is a broken invariant.
@@ -322,6 +350,9 @@ export async function proposeUndo(
           sourceDraftDigest,
           snapshotSchema: snapshot.schema,
           snapshotHash: hash,
+          // The type's own plan (ADR-020 §3.2): `rest_readback` only, so the verification needs
+          // that one check and never the `public_url` of a published post (0106).
+          plannedChecks: cmsUnpublishAdapter.verification_plan(snapshot).map((c) => c.check),
           expiresAt: input.expiresAt,
           undoesActionId: o.id,
           proposedByUserId: principal.kind === "person" ? principal.userId : null,

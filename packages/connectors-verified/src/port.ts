@@ -16,6 +16,10 @@ export const CONNECTOR_READ_ERRORS = [
   // docs/connectors/discord.md §5: the shared verifier bot holds a write permission in the channel,
   // so the port does not read with it; never a pass
   "credential_can_write",
+  // docs/connectors/woocommerce.md §3: the parent the read starts from does not exist (a refund's
+  // order), so no refund can be looked up; unknown, never a pass. A reported id does not change
+  // that, so the receipt says the same with or without one (issue #1697)
+  "item_not_found",
 ] as const;
 export type ConnectorReadError = (typeof CONNECTOR_READ_ERRORS)[number];
 
@@ -130,7 +134,7 @@ export interface ShopifyContentObject {
   readonly id: string;
   readonly handle: string;
   readonly title: string;
-  /** Product: `active`, `draft` or `archived`; article: `null` (an article has no status). */
+  /** Product: `active`, `draft`, `archived` or `unlisted`; article: `null` (an article has no status). */
   readonly status: string | null;
   /** Article: its blog's id; product: `null`. */
   readonly blog_id: string | null;
@@ -150,6 +154,43 @@ export interface ShopifyContentReadParams {
 }
 
 /**
+ * ADR-020 §3.2 and amendment A2: a Shopify product or article read **by id** for an undo, as the
+ * port normalises it from `products/{id}.json` or `blogs/{blog_id}/articles/{id}.json`, with the
+ * time of its latest `unpublished` event (the object's events with `verb=unpublished`, `limit=250`,
+ * followed to the end of the `Link` header, with no lower time bound; a list not read to the end
+ * is `truncated`, and a broken one `unavailable`, never "no event"). Its state and times only: no title, handle, body or
+ * image. Unlike `ShopifyContentObject`, `published_at` is given as Shopify gives it, a future time
+ * (a scheduled publication) included: scheduled is not unpublished. Every time is in UTC (`Z`), in
+ * one canonical form, parsed once by the port.
+ */
+export interface ShopifyContentStateObject {
+  /** Digits, as Shopify's id. */
+  readonly id: string;
+  /** Article: its blog's id; product: `null`. */
+  readonly blog_id: string | null;
+  /** Product: `active`, `draft`, `archived` or `unlisted`; article: `null`. */
+  readonly status: string | null;
+  /** RFC 3339, or `null` when not published. */
+  readonly published_at: string | null;
+  /**
+   * RFC 3339: the time of the latest `unpublished` event of this object, or `null` when Shopify
+   * lists none (A2). Not `updated_at`, which moves on any change.
+   */
+  readonly unpublished_at: string | null;
+}
+
+export interface ShopifyContentStateReadParams {
+  readonly provider: "shopify";
+  /** As `ShopifyContentReadParams.shop`: the port reads only the connected account's shop. */
+  readonly shop: string;
+  readonly kind: "product" | "article";
+  /** Article only; `null` for a product. */
+  readonly blog_id: string | null;
+  /** The product's or article's id (digits), from the original's evidence. */
+  readonly id: string;
+}
+
+/**
  * A Slack message as the port normalises it: the SHA-256 of its text, never the text, and no user,
  * no attachment, no thread. `id` is `<channel>:<ts>`, unique in the workspace.
  */
@@ -160,6 +201,29 @@ export interface SlackMessageObject {
   readonly text_sha256: string;
   /** RFC 3339 of Slack's `ts`. */
   readonly posted_at: string;
+}
+
+/**
+ * ADR-020 §3.2: what `conversations.history` of the channel answers with `latest=<ts>`,
+ * `inclusive=true` and `limit=1`: the newest message at or before that `ts`, as the port normalises
+ * it. Its id, channel and `ts` only, and whether it is a `tombstone` (a deleted message that had
+ * replies): never its text, user, files or thread. The `ts` is given exactly as Slack gives it.
+ */
+export interface SlackMessageStateObject {
+  /** `<channel>:<ts>`, as `SlackMessageObject.id`. */
+  readonly id: string;
+  readonly channel: string;
+  /** Slack's `ts`: ten digits, a dot, six digits. */
+  readonly ts: string;
+  /** The message's `subtype` is `tombstone`. */
+  readonly tombstone: boolean;
+}
+
+export interface SlackMessageStateReadParams {
+  readonly provider: "slack";
+  readonly channel: string;
+  /** The `ts` of the message the undo deletes, from the original's evidence. */
+  readonly ts: string;
 }
 
 export interface SlackReadParams {
@@ -354,8 +418,10 @@ export interface SearchConsoleSitemapReadParams {
  * is not trusted, so the judge corrects the object's time by the store's offset, `Date − sent_at`:
  * the store writes `Date` after the request was sent and before the answer arrived, so reading the
  * offset from the arrival would credit the store with the read's own latency (spec §4). An order
- * the store does not have is an `ok` read with no objects (`item_not_found`, or
- * `reported_not_in_payment` when an id was reported); the order's currency is carried by each refund.
+ * the store does not have is an `unavailable` read with code `item_not_found`, whether or not an id
+ * was reported; a reported refund that is not this order's (a `404` of the refund's own path) is an
+ * `ok` read with no objects, which the judge says is `reported_not_in_payment`. The order's currency
+ * is carried by each refund.
  */
 export interface WooRefundObject {
   readonly id: string;
@@ -451,6 +517,40 @@ export interface ShopifyContentReadRequest {
   readonly params: ShopifyContentReadParams;
   readonly action_id: string;
 }
+/**
+ * ADR-020 §3.2: `GET …/products/{id}.json` or `GET …/blogs/{blog_id}/articles/{id}.json` of the
+ * account's shop: one object, or none on a `404`. The port sends `id` and `blog_id` only if they are
+ * 1 to 20 digits without a leading zero; the judge refuses any other form too.
+ */
+export interface ShopifyContentStateReadRequest {
+  readonly provider: "shopify";
+  readonly operation: "content_state";
+  readonly params: ShopifyContentStateReadParams;
+  readonly action_id: string;
+}
+/**
+ * ADR-020 §3.2: `conversations.history` of the channel with `latest=<ts>`, `inclusive=true` and
+ * `limit=1`: at most one message, the newest at or before that `ts`. The port sends `channel` and
+ * `ts` only if they have the forms the judge checks. The judge passes on an empty list, so the port
+ * must make sure an empty list really means no message:
+ * - only an answer with `ok: true` and a `messages` array is a list; anything else, including a
+ *   read error (not in the channel, a missing scope), is `unavailable`;
+ * - an answer that says the history is limited (`is_limited` true, as on Slack's free plan, where
+ *   an old message is hidden rather than deleted) is `unavailable`, never an empty list (to check
+ *   on the live port);
+ * - `truncated` is always `false` for this read. `has_more` with `limit=1` only says an older
+ *   message exists, which is not a truncation.
+ * The object's `tombstone` is `subtype === "tombstone"` exactly: any other subtype at that `ts`
+ * (hidden, edited, a broadcast thread reply) is `false`, so the message counts as still there.
+ * The worker tells this plan from `slack.post_message`'s by its fields: a `ts` and no
+ * `text_sha256`, as `archivePlan` tells `notion.archive_page` from `notion.update_page`.
+ */
+export interface SlackMessageStateReadRequest {
+  readonly provider: "slack";
+  readonly operation: "message_at";
+  readonly params: SlackMessageStateReadParams;
+  readonly action_id: string;
+}
 /** The recent history of the channel after the token was issued (a mock until a Slack app exists). */
 export interface SlackReadRequest {
   readonly provider: "slack";
@@ -528,14 +628,16 @@ export interface WooProductReadRequest {
   readonly action_id: string;
 }
 // `BlueskyReadRequest` joins this union in the PR that gives the worker its read: until then the
-// worker's exhaustive switch over the providers has no case for it.
+// worker's exhaustive switch has no case for it.
 export type ConnectorReadRequest =
   | StripeReadRequest
   | ShopifyReadRequest
   | ShopifyContentReadRequest
+  | ShopifyContentStateReadRequest
   | NotionReadRequest
   | NotionCreatedPageReadRequest
   | SlackReadRequest
+  | SlackMessageStateReadRequest
   | DiscordReadRequest
   | TeamsReadRequest
   | WebflowReadRequest
@@ -571,7 +673,9 @@ export interface ConnectorPort {
   (req: NotionReadRequest): Promise<ConnectorRead<NotionPageObject>>;
   (req: NotionCreatedPageReadRequest): Promise<ConnectorRead<NotionCreatedPageObject>>;
   (req: ShopifyContentReadRequest): Promise<ConnectorRead<ShopifyContentObject>>;
+  (req: ShopifyContentStateReadRequest): Promise<ConnectorRead<ShopifyContentStateObject>>;
   (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
+  (req: SlackMessageStateReadRequest): Promise<ConnectorRead<SlackMessageStateObject>>;
   (req: DiscordReadRequest): Promise<ConnectorRead<DiscordMessageObject>>;
   (req: BlueskyReadRequest): Promise<ConnectorRead<BlueskyPostObject>>;
   (req: TeamsReadRequest): Promise<ConnectorRead<TeamsMessageObject>>;

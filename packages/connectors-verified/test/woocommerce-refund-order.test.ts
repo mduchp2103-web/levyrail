@@ -10,6 +10,7 @@ import {
 } from "@levyrail/actions-core";
 import { describe, expect, it } from "vitest";
 import {
+  CONNECTOR_READ_ERRORS,
   CONNECTOR_READ_PORT,
   WOOCOMMERCE_REFUND_ORDER_ERROR_CODES,
   judgeWooRefund,
@@ -403,6 +404,16 @@ describe("what a read proves (spec §4)", () => {
     expect(
       judgeWooRefund({ provider: "stripe" }, { result: "unavailable", code: "no_credential" }),
     ).toMatchObject({ result: "unknown", evidence: { error: "invalid_plan", object_id: null } });
+  });
+
+  it("a missing order is item_not_found, with or without a reported refund id (#1697)", () => {
+    // The port says the order is missing by an `unavailable` read with this code, which is in the
+    // closed list of read errors. The judge passes the code through; it does not look at a reported
+    // id, so the receipt says the same either way.
+    expect(CONNECTOR_READ_ERRORS).toContain("item_not_found");
+    const r = judgeWooRefund(plan(), { result: "unavailable", code: "item_not_found" });
+    expect(r.result).toBe("unknown");
+    expect(r.evidence).toMatchObject({ verdict: "unknown", error: "item_not_found" });
   });
 
   it("with no reported id: one matching refund after the token passes (matched_by search); none or two do not", async () => {

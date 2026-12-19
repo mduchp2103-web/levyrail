@@ -48,7 +48,7 @@ try {
 
 A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of a
 `wallet_limit_exceeded` (`held` only for `per_day` or `per_month`, a decimal string of atomic units:
-`BigInt(e.held)`).
+`BigInt(e.held)`), and `reason` of a `not_undoable` (why the action cannot be undone).
 
 ## What it resends, and what it never does
 
@@ -157,3 +157,19 @@ the record of the entry (`evmAnchorData` on Base, `solanaAnchorMemo` on Solana) 
 succeeded. It returns `anchored` (with `block_time` and `block`), `not_found`, `not_final`,
 `wrong_sender`, `wrong_data`, `failed_tx` or `source_error`. It only reads, never takes a URL from
 the receipt, and throws only for options out of form.
+
+## Anchors of a whole receipt
+
+`await verifyReceiptAnchors(receipt, jwks, { expectedIssuer, chains })` runs both checks above for
+every signature of a receipt (ADR-023 §4.2). `chains` maps a CAIP-2 id to the RPC URL you choose
+and the anchor addresses you trust, each with its `from` and optional `until`; a chain you leave
+out is `not_checked`. For each signature it gives its own result, the proof, each chain's result
+and `existed_by`: the earliest block time of an anchor checked on chain for the same payload signed
+by a signature that checks out. A `key_revoked` signature is raised to
+`key_revoked_anchored_before` only when an anchored block over the same payload, from a signature
+whose key was trusted at that block, is before the key's `untrusted_from` in the JWKS (never for a
+key without one, or without `revoked_at`). Do not derive the raise from `existed_by` yourself: it
+can come from an anchor under a key already untrusted. An anchor never makes an invalid signature
+valid. Pass the result as
+`verifyReceiptSignatures(receipt, jwks, { anchors })` to use it in the receipt verdict; anchors
+made for another receipt or JWKS throw a `TypeError`. Without `anchors` the verdict is unchanged.

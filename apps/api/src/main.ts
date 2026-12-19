@@ -30,6 +30,9 @@ import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
 import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
+import { dbWoocommerceConnectStore } from "./db-woocommerce-connect-store.js";
+import { mailchimpConnectEnabled } from "./mailchimp-connect-config.js";
+import { woocommerceConnectEnabled } from "./woocommerce-connect/config.js";
 import { dbReportExportStore } from "./db-report-export-store.js";
 import { dbSlackInstallStore } from "./db-slack-install-store.js";
 import { dbWebhookStore } from "./db-webhook-store.js";
@@ -377,6 +380,10 @@ async function startApi(
   const slackSigningSecret = slackSigningSecretOf(env, slackOtherSecretsOf(env));
   // The connect buttons (ADR-011 §2.5, §2.7): checked before anything is opened, as sign-in's.
   const connectClients = connectClientsFromEnv(env);
+  // The WooCommerce connect (spec §5): off until the live-store run is recorded; checked here too.
+  const woocommerceConnect = woocommerceConnectEnabled(env);
+  // The Mailchimp connect (spec §6.6g): off until a real key is connected on a test account (runbook).
+  const mailchimpConnect = mailchimpConnectEnabled(env);
   // The Slack app (api-spec §4.15), by the same rule: half a pair stops the start-up here.
   const slackClient = slackClientFromEnv(env);
   // The pair set but the install routes absent (no sign-in, or in app.ts no connector key): one
@@ -387,6 +394,20 @@ async function startApi(
     connectorKey: slackClient !== null && auth.signIn !== null && connectorKeyFromEnv(env) !== null,
   });
   if (slackOff !== null) console.error(slackOff);
+  // The WooCommerce switch is on but a store cannot connect: one fixed line, never a value.
+  if (woocommerceConnect && (auth.signIn === null || connectorKeyFromEnv(env) === null))
+    console.error(
+      auth.signIn === null
+        ? "woocommerce connect off: sign-in is off"
+        : "woocommerce connect off: no connector key",
+    );
+  // The Mailchimp switch is on but a connect cannot work: one fixed line, never a value.
+  if (mailchimpConnect && (auth.signIn === null || connectorKeyFromEnv(env) === null))
+    console.error(
+      auth.signIn === null
+        ? "mailchimp connect off: sign-in is off"
+        : "mailchimp connect: no connector key, a connect will answer 503",
+    );
   progress.step = "pools";
   const pool = createPool(config);
   const signIn = auth.signIn;
@@ -493,6 +514,19 @@ async function startApi(
             appOrigin: signIn.appOrigin,
           },
         }),
+    // The WooCommerce connect ends on the same connectors page: without sign-in settings (its origin)
+    // or with the switch off, the three routes are not there.
+    ...(signIn === null || !woocommerceConnect
+      ? {}
+      : {
+          woocommerceConnect: {
+            store: dbWoocommerceConnectStore(db),
+            appOrigin: signIn.appOrigin,
+          },
+        }),
+    // The Mailchimp connect: one route, a session and the sealing key's own answers. Nothing here sets
+    // the account read's network: it keeps its production defaults.
+    ...(signIn === null || !mailchimpConnect ? {} : { mailchimpConnect: {} }),
     // The Slack installation (spec §4.15) ends on the dashboard's settings page: without sign-in
     // settings or the Slack app (or, in app.ts, the connector key) the four routes are not there.
     ...(signIn === null || slackClient === null

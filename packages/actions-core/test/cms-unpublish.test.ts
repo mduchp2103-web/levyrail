@@ -16,7 +16,10 @@ import {
   cmsPublishAdapter,
   cmsUnpublishAdapter,
   createRegistry,
+  customAdapter,
   effectiveCapabilities,
+  httpRequestAdapter,
+  isUndoOnly,
 } from "../src/index.js";
 
 const ORG_A = "0195f3a0-0000-7000-8000-00000000000a";
@@ -243,5 +246,33 @@ describe("cms.unpublish_post adapter", () => {
       kind: "inconclusive",
       code: "adapter_misconfigured",
     });
+  });
+
+  it("is the one undo-only adapter here: a forward adapter is never marked (A1)", () => {
+    expect(isUndoOnly(cmsUnpublishAdapter)).toBe(true);
+    for (const forward of [cmsPublishAdapter, httpRequestAdapter, customAdapter])
+      expect(isUndoOnly(forward)).toBe(false);
+    // Only `true` counts: a stray value is not a reverse type.
+    expect(isUndoOnly({ ...cmsPublishAdapter, undo_only: false as unknown as true })).toBe(false);
+  });
+
+  it("the registry says undo-only by type, whatever the mode; only exact types may carry it", () => {
+    const r = createRegistry([
+      cmsPublishAdapter,
+      cmsUnpublishAdapter,
+      customAdapter,
+      httpRequestAdapter,
+    ]);
+    expect(r.undoOnly("cms.unpublish_post")).toBe(true);
+    // resolve still refuses the delegated mode; undoOnly answers before any mode is asked.
+    expect(r.resolve("cms.unpublish_post", "delegated")).toEqual({
+      refused: "execution_mode_not_allowed",
+    });
+    for (const t of ["cms.publish_post", "http.request", "custom.anything", "nope.verb", "BAD", ""])
+      expect(r.undoOnly(t), t).toBe(false);
+    expect(() => createRegistry([{ ...customAdapter, undo_only: true }])).toThrow(/undo_only/);
+    expect(() =>
+      createRegistry([{ ...cmsPublishAdapter, undo_only: false as unknown as true }]),
+    ).toThrow(/undo_only/);
   });
 });

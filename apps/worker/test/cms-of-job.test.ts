@@ -123,3 +123,66 @@ describe("cmsOfJob", () => {
     expect(memory.writes).toBe(0);
   });
 });
+
+describe("the undo's write through the job's client (ADR-020 §3.2)", () => {
+  /** A client that records unpublishes, or one with no unpublish at all. */
+  const undoFixture = (withUnpublish: boolean) => {
+    const calls: { site: string; postId: string }[] = [];
+    const memory = new MemoryCms();
+    const client = Object.assign(Object.create(memory) as MemoryCms, {
+      ...(withUnpublish
+        ? {
+            unpublishPost: (site: CmsSiteRef, r: { postId: string }) => {
+              calls.push({ site: site.id, postId: r.postId });
+              return Promise.resolve({
+                kind: "failed" as const,
+                errorClass: "recorded",
+                httpStatus: null,
+              });
+            },
+          }
+        : {}),
+    });
+    const source: SiteCredentialSource = {
+      credentialFor: (org, site) => {
+        const c = CRED[`${org}/${site.id}`];
+        return c === undefined
+          ? Promise.reject(new CredentialError("credential_unopenable", site.id))
+          : Promise.resolve(c);
+      },
+    };
+    return { calls, cmsFor: cmsForJob(source, () => client) };
+  };
+
+  it("is forwarded to the site's own client, for each org and site, and refused for another site", async () => {
+    const f = undoFixture(true);
+    const a = await f.cmsFor("org-a", A);
+    const b = await f.cmsFor("org-b", B);
+    await a.unpublishPost?.(A, { postId: "1" });
+    await b.unpublishPost?.(B, { postId: "2" });
+    expect(f.calls).toEqual([
+      { site: "site-a", postId: "1" },
+      { site: "site-b", postId: "2" },
+    ]);
+    await expect(a.unpublishPost?.(B, { postId: "1" })).rejects.toMatchObject({
+      code: "credential_unopenable",
+    });
+    expect(f.calls).toHaveLength(2);
+  });
+
+  it("a client with no unpublish sends nothing and says so; a refused credential rejects", async () => {
+    const none = await undoFixture(false).cmsFor("org-a", A);
+    await expect(none.unpublishPost?.(A, { postId: "1" })).resolves.toEqual({
+      kind: "failed",
+      errorClass: "adapter_misconfigured",
+      httpStatus: null,
+    });
+    const f = undoFixture(true);
+    const memory = new MemoryCms();
+    const got = await cmsOfJob({ reader: memory, writer: memory, cmsFor: f.cmsFor }, "org-b", A);
+    await expect(got.writer?.unpublishPost?.(A, { postId: "1" })).rejects.toMatchObject({
+      code: "credential_unopenable",
+    });
+    expect(f.calls).toEqual([]);
+  });
+});

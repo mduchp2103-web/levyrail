@@ -119,6 +119,18 @@ services:
       # LEVYRAIL_TURNSTILE_SECRET and LEVYRAIL_APP_ORIGIN, and the web form's Turnstile action `plan_reservation`.
       - key: LEVYRAIL_PLAN_RESERVATIONS
         value: "off"
+      # The WooCommerce connect routes (ADR-011c, docs/runbook/woocommerce.md §8): off (default) answers 404. Turned
+      # on by hand (Save only, then deploy a specific commit) only after the dashboard connectors page with its
+      # sentence for a failed connect is on main and the first live connect of the runbook is recorded. It also
+      # needs sign-in and LEVYRAIL_CONNECTOR_SECRET_KEY: without sign-in the API logs one line and the routes stay
+      # off (404); without the connector key it logs one line and starting a connect answers 503.
+      - key: LEVYRAIL_WOOCOMMERCE_CONNECT
+        value: "off"
+      # The Mailchimp connect (docs/connectors/mailchimp.md §5; spec §6.6g): "off" until the runbook's connect
+      # with a real key on a test account is recorded; then on by hand (Save only, then deploy a specific
+      # commit). The route also needs LEVYRAIL_CONNECTOR_SECRET_KEY: without it a connect answers 503.
+      - key: LEVYRAIL_MAILCHIMP_CONNECT
+        value: "off"
       # The key that opens the vault (ADR-028 §2.5): 32 random bytes in base64, a SECRET, typed by hand. The API
       # uses it to seal the signing secret of a webhook endpoint when a person creates one; the worker uses
       # it to open that secret when it sends. The SAME value on levyrail-api and levyrail-worker, on no other
@@ -256,9 +268,11 @@ services:
       # seals them (32 bytes, base64; a wrong value stops the worker's start-up).
       - key: LEVYRAIL_CONNECTOR_SECRET_KEY
         sync: false
-      # Where the dashboard is (https://app.<domain>, no trailing slash): the link in the invitation.
-      # The same value as on levyrail-api. Required when the token is set (the worker refuses to start
-      # without it); harmless otherwise.
+      # Where the dashboard is (https://app.<domain>, no trailing slash): the link in the invitation and
+      # the `receipt_url` of a webhook. The same value as on levyrail-api. Empty, or not https://<host>
+      # (no path, no trailing slash): the webhook sender is off (one start-up line), and every event and
+      # delivery stays stored and waits. With LEVYRAIL_TELEGRAM_BOT_TOKEN or LEVYRAIL_EMAIL_PROVIDER=resend,
+      # a missing or wrong value stops the worker's start-up.
       - key: LEVYRAIL_APP_ORIGIN
         sync: false
       # The same switch as on levyrail-api (ADR-019a §3a.7).

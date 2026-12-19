@@ -49,8 +49,12 @@ export interface ConnectorRouteDeps {
 
 const MAX_BODY = 8 * 1024;
 const CHECK_MAX_BYTES = 1024 * 1024;
-const HOUR = 3600;
-const POSTS_PER_ORG_PER_HOUR = 10;
+/** The bucket of every connector POST, shared with the Mailchimp connect (spec §6.6g). */
+export const CONNECTOR_POST_WINDOW_SECONDS = 3600;
+export const CONNECTOR_POSTS_PER_ORG_PER_HOUR = 10;
+export const connectorPostBucket = (orgId: string): string => `connector_post:${orgId}`;
+const HOUR = CONNECTOR_POST_WINDOW_SECONDS;
+const POSTS_PER_ORG_PER_HOUR = CONNECTOR_POSTS_PER_ORG_PER_HOUR;
 const LIST_MAX = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -136,7 +140,7 @@ export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
     // be an oracle for testing stolen keys (spec §5b point 6). On the pool, outside a transaction.
     const hit = await rateLimitHit(
       deps.db,
-      `connector_post:${orgId}`,
+      connectorPostBucket(orgId),
       HOUR,
       POSTS_PER_ORG_PER_HOUR,
     );

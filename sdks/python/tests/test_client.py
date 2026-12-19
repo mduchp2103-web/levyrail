@@ -49,6 +49,7 @@ def call_all(c: Client) -> None:
     c.anomaly.alerts()
     c.anomaly.settings()
     c.anomaly.set_settings(X)
+    a.undo(ID, {"summary": "wrong price"})
 
 
 def test_every_operation_goes_to_its_method_and_path_and_a_key_only_on_a_create(
@@ -77,6 +78,7 @@ def test_every_operation_goes_to_its_method_and_path_and_a_key_only_on_a_create(
         "GET /v1/anomaly/alerts",
         "GET /v1/anomaly/settings",
         "PUT /v1/anomaly/settings",
+        f"POST /v1/actions/{ID}/undo [key]",
     ]
     # an optional body that is left out is not sent
     assert [fake.seen[i].body for i in (4, 5, 7)] == [b"", b'{"reason":"no longer needed"}', b""]
@@ -201,6 +203,7 @@ METHODS = {
     "listAnomalyAlerts": Anomaly.alerts,
     "getAnomalySettings": Anomaly.settings,
     "setAnomalySettings": Anomaly.set_settings,
+    "undoAction": Actions.undo,
 }
 
 

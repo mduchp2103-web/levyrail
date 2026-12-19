@@ -209,5 +209,31 @@
       "required": ["action_id", "outcome"],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "undo_action",
+    "description": "Propose the undo of an action that succeeded (POST /v1/actions/{id}/undo): a new action that reverses it, built by Levyrail from what was done, never from your input. Returns the new action_id and policy.decision, which is never ALLOW: a person must approve the undo, and nothing is reversed until it is approved and executed. A refusal not_undoable names its reason.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "action_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "description": "The action_id of the action to reverse."
+        },
+        "summary": {
+          "type": "string",
+          "pattern": "^[^\\x00-\\x1F\\x7F\\u2028\\u2029]+$",
+          "description": "Why, in your own words, on one line (1 to 500 characters): shown to the person who decides."
+        },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^[\\x20-\\x7E]{1,255}$",
+          "description": "Give it only to repeat a call whose outcome was unknown, with the key that error reported."
+        }
+      },
+      "required": ["action_id"],
+      "additionalProperties": false
+    }
   }
 ]
