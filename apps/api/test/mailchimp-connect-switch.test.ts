@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import { mailchimpConnectEnabled } from "../src/mailchimp-connect/config.js";
+import { mailchimpConnectEnabled } from "../src/mailchimp-connect-config.js";
 import { ConnectConfigError } from "../src/routes/connect-providers.js";
 
 describe("LEVYRAIL_MAILCHIMP_CONNECT", () => {
@@ -55,7 +55,9 @@ describe("the route", () => {
       join(dirname(fileURLToPath(import.meta.url)), "../src/main.ts"),
       "utf8",
     );
-    expect(main).toMatch(/mailchimpConnect \? \{ mailchimpConnect: \{\} \}/);
+    expect(main).toMatch(
+      /signIn === null \|\| !mailchimpConnect \? \{\} : \{ mailchimpConnect: \{\} \}/,
+    );
     expect(main.match(/mailchimpConnect:/g)).toHaveLength(1);
   });
 });

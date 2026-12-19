@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { mailchimpConnectEnabled } from "../../apps/api/src/mailchimp-connect/config.js";
+import { mailchimpConnectEnabled } from "../../apps/api/src/mailchimp-connect-config.js";
 
 interface EnvVar {
   key?: string;

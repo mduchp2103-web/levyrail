@@ -22,10 +22,14 @@ mailchimp.md §5), and the Connectors page shows the sentence of guard 5 before 
 
 | Answer of Mailchimp                                                            | Levyrail answers           |
 | ------------------------------------------------------------------------------ | -------------------------- |
-| a `4xx` other than `429`, or `2xx` without a usable `account_id`               | `422 credential_refused`   |
+| a `4xx` other than `429`, or a `2xx` JSON object without a usable `account_id` | `422 credential_refused`   |
 | timeout, network error, `429`, `5xx`, a redirect, a cut-off or non-JSON answer | `503 provider_unavailable` |
 
 ## 2. The one real connect (before the switch is turned on)
+
+**Precondition:** the dashboard form that shows the guard 5 sentence and sends
+`writes_acknowledged` is merged and deployed (the Mailchimp card on the Connectors page). The route
+refuses a body without that acknowledgement, so the switch must not go on before the form exists.
 
 Mailchimp's documents give the key's form, the API root and its `account_id`, but Levyrail has not
 yet seen them on a real account. Do this once, on a test account, before the switch goes on.
@@ -42,7 +46,7 @@ chat, a ticket or a pull request.**
 3. With the switch `on` on a staging API (never first on production), open the Connectors page,
    connect Mailchimp with the key, the audience id and the acknowledgement.
 4. Check: the page lists one Mailchimp account with the host `<data center>.api.mailchimp.com`;
-   a second connect answers `409`; a key with one character changed answers the refused message,
+   a second connect answers `409`; a key with one hex digit changed answers the refused message,
    not an error page.
 5. Record in this file (§4): the date, the data center, that the form matched, and that
    `account_id` matched `^[0-9a-z]{1,64}$`. Never record the key or the account id.
@@ -61,7 +65,9 @@ Only after §4 has a record does the switch go on in production: Render dashboar
 - **`409 connector_exists`:** an account is already live. Revoke it on the page first.
 - **`429 rate_limited`:** ten connects per org per hour are allowed, of any provider, refused ones
   included.
-- **`403`:** only an owner or an admin may connect.
+- **`403`:** `insufficient_role` (only an owner or an admin may connect) or `account_locked`.
+- **`400 validation_failed`:** the body is closed; the answer names the field, never the value.
+- **`503 service_unavailable`:** the deployment has no `LEVYRAIL_CONNECTOR_SECRET_KEY`.
 
 ## 4. Recorded answers
 
