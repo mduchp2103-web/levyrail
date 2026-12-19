@@ -6,7 +6,14 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, isTime, type Obj, parseTime, zeroCostEstimate } from "./common.js";
+import {
+  UUID,
+  isTime,
+  type Obj,
+  parseTime,
+  zeroCostEstimate,
+  SHOPIFY_PRODUCT_STATUS as PRODUCT_STATUS,
+} from "./common.js";
 import {
   CONNECTOR_CHECK,
   CONNECTOR_READ_PORT,
@@ -182,8 +189,6 @@ const utc = (iso: string): string => new Date(parseTime(iso)).toISOString();
 /** A time whose UTC form is RFC 3339: a four-digit year, 0001 to 9999. */
 const rfcTime = (iso: string): boolean =>
   isTime(iso) && /^(?!0000)\d{4}-/.test(new Date(parseTime(iso)).toISOString());
-/** Shopify's product statuses; anything else is a broken answer (and the receipt's status pattern). */
-const PRODUCT_STATUS: readonly string[] = ["active", "draft", "archived", "unlisted"];
 
 const validPlan = (
   p: Partial<ShopifyContentStateReadParams> | null,
