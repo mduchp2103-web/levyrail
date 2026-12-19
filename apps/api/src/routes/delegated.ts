@@ -69,7 +69,7 @@ export const DEFAULT_REGISTRY = createRegistry([
   searchConsoleSubmitSitemapAdapter,
   notionCreatePageAdapter,
   // ADR-020 §3.1: the reverse of `notion.create_page`, marked `undo_only`: `POST /v1/actions`
-  // refuses it as `undo_only_type` (amendment A1). Listed for the undo route, which comes later.
+  // refuses it as `undo_only_type` (amendment A1). Listed for the undo route (`proposeUndo`).
   notionArchivePageAdapter,
   // docs/connectors/mailchimp.md: a campaign draft, delegated; the worker reads it back (#1672).
   mailchimpCreateCampaignAdapter,
