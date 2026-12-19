@@ -281,6 +281,8 @@ describe("what a read proves (ADR-020 §3.2)", () => {
 });
 
 describe("observe_result (ADR-007 §2.4)", () => {
+  const observe = async (c: Parameters<NonNullable<typeof adapter.observe_result>>[0]) =>
+    (await adapter.observe_result?.(c)) ?? never();
   const ctx = (port: unknown) => ({
     snapshot: snap(),
     action_id: "u1",
@@ -297,7 +299,7 @@ describe("observe_result (ADR-007 §2.4)", () => {
 
   it("makes the one read at the ts and is present on an absence, with the original's id", async () => {
     const { port, calls } = portOf(answer([]));
-    const r = await adapter.observe_result(ctx(port) as never);
+    const r = await observe(ctx(port) as never);
     expect(calls).toEqual([
       {
         provider: "slack",
@@ -311,25 +313,21 @@ describe("observe_result (ADR-007 §2.4)", () => {
 
   it("is present on a tombstone too", async () => {
     expect(
-      await adapter.observe_result(ctx(portOf(answer([msg({ tombstone: true })])).port) as never),
+      await observe(ctx(portOf(answer([msg({ tombstone: true })])).port) as never),
     ).toMatchObject({ kind: "present", external_action_id: `${CHANNEL}:${TS}` });
   });
 
   it("is not seen while the message is there, and inconclusive on a read error or no port", async () => {
-    expect(await adapter.observe_result(ctx(portOf(answer([msg()])).port) as never)).toMatchObject({
+    expect(await observe(ctx(portOf(answer([msg()])).port) as never)).toMatchObject({
       kind: "not_seen",
     });
     expect(
-      await adapter.observe_result(
-        ctx(portOf({ result: "unavailable", code: "read_failed" }).port) as never,
-      ),
+      await observe(ctx(portOf({ result: "unavailable", code: "read_failed" }).port) as never),
     ).toEqual({ kind: "inconclusive", code: "read_failed" });
     expect(
-      await adapter.observe_result(
-        ctx(portOf(answer([msg({ channel: "C9999999999" })])).port) as never,
-      ),
+      await observe(ctx(portOf(answer([msg({ channel: "C9999999999" })])).port) as never),
     ).toEqual({ kind: "inconclusive", code: "malformed" });
-    expect(await adapter.observe_result(ctx(undefined) as never)).toEqual({
+    expect(await observe(ctx(undefined) as never)).toEqual({
       kind: "inconclusive",
       code: "no_port",
     });
