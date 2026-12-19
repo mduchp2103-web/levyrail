@@ -842,7 +842,7 @@ const DEFS: readonly Def[] = [
       "409":
         "not_undoable (the problem has `reason`, spec §4.1b), undo_exists, target_busy (another action on the same post is open), idempotency_key_mismatch, budget_exceeded, budget_blocked or policy_changed",
       "422":
-        "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16)",
+        "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16) or budget_unavailable (no budget in the currency of a delegated undo's zero hold)",
       "429": "rate_limited or quota_exceeded",
     },
   },
