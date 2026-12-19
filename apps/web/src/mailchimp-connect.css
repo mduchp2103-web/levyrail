@@ -1,0 +1,29 @@
+/* Mailchimp (spec §6.6g): the note of guard 5 first, then the fields one under the other. */
+.mailchimp-note {
+  max-width: 70ch;
+  margin: 0 0 var(--lr-space-3);
+}
+.mailchimp-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lr-space-2);
+}
+.mailchimp-form label {
+  font-weight: 600;
+}
+.mailchimp-form input[type="text"],
+.mailchimp-form input[type="password"] {
+  width: 100%;
+}
+.mailchimp-form .mailchimp-help {
+  font-size: var(--lr-text-sm);
+  color: var(--lr-color-text-muted);
+}
+.mailchimp-form .mailchimp-ack {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--lr-space-2);
+  font-weight: 400;
+  min-height: 44px;
+}

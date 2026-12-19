@@ -10,6 +10,7 @@ import {
 } from "./mailchimp-connect.js";
 import { buttonClass } from "./ui/Button.js";
 import { Card } from "./ui/Card.js";
+import "./mailchimp-connect.css";
 
 const UNCLEAR =
   "No clear answer arrived, so Mailchimp may or may not be connected. The list below shows what the server has now.";
