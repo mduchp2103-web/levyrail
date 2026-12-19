@@ -189,9 +189,11 @@ const REQUESTS = {
   CreateEmailCheckRequest: api.CreateEmailCheckRequest,
   ConfirmEmailCheckRequest: api.ConfirmEmailCheckRequest,
   PlanReservationRequest: api.PlanReservationRequest,
+  UndoActionRequest: api.UndoActionRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
+  UndoActionResponse: api.UndoActionResponse,
   ExecutionTokenResponse: api.ExecutionTokenResponse,
   ReportResultResponse: api.ReportResultResponse,
   ResolveUnknownResponse: api.ResolveUnknownResponse,
@@ -392,6 +394,12 @@ const PROBLEM: Json = {
       description:
         "Of a `wallet_limit_exceeded`: which limit the payment broke, `per_payment`, `per_day` or `per_month`.",
     },
+    reason: {
+      type: "string",
+      enum: [...api.NOT_UNDOABLE_REASONS],
+      description:
+        "Of a `not_undoable`, and always there: why the action cannot be undone (ADR-020 §3.4; spec §4.1b).",
+    },
     rows: {
       type: "integer",
       minimum: 0,
@@ -472,7 +480,7 @@ const idempotencyKey = {
   in: "header",
   required: true,
   description:
-    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed.',
+    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo`, a key sent by a session or a human key is 1 to 213 characters.',
   schema: { type: "string", pattern: IDEMPOTENCY_KEY_PATTERN, maxLength: 512 },
 };
 const csrfToken = (required: boolean) => ({
@@ -806,6 +814,35 @@ const DEFS: readonly Def[] = [
         "invalid_expiry, unknown_action_type, invalid_payload, budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16)",
       "429": "rate_limited or quota_exceeded",
       "502": "cms_unavailable",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/actions/{id}/undo",
+    id: "undoAction",
+    status: "implemented",
+    summary:
+      "Propose the undo of an action (ADR-020 §3.5, spec §4.1b): an agent key for its own actions; a session or human key of an approver for managed actions",
+    credential: "any",
+    scopes: ["actions:write", "approvals:decide"],
+    params: [ACTION_ID],
+    request: "UndoActionRequest",
+    optionalBody: true,
+    killSwitch: true,
+    idempotent: true,
+    ok: [
+      ["201", "Created: the undo, pending approval or denied", "UndoActionResponse"],
+      ["200", "Replay", "UndoActionResponse"],
+    ],
+    errors: {
+      "403":
+        "csrf_failed (a session without its token), forbidden_scope, session_required (a person's key where the session rule applies), insufficient_role (below approver; required_role names it), kill_switch_active or account_locked",
+      "404": "not_found (generic body: another agent's or org's action, or no such id)",
+      "409":
+        "not_undoable (the problem has `reason`, spec §4.1b), undo_exists, target_busy (another action on the same post is open), idempotency_key_mismatch, budget_exceeded, budget_blocked or policy_changed",
+      "422":
+        "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16)",
+      "429": "rate_limited or quota_exceeded",
     },
   },
   {

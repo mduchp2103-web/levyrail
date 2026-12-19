@@ -86,6 +86,7 @@ describe("the HTTP process", () => {
       "list_actions",
       "propose_action",
       "report_result",
+      "undo_action",
     ]);
     const budget = (await client.callTool({ name: "check_budget", arguments: {} })) as {
       isError?: boolean;

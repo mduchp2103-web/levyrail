@@ -37,9 +37,10 @@ export interface WorkerConfig {
   } | null;
   /**
    * `LEVYRAIL_APP_ORIGIN` as the worker's own setting (ADR-028 §2.3): the dashboard address the
-   * `receipt_url` of a webhook is built from, as set (not judged here). `null` when it is not set:
-   * the rows of every event are still stored, and the sender sends a type that needs the address
-   * only once it is set to an https address.
+   * `receipt_url` of a webhook is built from, as set (not judged here). `null` when it is not set.
+   * Without an `https://host` value the whole webhook sender is off (`webhookSendSettings` in
+   * main.ts, said once at start-up): the rows of every event are still stored, and every delivery
+   * waits until the worker starts with a usable address.
    */
   readonly appOrigin: string | null;
 }
@@ -117,9 +118,9 @@ function emailSender(env: Record<string, string | undefined>): WorkerConfig["ema
 
 /**
  * `LEVYRAIL_APP_ORIGIN` alone: unset or empty is `null`. The value is not judged here (a chat or
- * e-mail sender judges it where it needs it): the webhook sender checks it for each body and does
- * not send one with an address that is not `https://host` (AC-B2), so a wrong value stops those
- * sends and nothing else.
+ * e-mail sender judges it where it needs it). The webhook sender is not started at all without an
+ * `https://host` value (AC-B2, `webhookSendSettings` in main.ts): a wrong value stops every webhook
+ * delivery, which waits, and nothing else.
  */
 function appOrigin(env: Record<string, string | undefined>): string | null {
   const value = env.LEVYRAIL_APP_ORIGIN;
