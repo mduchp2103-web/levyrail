@@ -35,7 +35,10 @@ type Action = typeof actions.$inferSelect;
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// The shapes `slack.delete_message` accepts (packages/connectors-verified, slack-delete-message.ts).
+// The shapes `slack.delete_message` accepts. Copies (packages/db cannot import the connectors) of
+// `CHANNEL`/`SLACK_TS` in packages/connectors-verified/src/slack-delete-message.ts and of the
+// worker's checks in apps/worker/src/verify/connector-read.ts: defence in depth, as the reverse's
+// `prepare` refuses the same shapes (also `no_known_target`).
 const SLACK_CHANNEL = /^[CGD][A-Z0-9]{8,20}$/;
 const SLACK_TS = /^[1-9][0-9]{9}\.[0-9]{6}$/;
 
