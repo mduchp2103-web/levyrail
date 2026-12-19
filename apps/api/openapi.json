@@ -1264,7 +1264,7 @@
             }
           },
           "422": {
-            "description": "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16)",
+            "description": "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16) or budget_unavailable (no budget in the currency of a delegated undo's zero hold)",
             "content": {
               "application/problem+json": {
                 "schema": {

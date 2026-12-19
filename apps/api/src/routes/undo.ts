@@ -220,6 +220,13 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
         if (e.code === "undo_exists") return fail(c, "undo_exists");
         if (e.code === "target_busy") return fail(c, "target_busy");
         if (e.code === "policy_changed") return fail(c, "policy_changed");
+        // The zero hold of a delegated undo (ADR-020 §3.1) meets the budget, as on `POST /v1/actions`.
+        if (
+          e.code === "budget_exceeded" ||
+          e.code === "budget_blocked" ||
+          e.code === "budget_unavailable"
+        )
+          return fail(c, e.code);
         if (e.code === "sandbox_type_unsupported") return fail(c, "sandbox_type_unsupported");
         if (e.code === "quota_exceeded") {
           // As `POST /v1/actions`: the database's clock decides the quota's day; an unreadable

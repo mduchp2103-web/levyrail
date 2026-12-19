@@ -777,7 +777,7 @@ A reverse type (`cms.unpublish_post`, and those of ADR-020 §3.2) is accepted on
 | 404       | `not_found` (another agent's or org's action, or no such id; never `not_undoable`)                                                                                                                                                |
 | 409       | `not_undoable` (with `reason`); `undo_exists`; `target_busy` (another action on the same post is open, ADR-020 §2.1); `session_changed` (§6.3); `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked`; `policy_changed` |
 | 429       | `rate_limited`; `quota_exceeded` (an undo is an action, §6.5)                                                                                                                                                                     |
-| 422       | `sandbox_type_unsupported` (a sandbox undo of a delegated type, as its original type would be, §4.16)                                                                                                                             |
+| 422       | `sandbox_type_unsupported` (a sandbox undo of a delegated type, as its original type would be, §4.16); `budget_unavailable` (no budget in the currency of a delegated undo's zero hold)                                           |
 
 **The order of the checks:** the lookup first (`404`); then the principal (a person and a
 delegated original: `agent_must_propose`); then the original, in the order of ADR-020 §2.2
