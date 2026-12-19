@@ -400,7 +400,7 @@ async function read(
     }
     case "shopify": {
       if (req.operation === "content_state")
-        return readShopifyState(req.params, (path, keep) =>
+        return readShopifyState(req.params, host, (path, keep) =>
           get(path, { "x-shopify-access-token": secret }, undefined, keep),
         ).then(({ objects, truncated }) => ok(objects, truncated));
       if (req.operation === "content") {
@@ -728,25 +728,43 @@ const SHOPIFY_EVENT_FIELDS = "id,subject_id,subject_type,verb,created_at";
 /** A `page_info` cursor as Shopify writes it; never a path or another query. */
 const PAGE_INFO = /^[A-Za-z0-9_-]{1,1024}$/;
 
-/** The `page_info` of a `Link` header's `rel="next"`, or null when there is no next page. */
-function nextPageInfo(link: string | undefined, path: string): string | null {
+/**
+ * The `page_info` of a `Link` header's `rel="next"` entry, or null when the header names no next
+ * page. Each `<url>; params` entry is read from the whole header (a URL may hold commas); `rel` is a
+ * case-insensitive list of tokens. Only the cursor is taken: the next URL must be `https` on the
+ * account's shop and our own path, or the answer is broken. A header that mentions `next` without
+ * one usable entry is broken too, never the end of the list (A2).
+ */
+function nextPageInfo(link: string | undefined, path: string, host: string): string | null {
   if (link === undefined) return null;
-  for (const part of link.split(",")) {
-    const m = /^\s*<([^>]*)>\s*;\s*rel="?next"?\s*$/.exec(part);
-    if (m === null) continue;
-    let url: URL;
-    try {
-      url = new URL(m[1] ?? "");
-    } catch {
-      throw new Unavailable("read_failed");
-    }
-    // Only the cursor is taken; the path is ours, so a link elsewhere is a broken answer.
-    const info = url.searchParams.get("page_info");
-    if (url.pathname !== path || info === null || !PAGE_INFO.test(info))
-      throw new Unavailable("read_failed");
-    return info;
+  let next: string | null = null;
+  for (const m of link.matchAll(/<([^>]*)>((?:\s*;[^;,<]*)*)/g)) {
+    const rel = /;\s*rel\s*=\s*(?:"([^"]*)"|([^\s;,"]+))/i.exec(m[2] ?? "");
+    const tokens = (rel?.[1] ?? rel?.[2] ?? "").toLowerCase().split(/\s+/);
+    if (!tokens.includes("next")) continue;
+    if (next !== null) throw new Unavailable("read_failed");
+    next = m[1] ?? "";
   }
-  return null;
+  if (next === null) {
+    if (/next/i.test(link)) throw new Unavailable("read_failed");
+    return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(next);
+  } catch {
+    throw new Unavailable("read_failed");
+  }
+  const info = url.searchParams.get("page_info");
+  if (
+    url.protocol !== "https:" ||
+    url.hostname !== host ||
+    url.pathname !== path ||
+    info === null ||
+    !PAGE_INFO.test(info)
+  )
+    throw new Unavailable("read_failed");
+  return info;
 }
 
 type StateGet = (
@@ -761,12 +779,13 @@ type StateGet = (
  * of its latest `unpublished` event. The object's own fields only (id, status or blog, publication
  * time, as Shopify gives it: a future time is not made null here). The events are listed with
  * `verb=unpublished`, no lower time bound, and the `Link` header followed to the end; more than
- * `SHOPIFY_EVENT_PAGES` pages is `truncated`, never "no event". An article's events are the shop's
+ * `SHOPIFY_EVENT_PAGES` pages, or a full page with no next link, is `truncated`, never "no event". An article's events are the shop's
  * `Article` events, matched to this article by `subject_id`. A `404` of the object is no object; of
  * its events, a broken answer.
  */
 async function readShopifyState(
   p: ShopifyContentStateReadParams,
+  host: string,
   get: StateGet,
 ): Promise<{ objects: unknown[]; truncated: boolean }> {
   const article = p.kind === "article";
@@ -816,15 +835,19 @@ async function readShopifyState(
       const type = str(e.subject_type);
       const at = iso(e.created_at);
       if (subject === null || type === null || at === null) throw new Unavailable("read_failed");
-      if (subject !== p.id || type !== (article ? "Article" : "Product")) {
-        // The shop's list holds other articles; a product's own list holds only it.
-        if (article) continue;
+      // The shop's list holds other articles, skipped; anything else is a broken answer (a
+      // product's own list holds only it, and the shop's list only `Article` events).
+      if (article && subject !== p.id && type === "Article") continue;
+      if (subject !== p.id || type !== (article ? "Article" : "Product"))
         throw new Unavailable("read_failed");
-      }
       const t = Date.parse(at);
       if (latest === null || t > latest) latest = t;
     }
-    const info = nextPageInfo(r.headers.link, eventsPath);
+    const info = nextPageInfo(r.headers.link, eventsPath, host);
+    // A full page with no next link (a header Shopify sent twice is dropped by the reader) is not
+    // known to be the end: `truncated`, never "no event".
+    if (info === null && r.body.events.length >= 250)
+      return { objects: [state()], truncated: true };
     query = info === null ? null : `limit=250&fields=${SHOPIFY_EVENT_FIELDS}&page_info=${info}`;
   }
   return { objects: [state()], truncated: false };

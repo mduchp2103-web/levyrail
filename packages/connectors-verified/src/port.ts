@@ -158,7 +158,7 @@ export interface ShopifyContentReadParams {
  * port normalises it from `products/{id}.json` or `blogs/{blog_id}/articles/{id}.json`, with the
  * time of its latest `unpublished` event (the object's events with `verb=unpublished`, `limit=250`,
  * followed to the end of the `Link` header, with no lower time bound; a list not read to the end
- * is `unavailable`, never "no event"). Its state and times only: no title, handle, body or
+ * is `truncated`, and a broken one `unavailable`, never "no event"). Its state and times only: no title, handle, body or
  * image. Unlike `ShopifyContentObject`, `published_at` is given as Shopify gives it, a future time
  * (a scheduled publication) included: scheduled is not unpublished. Every time is in UTC (`Z`), in
  * one canonical form, parsed once by the port.

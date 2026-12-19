@@ -207,6 +207,12 @@ describePg("connector_read port: Shopify content_state (real Postgres, fake Shop
       { id: "5501", blog_id: "77", status: null, published_at: null, unpublished_at: "2099-05-31T11:00:00.000Z" }, // prettier-ignore
     ]);
     expect(site.seen.every((x) => x.headers["x-shopify-access-token"] === SECRET.b)).toBe(true);
+    // This article's id under another type is a broken answer, not another subject to skip.
+    site.routes.set(`${SHOP.b} ${ARTICLE_FIRST}`, {
+      status: 200,
+      json: { events: [ev(5501, "2099-05-31T10:00:00Z"), event(5501, "2099-06-01T11:00:00Z", { subject_type: "Page" })] }, // prettier-ignore
+    });
+    expect(await code(b, req(s, SHOP.b, "article"))).toBe("read_failed");
     // B has no read_products: its product read is refused before any request.
     site.seen.length = 0;
     expect(await code(b, req(s, SHOP.b))).toBe("scope_missing");
@@ -247,13 +253,62 @@ describePg("connector_read port: Shopify content_state (real Postgres, fake Shop
     expect(await events(ok([event(8801, "yesterday")]))).toBe("read_failed");
     expect(await events(ok([event(8801, "2099-05-01T00:00:00Z", { verb: "published" })]))).toBe("read_failed"); // prettier-ignore
     expect(await events(ok([event(8802, "2099-05-01T00:00:00Z")]))).toBe("read_failed");
-    // A next page elsewhere, or a cursor that is not one; the second page missing.
-    expect(await events(ok([], link(SHOP.a, "/admin/api/2025-01/orders.json", "p2")))).toBe("read_failed"); // prettier-ignore
-    expect(await events(ok([], link(SHOP.a, PRODUCT_EVENTS, "p2/../x")))).toBe("read_failed");
-    expect(await events(ok([], link(SHOP.a, PRODUCT_EVENTS, "p2")))).toBe("read_failed");
-    expect(await events(ok([], { link: '<not a url>; rel="next"' }))).toBe("read_failed");
+    expect(await events(ok([event(8801, "2099-05-01T00:00:00Z", { subject_type: "Article" })]))).toBe("read_failed"); // prettier-ignore
+    // The page a next link would name answers, so a link that is followed shows in what is sent.
+    const P2 = `${SHOP.a} ${next(PRODUCT_EVENTS, "p2")}`;
+    site.routes.set(P2, ok([event(8801, "2099-06-01T08:00:00Z")]));
+    const refused = async (header: string) => {
+      site.seen.length = 0;
+      const out = await events(ok([], { link: header }));
+      return [out, site.seen.length];
+    };
+    const at = (u: string, rel = 'rel="next"') => `<${u}>; ${rel}`;
+    const url = (over = {}) => {
+      const o = { scheme: "https", host: SHOP.a, path: PRODUCT_EVENTS, info: "p2", ...over };
+      return `${o.scheme}://${o.host}${o.path}?limit=250&page_info=${o.info}`;
+    };
+    // Another path, another host, plain http, a cursor that is not one, no URL, two next links,
+    // a header that names `next` without a usable entry: broken, and the next page is never read.
+    for (const header of [
+      at(url({ path: `${API}/orders.json` })),
+      at(url({ host: "b-shop.myshopify.com" })),
+      at(url({ host: "evil.example" })),
+      at(url({ scheme: "http" })),
+      at(url({ info: "p2/../x" })),
+      at(url().replace("page_info=p2", "cursor=p2")),
+      '<not a url>; rel="next"',
+      `${at(url())}, ${at(url({ info: "p3" }))}`,
+      at(url(), "rel=nextpage"),
+    ])
+      expect(await refused(header)).toEqual(["read_failed", 2]);
+    // The second page missing is broken too.
+    site.routes.delete(P2);
+    expect(await refused(at(url()))).toEqual(["read_failed", 3]);
+    site.routes.set(P2, ok([event(8801, "2099-06-01T08:00:00Z")]));
+    // A next link however Shopify spells it is followed: commas in its URL, other parameters,
+    // `rel` in any case or among other tokens, next to a previous link.
+    const latest = async (header: string) => {
+      site.routes.set(`${SHOP.a} ${PRODUCT_FIRST}`, ok([], { link: header }));
+      const out = await call(a, req(s, SHOP.a));
+      return out.result === "ok" ? (out.objects[0] as { unpublished_at: unknown }).unpublished_at : out.code; // prettier-ignore
+    };
+    for (const header of [
+      at(url().replace("limit=250", `limit=250&fields=${FIELDS}`)),
+      at(url(), 'rel="next"; title="more"'),
+      at(url(), 'REL="NEXT"'),
+      at(url(), "rel=next"),
+      at(url(), 'rel="previous next"'),
+      `${at(url({ info: "p0" }), 'rel="previous"')}, ${at(url())}`,
+    ])
+      expect(await latest(header)).toBe("2099-06-01T08:00:00.000Z");
     // A previous page only is the end of the list.
-    expect(await events(ok([], { link: link(SHOP.a, PRODUCT_EVENTS, "p0").link.replace("next", "previous") }))).toBe("ok"); // prettier-ignore
+    expect(await latest(at(url({ info: "p0" }), 'rel="previous"'))).toBeNull();
+    // A full page with no next link (a repeated header is dropped by the reader): not the end.
+    const full = Array.from({ length: 250 }, () => event(8801, "2099-05-01T00:00:00Z"));
+    site.routes.set(`${SHOP.a} ${PRODUCT_FIRST}`, ok(full));
+    expect(await call(a, req(s, SHOP.a))).toMatchObject({ result: "ok", truncated: true });
+    site.routes.set(`${SHOP.a} ${PRODUCT_FIRST}`, ok(full.slice(1)));
+    expect(await call(a, req(s, SHOP.a))).toMatchObject({ result: "ok", truncated: false });
 
     // More pages than the cap: truncated, never "no event".
     for (let i = 1; i <= SHOPIFY_EVENT_PAGES; i++)
