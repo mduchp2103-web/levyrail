@@ -19,6 +19,7 @@ import {
   type TeamsReadRequest,
   DATA_CENTER,
   MAILCHIMP_ID,
+  SLACK_TS,
   canonicalFeedpath,
   canonicalSearchConsoleSite,
   microsToMinor,
@@ -121,6 +122,8 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,255}$/;
 /** A Shopify handle and a numeric id, as the F1c plan holds them; never a path or a query. */
 const SHOPIFY_HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,253}[a-z0-9])?$/;
 const SHOPIFY_ID = /^[1-9][0-9]{0,19}$/;
+/** A Slack channel id as the undo's plan holds it (the judge's form); never a path or a query. */
+const SLACK_CHANNEL = /^[CGD][A-Z0-9]{8,20}$/;
 /** A Notion id in its one form (dashed, lower case), or null. */
 const notionId = (v: string | null): string | null => {
   const hex = v === null ? "" : v.toLowerCase().replace(/-/g, "");
@@ -521,6 +524,29 @@ async function read(
       );
     }
     case "slack": {
+      if (req.operation === "message_at") {
+        // ADR-020 §3.2: the newest message at or before the undo's `ts`, or none. An empty list
+        // passes the judge, so only a plain `ok` list with no limit on the history is one.
+        const { channel, ts } = req.params;
+        if (!SLACK_CHANNEL.test(channel) || !SLACK_TS.test(ts))
+          throw new Unavailable("read_failed");
+        const body = bodyOf(
+          await get(
+            `/api/conversations.history?channel=${channel}&latest=${ts}&inclusive=true&limit=1`,
+            bearer,
+          ),
+        );
+        if (body.ok !== true || !Array.isArray(body.messages) || body.is_limited === true)
+          throw new Unavailable("read_failed");
+        const objects = body.messages.map((m) => {
+          const at = isObj(m) ? str(m.ts) : null;
+          if (!isObj(m) || at === null || !SLACK_TS.test(at)) throw new Unavailable("read_failed");
+          // Its id, channel and `ts` only: never the text, user, files or thread.
+          return { id: `${channel}:${at}`, channel, ts: at, tombstone: m.subtype === "tombstone" };
+        });
+        // `has_more` with `limit=1` says only that an older message exists: not a truncation.
+        return ok(objects, false);
+      }
       const channel = safe(req.params.channel);
       // From one second before the token, so a message of the token's own second is seen.
       const oldest = Math.floor(found.token.issuedAt.getTime() / 1000) - 1;

@@ -16,6 +16,7 @@ import {
   judgeShopifyContent,
   judgeShopifyRefund,
   judgeShopifyUnpublished,
+  judgeSlackDeletedMessage,
   judgeSlackMessage,
   judgeStripeRefund,
   judgeTeamsMessage,
@@ -80,13 +81,26 @@ const archivePlan = (params: unknown): boolean => {
   );
 };
 
+/**
+ * A Slack plan with a `ts` and no `text_sha256`: the read-back of `slack.delete_message` (ADR-020
+ * §3.2), the message at that `ts`. `slack.post_message`'s plan has a text hash and no `ts`; each
+ * judge refuses the other's plan as `invalid_plan`.
+ */
+const messageAtPlan = (params: unknown): boolean => {
+  const p = params as Record<string, unknown>;
+  return Object.hasOwn(p, "ts") && !Object.hasOwn(p, "text_sha256");
+};
+
 /** The request a plan's params ask for, or null when they name no provider this worker reads. */
 export function connectorRequest(params: unknown, actionId: string): ConnectorReadRequest | null {
   const provider = providerOf(params);
   if (provider === null) return null;
   return {
     provider,
-    operation: f1c(provider, params) ?? OPERATION[provider],
+    operation:
+      provider === "slack" && messageAtPlan(params)
+        ? "message_at"
+        : (f1c(provider, params) ?? OPERATION[provider]),
     params,
     action_id: actionId,
   } as ConnectorReadRequest;
@@ -101,6 +115,8 @@ export function judgeConnectorRead(
   // `notion.archive_page` (ADR-020 §3.2): the same page read as `notion.update_page`, told apart by
   // its plan naming no property (`notion.update_page` names at least one); each judge refuses the
   // other's plan as `invalid_plan`.
+  if (provider === "slack" && messageAtPlan(params))
+    return judgeSlackDeletedMessage(params, read as Parameters<typeof judgeSlackDeletedMessage>[1]);
   if (provider === "notion" && archivePlan(params))
     return judgeNotionArchivedPage(params, read as Parameters<typeof judgeNotionArchivedPage>[1]);
   const content = f1c(provider, params);
