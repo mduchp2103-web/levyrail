@@ -35,6 +35,9 @@ const generic = {
   snapshot_hash: HASH,
   expires_at: T,
   closed_at: null,
+  undoes: null,
+  undo: null,
+  undone_by: null,
 };
 /** A managed WordPress action of the internal demo. */
 const cms = {

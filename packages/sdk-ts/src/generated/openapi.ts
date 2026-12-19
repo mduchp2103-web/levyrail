@@ -2593,9 +2593,9 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             closed_at: string | null;
-            undoes?: string | null;
-            undo?: string | null;
-            undone_by?: string | null;
+            undoes: string | null;
+            undo: string | null;
+            undone_by: string | null;
         };
         ApiKeyV1: {
             /** Format: uuid */
