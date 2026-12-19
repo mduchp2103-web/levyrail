@@ -1,6 +1,7 @@
 /**
  * The opening splash (index.html #splash, public/splash.js) ends once the first page has painted
- * what it shows (its skeletons or its data), not at a fixed time (mobile load; C12 7855572247):
+ * what it shows (its skeletons or its data, or the "Loading the page…" line of a split page still
+ * on its way), not at a fixed time (mobile load; C12 7855572247):
  * - never before the logo has finished drawing (the last sleeper is in at 1.4 s), unless reduced
  *   motion is asked: there is no drawing then, so it ends as soon as the page has painted;
  * - never after 4 s: styles.css ends it there by itself, even if this never runs, and the page is

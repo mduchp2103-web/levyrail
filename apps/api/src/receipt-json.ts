@@ -185,6 +185,7 @@ const CONNECTOR_ERRORS = every<ConnectorError>()([
   "reported_missing",
   "scope_missing",
   "clock_skew",
+  "no_unpublish_event",
   "credential_can_write",
 ]);
 const oneOf = <C extends string>(codes: readonly C[], v: unknown): C | null =>

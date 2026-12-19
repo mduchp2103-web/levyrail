@@ -641,6 +641,10 @@ export class MockLevyrail {
       snapshot_hash: a.hash,
       expires_at: a.snapshot.expires_at,
       closed_at: a.closedAt,
+      // the mock holds no undo: the three are always sent, as the API sends them (ADR-020 §3.6)
+      undoes: null,
+      undo: null,
+      undone_by: null,
     });
   }
 

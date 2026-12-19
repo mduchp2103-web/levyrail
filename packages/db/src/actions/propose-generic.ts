@@ -91,7 +91,9 @@ const isStalePolicy = (e: unknown): boolean => {
 };
 
 /** The reserve step of 0019/0050 raised one of the codes it starts its message with. */
-const reserveRefusal = (e: unknown): "budget_exceeded" | "budget_blocked" | "expired" | null => {
+export const reserveRefusal = (
+  e: unknown,
+): "budget_exceeded" | "budget_blocked" | "expired" | null => {
   for (let x: unknown = e, depth = 0; x instanceof Error && depth < 8; x = x.cause, depth++) {
     if (x.message.includes("budget_exceeded:")) return "budget_exceeded";
     if (x.message.includes("budget_blocked:")) return "budget_blocked";
@@ -360,7 +362,7 @@ export async function proposeGenericAction(
 }
 
 /** The hold of one action: one cost operation and its reservation, equal to the estimate. */
-async function takeHold(
+export async function takeHold(
   tx: Db,
   orgId: string,
   actionId: string,
