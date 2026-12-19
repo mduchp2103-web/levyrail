@@ -581,12 +581,13 @@ export interface WooProductReadRequest {
   readonly params: WooProductReadParams;
   readonly action_id: string;
 }
-// `BlueskyReadRequest` and `ShopifyContentStateReadRequest` join this union in the PR that gives
-// the worker its read: until then the worker's exhaustive switch has no case for them.
+// `BlueskyReadRequest` joins this union in the PR that gives the worker its read: until then the
+// worker's exhaustive switch has no case for it.
 export type ConnectorReadRequest =
   | StripeReadRequest
   | ShopifyReadRequest
   | ShopifyContentReadRequest
+  | ShopifyContentStateReadRequest
   | NotionReadRequest
   | NotionCreatedPageReadRequest
   | SlackReadRequest

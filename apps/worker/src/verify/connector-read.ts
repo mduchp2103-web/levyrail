@@ -15,6 +15,7 @@ import {
   type ConnectorReadRequest,
   type DiscordReadRequest,
   type NotionPropertyValue,
+  type ShopifyContentStateReadParams,
   type TeamsReadRequest,
   DATA_CENTER,
   MAILCHIMP_ID,
@@ -293,15 +294,15 @@ async function read(
       throw new Unavailable("account_mismatch");
     // F1 §5c: each type reads with its own scope, as stored at connect. None stored is none
     // granted; the answer is given here, with no call.
-    const kind: unknown = req.operation === "content" ? req.params.kind : null;
-    const need =
-      req.operation !== "content"
-        ? "read_orders"
-        : kind === "product"
-          ? "read_products"
-          : kind === "article"
-            ? "read_content"
-            : null;
+    const byObject = req.operation === "content" || req.operation === "content_state";
+    const kind: unknown = byObject ? req.params.kind : null;
+    const need = !byObject
+      ? "read_orders"
+      : kind === "product"
+        ? "read_products"
+        : kind === "article"
+          ? "read_content"
+          : null;
     if (need === null) throw new Unavailable("read_failed");
     if (!(account.readScopes ?? []).includes(need)) throw new Unavailable("scope_missing");
     host = account.host;
@@ -331,7 +332,11 @@ async function read(
     headers: Record<string, string>,
     /** Which refusals mean the credential (revoked or rotated there); the rest are `read_failed`. */
     credentialRefused: (status: number) => boolean = (status) => status === 401 || status === 403,
-  ): Promise<{ status: "ok"; body: Json } | { status: "not_found" }> => {
+    keepHeaders: readonly string[] = [],
+  ): Promise<
+    | { status: "ok"; body: Json; headers: Readonly<Record<string, string>> }
+    | { status: "not_found" }
+  > => {
     const origin = `https://${host}${port}`;
     const r = await boundedGet(
       `${origin}${path}`,
@@ -341,6 +346,7 @@ async function read(
         maxRedirects: 0,
         maxBytes: CONNECTOR_READ_MAX_BYTES,
         headers,
+        ...(keepHeaders.length === 0 ? {} : { keepHeaders }),
       },
       "application/json",
     );
@@ -356,7 +362,8 @@ async function read(
       throw new Unavailable(refused ? "no_credential" : "read_failed");
     }
     try {
-      return { status: "ok", body: JSON.parse(r.body.toString("utf8")) as Json };
+      const body = JSON.parse(r.body.toString("utf8")) as Json;
+      return { status: "ok", body, headers: r.headers ?? {} };
     } catch {
       throw new Unavailable("read_failed");
     }
@@ -392,6 +399,10 @@ async function read(
       return ok(objects, list.has_more === true);
     }
     case "shopify": {
+      if (req.operation === "content_state")
+        return readShopifyState(req.params, (path, keep) =>
+          get(path, { "x-shopify-access-token": secret }, undefined, keep),
+        ).then(({ objects, truncated }) => ok(objects, truncated));
       if (req.operation === "content") {
         const { handle, blog_id: blog } = req.params;
         const article = req.params.kind === "article";
@@ -709,6 +720,124 @@ function stripeRefund(v: Json) {
     status,
     created_at: new Date(created * 1000).toISOString(),
   };
+}
+
+/** At most this many pages of `unpublished` events; a longer list is `truncated` (A2: `unknown`). */
+export const SHOPIFY_EVENT_PAGES = 10;
+const SHOPIFY_EVENT_FIELDS = "id,subject_id,subject_type,verb,created_at";
+/** A `page_info` cursor as Shopify writes it; never a path or another query. */
+const PAGE_INFO = /^[A-Za-z0-9_-]{1,1024}$/;
+
+/** The `page_info` of a `Link` header's `rel="next"`, or null when there is no next page. */
+function nextPageInfo(link: string | undefined, path: string): string | null {
+  if (link === undefined) return null;
+  for (const part of link.split(",")) {
+    const m = /^\s*<([^>]*)>\s*;\s*rel="?next"?\s*$/.exec(part);
+    if (m === null) continue;
+    let url: URL;
+    try {
+      url = new URL(m[1] ?? "");
+    } catch {
+      throw new Unavailable("read_failed");
+    }
+    // Only the cursor is taken; the path is ours, so a link elsewhere is a broken answer.
+    const info = url.searchParams.get("page_info");
+    if (url.pathname !== path || info === null || !PAGE_INFO.test(info))
+      throw new Unavailable("read_failed");
+    return info;
+  }
+  return null;
+}
+
+type StateGet = (
+  path: string,
+  keep?: readonly string[],
+) => Promise<
+  { status: "ok"; body: Json; headers: Readonly<Record<string, string>> } | { status: "not_found" }
+>;
+
+/**
+ * ADR-020 §3.2, amendment A2: a Shopify product or article read **by id** for an undo, and the time
+ * of its latest `unpublished` event. The object's own fields only (id, status or blog, publication
+ * time, as Shopify gives it: a future time is not made null here). The events are listed with
+ * `verb=unpublished`, no lower time bound, and the `Link` header followed to the end; more than
+ * `SHOPIFY_EVENT_PAGES` pages is `truncated`, never "no event". An article's events are the shop's
+ * `Article` events, matched to this article by `subject_id`. A `404` of the object is no object; of
+ * its events, a broken answer.
+ */
+async function readShopifyState(
+  p: ShopifyContentStateReadParams,
+  get: StateGet,
+): Promise<{ objects: unknown[]; truncated: boolean }> {
+  const article = p.kind === "article";
+  if (
+    !SHOPIFY_ID.test(p.id) ||
+    (article ? p.blog_id === null || !SHOPIFY_ID.test(p.blog_id) : p.blog_id !== null)
+  )
+    throw new Unavailable("read_failed");
+  const base = `/admin/api/${SHOPIFY_API}`;
+  const one = await get(
+    article
+      ? `${base}/blogs/${p.blog_id ?? ""}/articles/${p.id}.json?fields=id,blog_id,published_at`
+      : `${base}/products/${p.id}.json?fields=id,status,published_at`,
+  );
+  if (one.status === "not_found") return { objects: [], truncated: false };
+  const body = isObj(one.body) ? one.body[article ? "article" : "product"] : undefined;
+  if (body === undefined || !isObj(body)) throw new Unavailable("read_failed");
+  const id = idOf(body.id);
+  const blog = article ? idOf(body.blog_id) : null;
+  const status = article ? null : str(body.status);
+  const raw = body.published_at ?? null;
+  const published = raw === null ? null : iso(raw);
+  if (
+    id === null ||
+    !SHOPIFY_ID.test(id) ||
+    (article ? blog === null || !SHOPIFY_ID.test(blog) : status === null) ||
+    (raw !== null && published === null)
+  )
+    throw new Unavailable("read_failed");
+
+  const eventsPath = article ? `${base}/events.json` : `${base}/products/${p.id}/events.json`;
+  const first = article
+    ? `filter=Article&verb=unpublished&limit=250&fields=${SHOPIFY_EVENT_FIELDS}`
+    : `verb=unpublished&limit=250&fields=${SHOPIFY_EVENT_FIELDS}`;
+  let latest: number | null = null;
+  let query: string | null = first;
+  let pages = 0;
+  while (query !== null) {
+    if (pages === SHOPIFY_EVENT_PAGES) return { objects: [state()], truncated: true };
+    pages += 1;
+    const r = await get(`${eventsPath}?${query}`, ["link"]);
+    if (r.status === "not_found" || !isObj(r.body) || !Array.isArray(r.body.events))
+      throw new Unavailable("read_failed");
+    for (const e of r.body.events) {
+      if (!isObj(e) || e.verb !== "unpublished") throw new Unavailable("read_failed");
+      const subject = idOf(e.subject_id);
+      const type = str(e.subject_type);
+      const at = iso(e.created_at);
+      if (subject === null || type === null || at === null) throw new Unavailable("read_failed");
+      if (subject !== p.id || type !== (article ? "Article" : "Product")) {
+        // The shop's list holds other articles; a product's own list holds only it.
+        if (article) continue;
+        throw new Unavailable("read_failed");
+      }
+      const t = Date.parse(at);
+      if (latest === null || t > latest) latest = t;
+    }
+    const info = nextPageInfo(r.headers.link, eventsPath);
+    query = info === null ? null : `limit=250&fields=${SHOPIFY_EVENT_FIELDS}&page_info=${info}`;
+  }
+  return { objects: [state()], truncated: false };
+
+  function state() {
+    return {
+      id,
+      blog_id: blog,
+      status,
+      published_at: published,
+      unpublished_at: latest === null ? null : new Date(latest).toISOString(),
+    };
+  }
 }
 
 /** Spec (port.ts): the sum of the refund's `refund` transactions; `success` only if all succeeded. */
