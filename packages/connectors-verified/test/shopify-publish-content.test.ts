@@ -149,6 +149,15 @@ describe("verification", () => {
     expect(j).toMatchObject({ result: "fail", evidence: { failed: "object_older_than_token" } });
   });
 
+  it("an unlisted product is not live: a mismatch on its status, not a broken answer (F1c §4.5)", async () => {
+    // Shopify's `unlisted` is a real product status (the reverse's read accepts it); only `active` is live
+    const { j } = await judge(products, product, [{ ...LIVE_PRODUCT, status: "unlisted" }]);
+    expect(j).toMatchObject({
+      result: "fail",
+      evidence: { failed: "status", object_status: "unlisted" },
+    });
+  });
+
   it("each failing check is a mismatch with its code", async () => {
     const cases: [A, unknown, FakeContent, string][] = [
       [products, product, { ...LIVE_PRODUCT, title: "Winter Boots" }, "title"],

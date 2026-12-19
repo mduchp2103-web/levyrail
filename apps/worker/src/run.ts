@@ -11,6 +11,7 @@ import {
   type AdapterRegistry,
   type AnySnapshot,
   cmsPublishAdapter,
+  cmsUnpublishAdapter,
   createRegistry,
   customAdapter,
   httpRequestAdapter,
@@ -19,6 +20,7 @@ import {
   discordPostMessageAdapter,
   gmailSendMessageAdapter,
   mailchimpCreateCampaignAdapter,
+  notionArchivePageAdapter,
   notionCreatePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
@@ -26,6 +28,7 @@ import {
   shopifyPublishProductAdapter,
   webflowPublishItemAdapter,
   shopifyRefundAdapter,
+  slackDeleteMessageAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
   teamsPostMessageAdapter,
@@ -127,6 +130,7 @@ export function enoughLeaseLeft(deps: WorkerDeps, claimedAt: Date, leaseSeconds:
  */
 export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   cmsPublishAdapter,
+  cmsUnpublishAdapter,
   httpRequestAdapter,
   stripeRefundAdapter,
   shopifyRefundAdapter,
@@ -143,6 +147,9 @@ export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   mailchimpCreateCampaignAdapter,
   woocommerceRefundOrderAdapter,
   woocommerceCreateProductAdapter,
+  // Reverse types (ADR-020 §3.1): proposed only through the undo route, verified here as any other.
+  notionArchivePageAdapter,
+  slackDeleteMessageAdapter,
   customAdapter,
 ]);
 

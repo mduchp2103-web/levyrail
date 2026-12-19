@@ -5,6 +5,7 @@ import { FakeEmailSender } from "../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../src/auth/human-check.js";
 import { dbBrandingStore } from "../src/db-branding-store.js";
 import { dbConnectFlowStore } from "../src/db-connect-flow-store.js";
+import { dbWoocommerceConnectStore } from "../src/db-woocommerce-connect-store.js";
 import { dbReportExportStore } from "../src/db-report-export-store.js";
 import { dbSlackInstallStore } from "../src/db-slack-install-store.js";
 import { dbWebhookStore } from "../src/db-webhook-store.js";
@@ -68,6 +69,10 @@ const wiredApp = () =>
       providers: { notion: { clientId: "n", clientSecret: "n" } },
       flows: dbConnectFlowStore(t.db),
       fetch: () => Promise.reject(new Error("no provider in this test")),
+      appOrigin: "https://app.example.com",
+    },
+    woocommerceConnect: {
+      store: dbWoocommerceConnectStore(t.db),
       appOrigin: "https://app.example.com",
     },
     // The Slack installation also needs the connector sealing key (spec §4.15).

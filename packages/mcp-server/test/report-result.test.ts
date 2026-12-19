@@ -82,6 +82,7 @@ describe("tools/list", () => {
       "list_actions",
       "propose_action",
       "report_result",
+      "undo_action",
     ]);
     const t = tools.find((x) => x.name === "report_result");
     expect(Object.keys((t?.inputSchema as { properties: object }).properties)).toEqual([

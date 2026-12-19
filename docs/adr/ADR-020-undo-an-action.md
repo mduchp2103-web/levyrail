@@ -1,7 +1,9 @@
 # ADR-020 — Undo an action
 
 - Status: **Accepted** on 18/12/2026: the decisions D-u1 to D-u4 of §7 were approved as proposed
-  (levyrail-ops #4, 7835113051). Wave 2, undo.
+  (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) was accepted on 18/12/2026
+  (levyrail-ops #4, 7843798518). Amendments A2 (§9) and A3 (§10) were accepted on 18/12/2026
+  (levyrail-ops #4, 7854460735).
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -200,7 +202,8 @@ unknown outcome is reconciled read-only, and otherwise the undo stays `UNKNOWN` 
 The reverse of a type is a **new registered type** with its own adapter (prepare, plan, verify;
 ADR-006), not a flag on the original type: its payload, its read-back and its receipt differ. A
 reverse type is accepted **only** through the route of §3.5, with `undoes_action_id` set;
-`POST /v1/actions` with a reverse type answers `422 invalid_payload`, code `undo_only_type`. The
+`POST /v1/actions` with a reverse type answers `422 invalid_payload`, code `undo_only_type` (read as
+`detail`, §8). The
 execution mode is the original's (§2.1): a managed original gets a managed undo (Levyrail executes,
 as ADR-007); a delegated original gets a delegated undo (the agent executes with its own credential,
 Levyrail reads back with the org's read-only account; Levyrail never writes to a connector).
@@ -463,3 +466,135 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
   this ADR or of §6 item 1: it gets its own later ADR. Until then such an undo stays live, a second
   undo is refused, and the person reverses by hand in the target system; there is no automatic
   second reverse call (rule 5).
+
+## 8. Amendment A1 (accepted 18/12/2026): the wire form of `undo_only_type`
+
+- Status: **Accepted** on 18/12/2026 (levyrail-ops #4, 7843798518). Raised while writing the
+  contract of §6 item 3 (levyrail-ops #4: C3 7840958714, C4 7841159602).
+- **Why.** §3.1 says `POST /v1/actions` with a reverse type answers "`422 invalid_payload`, code
+  `undo_only_type`", but the API has no place on the wire where a client may read such a code.
+  `invalid_payload` is answered bare, except `account_mismatch` (F1 §5), which is the problem's
+  `detail`, and api-spec §1.7 says clients never branch on `detail`. The closed codes of api-spec
+  §4.11 (`unknown_field`, …) are not on the wire today either; this amendment does not change that.
+- **Decision.** `undo_only_type` is carried the way `account_mismatch` is: `422 invalid_payload`
+  whose `detail` is exactly `undo_only_type`. No new problem code, and no second mechanism
+  (`errors[]` stays for `validation_failed`). Api-spec §1.7 changes in two places:
+  - "Clients branch on `code`, never on `title` or `detail`" gains "except as below";
+  - one sentence: "For `invalid_payload`, a client may branch on `detail` for two values only,
+    `account_mismatch` (F1 §5) and `undo_only_type` (ADR-020 §3.1); every other `detail` of
+    `invalid_payload` is text." Other closed `detail` values named by the spec (such as
+    `wallet_limit_changed` of `action_not_executable`, §4.14) are unchanged.
+- **Reading of this ADR.** §3.1, §3.6 and acceptance test 22 are read as `422 invalid_payload` with
+  `detail` `undo_only_type`.
+- **When.** The refusal is written with the propose route's reverse-type check (§6 item 5). Until
+  then nothing changes on the wire.
+
+## 9. Amendment A2 (accepted 18/12/2026): the time of a Shopify unpublish
+
+- Status: **Accepted** on 18/12/2026 (levyrail-ops #4, 7854460735). Raised by the independent
+  review of §6 item 4 (Shopify), levyrail-ops #4: C3 7845933802, C1 7846219664.
+- **Why (hard rule 6).** §3.2 proves `shopify.unpublish_product` and `shopify.unpublish_article`
+  by `updated_at` after the undo's token. Shopify moves `updated_at` on **any** change of the object
+  (an inventory sync, a variant, tag or metafield edit, an article edit). An object that a person
+  hid before the token, and that any later write touched, would pass as this undo's reversal. The
+  limits paragraph of §3.2 says Shopify does not have limit (d); with `updated_at` it would have a
+  worse one.
+- **Decision.** The read-back of both Shopify reverses needs a time of the unpublish itself, from
+  Shopify's events of that object:
+  - the object, read by id, is unpublished as §3.2 says (`published_at` null; a product also
+    `draft`), and
+  - the **latest** event of that object with verb `unpublished` is **after the undo's token, by
+    the second**. The port reads the object's own events,
+    `GET …/products/{id}/events.json?verb=unpublished` (an article: its own events path, or the
+    shop's `events.json?filter=Article&verb=unpublished` with the port matching `subject_id` and
+    `subject_type` itself; which of the two is the manual check below), with `limit=250`,
+    following the `Link` header to the end, and with no lower time bound, so an event before the
+    token is seen. It gives the latest such time in UTC, or none. A list not read to the end, or a
+    `403`, `429` or `5xx`, is `unknown`, never "no event".
+  - No such event is `unknown` / `no_unpublish_event` (missing evidence: never a pass, never a
+    fail; it covers an event no longer listed, too). The latest event before the token's second is
+    `mismatch` / `object_older_than_token` (a person unpublished it before the undo); one in the
+    token's second is `unknown` / `same_second_as_token`, as F1. `updated_at` is no longer part of
+    the proof.
+  - Events may be listed after a delay. An undo that ends `UNKNOWN` this way is read again only by
+    the read-only reconciliation of ADR-007 §2.4 (`observe_result`), for its bounded time, before it
+    stays `UNKNOWN` for manual review (rule 5); the reverse call is never sent again.
+  - The evidence's `object_id` is `<id>@<event time>`, so the key of §3.2 is
+    `(org_id, "shopify", "<id>@<event time>#undo")`: one unpublish verifies one undo, and the key
+    never equals the original's (`<id>@<published_at>`).
+  - The receipt's connector evidence gains the `error` value `no_unpublish_event` (contract, C3).
+- **To check (manual, before the port goes live, as Webflow's `lastUpdated` in §3.2):** on a
+  development store, that
+  - setting a product's `status` to `draft` emits an `unpublished` event with the product's id (and
+    not only an Online Store unpublication), and that `published_at` becomes null;
+  - hiding an article emits one, and which path lists an article's events;
+  - a later edit of a draft emits no `unpublished` event.
+- **Until then.** Neither Shopify reverse is in a worker registry (C1). If Shopify emits no such
+  event, every correct undo ends `unknown` (fails closed); the stated-limit alternative (a limit
+  "(f)" for an object hidden by a person between the propose read and the token) is then the
+  maintainer's to choose, by another amendment.
+- **Reading of this ADR.** In the §3.2 table, "`updated_at` after the undo's token" of both Shopify
+  rows reads as the event of this amendment, and §3.2's key `"<object_id>#undo"` holds with that
+  `object_id`; the limits paragraph's "(`cms`, Shopify, Notion) do not
+  have this limit" holds for Shopify only with this amendment.
+
+## 10. Amendment A3 (accepted 18/12/2026): the snapshot of a delegated undo
+
+- Status: **Accepted** on 18/12/2026 (levyrail-ops #4, 7854460735). Raised by the independent
+  review of §6 item 2b (`proposeUndo` for a delegated original), plan on levyrail-ops #4 (C1
+  7848787190). The numbering follows A2 (§9).
+- **Why (rule 8).** §2.4 says what an undo's snapshot includes (`undoes_action_id`, the original's
+  snapshot hash, the target's last known state from the original's evidence) but not where. A
+  `cms.unpublish_post` undo has its own snapshot schema (`levyrail.cms_unpublish.v1`), whose fields
+  say it. A delegated undo uses the generic `levyrail.action.v1` snapshot of ADR-006 §2.8, whose
+  rule is that a change of its fields is a new schema id unless an ADR says otherwise, as ADR-012
+  §2.1 did for `vat`.
+- **Decision.** `levyrail.action.v1` gains one optional top-level key, `undo`, present only on an
+  undo, with exactly these fields:
+
+  ```json
+  {
+    "undoes_action_id": "<the original's id, lowercase UUID>",
+    "original_snapshot_hash": "<the original's snapshot hash, lowercase hex SHA-256>",
+    "target_state": {
+      "object_id": "<as in the evidence>",
+      "object_status": "<as in the evidence, or null>"
+    },
+    "summary": "<the proposer's words of §3.5, normalised, or null>"
+  }
+  ```
+
+  - `target_state` is taken from the `connector_read` evidence that made the target known
+    (§2.2 item 5): its `object_id` and its `object_status`, as stored (canonicalised as every
+    snapshot string is). Nothing is read anew (§3.1). The `object_id` already carries the object's
+    version or time: `<id>@<time>` for Notion (F1 §4a.5, F1c §4 item 6), Shopify (F1c §4 item 6)
+    and Webflow (F1b §3); for Slack it is `<channel>:<ts>`, whose `ts` is the message's time.
+  - As `vat`: when absent, the key is absent, never `null`, and every snapshot without it keeps
+    its bytes and hash; a test pins that hash. An extra field anywhere in the block is dropped. A
+    block that is not an object (`null` included), or a field that is missing or malformed, is
+    refused (`invalid_field`).
+  - Only the propose path of an undo (§3.5) sets the key; the generic propose (`POST /v1/actions`)
+    has no input for it, and nothing of a request body reaches it but `summary` (test 21).
+  - **The database refuses a snapshot whose `undo` key does not match its action.** The snapshot
+    builder cannot see the action row, so the check is where both are: at insert into
+    `action_snapshots`, a generic snapshot (its action row's `snapshot_schema` or its content's
+    `schema` is `levyrail.action.v1`, so naming another schema in the content does not leave the
+    rule) carries `undo` exactly when its action's `undoes_action_id` is set, with that same id, and with `original_snapshot_hash` equal to that
+    original's `snapshot_hash`; otherwise `check_violation`. A `cms.unpublish_post` undo keeps its
+    own schema and is not concerned. Acceptance test (two orgs): a forward action's snapshot with
+    an `undo` key, an undo's snapshot without one, and one that names another original or another
+    hash are each refused at insert.
+  - `object_status` is `null` when the evidence's own `object_status` is `null`; that is a valid
+    block. A missing `object_status` or an empty string is `invalid_field`.
+  - `summary` is the request's `summary` (§3.5), normalised as the managed undo's
+    (`levyrail.cms_unpublish.v1`), or `null` when none was sent; it is the only field that comes
+    from the request. `levyrail.action.v1` has no other place for the proposer's words, and they
+    are shown to the approver (§3.1), so they are bound by the hash like the rest. A missing key,
+    an empty string, a string over 500 characters or one with a line break is `invalid_field`.
+  - The block is part of the hash, so the approval is bound to the original and its target
+    (rule 4). It is shown to the approver with the rest of the snapshot.
+  - No new schema id, no receipt change: the receipt carries the snapshot as stored and gains
+    `undoes` as §2.7 and §3.6 already say.
+
+- **When.** Written with §6 item 2b: the snapshot key first (packages/actions-core), then the
+  propose path.

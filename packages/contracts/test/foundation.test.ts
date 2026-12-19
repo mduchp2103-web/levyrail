@@ -212,7 +212,10 @@ describe("CloudEvents envelope", () => {
 describe("Problem details (RFC 9457)", () => {
   it("every code builds a valid problem with its status", () => {
     for (const code of PROBLEM_CODES) {
-      const p = problem(code, { detail: "x" });
+      const p = problem(code, {
+        detail: "x",
+        ...(code === "not_undoable" ? { reason: "is_undo" } : {}),
+      });
       expect(Problem.parse(p)).toEqual(p);
       expect(p.status).toBe(PROBLEMS[code].status);
       expect(p.type).toBe(`https://levyrail.com/problems/${code}`);

@@ -18,6 +18,8 @@ import type { SlackWebhookDeps } from "./routes/slack-webhook.js";
 import type { TelegramWebhookDeps } from "./routes/telegram-webhook.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
 import type { ConnectOAuthDeps } from "./routes/connect-oauth.js";
+import type { WoocommerceConnectStore } from "./woocommerce-connect/flow.js";
+import type { MailchimpNetwork } from "./mailchimp-connect/checks.js";
 import type { SlackInstallDeps, SlackSeal } from "./routes/slack-install.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
 
@@ -179,6 +181,23 @@ export interface ApiDeps {
    * the connector routes' own. Absent → the two routes are not registered (404, as before).
    */
   readonly connectOAuth?: Pick<ConnectOAuthDeps, "providers" | "flows" | "fetch" | "appOrigin">;
+  /**
+   * The WooCommerce connect (spec docs/connectors/woocommerce.md §5, ADR-011c): the flow store and
+   * the dashboard's origin. The session gate, the sealing key and the limits are the app's own.
+   * Absent → the three routes are not registered (404); `main.ts` gives it only when
+   * `LEVYRAIL_WOOCOMMERCE_CONNECT` is `on` and sign-in is configured.
+   */
+  readonly woocommerceConnect?: {
+    readonly store: WoocommerceConnectStore;
+    readonly appOrigin: string;
+  };
+  /**
+   * The Mailchimp connect (spec §6.6g, docs/connectors/mailchimp.md §5): `POST
+   * /v1/connectors/mailchimp/connect`. Absent → the route is not registered (404); `main.ts` gives it
+   * only when `LEVYRAIL_MAILCHIMP_CONNECT` is `on` and sign-in is configured. `network` is for tests of
+   * the account read (a local server, a development CA); `main.ts` never sets it.
+   */
+  readonly mailchimpConnect?: { readonly network?: MailchimpNetwork };
   /**
    * The Slack installation (api-spec §4.15): the app, the store, the call to Slack, the web's
    * origin and the seal of a bot token. The session gate and the sealing key are the connector

@@ -1,9 +1,9 @@
-"""Function-calling tools for an agent: the six tools of the MCP server, for any model that calls
+"""Function-calling tools for an agent: the seven tools of the MCP server, for any model that calls
 functions (docs/integrations/function-calling.md).
 
-``propose_action``, ``check_budget``, ``get_receipt``, ``get_action``, ``list_actions`` and
-``report_result`` are the same tools, with the same input schemas and the same answers, as
-``packages/mcp-server`` (docs/integrations/mcp-server.md).
+``propose_action``, ``check_budget``, ``get_receipt``, ``get_action``, ``list_actions``,
+``report_result`` and ``undo_action`` are the same tools, with the same input schemas and the same
+answers, as ``packages/mcp-server`` (docs/integrations/mcp-server.md).
 ``definitions()`` gives them as JSON Schema; ``anthropic_tools()``, ``openai_tools()`` and
 ``openai_responses_tools()`` wrap them in each API's shape; ``run_tool`` runs one call the model
 made.
@@ -209,7 +209,7 @@ def _failure(e: Exception, key: str | None) -> dict[str, Any]:
             out["retry_after_seconds"] = e.retry_after_seconds
         if e.errors is not None:
             out["errors"] = [{"path": f.path, "message": f.message} for f in e.errors]
-        for name in ("scope", "limit", "held"):
+        for name in ("scope", "limit", "held", "reason"):
             value = getattr(e, name)
             if value is not None:
                 out[name] = value
@@ -244,10 +244,12 @@ def _failure(e: Exception, key: str | None) -> dict[str, Any]:
     }
 
 
-def _decision_note(reply: object) -> str:
+def _decision_note(reply: object, undo: bool = False) -> str:
+    """An undo is never allowed without a person (ADR-020 2.4): for one, ALLOW is no decision."""
     policy = reply.get("policy") if isinstance(reply, dict) else None
     decision = policy.get("decision") if isinstance(policy, dict) else None
-    note = _DECISION_NOTE.get(decision) if isinstance(decision, str) else None
+    known = isinstance(decision, str) and not (undo and decision == "ALLOW")
+    note = _DECISION_NOTE.get(decision) if known and isinstance(decision, str) else None
     return f"A proposal is not permission. {note or _NO_DECISION}"
 
 
@@ -266,9 +268,10 @@ def run_tool(
     server always does; here it is off until you pass the key, which the ``Client`` does not give
     out).
 
-    A ``propose_action`` call is made with one ``Idempotency-Key`` the tool makes. When the outcome
-    is unknown (a timeout), the failure carries that key; call the tool again with the **same
-    arguments and ``idempotency_key`` set to it**, never with a new key (spec 1.8, hard rule 5).
+    A ``propose_action`` or ``undo_action`` call is made with one ``Idempotency-Key`` the tool
+    makes. When the outcome is unknown (a timeout), the failure carries that key; call the tool
+    again with the **same arguments and ``idempotency_key`` set to it**, never with a new key
+    (spec 1.8, hard rule 5).
     """
     result = _run(client, name, arguments)
     if api_key is None:
@@ -372,6 +375,11 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
             # one key per call, made here so an unknown outcome can name it
             key = args.get("idempotency_key") or str(uuid.uuid4())
             reply: Any = client.actions.propose(rest, idempotency_key=key)  # type: ignore[arg-type]
+        elif name == "undo_action":
+            # one key per call, made here so an unknown outcome can name it
+            key = args.get("idempotency_key") or str(uuid.uuid4())
+            undo_body: Any = {"summary": args["summary"]} if "summary" in args else {}
+            reply = client.actions.undo(args["action_id"], undo_body, idempotency_key=key)
         elif name == "check_budget":
             reply = client.budget.get({"currency": args["currency"]} if "currency" in args else {})
         elif name == "get_action":
@@ -392,6 +400,6 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
         return ToolResult("\n".join(lines), True)
     # received: whatever its shape, it is the answer, never a failure (the action may exist)
     lines = [_dumps(reply)]
-    if name == "propose_action":
-        lines.append(_decision_note(reply))
+    if name in ("propose_action", "undo_action"):
+        lines.append(_decision_note(reply, undo=name == "undo_action"))
     return ToolResult("\n".join(lines), False)

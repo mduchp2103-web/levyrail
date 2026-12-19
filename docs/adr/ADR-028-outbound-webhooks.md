@@ -6,10 +6,10 @@
     the code and `render.yaml` use, not `LEVYRAIL_APP_URL`.
   - The sections marked "amended 18/12" (a sandbox action stores no event; kill switch events written
     by the worker, with `kill_switch_events_progress` and `store_kill_switch_events`; AC-E2 narrowed;
-    AC-E5; plan steps 3 and 5) are **Proposed, needs maintainer approval**. They were written after
-    the acceptance above. Slice 2 (the kill switch events) waits for that approval. The sandbox rule is
-    already built in the ledger events (#1738, gated by C4); ADR-014 §2.5 implies it but does not
-    state it, so it is listed here as proposed too.
+    AC-E5; plan steps 3 and 5) are **Accepted** on 18/12/2026 (levyrail-ops #4, 7843229459; the
+    proposal is 7838358915). They were written after the first acceptance above. AC-E2 and plan steps
+    3 and 5 carry no marker in the body; they are accepted as changed by the amendment. The sandbox
+    rule is already built in the ledger events (#1738); ADR-014 §2.5 implies it but does not state it.
 - Date: 2026-12-16
 - Ticket: wave 2 · hard rules 2, 3, 5, 6, 8, 10 and 16
 - Follows:
@@ -27,7 +27,7 @@
   - the event types and the body of §2.2 and §2.3;
   - one migration (§2.5), written by C1: it adds the `unknown` state, closed error codes, the
     claim rules and the reason of a switched-off endpoint. It adds one table,
-    `kill_switch_events_progress` (§2.2, amended 18/12; no tenant data), and the function
+    `kill_switch_events_progress` (§2.2, amended 18/12, accepted; switch and org ids, no other tenant data; RLS with no policy), and the function
     `store_kill_switch_events`.
   - No receipt meaning: a webhook is a notification, never evidence (rule 6) and never a receipt.
 - Gate: `core`, C4 (it holds a secret and makes an outbound call to an address a person typed).
@@ -120,15 +120,15 @@ never subscribed, §2.6), is `400 validation_failed`.
   the mechanism (a trigger on the ledger events, or an explicit call in each writer); the test is
   AC-E2, which covers **every** writer of a transition, so no path is missed. The stored event holds
   ids and states only (§2.3), so a trigger can write it. The one exception is `kill_switch.changed`,
-  which the worker writes from the switch row (below, amended 18/12).
+  which the worker writes from the switch row (below, amended 18/12, accepted).
 - **Only when someone listens.** An outbox event is stored only if the org has at least one active
   endpoint that lists its type, so an org with no endpoint stores nothing. An endpoint made later
   never receives earlier events.
-- **A sandbox action stores no event** (amended 18/12, proposed; ADR-014: nothing outside the account hears of
+- **A sandbox action stores no event** (amended 18/12, accepted; ADR-014: nothing outside the account hears of
   a test, and the body has no field that says it is one). This holds for the four action types and
   for `action.verification_mismatch`.
 - **Kill switch events are written by the worker, from the row, not by the setter** (amended 18/12,
-  proposed).
+  accepted).
   A trigger in the setter would write the outbox rows while the setter holds the switch's gate and
   hold rows; the erasure guard of an outbox insert then takes the org's erasure rows after them, the
   reverse of the order of ADR-010 §2.8 (a deadlock with `erase_account`), and a global switch would
@@ -140,8 +140,11 @@ never subscribed, §2.6), is `400 validation_failed`.
     role only, is **one transaction per call**: it takes the oldest row without a completion mark,
     writes the events of at most `limit` orgs (`limit` is at most 100; the function refuses a larger
     value instead of clamping it),
-    advances that row's progress in the **same transaction**, and returns whether work remains. The
-    worker calls it again until it returns none. A function cannot commit part-way, so each call is
+    advances that row's progress in the **same transaction**, and returns whether it found a change to
+    work on. `false` means "nothing claimable now", not "nothing will ever be left" (a change another
+    worker is claiming, or one whose progress row a concurrent call is creating, can show up on the
+    next call). The worker calls it again until it returns `false`, at most 50 calls per pass (the
+    next poll goes on from the stored cursor), and again on every poll. A function cannot commit part-way, so each call is
     its own short transaction.
   - The progress row (last org written; the completion mark after the last batch) lives in
     `kill_switch_events_progress` (switch id, last org, done). It holds org ids, so RLS is enabled
@@ -155,7 +158,13 @@ never subscribed, §2.6), is `400 validation_failed`.
     `occurred_at` (an endpoint made later never receives an earlier event). Each listening org gets
     one event and its deliveries, in its own rows; an erased org has no active endpoint and stores
     nothing. The event is `INSERT … ON CONFLICT (org_id, id) DO NOTHING`, and delivery rows are
-    written only for an event this call inserted, so a repeat stores nothing.
+    written only for an event this call inserted, so a repeat stores nothing. An endpoint whose
+    transaction began at or before the change's `occurred_at` but committed after the call that
+    covered its org (or after the change was marked complete) gets no event (it was made
+    concurrently with the change); that is not a lost event. The event's `occurred_at`
+    keeps microseconds, so an `off` and an `on` within one millisecond stay distinct (see
+    `unlock_account` below); a receiver parses `occurred_at` as a time and does not compare it as a
+    string, because the other types carry milliseconds.
   - Lock order: each org's erasure pass comes first (ADR-010 §2.8), orgs in ascending `org_id`, and
     the function takes no `kill_switch_locks` row (neither gate nor hold), so it never holds a
     kill-switch row before an erasure row.
@@ -164,8 +173,8 @@ never subscribed, §2.6), is `400 validation_failed`.
     `off` row and an `on` row, writes them with distinct, ordered times.
   - The key switch of a **sandbox** key sends no event (ADR-014: nothing outside the account hears
     of a test); the other scopes do.
-  - Storing starts within one worker poll interval of the change and runs in batches of at most 100
-    orgs until done; the stop of dispatch is not delayed (it is the setter's own effect). This is rule 3 met by the row: the unmarked row is
+  - Storing starts at the next worker poll, after any older change that is still being written, and
+    runs in batches of at most 100 orgs, at most 50 batches per poll, until done; the stop of dispatch is not delayed (it is the setter's own effect). This is rule 3 met by the row: the unmarked row is
     the job, committed with the change, and no event is lost. The event id carries the org id
     (§2.2's table), so a receiver that serves two orgs, an agency's endpoints for example, gets two
     distinct `webhook-id`s for one global switch and a repeat-dropping receiver keeps both. The org
@@ -449,7 +458,7 @@ A test names the case it covers. Every database, worker or route test uses two o
 - **AC-E4, one receiver, two orgs.** A global kill switch reaching org A and org B, whose
   endpoints have the same URL, gives two deliveries with two distinct `webhook-id`s
   (`kill_switch:<id>:<org A>` and `…:<org B>`); no body or header of one holds the other's org id.
-- **AC-E5, the setter stays fast and ordered (amended 18/12, proposed).** A global switch with many orgs that
+- **AC-E5, the setter stays fast and ordered (amended 18/12, accepted).** A global switch with many orgs that
   have a listening endpoint takes as long to set as with none (the setter writes no outbox row); a
   setter racing `erase_account` on the same org neither deadlocks nor waits for the outbox, and an
   erased org stores nothing; a worker pass interrupted after one batch resumes at the next org and
