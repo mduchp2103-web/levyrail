@@ -64,3 +64,11 @@ export function parseTime(v: unknown): number {
 
 /** True when `v` is a time `parseTime` reads. */
 export const isTime = (v: unknown): v is string => Number.isFinite(parseTime(v));
+
+/** Shopify's product statuses (F1c §4, ADR-020 §3.2); any other value is a broken answer. Only `active` is live. */
+export const SHOPIFY_PRODUCT_STATUS: readonly string[] = [
+  "active",
+  "draft",
+  "archived",
+  "unlisted",
+];
