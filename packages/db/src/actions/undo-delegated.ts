@@ -35,12 +35,6 @@ type Action = typeof actions.$inferSelect;
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// The shapes `slack.delete_message` accepts. Copies (packages/db cannot import the connectors) of
-// `CHANNEL`/`SLACK_TS` in packages/connectors-verified/src/slack-delete-message.ts and of the
-// worker's checks in apps/worker/src/verify/connector-read.ts: defence in depth, as the reverse's
-// `prepare` refuses the same shapes (also `no_known_target`).
-const SLACK_CHANNEL = /^[CGD][A-Z0-9]{8,20}$/;
-const SLACK_TS = /^[1-9][0-9]{9}\.[0-9]{6}$/;
 
 /** The original's target as its latest verification's independent read named it (§2.2 item 5). */
 export interface DelegatedTarget {
@@ -68,25 +62,6 @@ const REVERSES: Readonly<
       if (!UUID.test(page) || t.objectStatus !== "active") return null;
       return {
         page_id: page,
-        ...(typeof p["account"] === "string" ? { account: p["account"] } : {}),
-      };
-    },
-  },
-  // ADR-020 §3.1 table: `channel` and `ts` from the evidence, whose `object_id` is `<channel>:<ts>`
-  // (§3.6); the evidence of a post names no status. The channel is also the one the original's own
-  // snapshot named: a read that cites another channel is no known target.
-  "slack.post_message": {
-    type: "slack.delete_message",
-    payload: (t, p) => {
-      const parts = t.objectId.split(":");
-      const [channel, ts] = parts;
-      if (parts.length !== 2 || channel === undefined || ts === undefined) return null;
-      if (!SLACK_CHANNEL.test(channel) || !SLACK_TS.test(ts) || p["channel"] !== channel)
-        return null;
-      if (t.objectStatus !== null) return null;
-      return {
-        channel,
-        ts,
         ...(typeof p["account"] === "string" ? { account: p["account"] } : {}),
       };
     },
@@ -121,8 +96,7 @@ export async function readDelegatedTarget(
   const ev = rows[0].evidence;
   if (!isObj(ev) || ev["verdict"] !== "pass") return null;
   const id = ev["object_id"];
-  // A read whose evidence names no status (a Slack post) has none: null, as an explicit null.
-  const status = ev["object_status"] ?? null;
+  const status = ev["object_status"];
   if (typeof id !== "string" || id === "") return null;
   if (status !== null && (typeof status !== "string" || status === "")) return null;
   return { objectId: id, objectStatus: status };
