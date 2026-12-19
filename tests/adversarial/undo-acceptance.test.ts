@@ -1,41 +1,30 @@
 import { describe, it } from "vitest";
 
-// ADR-020 §§2, 3.5, 3.6, 5 and 7. Activate route cases only on implemented OpenAPI.
-describe("undo authorization and tenant scope", () => {
-  it.todo("lets an agent propose an undo for its own reversible action");
+// ADR-020 §§2, 3.5 and 3.6 already have runnable coverage on the implemented undo route:
+// apps/api/test/undo-route.pg.test.ts and apps/api/test/undo-route-delegated.pg.test.ts.
+// tests/contract/undo-contract.test.ts covers the request body. packages/db/test/undo-original.pg.test.ts
+// covers the live-undo constraint, including an unconfirmed verification, and the approval policy.
+// packages/db/test/undo-dispatch.pg.test.ts covers read-only reconciliation after an unknown outcome.
+describe("undo integration still pending (ADR-020)", () => {
   it.todo(
-    "returns the same 404 for another agent's action in the same org, an action in a different org, and a nonexistent ID",
+    "ADR-020 §§2.1 and 2.6 leaves both organizations' action, budget and receipt unchanged after a refused cross-organization undo when the shared snapshot fixture is available",
   );
-  it.todo("prevents a cross-tenant undo from changing either tenant's action, budget, or receipt");
-  it.todo("lets a session approver or human key undo a managed cms.unpublish_post target");
   it.todo(
-    "refuses a session approver or human key undo on a delegated action with 409 not_undoable and agent_must_propose",
+    "ADR-020 §7 D-u3 records a human proposer's self-approval in the action view when the approval and action view fixture is shared",
   );
-});
-
-describe("undo request and idempotency", () => {
-  it.todo("accepts an empty object or a one-line summary of 1–500 characters");
   it.todo(
-    "returns 400 for unknown fields, wrong types, blank or multiline summaries, and an overlong summary",
+    "ADR-020 §§2.3 and 2.5 refuses a second undo after unconfirmed verification without dispatching another reversal when the API and worker lifecycle fixture is shared",
   );
-  it.todo("requires Idempotency-Key and refuses the user: prefix for an agent key");
-  it.todo("returns the same result for a repeat of the same key and body");
-  it.todo("returns 409 idempotency_key_mismatch for the same key with a different body");
-  it.todo("returns 409 undo_exists for two distinct keys against an original with a live undo");
-});
-
-describe("undo approval and execution", () => {
-  it.todo("requires approval even under a matching ALLOW policy");
-  it.todo("blocks undo under each of kill switch, exhausted budget, and policy DENY");
-  it.todo("lets a human proposer self-approve and records that fact in the action view");
   it.todo(
-    "keeps an executed undo live after FAILED or UNKNOWN verification, refuses a second undo, and never triggers another reversal",
+    "ADR-020 §§2.7 and 3.6 signs undo receipts as levyrail.signed_receipt.v2 with undoes, without undone_by, when the v2 signer ships",
   );
-});
-
-describe("undo receipt signing", () => {
-  it.todo("signs undo receipts as levyrail.signed_receipt.v2 with undoes and without undone_by");
-  it.todo("preserves the v1 schema and canonical bytes for every other receipt");
-  it.todo("verifies signed v1 and v2 receipts offline in TypeScript and Python");
-  it.todo("returns the specified unsupported-schema verdict when a v1-only verifier checks v2");
+  it.todo(
+    "ADR-020 §2.7 preserves the schema and canonical bytes of v1 receipts when the v2 signer ships",
+  );
+  it.todo(
+    "ADR-020 §3.6 verifies signed v1 and v2 receipts offline in TypeScript and Python when both SDKs support v2",
+  );
+  it.todo(
+    "ADR-020 §3.6 returns the specified unsupported-schema verdict from a v1-only verifier when a signed v2 fixture is published",
+  );
 });
