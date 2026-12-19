@@ -612,7 +612,7 @@ class _ActionReceiptV1VerificationResultsOption3EvidenceRequired(TypedDict):
     properties_checked: str | None
     failed: Literal["wrong_parent", "status", "currency", "amount", "object_older_than_token", "object_reused", "text", "properties", "title", "author", "unrecognised"] | None
     matched_by: Literal["reported", "search"] | None
-    error: Literal["no_credential", "provider_unavailable", "read_failed", "account_mismatch", "invalid_plan", "list_truncated", "read_truncated", "page_not_found", "pending", "ambiguous", "no_match", "reported_not_in_payment", "reported_not_in_channel", "same_second_as_token", "item_not_found", "not_published", "malformed", "reported_missing", "scope_missing", "clock_skew", "credential_can_write", "unrecognised"] | None
+    error: Literal["no_credential", "provider_unavailable", "read_failed", "account_mismatch", "invalid_plan", "list_truncated", "read_truncated", "page_not_found", "pending", "ambiguous", "no_match", "reported_not_in_payment", "reported_not_in_channel", "same_second_as_token", "item_not_found", "not_published", "malformed", "reported_missing", "scope_missing", "clock_skew", "no_unpublish_event", "credential_can_write", "unrecognised"] | None
 
 class _ActionReceiptV1VerificationResultsOption3EvidenceOptional(TypedDict, total=False):
     submitted_at: str | None
@@ -917,7 +917,7 @@ class ActionStatusV1Status(TypedDict):
     execution: Literal["NOT_STARTED", "QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"]
     verification: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
 
-class _ActionStatusV1Required(TypedDict):
+class ActionStatusV1(TypedDict):
     action_id: str
     type: str
     execution_mode: Literal["managed", "delegated"]
@@ -930,14 +930,9 @@ class _ActionStatusV1Required(TypedDict):
     snapshot_hash: str
     expires_at: str
     closed_at: str | None
-
-class _ActionStatusV1Optional(TypedDict, total=False):
     undoes: str | None
     undo: str | None
     undone_by: str | None
-
-class ActionStatusV1(_ActionStatusV1Required, _ActionStatusV1Optional):
-    pass
 
 class MoneyAmountV1Option0Exact(TypedDict):
     num: str

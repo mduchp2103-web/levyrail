@@ -13,6 +13,8 @@ import {
   searchConsoleSubmitSitemapAdapter,
   shopifyPublishArticleAdapter,
   shopifyPublishProductAdapter,
+  shopifyUnpublishArticleAdapter,
+  shopifyUnpublishProductAdapter,
   shopifyRefundAdapter,
   slackDeleteMessageAdapter,
   slackPostMessageAdapter,
@@ -211,6 +213,8 @@ describe("the contract and the adapters name the same types", () => {
       [slackDeleteMessageAdapter, "slack"],
       [shopifyPublishProductAdapter, "shopify"],
       [shopifyPublishArticleAdapter, "shopify"],
+      [shopifyUnpublishProductAdapter, "shopify"],
+      [shopifyUnpublishArticleAdapter, "shopify"],
       [woocommerceRefundOrderAdapter, "woocommerce"],
       [woocommerceCreateProductAdapter, "woocommerce"],
     ] as const;

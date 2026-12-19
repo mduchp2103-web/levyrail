@@ -14,6 +14,7 @@ export * from "./notion-create-page.js";
 export * from "./notion-archive-page.js";
 export * from "./slack-delete-message.js";
 export * from "./shopify-publish-content.js";
+export * from "./shopify-unpublish-content.js";
 export * from "./bluesky-publish-post.js";
 export * from "./teams-post-message.js";
 export * from "./mailchimp-create-campaign.js";
