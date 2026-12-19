@@ -34,6 +34,7 @@ import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse, sendProblem } from "../problems.js";
 import { DEFAULT_DAILY_ACTIONS, notFound, parseBody } from "./actions.js";
+import { DEFAULT_REGISTRY } from "./delegated.js";
 
 /** The offer of an undo lasts as long as the longest forward proposal may ask (spec §4.1). */
 export const UNDO_OFFER_MS = 7 * 24 * 3_600_000;
@@ -161,6 +162,9 @@ export function registerUndoRoute(app: Hono<Env>, deps: ApiDeps): void {
                 expiresAt: new Date(t.getTime() + UNDO_OFFER_MS),
                 maxExpiresAt: new Date(t.getTime() + UNDO_OFFER_MS),
                 dailyActionLimit,
+                // The reverse of a delegated original comes from the API's registry, as on
+                // `POST /v1/actions` (ADR-020 §3.1): without it every delegated type has no undo.
+                registry: deps.registry ?? DEFAULT_REGISTRY,
               },
               t,
             );
