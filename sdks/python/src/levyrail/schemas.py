@@ -917,7 +917,7 @@ class ActionStatusV1Status(TypedDict):
     execution: Literal["NOT_STARTED", "QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"]
     verification: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
 
-class _ActionStatusV1Required(TypedDict):
+class ActionStatusV1(TypedDict):
     action_id: str
     type: str
     execution_mode: Literal["managed", "delegated"]
@@ -930,14 +930,9 @@ class _ActionStatusV1Required(TypedDict):
     snapshot_hash: str
     expires_at: str
     closed_at: str | None
-
-class _ActionStatusV1Optional(TypedDict, total=False):
     undoes: str | None
     undo: str | None
     undone_by: str | None
-
-class ActionStatusV1(_ActionStatusV1Required, _ActionStatusV1Optional):
-    pass
 
 class MoneyAmountV1Option0Exact(TypedDict):
     num: str

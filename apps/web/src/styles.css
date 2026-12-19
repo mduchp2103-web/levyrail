@@ -792,7 +792,14 @@ main.auth-card {
   align-items: center;
   justify-content: center;
   background: var(--bg);
-  animation: splash-out 0.4s ease-in 1.7s forwards;
+  /* At most 4 s: gone by then even if the app never says its page is painted (splash.ts). */
+  animation: splash-out 0.15s linear 3.85s forwards;
+}
+/* The first page has painted and the logo is drawn (splash.ts): fade now, opacity only. Its own
+   keyframes: with the same name the browser would keep the running animation's start time, and
+   the fade, long past, would end at once without being seen. */
+html.splash-end #splash {
+  animation: splash-end 0.15s linear forwards;
 }
 html.no-splash #splash {
   display: none;
@@ -846,10 +853,19 @@ html.no-splash #splash {
     visibility: hidden;
   }
 }
+@keyframes splash-end {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
 /* No motion asked: the logo stands still, then the splash goes without a fade. */
 @media (prefers-reduced-motion: reduce) {
   #splash {
-    animation: splash-out 0s linear 0.8s forwards;
+    animation: splash-out 0s linear 4s forwards;
+  }
+  html.splash-end #splash {
+    animation: splash-end 0s linear forwards;
   }
   #splash .rails path,
   #splash .sleepers path {
