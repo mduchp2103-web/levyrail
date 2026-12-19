@@ -538,6 +538,17 @@ async function read(
         );
         if (body.ok !== true || !Array.isArray(body.messages) || body.is_limited === true)
           throw new Unavailable("read_failed");
+        // With `limit=1`, an empty list that says more exists contradicts itself, and more than one
+        // message is not the read asked for: either is a broken answer, never an absence.
+        const cursor = isObj(body.response_metadata)
+          ? body.response_metadata.next_cursor
+          : undefined;
+        if (
+          body.messages.length > 1 ||
+          (body.messages.length === 0 &&
+            (body.has_more === true || (typeof cursor === "string" && cursor !== "")))
+        )
+          throw new Unavailable("read_failed");
         const objects = body.messages.map((m) => {
           const at = isObj(m) ? str(m.ts) : null;
           if (!isObj(m) || at === null || !SLACK_TS.test(at)) throw new Unavailable("read_failed");

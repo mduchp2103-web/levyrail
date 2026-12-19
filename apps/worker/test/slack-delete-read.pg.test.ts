@@ -101,7 +101,7 @@ describePg("connector_read: slack.delete_message read-back (real Postgres, fake 
   });
   const answer = (messages: unknown[], over: Record<string, unknown> = {}): Answer => ({
     status: 200,
-    json: { ok: true, messages, has_more: true, ...over },
+    json: { ok: true, messages, has_more: false, ...over },
   });
 
   beforeAll(async () => {
@@ -170,6 +170,14 @@ describePg("connector_read: slack.delete_message read-back (real Postgres, fake 
     expect(await outcome(answer([]))).toBe("ok");
     expect(await outcome(answer([], { is_limited: true }))).toBe("read_failed");
     expect(await outcome(answer([], { is_limited: false }))).toBe("ok");
+    // An older message with more behind it is normal; an empty list that says more exists is not.
+    expect(await outcome(answer([message("1780000000.000099")], { has_more: true }))).toBe("ok");
+    expect(await outcome(answer([], { has_more: true }))).toBe("read_failed");
+    expect(await outcome(answer([], { response_metadata: { next_cursor: "bmV4dA==" } }))).toBe("read_failed"); // prettier-ignore
+    expect(await outcome(answer([], { response_metadata: { next_cursor: "" } }))).toBe("ok");
+    expect(await outcome(answer([message(TS), message("1780000000.000099")]))).toBe("read_failed");
+    expect(await outcome({ status: 404, json: {} })).toBe("read_failed");
+    expect(await outcome({ status: 200, json: [] })).toBe("read_failed");
     expect(await outcome({ status: 200, json: { ok: false, error: "not_in_channel" } })).toBe("read_failed"); // prettier-ignore
     expect(await outcome({ status: 200, json: { ok: true } })).toBe("read_failed");
     expect(await outcome({ status: 200, json: { ok: "true", messages: [] } })).toBe("read_failed");
