@@ -287,6 +287,32 @@ describePg("signed receipts — the worker's job, wired, two tenants (ADR-018a �
     ])
       expect(text).not.toContain(x);
   };
+  /**
+   * ADR-018 §5 (with `untrusted_from`, amended by ADR-023 §4.3): a served key set holds `issuer` and
+   * `keys` only, and each key exactly these public members: never a private member (`d`, or
+   * RSA-style `p`, `q`, `dp`…), never more.
+   */
+  const JWK_MEMBERS = [
+    "activated_at",
+    "alg",
+    "created_at",
+    "crv",
+    "kid",
+    "kty",
+    "retired_at",
+    "revoked_at",
+    "status",
+    "untrusted_from",
+    "use",
+    "x",
+  ];
+  const publicOnly = (jwks: unknown, k: Key) => {
+    const set = jwks as { keys?: unknown };
+    expect(Object.keys(jwks as object).sort()).toEqual(["issuer", "keys"]);
+    expect(Array.isArray(set.keys)).toBe(true);
+    for (const key of set.keys as object[]) expect(Object.keys(key).sort()).toEqual(JWK_MEMBERS);
+    keyFree([JSON.stringify(jwks)], k);
+  };
   const drifts = (lines: readonly string[]) => lines.filter((l) => l.startsWith("receipt_drift"));
   const jobRow = async (id: string) =>
     (
@@ -354,6 +380,18 @@ describePg("signed receipts — the worker's job, wired, two tenants (ADR-018a �
     keyFree(lines, k);
     // The saved key set the later cases use has the route's shape for the same keys.
     expect(jwks).toMatchObject(await savedJwks(k.iss));
+    // The served set is public only, and the check itself refuses a set with one private member.
+    publicOnly(jwks, k);
+    const keys = (jwks as { keys: object[] }).keys;
+    const withD = { ...(jwks as object), keys: [{ ...keys[0], d: "AAAA" }, ...keys.slice(1)] };
+    expect(() => {
+      publicOnly(withD, k);
+    }).toThrow();
+    const seed = Buffer.from(k.b64, "base64").subarray(16).toString("base64url");
+    const leaked = { ...(jwks as object), keys: [{ ...keys[0], kid: seed }, ...keys.slice(1)] };
+    expect(() => {
+      publicOnly(leaked, k);
+    }).toThrow();
   });
 
   it("f: a key revoked while the worker runs: the record is refused (receipt_key_unusable), signing turns off, both tenants' jobs wait an hour, nothing is signed, and both receipts say signatures [] not_signed_yet", async () => {
