@@ -103,6 +103,11 @@ The selected release is `a145e8ff`. Main `779f4ab4` adds the ADR-020 acceptance 
 - **x402.** The [shared chain verdict suite](../../packages/connectors-verified/test/chain-shared.test.ts), Base, Solana and Builder Code suites passed 171 fake-provider cases on `a145e8ff`. C3 still needs an integrated local routing and cumulative-budget run to check concurrent decisions and the mainnet-off boundary.
 - **Undo.** At `31bbf3ea`, the [session](../../apps/api/test/undo-route.pg.test.ts) and [delegated](../../apps/api/test/undo-route-delegated.pg.test.ts) PostgreSQL route suites passed 21 cases. Four DB lifecycle suites passed 25 cases, and the local MCP undo suite passed nine. C2 can enable the shared lifecycle and state assertions once a combined fixture exists. C3 can enable the v2 receipt cases once the signer and both offline verifiers support v2. The remaining risk is drift between route, worker and receipt behavior.
 
+The evening check on `f2ddcb70` found the same OpenAPI operations.
+
+- **Wired signing.** The [worker and receipt suite](../../tests/critical/receipt-signing-wired.test.ts) and [keys route suite](../../apps/api/test/receipt-keys.pg.test.ts) passed all 11 PostgreSQL 17 cases in 6.07 seconds. The wired suite covers two organizations, worker re-signing, receipt projection, offline verdicts, and the public JWKS field set. C2 and C3 still need full worker restart and revoked-key publication evidence.
+- **Exports and daily quota configuration.** [CSV serialization](../../apps/api/test/report-csv.test.ts), [slowdown response](../../apps/api/test/report-export-retry.test.ts) and [quota configuration](../../apps/api/test/auth/free-daily-actions-config.test.ts) passed all 25 cases in 5.85 seconds. C2 still needs the database-backed row ceiling and concurrent API/worker quota runs.
+
 ## Brief 62 audit coverage · 14/12/2026
 
 Baseline `b05f291d`. Entries marked pending require an implemented interface and runtime evidence. Keep unpublished findings in the private channel described in the review checklist.
