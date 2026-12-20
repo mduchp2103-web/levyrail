@@ -1,6 +1,6 @@
 # Codex test handover
 
-This snapshot includes checks through 20 December on main `779f4ab4`. The final refresh is due 22 December. The [test matrix](test-matrix.md) is the map from acceptance requirements to evidence and audit risks.
+This snapshot includes checks through 20 December on main `f2ddcb70`. The final refresh is due 22 December. The [test matrix](test-matrix.md) is the map from acceptance requirements to evidence and audit risks.
 
 ## Run the suites
 
@@ -44,6 +44,12 @@ The morning OpenAPI scan found 73 implemented, five planned and one internal ope
 
 ```sh
 pnpm --filter @levyrail/adversarial test api-approval-binding.test.ts anomaly-kill-switch.test.ts receipt-signing-config-contract.test.ts undo-acceptance.test.ts --maxWorkers=1
+```
+
+The evening scan on `f2ddcb70` found the same OpenAPI operations. The newly merged [wired signing suite](../../tests/critical/receipt-signing-wired.test.ts) covers two organizations, worker signing and re-signing, receipt projections, offline verdicts, and the public JWKS field set. It and the [keys route suite](../../apps/api/test/receipt-keys.pg.test.ts) passed all 11 tests in 6.07 seconds on disposable PostgreSQL 17 UTF-8. The wired test uses saved public key rows for revoked-key verdicts. The worker restart and revoked-key publication checks remain separate coverage items.
+
+```sh
+pnpm exec vitest run tests/critical/receipt-signing-wired.test.ts apps/api/test/receipt-keys.pg.test.ts --maxWorkers=1
 ```
 
 ## Pending cases and activation areas
