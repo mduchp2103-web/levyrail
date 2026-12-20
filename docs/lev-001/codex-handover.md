@@ -1,6 +1,6 @@
 # Codex test handover
 
-This snapshot records the 18 December checks. The final refresh is due 22 December. The [test matrix](test-matrix.md) is the map from acceptance requirements to evidence and audit risks.
+This snapshot includes checks through 20 December on main `779f4ab4`. The final refresh is due 22 December. The [test matrix](test-matrix.md) is the map from acceptance requirements to evidence and audit risks.
 
 ## Run the suites
 
@@ -40,6 +40,12 @@ For connector tests, follow the [repository connector template](../connectors/TE
 
 At `a145e8ff`, the fake-RPC chain suites passed 171 cases, covering Base, Solana, shared verdicts and Builder Code. Run `pnpm --filter @levyrail/connectors-verified exec vitest run test/chain-evm-base.test.ts test/chain-solana.test.ts test/chain-shared.test.ts test/chain-builder-code.test.ts`. The loopback and fake provider suites do not supply evidence about live providers.
 
+The morning OpenAPI scan found 73 implemented, five planned and one internal operation. The OpenAPI blob is identical on main `779f4ab4` and the selected release `a145e8ff`. The local PostgreSQL 17 run below passed seven tests in 8.71 seconds and collected all seven undo TODOs.
+
+```sh
+pnpm --filter @levyrail/adversarial test api-approval-binding.test.ts anomaly-kill-switch.test.ts receipt-signing-config-contract.test.ts undo-acceptance.test.ts --maxWorkers=1
+```
+
 ## Pending cases and activation areas
 
 The names below refer to files under `tests/adversarial/`. For a pending branch, read the commit and OpenAPI before enabling a test. Keep test-only changes on the authorized paths. On the confirmed release commit `a145e8ff`, Mailchimp connect, member routes and plan reservations remain planned.
@@ -57,9 +63,9 @@ The names below refer to files under `tests/adversarial/`. For a pending branch,
 | `wave2-connector-contract.test.ts`                            | The current scope draft is on `codex/lev-11-connectors`. Activate group B as each connector ships. Google Sheets/Docs/Drive, Xero, LinkedIn, X and Facebook are post-launch. KSeF and QuickBooks are out of launch scope.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Connector contracts and adapters   |
 | `verified-badge-contract.test.ts`                             | #1262 is merged. The pending suite is on `codex/lev-10-verified-badge-contract`. Activate public receipt and publication-withdrawal checks against the implemented interface.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Web and API contract               |
 
-On `a145e8ff`, the remote MCP OAuth suite has 23 `it.todo` cases and the VAT input suite has one. Signed receipt contracts have two, and the end-to-end signing suite has one pending publication of revoked-key metadata. The two anchoring suites have 11 pending cases together. The webhook configuration suite has five. The undo branch adds seven integration cases pending shared lifecycle fixtures or v2 receipt support. Each source file lists the cases to enable.
+On `a145e8ff`, the remote MCP OAuth suite has 23 `it.todo` cases and the VAT input suite has one. Signed receipt contracts have two, and the end-to-end signing suite has one pending publication of revoked-key metadata. The two anchoring suites have 11 pending cases together. The webhook configuration suite has five. On main `779f4ab4`, [`undo-acceptance.test.ts`](../../tests/adversarial/undo-acceptance.test.ts) has seven integration cases. C2 can enable the organization-state, self-approval and single-dispatch cases when the shared API/worker lifecycle fixtures exist. C3 can enable the four receipt cases when v2 signing and the matching offline SDK fixtures are available. Each source file lists the cases to enable.
 
-Previously prepared `agency-sibling-boundary.test.ts`, `sealed-cms-integrity.test.ts` and `login-mail-failure-quota.test.ts` are on their Codex branches, with the run evidence linked in the matrix. The Claude MCP smoke follow-up is on `codex/lev-9-mcp-example`. Check the merge state before carrying them forward.
+The prepared `agency-sibling-boundary.test.ts` remains on `codex/lev-10-agency-sibling-boundary`. Use the matrix for earlier sealed-CMS and login-mail test evidence. The Claude MCP smoke follow-up is on `codex/lev-9-mcp-example`. Check the merge state before carrying them forward.
 
 ## Fixture notes
 
