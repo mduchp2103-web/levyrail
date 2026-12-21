@@ -12,6 +12,8 @@ import {
 } from "./connectors.js";
 import { EmptyState } from "./EmptyState.js";
 import { refocus } from "./focus.js";
+import { MailchimpConnect } from "./MailchimpConnect.js";
+import type { MailchimpConnectApi } from "./mailchimp-connect.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { Badge } from "./ui/Badge.js";
 import { buttonClass } from "./ui/Button.js";
@@ -98,7 +100,7 @@ export function Connectors({
   owner,
   open = openPage,
 }: {
-  api: ConnectorsApi;
+  api: ConnectorsApi & Partial<MailchimpConnectApi>;
   /** The session that reads the address after a connect (`connectResultOwner`): its result is not shown to another. */
   owner: object;
   /** Tests pass their own; the browser leaves for the address. */
@@ -320,6 +322,13 @@ export function Connectors({
             </button>
           </form>
         </Card>
+        {v.load === "ready" && (
+          <MailchimpConnect
+            connect={api.connectMailchimp}
+            accounts={v.accounts}
+            onSettled={() => void reload()}
+          />
+        )}
       </div>
       <h2>Connected accounts</h2>
       {toConfirm !== undefined && (

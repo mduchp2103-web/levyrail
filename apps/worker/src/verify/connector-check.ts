@@ -15,6 +15,8 @@ import {
   judgeSearchConsoleSitemap,
   judgeShopifyContent,
   judgeShopifyRefund,
+  judgeShopifyUnpublished,
+  judgeSlackDeletedMessage,
   judgeSlackMessage,
   judgeStripeRefund,
   judgeTeamsMessage,
@@ -48,17 +50,20 @@ const providerOf = (params: unknown): Provider | null => {
 /**
  * The F1c plans (a page the agent created; a product or article it published) share their
  * provider with an F1 plan and differ in shape: a Notion plan with a `parent`, a Shopify plan
- * with a `kind`. A WooCommerce product plan has a `slug`, a refund plan an `order`
+ * with a `kind` (and a `handle`; an undo's plan has an `id` instead). A WooCommerce product plan has a `slug`, a refund plan an `order`
  * (docs/connectors/woocommerce.md §3). Plans are written by the adapters' `verification_plan`,
  * never by a payload.
  */
 const f1c = (
   provider: Provider | null,
   params: unknown,
-): "created_page" | "content" | "product_by_slug" | null => {
+): "created_page" | "content" | "content_state" | "product_by_slug" | null => {
   const p = params as Record<string, unknown>;
   if (provider === "notion" && Object.hasOwn(p, "parent")) return "created_page";
-  if (provider === "shopify" && Object.hasOwn(p, "kind")) return "content";
+  // An undo's read-back (ADR-020 §3.2, A2) names the object by `id`; a publish names a `handle`.
+  // Each judge refuses the other's plan as `invalid_plan`.
+  if (provider === "shopify" && Object.hasOwn(p, "kind"))
+    return Object.hasOwn(p, "id") && !Object.hasOwn(p, "handle") ? "content_state" : "content";
   if (provider === "woocommerce" && Object.hasOwn(p, "slug")) return "product_by_slug";
   return null;
 };
@@ -76,13 +81,26 @@ const archivePlan = (params: unknown): boolean => {
   );
 };
 
+/**
+ * A Slack plan with a `ts` and no `text_sha256`: the read-back of `slack.delete_message` (ADR-020
+ * §3.2), the message at that `ts`. `slack.post_message`'s plan has a text hash and no `ts`; each
+ * judge refuses the other's plan as `invalid_plan`.
+ */
+const messageAtPlan = (params: unknown): boolean => {
+  const p = params as Record<string, unknown>;
+  return Object.hasOwn(p, "ts") && !Object.hasOwn(p, "text_sha256");
+};
+
 /** The request a plan's params ask for, or null when they name no provider this worker reads. */
 export function connectorRequest(params: unknown, actionId: string): ConnectorReadRequest | null {
   const provider = providerOf(params);
   if (provider === null) return null;
   return {
     provider,
-    operation: f1c(provider, params) ?? OPERATION[provider],
+    operation:
+      provider === "slack" && messageAtPlan(params)
+        ? "message_at"
+        : (f1c(provider, params) ?? OPERATION[provider]),
     params,
     action_id: actionId,
   } as ConnectorReadRequest;
@@ -97,6 +115,8 @@ export function judgeConnectorRead(
   // `notion.archive_page` (ADR-020 §3.2): the same page read as `notion.update_page`, told apart by
   // its plan naming no property (`notion.update_page` names at least one); each judge refuses the
   // other's plan as `invalid_plan`.
+  if (provider === "slack" && messageAtPlan(params))
+    return judgeSlackDeletedMessage(params, read as Parameters<typeof judgeSlackDeletedMessage>[1]);
   if (provider === "notion" && archivePlan(params))
     return judgeNotionArchivedPage(params, read as Parameters<typeof judgeNotionArchivedPage>[1]);
   const content = f1c(provider, params);
@@ -104,6 +124,8 @@ export function judgeConnectorRead(
     return judgeNotionCreatedPage(params, read as Parameters<typeof judgeNotionCreatedPage>[1]);
   if (content === "content")
     return judgeShopifyContent(params, read as Parameters<typeof judgeShopifyContent>[1]);
+  if (content === "content_state")
+    return judgeShopifyUnpublished(params, read as Parameters<typeof judgeShopifyUnpublished>[1]);
   if (content === "product_by_slug")
     return judgeWooProduct(params, read as Parameters<typeof judgeWooProduct>[1]);
   switch (provider) {

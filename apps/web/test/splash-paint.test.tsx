@@ -205,14 +205,14 @@ describe("in the app", () => {
       expect(root.classList.contains("splash-end")).toBe(false);
       answer();
       await screen.findByRole("heading", { level: 1, name: "Approvals" });
-      frame();
-      frame();
-      // The test process has run for more than 1.4 s of performance.now(), or waits it out.
+      // The effect that asks for the frames may run after the heading is found: run the frames
+      // on every check, until the class is set (the drawing wait is at most 1.4 s after that).
       await waitFor(
         () => {
+          frame();
           expect(root.classList.contains("splash-end")).toBe(true);
         },
-        { timeout: DRAWN_MS + 500 },
+        { timeout: DRAWN_MS + 2000 },
       );
     },
   );

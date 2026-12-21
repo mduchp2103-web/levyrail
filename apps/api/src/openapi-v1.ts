@@ -183,6 +183,7 @@ const REQUESTS = {
   ConnectorOAuthStartRequest: api.ConnectorOAuthStartRequest,
   WoocommerceConnectStartRequest: api.WoocommerceConnectStartRequest,
   WoocommerceConnectCallback: api.WoocommerceConnectCallback,
+  MailchimpConnectRequest: api.MailchimpConnectRequest,
   CreateChatLinkRequest: api.CreateChatLinkRequest,
   PutNotificationSettingsRequest: api.PutNotificationSettingsRequest,
   PutReportBrandingRequest: api.PutReportBrandingRequest,
@@ -841,7 +842,7 @@ const DEFS: readonly Def[] = [
       "409":
         "not_undoable (the problem has `reason`, spec §4.1b), undo_exists, target_busy (another action on the same post is open), idempotency_key_mismatch, budget_exceeded, budget_blocked or policy_changed",
       "422":
-        "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16)",
+        "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16) or budget_unavailable (no budget in the currency of a delegated undo's zero hold)",
       "429": "rate_limited or quota_exceeded",
     },
   },
@@ -1530,6 +1531,31 @@ const DEFS: readonly Def[] = [
         LOCATION("The web's connectors page."),
       ],
     ],
+  },
+  // Mailchimp connect (docs/connectors/mailchimp.md §5, D-m1 to D-m4; spec §6.6g): Mailchimp issues
+  // no read-only key, so the person pastes a key that can write, says so, and names the audiences.
+  // The route exists when the switch LEVYRAIL_MAILCHIMP_CONNECT is on (off by default).
+  {
+    method: "post",
+    path: "/v1/connectors/mailchimp/connect",
+    id: "connectMailchimp",
+    status: "planned",
+    summary:
+      "Connect Mailchimp: takes the data center from the key's suffix only, makes one account read on <dc>.api.mailchimp.com, seals the key and stores the account with its audiences; the key is in no answer; exists only while LEVYRAIL_MAILCHIMP_CONNECT is on, else 404 (spec §6.6g)",
+    credential: "session",
+    audience: "dashboard",
+    forbiddenCodes:
+      "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
+    request: "MailchimpConnectRequest",
+    ok: [["201", "The account", "ConnectorAccount"]],
+    errors: {
+      "409": "connector_exists (the org already has a live Mailchimp account: revoke first)",
+      "422":
+        "credential_refused (Mailchimp refused the key, or its account read gave no account id; nothing is stored)",
+      "429": "rate_limited (the bucket of POST /v1/connectors/accounts: ten per org per hour)",
+      "503":
+        "provider_unavailable (the account read timed out or Mailchimp answered 429 or 5xx; nothing is stored) or service_unavailable (connecting is not available now)",
+    },
   },
   {
     method: "post",

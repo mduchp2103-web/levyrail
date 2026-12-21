@@ -83,6 +83,27 @@ describe("a reverse type at POST /v1/actions (ADR-020 A1)", () => {
     expect((await rows(t.A)).map((a) => a.type)).toEqual(["notion.create_page"]);
   });
 
+  it("slack.delete_message is 422 undo_only_type in each org, for a real payload too; slack.post_message is proposable", async () => {
+    for (const o of [t.A, t.B])
+      for (const body of [
+        { payload: { channel: "C0123456789", ts: "1765000000.000100" } },
+        { payload: { channel: "C0123456789", ts: "1765000000.000100" }, execution_mode: "managed" },
+        { payload: {} },
+      ]) {
+        const r = await propose(o, "slack.delete_message", crypto.randomUUID(), body);
+        expect(r.status, JSON.stringify(body)).toBe(422);
+        const problem = await json(r);
+        expect([problem.code, problem.detail]).toEqual(["invalid_payload", "undo_only_type"]);
+      }
+    expect(await rows(t.A)).toEqual([]);
+    expect(await rows(t.B)).toEqual([]);
+    const posted = await propose(t.B, "slack.post_message", "fwd", {
+      payload: { channel: "C0123456789", text_sha256: "a".repeat(64), summary: "Launch" },
+    });
+    expect(posted.status).toBe(201);
+    expect((await rows(t.B)).map((a) => a.type)).toEqual(["slack.post_message"]);
+  });
+
   it("refused before the kill switch of the org", async () => {
     await setKillSwitch(t.db, t.A.org, {
       userId: t.A.user,

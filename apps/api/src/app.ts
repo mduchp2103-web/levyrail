@@ -54,6 +54,7 @@ import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerAnchorAddressesRoute } from "./routes/anchor-addresses.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
+import { registerMailchimpConnectRoute } from "./mailchimp-connect/routes.js";
 import { woocommerceLimits } from "./woocommerce-connect/limits.js";
 import { registerWoocommerceConnectRoutes } from "./woocommerce-connect/routes.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
@@ -268,6 +269,13 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       ...(deps.logger === undefined ? {} : { logger: deps.logger }),
     });
   }
+  // The Mailchimp connect (spec §6.6g): a pasted key, one account read on the key's own data center.
+  // The sealing key is the connector routes'; no sealing key answers 503 at the route.
+  if (deps.mailchimpConnect !== undefined)
+    registerMailchimpConnectRoute(app, deps, {
+      key: deps.connectors?.key ?? connectorKeyFromEnv() ?? null,
+      network: deps.mailchimpConnect.network ?? { devPrivateHosts: new Set() },
+    });
   registerWalletRoutes(app, deps);
   // Chat linking exists only with its code key (spec §4.15), as the session routes with theirs.
   if (deps.chat !== undefined) registerChatRoutes(app, deps, deps.chat);
