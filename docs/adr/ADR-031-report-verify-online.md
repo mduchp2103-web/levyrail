@@ -1,7 +1,7 @@
 # ADR-031 — "Verify online" on the client report
 
-- Status: **Proposed** on 18/12/2026, needs maintainer approval; §2.5 needs maintainer decision.
-  Debut, F3.
+- Status: **Accepted** on 21/12/2026 (levyrail-ops #4, 7912495352); the maintainer chose §2.5
+  (a). Debut, F3.
 - Date: 2026-12-18
 - Ticket: F3 (white-label report) · hard rules 2, 6, 8 and 16
 - Follows:
@@ -86,7 +86,7 @@ The ADR-017 table is unchanged, because the report was already a `viewer` read.
   a `public_id` that matches the 22-character base64url pattern of §6.6. Any other value gets no
   link and no QR. Nothing else (no image, no font) is fetched from another origin (F3 §5).
 
-### 2.5 Paid plans and white-label: needs maintainer decision
+### 2.5 Paid plans and white-label: (a), decided 21/12/2026
 
 On a paid plan the report names no one: F3 §2 item 6 says "no Levyrail name or logo anywhere on
 the page", and the merged test `apps/web/test/client-report.test.tsx:163` checks that no
@@ -95,16 +95,17 @@ the page", and the merged test `apps/web/test/client-report.test.tsx:163` checks
 is Levyrail's ("Verified by Levyrail"), which is the point: the proof is independent of the
 agency. Two ways:
 
-- **(a) Same on every plan (proposed).** F3 §2 item 6 gains one exception: the link's `href` and
+- **(a) Same on every plan (chosen).** F3 §2 item 6 gains one exception: the link's `href` and
   the QR may carry the app origin; the visible text never names Levyrail ("Verify online"). The
   test at `:163` then excludes the `href` and the QR's data from its check. That is a merged-test
   edit, so it needs a rule 9 OK.
 - **(b) Free plan only.** Paid plans show no link and no QR, so they stay fully white-label, and
   the test is unchanged. A paid client then cannot verify from the report.
 
-A verify domain of the agency's own is not in this version under either option. Until the
-maintainer decides, C8 builds (b), which is the safe default: the fails-closed rule of F3 §2 item 6
-applies, so a page that cannot read the plan shows no link.
+The maintainer chose **(a)** on 21/12/2026 (levyrail-ops #4, 7912495352): the link and the QR
+are on every plan, and the visible text never names Levyrail. That message is also the rule 9 OK
+for the edit of `apps/web/test/client-report.test.tsx:163`, which may leave the `href` and the QR
+data out of its check. A verify domain of the agency's own is not in this version.
 
 ## 3. Consequences
 
@@ -126,5 +127,5 @@ applies, so a page that cannot read the plan shows no link.
 - Web (C8, two workspaces): a row with an id shows the link and a QR that decodes back to exactly
   `<origin>/r/<id>`; a row with `null`, or with an id that does not match the pattern, shows
   neither and no other text; the fixed line of §2.3 is present once, above the table; the QR is
-  shown on the plans §2.5 decides and on no other (an unread plan shows none); the print stylesheet
+  shown on every plan (§2.5 (a)), and the visible text never names Levyrail; the print stylesheet
   keeps the QR; the page makes no request to another origin.

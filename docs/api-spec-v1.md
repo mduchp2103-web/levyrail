@@ -1359,7 +1359,7 @@ month that is not `YYYY-MM` is `400 validation_failed`.
   `amount_micros` (possibly `"0"`). Each row and each total is rounded up to the micro-unit on its
   own, so the rows of a month can add up to a few micros more than `cost`. The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
   personal data).
-- `planned`, **proposed** (ADR-031 §2.2, needs maintainer approval): each row also has `public_id`, the action's public id (`PublicId` of
+- `planned` (ADR-031 §2.2, accepted 21/12/2026): each row also has `public_id`, the action's public id (`PublicId` of
   §6.6, `^[A-Za-z0-9_-]{21}[AQgw]$`) when the action is public at the report's snapshot, by the
   eligibility of `GET /public/receipts/{public_id}` itself, otherwise `null`. It is read in the same
   snapshot, so a row never carries an id the public read would answer with `404` at that moment.

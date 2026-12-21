@@ -57,13 +57,13 @@ For one org and one calendar month (UTC, chosen from a list of the last 12):
    (decision of 18 Dec 2026, §8 item 5). `free` is the only plan value today (api-spec §6.5), so
    until paid plans exist every report shows the line.
 
-7. **Verify online, proposed** (ADR-031, needs maintainer approval; the decision of 18 Dec 2026,
+7. **Verify online** (ADR-031, accepted 21 Dec 2026; the decision of 18 Dec 2026,
    levyrail-ops #4 7843798518 item 2, is that there is a link and a QR): on the
    client version, a row whose action is public (a person published its receipt, and it is still
    eligible) shows a QR and a "Verify online" link to its public receipt page,
-   `<app origin>/r/<public_id>`, which opens without a login. Other rows show neither. Which plans
-   show it, and so whether item 6's "no Levyrail name … anywhere" admits the link's address, is
-   ADR-031 §2.5 (needs maintainer decision; until then the free plan only). One fixed line, above the table: "Links open each
+   `<app origin>/r/<public_id>`, which opens without a login. Other rows show neither. It is on every
+   plan (ADR-031 §2.5 (a), 21 Dec 2026): item 6's "no Levyrail name … anywhere" admits the link's
+   address and the QR, and the visible text never names Levyrail. One fixed line, above the table: "Links open each
    receipt as it is now; a receipt withdrawn later no longer opens." The report never publishes
    anything, and the report itself has no public link.
 
@@ -134,7 +134,7 @@ the totals equal the receipts (a property test over a seeded ledger).
    org's own name and logo). §2 item 6 says where the line goes and that the page fails closed to
    white-label. This changes the page only: no API, contract or receipt meaning changes.
 6. **Verify online before the debut** (levyrail-ops #4 7843798518 item 2, 18 Dec 2026): §2 item 7;
-   how it works is ADR-031, proposed until the maintainer accepts it. It adds `public_id` to the rows of `GET /v1/report`; the client version's page and
+   how it works is ADR-031 (accepted 21 Dec 2026). It adds `public_id` to the rows of `GET /v1/report`; the client version's page and
    QR are C8's.
 
 Nothing else in §2 to §6 changes beyond items 5 and 6. Next steps, in order: C1 and C3 agree to §7 (read, branding
