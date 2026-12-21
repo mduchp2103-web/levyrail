@@ -54,7 +54,7 @@ const GROUPS = [
   ["Overview", ["Overview", "Get started"]],
   ["Activity", ["Approvals"]],
   ["Agents", ["Policy", "Budget", "Wallets"]],
-  ["Connections", ["Notifications"]],
+  ["Connections", ["Connectors", "Notifications"]],
   ["Reports", ["Report"]],
   ["Settings", ["API keys"]],
 ] as const;
@@ -172,7 +172,7 @@ describe("the pinned link in the column", () => {
   it("sticks to the foot of the sidebar, on its own background, so short screens keep it in view", () => {
     const rule = /\n\.lr-nav-pinned \{([^}]*)\}/.exec(shellCss)?.[1] ?? "";
     expect(rule).toMatch(/position: sticky/);
-    expect(rule).toMatch(/bottom: 0/);
+    expect(rule).toMatch(/bottom: calc\(-1 \* var\(--lr-space-1\)\)/);
     expect(rule).toMatch(/background: var\(--lr-color-surface\)/);
   });
 });

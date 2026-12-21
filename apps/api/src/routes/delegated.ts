@@ -9,6 +9,7 @@ import type {
 import {
   customAdapter,
   cmsPublishAdapter,
+  cmsUnpublishAdapter,
   createRegistry,
   httpRequestAdapter,
 } from "@levyrail/actions-core";
@@ -17,12 +18,14 @@ import {
   gmailSendMessageAdapter,
   mailchimpCreateCampaignAdapter,
   notionCreatePageAdapter,
+  notionArchivePageAdapter,
   notionUpdatePageAdapter,
   searchConsoleSubmitSitemapAdapter,
   shopifyPublishArticleAdapter,
   shopifyPublishProductAdapter,
   webflowPublishItemAdapter,
   shopifyRefundAdapter,
+  slackDeleteMessageAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
   teamsPostMessageAdapter,
@@ -48,9 +51,15 @@ import { hasDuplicateKeys } from "../duplicate-keys.js";
 import { problemResponse } from "../problems.js";
 import { agentPrincipal } from "./agent-principal.js";
 
-/** ADR-006 §2.1: the worker's built-in adapters, plus `x402.payment`, which is delegated only. */
-const DEFAULT_REGISTRY = createRegistry([
+/**
+ * ADR-006 §2.1: the worker's built-in adapters, plus `x402.payment`, which is delegated only.
+ * Exported for the undo route (ADR-020 §3.5), whose `proposeUndo` resolves a delegated reverse here.
+ */
+export const DEFAULT_REGISTRY = createRegistry([
   cmsPublishAdapter,
+  // ADR-020 §3.1: the reverse of `cms.publish_post`, managed and `undo_only`: listed so that
+  // `POST /v1/actions` names it `undo_only_type` (amendment A1) and never resolves it.
+  cmsUnpublishAdapter,
   httpRequestAdapter,
   customAdapter,
   stripeRefundAdapter,
@@ -59,11 +68,16 @@ const DEFAULT_REGISTRY = createRegistry([
   webflowPublishItemAdapter,
   searchConsoleSubmitSitemapAdapter,
   notionCreatePageAdapter,
+  // ADR-020 §3.1: the reverse of `notion.create_page`, marked `undo_only`: `POST /v1/actions`
+  // refuses it as `undo_only_type` (amendment A1). Listed for the undo route, which comes later.
+  notionArchivePageAdapter,
   // docs/connectors/mailchimp.md: a campaign draft, delegated; the worker reads it back (#1672).
   mailchimpCreateCampaignAdapter,
   shopifyPublishProductAdapter,
   shopifyPublishArticleAdapter,
   slackPostMessageAdapter,
+  // ADR-020 §3.1: the reverse of `slack.post_message`, `undo_only` (A1), as `notion.archive_page`.
+  slackDeleteMessageAdapter,
   discordPostMessageAdapter,
   teamsPostMessageAdapter,
   woocommerceRefundOrderAdapter,
@@ -194,8 +208,11 @@ export async function proposeDelegated(
       case "expired":
         return fail(c, "invalid_expiry");
       case "invalid_payload":
-        // F1 §5: the one refusal whose reason is not in the payload itself is named.
-        return e.message === "account_mismatch" ? fail(c, e.code, e.message) : fail(c, e.code);
+        // The refusals whose reason is not in the payload itself are named: F1 §5, and a reverse
+        // type, which only the undo path proposes (ADR-020 amendment A1).
+        return e.message === "account_mismatch" || e.message === "undo_only_type"
+          ? fail(c, e.code, e.message)
+          : fail(c, e.code);
       case "unknown_action_type":
       case "execution_mode_not_allowed":
       case "budget_unavailable":

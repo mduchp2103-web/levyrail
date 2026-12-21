@@ -46,6 +46,7 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is no transaction open while the network is called?
 - [ ] Is the attempt committed before the external call is made?
 - [ ] Is idempotency checked before the business rules?
+- [ ] Does every later refusal that a concurrent call with the same key can cause (a live-row, uniqueness or "already exists" check) replay the key again before refusing, as the insert-error path does, with a deterministic test that commits the winner in between? (escape 2026-12-18, #1764)
 
 ## 3. External calls
 

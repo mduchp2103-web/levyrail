@@ -62,6 +62,9 @@ const UNKNOWN: Readonly<Record<string, string>> = {
     "the read was not made: the verifier bot holds a permission to write in this channel",
   clock_skew:
     "the store's clock and the time of the read were too far apart to trust the object's time, so its time proves nothing",
+  // ADR-020 A2: an undo of a publication (Shopify) is proved only by an unpublish event after the token.
+  no_unpublish_event:
+    "no unpublish event was found for this object, so nothing shows that the undo hid it",
 };
 
 const MATCHED_BY: Readonly<Record<string, string>> = {

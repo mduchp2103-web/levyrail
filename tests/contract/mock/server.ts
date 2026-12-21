@@ -444,6 +444,20 @@ export class MockLevyrail {
         ["actions:write", "approvals:decide"],
         () => this.cancel(it(), key, kind, body),
       ],
+      "POST /v1/actions/{id}/undo": [
+        ["actions:write", "approvals:decide"],
+        () => {
+          const k = idem();
+          // a person's key is stored as `user:<user id>:<key>` within 255 characters (spec §1.6),
+          // so it is refused with the other key errors, before the lookup
+          if (kind === "human" && k.length > 213)
+            throw invalid([
+              { path: ["Idempotency-Key"], message: "1 to 213 characters for a person" },
+            ]);
+          // every undo the mock holds is refused, and a refusal stores no key to replay
+          return this.undo(it(), kind, body);
+        },
+      ],
       "POST /v1/approvals/{id}/decision": [
         ["approvals:decide"],
         () => this.decide(it(), key, body),
@@ -627,6 +641,10 @@ export class MockLevyrail {
       snapshot_hash: a.hash,
       expires_at: a.snapshot.expires_at,
       closed_at: a.closedAt,
+      // the mock holds no undo: the three are always sent, as the API sends them (ADR-020 §3.6)
+      undoes: null,
+      undo: null,
+      undone_by: null,
     });
   }
 
@@ -870,6 +888,22 @@ export class MockLevyrail {
     }
     const answer = { action_id: a.id, authorization_status: "CANCELLED", cancelled_at: a.closedAt };
     return [200, CancelActionResponse.parse(answer)];
+  }
+
+  /**
+   * The undo of an action (ADR-020 §3.5, spec §4.1b). The mock registers no reverse type yet
+   * (ADR-020 §3.2 adapters come one provider per PR), so every action it holds answers
+   * `409 not_undoable`, with the reason the API gives, in the order of spec §4.1b: the lookup
+   * (`it`), the principal (a person and a delegated original), then the original's own state and
+   * type (ADR-020 §2.2).
+   */
+  private undo(a: Action, kind: Kind, body: unknown): [number, unknown] {
+    parse(api.UndoActionRequest, body ?? {});
+    // every action of the mock is delegated: only its agent can execute the undo
+    if (kind === "human") throw new Refusal("not_undoable", { reason: "agent_must_propose" });
+    if (a.execution !== "SUCCEEDED")
+      throw new Refusal("not_undoable", { reason: "execution_not_succeeded" });
+    throw new Refusal("not_undoable", { reason: "type_has_no_undo" });
   }
 
   private decide(a: Action, key: string, body: unknown): [number, unknown] {
