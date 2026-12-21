@@ -3,7 +3,8 @@
 - Status: **Accepted** on 18/12/2026: the decisions D-u1 to D-u4 of §7 were approved as proposed
   (levyrail-ops #4, 7835113051). Wave 2, undo. Amendment A1 (§8) was accepted on 18/12/2026
   (levyrail-ops #4, 7843798518). Amendments A2 (§9) and A3 (§10) were accepted on 18/12/2026
-  (levyrail-ops #4, 7854460735). Amendment A4 (§11, the Webflow reverse) is proposed.
+  (levyrail-ops #4, 7854460735). Amendment A4 (§11, the Webflow reverse) was accepted on 21/12/2026
+  (levyrail-ops #4, 7912616913).
 - Date: 2026-12-13
 - Ticket: wave 2 · hard rules 2, 3, 4, 5, 6, 7 and 16
 - Agreed so far, on issue #278:
@@ -599,10 +600,10 @@ D-u1 to D-u4, all **approved as proposed** on 18/12/2026 (levyrail-ops #4, 78351
 - **When.** Written with §6 item 2b: the snapshot key first (packages/actions-core), then the
   propose path.
 
-## 11. Amendment A4 (proposed): the Webflow reverse
+## 11. Amendment A4 (accepted 21/12/2026): the Webflow reverse
 
-- Status: **Proposed**; needs maintainer approval. Raised by the independent review of §6 item 4
-  (Webflow), levyrail-ops #4, C3 7857699034.
+- Status: **Accepted** on 21/12/2026 (levyrail-ops #4, 7912616913). Raised by the independent
+  review of §6 item 4 (Webflow), levyrail-ops #4, C3 7857699034.
 - **Why.** The §3.2 row of `webflow.unpublish_item` cannot be followed as written:
   - it lists `site` in the undo's payload, but `webflow.publish_item` carries no site, neither in
     its payload nor in its evidence, so the undo path has none to copy. The read uses a site token,
