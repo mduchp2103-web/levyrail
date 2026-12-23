@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Button } from "./ui/Button.js";
+import { Icon } from "./ui/Icon.js";
 
 type Copy = (text: string) => Promise<void>;
 const writeToClipboard: Copy = (text) => navigator.clipboard.writeText(text);
@@ -33,9 +35,9 @@ export function SecretKey({ secret, copy = writeToClipboard }: { secret: string;
         {secret}
       </code>
       <div className="lr-secret-copy">
-        <button type="button" onClick={copyKey}>
+        <Button icon={<Icon name="copy" />} onClick={copyKey}>
           Copy key
-        </button>
+        </Button>
         <span aria-live="polite">
           {copied === "yes"
             ? "Copied."
