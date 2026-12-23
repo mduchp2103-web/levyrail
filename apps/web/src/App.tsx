@@ -58,6 +58,13 @@ import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
+import { VerificationPage } from "./VerificationPage.js";
+import {
+  createVerificationApi,
+  verificationIdOf,
+  verificationsOn,
+  type VerificationApi,
+} from "./verification.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
 import { createReportExportApi, type ReportExportApi, sessionRole } from "./report-export.js";
@@ -293,6 +300,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createWebhooksApi(api),
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
+      ...createVerificationApi(api),
       ...createReportExportApi(api),
     }),
     [api, planned],
@@ -313,6 +321,9 @@ export function App({ client, humanCheck }: AppProps) {
         id: "pinned",
         items: [
           { href: GENERAL_PATH, label: "Usage and kill switch", icon: <Icon name="power" /> },
+          // Not in the sidebar since the Overview's Recommendations card (C12 7998761033): its way
+          // in is that card, the empty Approvals queue and this palette.
+          { href: "/start", label: "Get started", icon: <Icon name="start" /> },
         ],
       },
     ]),
@@ -747,6 +758,7 @@ function route(
     WebhooksApi &
     WebhookDeliveriesApi &
     VerifiedRateApi &
+    VerificationApi &
     ReportExportApi &
     OnboardingApi,
   session: SignedIn,
@@ -762,7 +774,8 @@ function route(
     return (
       <Onboarding api={api} setup={api} userId={session.user.id} workspace={session.org.name} />
     );
-  if (path === OVERVIEW_PATH) return <Overview api={api} />;
+  if (path === OVERVIEW_PATH)
+    return <Overview api={api} who={`${session.org.id}:${session.user.id}`} />;
   if (path === ACTIVITY_PATH && activityOn()) return <Activity api={api} />;
   if (path === APPROVALS_PATH) return <ActionQueue api={api} />;
   if (path === API_KEYS_PATH) return <ApiKeys api={api} />;
@@ -804,6 +817,9 @@ function route(
   if (path === WEBHOOKS_PATH && webhooksOn())
     return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
+  const verification = verificationsOn() ? verificationIdOf(path) : undefined;
+  if (verification !== undefined)
+    return <VerificationPage key={verification} api={api} id={verification} />;
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings
@@ -871,8 +887,6 @@ function navSections(path: string): NavSection[] {
         item(OVERVIEW_PATH, "Overview", "overview"),
         item(APPROVALS_PATH, "Approvals", "approvals"),
         activityOn() && item(ACTIVITY_PATH, "Activity", "activity"),
-        // Until the Overview's Recommendations card (PR4).
-        item("/start", "Get started", "start"),
       ],
     },
     {

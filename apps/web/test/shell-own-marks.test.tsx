@@ -42,11 +42,8 @@ function drawing(name: IconName): string {
 }
 
 describe.each(["a", "b"])("the rail's own marks (workspace %s)", (org) => {
-  it("Get started and Verified rate draw start and verified", async () => {
-    const want: [string, IconName][] = [
-      ["Get started", "start"],
-      ["Agents", "agents"],
-    ];
+  it("the rail's items draw their own marks", async () => {
+    const want: [string, IconName][] = [["Agents", "agents"]];
     const expected = new Map(want.map(([label, icon]) => [label, drawing(icon)]));
     for (const flag of ["VITE_POLICY_TEMPLATES", "VITE_VERIFIED_RATE"]) vi.stubEnv(flag, "1");
     vi.stubGlobal("matchMedia", (query: string) => ({

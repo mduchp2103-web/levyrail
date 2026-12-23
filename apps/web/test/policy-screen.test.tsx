@@ -45,8 +45,8 @@ describe("the Policy screen (docs/lev-005/screen-policy.md, PR 1)", () => {
   it("shows the version, the hash, the default and the rules in document order", async () => {
     render(<PolicyScreen api={apiOf(() => Promise.resolve(WORDPRESS))} />);
     await screen.findByText(/^Version 3/);
-    expect(text()).toContain("a".repeat(64));
-    expect(text()).toContain("2026-12-02T09:30:00.000Z");
+    expect(text()).toContain(`${"a".repeat(12)}…`);
+    expect(text()).toContain("2 Dec 2026, 09:30 UTC");
     expect(text()).toContain("When no rule matches: REQUIRE_APPROVAL");
     const rules = screen.getAllByRole("listitem").filter((li) => li.dataset["rule"] !== undefined);
     expect(rules.map((li) => li.dataset["rule"])).toEqual(["small-posts", "no-money-moves"]);
@@ -249,7 +249,7 @@ describe("the Policy screen (docs/lev-005/screen-policy.md, PR 1)", () => {
       />,
     );
     await screen.findByText(/^Version 3/);
-    expect(text()).toContain("Read at 2026-12-02T15:00:00.000Z (UTC)");
+    expect(text()).toContain("Read at 2 Dec 2026, 15:00 UTC");
   });
 
   it("an answer for the old api never shows after the screen reads another (tenant switch, late answer)", async () => {

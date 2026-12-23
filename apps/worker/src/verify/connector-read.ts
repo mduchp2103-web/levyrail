@@ -16,6 +16,7 @@ import {
   type ConnectorReadRequest,
   type DiscordReadRequest,
   type NotionPropertyValue,
+  type ReadSubject,
   type ShopifyContentStateReadParams,
   type TeamsReadRequest,
   DATA_CENTER,
@@ -35,6 +36,7 @@ import {
   connectorSecretFor,
   executionReports,
   executionTokens,
+  verifications,
   markConnectorNeedsReconnect,
   openConnectorSecret,
   withOrg,
@@ -161,11 +163,75 @@ export function connectorReadPort(deps: ConnectorReadDeps, orgId: string): Conne
   return port as ConnectorPort;
 }
 
+/** What Levyrail's own records say about the subject of a read (`readFacts`). */
+export interface ReadFacts {
+  /** When the execution token was issued; a verification's `since` in its place. */
+  readonly token: { readonly issuedAt: Date } | undefined;
+  /** The object id the agent reported; a verification's `object_id`. */
+  readonly reported: string | null;
+  /**
+   * A verification's account (ADR-032 §3.4): the read uses exactly it, and `null` is none.
+   * Absent for an action, whose read keeps the org's account for the provider and host.
+   */
+  readonly pin?: string | null;
+}
+
+/**
+ * What Levyrail's own records say about the subject of a read (ADR-032 §3.4). `tx` is inside
+ * `withOrg(orgId)`; the org is the job's.
+ * - An action: when its execution token was issued, and the object id the agent reported.
+ * - A verification: its `since` in the token's place, its `object_id` as the reported id, and the
+ *   account it was created with as the pin.
+ * A subject that is not this org's, or a verification of another provider, finds nothing: `token`
+ * is undefined, and the read ends `read_failed` with no call.
+ */
+export async function readFacts(
+  tx: Db,
+  orgId: string,
+  provider: string,
+  subject: ReadSubject,
+): Promise<ReadFacts> {
+  // Exactly one subject (ADR-032 §3.4): a request naming both is no read, as one naming neither.
+  if (typeof subject.verification_id === "string" && typeof subject.action_id === "string")
+    return { token: undefined, reported: null, pin: null };
+  if (typeof subject.verification_id === "string") {
+    const [v] = await tx
+      .select({
+        since: verifications.since,
+        objectId: verifications.objectId,
+        accountId: verifications.accountId,
+      })
+      .from(verifications)
+      .where(
+        and(
+          eq(verifications.orgId, orgId),
+          eq(verifications.id, subject.verification_id),
+          eq(verifications.provider, provider),
+        ),
+      );
+    if (v === undefined) return { token: undefined, reported: null, pin: null };
+    return { token: { issuedAt: v.since }, reported: v.objectId, pin: v.accountId };
+  }
+  if (typeof subject.action_id !== "string") return { token: undefined, reported: null, pin: null };
+  return actionFacts(tx, orgId, subject.action_id);
+}
+
+/**
+ * A verification's read uses its own account and no other (ADR-032 §3.4): none pinned is
+ * `no_credential`, another one `account_mismatch`; both before any call. An action's is unchanged.
+ */
+function checkPin(facts: ReadFacts, accountId: string | null): void {
+  if (facts.pin === undefined) return;
+  // No account pinned, or no live one found (revoked, not reconnected): one code for every provider.
+  if (facts.pin === null || accountId === null) throw new Unavailable("no_credential");
+  if (accountId !== facts.pin) throw new Unavailable("account_mismatch");
+}
+
 /**
  * What Levyrail's own records say about the action of a read: when its execution token was issued
  * and the object id the agent reported. `tx` is inside `withOrg(orgId)`; the org is the job's.
  */
-async function actionFacts(tx: Db, orgId: string, actionId: string) {
+async function actionFacts(tx: Db, orgId: string, actionId: string): Promise<ReadFacts> {
   const [token] = await tx
     .select({ issuedAt: executionTokens.issuedAt })
     .from(executionTokens)
@@ -196,11 +262,12 @@ async function readDiscord(
   req: DiscordReadRequest,
 ): Promise<ConnectorRead<unknown>> {
   const found = await withOrg(deps.db, orgId, async (tx) => ({
-    ...(await actionFacts(tx, orgId, req.action_id)),
+    ...(await readFacts(tx, orgId, "discord", req)),
     account: await connectorAccountFor(tx, orgId, "discord", req.params.guild_id),
   }));
-  // No token: the action is not one of this org that an agent was allowed to run.
+  // No token: the action (or verification) is not one of this org that may be read.
   if (found.token === undefined) throw new Unavailable("read_failed");
+  checkPin(found, found.account?.id ?? null);
   if (deps.discord === undefined || deps.discord === null) throw new Unavailable("no_credential");
   const host = found.account?.host ?? null;
   return withReadAccount(
@@ -227,7 +294,9 @@ async function readTeams(
   req: TeamsReadRequest,
 ): Promise<ConnectorRead<unknown>> {
   const found = await withOrg(deps.db, orgId, async (tx) => {
-    const [bound] = await tx
+    // Two live bindings of one team (the database allows the same team id under two tenants of one
+    // org) is none: the read never picks one, as `connectorAccountForTeam` does not.
+    const rows = await tx
       .select({ tenant: connectorAccountObjects.host, account: connectorAccounts.id })
       .from(connectorAccountObjects)
       .innerJoin(connectorAccounts, eq(connectorAccounts.id, connectorAccountObjects.accountId))
@@ -237,18 +306,22 @@ async function readTeams(
           eq(connectorAccountObjects.provider, "teams"),
           eq(connectorAccountObjects.objectId, req.params.team_id),
           isNull(connectorAccountObjects.releasedAt),
+          eq(connectorAccounts.provider, "teams"),
           eq(connectorAccounts.orgId, orgId),
           isNull(connectorAccounts.revokedAt),
         ),
-      );
+      )
+      .limit(2);
+    const bound = rows.length === 1 ? rows[0] : undefined;
     return {
-      ...(await actionFacts(tx, orgId, req.action_id)),
+      ...(await readFacts(tx, orgId, "teams", req)),
       tenant: bound?.tenant ?? null,
-      account: bound?.account ?? null,
+      boundAccount: bound?.account ?? null,
     };
   });
-  // No token: the action is not one of this org that an agent was allowed to run.
+  // No token: the action (or verification) is not one of this org that may be read.
   if (found.token === undefined) throw new Unavailable("read_failed");
+  checkPin(found, found.boundAccount);
   if (deps.teams === undefined || deps.teams === null) throw new Unavailable("no_credential");
   return withReadAccount(
     await deps.teams.read(req, {
@@ -258,7 +331,7 @@ async function readTeams(
       tokenIssuedAt: found.token.issuedAt.toISOString(),
       reported: found.reported,
     }),
-    found.account,
+    found.boundAccount,
   );
 }
 
@@ -269,7 +342,7 @@ async function read(
 ): Promise<ConnectorRead<unknown>> {
   if (req.provider === "discord") return readDiscord(deps, orgId, req);
   if (req.provider === "teams") return readTeams(deps, orgId, req);
-  if (req.provider === "woocommerce") return readWooCommerce(deps, orgId, req, actionFacts);
+  if (req.provider === "woocommerce") return readWooCommerce(deps, orgId, req, readFacts);
   const provider: ConnectorProvider = req.provider;
   // An org has one account per Search Console site. The plan's site must be the canonical form
   // already (ADR-011b §2.1a): another spelling is refused here, before anything is looked up.
@@ -286,14 +359,15 @@ async function read(
       throw new Unavailable("read_failed");
   }
   const found = await withOrg(deps.db, orgId, async (tx) => ({
-    ...(await actionFacts(tx, orgId, req.action_id)),
+    ...(await readFacts(tx, orgId, provider, req)),
     secret: await connectorSecretFor(tx, provider, site),
   }));
-  // No token: the action is not one of this org that an agent was allowed to run.
+  // No token: the action (or verification) is not one of this org that may be read.
   if (found.token === undefined) throw new Unavailable("read_failed");
   const account = found.secret;
   if (account === null || deps.key === null || account.orgId !== orgId)
     throw new Unavailable("no_credential");
+  checkPin(found, account.accountId);
   const secret = openConnectorSecret(
     deps.key,
     { orgId, accountId: account.accountId, provider, host: account.host },

@@ -22,6 +22,10 @@ classifiers = [
 verify = ["cryptography>=42"]
 # `levyrail.verify_after.claude_agent_sdk` builds the SDK's `HookMatcher`s (ADR-033 §2.1).
 claude-agent-sdk = ["claude-agent-sdk>=0.2.204"]
+# `levyrail.verify_after.openai_agents` wraps the SDK's function tools (ADR-033 §2.1).
+openai-agents = ["openai-agents>=0.29"]
+# `levyrail.verify_after.langchain` wraps LangChain tools (ADR-033 §2.1).
+langchain = ["langchain-core>=1.9.6"]
 
 [project.urls]
 Source = "https://github.com/mduchp2103-web/levyrail/tree/main/sdks/python"
