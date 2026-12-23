@@ -15,10 +15,10 @@ const text = (s: string) =>
 describe("home page hero copy", () => {
   it("leads with proof: the chosen headline and line", () => {
     expect(text(/<h1>[\s\S]*?<\/h1>/.exec(hero)?.[0] ?? "")).toBe(
-      "Know your AI agent really did it.",
+      "Prove your AI agents did the work.",
     );
     expect(text(/<p class="sub">[\s\S]*?<\/p>/.exec(hero)?.[0] ?? "")).toBe(
-      "Levyrail reads the result back where it happened, and every action ends in one receipt you can check yourself.",
+      "Levyrail re-checks results at the source where it can, and keeps one receipt per action, ready to show your client.",
     );
   });
 
