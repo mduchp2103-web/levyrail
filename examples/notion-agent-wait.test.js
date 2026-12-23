@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import process from "node:process";
+import { fileURLToPath, URL } from "node:url";
 import { expect, it, vi } from "vitest";
 import { MockLevyrail, mockKey } from "../tests/contract/mock/server.js";
 import { failedMessage, interruptedMessage, onInterrupt } from "./notion-agent/run.js";
@@ -53,7 +55,7 @@ it("Notion wait: the real script says to keep the window open, and Ctrl+C leaves
   const mock = new MockLevyrail({ decision: "REQUIRE_APPROVAL" });
   const baseUrl = await mock.start();
   try {
-    const root = new URL("..", import.meta.url).pathname;
+    const root = fileURLToPath(new URL("..", import.meta.url));
     // `tsx` itself, not `pnpm exec`: the signal must reach the script, as Ctrl+C does in a terminal.
     const child = spawn(`${root}node_modules/.bin/tsx`, ["examples/notion-agent/run.js"], {
       cwd: root,
@@ -66,14 +68,11 @@ it("Notion wait: the real script says to keep the window open, and Ctrl+C leaves
       },
     });
     let out = "";
-    child.stdout.on("data", (d) => (out += d));
     const announced = new Promise((resolve) => {
-      const poll = setInterval(() => {
-        if (out.includes("Press Ctrl+C")) {
-          clearInterval(poll);
-          resolve(undefined);
-        }
-      }, 50);
+      child.stdout.on("data", (d) => {
+        out += d;
+        if (out.includes("Press Ctrl+C")) resolve(undefined);
+      });
     });
     await announced;
     expect(out).toMatch(/Keep this window open/);
