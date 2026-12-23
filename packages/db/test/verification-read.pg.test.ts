@@ -157,6 +157,22 @@ describePg("record_verification_read (0154, real Postgres)", () => {
       verdict: "UNVERIFIABLE",
       code: "no_credential",
     });
+    // A failed age check is UNVERIFIABLE and names its check (§3.3); VERIFIED names none.
+    const old = await claimed(a);
+    await record(
+      old.job,
+      old.token,
+      [fail("age", "object_older_than_token")],
+      "UNVERIFIABLE",
+      "object_older_than_token",
+      {
+        failed: "age",
+      },
+    );
+    expect(await w.verification(old.id)).toMatchObject({ verdict: "UNVERIFIABLE", failed: "age" });
+    const ok = await claimed(a);
+    await record(ok.job, ok.token, [pass()], "VERIFIED", null, { failed: "age" });
+    expect(await w.verification(ok.id)).toMatchObject({ verdict: "VERIFIED", failed: null });
   });
 
   it("full's PENDING reads again after 2, 5 and 15 minutes, then is UNVERIFIABLE; lite's is final", async () => {
