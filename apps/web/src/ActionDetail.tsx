@@ -8,7 +8,8 @@ import {
   verificationLabel,
   verifiedHolds,
 } from "./evidence.js";
-import { describeTarget, targetKnown } from "./levyrail-api.js";
+import { targetRows } from "./approved-target.js";
+import { targetKnown } from "./levyrail-api.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi, ReceiptTarget } from "./levyrail-api.js";
 import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -286,12 +287,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       )}
       {waitingLine !== null && <p>{waitingLine}</p>}
       <dl>
-        {describeTarget(target).map(([label, text]) => (
-          <Fragment key={label}>
-            <dt>{label}</dt>
-            <dd>{text}</dd>
-          </Fragment>
-        ))}
+        {targetRows(target, snapshot.content, status.status.authorization === "AUTHORIZED").map(
+          ([label, text]) => (
+            <Fragment key={label}>
+              <dt>{label}</dt>
+              <dd>{text}</dd>
+            </Fragment>
+          ),
+        )}
         <dt>Snapshot hash</dt>
         <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
         {/* The API's word as given; the tone never carries the meaning alone. */}
