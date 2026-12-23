@@ -38,3 +38,14 @@
   margin-block-start: var(--lr-space-5);
   color: var(--lr-color-text-muted);
 }
+.verification-mark {
+  display: inline-flex;
+  vertical-align: -3px;
+  margin-inline-end: var(--lr-space-1);
+}
+.verification-verdict[data-verdict="VERIFIED"] .verification-mark {
+  color: var(--lr-color-success);
+}
+.verification-verdict:not([data-verdict="VERIFIED"]) .verification-mark {
+  color: var(--lr-color-danger);
+}

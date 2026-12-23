@@ -134,8 +134,12 @@ export function readVerification(x: unknown, id: string): Verification {
     throw unreadable();
   if (!reading && (v["verdict"] === null || v["decided_at"] === null || v["signature"] === null))
     throw unreadable();
-  if (v["verdict"] === "VERIFIED" && (v["code"] !== null || v["failed"] !== null))
+  // Spec §4.20: `code` is null while reading and for `VERIFIED` only; `failed` is set, equal to
+  // `code`, on a `MISMATCH` and on `object_older_than_token`, and on no other record.
+  if ((v["verdict"] === null || v["verdict"] === "VERIFIED") !== (v["code"] === null))
     throw unreadable();
+  const carriesFailed = v["verdict"] === "MISMATCH" || v["code"] === "object_older_than_token";
+  if (carriesFailed ? v["failed"] !== v["code"] : v["failed"] !== null) throw unreadable();
   return x as unknown as Verification;
 }
 

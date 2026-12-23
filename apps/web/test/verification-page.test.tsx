@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { ApiProblem, createApiClient } from "../src/api.js";
 import { VerificationPage } from "../src/VerificationPage.js";
+import { Icon, type IconName } from "../src/ui/Icon.js";
 import {
   readVerification,
   verificationIdOf,
@@ -65,6 +66,12 @@ const stub = (...answers: (() => Promise<unknown>)[]): VerificationApi & { calls
     },
   };
 };
+const drawing = (name: IconName): string => {
+  const { container, unmount } = render(<Icon name={name} />);
+  const html = container.querySelector("svg")?.innerHTML ?? "";
+  unmount();
+  return html;
+};
 const show = (api: VerificationApi, id = ID_A) =>
   render(<VerificationPage api={api} id={id} now={NOW} />);
 
@@ -83,6 +90,20 @@ describe("readVerification: the answer as VerificationV1 gives it, or nothing", 
     ["done with no signature state", done({ signature: null })],
     ["VERIFIED with a code", done({ code: "title" })],
     ["VERIFIED with a failed check", done({ failed: "title" })],
+    ["a done verdict that is not a pass, with no code", done({ verdict: "NOT_FOUND" })],
+    [
+      "a MISMATCH whose failed check is not its code",
+      done({ verdict: "MISMATCH", code: "title", failed: "text" }),
+    ],
+    ["a MISMATCH with no failed check", done({ verdict: "MISMATCH", code: "title" })],
+    [
+      "a failed check on a NOT_FOUND",
+      done({ verdict: "NOT_FOUND", code: "page_not_found", failed: "page_not_found" }),
+    ],
+    [
+      "reading with a code",
+      done({ state: "reading", verdict: null, decided_at: null, signature: null, code: "title" }),
+    ],
     ["a count that is not a whole number", done({ counts: { properties_checked: 1.5 } })],
     ["a time with an offset", done({ since: "2026-12-23T10:00:00.000+01:00" })],
     ["a malformed signature", done({ signature: { kid: "k", jws: "not a jws" } })],
@@ -101,26 +122,40 @@ describe("readVerification: the answer as VerificationV1 gives it, or nothing", 
 
 describe("the page", () => {
   it.each([
-    ["VERIFIED", "Verified.", null],
-    ["MISMATCH", "Mismatch.", "title"],
-    ["NOT_FOUND", "Not found.", "page_not_found"],
-    ["PENDING", "Pending.", "pending"],
-    ["UNVERIFIABLE", "Cannot be verified.", "object_older_than_token"],
-  ])("%s: its words; a code only when it is not a pass", async (verdict, label, code) => {
-    show(stub(() => Promise.resolve(done({ verdict, code, failed: code }))));
-    const box = (await screen.findByText(label)).closest(".verification-verdict");
-    expect(box?.getAttribute("data-verdict")).toBe(verdict);
-    if (code === null) expect(box?.textContent).not.toContain("Code:");
-    else expect(box?.textContent).toContain(`Code: ${code}`);
-    if (verdict !== "VERIFIED") expect(document.body.textContent).not.toMatch(/\bVerified\b/);
-    screen.getByText("Checked by Levyrail. Not run or approved by Levyrail.");
-  });
+    ["VERIFIED", "Verified.", null, null],
+    ["MISMATCH", "Mismatch.", "title", "What differed: the title."],
+    ["NOT_FOUND", "Not found.", "page_not_found", "Why: the page was not found."],
+    ["PENDING", "Pending.", "pending", "Why: the provider still reports it as pending."],
+    [
+      "UNVERIFIABLE",
+      "Cannot be verified.",
+      "object_older_than_token",
+      "Why: the object is older than the start time.",
+    ],
+  ])(
+    "%s: its words, and a reason in words only when it is not a pass",
+    async (verdict, label, code, why) => {
+      const failed = verdict === "MISMATCH" || code === "object_older_than_token" ? code : null;
+      show(stub(() => Promise.resolve(done({ verdict, code, failed }))));
+      const box = (await screen.findByText(label)).closest(".verification-verdict");
+      expect(box?.getAttribute("data-verdict")).toBe(verdict);
+      if (why === null) expect(box?.querySelectorAll("p")).toHaveLength(1);
+      else screen.getByText(why);
+      // Only VERIFIED draws the pass mark (rule 6); PENDING draws none.
+      const mark = box?.querySelector(".verification-mark svg")?.innerHTML;
+      if (verdict === "VERIFIED") expect(mark).toBe(drawing("verified"));
+      else if (verdict === "PENDING") expect(mark).toBeUndefined();
+      else expect(mark).toBe(drawing("triangle-alert"));
+      if (verdict !== "VERIFIED") expect(document.body.textContent).not.toMatch(/\bVerified\b/);
+      screen.getByText("Checked by Levyrail. Not run or approved by Levyrail.");
+    },
+  );
 
-  it("names the first failed check when it differs from the code", async () => {
-    show(stub(() => Promise.resolve(done({ verdict: "MISMATCH", code: "fail", failed: "title" }))));
-    await screen.findByText("Mismatch.");
+  it("a code with no words yet is shown as it is", async () => {
+    show(stub(() => Promise.resolve(done({ verdict: "UNVERIFIABLE", code: "read_truncated" }))));
+    await screen.findByText("Cannot be verified.");
     expect(document.querySelector(".verification-verdict")?.textContent).toContain(
-      "Code: fail; first check that failed: title",
+      "Code: read_truncated",
     );
   });
 
@@ -130,7 +165,9 @@ describe("the page", () => {
     const facts = document.querySelector(".verification-facts")?.textContent ?? "";
     for (const s of ["notion.update_page", "notion", "1f2e3d4c5b6a", "Lite"])
       expect(facts).toContain(s);
-    expect(facts).toContain("properties_checked: 3");
+    expect(facts).toContain("3 properties checked");
+    // The header names what was verified (C12's nit on #1912).
+    screen.getByText("notion.update_page · 1f2e3d4c5b6a");
     expect(facts).toContain("Signed, key lr-2026-12");
     expect(facts).toContain("(given by the caller)");
     expect(document.body.textContent).not.toContain("amount_micros");

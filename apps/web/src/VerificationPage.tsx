@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { Link } from "./router.js";
+import { Icon, type IconName } from "./ui/Icon.js";
+import { PageHeader } from "./ui/PageHeader.js";
 import { Time } from "./ui/Time.js";
 import type { Verdict, Verification, VerificationApi } from "./verification.js";
 import "./verification-page.css";
@@ -29,6 +31,62 @@ const VERDICT: Readonly<Record<Verdict, { label: string; line: string }>> = {
     line: "Levyrail cannot say whether this happened. This is not a pass.",
   },
 };
+
+/** Only `VERIFIED` carries the pass mark; every verdict that is not a pass carries the alert. */
+const MARK: Readonly<Record<Verdict, IconName | null>> = {
+  VERIFIED: "verified",
+  MISMATCH: "triangle-alert",
+  NOT_FOUND: "triangle-alert",
+  PENDING: null,
+  UNVERIFIABLE: "triangle-alert",
+};
+
+/** What differed, for a `MISMATCH` (the closed list of §3.3). */
+const DIFFERED: Readonly<Record<string, string>> = {
+  title: "the title",
+  status: "the status",
+  text: "the text",
+  properties: "the properties",
+  wrong_parent: "the parent it is under",
+  author: "the author",
+  amount: "the amount",
+  currency: "the currency",
+};
+
+/** Why, for the other verdicts' codes (§3.3); a code with no words yet is shown as it is. */
+const WHY: Readonly<Record<string, string>> = {
+  item_not_found: "the item was not found",
+  page_not_found: "the page was not found",
+  reported_not_in_channel: "the reported message is not in that channel",
+  reported_not_in_payment: "the reported item is not in that payment",
+  pending: "the provider still reports it as pending",
+  not_published: "it is scheduled and not published yet",
+  provider_unavailable: "the provider did not answer",
+  object_older_than_token: "the object is older than the start time",
+  same_second_as_token: "the object's time is in the same second as the start time",
+  ambiguous: "more than one object matched",
+  payload_gone: "what was claimed is no longer kept, so it was not compared",
+  no_credential: "no connected account could read it",
+  credential_can_write: "the connected account can write, and only a read-only account is used",
+  scope_missing: "the connected account lacks the permission to read it",
+  account_mismatch: "the object belongs to another account",
+};
+
+/** Counts the judges report, in words; a count with no words yet is shown as its key. */
+const COUNTED: Readonly<Record<string, string>> = {
+  properties_checked: "properties checked",
+};
+
+function Reason({ verdict, code }: { verdict: Verdict; code: string }) {
+  const words = verdict === "MISMATCH" ? DIFFERED[code] : WHY[code];
+  if (words === undefined)
+    return (
+      <p>
+        Code: <code>{code}</code>
+      </p>
+    );
+  return <p>{verdict === "MISMATCH" ? `What differed: ${words}.` : `Why: ${words}.`}</p>;
+}
 
 type State =
   | { readonly kind: "loading" }
@@ -77,7 +135,14 @@ export function VerificationPage({
 
   return (
     <>
-      <h1>Verification</h1>
+      <PageHeader
+        title="Verification"
+        description={
+          state.kind === "ready"
+            ? [state.value.type, state.value.object_id].filter((x) => x !== null).join(" · ")
+            : undefined
+        }
+      />
       {state.kind === "loading" && <Loading>Loading the verification…</Loading>}
       {state.kind === "not-found" && (
         <p>Not found. The verification does not exist or is not visible to you.</p>
@@ -107,17 +172,15 @@ function Shown({ v, now, onAgain }: { v: Verification; now: number; onAgain: () 
       ) : (
         <div className="verification-verdict" data-verdict={v.verdict}>
           <p>
+            {v.verdict !== null && MARK[v.verdict] !== null && (
+              <span className="verification-mark">
+                <Icon name={MARK[v.verdict] ?? "verified"} />
+              </span>
+            )}
             <strong>{verdict.label}.</strong> {verdict.line}
           </p>
-          {v.verdict !== "VERIFIED" && v.code !== null && (
-            <p>
-              Code: <code>{v.code}</code>
-              {v.failed !== null && v.failed !== v.code && (
-                <>
-                  ; first check that failed: <code>{v.failed}</code>
-                </>
-              )}
-            </p>
+          {v.verdict !== null && v.verdict !== "VERIFIED" && v.code !== null && (
+            <Reason verdict={v.verdict} code={v.code} />
           )}
           {v.hint !== undefined && <p>Send an earlier start time.</p>}
         </div>
@@ -163,7 +226,13 @@ function Shown({ v, now, onAgain }: { v: Verification; now: number; onAgain: () 
               {counts.map(([k, n], i) => (
                 <span key={k}>
                   {i > 0 && ", "}
-                  <code>{k}</code>: {n}
+                  {COUNTED[k] === undefined ? (
+                    <>
+                      <code>{k}</code>: {n}
+                    </>
+                  ) : (
+                    `${n} ${COUNTED[k]}`
+                  )}
                 </span>
               ))}
             </dd>
