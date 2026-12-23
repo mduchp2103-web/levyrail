@@ -80,7 +80,15 @@ describe("verify", () => {
     const { sdk, sent } = stub(() => Promise.resolve(done("VERIFIED")));
     const c = await connect(sdk);
     const noSince = Object.fromEntries(Object.entries(ARGS).filter(([k]) => k !== "since"));
-    for (const bad of [noSince, { ...ARGS, tier: "full" }, { ...ARGS, org_id: VID }])
+    const unicodeDigits = { ...ARGS, since: "\u0662\u0660\u0662\u0666-12-23T11:59:00.000Z" };
+    const proto = { ...ARGS, expected: JSON.parse('{"__proto__": 1}') as unknown };
+    for (const bad of [
+      noSince,
+      { ...ARGS, tier: "full" },
+      { ...ARGS, org_id: VID },
+      unicodeDigits,
+      proto,
+    ])
       expect((await call(c, "verify", bad)).isError).toBe(true);
     expect(sent).toHaveLength(0);
   });
@@ -91,7 +99,7 @@ describe("verify", () => {
       `[levyrail] VERIFIED notion.create_page (verification ${VID}). The signed receipt follows: get_verification ${VID}.`,
     ],
     [
-      done("MISMATCH", "content_mismatch", "title"),
+      done("MISMATCH", "title", "title"),
       "[levyrail] MISMATCH notion.create_page: the title differs at the source. Not confirmed. Correct it with an update, or report it as not done.",
     ],
     [done("NOT_FOUND", "page_not_found"), "[levyrail] NOT_FOUND notion.create_page: "],

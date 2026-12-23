@@ -171,7 +171,8 @@ def _check(schema: dict[str, Any], value: object, path: str, out: list[dict[str,
             out.append({"path": path, "message": "must be a string"})
         elif "enum" in schema and value not in schema["enum"]:
             out.append({"path": path, "message": "is not one of the allowed values"})
-        elif "pattern" in schema and re.fullmatch(schema["pattern"], value) is None:
+        # ASCII, as JavaScript reads the same patterns: Python's \d would match any Unicode digit
+        elif "pattern" in schema and re.fullmatch(schema["pattern"], value, re.ASCII) is None:
             out.append({"path": path, "message": "does not have the required form"})
     elif kind == "integer":
         # a bool is an int to Python and a float may hold a whole number: neither is a JSON integer

@@ -67,6 +67,9 @@ def test_since_is_required_and_the_model_names_no_tier_or_tenant(fake: Fake) -> 
     for bad in (no_since, {**ARGS, "tier": "full"}, {**ARGS, "org_id": VID}):
         assert tools.run_tool(c, "verify", bad).is_error
     assert tools.run_tool(c, "verify", {**ARGS, "expected": {"__proto__": 1}}).is_error
+    # Python's \d matches any Unicode digit; a pattern is matched over ASCII, as in JavaScript
+    arabic = "\u0662\u0660\u0662\u0666-12-23T11:59:00.000Z"
+    assert tools.run_tool(c, "verify", {**ARGS, "since": arabic}).is_error
     assert fake.seen == []
 
 
