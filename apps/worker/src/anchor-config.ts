@@ -15,17 +15,23 @@
 // - `LEVYRAIL_ANCHOR_KEY_SOLANA`: the ed25519 seed (the first 32 bytes of a Solana secret key), 64
 //   lower-case hex digits.
 // Both are generated with `openssl rand -hex 32`, never printed to a terminal history or a log.
+//
+// The Base signer (ADR-023a §4): `LEVYRAIL_ANCHOR_SIGNER_BASE` unset or `local` signs with
+// `LEVYRAIL_ANCHOR_KEY_BASE` as before; `cdp` asks a CDP server wallet, with
+// `LEVYRAIL_ANCHOR_CDP_API_KEY_ID`, `_API_KEY_SECRET`, `_WALLET_SECRET` and the account's
+// `LEVYRAIL_ANCHOR_CDP_ADDRESS`, and is refused while a local key is also set (no fallback from
+// one signer to the other). CDP is not called here: a CDP that is down shows at the first sign.
 import {
   CHAIN_SOURCE_VARIABLES,
   type ChainSource,
   MAX_ANCHOR_COMPUTE_UNITS,
   MAX_ANCHOR_UNIT_PRICE,
-  baseAnchorAddress,
   loadChainSources,
   solanaAnchorAddress,
 } from "@levyrail/connectors-verified/chain";
 import { type AnchorAddressEntry, parseAnchorAddressList } from "@levyrail/contracts/api";
 import { baseAnchorReader, baseAnchorSender, localBaseSigner } from "./anchor-base.js";
+import { cdpBaseSigner, cdpKeysOf } from "./anchor-cdp.js";
 import type { AnchorChainReader } from "./anchor-check-job.js";
 import type { AnchorChainSender } from "./anchor-send-job.js";
 import { solanaAnchorReader, solanaAnchorSender } from "./anchor-solana.js";
@@ -61,19 +67,44 @@ const keyOf = (v: string | undefined): Uint8Array | null =>
 const amountOf = (v: string | undefined, re: RegExp): bigint | null =>
   v !== undefined && re.test(v) ? BigInt(v) : null;
 
-const baseSettings = (env: Readonly<Record<string, string | undefined>>) => {
-  const key = keyOf(env.LEVYRAIL_ANCHOR_KEY_BASE);
-  if (key === null) return { ok: false, reason: "key_base" } as const;
-  try {
-    baseAnchorAddress(key); // a key out of the curve's range is refused here
-  } catch {
-    return { ok: false, reason: "key_base" } as const;
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/** The Base signer of `env` (ADR-023a §4), or the reason it is refused. Never throws. */
+const baseSigner = (env: Readonly<Record<string, string | undefined>>) => {
+  const kind = env.LEVYRAIL_ANCHOR_SIGNER_BASE;
+  if (kind === undefined || kind === "local") {
+    const key = keyOf(env.LEVYRAIL_ANCHOR_KEY_BASE);
+    if (key === null) return { ok: false, reason: "key_base" } as const;
+    try {
+      // a key out of the curve's range is refused here
+      return { ok: true, signer: localBaseSigner(key) } as const;
+    } catch {
+      return { ok: false, reason: "key_base" } as const;
+    }
   }
+  if (kind !== "cdp") return { ok: false, reason: "signer_base" } as const;
+  if (env.LEVYRAIL_ANCHOR_KEY_BASE !== undefined && env.LEVYRAIL_ANCHOR_KEY_BASE !== "")
+    return { ok: false, reason: "key_base_with_cdp" } as const;
+  const address = env.LEVYRAIL_ANCHOR_CDP_ADDRESS;
+  if (address === undefined || !EVM_ADDRESS.test(address)) return { ok: false, reason: "cdp_address" } as const; // prettier-ignore
+  const keys = cdpKeysOf(
+    env.LEVYRAIL_ANCHOR_CDP_API_KEY_ID,
+    env.LEVYRAIL_ANCHOR_CDP_API_KEY_SECRET,
+    env.LEVYRAIL_ANCHOR_CDP_WALLET_SECRET,
+  );
+  if (keys === null) return { ok: false, reason: "cdp_credentials" } as const;
+  return { ok: true, signer: cdpBaseSigner({ address: address.toLowerCase(), keys }) } as const; // prettier-ignore
+};
+
+const baseSettings = (env: Readonly<Record<string, string | undefined>>) => {
+  const signed = baseSigner(env);
+  if (!signed.ok) return signed;
+  const signer = signed.signer;
   const minBalance = amountOf(env.LEVYRAIL_ANCHOR_MIN_BALANCE_BASE, AMOUNT);
   if (minBalance === null) return { ok: false, reason: "min_balance_base" } as const;
   const maxFeePerGas = amountOf(env.LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE, POSITIVE);
   if (maxFeePerGas === null) return { ok: false, reason: "max_fee_per_gas_base" } as const;
-  return { ok: true, value: { key, minBalance, maxFeePerGas } } as const;
+  return { ok: true, value: { signer, minBalance, maxFeePerGas } } as const;
 };
 
 const solanaSettings = (env: Readonly<Record<string, string | undefined>>) => {
@@ -164,8 +195,7 @@ export function anchorSetup(
         notes.push(`anchor_chain_off chain=${chain} reason=${b.reason}`);
         continue;
       }
-      const { key, ...limits } = b.value;
-      const signer = localBaseSigner(key);
+      const { signer, ...limits } = b.value;
       const address = signer.address;
       if (!published(chain, address)) {
         notes.push(`anchor_chain_off chain=${chain} reason=address_not_published`);
