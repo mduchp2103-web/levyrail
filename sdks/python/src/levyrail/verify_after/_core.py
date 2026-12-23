@@ -13,7 +13,15 @@ from typing import Any
 from levyrail import Client
 from levyrail._transport import check_base_url
 from levyrail.verify_after._gate import GATES, ON_NO_VERDICT, UNMAPPED
-from levyrail.verify_after._run import Run, Tool, Verifications, _ms, new_run_id, wall_clock_ms
+from levyrail.verify_after._run import (
+    DEFAULT_SOURCE,
+    Run,
+    Tool,
+    Verifications,
+    _ms,
+    new_run_id,
+    wall_clock_ms,
+)
 from levyrail.verify_after._text import SOURCES
 
 
@@ -90,7 +98,7 @@ class VerifyAfter:
         api_key: str | None = None,
         verifications: Verifications | Callable[[str], Verifications] | None = None,
         base_url: str | None = None,
-        source: str = "sdk_python",
+        source: str = DEFAULT_SOURCE,
         unmapped: str = "allow",
         read_only: Iterable[str] = (),
         gate: str = "required",

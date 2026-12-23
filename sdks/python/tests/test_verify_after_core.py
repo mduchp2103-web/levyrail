@@ -434,3 +434,43 @@ def test_a_run_made_directly_checks_the_rounds_and_the_minimum(option: str, valu
             now=lambda: NOW,
             **kw,
         )
+
+
+# --- an adapter claims its own external.source (ADR-033 §2.3) ---
+
+
+def _sent_source(run: Any, port: Port) -> str:
+    call = run.start("create_page", {"title": "t"})
+    assert call is not None and not hasattr(call, "kind")
+    run.after(call, {})
+    return str(port.seen[-1][0]["external"]["source"])
+
+
+def test_an_adapter_sends_its_own_source_and_the_run_reports_it() -> None:
+    port = Port("p")
+    run = create_verify_after(verifications=port, tools=TOOLS, now=lambda: NOW).run()
+    assert run.source == "sdk_python"
+    run.adopt_source("langchain")
+    assert run.source == "langchain" and _sent_source(run, port) == "langchain"
+
+
+def test_a_source_chosen_on_the_factory_is_kept() -> None:
+    port = Port("p")
+    run = create_verify_after(verifications=port, tools=TOOLS, source="n8n", now=lambda: NOW).run()
+    run.adopt_source("langchain")
+    assert run.source == "n8n" and _sent_source(run, port) == "n8n"
+
+
+def test_a_run_never_reports_two_sources() -> None:
+    port = Port("p")
+    run = create_verify_after(verifications=port, tools=TOOLS, now=lambda: NOW).run()
+    assert _sent_source(run, port) == "sdk_python"
+    run.adopt_source("langchain")  # a call was recorded already: too late, nothing changes
+    assert run.source == "sdk_python" and _sent_source(run, port) == "sdk_python"
+
+
+@pytest.mark.parametrize("bad", ["", None, 5, b"x"])
+def test_an_adapter_source_must_be_a_non_empty_string(bad: Any) -> None:
+    run = create_verify_after(verifications=Port("p"), tools=TOOLS).run()
+    with pytest.raises(ValueError, match="source"):
+        run.adopt_source(bad)

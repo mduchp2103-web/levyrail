@@ -33,6 +33,8 @@ from levyrail.verify_after._gate import (
 )
 from levyrail.verify_after._text import Outcome
 
+DEFAULT_SOURCE = "sdk_python"  # the ``external.source`` of a run that no adapter has claimed
+
 
 class Verifications(Protocol):
     """The two calls of ADR-032 that the core makes (``Client.verifications`` has them)."""
@@ -223,6 +225,21 @@ class Run:
 
     def __repr__(self) -> str:  # never a key, never content
         return f"Run(run_id={self.run_id!r}, calls={len(self.calls)})"
+
+    @property
+    def source(self) -> str:
+        """The ``external.source`` that this run sends."""
+        return self._source
+
+    def adopt_source(self, source: str) -> None:
+        """For an adapter (ADR-033 §2.3): send the adapter's own ``external.source`` instead of the
+        default ``sdk_python``. A source chosen on the factory is kept, and so is any source once a
+        call has been recorded, so one run never reports two."""
+        if not isinstance(source, str) or not source:
+            raise ValueError("source must be a non-empty string")
+        with self._lock:
+            if self._source == DEFAULT_SOURCE and not self.calls:
+                self._source = source
 
     def is_mapped(self, tool: str) -> bool:
         return tool in self._tools
