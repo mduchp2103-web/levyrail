@@ -122,11 +122,18 @@ guard.finish()  # LevyrailGateError if the run ended without a verified write
 
 ## OpenAI Agents SDK
 
-`pip install "levyrail[openai-agents]"` (tested with openai-agents 0.29.0). Each function tool is
-wrapped: the guard runs before it, the verification after it, and the model gets the tool's result
-with the line added. This SDK has no hook that continues a run from its end, so `run_with_gate` is
-the outer loop: it runs the agent, checks the gate, and while a round is left runs it again with the
-history and the gate's message, then raises `LevyrailGateError`.
+Install the extra from this repository (`pip install "./sdks/python[openai-agents]"`; from PyPI as
+`levyrail[openai-agents]` once the package is published). It is tested with openai-agents 0.29.0.
+Each function tool is wrapped: the guard runs before it, the verification after it, and the model
+gets the tool's result with the line added. For a tool made with `@function_tool` the guard sits
+inside the SDK's own error handling, so a tool that raises is never verified, whatever the SDK then
+tells the model; and the SDK's approval check (`needs_approval`) works as it does without the
+wrapper. If a later SDK keeps its errors somewhere the wrapper cannot see, `verify_tools` raises
+`TypeError` for that tool instead of trusting it. Requests carry `external.source` `openai_agents`.
+
+This SDK has no hook that continues a run from its end, so `run_with_gate` is the outer loop: it runs
+the agent, checks the gate, and while a round is left runs it again with the history and the gate's
+message, then raises `LevyrailGateError`.
 
 ```python
 from agents import Agent, Runner
@@ -137,12 +144,24 @@ agent = Agent(name="writer", tools=verify_tools(run, [create_notion_page]))
 result = await run_with_gate(run, lambda items: Runner.run(agent, items), "Write the launch page")
 ```
 
-- **Map the tool by its function-tool name** (`create_notion_page` above).
-- **A structured tool output** (an image, a file) reaches the model as text with the line, because
-  the result is converted with `str()`. Do not map a tool that returns one.
-- **Hosted tools** (web search, code interpreter, anything the provider runs) have no function to
-  wrap: they are unmapped and stay unverified.
-- A tool that raises is raised again after `tool_failed`; nothing is verified for it.
+- **Map the tool by its function-tool name** (`create_notion_page` above). The map's `result` is what
+  the tool returned, before the line is added.
+- **The result reaches the model as text.** The wrapper adds the line with `str()`, so a structured
+  output (an image, a file, `ToolOutputText`) becomes its text form with the line. Do not map a tool
+  that returns one.
+- **Only tools you pass through `verify_tools` are guarded.** Tools of `Agent(mcp_servers=...)`, and
+  tools of an agent that you hand off to and did not wrap, run unguarded even under
+  `unmapped="block"`. Hosted tools (web search, code interpreter) have no function to wrap: they are
+  unmapped and stay unverified.
+- **A run paused for an approval** (`result.interruptions`) is returned by `run_with_gate` as it is,
+  with no gate. Resume it as the SDK describes, then call `run.finish()`.
+- **The turn limit.** If the SDK's `max_turns` ends a run first, `LevyrailGateError` is raised in its
+  place when no write is verified; otherwise the SDK's error is raised.
+- **`Runner.run_streamed`** does not work with `run_with_gate` (its result is not awaitable). Stream
+  the run yourself and call `run.finish()` after it.
+- **A tool's `timeout_seconds` includes the verification**, which can take the server's sync wait
+  (up to 10 seconds). Set it above the tool's own time plus that. A tool that times out is not
+  verified, and the same call is refused if the model repeats it.
 
 ## Options
 
