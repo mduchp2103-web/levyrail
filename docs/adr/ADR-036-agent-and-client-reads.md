@@ -48,7 +48,9 @@ client org when the session acts for a client, §6.3a). An agent can never list 
 
 `GET /v1/agents` answers `{ "data": [Agent], "next_cursor": string | null }`, ordered by `name`
 (byte order of its UTF-8, `COLLATE "C"`) then `id`; names are unique in an org
-(`action_agents_org_id_name_key`), so `id` only makes the order total. Paged as §4.8 (`limit` 1 to 100, default 25; `cursor`). Any other query parameter is
+(`action_agents_org_id_name_key`), so `id` only makes the order total. No route renames an agent
+today; if one is added, the order is by name at read time and a rename between two pages may show
+an agent twice or skip it. Paged as §4.8 (`limit` 1 to 100, default 25; `cursor`). Any other query parameter is
 `400 validation_failed`.
 
 `GET /v1/agents/{id}` answers `200 Agent`. Another org's agent, an agent of the agency seen from a
@@ -58,13 +60,13 @@ path `/v1/agents/verified-rate` (§4.18) is matched before `{id}`.
 
 `Agent`:
 
-| Field            | Meaning                                                                                                                                                                                                                                |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`, `name`     | As stored.                                                                                                                                                                                                                             |
-| `created_at`     | As stored.                                                                                                                                                                                                                             |
-| `last_action_at` | The `created_at` of the agent's newest action of either kind, or `null`.                                                                                                                                                               |
-| `keys`           | `{ "real": Count, "sandbox": Count }`: the agent's **usable** keys by kind. A usable key is neither revoked nor past its `expires_at` (an expired trial key answers like a revoked one, §6.4).                                         |
-| `state`          | Derived, never stored, in this order: `paused` if the `global` switch or the org's switch is on (ADR-008 §2.5); else `no_keys` if the agent has no usable key; else `paused` if every usable key has its own switch on; else `active`. |
+| Field            | Meaning                                                                                                                                                                                                                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`, `name`     | As stored.                                                                                                                                                                                                                                                                          |
+| `created_at`     | As stored.                                                                                                                                                                                                                                                                          |
+| `last_action_at` | The `created_at` of the agent's newest action of either kind, or `null`.                                                                                                                                                                                                            |
+| `keys`           | `{ "real": Count, "sandbox": Count }`, each a non-negative JSON integer as the counts of §6.5 (never a string or a bigint): the agent's **usable** keys by kind. A usable key is neither revoked nor past its `expires_at` (an expired trial key answers like a revoked one, §6.4). |
+| `state`          | Derived, never stored, in this order: `paused` if the `global` switch or the org's switch is on (ADR-008 §2.5); else `no_keys` if the agent has no usable key; else `paused` if every usable key has its own switch on; else `active`.                                              |
 
 `state` is a summary for the header only. A decision still reads the switches themselves (ADR-008);
 nothing decides from `state`.
@@ -97,17 +99,28 @@ That keeps one session in one org (§6.3a, rule 2).
 
 ## 3. Database
 
-C1 writes, as for every read of the API, functions whose org is the one the route resolved from the
-credential (rule 2): the route passes it, never a value from the request.
+- **The agent reads and the `agent_id` filters** are plain reads under `withOrg` and RLS
+  (`SECURITY INVOKER`), as the other reads of the session's own org: a wrong org passed by a caller
+  reads nothing, never another tenant. No definer function and no org parameter.
+- **The one cross-org read**, `last_action_at` of §2.3, needs a `SECURITY DEFINER` function, since
+  under `withOrg` the other client orgs' `actions` are invisible. It is bounded:
+  - it takes the person from the session only (`app.user_id` and that user's person), never an org
+    list or a person from a parameter;
+  - it re-derives the client set from that person's users that are not removed
+    (`removed_at IS NULL`, ADR-017a): the same set `listSessionClients` returns;
+  - it returns only `max(created_at)` for each of those orgs, nothing else;
+  - it refuses a call with no session org or user, written `IS NOT TRUE` and not `NOT f(…)`
+    (docs/escapes.md pattern 29, a definer function called outside `withOrg`).
 
-- Two new functions, `list_action_agents` (paged by `name`, `id`) and `get_action_agent`, return
-  the fields of §2.1.
-- The function behind `listSessionClients` (`packages/db/src/api/clients.ts`) gains the two
-  fields of §2.3.
+  C4 gates it.
+
 - **One migration (core, C1):** an index on `actions (agent_id, created_at DESC)` for
   `last_action_at` and the `agent_id` filter; today only `actions (org_id, created_at)` exists.
+  `(org_id, agent_id, created_at DESC)` fits too, since every read also filters by org; C1 decides.
+  The index is built inside the migration's transaction, not `CONCURRENTLY`, so it holds a write
+  lock on `actions` while it builds. That is fine at today's size, and the deploy note lists it.
 
-No table and no column is added. Each function gets a two-tenant test with two sites (rule 16): an
+No table and no column is added. Each read gets a two-tenant test with two sites (rule 16): an
 agent and a client of org B never appear in org A's answer, and the agency and its client see
 only their own agents.
 
@@ -137,7 +150,9 @@ only their own agents.
    unknown query parameter is `400`.
 9. **Clients:** the two new fields are present for each listed client; a client of the account
    where the person has no user is not listed and its actions change no listed `last_action_at`;
-   another account's actions change nothing.
+   another account's actions change nothing; a client where the person's user is removed is not
+   listed and its actions change nothing; the cross-org function called with no session org or
+   user is refused.
 10. **CSRF:** `GET /v1/agents` without the CSRF header is refused as `GET /v1/api-keys` is.
 
 ## 6. Points for a maintainer decision
