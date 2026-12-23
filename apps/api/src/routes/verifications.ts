@@ -11,6 +11,7 @@ import {
 } from "@levyrail/contracts";
 import { CreateVerificationRequest, VerificationV1 } from "@levyrail/contracts/api";
 import {
+  type ApiKeyScope,
   type VerificationRow,
   VerificationDbError,
   VerificationRefused,
@@ -35,6 +36,14 @@ const PERSON_KEY_MAX = 213;
 const MAX_BACK_MS = 7 * 24 * 3_600_000;
 const MAX_AHEAD_MS = 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The scope a call needs (ADR-032 §3.2). Open maintainer decision (C3, #4 8000605980): a new scope
+ * `verifications:write` (needs a migration and a v1 freeze exception) or none, with an agent's
+ * `actions:write` and a person's role check. One place to change.
+ */
+const AGENT_WRITE_SCOPE: ApiKeyScope = "actions:write";
+const PERSON_WRITE_SCOPE: ApiKeyScope = "approvals:decide";
 
 const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
   problemResponse(c, code, detail === undefined ? {} : { detail });
@@ -78,9 +87,14 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
 
   app.post(
     "/v1/verifications",
-    // An agent key needs verifications:write; so does a person's key; a session has it (§3.2).
+    // An agent key needs the write scope; a person (a session or a key) is held to the role
+    // `approver`, read at each call, below (§3.2).
     requireScopeFor(deps, (k) =>
-      k.agentId !== undefined || k.userId !== undefined ? "verifications:write" : null,
+      k.agentId !== undefined
+        ? AGENT_WRITE_SCOPE
+        : k.userId !== undefined
+          ? PERSON_WRITE_SCOPE
+          : null,
     ),
     async (c) => {
       const key = c.get("auth");
@@ -236,13 +250,9 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
 
   app.get(
     "/v1/verifications/:id",
-    // `actions:read` or `verifications:write` (§3.2): a key that verifies can read its own results.
+    // `actions:read`, as `GET /v1/actions/{id}` (§3.2, spec §1.4); agent keys that verify hold it.
     requireScopeFor(deps, (k) =>
-      k.agentId === undefined && k.userId === undefined
-        ? null
-        : k.scopes.includes("actions:read")
-          ? "actions:read"
-          : "verifications:write",
+      k.agentId !== undefined || k.userId !== undefined ? "actions:read" : null,
     ),
     async (c) => {
       const key = c.get("auth");

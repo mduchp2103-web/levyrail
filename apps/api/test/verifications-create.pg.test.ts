@@ -89,10 +89,10 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     await pgx.close();
   });
 
-  const agentKey = async (o: Org, scopes: ApiKeyScope[] = ["verifications:write"], sandbox = false) =>
+  const agentKey = async (o: Org, scopes: ApiKeyScope[] = ["actions:write", "actions:read"], sandbox = false) =>
     (await createApiKey(pgx.admin, o.org, scopes, { pepper: PEPPER, agentId: o.agent, ...(sandbox ? { sandbox: true } : {}) })).key; // prettier-ignore
   const personKey = async (o: Org, role: string) =>
-    (await createApiKey(pgx.admin, o.org, ["verifications:write"], { pepper: PEPPER, userId: await w.person(o, role) })).key; // prettier-ignore
+    (await createApiKey(pgx.admin, o.org, ["approvals:decide", "actions:read"], { pepper: PEPPER, userId: await w.person(o, role) })).key; // prettier-ignore
 
   const body = (o: Org, over: Record<string, unknown> = {}) => ({
     type: "notion.create_page",
@@ -262,12 +262,12 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     );
     // a key without the scope
     await refused(
-      await post(app, await agentKey(a, ["actions:write"]), body(a)),
+      await post(app, await agentKey(a, ["receipts:read"]), body(a)),
       403,
       "forbidden_scope",
     );
     // a sandbox key signs no receipt
-    await refused(await post(app, await agentKey(a, ["verifications:write"], true), body(a)), 422, "sandbox_not_verifiable"); // prettier-ignore
+    await refused(await post(app, await agentKey(a, ["actions:write"], true), body(a)), 422, "sandbox_not_verifiable"); // prettier-ignore
     // no credential
     expect((await app.request("/v1/verifications", { method: "POST" })).status).toBe(401);
     // types
@@ -401,7 +401,7 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
       .values({ orgId: a.org, name: "second" })
       .returning({ id: actionAgents.id });
     const k2 = (
-      await createApiKey(pgx.admin, a.org, ["verifications:write"], {
+      await createApiKey(pgx.admin, a.org, ["actions:write", "actions:read"], {
         pepper: PEPPER,
         agentId: second?.id ?? "",
       })
@@ -414,7 +414,7 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
   it("the role is read at every call: an approver lowered to viewer gets 403 on the next one", async () => {
     const [a] = await w.pair();
     const user = await w.person(a, "approver");
-    const key = (await createApiKey(pgx.admin, a.org, ["verifications:write"], { pepper: PEPPER, userId: user })).key; // prettier-ignore
+    const key = (await createApiKey(pgx.admin, a.org, ["approvals:decide", "actions:read"], { pepper: PEPPER, userId: user })).key; // prettier-ignore
     expect((await post(app, key, body(a))).status).toBe(202);
     await pgx.admin.execute(sql`update users set role = 'viewer' where id = ${user}::uuid`);
     expect(await problem(await post(app, key, body(a)))).toEqual({
