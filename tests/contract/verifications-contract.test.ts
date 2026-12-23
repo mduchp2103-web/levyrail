@@ -361,11 +361,13 @@ describe("the OpenAPI operations", () => {
     expect(scopes(post)).toEqual(expect.arrayContaining(["actions:write", "approvals:decide"]));
     expect(scopes(post)).not.toContain("verifications:write");
     expect(scopes(get)).toEqual(["actions:read"]);
-    // either scope: two alternatives, never both in one requirement
-    const apiKeyReqs = ((get?.security ?? []) as Record<string, string[]>[]).filter(
-      (r) => Object.values(r).flat().length > 0,
-    );
-    for (const r of apiKeyReqs) expect(Object.values(r).flat()).toHaveLength(1);
+    // each scope its own alternative, never two in one requirement (no key holds both)
+    for (const op of [post, get]) {
+      const apiKeyReqs = ((op?.security ?? []) as Record<string, string[]>[]).filter(
+        (r) => Object.values(r).flat().length > 0,
+      );
+      for (const r of apiKeyReqs) expect(Object.values(r).flat()).toHaveLength(1);
+    }
   });
 
   it("are no dashboard route: the SDKs, MCP and n8n build on them", () => {
