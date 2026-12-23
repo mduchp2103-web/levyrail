@@ -17,6 +17,10 @@ export interface PublicReceipt {
   readonly type: string;
   readonly snapshot: { readonly hash: string };
   readonly target?: { readonly host?: string };
+  /** ADR-037 §3, optional: the type's prefix (`notion.update_page` → `notion`); read as unknown. */
+  readonly provider?: unknown;
+  /** ADR-037 §3, optional: when the action finished; read as unknown. */
+  readonly execution?: unknown;
   readonly verification: {
     readonly checks: readonly {
       readonly check: string;
@@ -44,6 +48,36 @@ function unsignedNote(r: PublicReceipt) {
   const reason = r.unsigned_reason;
   if (reason !== undefined && reason !== null && typeof reason !== "string") return null;
   return unsignedVerdict(r.signatures, reason);
+}
+
+/** ADR-037 §3: shown only when it is the type's own prefix, never anything the answer adds. */
+function providerOf(r: PublicReceipt): string | null {
+  const p = r.provider;
+  return typeof p === "string" && /^[a-z][a-z0-9_]{0,31}$/.test(p) && r.type.startsWith(`${p}.`)
+    ? p
+    : null;
+}
+
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+function closedAtOf(r: PublicReceipt): string | null {
+  const t = field(r.execution, "closed_at");
+  return typeof t === "string" && INSTANT.test(t) && !Number.isNaN(Date.parse(t)) ? t : null;
+}
+
+/**
+ * ADR-037 §2: a page whose checks are all connector reads says, in one fixed sentence, what the
+ * reader cannot repeat, and what stands in for it. The sentence about the signature is said only
+ * when there is one to show, or when `host_private` says why there is none.
+ */
+const CONNECTOR_LIMIT =
+  "Checked by Levyrail at the source with the owner's read-only access. You cannot repeat this check yourself";
+function connectorLimit(r: PublicReceipt): string | null {
+  if (!r.verification.checks.every((c) => c.check === "connector_read")) return null;
+  const signed = Array.isArray(r.signatures) && r.signatures.length > 0;
+  if (signed) return `${CONNECTOR_LIMIT}; the signature shows Levyrail made it.`;
+  if (Array.isArray(r.signatures) && r.unsigned_reason === "host_private")
+    return `${CONNECTOR_LIMIT}. The signature is held privately by the owner.`;
+  return `${CONNECTOR_LIMIT}.`;
 }
 
 type State =
@@ -157,6 +191,9 @@ export function PublicReceiptPage({
   const { receipt } = state;
   const passed = receipt.verification.checks;
   const signature = unsignedNote(receipt);
+  const provider = providerOf(receipt);
+  const closedAt = closedAtOf(receipt);
+  const limit = connectorLimit(receipt);
   return (
     <main>
       <h1>Levyrail receipt</h1>
@@ -168,6 +205,18 @@ export function PublicReceiptPage({
         <dd>
           <code>{receipt.type}</code>
         </dd>
+        {provider !== null && (
+          <>
+            <dt>Provider</dt>
+            <dd>{provider}</dd>
+          </>
+        )}
+        {closedAt !== null && (
+          <>
+            <dt>Finished</dt>
+            <dd>{closedAt}</dd>
+          </>
+        )}
         <dt>Snapshot hash</dt>
         <dd>
           <code>{receipt.snapshot.hash}</code>
@@ -194,10 +243,11 @@ export function PublicReceiptPage({
       <ul>
         {passed.map((c, i) => (
           <li key={i}>
-            {c.check} at {c.checked_at}
+            {c.check === "connector_read" ? "Read at the source" : c.check} at {c.checked_at}
           </li>
         ))}
       </ul>
+      {limit !== null && <p className="public-receipt-limit">{limit}</p>}
     </main>
   );
 }
