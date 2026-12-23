@@ -469,8 +469,8 @@ def test_a_run_never_reports_two_sources() -> None:
     assert run.source == "sdk_python" and _sent_source(run, port) == "sdk_python"
 
 
-@pytest.mark.parametrize("bad", ["", None, 5, b"x"])
-def test_an_adapter_source_must_be_a_non_empty_string(bad: Any) -> None:
+@pytest.mark.parametrize("bad", ["", None, 5, b"x", "langchian", "LangChain", "sdk python"])
+def test_an_adapter_source_must_be_one_of_the_sources_of_adr_032(bad: Any) -> None:
     run = create_verify_after(verifications=Port("p"), tools=TOOLS).run()
     with pytest.raises(ValueError, match="source"):
         run.adopt_source(bad)
