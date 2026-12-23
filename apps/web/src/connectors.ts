@@ -160,8 +160,10 @@ const KEY_LEFT =
   "A key named Levyrail may be left in the store: revoke it under WooCommerce → Settings → Advanced → REST API.";
 export const CONNECT_ERROR_SENTENCES: Readonly<Record<ConnectorConnectError, string>> = {
   oauth_denied: "The connection was cancelled at the provider. Nothing was connected.",
+  // The address names no provider (a failed Notion and a failed store connect both come back as
+  // `?error=oauth_failed`), so the store advice stays a conditional aside after "Try again".
   oauth_failed:
-    "The connection did not complete. Nothing was connected. If you were connecting a WooCommerce store, a key named Levyrail may be left in it: revoke it under WooCommerce → Settings → Advanced → REST API.",
+    "The connection did not complete. Nothing was connected. Try again. If you were connecting a WooCommerce store, a key named Levyrail may be left in it: revoke it under WooCommerce → Settings → Advanced → REST API.",
   provider_unavailable:
     "The provider could not be reached. Nothing was connected. Try again later.",
   scope_refused:
