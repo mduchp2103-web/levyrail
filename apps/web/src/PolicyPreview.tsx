@@ -10,6 +10,12 @@ import type {
   PreviewPeriod,
 } from "./policy-preview.js";
 import { PolicyTabs } from "./PolicyTabs.js";
+import { absoluteUtc } from "./ui/Time.js";
+import "./policy-preview.css";
+
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+/** A strict UTC instant `absoluteUtc()` can write for people; anything else shows as given. */
+const isInstant = (t: string) => INSTANT.test(t) && !Number.isNaN(Date.parse(t));
 
 export { PREVIEW_PATH } from "./policy-preview.js";
 
@@ -187,7 +193,7 @@ export function PolicyPreview({
         are. Each action is decided again as of the time it was created; a rule with a time window
         can differ by a few milliseconds at its edge.
       </p>
-      <label>
+      <label className="policy-preview-draft">
         Draft policy (JSON, the same document you publish)
         <textarea
           value={text}
@@ -312,7 +318,13 @@ function Answer({
         <tbody>
           {preview.data.map((r) => (
             <tr key={r.action_id}>
-              <td>{r.created_at}</td>
+              <td>
+                {isInstant(r.created_at) ? (
+                  <time dateTime={r.created_at}>{absoluteUtc(r.created_at)}</time>
+                ) : (
+                  r.created_at
+                )}
+              </td>
               <td>
                 {r.type}
                 {r.sandbox && ` · ${SANDBOX}`}
