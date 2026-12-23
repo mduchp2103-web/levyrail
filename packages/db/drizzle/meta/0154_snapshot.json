@@ -15646,6 +15646,27 @@
         }
       },
       "indexes": {
+        "verification_checks_one_per_job": {
+          "name": "verification_checks_one_per_job",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "check",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "verification_checks_verification_idx": {
           "name": "verification_checks_verification_idx",
           "columns": [
