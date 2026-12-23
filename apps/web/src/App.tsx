@@ -543,7 +543,8 @@ export function App({ client, humanCheck }: AppProps) {
         current={session.org.id}
         onSwitched={(next) => {
           focusAfterSwitch.current = session.org.id;
-          signedIn(next);
+          // A new client opens on its approvals queue, as before IA v2.
+          signedIn(next, APPROVALS_PATH);
         }}
         onUnknown={() => {
           focusAfterSwitch.current = session.org.id;
