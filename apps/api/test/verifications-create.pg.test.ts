@@ -159,9 +159,13 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     expect(row).toMatchObject({ org_id: a.org, agent_id: a.agent });
     expect(row?.expected_sha256).toMatch(/^[0-9a-f]{64}$/);
     // what the judge compares against is the adapter's payload, never the request's `expected`
+    // in the form the worker rebuilds its snapshot from (`payload_schema` and `payload`, no target)
     expect(JSON.parse(String(row?.payload))).toEqual({
-      parent: { page_id: PAGE },
-      title: "Launch notes secret-title",
+      payload_schema: notionCreatePageAdapter.prepare({
+        parent: { page_id: PAGE },
+        title: "x",
+      }).payload_schema,
+      payload: { parent: { page_id: PAGE }, title: "Launch notes secret-title" },
     });
     expect(await stored(b)).toBe(0);
   });

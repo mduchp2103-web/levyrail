@@ -164,12 +164,17 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       if (verifiable === null || PER_HOST_PROVIDERS.includes(verifiable.provider))
         return fail(c, "type_not_verifiable");
 
-      // The adapter's own `prepare`, as on `POST /v1/actions`; only its payload is used (§3.2).
+      // The adapter's own `prepare`, as on `POST /v1/actions` (§3.2). What is stored is its
+      // `{ payload_schema, payload }` and not `target`: the worker rebuilds the §3.4 snapshot from
+      // exactly that form, and anything else ends `payload_gone` (C1, 8006355675, 8008613302).
       let payload: { readonly [key: string]: Json };
+      let stored: { readonly payload_schema: string; readonly payload: typeof payload };
       try {
-        payload = verifiable.adapter.prepare(
+        const prepared = verifiable.adapter.prepare(
           body.expected as { readonly [key: string]: Json },
-        ).payload;
+        );
+        payload = prepared.payload;
+        stored = { payload_schema: prepared.payload_schema, payload };
       } catch (e) {
         if (e instanceof AdapterPayloadError)
           return problemResponse(c, "invalid_payload", { detail: e.code });
@@ -255,7 +260,7 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
             idempotencyKey,
             requestSha256: requestHash,
             expectedSha256: expectedHash,
-            payload,
+            payload: stored,
           });
         });
       } catch (e) {
