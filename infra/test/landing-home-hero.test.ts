@@ -86,6 +86,12 @@ describe("home page navigation", () => {
     expect(html).not.toMatch(/\sstyle=|\son[a-z]+=/);
   });
 
+  it("the menu button is at least a 44px target both ways (C12)", () => {
+    const rule = /\n\.menu-btn \{[^}]*\}/.exec(css)?.[0] ?? "";
+    expect(rule).toMatch(/min-height: 44px;/);
+    expect(rule).toMatch(/min-inline-size: 44px;/);
+  });
+
   it("the script opens and closes by aria-expanded, keeps focus inside, and closes on Escape", () => {
     expect(js).toContain("button.hidden = false;");
     expect(js).toMatch(/setAttribute\("aria-expanded", "true"\)/);

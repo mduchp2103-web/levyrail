@@ -1638,6 +1638,8 @@ pre code {
   align-items: center;
   gap: 8px;
   min-height: 44px;
+  min-inline-size: 44px; /* a 44px target even when only the icon shows */
+  justify-content: center;
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -1694,9 +1696,10 @@ pre code {
     left: 0;
     right: 0;
     margin: 0;
-    padding: 8px 24px 16px;
+    padding: 8px 24px 20px;
     background: var(--bg);
     border-bottom: 1px solid var(--line);
+    box-shadow: 0 24px 48px -28px rgba(17, 17, 17, 0.35); /* a sheet over the page */
     font-size: 18px;
   }
   .top.menu-open .nav a {
