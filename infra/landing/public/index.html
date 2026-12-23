@@ -75,6 +75,7 @@
           ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
         >
         <nav class="nav" aria-label="Sections">
+          <a href="#connect">Connect</a>
           <a href="#how">How it works</a>
           <a href="#demo">Demo</a>
           <a href="#compare">Compare</a>
@@ -102,12 +103,12 @@
             <p class="lead">
               Built for agencies that run AI agents for clients. Guardrails are included: a person
               approves what matters before it runs, and the budget is a limit. What Levyrail could
-              not check is marked self-reported, never as done. Connecting your agents without code
-              is being built for launch.
+              not check is marked self-reported, never as done. Works with the agents you already
+              run: n8n, MCP, SDK or API. At launch.
             </p>
             <div class="actions">
               <a class="btn btn-p" href="/early-access">Get early access</a>
-              <a class="btn btn-s" href="#how">See how it works</a>
+              <a class="btn btn-s" href="#connect">Add it to your agents</a>
             </div>
             <p class="note">Free during launch: 100 actions per day per account.</p>
           </div>
@@ -135,6 +136,92 @@
             </dl>
             <figcaption class="illus">Illustration · sample data, not a real receipt</figcaption>
           </figure>
+        </div>
+      </section>
+      <section id="connect" class="sec white" aria-labelledby="connect-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Verify only · at launch</p>
+            <h2 id="connect-h">Keep your agents. Add the proof.</h2>
+            <p class="lead">
+              Keep the tools you run. When your agent finishes, call Levyrail. It reads the result
+              back at the source and gives you a signed receipt. No plan needed.
+            </p>
+          </div>
+          <ul class="connect-grid" role="list">
+            <li class="card connect-card connect-wide">
+              <h3>n8n <span class="connect-kind">No code</span></h3>
+              <p>Add the Levyrail Verify step after the node that did the work.</p>
+            </li>
+            <li class="card connect-card">
+              <h3>MCP <span class="connect-kind">No code</span></h3>
+              <p>Add Levyrail to your AI agent and ask it to verify what it just did.</p>
+            </li>
+            <li class="card connect-card">
+              <h3>SDK</h3>
+              <p>
+                TypeScript and Python. In Python, ready-made hooks for the Claude Agent SDK, OpenAI
+                Agents and LangChain.
+              </p>
+            </li>
+            <li class="card connect-card">
+              <h3>API</h3>
+              <p>One HTTP call from any language.</p>
+            </li>
+          </ul>
+          <ol class="connect-flow" aria-label="What happens">
+            <li>Your agent finishes</li>
+            <li>Levyrail reads the source</li>
+            <li>you get a signed receipt</li>
+          </ol>
+          <div class="strips">
+            <!-- strip:start (from infra/landing/data/integrations.json, printed by render-strip.py) -->
+            <div class="strip" role="group" aria-labelledby="strip-home">
+              <p class="strip-title" id="strip-home">Works with</p>
+              <div class="strip-view" tabindex="0">
+                <ul class="strip-track" role="list">
+                  <li class="strip-item"><span class="strip-name">Notion</span></li>
+                  <li class="strip-item"><span class="strip-name">n8n</span></li>
+                  <li class="strip-item"><span class="strip-name">MCP</span></li>
+                  <li class="strip-item"><span class="strip-name">REST API</span></li>
+                  <li class="strip-item"><span class="strip-name">Python</span></li>
+                  <li class="strip-item"><span class="strip-name">TypeScript</span></li>
+                  <li class="strip-item"><span class="strip-name">LangChain</span></li>
+                  <li class="strip-item"><span class="strip-name">OpenAI Agents</span></li>
+                  <li class="strip-item"><span class="strip-name">Claude Agent SDK</span></li>
+                </ul>
+                <ul class="strip-track strip-copy" aria-hidden="true">
+                  <li class="strip-item"><span class="strip-name">Notion</span></li>
+                  <li class="strip-item"><span class="strip-name">n8n</span></li>
+                  <li class="strip-item"><span class="strip-name">MCP</span></li>
+                  <li class="strip-item"><span class="strip-name">REST API</span></li>
+                  <li class="strip-item"><span class="strip-name">Python</span></li>
+                  <li class="strip-item"><span class="strip-name">TypeScript</span></li>
+                  <li class="strip-item"><span class="strip-name">LangChain</span></li>
+                  <li class="strip-item"><span class="strip-name">OpenAI Agents</span></li>
+                  <li class="strip-item"><span class="strip-name">Claude Agent SDK</span></li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- strip:end -->
+            <p class="strips-more">
+              <a href="/integrations">See what is live today <span aria-hidden="true">→</span></a>
+            </p>
+          </div>
+          <p class="connect-sources">
+            At launch, Levyrail reads back Notion pages. Shopify and WordPress come next.
+          </p>
+          <p class="connect-free">
+            Free during launch: 20 verifications a day with a free account, counted apart from
+            actions.
+          </p>
+          <p class="note">
+            Pay per verification, and agents that pay by themselves over x402: planned.
+          </p>
+          <div class="actions">
+            <a class="btn btn-p" href="/early-access">Get early access</a>
+          </div>
         </div>
       </section>
 

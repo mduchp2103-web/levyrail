@@ -30,8 +30,15 @@ export function statusTone(status: string): Tone {
   return Object.hasOwn(TONES, status) ? (TONES[status] ?? "neutral") : "neutral";
 }
 
-/** NOT_CHECKED → "Not checked". */
+/** The states whose automatic word reads poorly to a first user. */
+const LABELS: Readonly<Record<string, string>> = {
+  NOT_STARTED: "Not run yet",
+  NOT_APPLICABLE: "Does not apply",
+};
+
+/** NOT_CHECKED → "Not checked"; a state in LABELS reads as written there. */
 export function statusLabel(status: string): string {
+  if (Object.hasOwn(LABELS, status)) return LABELS[status] ?? status;
   const words = status.toLowerCase().replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
