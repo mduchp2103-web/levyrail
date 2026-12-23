@@ -58,10 +58,13 @@ class FakeSender implements AnchorChainSender {
   }
   /** Runs inside sign(): a concurrent worker can move the address's next nonce. */
   beforeSign: () => Promise<void> = () => Promise.resolve();
+  /** A signer that does not sign (ADR-023a §3). */
+  signError: Error | null = null;
   async sign(record: AnchorRecordFields, nonce: bigint | null): Promise<SignedAnchorAttempt> {
     this.calls.push("sign");
     await this.beforeSign();
     this.signed.push({ record, nonce });
+    if (this.signError !== null) throw this.signError;
     const evm = this.family === "evm";
     return {
       rawTx: randomBytes(120),
