@@ -290,7 +290,9 @@ async function readTeams(
   req: TeamsReadRequest,
 ): Promise<ConnectorRead<unknown>> {
   const found = await withOrg(deps.db, orgId, async (tx) => {
-    const [bound] = await tx
+    // Two live bindings of one team (the database allows the same team id under two tenants of one
+    // org) is none: the read never picks one, as `connectorAccountForTeam` does not.
+    const rows = await tx
       .select({ tenant: connectorAccountObjects.host, account: connectorAccounts.id })
       .from(connectorAccountObjects)
       .innerJoin(connectorAccounts, eq(connectorAccounts.id, connectorAccountObjects.accountId))
@@ -300,10 +302,13 @@ async function readTeams(
           eq(connectorAccountObjects.provider, "teams"),
           eq(connectorAccountObjects.objectId, req.params.team_id),
           isNull(connectorAccountObjects.releasedAt),
+          eq(connectorAccounts.provider, "teams"),
           eq(connectorAccounts.orgId, orgId),
           isNull(connectorAccounts.revokedAt),
         ),
-      );
+      )
+      .limit(2);
+    const bound = rows.length === 1 ? rows[0] : undefined;
     return {
       ...(await readFacts(tx, orgId, "teams", req)),
       tenant: bound?.tenant ?? null,
