@@ -256,6 +256,22 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     consistent &&
     status.status.execution === "UNKNOWN" &&
     more.execution_mode === "delegated";
+  // Authorized but not started: two badges alone (NOT_STARTED, NOT_CHECKED) read as a failed
+  // check. Without an approval record the policy allowed it (spec §2, ALLOW). Once its offer
+  // has expired the agent can no longer run it, even before the expiry job marks it EXPIRED.
+  const waiting =
+    consistent &&
+    status.status.authorization === "AUTHORIZED" &&
+    status.status.execution === "NOT_STARTED";
+  const expiresAt: unknown = (authorization as { expires_at?: unknown }).expires_at;
+  const expired = typeof expiresAt === "string" && Date.parse(expiresAt) <= Date.now();
+  const waitingLine = !waiting
+    ? null
+    : expired
+      ? "The time to run this action has passed."
+      : approval !== null
+        ? "Approved. Waiting for the agent to run it."
+        : "Allowed by the policy. Waiting for the agent to run it.";
   return (
     <article>
       <h1>
@@ -268,6 +284,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           {notice}
         </p>
       )}
+      {waitingLine !== null && <p>{waitingLine}</p>}
       <dl>
         {describeTarget(target).map(([label, text]) => (
           <Fragment key={label}>
