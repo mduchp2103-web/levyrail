@@ -1,7 +1,7 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import { resultOf } from "./OverviewActions.js";
-import { LoadFailed } from "./PageState.js";
+import { noAccessState, LoadFailed, NoAccess } from "./PageState.js";
 import type { ActionListQuery, PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -44,7 +44,12 @@ const VIEWS: readonly (Tab & { query: ActionListQuery; empty: string })[] = [
   },
 ];
 
-type Rows = { list: readonly ActionStatus[]; next: string | null } | "loading" | "failed";
+type Rows =
+  | { list: readonly ActionStatus[]; next: string | null }
+  | "loading"
+  | "failed"
+  | "no-role"
+  | "no-scope";
 
 /**
  * Activity (redesign spec v1): every action of the session's workspace, by view, newest pages
@@ -52,6 +57,7 @@ type Rows = { list: readonly ActionStatus[]; next: string | null } | "loading" |
  * action page binds a decision to its snapshot (hard rule 4). Counts per tab come when the API
  * gives them: none is shown rather than a guess.
  */
+
 export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [view, setView] = useState("all");
   const [type, setType] = useState("");
@@ -73,8 +79,8 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       (page) => {
         if (g === generation.current) setRows({ list: page.data, next: page.next_cursor });
       },
-      () => {
-        if (g === generation.current) setRows("failed");
+      (err: unknown) => {
+        if (g === generation.current) setRows(noAccessState(err));
       },
     );
   }, [api, query, type]);
@@ -94,8 +100,15 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           );
           setMore("idle");
         },
-        () => {
-          if (g === generation.current) setMore("failed");
+        (err: unknown) => {
+          if (g !== generation.current) return;
+          // A later page refused for good: the role can not see the list, so none of it stays.
+          const state = noAccessState(err);
+          if (state === "failed") setMore("failed");
+          else {
+            setMore("idle");
+            setRows(state);
+          }
         },
       );
   };
@@ -165,7 +178,9 @@ export function Activity({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       </form>
       <Tabs label="Actions" tabs={VIEWS} selected={view} onSelect={setView}>
         <Card padding="flush">
-          {rows === "failed" ? (
+          {rows === "no-role" || rows === "no-scope" ? (
+            <NoAccess what="the actions" reason={rows === "no-role" ? "role" : "scope"} />
+          ) : rows === "failed" ? (
             <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
           ) : (
             <Table
