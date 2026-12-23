@@ -10,6 +10,7 @@ server sends is shown only if it has the shape of a code.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import uuid
 from dataclasses import dataclass
@@ -135,9 +136,10 @@ def phrase(code: str | None) -> str:
 def _reason_phrase(o: Outcome) -> str:
     if o.reason == "rejected":
         code = safe_code(o.code)
-        if o.status is None:
+        status = o.status
+        if isinstance(status, bool) or not isinstance(status, int) or not 100 <= status <= 599:
             return "Levyrail refused the check"
-        return f"Levyrail refused the check ({o.status}{' ' + code if code else ''})"
+        return f"Levyrail refused the check ({status}{' ' + code if code else ''})"
     return _REASON_PHRASES.get(o.reason or "", "the outcome is not confirmed")
 
 
@@ -149,12 +151,18 @@ def _detail(o: Outcome) -> str:
     return phrase(o.failed if o.state == "MISMATCH" and o.failed else o.code)
 
 
+def _name(value: str) -> str:
+    """A tool name or type as the developer wrote it: printable ASCII, no backtick, one line."""
+    return "".join(c if 0x20 <= ord(c) <= 0x7E and c != "`" else "?" for c in str(value))[:128]
+
+
 def _not_confirmed_tail(tool: str) -> str:
-    return f"Do not call `{tool}` again for this. Report it as not confirmed."
+    return f"Do not call `{_name(tool)}` again for this. Report it as not confirmed."
 
 
 def line(tool: str, type_: str, o: Outcome) -> str:
     """The line added to a mapped tool's result (ADR-033 §2.5). It never invites a repeat."""
+    type_ = _name(type_)
     if o.state == "VERIFIED":
         return (
             f"[levyrail] VERIFIED {type_} (verification {safe_id(o.verification_id) or 'unknown'})."
@@ -169,13 +177,14 @@ def gate_message(tool: str, o: Outcome) -> str:
     """The gate's sentence for one call that did not pass (ADR-033 §2.4)."""
     if o.state == "MISMATCH":
         check = safe_code(o.failed) or safe_code(o.code) or "unknown"
-        return f"`{tool}` wrote something that differs at the source (`{check}`). {_FIX_MISMATCH}"
-    return f"`{tool}`: the outcome is not confirmed. {_not_confirmed_tail(tool)}"
+        name = _name(tool)
+        return f"`{name}` wrote something that differs at the source (`{check}`). {_FIX_MISMATCH}"
+    return f"`{_name(tool)}`: the outcome is not confirmed. {_not_confirmed_tail(tool)}"
 
 
 def since_string(now_ms: float, margin_ms: float) -> str:
     """``since``: the time minus the margin, RFC 3339 UTC, three fraction digits (ADR-032 §3.2)."""
-    ms = int(now_ms - margin_ms)
+    ms = math.floor(now_ms - margin_ms)
     moment = datetime.fromtimestamp(ms // 1000, timezone.utc)
     return f"{moment:%Y-%m-%dT%H:%M:%S}.{ms % 1000:03d}Z"
 

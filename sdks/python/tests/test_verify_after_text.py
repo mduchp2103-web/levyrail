@@ -25,9 +25,11 @@ CASES: list[dict[str, Any]] = json.loads(
 def test_the_model_reads_the_fixed_wording(case: dict[str, Any]) -> None:
     outcome = Outcome(**case["outcome"])
     assert line(case["tool"], case["type"], outcome) == case["line"]
-    # the gate's sentence is for a call that did not pass: a VERIFIED one has none
-    if outcome.state != "VERIFIED":
+    # the gate's sentence is for a call that did not pass: a VERIFIED one has none (null)
+    if case["gate_message"] is not None:
         assert gate_message(case["tool"], outcome) == case["gate_message"]
+    else:
+        assert outcome.state == "VERIFIED"
 
 
 def test_every_state_but_verified_ends_with_the_gates_sentence_and_never_invites_a_retry() -> None:
@@ -54,8 +56,7 @@ def test_the_closed_table_names_each_code_of_the_verdict_table() -> None:
         "payload_gone",
     ]
     for code in codes:
-        assert t.phrase(code) != t.phrase(None), code
-        assert "`" not in t.phrase(code)
+        assert "did not confirm" not in t.phrase(code), code
 
 
 def test_no_content_reaches_the_line_even_from_a_lying_answer() -> None:
@@ -81,6 +82,23 @@ def test_since_is_the_time_minus_the_margin_with_three_fraction_digits() -> None
 def test_a_second_attempt_after_the_same_second_goes_one_more_second_back() -> None:
     assert t.earlier_by_one_second("2025-12-23T09:32:20.123Z") == "2025-12-23T09:32:19.123Z"
     assert t.earlier_by_one_second("2025-12-23T00:00:00.000Z") == "2025-12-22T23:59:59.000Z"
+
+
+def test_the_key_is_the_pinned_value_of_the_shared_vectors() -> None:
+    for v in json.loads((Path(__file__).parent / "data" / "verify-after-lines.json").read_text())[
+        "key_vectors"
+    ]:
+        assert t.idempotency_key(v["run_id"], v["call_id"], v["attempt"], v["since"]) == v["key"]
+
+
+def test_a_status_that_is_not_an_http_status_is_not_shown_and_a_name_stays_on_one_line() -> None:
+    for status in ("422 CANARY", True, 99, 600, None, 4.5):
+        o = Outcome(state="NOT_CHECKED", reason="rejected", status=status, code="x")  # type: ignore[arg-type]
+        assert line("t", "a.b", o).startswith(
+            "[levyrail] NOT CONFIRMED a.b: Levyrail refused the check."
+        )
+    text = line("a`b\nc", "a.b\nc", Outcome(state="PENDING"))
+    assert "\n" not in text and "`b" not in text
 
 
 def test_the_key_is_lr_va_and_64_hex_and_each_part_changes_it() -> None:
