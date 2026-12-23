@@ -347,6 +347,7 @@ describePg("only the worker's role records a verification (0107, real Postgres)"
       { what: "anchor_job_input(uuid,uuid)", privilege: "EXECUTE" },
       { what: "anchor_next_nonce(uuid,uuid,text,bigint)", privilege: "EXECUTE" },
       { what: "claim_anchor_jobs(integer,integer,text[])", privilege: "EXECUTE" },
+      { what: "claim_verification_job(integer,integer)", privilege: "EXECUTE" },
       { what: "defer_anchor_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
       { what: "defer_job(uuid,uuid,timestamp with time zone)", privilege: "EXECUTE" },
       { what: "finish_anchor_job(uuid,uuid)", privilege: "EXECUTE" },
