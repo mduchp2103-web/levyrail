@@ -49,8 +49,41 @@ export const PROBLEMS = {
   // `required_role`. A 403 of the same kind as `forbidden_scope`. Not retryable: the role must change.
   insufficient_role: { status: 403, title: "Your role does not allow this", retryable: false },
   rate_limited: { status: 429, title: "Too many requests", retryable: true },
-  // ADR-005 §2.10: the org's daily action quota is used; `Retry-After` says when it resets.
-  quota_exceeded: { status: 429, title: "Daily action quota used up", retryable: true },
+  // ADR-005 §2.10, ADR-032 §3.8: the org's daily quota of actions, or of verifications, is used;
+  // `Retry-After` says when it resets.
+  quota_exceeded: { status: 429, title: "Daily quota used up", retryable: true },
+  // Verify only (ADR-032 §3.2). Each is a 422 about the request: sending it again cannot succeed.
+  type_not_verifiable: {
+    status: 422,
+    title: "Levyrail cannot verify this action type",
+    retryable: false,
+  },
+  object_required: { status: 422, title: "This type needs object.id", retryable: false },
+  object_mismatch: {
+    status: 422,
+    title: "object.id differs from the id in expected",
+    retryable: false,
+  },
+  object_not_accepted: {
+    status: 422,
+    title: "This type finds its object by key: send no object.id",
+    retryable: false,
+  },
+  invalid_since: {
+    status: 422,
+    title: "since must be at most 7 days back and at most 60 seconds ahead",
+    retryable: false,
+  },
+  account_mismatch: {
+    status: 422,
+    title: "expected.account differs from account",
+    retryable: false,
+  },
+  sandbox_not_verifiable: {
+    status: 422,
+    title: "A sandbox key cannot verify",
+    retryable: false,
+  },
   // Neutral and retryable: the request ran out of its time budget (docs/api-spec-v1.md §5.1).
   service_unavailable: { status: 503, title: "Service temporarily unavailable", retryable: true },
   not_found: { status: 404, title: "Not found", retryable: false },
