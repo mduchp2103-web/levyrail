@@ -350,6 +350,17 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
       status: 403,
       code: "insufficient_role",
     });
+    // a human key goes by its own scope: `actions:write` alone is not enough, even for an owner (C4 8002161518)
+    const writeOnly = (
+      await createApiKey(pgx.admin, a.org, ["actions:write", "actions:read"], {
+        pepper: PEPPER,
+        userId: await w.person(a, "owner"),
+      })
+    ).key;
+    expect(await problem(await post(app, writeOnly, body(a)))).toEqual({
+      status: 403,
+      code: "forbidden_scope",
+    });
     // an agent's key may not use the person's namespace
     expect(await problem(await post(app, await agentKey(a), body(a), "user:x:y"))).toEqual({
       status: 400,
