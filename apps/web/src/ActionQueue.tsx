@@ -83,6 +83,34 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const shown = site === "" ? items : items.filter((a) => a.site_id === site);
   // Loaded and nothing to show: the empty state only, never a header-only table above it.
   const empty = load === "ready" && shown.length === 0;
+  // An empty pending view does not say the workspace is new: once, ask whether it has any action
+  // at all (one row, any state). "unknown" while that is out; a failed check keeps the way in.
+  const pendingEmpty = empty && cursor === null && state === "PENDING" && items.length === 0;
+  const [anyAction, setAnyAction] = useState<"unknown" | "yes" | "no">("unknown");
+  useEffect(() => {
+    if (!pendingEmpty) return;
+    let live = true;
+    setAnyAction("unknown");
+    api.listActions({ limit: 1 }).then(
+      (page) => {
+        if (live) setAnyAction(page.data.length > 0 ? "yes" : "no");
+      },
+      () => {
+        if (live) setAnyAction("no");
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, pendingEmpty]);
+  // The way in (the "New here?" line and the cards): nothing at all, or nothing waiting in a
+  // workspace with no action.
+  const firstRun =
+    empty &&
+    cursor === null &&
+    items.length === 0 &&
+    (state === "" || (state === "PENDING" && anyAction === "no"));
+  const nothingWaiting = pendingEmpty && anyAction === "yes";
 
   return (
     <section>
@@ -191,12 +219,17 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           Could not load the actions.
         </LoadFailed>
       )}
-      {empty && (
+      {nothingWaiting && (
+        <EmptyState>
+          <p>Nothing is waiting for a decision.</p>
+        </EmptyState>
+      )}
+      {empty && !(pendingEmpty && anyAction !== "no") && (
         <EmptyState>
           <p>
             {cursor === null ? "No actions." : "No matching actions among those loaded so far."}
           </p>
-          {cursor === null && (state === "" || state === "PENDING") && items.length === 0 && (
+          {firstRun && (
             // Nothing waiting (or nothing at all) points to the way in. The page opens on PENDING,
             // so an empty list does not say the workspace is new, and the API does not say whether
             // the account is: a question and a link, never a redirect.
@@ -207,10 +240,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           )}
         </EmptyState>
       )}
-      {/* The same workspace as the "New here?" line: nothing waiting, nothing loaded. */}
-      {empty && cursor === null && (state === "" || state === "PENDING") && items.length === 0 && (
-        <FirstRunCases />
-      )}
+      {/* The same workspace as the "New here?" line. */}
+      {firstRun && <FirstRunCases />}
       {load === "ready" && cursor !== null && (
         <Button
           onClick={() => {

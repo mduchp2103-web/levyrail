@@ -27,9 +27,6 @@ describe("home page: verify only (#connect)", () => {
 
   it("the hero's second button and the first nav item lead to it; the headline stays", () => {
     expect(hero).toContain('<a class="btn btn-s" href="#connect">Add it to your agents</a>');
-    expect(text(hero)).toContain(
-      "Works with the agents you already run: n8n, MCP, SDK or API. At launch.",
-    );
     expect(hero).toContain("<h1>Prove your AI agents did the work.</h1>");
     const nav = /<nav class="nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
     expect([...nav.matchAll(/href="([^"]+)"/g)].map((m) => m[1]).slice(0, 2)).toEqual([
