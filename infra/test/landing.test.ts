@@ -99,6 +99,7 @@ describe("landing pages: structure", () => {
         // structured data, and our own deferred splash (maintainer 8007459443 amends #278 7516092610)
         expect(scripts, page).toEqual([
           '<script src="/splash.js" defer>',
+          '<script src="/menu.js" defer>',
           '<script type="application/ld+json">',
         ]);
         expect(forms, page).toEqual([]);
