@@ -165,6 +165,34 @@ result = await run_with_gate(run, lambda items: Runner.run(agent, items), "Write
   (up to 10 seconds). Set it above the tool's own time plus that. A tool that times out is not
   verified, and the same call is refused if the model repeats it.
 
+## LangChain and LangGraph
+
+`pip install "levyrail[langchain]"` (tested with langchain-core 1.9.6). `verify_tools` returns each
+tool as a copy that keeps its class, name and schema, and whose `invoke` and `ainvoke` run the guard,
+then the tool, then the verification, and add the line to the result (a `ToolMessage` when the tool
+node passes a tool call, text for plain arguments).
+
+```python
+from levyrail.verify_after.langchain import run_with_gate, verify_tools
+
+run = verify.run(run_id=thread_id)
+tools = verify_tools(run, [create_notion_page])  # give the agent these, not the originals
+history = await run_with_gate(run, agent_run, [("user", "Write the launch page")])
+```
+
+`agent_run(messages)` is your function: it runs the agent with `tools` on the messages and returns
+the whole history. `run_with_gate` runs it, checks the gate, and while a round is left runs it again
+with the history and the gate's message as a user turn, then raises `LevyrailGateError`.
+
+- **LangGraph:** build the gate into your graph: a node that awaits `run.agate()`, and a conditional
+  edge that returns to the agent while the result's `must_continue` is true and goes to the end
+  otherwise; call `run.finish()` after the graph ends to raise the error.
+- **A tool you keep using unwrapped is not guarded.** Give the agent only the copies.
+- **A tool that raises, or returns a `ToolMessage` with `status="error"`** (for example through
+  `handle_tool_error`), is never verified.
+- **Provider tools** that LangChain does not run (a hosted search, say) have no `invoke` and stay
+  unmapped.
+
 ## Options
 
 | Option            | Default      | Meaning                                                                                                                                  |
