@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PageHeader } from "./ui/PageHeader.js";
 import { isDefiniteRefusal } from "./api.js";
 import { EmptyState } from "./EmptyState.js";
 import { refocus } from "./focus.js";
@@ -251,9 +252,7 @@ export function Members({ api }: { api: MembersApi }) {
   ];
   return (
     <section className="members-page">
-      <h1 ref={title} tabIndex={-1} id="members-title">
-        Members
-      </h1>
+      <PageHeader title="Members" titleId="members-title" titleRef={title} />
       <p>Inviting people comes later; for now this lists who is in this organization.</p>
       <p role="status" ref={noticeEl} tabIndex={-1}>
         {v.notice}
