@@ -199,13 +199,43 @@ describe("refusals classified (ADR-033 §2.3)", () => {
     [429, "quota_exceeded", "quota_exceeded"],
     [429, "rate_limited", "levyrail_unavailable"],
     [503, "service_unavailable", "levyrail_unavailable"],
+    [408, "request_timeout", "levyrail_unavailable"],
     [422, "invalid_since", "rejected"],
   ])("%i %s → %s", (status, code, reason) => {
     expect(classifyError(err(status, code)).reason).toBe(reason);
   });
+
+  it("reads a port's timeout as Levyrail unavailable, as Python's TimeoutError", () => {
+    const timeout = new Error("timed out");
+    timeout.name = "TimeoutError";
+    expect(classifyError(timeout).reason).toBe("levyrail_unavailable");
+    expect(classifyError(new TypeError("bad")).reason).not.toBe("levyrail_unavailable");
+  });
 });
 
 describe("the guard (ADR-033 §2.4)", () => {
+  it("keys arguments the canonical form refuses by sorted keys, so a reordered repeat is refused", () => {
+    const a = { n: { k: 1, j: 2 }, u: undefined, z: 1 };
+    const b = { z: 1, u: undefined, n: { j: 2, k: 1 } };
+    expect(argsKey(a)).toBe(argsKey(b));
+    const r = run(port(verified).p);
+    const first = r.start("create_page", a);
+    if (first === null || "kind" in first) throw new Error("a call");
+    expect(r.start("create_page", b)).toMatchObject({ kind: "repeat" });
+  });
+
+  it("sends a deep copy of expected: a later change to the arguments never reaches it", async () => {
+    const nested: MappedTool = { type: "notion.update_page", expected: (args) => args as never };
+    const { p, sent } = port(verified);
+    const r = run(p, { tools: { update: nested } });
+    const args = { properties: { title: "x" } };
+    const call = r.start("update", args);
+    if (call === null || "kind" in call) throw new Error("a call");
+    await r.after(call, {});
+    args.properties.title = "changed";
+    expect(sent[0]?.body.expected).toEqual({ properties: { title: "x" } });
+  });
+
   it("refuses an exact repeat of a call that is not VERIFIED, and allows one after VERIFIED", async () => {
     const answers = [
       { verification_id: VID, verdict: "NOT_FOUND", code: "page_not_found" },

@@ -71,8 +71,18 @@ export function argsKey(args: unknown): string {
     // fall to the next form
   }
   try {
-    // wrapped in an array, so `undefined` and a function are keyed too (as `null`)
-    return JSON.stringify([args]);
+    // wrapped in an array, so `undefined` and a function are keyed too (as `null`); the keys of
+    // each plain object sorted, as Python's `sort_keys`, so the order of the arguments never
+    // changes the key (a reordered repeat must still be refused, rule 5)
+    return JSON.stringify([args], (_k, v: unknown) =>
+      isRecord(v) && Object.getPrototypeOf(v) === Object.prototype
+        ? Object.fromEntries(
+            Object.keys(v)
+              .sort()
+              .map((k) => [k, v[k]]),
+          )
+        : v,
+    );
   } catch {
     return "<unkeyable>";
   }
@@ -80,7 +90,8 @@ export function argsKey(args: unknown): string {
 
 /** Why there is no verdict (ADR-033 §2.3). Only the network and spent retries may fail open. */
 export function classifyError(e: unknown): Outcome {
-  if (e instanceof LevyrailNetworkError)
+  // as Python's ConnectionError and TimeoutError: a port's fetch that timed out never reached a verdict
+  if (e instanceof LevyrailNetworkError || (e instanceof Error && e.name === "TimeoutError"))
     return { state: "NOT_CHECKED", reason: "levyrail_unavailable" };
   if (e instanceof LevyrailError && Number.isInteger(e.status)) {
     const code = text.safeCode(e.code);
@@ -328,7 +339,14 @@ export class Run {
       throw new MapError();
     }
     if (!isRecord(expected)) throw new MapError();
-    const body: Record<string, unknown> = { type: m.type, expected: { ...expected } };
+    // a deep copy, as Python's: a later change to the caller's arguments never reaches the body
+    let copy: unknown;
+    try {
+      copy = structuredClone(expected);
+    } catch {
+      throw new MapError();
+    }
+    const body: Record<string, unknown> = { type: m.type, expected: copy };
     if (m.objectId !== undefined) {
       let oid: unknown;
       try {
