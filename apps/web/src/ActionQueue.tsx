@@ -5,7 +5,7 @@ import { Link } from "./router.js";
 import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { FirstRunCases } from "./FirstRunCases.js";
-import { isNoAccess, LoadFailed, Loading, NoAccess } from "./PageState.js";
+import { noAccess, LoadFailed, Loading, NoAccess } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { Time } from "./ui/Time.js";
 import { Button } from "./ui/Button.js";
@@ -24,13 +24,23 @@ const STATES = [
 ] as const;
 const PAGE = 25;
 
-type Load = "loading" | "ready" | "failed" | "forbidden";
+type Load = "loading" | "ready" | "failed" | "no-role" | "no-scope";
 
 /**
  * Work queue (spec LEV-005 §3.1): the actions of the signed-in user's org, pending first. Which
  * org is never chosen here: the API takes it from the session (hard rule 2). The three status
  * axes are shown separately; none is derived from another.
  */
+/** A refused read for good, or any other failure (which keeps its retry). */
+const noAccessState = (err: unknown) => {
+  const why = noAccess(err);
+  return why === null
+    ? ("failed" as const)
+    : why === "role"
+      ? ("no-role" as const)
+      : ("no-scope" as const);
+};
+
 export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   const [state, setState] = useState<string>("PENDING");
   const [site, setSite] = useState("");
@@ -63,7 +73,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             setLoad("ready");
           },
           (err: unknown) => {
-            if (mine === latest.current) setLoad(isNoAccess(err) ? "forbidden" : "failed");
+            if (mine === latest.current) setLoad(noAccessState(err));
           },
         );
     },
@@ -173,8 +183,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         </table>
       )}
       {load === "loading" && <Loading />}
-      {load === "forbidden" && (
-        <NoAccess>Your role in this workspace can not see the actions.</NoAccess>
+      {(load === "no-role" || load === "no-scope") && (
+        <NoAccess what="the actions" reason={load === "no-role" ? "role" : "scope"} />
       )}
       {load === "failed" && (
         <LoadFailed

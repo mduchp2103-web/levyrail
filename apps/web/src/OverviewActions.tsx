@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
-import { isNoAccess, LoadFailed, NoAccess } from "./PageState.js";
+import { noAccess, LoadFailed, NoAccess } from "./PageState.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { StatusBadge } from "./ui/Badge.js";
@@ -9,13 +9,23 @@ import { EmptyState } from "./ui/EmptyState.js";
 import { type Column, Table } from "./ui/Table.js";
 import { Time } from "./ui/Time.js";
 
-type Load = readonly ActionStatus[] | "loading" | "failed" | "forbidden";
+type Load = readonly ActionStatus[] | "loading" | "failed" | "no-role" | "no-scope";
 
 /**
  * The one state a row shows (C12 O1 on #1718): the decision until the action runs, then how the
  * run went, then the verification. VERIFIED only with \`evidence_level\` "verified" behind it
  * (api-spec §4.9); anything else claimed as VERIFIED reads UNKNOWN (hard rule 6).
  */
+/** A refused read for good, or any other failure (which keeps its retry). */
+const noAccessState = (err: unknown) => {
+  const why = noAccess(err);
+  return why === null
+    ? ("failed" as const)
+    : why === "role"
+      ? ("no-role" as const)
+      : ("no-scope" as const);
+};
+
 export function resultOf(a: ActionStatus): string {
   const { authorization, execution, verification } = a.status;
   if (execution === "NOT_STARTED") return authorization;
@@ -56,7 +66,7 @@ export function OverviewActions({
           if (live) setRows(page.data.slice(0, limit));
         },
         (err: unknown) => {
-          if (live) setRows(isNoAccess(err) ? "forbidden" : "failed");
+          if (live) setRows(noAccessState(err));
         },
       );
     return () => {
@@ -94,8 +104,8 @@ export function OverviewActions({
   ];
   return (
     <Card title={title} actions={<Link to={allHref}>See all</Link>} padding="flush">
-      {rows === "forbidden" ? (
-        <NoAccess>Your role in this workspace can not see the actions.</NoAccess>
+      {rows === "no-role" || rows === "no-scope" ? (
+        <NoAccess what="the actions" reason={rows === "no-role" ? "role" : "scope"} />
       ) : rows === "failed" ? (
         <LoadFailed onRetry={read}>Could not load the actions.</LoadFailed>
       ) : (
