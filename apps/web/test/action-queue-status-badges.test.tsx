@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionQueue } from "../src/ActionQueue.js";
 import { createFakeApi } from "../src/fake-api.js";
+import { statusLabel } from "../src/ui/Badge.js";
 import { ORG_A, ORG_B, SITE_A, SITE_B, twoOrgs } from "./fixtures.js";
 
 afterEach(cleanup);
@@ -31,16 +32,17 @@ describe("Approvals: the three states as status pills (C12 components)", () => {
     for (const td of cells) {
       const pill = td?.querySelector(".lr-badge");
       expect(pill).not.toBeNull();
-      // The word stays exactly what the API sent: no relabelling, so nothing reads as more done.
+      // The word is the mechanical reading of the API's state, which stays in data-status.
       expect(pill?.textContent).toBe(td?.textContent);
-      expect(pill?.textContent).toMatch(/^[A-Z_]+$/);
+      expect(td?.getAttribute("data-status")).toMatch(/^[A-Z_]+$/);
+      expect(pill?.textContent).toBe(statusLabel(td?.getAttribute("data-status") ?? ""));
     }
   });
 
   it("PENDING is a warning, NOT_STARTED and NOT_CHECKED neutral: none is green", async () => {
     queue(ORG_A);
     const [auth, exec, verify] = await stateCells(SITE_A);
-    expect(auth?.textContent).toBe("PENDING");
+    expect(auth?.textContent).toBe("Pending");
     expect(auth?.querySelector(".lr-badge--warning")).not.toBeNull();
     expect(exec?.querySelector(".lr-badge--neutral")).not.toBeNull();
     expect(verify?.querySelector(".lr-badge--neutral")).not.toBeNull();
