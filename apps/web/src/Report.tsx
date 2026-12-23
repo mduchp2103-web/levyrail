@@ -190,7 +190,7 @@ export const COUNTS: readonly (readonly [
 ];
 
 /**
- * `/report`: one month in UTC (api-spec §4.12). Every figure is the database's; the page adds
+ * `/reports`: one month in UTC (api-spec §4.12). Every figure is the database's; the page adds
  * nothing up. Self-reported figures (what the customer's side said) stay apart from what Levyrail
  * measured or checked against a provider's bill, and x402 payments are never added to a cost.
  */
