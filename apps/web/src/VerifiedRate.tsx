@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PageHeader } from "./ui/PageHeader.js";
 import { EmptyState } from "./EmptyState.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { Card } from "./ui/Card.js";
@@ -148,7 +149,7 @@ export function VerifiedRate({
   const shownDays = v.shown?.days ?? v.days;
   return (
     <section className="verified-rate-page">
-      <h1 id="verified-rate-title">Verified rate</h1>
+      <PageHeader title="Verified rate" titleId="verified-rate-title" />
       <div className="verified-rate-intro">
         <p>
           For each agent: how many of its finished actions an independent read confirmed. Denied,
