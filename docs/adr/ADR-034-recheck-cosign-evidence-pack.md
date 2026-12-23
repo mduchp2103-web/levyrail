@@ -125,6 +125,8 @@ recheck_due)`, so each due time runs once.
   re-check runs only for an org whose plan has the entitlement `recheck_30d`, which only paid plans
   have. It is checked when the scheduler writes the row: an org without it gets no 30-day row and
   no `recheck_skipped` event. Nothing is charged for it yet; the entitlement only gates it.
+  A plan change between the two due times counts at the 30-day due time: the row follows the
+  plan the org has when the scheduler would write it.
 - **The scheduler** (C1) runs every 5 minutes. For each original past a due time with no row for
   it, it writes the re-check's row, its event and its job in one transaction (rule 3). It writes at
   most `LEVYRAIL_RECHECK_RATE` rows per run (default 200), oldest due first.
@@ -584,6 +586,15 @@ audience)`.
     `.root` and `.tst` from a test timestamp authority validate as a valid timestamp. A test
     authority is never "qualified", and the test does not expect it.
 19. **No provider call:** building a pack sends no request to any provider.
+20. **The 30-day entitlement** (§2.4): two account orgs, the first with `recheck_30d` and the second
+    without, each with a verified original:
+    - on day 7, both get their 7-day re-check;
+    - after day 30, only the first has a 30-day row;
+    - the second has no 30-day row and no `recheck_skipped` event;
+    - an org that gains the entitlement before the 30-day due time gets the row; one that loses it
+      before then does not.
+
+    The builder writes this case red first.
 
 ## 7. Plan (rule 11, each PR stands alone)
 
