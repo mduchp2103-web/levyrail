@@ -200,7 +200,7 @@ export function BrandingSettings({
                 }}
               />
             </label>
-            <label>
+            <label className="tap-row">
               <input
                 type="checkbox"
                 checked={form.useAccent}
