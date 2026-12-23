@@ -247,7 +247,7 @@ function Confirm({
       title={pausing ? "Pause all agents?" : "Resume all agents?"}
       description={
         pausing
-          ? "Every agent of this workspace stops: no new action is dispatched until they are resumed."
+          ? "Every agent of this workspace stops: no new action is dispatched until they are resumed. Tokens already issued are revoked; an action that was running may end as Unknown."
           : "Agents may act again, within their policy and budget."
       }
       footer={
