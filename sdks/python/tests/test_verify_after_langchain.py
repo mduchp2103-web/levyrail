@@ -283,6 +283,50 @@ def test_an_object_that_is_not_a_tool_is_returned_as_it_is() -> None:
     assert verify_tools(run_of(Port()), [thing]) == [thing]
 
 
+class ProviderTool:
+    """A provider's built-in tool (bound with ``bind_tools``): a name, and nothing to wrap."""
+
+    def __init__(self, name: Any) -> None:
+        self.name = name
+
+
+def test_a_provider_tool_is_refused_under_block_unless_it_is_read_only() -> None:
+    # S1 of the gate of this PR (the same gap as #1916's): the provider runs these tools, so the
+    # guard cannot refuse the call; under block the developer must say so, not be let down quietly.
+    web = {"type": "web_search_preview"}
+    named = {"name": "code_run", "type": "function"}
+    for thing in (
+        web,
+        named,
+        ProviderTool("search"),
+        object(),
+        {},
+        {"type": 7},
+        ProviderTool(None),
+    ):
+        with pytest.raises(ValueError, match="provider"):
+            verify_tools(run_of(Port(), unmapped="block"), [thing])
+    ro = run_of(Port(), unmapped="block", read_only=["web_search_preview", "code_run", "search"])
+    assert verify_tools(ro, [web]) == [web]
+    assert verify_tools(ro, [named]) == [named]  # `name` comes before `type`
+    allow = run_of(Port(), unmapped="allow")
+    assert verify_tools(allow, [web, object()])[0] is web  # the default allows it, as before
+    assert verify_tools(run_of(Port(), unmapped="block"), []) == []
+
+
+def test_the_provider_tool_message_names_it_without_control_characters() -> None:
+    with pytest.raises(ValueError) as err:
+        verify_tools(run_of(Port(), unmapped="block"), [{"type": "web\nsearch\x1b[31m"}])
+    assert "\n" not in str(err.value) and "\x1b" not in str(err.value)
+
+
+def test_a_provider_tool_never_hides_a_function_tool_next_to_it() -> None:
+    stub = StubTool("create_page")
+    run = run_of(Port(), unmapped="block", read_only=["web_search_preview"])
+    wrapped = verify_tools(run, [{"type": "web_search_preview"}, stub])
+    assert wrapped[0] == {"type": "web_search_preview"} and wrapped[1] is not stub
+
+
 @pytest.mark.parametrize("junk", [None, 5, "x", [], {"title": 1}])
 def test_hostile_input_never_raises_from_the_wrapper(junk: Any) -> None:
     stub = StubTool()

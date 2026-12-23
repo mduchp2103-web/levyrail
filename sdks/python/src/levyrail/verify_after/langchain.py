@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from levyrail.verify_after._run import Call, Refusal, Run
+from levyrail.verify_after._text import clean_name
 
 SOURCE = "langchain"  # the ``external.source`` of ADR-033 §2.3
 _MARK = "__levyrail_run__"
@@ -51,10 +52,33 @@ _SLOT: ContextVar[_Slot | None] = ContextVar("levyrail_langchain_slot", default=
 
 def verify_tools(run: Run, tools: Iterable[Any]) -> list[Any]:
     """The tools with each wrapped. An object that is not a LangChain tool is returned as it is (a
-    provider tool that LangChain does not run is unmapped). A tool already wrapped for this run is
-    returned as it is; one wrapped for another run is an error."""
+    provider tool that LangChain does not run is unmapped); under ``unmapped="block"`` it raises
+    ``ValueError`` unless it is in ``read_only``, because the guard cannot refuse a call that the
+    provider makes. A tool already wrapped for this run is returned as it is; one wrapped for
+    another run is an error."""
     run.adopt_source(SOURCE)
-    return [_wrap(run, t) if _is_tool(t) else t for t in tools]
+    wrapped = []
+    for tool in tools:
+        if _is_tool(tool):
+            wrapped.append(_wrap(run, tool))
+            continue
+        name = _provider_name(tool)
+        if run.check_tool(name, {}) is not None:
+            raise ValueError(
+                f"cannot block the provider tool `{clean_name(name)}`: the provider runs it, so "
+                'Levyrail cannot refuse it. With unmapped="block", list it in read_only or leave '
+                "it out."
+            )
+        wrapped.append(tool)
+    return wrapped
+
+
+def _provider_name(tool: Any) -> Any:
+    """A provider tool's name: a dict's ``name`` or else its ``type`` (``{"type": "web_search"}``),
+    or an object's ``name``. Anything else has no name, and ``check_tool`` blocks it."""
+    if isinstance(tool, dict):
+        return tool.get("name") or tool.get("type")
+    return getattr(tool, "name", None)
 
 
 def _is_tool(tool: Any) -> bool:

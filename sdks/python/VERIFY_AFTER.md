@@ -203,8 +203,11 @@ with the history and the gate's message as a user turn, then raises `LevyrailGat
 - **A tool you keep using unwrapped is not guarded.** Give the agent only the copies. A tool is
   wrapped once per run; wrapping it again for the same run returns it, and for another run is an
   error. The copy cannot be pickled, so it does not cross a process pool.
-- **Provider tools** that LangChain does not run (a hosted search, say) have no `run` and stay
-  unmapped.
+- **Provider tools** that LangChain does not run (a hosted search, say; a dict such as
+  `{"type": "web_search_preview"}` for `bind_tools`) have no `run` and stay unmapped. Under
+  `unmapped="block"`, `verify_tools` raises `ValueError` for one that is not in `read_only` (a dict
+  is named by its `name`, else its `type`): list it there or leave it out, because the guard cannot
+  refuse a call that the provider makes.
 
 ## Options
 
