@@ -8,16 +8,17 @@ docs/WORKING_AGREEMENT.md: a registration list gains a name the same PR creates)
   list of `TOOL_INPUTS` gains `"verify"` and `"get_verification"`. `TOOL_INPUTS` states every input
   the server can take. Nothing was removed and no expectation was loosened: the check that no input
   field names a tenant, a key or a token now also runs on the new fields, and passes.
-- **Three process tests that run against the contract mock.** `packages/mcp-server/test/stdio.test.ts`,
-  `test/http.test.ts` and `test/http-process.test.ts` start the real server against
+- **Four tests that run against the contract mock.** `packages/mcp-server/test/stdio.test.ts`,
+  `test/http.test.ts`, `test/http-process.test.ts` and `tests/adversarial/mcp-http.test.ts` (C4's
+  file) start the real server against
   `tests/contract/mock`. The mock serves `POST` and `GET /v1/verifications`, and its `GET /v1/usage`
   carries `verifications` (ADR-032 §3.8). So the server rightly offers the two tools there. Each
-  sorted list gains `"get_verification"` and `"verify"`, and the titles say "nine". This is the
-  same edit as the branch's first kind D commit, for these three files only.
+  sorted list gains `"get_verification"` and `"verify"`, and two titles say "nine". This is the
+  same edit as the branch's first kind D commit, for these four files only.
 - **What did not change.** The lists of tools offered where the API does not serve verifications
   stay at seven, as on main: `packages/mcp-server/test/server.test.ts` and
   `test/report-result.test.ts` (an SDK client that answers no usage),
-  `tests/adversarial/mcp-http.test.ts`, `sdks/python/tests/test_tools.py`, and the landing tests
+  `sdks/python/tests/test_tools.py`, and the landing tests
   that read `tools.json`. The two tools are offered only when `GET /v1/usage` carries
   `verifications` (coordinator decision 8006248922, rule 10). They are defined in
   `sdks/python/src/levyrail/tools_verify.json`.
