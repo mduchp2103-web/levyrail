@@ -15,9 +15,10 @@ import {
   outboxEvents,
   recordInbox,
   recordInboxProcessing,
-  registerWebhookEndpoint,
+  registerWebhookEndpoint as registerInOrg,
   retryDelaySeconds,
   setWebhookEndpointActive,
+  withOrg,
   uuidv7,
   webhookEndpointEvents,
 } from "../src/index.js";
@@ -25,6 +26,11 @@ import { createOrg, createUser } from "./fixtures.js";
 import { freshPglite, sha } from "./pglite.js";
 
 const kek = kekFromBytes(randomBytes(32));
+/** Set-up: an endpoint is registered in its own org's session, as the API does (0155). */
+const registerWebhookEndpoint = (
+  d: Db,
+  ...a: Parameters<typeof registerInOrg> extends [Db, ...infer R] ? R : never
+) => withOrg(d, a[1], (tx) => registerInOrg(tx, ...a));
 const t0 = new Date("2026-11-19T10:00:00Z");
 const at = (ms: number) => new Date(t0.getTime() + ms);
 let db: Db;
@@ -71,8 +77,10 @@ describe("outbox and webhook delivery", () => {
       U,
     );
     const off = await registerWebhookEndpoint(db, kek, A, "https://c.example/hook", ["*"], U);
-    expect(await setWebhookEndpointActive(db, off.id, U, false)).toBe(true);
-    expect(await setWebhookEndpointActive(db, off.id, U, false)).toBe(false);
+    expect(await withOrg(db, A, (tx) => setWebhookEndpointActive(tx, off.id, U, false))).toBe(true);
+    expect(await withOrg(db, A, (tx) => setWebhookEndpointActive(tx, off.id, U, false))).toBe(
+      false,
+    );
     expect((await db.select().from(webhookEndpointEvents)).map((r) => r.kind)).toEqual([
       "created",
       "created",
