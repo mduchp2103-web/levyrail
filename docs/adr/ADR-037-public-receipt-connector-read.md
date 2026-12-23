@@ -115,19 +115,19 @@ for every refusal, and `Cache-Control: no-store`.
 The page is built by copying an allowlist, never by deleting from the private receipt (ADR-005
 §2.11). For an action whose public checks are `connector_read` only, the allowlist is closed:
 
-| Shown                           | Value                                                                                                                        |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `schema`                        | `levyrail.public_receipt.v1`, unchanged                                                                                      |
-| `action_id`                     | The action's UUID: random, as today                                                                                          |
-| `type`                          | The action type, e.g. `notion.update_page`                                                                                   |
-| `target.host`                   | Only when it is on the closed provider-host list (§4); equal to the signed value                                             |
-| `provider`                      | Derived from `type` (its prefix, `notion.update_page` → `notion`), never from the account; adds nothing (new optional field) |
-| `verification`                  | `status: VERIFIED`, `evidence_level: verified`, and `checks[]` as below                                                      |
-| `verification.checks[]`         | `{ "check": "connector_read", "result": "pass", "checked_at" }` for each passed read                                         |
-| `execution.closed_at`           | When the action finished (new optional field, generic)                                                                       |
-| `snapshot.hash`                 | 64 hex, as today                                                                                                             |
-| `signatures`, `unsigned_reason` | As §6.6d, under §4's rule                                                                                                    |
-| `anchors`                       | As §6.6e                                                                                                                     |
+| Shown                           | Value                                                                                                                                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`                        | `levyrail.public_receipt.v1`, unchanged                                                                                                                                                |
+| `action_id`                     | The action's UUID: random, as today                                                                                                                                                    |
+| `type`                          | The action type, e.g. `notion.update_page`                                                                                                                                             |
+| `target.host`                   | Only when it is on the closed provider-host list (§4); equal to the signed value                                                                                                       |
+| `provider`                      | Derived from `type` (its prefix, `notion.update_page` → `notion`), never from the account; adds nothing (new optional field)                                                           |
+| `verification`                  | `status: VERIFIED`, `evidence_level: verified`, and `checks[]` as below                                                                                                                |
+| `verification.checks[]`         | `{ "check": "connector_read", "result": "pass", "checked_at" }` for each passed read                                                                                                   |
+| `execution`                     | `status: SUCCEEDED` and `closed_at`, when the action finished; no attempts. The SDKs compare both with the signed payload whenever `execution` is shown, so the status is not left out |
+| `snapshot.hash`                 | 64 hex, as today                                                                                                                                                                       |
+| `signatures`, `unsigned_reason` | As §6.6d, under §4's rule                                                                                                                                                              |
+| `anchors`                       | As §6.6e                                                                                                                                                                               |
 
 **Never shown**, whatever the owner chooses in this ADR:
 
