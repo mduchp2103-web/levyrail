@@ -233,9 +233,28 @@ limit)`, granted to `levyrail_api`, because `receipt_anchor_events` has no API g
   `https://basescan.org/tx/<tx>` for `eip155:8453` (`https://sepolia.basescan.org/tx/<tx>` for
   `eip155:84532`; no link for any other chain or while `tx` is `null`), and the timestamp's time
   and authority with links to download the `.root` and `.tst` files.
-- One fixed line above the table: "Each root covers the receipts signed that UTC day. A receipt's
-  own page shows the proof that it is in its day's root." Public text names only what is live
-  (rule unchanged): no "qualified" in Levyrail's words (§3.3), "dated by <authority>".
+- One fixed line above the table (C9 S1, 7988613327): "Each root covers the signatures added to
+  that day's batch; one made just before midnight UTC can be in the next day's root. A receipt's
+  own page shows which root holds it." Completeness is never claimed (ADR-023 §2.2, §4.3), and a
+  root also holds leaves that are not receipts (ADR-032, ADR-034).
+- **Fixed words for every state** (English; the UI translates), so no state is shown as blank:
+
+  | Field and state                           | Text                                    |
+  | ----------------------------------------- | --------------------------------------- |
+  | chain `anchored`                          | "Anchored on <chain> on <date>"         |
+  | chain `pending`                           | "Anchoring on <chain>: in progress"     |
+  | chain `unknown`                           | "Anchoring on <chain>: held for review" |
+  | `timestamp.status` `stamped`              | "Dated by <tsa> at <gen_time>"          |
+  | `timestamp.status` `pending`              | "Not dated yet"                         |
+  | `timestamp.status` `failed`               | "Dating failed; retried by hand"        |
+  | no `timestamp` key (the authority is off) | "No timestamp for this day"             |
+
+  The chain rows reuse ADR-023 §4.3's words and its rule for test networks ("Base Sepolia (test
+  network)"). The receipt page, the landing and the listings use the same "dated by
+  <authority>" words. "Qualified timestamp" in the feature list is an internal name, and
+  "qualified" never appears in Levyrail's public text (§3.3). Nor does §1's statement of the
+  Art. 41(2) presumption, which stays in this ADR.
+
 - A receipt's page links its period to `/anchors#<period>`.
 
 ## 7. Rejected
@@ -284,6 +303,8 @@ limit)`, granted to `levyrail_api`, because `receipt_anchor_events` has no API g
 - **Verifiers (C3, shared vectors):** the four suffix cases of §5; a token whose DER does not hash
   to `token_sha256`, whose imprint is another root, or whose `genTime` differs from `gen_time`, is
   refused.
+- **Page (C8):** each state of §6.2 shows its fixed words; a test network is named as one; the
+  page's text never contains "qualified".
 - **Routes (C2):** the list and day routes on two days; a day with no batch is `404`; `.tst` is
   `404` before stamping; nothing tenant-scoped is returned.
 - **DSS (CI job of ADR-034 §6 item 18):** a `.root` and `.tst` pair from a test authority
