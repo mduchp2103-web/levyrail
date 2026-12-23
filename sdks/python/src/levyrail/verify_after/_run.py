@@ -198,6 +198,12 @@ class Run:
         self._margin = since_margin_ms
         self._wait = "async" if wait_ms <= 0 else "sync"
         self._now = now
+        for name, value, high in (
+            ("min_verified", min_verified, 1_000),
+            ("max_gate_rounds", max_gate_rounds, 10),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= high:
+                raise ValueError(f"{name} must be a whole number from 0 to {high}")
         if gate not in GATES:
             raise ValueError(f"gate must be one of {', '.join(GATES)}")
         if on_no_verdict not in ON_NO_VERDICT:

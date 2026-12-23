@@ -402,3 +402,35 @@ def test_open_and_min_verified_reach_the_run() -> None:
     assert passes(on_no_verdict="open", min_verified=0)
     assert not passes(on_no_verdict="open", min_verified=1)  # nothing verified
     assert not passes(on_no_verdict="closed", min_verified=0)
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [
+        ("min_verified", -1),
+        ("min_verified", True),
+        ("min_verified", 1.5),
+        ("min_verified", "1"),
+        ("max_gate_rounds", 11),
+        ("max_gate_rounds", False),
+        ("max_gate_rounds", None),
+    ],
+)
+def test_a_run_made_directly_checks_the_rounds_and_the_minimum(option: str, value: Any) -> None:
+    from levyrail.verify_after import Run
+
+    kw: dict[str, Any] = {option: value}
+    with pytest.raises(ValueError, match=option):
+        Run(
+            port=Port("p"),
+            tools=TOOLS,
+            run_id="r",
+            context={},
+            source="sdk_python",
+            unmapped="allow",
+            read_only=frozenset(),
+            since_margin_ms=60_000,
+            wait_ms=10_000,
+            now=lambda: NOW,
+            **kw,
+        )
