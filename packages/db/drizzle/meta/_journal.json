@@ -1100,6 +1100,13 @@
       "when": 1798044281292,
       "tag": "0156_connector_read_account",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1798044424104,
+      "tag": "0157_receipt_publishable_connector",
+      "breakpoints": true
     }
   ]
 }
