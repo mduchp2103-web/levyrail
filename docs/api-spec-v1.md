@@ -287,8 +287,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/actions/{id}/receipt`                    | any     | `receipts:read`                                     | `implemented` | C1 · lev-002 §2.4, §4                |
 | `POST /v1/actions/{id}/cancel`                    | any     | see §3.3                                            | `implemented` | C1 · lev-002 §2.5                    |
 | `POST /v1/actions/{id}/undo`                      | any     | see §4.1b                                           | `implemented` | C3 · ADR-020 §3.5 (§4.1b)            |
-| `POST /v1/verifications`                          | any     | `actions:write` (agent), `approvals:decide` (human) | `planned`     | C2 route, C3 spec · ADR-032 (§4.20)  |
-| `GET /v1/verifications/{id}`                      | any     | see §4.20                                           | `planned`     | C2 route, C3 spec · ADR-032 (§4.20)  |
+| `POST /v1/verifications`                          | any     | `actions:write` (agent), `approvals:decide` (human) | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)  |
+| `GET /v1/verifications/{id}`                      | any     | see §4.20                                           | `implemented` | C2 route, C3 spec · ADR-032 (§4.20)  |
 | `POST /v1/approvals/{action_id}/decision`         | human   | `approvals:decide`                                  | `implemented` | C1 · lev-002 §2.6                    |
 | `POST /v1/workflows`                              | agent   | `workflows:write`                                   | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
 | `POST /v1/actions` (managed `cms.publish_post`)   | agent   | `actions:write`                                     | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
