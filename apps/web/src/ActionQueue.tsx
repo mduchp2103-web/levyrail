@@ -4,6 +4,7 @@ import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
 import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
+import { FirstRunCases } from "./FirstRunCases.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { StatusBadge } from "./ui/Badge.js";
 import { Time } from "./ui/Time.js";
@@ -196,6 +197,10 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
             </p>
           )}
         </EmptyState>
+      )}
+      {/* The same workspace as the "New here?" line: nothing waiting, nothing loaded. */}
+      {empty && cursor === null && (state === "" || state === "PENDING") && items.length === 0 && (
+        <FirstRunCases />
       )}
       {load === "ready" && cursor !== null && (
         <Button
