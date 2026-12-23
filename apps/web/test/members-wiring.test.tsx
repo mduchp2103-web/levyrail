@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
@@ -11,7 +11,7 @@ import { createApiClient } from "../src/api.js";
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
   document.title = "Levyrail";
 });
 
@@ -55,7 +55,7 @@ function open(path: string, account: "a" | "b") {
 
 describe("Members screen behind VITE_MEMBERS", () => {
   it("flag off: no nav link, /members is not found, and the members route is never asked", async () => {
-    const asked = open("/members", "a");
+    const asked = open("/settings/members", "a");
     await screen.findByRole("heading", { name: "Page not found" });
     expect(screen.queryByRole("link", { name: "Members" })).toBeNull();
     expect(asked).not.toContain("GET /v1/members");
@@ -66,22 +66,26 @@ describe("Members screen behind VITE_MEMBERS", () => {
 
   it("flag on: a nav link, the screen, its title, and the workspace's own members", async () => {
     vi.stubEnv("VITE_MEMBERS", "1");
-    const asked = open("/members", "a");
+    const asked = open("/settings/members", "a");
     await screen.findByRole("heading", { name: "Members", level: 1 });
-    expect(screen.getByRole("link", { name: "Members" }).getAttribute("href")).toBe("/members");
+    expect(
+      within(screen.getByRole("navigation", { name: "Sections" }))
+        .getByRole("link", { name: "Members" })
+        .getAttribute("href"),
+    ).toBe("/settings/members");
     await screen.findByText(/Ann/);
     expect(asked).toContain("GET /v1/members");
     await waitFor(() => {
-      expect(document.title).toBe("Members · Levyrail");
+      expect(document.title).toBe("Members · Settings · Levyrail");
     });
   });
 
   it("flag on, a second workspace: only its own members, nothing of the first", async () => {
     vi.stubEnv("VITE_MEMBERS", "1");
-    open("/members", "a");
+    open("/settings/members", "a");
     await screen.findByText(/Ann/);
     cleanup();
-    open("/members", "b");
+    open("/settings/members", "b");
     await screen.findByText(/Bo/);
     expect(document.body.textContent).not.toContain("Ann");
   });

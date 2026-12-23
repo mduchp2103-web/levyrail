@@ -70,7 +70,7 @@ afterAll(async () => {
 });
 
 describe("1. tools/list", () => {
-  it("lists exactly the six tools, strict, with no tenant or key field", async () => {
+  it("lists exactly the seven tools, strict, with no tenant or key field", async () => {
     const { tools } = await (await connect()).listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "check_budget",
@@ -79,6 +79,7 @@ describe("1. tools/list", () => {
       "list_actions",
       "propose_action",
       "report_result",
+      "undo_action",
     ]);
     const names: string[] = [];
     const walk = (s: unknown): void => {

@@ -65,8 +65,25 @@ export interface paths {
         /** List the actions the key may see, newest first (spec §4.8) */
         get: operations["listActions"];
         put?: never;
-        /** Propose an action (agent key). Delegated, generic: the public contract (spec §4.1). The managed cms.publish_post body is the internal demo. */
+        /** Propose an action (agent key). Delegated, generic: the public contract (spec §4.1). */
         post: operations["proposeAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/actions/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose the undo of an action (ADR-020 §3.5, spec §4.1b): an agent key for its own actions; a session or human key of an approver for managed actions */
+        post: operations["undoAction"];
         delete?: never;
         options?: never;
         head?: never;
@@ -623,6 +640,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connectors/woocommerce/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a WooCommerce connect: checks the store serves wc/v3, stores the flow for this session's org and answers the store's authorize page (ADR-011c §2) */
+        post: operations["startWoocommerceConnect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/woocommerce/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Where the store's server posts the read key; single-use state, 4 KiB body cap, no tenant from the body; the key is held pending until the return route checks it (ADR-011c §2 items 2 and 5) */
+        post: operations["receiveWoocommerceKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/woocommerce/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where the store sends the browser back; bound by the cookie, checks the key reads and cannot write, then stores the account; every case is a 303 to the connectors page (ADR-011c §2 item 5) */
+        get: operations["completeWoocommerceConnect"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/mailchimp/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Connect Mailchimp: takes the data center from the key's suffix only, makes one account read on <dc>.api.mailchimp.com, seals the key and stores the account with its audiences; the key is in no answer; exists only while LEVYRAIL_MAILCHIMP_CONNECT is on, else 404 (spec §6.6g) */
+        post: operations["connectMailchimp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/magic-link/verify": {
         parameters: {
             query?: never;
@@ -1010,7 +1095,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5) */
+        /** The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6f; ADR-018 §5) */
         get: operations["getReceiptKeys"];
         put?: never;
         post?: never;
@@ -1029,6 +1114,23 @@ export interface paths {
         };
         /** The addresses that anchor receipts on chain, each with its validity window (spec §6.6e; ADR-023 §5.4) */
         get: operations["getAnchorAddresses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openapi.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The public projection of this document: the operations that are live and meant for agents (spec §6.6h) */
+        get: operations["getOpenApi"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1326,6 +1428,11 @@ export interface components {
             required_role?: string;
             /** @description Of a `wallet_limit_exceeded`: which limit the payment broke, `per_payment`, `per_day` or `per_month`. */
             limit?: string;
+            /**
+             * @description Of a `not_undoable`, and always there: why the action cannot be undone (ADR-020 §3.4; spec §4.1b).
+             * @enum {string}
+             */
+            reason?: "execution_not_succeeded" | "is_undo" | "type_has_no_undo" | "no_known_target" | "agent_must_propose";
             /** @description Of an `export_too_large`: the number of rows of the month asked for (ADR-027 §2.7; spec §4.12b). */
             rows?: number;
             /** @description Of a `wallet_limit_exceeded` for `per_day` or `per_month`: how much of that limit pending proposals hold, atomic units of the asset, a decimal string. */
@@ -1537,6 +1644,23 @@ export interface components {
         ConnectorOAuthStartRequest: {
             shop?: string;
         };
+        WoocommerceConnectStartRequest: {
+            store: string;
+        };
+        WoocommerceConnectCallback: {
+            key_id: number | string;
+            user_id: string;
+            consumer_key: string;
+            consumer_secret: string;
+            key_permissions: string;
+        };
+        MailchimpConnectRequest: {
+            label: string;
+            secret: string;
+            audience_ids: string[];
+            /** @constant */
+            writes_acknowledged: true;
+        };
         CreateChatLinkRequest: {
             /** @enum {string} */
             provider: "telegram" | "slack";
@@ -1582,6 +1706,10 @@ export interface components {
             consent_text_version: "plan-reservation-v1";
             human_check: string;
         };
+        UndoActionRequest: {
+            /** @description 1 to 500 characters, counted as code points after Unicode NFC (spec §1.5), on one line: no control character, line break, U+2028, U+2029 or tab. The caller's own words for the approver. */
+            summary?: string;
+        };
         ProposeGenericActionResponse: {
             /** Format: uuid */
             action_id: string;
@@ -1597,6 +1725,24 @@ export interface components {
                 /** @enum {string} */
                 decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
             };
+        };
+        UndoActionResponse: {
+            /** Format: uuid */
+            action_id: string;
+            type: string;
+            /** @enum {string} */
+            execution_mode: "managed" | "delegated";
+            snapshot_schema: string;
+            snapshot_hash: string;
+            /** Format: date-time */
+            expires_at: string;
+            policy: {
+                version: number | null;
+                /** @enum {string} */
+                decision: "REQUIRE_APPROVAL" | "DENY";
+            };
+            /** Format: uuid */
+            undoes: string;
         };
         ExecutionTokenResponse: {
             /** Format: uuid */
@@ -2094,7 +2240,7 @@ export interface components {
                         properties_checked: string | null;
                         failed: ("wrong_parent" | "status" | "currency" | "amount" | "object_older_than_token" | "object_reused" | "text" | "properties" | "title" | "author" | "unrecognised") | null;
                         matched_by: ("reported" | "search") | null;
-                        error: ("no_credential" | "provider_unavailable" | "read_failed" | "account_mismatch" | "invalid_plan" | "list_truncated" | "read_truncated" | "page_not_found" | "pending" | "ambiguous" | "no_match" | "reported_not_in_payment" | "reported_not_in_channel" | "same_second_as_token" | "item_not_found" | "not_published" | "malformed" | "reported_missing" | "scope_missing" | "clock_skew" | "credential_can_write" | "unrecognised") | null;
+                        error: ("no_credential" | "provider_unavailable" | "read_failed" | "account_mismatch" | "invalid_plan" | "list_truncated" | "read_truncated" | "page_not_found" | "pending" | "ambiguous" | "no_match" | "reported_not_in_payment" | "reported_not_in_channel" | "same_second_as_token" | "item_not_found" | "not_published" | "malformed" | "reported_missing" | "scope_missing" | "clock_skew" | "no_unpublish_event" | "credential_can_write" | "unrecognised") | null;
                     };
                 } | {
                     /** Format: uuid */
@@ -2488,6 +2634,9 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             closed_at: string | null;
+            undoes: string | null;
+            undo: string | null;
+            undone_by: string | null;
         };
         ApiKeyV1: {
             /** Format: uuid */
@@ -2692,6 +2841,10 @@ export interface components {
         ConnectorOAuthStartResponse: {
             authorize_url: string;
         };
+        WoocommerceConnectStartResponse: {
+            authorize_url: string;
+        };
+        WoocommerceConnectCallbackResponse: Record<string, never>;
         ChatLink: {
             code: string;
             /** Format: date-time */
@@ -2969,6 +3122,20 @@ export interface components {
                 until: string | null;
             }[];
         };
+        PublicOpenApiDocument: {
+            openapi: string;
+            info: {
+                title: string;
+                version: string;
+            } & {
+                [key: string]: unknown;
+            };
+            paths: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
         PolicyDocumentRead: {
             /** @constant */
             schema: "levyrail.policy.v1";
@@ -3204,7 +3371,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo`, a key sent by a session or a human key is 1 to 213 characters. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -3393,7 +3560,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo`, a key sent by a session or a human key is 1 to 213 characters. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -3496,6 +3663,147 @@ export interface operations {
             /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
             default: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    undoAction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo`, a key sent by a session or a human key is 1 to 213 characters. */
+                "Idempotency-Key": string;
+                /** @description The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it. */
+                "X-CSRF-Token"?: string;
+                /** @description The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one. */
+                "Levyrail-Expected-Session"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UndoActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Replay */
+            200: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoActionResponse"];
+                };
+            };
+            /** @description Created: the undo, pending approval or denied */
+            201: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoActionResponse"];
+                };
+            };
+            /** @description validation_failed, idempotency_key_missing, ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed (a session without its token), forbidden_scope, session_required (a person's key where the session rule applies), insufficient_role (below approver; required_role names it), kill_switch_active or account_locked */
+            403: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_found (generic body: another agent's or org's action, or no such id) */
+            404: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_undoable (the problem has `reason`, spec §4.1b), undo_exists, target_busy (another action on the same post is open), idempotency_key_mismatch, budget_exceeded, budget_blocked or policy_changed, or session_changed (Levyrail-Expected-Session is not the session's tag) */
+            409: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16) or budget_unavailable (no budget in the currency of a delegated undo's zero hold) */
+            422: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited or quota_exceeded */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3753,7 +4061,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo`, a key sent by a session or a human key is 1 to 213 characters. */
                 "Idempotency-Key": string;
             };
             path: {
@@ -3861,7 +4169,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo`, a key sent by a session or a human key is 1 to 213 characters. */
                 "Idempotency-Key": string;
             };
             path: {
@@ -7133,7 +7441,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description To `/connectors?connected=<provider>` or `/connectors?error=<code>` */
+            /** @description To `/connections?connected=<provider>` or `/connections?error=<code>` */
             303: {
                 headers: {
                     /** @description The web's connectors page. */
@@ -7177,6 +7485,369 @@ export interface operations {
             /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
             default: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startWoocommerceConnect: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
+                "X-CSRF-Token": string;
+                /** @description The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one. */
+                "Levyrail-Expected-Session"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WoocommerceConnectStartRequest"];
+            };
+        };
+        responses: {
+            /** @description The store's authorize page, to open */
+            200: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WoocommerceConnectStartResponse"];
+                };
+            };
+            /** @description validation_failed (the store is not a public https store name; detail names `store`) */
+            400: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed, session_required or account_locked */
+            403: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description connector_exists (the org already has a live account for this store: revoke first), or session_changed (Levyrail-Expected-Session is not the session's tag) */
+            409: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rest_unavailable (the store's /wp-json/ does not list wc/v3: turn on pretty permalinks) */
+            422: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description service_unavailable (connecting is not available now) */
+            503: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    receiveWoocommerceKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WoocommerceConnectCallback"];
+            };
+        };
+        responses: {
+            /** @description Received (an empty object) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WoocommerceConnectCallbackResponse"];
+                };
+            };
+            /** @description validation_failed (one answer for every refusal: unknown, used or expired state, another shape, a permission other than read) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    completeWoocommerceConnect: {
+        parameters: {
+            query?: {
+                success?: string;
+                user_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description To `/connections?connected=woocommerce` or `/connections?error=<code>` */
+            303: {
+                headers: {
+                    /** @description The web's connectors page. */
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    connectMailchimp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
+                "X-CSRF-Token": string;
+                /** @description The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one. */
+                "Levyrail-Expected-Session"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailchimpConnectRequest"];
+            };
+        };
+        responses: {
+            /** @description The account */
+            201: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorAccount"];
+                };
+            };
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked */
+            403: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description connector_exists (the org already has a live Mailchimp account: revoke first), or session_changed (Levyrail-Expected-Session is not the session's tag) */
+            409: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description credential_refused (Mailchimp refused the key, or its account read gave no account id; nothing is stored) */
+            422: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited (the bucket of POST /v1/connectors/accounts: ten per org per hour) */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description provider_unavailable (the account read timed out or Mailchimp answered 429 or 5xx; nothing is stored) or service_unavailable (connecting is not available now) */
+            503: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
+                    "Levyrail-Session"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7510,7 +8181,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo`, a key sent by a session or a human key is 1 to 213 characters. */
                 "Idempotency-Key": string;
                 /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
                 "X-CSRF-Token": string;
@@ -9719,7 +10390,7 @@ export interface operations {
             /** @description The keys of this deployment's issuer */
             200: {
                 headers: {
-                    /** @description `public, max-age=300`, never `no-store` (spec §6.6d). */
+                    /** @description `public, max-age=300`, never `no-store` (spec §6.6f). */
                     "Cache-Control"?: "public, max-age=300";
                     [name: string]: unknown;
                 };
@@ -9802,6 +10473,51 @@ export interface operations {
                 headers: {
                     /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
                     "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getOpenApi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This document without its `planned` and `internal` operations, its dashboard routes and the components only they used */
+            200: {
+                headers: {
+                    /** @description `public, max-age=300` (spec §6.6h). */
+                    "Cache-Control"?: "public, max-age=300";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicOpenApiDocument"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
                     [name: string]: unknown;
                 };
                 content: {

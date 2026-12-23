@@ -6,6 +6,12 @@ export type RegistryRefusal = "unknown_action_type" | "execution_mode_not_allowe
 export interface AdapterRegistry {
   /** The adapter for a type in a mode, or why the proposal is refused (`422` / `403`). */
   resolve(type: string, mode: ExecutionMode): Adapter | { readonly refused: RegistryRefusal };
+  /**
+   * Whether `type` is a reverse type (ADR-020 §3.1), whatever the mode: the propose route asks
+   * this before `resolve`, so its refusal (`undo_only_type`, amendment A1) never depends on a
+   * mode. False for an unknown type.
+   */
+  undoOnly(type: string): boolean;
 }
 
 const DOMAIN_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
@@ -32,6 +38,9 @@ export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
       throw new Error("adapter registry: the observe capability and method must agree");
     if (c.report_cost !== (typeof a.report_cost === "function"))
       throw new Error("adapter registry: the report_cost capability and method must agree");
+    // A reverse type is named exactly: a whole domain is never undo-only.
+    if (a.undo_only !== undefined && ((a.undo_only as unknown) !== true || isDomain(a.types)))
+      throw new Error("adapter registry: undo_only is true, on exact types only");
     if (isDomain(a.types)) {
       const d = a.types.domain;
       if (!DOMAIN_PATTERN.test(d)) throw new Error(`adapter registry: invalid domain ${d}`);
@@ -51,12 +60,17 @@ export function createRegistry(adapters: readonly Adapter[]): AdapterRegistry {
     const d = t.slice(0, t.indexOf("."));
     if (domains.has(d)) throw new Error(`adapter registry: type ${t} is inside domain ${d}`);
   }
+  const find = (type: string) => exact.get(type) ?? domains.get(type.slice(0, type.indexOf(".")));
   return {
+    undoOnly(type) {
+      if (typeof type !== "string" || !ACTION_TYPE_PATTERN.test(type)) return false;
+      return find(type)?.undo_only === true;
+    },
     resolve(type, mode) {
       if (typeof type !== "string" || !ACTION_TYPE_PATTERN.test(type)) {
         return { refused: "unknown_action_type" };
       }
-      const adapter = exact.get(type) ?? domains.get(type.slice(0, type.indexOf(".")));
+      const adapter = find(type);
       if (adapter === undefined) return { refused: "unknown_action_type" };
       if (!adapter.modes.includes(mode)) return { refused: "execution_mode_not_allowed" };
       return adapter;

@@ -1,5 +1,4 @@
-// The rail with every flagged section on (C9 nit on #1711): each section has a mark of its own,
-// except Policy templates, which shares Policy's, as the page under it.
+// The rail with every flagged section on (C9 nit on #1711): each section has a mark of its own.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +36,7 @@ function client(body: unknown) {
 }
 
 describe.each(["a", "b"])("the rail with every flag on (workspace %s)", (org) => {
-  it("no two sections share a mark, but Policy and Policy templates", async () => {
+  it("no two sections share a mark", async () => {
     for (const flag of [
       "VITE_OVERVIEW",
       "VITE_POLICY_TEMPLATES",
@@ -58,7 +57,7 @@ describe.each(["a", "b"])("the rail with every flag on (workspace %s)", (org) =>
     await screen.findByRole("button", { name: "Sign out" });
     const links = within(screen.getByRole("navigation")).getAllByRole("link");
     const names = links.map((l) => l.textContent);
-    for (const name of ["Members", "Webhooks", "Verified rate", "Policy templates"])
+    for (const name of ["Members", "Webhooks", "Agents", "Policy templates"])
       expect(names).toContain(name);
     const byMark = new Map<string, string[]>();
     for (const l of links) {
@@ -67,7 +66,7 @@ describe.each(["a", "b"])("the rail with every flag on (workspace %s)", (org) =>
       byMark.set(mark, [...(byMark.get(mark) ?? []), l.textContent]);
     }
     const shared = [...byMark.values()].filter((n) => n.length > 1);
-    expect(shared).toEqual([["Policy", "Policy templates"]]);
+    expect(shared).toEqual([]);
   });
 });
 

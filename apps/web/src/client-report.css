@@ -267,3 +267,91 @@
     print-color-adjust: exact;
   }
 }
+
+/* The free plan's one line (maintainer decision of 18/12): small and quiet, under the agency's own
+   footer, on screen and on paper. */
+.client-foot .client-generated-with {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  margin-top: 8px;
+}
+@media print {
+  .client-foot .client-generated-with {
+    color: #444;
+  }
+}
+
+/* "Verify online" (ADR-031 §2.4): a narrow column, the QR over its link. */
+.client-verify {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--lr-space-1);
+}
+.client-qr {
+  width: 72px;
+  height: 72px;
+}
+/* With the ninth column the page's 1060px fit only if the time and the agent's name may wrap, the
+   column's header wraps and the QR is a little smaller on screen; print keeps its own sizes. */
+@media screen and (min-width: 641px) {
+  .client-actions--verify .lr-table.lr-table thead th:last-child {
+    white-space: normal;
+  }
+  .client-actions--verify td:first-child .nowrap,
+  .client-actions--verify td:nth-child(4) .nowrap {
+    white-space: normal;
+  }
+  /* At least a date wide, so the time wraps at its space, never at a hyphen of the date. */
+  .client-actions--verify td:first-child .nowrap {
+    display: inline-block;
+    min-width: 10.5ch;
+  }
+  .client-actions--verify .client-qr {
+    width: 56px;
+    height: 56px;
+  }
+}
+/* "Verify online" on one line, so a linked row is a line shorter (C12's nit on #1855); the
+   column's side padding gives it the room. */
+@media screen and (min-width: 641px) {
+  .client-actions--verify .client-verify a {
+    white-space: nowrap;
+    font-size: var(--lr-text-xs);
+  }
+  .client-actions--verify .lr-table.lr-table th:last-child,
+  .client-actions--verify .lr-table.lr-table td:last-child {
+    padding-inline: var(--lr-space-1);
+  }
+}
+/* In print the cost gets the room (C12's nit on #1855): the column header, the time and the
+   agent's name wrap as on screen, so a cost takes three lines at most. */
+@media print {
+  .client-actions--verify .lr-table.lr-table thead th:last-child {
+    white-space: normal;
+  }
+  .client-actions--verify td:first-child .nowrap,
+  .client-actions--verify td:nth-child(4) .nowrap {
+    white-space: normal;
+  }
+  .client-actions--verify td:first-child .nowrap {
+    display: inline-block;
+    min-width: 10.5ch;
+  }
+  .client-actions--verify .lr-table.lr-table td[data-align="end"] {
+    min-width: 18ch;
+  }
+}
+.client-verify-note {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+@media print {
+  .client-report .client-qr {
+    width: 18mm;
+    height: 18mm;
+  }
+  .client-report .client-verify a {
+    font-size: 7pt;
+  }
+}

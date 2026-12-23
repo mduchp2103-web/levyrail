@@ -181,15 +181,20 @@ const REQUESTS = {
   CreateConnectorAccountRequest: api.CreateConnectorAccountRequest,
   OAuthStartForm: api.OAuthStartForm,
   ConnectorOAuthStartRequest: api.ConnectorOAuthStartRequest,
+  WoocommerceConnectStartRequest: api.WoocommerceConnectStartRequest,
+  WoocommerceConnectCallback: api.WoocommerceConnectCallback,
+  MailchimpConnectRequest: api.MailchimpConnectRequest,
   CreateChatLinkRequest: api.CreateChatLinkRequest,
   PutNotificationSettingsRequest: api.PutNotificationSettingsRequest,
   PutReportBrandingRequest: api.PutReportBrandingRequest,
   CreateEmailCheckRequest: api.CreateEmailCheckRequest,
   ConfirmEmailCheckRequest: api.ConfirmEmailCheckRequest,
   PlanReservationRequest: api.PlanReservationRequest,
+  UndoActionRequest: api.UndoActionRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
+  UndoActionResponse: api.UndoActionResponse,
   ExecutionTokenResponse: api.ExecutionTokenResponse,
   ReportResultResponse: api.ReportResultResponse,
   ResolveUnknownResponse: api.ResolveUnknownResponse,
@@ -232,6 +237,8 @@ const RESPONSES = {
   ReceiptX402: api.ReceiptX402,
   AuthProvidersResponse: api.AuthProvidersResponse,
   ConnectorOAuthStartResponse: api.ConnectorOAuthStartResponse,
+  WoocommerceConnectStartResponse: api.WoocommerceConnectStartResponse,
+  WoocommerceConnectCallbackResponse: api.WoocommerceConnectCallbackResponse,
   ChatLink: api.ChatLink,
   ChatIdentity: api.ChatIdentity,
   ChatIdentityList: api.ChatIdentityList,
@@ -257,6 +264,14 @@ const RESPONSES = {
   ReceiptSignature: api.ReceiptSignature,
   ReceiptKeysResponse: api.ReceiptKeysResponse,
   AnchorAddressesResponse: api.AnchorAddressesResponse,
+  // the public projection of this very document (spec §6.6h): its parts are the document's own
+  PublicOpenApiDocument: z
+    .object({
+      openapi: z.string(),
+      info: z.object({ title: z.string(), version: z.string() }).loose(),
+      paths: z.record(z.string(), z.unknown()),
+    })
+    .loose(),
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -265,6 +280,7 @@ const QUERIES = {
   ReportQuery: api.ReportQuery,
   ListWebhookDeliveriesQuery: api.ListWebhookDeliveriesQuery,
   OAuthCallbackQuery: api.OAuthCallbackQuery,
+  WoocommerceConnectReturnQuery: api.WoocommerceConnectReturnQuery,
   VerifiedRateQuery: api.VerifiedRateQuery,
 };
 
@@ -387,6 +403,12 @@ const PROBLEM: Json = {
       description:
         "Of a `wallet_limit_exceeded`: which limit the payment broke, `per_payment`, `per_day` or `per_month`.",
     },
+    reason: {
+      type: "string",
+      enum: [...api.NOT_UNDOABLE_REASONS],
+      description:
+        "Of a `not_undoable`, and always there: why the action cannot be undone (ADR-020 §3.4; spec §4.1b).",
+    },
     rows: {
       type: "integer",
       minimum: 0,
@@ -467,7 +489,7 @@ const idempotencyKey = {
   in: "header",
   required: true,
   description:
-    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed.',
+    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). A key sent with an agent key must not start with `user:` (reserved for keys sent by a person): 400 validation_failed. On `POST /v1/actions/{id}/undo`, a key sent by a session or a human key is 1 to 213 characters.',
   schema: { type: "string", pattern: IDEMPOTENCY_KEY_PATTERN, maxLength: 512 },
 };
 const csrfToken = (required: boolean) => ({
@@ -781,8 +803,7 @@ const DEFS: readonly Def[] = [
     path: "/v1/actions",
     id: "proposeAction",
     status: "implemented",
-    summary:
-      "Propose an action (agent key). Delegated, generic: the public contract (spec §4.1). The managed cms.publish_post body is the internal demo.",
+    summary: "Propose an action (agent key). Delegated, generic: the public contract (spec §4.1).",
     credential: "agent",
     scope: "actions:write",
     request: ["ProposeGenericActionRequest", "ProposeActionRequest"],
@@ -801,6 +822,35 @@ const DEFS: readonly Def[] = [
         "invalid_expiry, unknown_action_type, invalid_payload, budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16)",
       "429": "rate_limited or quota_exceeded",
       "502": "cms_unavailable",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/actions/{id}/undo",
+    id: "undoAction",
+    status: "implemented",
+    summary:
+      "Propose the undo of an action (ADR-020 §3.5, spec §4.1b): an agent key for its own actions; a session or human key of an approver for managed actions",
+    credential: "any",
+    scopes: ["actions:write", "approvals:decide"],
+    params: [ACTION_ID],
+    request: "UndoActionRequest",
+    optionalBody: true,
+    killSwitch: true,
+    idempotent: true,
+    ok: [
+      ["201", "Created: the undo, pending approval or denied", "UndoActionResponse"],
+      ["200", "Replay", "UndoActionResponse"],
+    ],
+    errors: {
+      "403":
+        "csrf_failed (a session without its token), forbidden_scope, session_required (a person's key where the session rule applies), insufficient_role (below approver; required_role names it), kill_switch_active or account_locked",
+      "404": "not_found (generic body: another agent's or org's action, or no such id)",
+      "409":
+        "not_undoable (the problem has `reason`, spec §4.1b), undo_exists, target_busy (another action on the same post is open), idempotency_key_mismatch, budget_exceeded, budget_blocked or policy_changed",
+      "422":
+        "sandbox_type_unsupported (a sandbox undo of a delegated type, as its original type would be, spec §4.16) or budget_unavailable (no budget in the currency of a delegated undo's zero hold)",
+      "429": "rate_limited or quota_exceeded",
     },
   },
   {
@@ -1426,11 +1476,93 @@ const DEFS: readonly Def[] = [
     ok: [
       [
         "303",
-        "To `/connectors?connected=<provider>` or `/connectors?error=<code>`",
+        "To `/connections?connected=<provider>` or `/connections?error=<code>`",
         undefined,
         LOCATION("The web's connectors page."),
       ],
     ],
+  },
+  // WooCommerce connect (ADR-011c §2; docs/connectors/woocommerce.md §5; spec §6.6f): the store
+  // hands Levyrail a read key through its own authorize page. The routes exist when the switch
+  // LEVYRAIL_WOOCOMMERCE_CONNECT is on (off by default until the live-store run is recorded).
+  {
+    method: "post",
+    path: "/v1/connectors/woocommerce/start",
+    id: "startWoocommerceConnect",
+    status: "implemented",
+    summary:
+      "Start a WooCommerce connect: checks the store serves wc/v3, stores the flow for this session's org and answers the store's authorize page (ADR-011c §2)",
+    credential: "session",
+    audience: "dashboard",
+    request: "WoocommerceConnectStartRequest",
+    ok: [["200", "The store's authorize page, to open", "WoocommerceConnectStartResponse"]],
+    errors: {
+      "400": "validation_failed (the store is not a public https store name; detail names `store`)",
+      "409": "connector_exists (the org already has a live account for this store: revoke first)",
+      "422":
+        "rest_unavailable (the store's /wp-json/ does not list wc/v3: turn on pretty permalinks)",
+      "503": "service_unavailable (connecting is not available now)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/connectors/woocommerce/callback",
+    id: "receiveWoocommerceKey",
+    status: "implemented",
+    summary:
+      "Where the store's server posts the read key; single-use state, 4 KiB body cap, no tenant from the body; the key is held pending until the return route checks it (ADR-011c §2 items 2 and 5)",
+    credential: "none",
+    audience: "dashboard",
+    request: "WoocommerceConnectCallback",
+    ok: [["200", "Received (an empty object)", "WoocommerceConnectCallbackResponse"]],
+    errors: {
+      "400":
+        "validation_failed (one answer for every refusal: unknown, used or expired state, another shape, a permission other than read)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/connectors/woocommerce/return",
+    id: "completeWoocommerceConnect",
+    status: "implemented",
+    summary:
+      "Where the store sends the browser back; bound by the cookie, checks the key reads and cannot write, then stores the account; every case is a 303 to the connectors page (ADR-011c §2 item 5)",
+    credential: "none",
+    audience: "dashboard",
+    query: "WoocommerceConnectReturnQuery",
+    ok: [
+      [
+        "303",
+        "To `/connections?connected=woocommerce` or `/connections?error=<code>`",
+        undefined,
+        LOCATION("The web's connectors page."),
+      ],
+    ],
+  },
+  // Mailchimp connect (docs/connectors/mailchimp.md §5, D-m1 to D-m4; spec §6.6g): Mailchimp issues
+  // no read-only key, so the person pastes a key that can write, says so, and names the audiences.
+  // The route exists when the switch LEVYRAIL_MAILCHIMP_CONNECT is on (off by default).
+  {
+    method: "post",
+    path: "/v1/connectors/mailchimp/connect",
+    id: "connectMailchimp",
+    status: "planned",
+    summary:
+      "Connect Mailchimp: takes the data center from the key's suffix only, makes one account read on <dc>.api.mailchimp.com, seals the key and stores the account with its audiences; the key is in no answer; exists only while LEVYRAIL_MAILCHIMP_CONNECT is on, else 404 (spec §6.6g)",
+    credential: "session",
+    audience: "dashboard",
+    forbiddenCodes:
+      "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key), insufficient_role (ADR-017 §2.2: below admin; required_role names it) or account_locked",
+    request: "MailchimpConnectRequest",
+    ok: [["201", "The account", "ConnectorAccount"]],
+    errors: {
+      "409": "connector_exists (the org already has a live Mailchimp account: revoke first)",
+      "422":
+        "credential_refused (Mailchimp refused the key, or its account read gave no account id; nothing is stored)",
+      "429": "rate_limited (the bucket of POST /v1/connectors/accounts: ten per org per hour)",
+      "503":
+        "provider_unavailable (the account read timed out or Mailchimp answered 429 or 5xx; nothing is stored) or service_unavailable (connecting is not available now)",
+    },
   },
   {
     method: "post",
@@ -1888,7 +2020,7 @@ const DEFS: readonly Def[] = [
     id: "getReceiptKeys",
     status: "implemented",
     summary:
-      "The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6d; ADR-018 §5)",
+      "The public keys that sign receipts (a JWKS), retired and revoked keys included (spec §6.6f; ADR-018 §5)",
     credential: "none",
     ok: [
       [
@@ -1897,7 +2029,7 @@ const DEFS: readonly Def[] = [
         "ReceiptKeysResponse",
         {
           "Cache-Control": {
-            description: "`public, max-age=300`, never `no-store` (spec §6.6d).",
+            description: "`public, max-age=300`, never `no-store` (spec §6.6f).",
             schema: { type: "string", const: "public, max-age=300" },
           },
         },
@@ -1933,6 +2065,28 @@ const DEFS: readonly Def[] = [
       "503":
         "service_unavailable (retryable), with `Cache-Control: no-store` and a constant `Retry-After` (this deployment has no list of anchor addresses, or its list was refused at start: no list is guessed or trimmed)",
     },
+  },
+  {
+    method: "get",
+    path: "/openapi.json",
+    id: "getOpenApi",
+    status: "implemented",
+    summary:
+      "The public projection of this document: the operations that are live and meant for agents (spec §6.6h)",
+    credential: "none",
+    ok: [
+      [
+        "200",
+        "This document without its `planned` and `internal` operations, its dashboard routes and the components only they used",
+        "PublicOpenApiDocument",
+        {
+          "Cache-Control": {
+            description: "`public, max-age=300` (spec §6.6h).",
+            schema: { type: "string", const: "public, max-age=300" },
+          },
+        },
+      ],
+    ],
   },
 ];
 

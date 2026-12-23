@@ -9,15 +9,31 @@ import {
   useRef,
   useState,
 } from "react";
-import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
+import { palettePages, useCommandPalette } from "./CommandPalette.js";
+import { BottomBar } from "./BottomBar.js";
+import { usePauseAll } from "./PauseAll.js";
+import {
+  isSettingsPath,
+  OrganizationCard,
+  Profile,
+  PROFILE_PATH,
+  SettingsFrame,
+} from "./SettingsHub.js";
+import {
+  API_KEYS_PATH,
+  APPROVALS_PATH,
+  BUDGETS_PATH,
+  GENERAL_PATH,
+  POLICIES_PATH,
+  redirectFor,
+} from "./routes.js";
 import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { ClientPicker } from "./ClientPicker.js";
 import { createClientsApi } from "./clients.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
-import { ApiKeys } from "./ApiKeys.js";
 import {
   EMAIL_CHECK_PATH,
   EmailCheck,
@@ -25,7 +41,6 @@ import {
   takeEmailCheckToken,
   type EmailCheckApi,
 } from "./EmailCheck.js";
-import { Install } from "./Install.js";
 import { NOTIFICATIONS_PATH, NotificationSettings } from "./NotificationSettings.js";
 import {
   createChatApi,
@@ -35,14 +50,13 @@ import {
 } from "./notifications.js";
 import { mcpEndpoint } from "./install-prompt.js";
 import { useMobileMenu, usePhone } from "./mobile-menu.js";
-import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
+import { ActionDetail } from "./ActionDetail.js";
 import { ReceiptPage } from "./Receipt.js";
 import { receiptSignatureCheck } from "./receipt-check.js";
 import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
-import { Activity } from "./Activity.js";
 import { ACTIVITY_PATH, activityOn } from "./activity-path.js";
 import { Overview } from "./Overview.js";
 import { OVERVIEW_PATH } from "./overview.js";
@@ -52,7 +66,6 @@ import { type BrandingApi, createBrandingApi } from "./branding.js";
 import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
-import { PolicyScreen } from "./PolicyScreen.js";
 import { createOnboardingApi, type OnboardingApi } from "./onboarding.js";
 import {
   createPolicyApi,
@@ -61,11 +74,12 @@ import {
   type PolicyPublishApi,
 } from "./policy.js";
 import type { PolicySaveApi } from "./policy-save.js";
-import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { PolicyPreview, PREVIEW_PATH } from "./PolicyPreview.js";
+import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { createPolicyPreviewApi, type PolicyPreviewApi } from "./policy-preview.js";
 import { createPublicationApi, type PublicationApi } from "./publication.js";
 import { SIGNED_OUT_TITLE, titleOf } from "./page-title.js";
+import { endSplashWhenPainted } from "./splash.js";
 import { go, Link, navigate, usePath } from "./router.js";
 import { type NavItem, type NavSection, Sidebar } from "./ui/Sidebar.js";
 import { Icon, type IconName } from "./ui/Icon.js";
@@ -74,16 +88,20 @@ import { AuthFrame, Logo } from "./AuthFrame.js";
 import { OAuthSignIn, prefetchProviders } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
 import { forgetSignInError, takeSignInError } from "./oauth-login.js";
-import { Budget } from "./Budget.js";
 import { createBudgetApi, type BudgetApi } from "./budget.js";
 import { createResolutionApi, type ResolutionApi } from "./resolution.js";
-import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 import { Loading } from "./PageState.js";
+import { lazyPage, PageBoundary, preloadWhenIdle } from "./lazy-page.js";
 
-import { Members } from "./Members.js";
+import {
+  CONNECTORS_PATH,
+  connectResultOwner,
+  createConnectorsApi,
+  type ConnectorsApi,
+} from "./connectors.js";
+import { createMailchimpConnectApi, type MailchimpConnectApi } from "./mailchimp-connect.js";
 import { createMembersApi, type MembersApi, MEMBERS_PATH, membersOn } from "./members.js";
-import { WebhookEndpoints } from "./WebhookEndpoints.js";
 import {
   createWebhookDeliveriesApi,
   createWebhooksApi,
@@ -92,13 +110,44 @@ import {
   WEBHOOKS_PATH,
   webhooksOn,
 } from "./webhooks.js";
-import { VerifiedRate } from "./VerifiedRate.js";
 import {
   createVerifiedRateApi,
   type VerifiedRateApi,
   VERIFIED_RATE_PAGE,
   verifiedRateOn,
 } from "./verified-rate.js";
+
+/**
+ * Every page but the first screens (Overview, Approvals) and an action's own two (its page and its
+ * receipt, where an approval leads) comes in its own file, fetched when it is first shown or when
+ * the browser is idle after the first page (mobile load, PR 2).
+ */
+const ApiKeys = lazyPage(() => import("./ApiKeys.js").then((m) => m.ApiKeys));
+const Install = lazyPage(() => import("./Install.js").then((m) => m.Install));
+const Onboarding = lazyPage(() => import("./Onboarding.js").then((m) => m.Onboarding));
+const Activity = lazyPage(() => import("./Activity.js").then((m) => m.Activity));
+const Budget = lazyPage(() => import("./Budget.js").then((m) => m.Budget));
+const UsageAndSwitch = lazyPage(() => import("./UsageAndSwitch.js").then((m) => m.UsageAndSwitch));
+const PolicyScreen = lazyPage(() => import("./PolicyScreen.js").then((m) => m.PolicyScreen));
+const Connectors = lazyPage(() => import("./Connectors.js").then((m) => m.Connectors));
+const Members = lazyPage(() => import("./Members.js").then((m) => m.Members));
+const WebhookEndpoints = lazyPage(() =>
+  import("./WebhookEndpoints.js").then((m) => m.WebhookEndpoints),
+);
+const VerifiedRate = lazyPage(() => import("./VerifiedRate.js").then((m) => m.VerifiedRate));
+const LAZY_PAGES = [
+  ApiKeys,
+  Install,
+  Onboarding,
+  Activity,
+  Budget,
+  UsageAndSwitch,
+  PolicyScreen,
+  Connectors,
+  Members,
+  WebhookEndpoints,
+  VerifiedRate,
+];
 
 /** Only this page carries the contract package (its catalog and `describePolicy`). */
 const PolicyTemplatesPage = lazy(() => import("./PolicyTemplatesPage.js"));
@@ -117,6 +166,9 @@ export interface AppProps {
   readonly client?: ApiClient;
   readonly humanCheck?: HumanCheck;
 }
+
+/** How long the opening splash waits for the first kill switch read (IA v2 Pause all). */
+export const PAUSE_HOLD_MS = 1500;
 
 /**
  * Session and routes. Who is signed in is asked of the API on every load (`GET /v1/session`,
@@ -137,16 +189,28 @@ export function App({ client, humanCheck }: AppProps) {
   const [signOutFailed, setSignOutFailed] = useState(false);
   // A new try of any kind makes the sentence of a failed provider sign-in out of date.
   const [oauthErrorPassed, setOauthErrorPassed] = useState(false);
-  const path = usePath();
+  // An old path (IA v2, routes.ts) shows its new page at once and the address follows as a
+  // replace, before paint, so Back never returns to the old one.
+  const shownPath = usePath();
+  const moved = redirectFor(shownPath, window.location.search, window.location.hash);
+  const path = moved === null ? shownPath : (moved.split(/[?#]/)[0] ?? shownPath);
+  useLayoutEffect(() => {
+    if (moved === null) return;
+    // Read again: a page may have taken its query or fragment out of the address since render
+    // (a connect's return, the e-mail check's token), and that must not come back.
+    const { pathname, search, hash } = window.location;
+    const to = redirectFor(pathname, search, hash);
+    if (to !== null) navigate(to, { replace: true });
+  }, [moved]);
 
   // WCAG 2.4.3: after a move to another page (not the first load), the focus starts at the new
   // content instead of staying on the link that was pressed. A screen that put the focus inside
   // its content itself (its effects run first) keeps it.
   const main = useRef<HTMLElement>(null);
-  const shownPath = useRef(path);
+  const focusedPath = useRef(path);
   useEffect(() => {
-    if (shownPath.current === path) return;
-    shownPath.current = path;
+    if (focusedPath.current === path) return;
+    focusedPath.current = path;
     if (main.current === null || main.current.contains(document.activeElement)) return;
     main.current.focus();
   }, [path]);
@@ -224,6 +288,8 @@ export function App({ client, humanCheck }: AppProps) {
       ...createClientsApi(api),
       ...createOnboardingApi(api),
       ...createMembersApi(api),
+      ...createConnectorsApi(api),
+      ...createMailchimpConnectApi(api),
       ...createWebhooksApi(api),
       ...createWebhookDeliveriesApi(api),
       ...createVerifiedRateApi(api),
@@ -231,6 +297,49 @@ export function App({ client, humanCheck }: AppProps) {
     }),
     [api, planned],
   );
+  // "Pause all agents" in the top bar and the paused banner on every page (IA v2, PauseAll.tsx).
+  const pause = usePauseAll(
+    screens,
+    path,
+    state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null,
+  );
+
+  // Ctrl+K: go to any page of the sidebar by name (IA v2, CommandPalette.tsx).
+  const palette = useCommandPalette(
+    palettePages([
+      ...navSections(path),
+      // The sidebar's pinned link, last.
+      {
+        id: "pinned",
+        items: [
+          { href: GENERAL_PATH, label: "Usage and kill switch", icon: <Icon name="power" /> },
+        ],
+      },
+    ]),
+    go,
+    state.kind === "signed-in" ? `${state.session.org.id}:${state.session.user.id}` : null,
+  );
+
+  // The opening splash ends once the first screen past the session check has painted (splash.ts).
+  // Signed in, it also waits for the first kill switch read, at most PAUSE_HOLD_MS: a paused org's
+  // banner is then in the first paint and moves nothing (C12, #1867 S1).
+  const [pauseHoldOver, setPauseHoldOver] = useState(false);
+  useEffect(() => {
+    if (state.kind !== "signed-in") return;
+    const t = window.setTimeout(() => {
+      setPauseHoldOver(true);
+    }, PAUSE_HOLD_MS);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [state.kind]);
+  // Until then the page is laid out but not shown (visibility: hidden), so the banner arriving
+  // above it moves nothing anyone sees (CLS 0); its own reads run meanwhile.
+  const holding = state.kind === "signed-in" && !pause.settled && !pauseHoldOver;
+  useEffect(() => {
+    if (state.kind === "loading" || holding) return;
+    endSplashWhenPainted();
+  }, [state.kind, holding]);
 
   /**
    * Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited;
@@ -345,7 +454,7 @@ export function App({ client, humanCheck }: AppProps) {
   }, [guard, load]);
 
   const signedIn = useCallback(
-    (session: SignedIn, home = "/") => {
+    (session: SignedIn, home = OVERVIEW_PATH) => {
       base.resetScope();
       forgetSignInError();
       setSignOutFailed(false);
@@ -381,6 +490,10 @@ export function App({ client, humanCheck }: AppProps) {
   useLayoutEffect(() => {
     document.getElementById("sections")?.toggleAttribute("data-open", menu.open);
   });
+  // Once signed in and the first page is up, fetch the code of the other pages while idle, so a
+  // later tap on a section does not wait for it (on a phone, over a slow network).
+  const inSession = state.kind === "signed-in";
+  useEffect(() => (inSession ? preloadWhenIdle(LAZY_PAGES) : undefined), [inSession]);
   // The page itself does not depend on the ☰ menu: kept as the same element while the menu opens
   // and closes, React leaves the page as it is instead of rendering it again.
   const page = useMemo(
@@ -481,7 +594,8 @@ export function App({ client, humanCheck }: AppProps) {
         current={session.org.id}
         onSwitched={(next) => {
           focusAfterSwitch.current = session.org.id;
-          signedIn(next);
+          // A new client opens on its approvals queue, as before IA v2.
+          signedIn(next, APPROVALS_PATH);
         }}
         onUnknown={() => {
           focusAfterSwitch.current = session.org.id;
@@ -531,9 +645,9 @@ export function App({ client, humanCheck }: AppProps) {
               }
               sections={navSections(path)}
               pinned={{
-                href: "/usage",
+                href: GENERAL_PATH,
                 label: "Usage and kill switch",
-                current: path === "/usage",
+                current: path === GENERAL_PATH,
                 icon: <Icon name="power" />,
               }}
               onNavigate={(href, e) => {
@@ -555,6 +669,12 @@ export function App({ client, humanCheck }: AppProps) {
               /* On a phone the account line is in the drawer: the closed bar still names the
                  client this session acts for (spec §6.3a). */
               switcher={<span className="current-client">{session.org.name}</span>}
+              actions={
+                <>
+                  {palette.button}
+                  {pause.button}
+                </>
+              }
               account={phone ? undefined : account}
             />
             {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
@@ -570,9 +690,32 @@ export function App({ client, humanCheck }: AppProps) {
           tabIndex={-1}
           ref={main}
           className="lr-app-content lr-app-page"
+          data-holding={holding || undefined}
+          aria-busy={holding || undefined}
         >
-          {page}
+          {pause.banner}
+          {pause.dialog}
+          {/* Keyed by path: a page that did not load leaves nothing behind for the next one. */}
+          {isSettingsPath(path) ? (
+            // The hub's list of sections stays drawn while a section's page loads.
+            <SettingsFrame>
+              <PageBoundary key={path}>
+                <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
+              </PageBoundary>
+            </SettingsFrame>
+          ) : (
+            <PageBoundary key={path}>
+              <Suspense fallback={<Loading>Loading the page…</Loading>}>{page}</Suspense>
+            </PageBoundary>
+          )}
         </main>
+        {/* Outside main: main is hidden while the first kill switch read is out (PAUSE_HOLD_MS). */}
+        {palette.dialog}
+        {/* A phone's bar at the foot (styles.css shows it up to 768px). Not drawn where the window
+            cannot be measured (a test's DOM), so its links never double the sidebar's there. */}
+        {phone && typeof window.matchMedia === "function" && (
+          <BottomBar path={path} menuOpen={menu.open} onMenu={menu.toggle} />
+        )}
       </div>
     </>
   );
@@ -599,6 +742,8 @@ function route(
     WalletsApi &
     AnomalyApi &
     MembersApi &
+    ConnectorsApi &
+    MailchimpConnectApi &
     WebhooksApi &
     WebhookDeliveriesApi &
     VerifiedRateApi &
@@ -619,11 +764,29 @@ function route(
     );
   if (path === OVERVIEW_PATH) return <Overview api={api} />;
   if (path === ACTIVITY_PATH && activityOn()) return <Activity api={api} />;
-  if (path === "/") return <ActionQueue api={api} />;
-  if (path === "/keys") return <ApiKeys api={api} />;
-  if (path === "/usage") return <UsageAndSwitch api={api} alerts={api} />;
-  if (path === "/budget") return <Budget api={api} />;
-  if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
+  if (path === APPROVALS_PATH) return <ActionQueue api={api} />;
+  if (path === API_KEYS_PATH) return <ApiKeys api={api} />;
+  if (path === GENERAL_PATH)
+    return (
+      <UsageAndSwitch
+        api={api}
+        alerts={api}
+        title="General"
+        lead={(usage) => (
+          <OrganizationCard
+            session={session}
+            plan={
+              usage.kind === "ready"
+                ? { kind: "ready", name: usage.value.plan }
+                : { kind: usage.kind }
+            }
+          />
+        )}
+      />
+    );
+  if (path === PROFILE_PATH) return <Profile session={session} />;
+  if (path === BUDGETS_PATH) return <Budget api={api} />;
+  if (path === POLICIES_PATH) return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
   if (path === TEMPLATES_PATH && templatesOn())
     return (
@@ -636,6 +799,8 @@ function route(
     return <Report api={api} branding={api} exporter={{ api, role: sessionRole(session) }} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
   if (path === MEMBERS_PATH && membersOn()) return <Members api={api} />;
+  if (path === CONNECTORS_PATH)
+    return <Connectors api={api} owner={connectResultOwner(session.org.id, session.user.id)} />;
   if (path === WEBHOOKS_PATH && webhooksOn())
     return <WebhookEndpoints api={api} deliveries={api} />;
   if (path === VERIFIED_RATE_PAGE && verifiedRateOn()) return <VerifiedRate api={api} />;
@@ -673,7 +838,7 @@ function route(
     <>
       <h1>Page not found</h1>
       <p>
-        <Link className="go" to="/">
+        <Link className="go" to={APPROVALS_PATH}>
           Back to approvals
         </Link>
       </p>
@@ -682,68 +847,95 @@ function route(
 }
 
 /**
- * The sections in groups (IA, #278 7744164532). A group with no live page is left out (Clients has
- * none yet); a page joins its group behind its flag. Paths and names are the pages' own, so
- * bookmarks keep working.
+ * The sections in groups (IA v2, C12's nav map: levyrail-ops #4 7857355028 §1, 7860429603). Items
+ * whose page is not live are left out, never greyed: a page joins behind its flag, and a group
+ * with nothing left is not drawn. A detail page marks the item it sits under.
  */
 function navSections(path: string): NavSection[] {
-  // The rail (960–1099px) shows icons only: each page carries its group's icon until the
-  // sections become spec v1's one item per group.
+  const under = (href: string) =>
+    path === href ||
+    path.startsWith(`${href}/`) ||
+    // An action's page and its receipt (/actions/<id>/receipt) sit under Activity, or under
+    // Approvals while Activity is off.
+    (href === (activityOn() ? ACTIVITY_PATH : APPROVALS_PATH) && path.startsWith("/actions/"));
   const item = (href: string, label: string, icon: IconName): NavItem => ({
     href,
     label,
-    current: path === href,
+    current: under(href),
     icon: <Icon name={icon} />,
   });
-  const groups: { id: string; label: string; items: (NavItem | false)[] }[] = [
+  const groups: { id: string; label?: string; items: (NavItem | false)[] }[] = [
     {
-      id: "overview",
-      label: "Overview",
+      id: "home",
       items: [
         item(OVERVIEW_PATH, "Overview", "overview"),
-        item("/start", "Get started", "overview"),
-        mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
-          item("/install", "Install", "overview"),
-      ],
-    },
-    {
-      id: "activity",
-      label: "Activity",
-      items: [
+        item(APPROVALS_PATH, "Approvals", "approvals"),
         activityOn() && item(ACTIVITY_PATH, "Activity", "activity"),
-        item("/", "Approvals", "activity"),
+        // Until the Overview's Recommendations card (PR4).
+        item("/start", "Get started", "start"),
       ],
     },
     {
       id: "agents",
       label: "Agents",
       items: [
-        item("/policy", "Policy", "policy"),
-        templatesOn() && item(TEMPLATES_PATH, "Policy templates", "policy"),
-        item("/budget", "Budget", "budget"),
-        item(WALLETS_PATH, "Wallets", "wallet"),
-        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "agents"),
+        verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Agents", "agents"),
+        item(POLICIES_PATH, "Policies", "policy"),
+        // Until Templates is a tab of Policies.
+        templatesOn() && item(TEMPLATES_PATH, "Policy templates", "template"),
       ],
     },
     {
-      id: "connections",
-      label: "Connections",
-      items: [item(NOTIFICATIONS_PATH, "Notifications", "notifications")],
-    },
-    { id: "reports", label: "Reports", items: [item(REPORT_PATH, "Report", "reports")] },
-    {
-      id: "settings",
-      label: "Settings",
+      id: "connect",
+      label: "Connect",
       items: [
-        item("/keys", "API keys", "keys"),
-        membersOn() && item(MEMBERS_PATH, "Members", "clients"),
-        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "connections"),
+        item(CONNECTORS_PATH, "Connections", "connectors"),
+        // Only with an MCP address: without one the page has nothing to install.
+        mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
+          item("/install", "Install", "terminal"),
+      ],
+    },
+    {
+      // An org with no clients has Reports here (7860429603 Q1); the Clients group comes with
+      // its page.
+      id: "spend",
+      label: "Spend",
+      items: [
+        item(BUDGETS_PATH, "Budgets", "budget"),
+        item(WALLETS_PATH, "Wallets", "wallet"),
+        item(REPORT_PATH, "Reports", "reports"),
+      ],
+    },
+    {
+      id: "organization",
+      label: "Organization",
+      items: [
+        membersOn() && item(MEMBERS_PATH, "Members", "users"),
+        item(API_KEYS_PATH, "API keys", "keys"),
+        webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "webhook"),
+        // Until the Settings hub (PR2) has its own section for them.
+        item(NOTIFICATIONS_PATH, "Approval channels", "notifications"),
       ],
     },
   ];
-  return groups.map((g) => ({
-    id: g.id,
-    label: g.label,
-    items: g.items.filter((i): i is NavItem => i !== false),
+  const sections = groups
+    .map((g) => ({
+      id: g.id,
+      ...(g.label !== undefined ? { label: g.label } : {}),
+      items: g.items.filter((i): i is NavItem => i !== false),
+    }))
+    .filter((g) => g.items.length > 0);
+  // One current item: when a page sits under two listed items (/policies/templates is under
+  // Policies and is Policy templates), the item with the longest address is the current one.
+  const longest = sections
+    .flatMap((g) => g.items)
+    .filter((i) => i.current)
+    .reduce<string | null>(
+      (best, i) => (best === null || i.href.length > best.length ? i.href : best),
+      null,
+    );
+  return sections.map((g) => ({
+    ...g,
+    items: g.items.map((i) => (i.current && i.href !== longest ? { ...i, current: false } : i)),
   }));
 }

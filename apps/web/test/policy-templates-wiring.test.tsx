@@ -17,7 +17,7 @@ import { TemplateReview } from "../src/TemplateReview.js";
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
   document.title = "Levyrail";
 });
 
@@ -95,7 +95,7 @@ function open(path: string, account: "a" | "b") {
 
 describe("templates screen behind VITE_POLICY_TEMPLATES", () => {
   it("flag off: no nav link, the page is not found, and no policy route is asked", async () => {
-    const sent = open("/policy/templates", "a");
+    const sent = open("/policies/templates", "a");
     await screen.findByRole("heading", { name: "Page not found" });
     expect(screen.queryByRole("link", { name: "Policy templates" })).toBeNull();
     expect(sent.map((s) => s.key)).not.toContain("GET /v1/policy");
@@ -106,21 +106,21 @@ describe("templates screen behind VITE_POLICY_TEMPLATES", () => {
 
   it("flag on: a link, the title, and every current template of the contract's catalog", async () => {
     vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
-    open("/policy/templates", "a");
-    await screen.findByRole("heading", { name: "Policy templates", level: 1 });
+    open("/policies/templates", "a");
+    await screen.findByRole("heading", { name: "Policy templates", level: 2 });
     expect(screen.getByRole("link", { name: "Policy templates" }).getAttribute("href")).toBe(
-      "/policy/templates",
+      "/policies/templates",
     );
     for (const t of POLICY_TEMPLATES.filter((x) => x.current))
       expect(screen.getByRole("button", { name: t.title })).toBeTruthy();
     await waitFor(() => {
-      expect(document.title).toBe("Policy templates · Levyrail");
+      expect(document.title).toBe("Policy templates · Policies · Levyrail");
     });
   });
 
   it("each template is one row that names what it needs; the review has one primary action (C12, #1541)", async () => {
     vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
-    open("/policy/templates", "a");
+    open("/policies/templates", "a");
     const choose = await screen.findByRole("button", { name: "For WordPress posts" });
     // The row holds the name and what it needs; the button is described by the second line.
     const row = choose.closest("li") as HTMLElement;
@@ -145,7 +145,7 @@ describe("templates screen behind VITE_POLICY_TEMPLATES", () => {
   for (const account of ["a", "b"] as const)
     it(`workspace ${account}: one PUT with its own if_version, its own hosts, and the CSRF token`, async () => {
       vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
-      const sent = open("/policy/templates", account);
+      const sent = open("/policies/templates", account);
       fireEvent.click(await screen.findByRole("button", { name: "For WordPress posts" }));
       fireEvent.change(screen.getByRole("textbox", { name: /Hosts, one per line/ }), {
         target: { value: SITES[account] },

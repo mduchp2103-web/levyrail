@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { createApiClient } from "../src/api.js";
 import { navigate } from "../src/router.js";
@@ -13,10 +13,14 @@ import { navigate } from "../src/router.js";
  * marked, and usage with the kill switch apart at the end, one click from every page. Two
  * workspaces: the same sidebar in both.
  */
+// IA v2: Approvals has its own path; `/` is the Overview.
+beforeEach(() => {
+  window.history.replaceState(null, "", "/approvals");
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const SESSIONS = {
@@ -51,12 +55,11 @@ function show(account: "a" | "b") {
 }
 
 const GROUPS = [
-  ["Overview", ["Overview", "Get started"]],
-  ["Activity", ["Approvals"]],
-  ["Agents", ["Policy", "Budget", "Wallets"]],
-  ["Connections", ["Notifications"]],
-  ["Reports", ["Report"]],
-  ["Settings", ["API keys"]],
+  ["", ["Overview", "Approvals", "Get started"]],
+  ["Agents", ["Policies"]],
+  ["Connect", ["Connections"]],
+  ["Spend", ["Budgets", "Wallets", "Reports"]],
+  ["Organization", ["API keys", "Approval channels"]],
 ] as const;
 
 describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
@@ -66,14 +69,14 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     const nav = within(screen.getByRole("banner")).getByRole("navigation");
     const lists = within(nav).getAllByRole("list");
     expect(lists.map((l) => l.getAttribute("aria-labelledby"))).toEqual(
-      GROUPS.map(([label]) => `lr-nav-${label.toLowerCase()}`),
+      GROUPS.map(([label]) => (label === "" ? null : `lr-nav-${label.toLowerCase()}`)),
     );
     for (const [i, [label, pages]] of GROUPS.entries()) {
       const list = lists[i];
       expect(list).toBeDefined();
       if (list === undefined) continue;
       const id = list.getAttribute("aria-labelledby") ?? "";
-      expect(document.getElementById(id)?.textContent).toBe(label);
+      if (label !== "") expect(document.getElementById(id)?.textContent).toBe(label);
       expect(
         within(list)
           .getAllByRole("link")
@@ -85,7 +88,7 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     const links = within(nav).getAllByRole("link");
     const last = links[links.length - 1];
     expect(last?.textContent).toBe("Usage and kill switch");
-    expect(last?.getAttribute("href")).toBe("/usage");
+    expect(last?.getAttribute("href")).toBe("/settings/general");
     expect(last?.closest("ul")).toBeNull();
     expect(new Set(links.map((a) => a.getAttribute("href"))).size).toBe(links.length);
   });
@@ -101,14 +104,14 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
         .map((a) => a.textContent);
     expect(current()).toEqual(["Approvals"]);
     act(() => {
-      navigate("/budget");
+      navigate("/budgets");
     });
     await screen.findByRole("heading", { level: 1, name: "Budget" });
-    expect(current()).toEqual(["Budget"]);
+    expect(current()).toEqual(["Budgets"]);
     act(() => {
       within(nav).getByRole("link", { name: "Usage and kill switch" }).click();
     });
-    await screen.findByRole("heading", { level: 1, name: "Usage and kill switch" });
+    await screen.findByRole("heading", { level: 1, name: "General" });
     expect(current()).toEqual(["Usage and kill switch"]);
   });
 
@@ -116,12 +119,12 @@ describe.each(["a", "b"] as const)("the sidebar (workspace %s)", (account) => {
     vi.stubEnv("VITE_MEMBERS", "1");
     show(account);
     await screen.findByRole("heading", { level: 1, name: "Approvals" });
-    const settings = screen.getByRole("list", { name: "Settings" });
+    const settings = screen.getByRole("list", { name: "Organization" });
     expect(
       within(settings)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["API keys", "Members"]);
+    ).toEqual(["Members", "API keys", "Approval channels"]);
   });
 });
 
@@ -172,7 +175,7 @@ describe("the pinned link in the column", () => {
   it("sticks to the foot of the sidebar, on its own background, so short screens keep it in view", () => {
     const rule = /\n\.lr-nav-pinned \{([^}]*)\}/.exec(shellCss)?.[1] ?? "";
     expect(rule).toMatch(/position: sticky/);
-    expect(rule).toMatch(/bottom: 0/);
+    expect(rule).toMatch(/bottom: calc\(-1 \* var\(--lr-space-1\)\)/);
     expect(rule).toMatch(/background: var\(--lr-color-surface\)/);
   });
 });

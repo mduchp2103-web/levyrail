@@ -87,26 +87,33 @@ def solana_anchor_memo(a: _Entry) -> str:
     return f"LRA1:{int(a.period.replace('-', ''))}:{a.tree_size}:{a.root}"
 
 
-def _time_ms(t: Any) -> int:
-    """An RFC 3339 time from 1970 on, as milliseconds (a fraction is cut to milliseconds)."""
+def _rfc3339_ms(t: Any) -> int | None:
+    """An RFC 3339 time from 1970 on, as milliseconds (a fraction is cut to milliseconds); None
+    when it is not one. The same rule as the TypeScript SDK's `rfc3339Ms`."""
     m = _RFC3339.fullmatch(t) if isinstance(t, str) else None
-    error = TypeError("from_ and until are RFC 3339 times from 1970 on")
     if m is None:
-        raise error
+        return None
     y, mo, d, h, mi, s = (int(m.group(i)) for i in range(1, 7))
     oh, om = int(m.group(9) or 0), int(m.group(10) or 0)
     try:
         day = date(y, mo, d)
     except ValueError:
-        raise error from None
+        return None
     if y < 1970 or h > 23 or mi > 59 or s > 59 or oh > 23 or om > 59:
-        raise error
+        return None
     sign = -1 if m.group(8) == "-" else 1
     frac = int((m.group(7) or "")[:3].ljust(3, "0"))
     days = day.toordinal() - _EPOCH
     return (
         days * 86_400_000 + ((h * 60 + mi) * 60 + s) * 1000 + frac - sign * (oh * 60 + om) * 60_000
     )
+
+
+def _time_ms(t: Any) -> int:
+    ms = _rfc3339_ms(t)
+    if ms is None:
+        raise TypeError("from_ and until are RFC 3339 times from 1970 on")
+    return ms
 
 
 def _iso(seconds: int) -> str:
@@ -414,6 +421,36 @@ def _check_solana(
     if meta.get("err", ...) is not None:
         return AnchorChainVerdict("failed_tx")
     return AnchorChainVerdict("anchored", block_time, str(slot))
+
+
+def check_anchor_chain_options(
+    chain: str,
+    *,
+    rpc_url: str,
+    expected_anchor_address: str,
+    from_: str,
+    until: str | None = None,
+    post: Post | None = None,
+    timeout: float = 10.0,
+) -> None:
+    """The checks `check_anchor_on_chain` makes of its arguments, made at once for one trusted
+    address of `chain` (a CAIP-2 id): a caller that checks several entries can refuse arguments
+    out of form before any read. Raises TypeError, as `check_anchor_on_chain` would."""
+    _time_ms(from_)
+    if until is not None:
+        _time_ms(until)
+    if not _rpc_url_allowed(rpc_url):
+        raise TypeError("rpc_url is an https URL, or http for a loopback host")
+    if not _number(timeout) or not 0 < timeout <= 86_400:
+        raise TypeError("timeout is a number of seconds above 0, at most one day")
+    if post is not None and not callable(post):
+        raise TypeError("post is a function")
+    form = _EVM_ADDRESS if chain.startswith("eip155:") else _SOLANA_ADDRESS
+    if (
+        not isinstance(expected_anchor_address, str)
+        or form.fullmatch(expected_anchor_address) is None
+    ):
+        raise TypeError("expected_anchor_address is an address of the entry's chain")
 
 
 def check_anchor_on_chain(

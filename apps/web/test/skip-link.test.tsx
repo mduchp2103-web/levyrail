@@ -9,7 +9,7 @@ import { createApiClient } from "../src/api.js";
  */
 afterEach(cleanup);
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const session = (org: string) => ({
@@ -62,11 +62,11 @@ describe.each(["a", "b"])("skip link and focus on route change (org %s)", (org) 
     skip.focus();
     fireEvent.click(skip);
     expect(document.activeElement).toBe(main);
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/approvals");
   });
 
   it("the first load does not move the focus", async () => {
-    window.history.replaceState(null, "", "/keys");
+    window.history.replaceState(null, "", "/settings/api-keys");
     await signedIn(org);
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(document.activeElement).toBe(document.body);
@@ -77,7 +77,7 @@ describe.each(["a", "b"])("skip link and focus on route change (org %s)", (org) 
     const link = screen.getByRole("link", { name: "API keys" });
     link.focus();
     fireEvent.click(link);
-    expect(window.location.pathname).toBe("/keys");
+    expect(window.location.pathname).toBe("/settings/api-keys");
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByRole("main"));
     });
@@ -85,10 +85,10 @@ describe.each(["a", "b"])("skip link and focus on route change (org %s)", (org) 
 
   it("Back (popstate) also moves the focus to main", async () => {
     await signedIn(org);
-    fireEvent.click(screen.getByRole("link", { name: "Budget" }));
-    screen.getByRole("link", { name: "Budget" }).focus();
+    fireEvent.click(screen.getByRole("link", { name: "Budgets" }));
+    screen.getByRole("link", { name: "Budgets" }).focus();
     act(() => {
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", "/approvals");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     await waitFor(() => {

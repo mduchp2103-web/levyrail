@@ -1,4 +1,5 @@
 import {
+  type ReactNode,
   type SyntheticEvent,
   useCallback,
   useEffect,
@@ -21,9 +22,10 @@ import {
 import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 import { EmptyState } from "./EmptyState.js";
+import { KILL_SWITCH_CHANGED, killSwitchChanged } from "./PauseAll.js";
 
 type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch" | "listApiKeys">;
-type Loaded<T> =
+export type Loaded<T> =
   { readonly kind: "loading" | "failed" } | { readonly kind: "ready"; readonly value: T };
 
 /**
@@ -35,9 +37,15 @@ export function UsageAndSwitch({
   api,
   alerts,
   settleMs = 3000,
+  title = "Usage and kill switch",
+  lead,
 }: {
   api: Api;
   alerts?: AnomalyApi;
+  /** The page's h1. Settings › General passes "General" (IA v2 Settings hub). */
+  title?: string;
+  /** Drawn first, under the h1, with this page's own usage read (one read, not two). */
+  lead?: (usage: Loaded<Usage>) => ReactNode;
   /** How long the alerts wait for the first reads above before they are shown anyway. */
   settleMs?: number;
 }) {
@@ -124,6 +132,14 @@ export function UsageAndSwitch({
     readKeys();
     void readSwitch();
   }, [readUsage, readKeys, readSwitch]);
+  // A change from the top bar or the paused banner: this page shows the new state too.
+  useEffect(() => {
+    const again = () => void readSwitch();
+    window.addEventListener(KILL_SWITCH_CHANGED, again);
+    return () => {
+      window.removeEventListener(KILL_SWITCH_CHANGED, again);
+    };
+  }, [readSwitch]);
 
   async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
@@ -145,6 +161,7 @@ export function UsageAndSwitch({
       );
     }
     await readSwitch();
+    killSwitchChanged(); // the top bar and the paused banner read it again
     setBusy(false);
   }
 
@@ -166,8 +183,9 @@ export function UsageAndSwitch({
     (status.value.global.state === "on" || status.value.api_keys.some((k) => k.state === "on"));
   return (
     <section>
-      <h1>Usage and kill switch</h1>
-      <section aria-label="Usage">
+      <h1>{title}</h1>
+      {lead?.(usage)}
+      <section aria-label="Usage" id="usage">
         <h2>Actions today</h2>
         {usage.kind === "loading" && <Loading />}
         {usage.kind === "failed" && (

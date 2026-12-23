@@ -65,6 +65,9 @@ const swept: Record<string, Call> = {
   "POST /v1/actions/{id}/cancel": (f, bearer, id) => Promise.resolve(f.cancel(bearer, id)),
   "POST /v1/approvals/{action_id}/decision": (f, bearer, id, hash) =>
     Promise.resolve(f.decide(bearer, id, hash)),
+  // ADR-020 §3.5 (spec §4.1b): a fresh Idempotency-Key per call, the body the route needs.
+  "POST /v1/actions/{id}/undo": (f, bearer, id) =>
+    Promise.resolve(f.post(`/v1/actions/${id}/undo`, bearer, {}, `sweep-${randomUUID()}`)),
 };
 /** Session-only routes (a key is refused), swept in their own block below. */
 const sweptBySession = new Set([
@@ -165,11 +168,26 @@ describePg("tenant leak — every route with a path parameter", () => {
       const all = ["actions:read", "receipts:read", "actions:write", "workflows:write"] as const;
       const human = ["actions:read", "receipts:read", "approvals:decide"] as const;
       const isHumanRoute = route.includes("/decision");
+      // The undo checks the role before the lookup (ADR-017 §2.2): the agency's outsider is an
+      // approver with a person, so the call reaches the lookup (C4 OK undo-sweep).
+      const isUndoRoute = route.endsWith("/undo");
+      const parentApprover = async () => {
+        const [person, user] = [randomUUID(), randomUUID()];
+        await f.pg.admin.execute(
+          sql`insert into people (id, email) values (${person}::uuid, ${`sweep-${user.slice(0, 8)}@example.com`})`,
+        );
+        await f.pg.admin.execute(
+          sql`insert into users (id, org_id, display_name, person_id, role) values (${user}::uuid, ${f.parentOrg}::uuid, 'Agency approver', ${person}::uuid, 'approver')`,
+        );
+        return f.key(f.parentOrg, human, { userId: user });
+      };
       const outsiders = {
         "tenant B (own id works)": isHumanRoute
           ? await f.key(f.B.org, human, { userId: f.B.user })
           : await f.key(f.B.org, all, { agentId: f.B.agent }),
-        "parent agency": await f.key(f.parentOrg, human, { userId: f.parentUser }),
+        "parent agency": isUndoRoute
+          ? await parentApprover()
+          : await f.key(f.parentOrg, human, { userId: f.parentUser }),
       };
       const before = await f.pg.admin.select().from(actions);
 
@@ -199,6 +217,8 @@ describePg("tenant leak — every route with a path parameter", () => {
       expect((await f.pg.admin.select().from(jobs)).map((row) => row.actionId)).not.toContain(
         a.action_id,
       );
+      // A refused undo leaves no reverse row.
+      expect(after.filter((row) => row.undoesActionId === a.action_id)).toEqual([]);
     },
   );
 

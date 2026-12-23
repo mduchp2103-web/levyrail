@@ -46,6 +46,7 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is no transaction open while the network is called?
 - [ ] Is the attempt committed before the external call is made?
 - [ ] Is idempotency checked before the business rules?
+- [ ] Does every later refusal that a concurrent call with the same key can cause (a live-row, uniqueness or "already exists" check) replay the key again before refusing, as the insert-error path does, with a deterministic test that commits the winner in between? (escape 2026-12-18, #1764)
 
 ## 3. External calls
 
@@ -123,6 +124,9 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] For a PR that implements an ADR, is that ADR's status on `main` **Accepted** (open the file;
       matching its text is not enough)? A Proposed ADR holds the merge (escape of 18/12/2026, #1691).
 - [ ] Does the OpenAPI document match the routes?
+- [ ] Does every SQL or PL/pgSQL guard that refuses on a condition that can be NULL use
+      `IS NOT TRUE` (or a `coalesce(…, false)`), never `NOT f(…)`? A definer function that checks the
+      tenant also has a test called with no session org, which is refused (escape of 23/12/2026, `app_org_visible`)?
 - [ ] Does a change to erasure or retention, or to a function that writes personal data
       (sign-up, invite, OAuth), list every row and column derived from the person's address or
       name (parent orgs and generated names included), with an erasure test that none of them

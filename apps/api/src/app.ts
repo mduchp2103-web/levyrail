@@ -22,6 +22,7 @@ import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
+import { registerUndoRoute } from "./routes/undo.js";
 import { registerExecutionResultRoute } from "./routes/execution-result.js";
 import { registerResolutionRoute } from "./routes/resolution.js";
 import { registerBudgetRoute } from "./routes/budget.js";
@@ -52,7 +53,11 @@ import { registerReportRoutes } from "./routes/report.js";
 import { registerPlanReservationRoute } from "./routes/plan-reservations.js";
 import { registerPublicReceiptRoute } from "./routes/public-receipt.js";
 import { registerAnchorAddressesRoute } from "./routes/anchor-addresses.js";
+import { registerPublicOpenApiRoute } from "./routes/openapi-public.js";
 import { registerReceiptKeysRoute } from "./routes/receipt-keys.js";
+import { registerMailchimpConnectRoute } from "./mailchimp-connect/routes.js";
+import { woocommerceLimits } from "./woocommerce-connect/limits.js";
+import { registerWoocommerceConnectRoutes } from "./woocommerce-connect/routes.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
 /** The Levyrail HTTP API v1. Every error is `application/problem+json` (RFC 9457). */
@@ -120,6 +125,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     // The anchor addresses read no table, but their limiter below does: the gate comes first, so a
     // closed gate does no database work (spec LEV-005 §1.3).
     app.use("/.well-known/levyrail-anchor-addresses.json", closed);
+    // The public OpenAPI document reads no table either; its limiter below does, so the same order.
+    app.use("/openapi.json", closed);
   }
 
   // Per-IP limit first: before any credential lookup (ADR-005 §2.5). /health and /ready are
@@ -137,6 +144,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       "/.well-known/levyrail-anchor-addresses.json",
       ipRateLimit(deps.db, deps.rateLimit, "ip_public"),
     );
+    // As public and as anonymous: the same budget.
+    app.use("/openapi.json", ipRateLimit(deps.db, deps.rateLimit, "ip_public"));
   }
 
   app.get("/health", (c) => c.json({ status: "ok" }));
@@ -219,6 +228,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     });
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
+  registerUndoRoute(app, deps);
   registerExecutionTokenRoute(app, deps);
   registerExecutionResultRoute(app, deps);
   registerResolutionRoute(app, deps);
@@ -244,6 +254,33 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       ...(deps.logger === undefined ? {} : { logger: deps.logger }),
     });
   }
+  // The WooCommerce connect (spec docs/connectors/woocommerce.md §5): a store's key by the store's own
+  // approve screen. A store of the deployment itself is refused; no private address is allowed.
+  if (deps.woocommerceConnect !== undefined) {
+    const { store, appOrigin } = deps.woocommerceConnect;
+    registerWoocommerceConnectRoutes(app, {
+      store,
+      key: deps.connectors?.key ?? connectorKeyFromEnv() ?? null,
+      appOrigin,
+      network: { devPrivateHosts: new Set() },
+      ownHosts: new Set([new URL(appOrigin).host]),
+      signedIn: { deps },
+      // Without rate-limit settings there is no limiting, as for every route: only unit tests of routes
+      // run that way; main.ts always passes them.
+      limits:
+        deps.rateLimit === undefined
+          ? { start: () => Promise.resolve(null), callback: async (_c, next) => next() }
+          : woocommerceLimits(deps.db, deps.rateLimit),
+      ...(deps.logger === undefined ? {} : { logger: deps.logger }),
+    });
+  }
+  // The Mailchimp connect (spec §6.6g): a pasted key, one account read on the key's own data center.
+  // The sealing key is the connector routes'; no sealing key answers 503 at the route.
+  if (deps.mailchimpConnect !== undefined)
+    registerMailchimpConnectRoute(app, deps, {
+      key: deps.connectors?.key ?? connectorKeyFromEnv() ?? null,
+      network: deps.mailchimpConnect.network ?? { devPrivateHosts: new Set() },
+    });
   registerWalletRoutes(app, deps);
   // Chat linking exists only with its code key (spec §4.15), as the session routes with theirs.
   if (deps.chat !== undefined) registerChatRoutes(app, deps, deps.chat);
@@ -271,6 +308,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerPublicReceiptRoute(app, deps);
   registerReceiptKeysRoute(app, deps);
   registerAnchorAddressesRoute(app, deps);
+  registerPublicOpenApiRoute(app);
   if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
   // The audit export reads and records through its store only (ADR-027 §2.7).
   if (deps.reportExport !== undefined) registerReportExportRoutes(app, deps, deps.reportExport);

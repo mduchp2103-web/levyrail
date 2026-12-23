@@ -9,7 +9,7 @@ import { action, ACTION_A1, HASH_A, ORG_A, ORG_B, SITE_A } from "./fixtures.js";
 
 afterEach(cleanup);
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const TAGS = { a: "A".repeat(43), b: "B".repeat(43) };

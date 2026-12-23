@@ -194,7 +194,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
   });
 
   it("is reached from the navigation, over the real client", async () => {
-    window.history.replaceState(null, "", "/keys");
+    window.history.replaceState(null, "", "/settings/api-keys");
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
     const seen: string[] = [];
@@ -218,10 +218,10 @@ describe("monthly report (api-spec §4.12, F3)", () => {
       () => "",
     );
     render(<App client={client} humanCheck={() => Promise.reject(new Error("unused"))} />);
-    fireEvent.click(await screen.findByRole("link", { name: "Report" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Reports" }));
     await screen.findByRole("heading", { level: 1, name: "Monthly report" });
     await screen.findByText("Budget this month");
-    expect(window.location.pathname).toBe("/report");
+    expect(window.location.pathname).toBe("/reports");
     expect(seen.some((p) => /^\/v1\/report\?month=[0-9]{4}-[0-9]{2}$/.test(p))).toBe(true);
   });
 

@@ -33,7 +33,7 @@ const ORIGIN = "https://app.example.test";
 const START = "/v1/notifications/email-checks";
 const CONFIRM = "/v1/notifications/email-checks/confirm";
 const LINK = new RegExp(
-  `^${ORIGIN.replaceAll(".", "\\.")}/settings/notifications/email#token=([A-Za-z0-9_-]{43})$`,
+  `^${ORIGIN.replaceAll(".", "\\.")}/settings/approval-channels/email#token=([A-Za-z0-9_-]{43})$`,
   "m",
 );
 

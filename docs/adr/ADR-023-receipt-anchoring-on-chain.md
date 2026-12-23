@@ -338,6 +338,45 @@ It returns the results per signature and per chain.
   revocation, ADR-018a §2.7) share the earliest time that any of them was anchored and checked on
   chain.
 - An anchor never turns an invalid signature into a valid one.
+- **Edges, decided in the library PR (ADR-023 PR 2b-iii, 18/12/2026; amends this section).**
+  - An entry of `signatures[]` finds its anchor entry by both labels, `receipt_version` and
+    `kid`. None is a `null` proof; two or more are `malformed`, and nothing is read for them.
+  - The chain is read only for a signature whose own result is `valid`, `valid_key_retired` or
+    `key_revoked` and whose proof is `included`; no other can be raised or lend a time. Reads
+    are made once per record (chain, transaction, `period`, `tree_size`, `root`) and trusted
+    address with its window (`from`, `until`).
+  - **"Existed by"** is the earliest block, over the signatures with equal payload bytes that
+    checked out, whose chain result is `anchored`; `existed_by_chain` names its chain. Beside an
+    un-raised `key_revoked` it shows only that the bytes existed then, not that Levyrail made
+    them (the anchor may be under a key already untrusted); a reader never compares it with
+    `untrusted_from` to raise a signature itself.
+  - **The raise.** A `key_revoked` signature becomes `key_revoked_anchored_before` only when an
+    anchored block over equal payload bytes is strictly before its key's `untrusted_from`, and
+    that block came from a signature whose key was trusted at it: `valid`, `valid_key_retired`,
+    or `key_revoked` with the block strictly before that key's own `untrusted_from`. An anchor
+    made under a key already untrusted never raises another signature: whoever held that key
+    could have made those bytes (review of 18/12).
+  - The result is bound to what a raise rests on: the receipt's `signatures` and `anchors`, the
+    JWKS and the expected issuer. `verifyReceiptAnchors` reads its options once at entry (the
+    issuer and a private copy of the trusted chains and addresses) and copies `signatures`,
+    `anchors` and the JWKS once, each member read once and only as JSON sees it (own,
+    enumerable string keys); it reads only those copies, so a change
+    while it awaits is not read. The result records the canonical JSON of the copy. The verdict
+    copies the whole receipt and the JWKS once at entry, verifies only that copy, and raises
+    only if the copy's `signatures`, `anchors` and JWKS give the recorded canonical JSON (stale
+    evidence fails closed). A value JSON has no form for (a function, a BigInt, an object with
+    another prototype, deeper than 64) is copied as unreadable in its place: inside
+    `signatures`, `anchors` or the JWKS nothing is then raised; elsewhere in the receipt it
+    changes nothing. A proxy is read as the object it shows (Codex CX15-1664).
+  - A revoked key without `untrusted_from`, with one that is not an RFC 3339 time, without an
+    RFC 3339 `revoked_at`, or with an `untrusted_from` later than its `revoked_at`, is never
+    raised and never lends a time.
+  - The options name the trusted chains as `chains`, a map from CAIP-2 id to
+    `{ rpcUrl, addresses: [{ address, from, until }] }`, each address tried in turn until one is
+    not `wrong_sender`. Every entry is checked before any read and throws as `checkAnchorOnChain`
+    would, even for a receipt without anchors. A chain left out is `not_checked`.
+  - `verifyReceiptSignatures(receipt, jwks, { anchors })` takes the result of
+    `verifyReceiptAnchors` made for that same receipt and JWKS object; any other value throws.
 
 ### 4.3 What anchoring proves, and what it does not
 

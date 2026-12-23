@@ -179,16 +179,24 @@ describePg("link-person: a new user of an org for a person who never signed in",
       await c.query(
         "insert into people (id, email) values (gen_random_uuid(), 'race@example.test')",
       );
-      const run = linkPerson(pgx.admin, org.B, "race@example.test");
-      for (let i = 0; i < 200; i++) {
+      // The outcome is caught at once: the script may reject as soon as the commit below releases
+      // the row, before this test reaches its assertion, and an unobserved rejection fails the run.
+      const run = linkPerson(pgx.admin, org.B, "race@example.test").then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      let waited = false;
+      for (let i = 0; i < 200 && !waited; i++) {
         const w = await pgx.adminPool.query(
           "select count(*)::int as n from pg_locks where locktype = 'transactionid' and not granted",
         );
-        if ((w.rows[0] as { n: number }).n > 0) break;
-        await new Promise((res) => setTimeout(res, 25));
+        waited = (w.rows[0] as { n: number }).n > 0;
+        if (!waited) await new Promise((res) => setTimeout(res, 25));
       }
+      // The script was blocked on the open insert: a race, not a sequential duplicate.
+      expect(waited).toBe(true);
       await c.query("commit");
-      await expect(run).rejects.toBeInstanceOf(LinkUsageError);
+      expect(await run).toBeInstanceOf(LinkUsageError);
     } finally {
       c.release();
     }
