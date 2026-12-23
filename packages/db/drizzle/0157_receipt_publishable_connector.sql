@@ -81,7 +81,18 @@ BEGIN
            WHERE c.id = r.connector_account_id AND c.org_id = a.org_id
              AND c.provider = a.provider
              AND c.created_at <= r.checked_at
-             AND (c.revoked_at IS NULL OR c.revoked_at > r.checked_at))
+             AND (c.revoked_at IS NULL OR c.revoked_at > r.checked_at)
+             -- A per-host provider: the named account is the one of the action's host, too.
+             AND CASE
+               WHEN a.provider IN ('woocommerce', 'discord', 'search_console') THEN c.host = site
+               WHEN a.provider = 'teams' THEN EXISTS (
+                 SELECT 1 FROM public.connector_account_objects o
+                  WHERE o.account_id = c.id AND o.org_id = a.org_id
+                    AND o.provider = 'teams' AND o.host = c.host AND o.object_id = site
+                    AND o.created_at <= r.checked_at
+                    AND (o.released_at IS NULL OR o.released_at > r.checked_at))
+               ELSE true
+             END)
         -- A row with no account: derived only for a read of the type's own provider (the judge
         -- writes it into the evidence); a read with no account at all (a public API) never counts.
         ELSE r.evidence->>'provider' = a.provider AND (SELECT count(*) FROM public.connector_accounts c

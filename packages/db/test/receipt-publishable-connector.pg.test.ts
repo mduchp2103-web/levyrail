@@ -274,6 +274,79 @@ describePg("receipt_publishable for a connector read (ADR-037, real Postgres)", 
     }
   });
 
+  it("a named account of a per-host provider counts only for the action's own host (store, guild, site, team)", async () => {
+    const [a, b] = await pair();
+    // [provider, type, payload field, A's two hosts, B's two hosts]
+    const cases = [
+      [
+        "woocommerce",
+        "woocommerce.create_product",
+        "store",
+        ["four.example", "five.example"],
+        ["six.example", "seven.example"],
+      ],
+      [
+        "discord",
+        "discord.post_message",
+        "guild_id",
+        ["100000000000000004", "100000000000000005"],
+        ["100000000000000006", "100000000000000007"],
+      ],
+      [
+        "search_console",
+        "search_console.submit_sitemap",
+        "site_url",
+        ["https://four.example/", "https://five.example/"],
+        ["https://six.example/", "https://seven.example/"],
+      ],
+    ] as const;
+    for (const [provider, type, field, hostsA, hostsB] of cases)
+      for (const [t, [one, two]] of [
+        [a, hostsA],
+        [b, hostsB],
+      ] as const) {
+        const accOne = await account(t, at(-24), null, provider, one);
+        const accTwo = await account(t, at(-24), null, provider, two);
+        // The action is on host two; a read naming the org's account of host one never counts.
+        const wrong = await delegated(t, type);
+        await snapshot(t, wrong, { [field]: two });
+        await run(t, wrong, [{ account: accOne }]);
+        const right = await delegated(t, type);
+        await snapshot(t, right, { [field]: two });
+        await run(t, right, [{ account: accTwo }]);
+        expect([provider, await publishable(wrong), await publishable(right)]).toEqual([provider, false, true]); // prettier-ignore
+      }
+    // Teams: the named account must be the one the action's team was bound to at the read.
+    const tenantOne = await account(
+      a,
+      at(-24),
+      null,
+      "teams",
+      "33333333-3333-4333-8333-333333333333",
+    );
+    const tenantTwo = await account(
+      a,
+      at(-24),
+      null,
+      "teams",
+      "44444444-4444-4444-8444-444444444444",
+    );
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`insert into connector_account_objects (account_id, org_id, provider, host, object_id, created_at, released_at)
+            values (${tenantTwo}::uuid, ${a.org}::uuid, 'teams', '44444444-4444-4444-8444-444444444444', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', ${at(-24).toISOString()}::timestamptz, null)`,
+      );
+    });
+    const wrong = await delegated(a, "teams.post_message");
+    await snapshot(a, wrong, { team_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" });
+    await run(a, wrong, [{ account: tenantOne }]);
+    const bound = await delegated(a, "teams.post_message");
+    await snapshot(a, bound, { team_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" });
+    await run(a, bound, [{ account: tenantTwo }]);
+    expect([await publishable(wrong), await publishable(bound)]).toEqual([false, true]);
+  });
+
   it("Teams derives by the team bound to an account at the read: two tenants, one bound team", async () => {
     const [a] = await pair();
     await account(a, at(-24), null, "teams", "11111111-1111-4111-8111-111111111111");
