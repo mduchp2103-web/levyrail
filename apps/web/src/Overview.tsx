@@ -36,7 +36,7 @@ export function Overview({
           title="Waiting for approval"
           query={{ authorization_status: "PENDING" }}
           limit={5}
-          allHref="/"
+          allHref="/approvals"
           empty="Nothing is waiting for a decision."
         />
         <OverviewActions
@@ -44,7 +44,7 @@ export function Overview({
           title="Recent actions"
           query={{}}
           limit={5}
-          allHref="/"
+          allHref="/activity"
           empty="No actions yet."
         />
       </div>

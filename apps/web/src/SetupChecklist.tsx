@@ -7,6 +7,7 @@ import type { PolicyApi } from "./policy.js";
 import { Link } from "./router.js";
 import { LoadFailed, Loading } from "./PageState.js";
 import { API_KEYS_PATH, POLICIES_PATH } from "./routes.js";
+import { firstActionPath } from "./install-prompt.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
 
 export type SetupApi = Pick<AccountApi, "listApiKeys"> &
@@ -27,7 +28,7 @@ const fromRead = <T,>(read: Promise<T>, done: (answer: T) => boolean): Promise<C
 interface Step {
   readonly id: string;
   readonly label: string;
-  readonly to: string;
+  readonly to: string | null;
   readonly check: Check | "manual";
 }
 
@@ -157,10 +158,11 @@ export function SetupChecklist({
     {
       id: "action",
       label: "Your agent proposes its first action",
-      to: "/install",
+      // On /start itself when there is no one-click install: no link back to this page.
+      to: firstActionPath() === "/start" ? null : firstActionPath(),
       check: seen === "done" || reads.action === null ? seen : reads.action,
     },
-    { id: "decide", label: "Approve or reject an action", to: "/", check: reads.decide },
+    { id: "decide", label: "Approve or reject an action", to: "/approvals", check: reads.decide },
     {
       id: "chat",
       label: "Connect Telegram or Slack for approvals",
@@ -190,7 +192,7 @@ export function SetupChecklist({
             <span className="setup-mark" aria-hidden="true">
               {step.check === "done" ? "✓" : step.check === "unknown" ? "?" : "○"}
             </span>{" "}
-            <Link to={step.to}>{step.label}</Link>
+            {step.to === null ? step.label : <Link to={step.to}>{step.label}</Link>}
             {": "}
             <span className="setup-state">{STATE[step.check]}</span>
           </li>
