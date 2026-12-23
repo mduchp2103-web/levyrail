@@ -78,7 +78,7 @@ describePg("verification_checks and verification_jobs (0152, real Postgres)", ()
   const decide = (v: string) =>
     queryRows(
       pgx.admin,
-      sql`update verifications set state = 'done', verdict = 'VERIFIED', code = 'pass', decided_at = now(),
+      sql`update verifications set state = 'done', verdict = 'VERIFIED', code = null, decided_at = now(),
             payload = null where id = ${v}::uuid`,
     );
   interface ReadOver {
