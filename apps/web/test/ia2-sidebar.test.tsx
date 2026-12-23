@@ -71,11 +71,13 @@ const FLAGS = [
 describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account) => {
   it("flags off: home items, then the groups of the map, no item of a page that is off", async () => {
     for (const f of FLAGS) vi.stubEnv(f, "0");
+    vi.stubEnv("VITE_MCP_URL", "");
     const nav = await show(account);
     expect(groups(nav)).toEqual([
       ["", ["Overview", "Approvals", "Get started"], ["/overview", "/approvals", "/start"]],
       ["Agents", ["Policies"], ["/policies"]],
-      ["Connect", ["Connections", "Install"], ["/connections", "/install"]],
+      // No MCP address: the install page has nothing to install, so it is not listed.
+      ["Connect", ["Connections"], ["/connections"]],
       ["Spend", ["Budgets", "Wallets", "Reports"], ["/budgets", "/wallets", "/reports"]],
       [
         "Organization",
@@ -87,6 +89,7 @@ describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account)
 
   it("flags on: each page joins its group at its place in the map", async () => {
     for (const f of FLAGS) vi.stubEnv(f, "1");
+    vi.stubEnv("VITE_MCP_URL", "https://mcp.example.com");
     const nav = await show(account);
     expect(groups(nav).map(([label, names]) => [label, names])).toEqual([
       ["", ["Overview", "Approvals", "Activity", "Get started"]],
@@ -99,6 +102,7 @@ describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account)
 
   it("no two items share a mark, and each item has one", async () => {
     for (const f of FLAGS) vi.stubEnv(f, "1");
+    vi.stubEnv("VITE_MCP_URL", "https://mcp.example.com");
     const nav = await show(account);
     const links = nav.getAllByRole("link");
     const marks = links.map((l) => l.querySelector(".lr-nav-icon svg")?.innerHTML ?? "");
@@ -129,6 +133,20 @@ describe.each(["a", "b"] as const)("the IA v2 sidebar (workspace %s)", (account)
       navigate("/settings/approval-channels/email");
     });
     expect(current()).toEqual(["Approval channels"]);
+  });
+
+  it("with templates on, the templates page marks only its own item, not Policies too", async () => {
+    vi.stubEnv("VITE_POLICY_TEMPLATES", "1");
+    const nav = await show(account);
+    act(() => {
+      navigate("/policies/templates");
+    });
+    expect(
+      nav
+        .getAllByRole("link")
+        .filter((l) => l.getAttribute("aria-current") === "page")
+        .map((l) => l.textContent),
+    ).toEqual(["Policy templates"]);
   });
 
   it("with Activity on, an action page marks Activity", async () => {

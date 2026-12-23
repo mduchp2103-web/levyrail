@@ -761,6 +761,8 @@ function navSections(path: string): NavSection[] {
   const under = (href: string) =>
     path === href ||
     path.startsWith(`${href}/`) ||
+    // An action's page and its receipt (/actions/<id>/receipt) sit under Activity, or under
+    // Approvals while Activity is off.
     (href === (activityOn() ? ACTIVITY_PATH : APPROVALS_PATH) && path.startsWith("/actions/"));
   const item = (href: string, label: string, icon: IconName): NavItem => ({
     href,
@@ -794,7 +796,9 @@ function navSections(path: string): NavSection[] {
       label: "Connect",
       items: [
         item(CONNECTORS_PATH, "Connections", "connectors"),
-        item("/install", "Install", "terminal"),
+        // Only with an MCP address: without one the page has nothing to install.
+        mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null &&
+          item("/install", "Install", "terminal"),
       ],
     },
     {
@@ -820,11 +824,24 @@ function navSections(path: string): NavSection[] {
       ],
     },
   ];
-  return groups
+  const sections = groups
     .map((g) => ({
       id: g.id,
       ...(g.label !== undefined ? { label: g.label } : {}),
       items: g.items.filter((i): i is NavItem => i !== false),
     }))
     .filter((g) => g.items.length > 0);
+  // One current item: when a page sits under two listed items (/policies/templates is under
+  // Policies and is Policy templates), the item with the longest address is the current one.
+  const longest = sections
+    .flatMap((g) => g.items)
+    .filter((i) => i.current)
+    .reduce<string | null>(
+      (best, i) => (best === null || i.href.length > best.length ? i.href : best),
+      null,
+    );
+  return sections.map((g) => ({
+    ...g,
+    items: g.items.map((i) => (i.current && i.href !== longest ? { ...i, current: false } : i)),
+  }));
 }
