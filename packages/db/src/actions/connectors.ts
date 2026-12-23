@@ -311,6 +311,7 @@ export async function connectorAccountForTeam(
         eq(connectorAccountObjects.provider, "teams"),
         eq(connectorAccountObjects.objectId, teamId),
         isNull(connectorAccountObjects.releasedAt),
+        eq(connectorAccounts.provider, "teams"),
         eq(connectorAccounts.orgId, orgId),
         isNull(connectorAccounts.revokedAt),
       ),
