@@ -32,14 +32,14 @@ const WORKER_ONLY = [
   "LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE",
   "LEVYRAIL_ANCHOR_CU_PRICE_SOLANA",
   "LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA",
-] as const;
-
-const named = (key: string) =>
   "LEVYRAIL_ANCHOR_SIGNER_BASE",
   "LEVYRAIL_ANCHOR_CDP_API_KEY_ID",
   "LEVYRAIL_ANCHOR_CDP_API_KEY_SECRET",
   "LEVYRAIL_ANCHOR_CDP_WALLET_SECRET",
   "LEVYRAIL_ANCHOR_CDP_ADDRESS",
+] as const;
+
+const named = (key: string) =>
   blueprint.services
     .map((s) => ({ service: s.name, vars: (s.envVars ?? []).filter((v) => v.key === key) }))
     .filter((x) => x.vars.length > 0);
