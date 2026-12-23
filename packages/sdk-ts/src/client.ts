@@ -164,6 +164,13 @@ export function createClient(options: ClientOptions) {
       post<Reply<"createVerification">>("/v1/verifications", body, undefined, options),
     getVerification: (verificationId: string) =>
       get<Reply<"getVerification">>("/v1/verifications/{id}", undefined, verificationId),
+    /** The same two calls as one port, for the verify-after core (ADR-033 §2.1). */
+    verifications: {
+      create: (body: Body<"createVerification">, options: CallOptions = {}) =>
+        post<Reply<"createVerification">>("/v1/verifications", body, undefined, options),
+      get: (verificationId: string) =>
+        get<Reply<"getVerification">>("/v1/verifications/{id}", undefined, verificationId),
+    },
   };
 }
 

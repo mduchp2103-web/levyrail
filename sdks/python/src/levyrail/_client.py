@@ -192,8 +192,13 @@ class Anomaly(_Routes):
         return cast("s.AnomalySettings", self._put("/v1/anomaly/settings", body))
 
 
-class _Verifications(_Routes):
-    def create(self, body: object, idempotency_key: str | None) -> s.VerificationV1:
+class Verifications(_Routes):
+    """The two verification routes as one port (the verify-after core takes it, ADR-033 §2.1).
+    ``Client.verify`` and ``Client.get_verification`` are the same calls by ADR-032 §5's names."""
+
+    def create(
+        self, body: s.CreateVerificationRequest, *, idempotency_key: str | None = None
+    ) -> s.VerificationV1:
         return cast(
             "s.VerificationV1",
             self._post("/v1/verifications", body, None, True, idempotency_key),
@@ -245,7 +250,7 @@ class Client:
         self.kill_switch = KillSwitch(sender)
         self.usage = Usage(sender)
         self.anomaly = Anomaly(sender)
-        self._verifications = _Verifications(sender)
+        self.verifications = Verifications(sender)
 
     def verify(
         self, body: s.CreateVerificationRequest, *, idempotency_key: str | None = None
@@ -254,10 +259,10 @@ class Client:
         Levyrail reads the source and answers a verdict. Only ``VERIFIED`` means it happened as
         claimed; never repeat the write after another answer. ``201`` with the verdict, or ``202``
         (``state: "reading"``): read it again with ``get_verification``. The SDK makes the key."""
-        return self._verifications.create(body, idempotency_key)
+        return self.verifications.create(body, idempotency_key=idempotency_key)
 
     def get_verification(self, verification_id: str) -> s.VerificationV1:
-        return self._verifications.get(verification_id)
+        return self.verifications.get(verification_id)
 
     def __repr__(self) -> str:  # never the key
         return "Client(<api key hidden>)"
