@@ -62,8 +62,8 @@ async function callAll(client: LevyrailClient) {
   await client.anomaly.settings();
   await client.anomaly.setSettings({} as never);
   await a.undo(ID, { summary: "wrong price" });
-  await client.verifications.create({} as never);
-  await client.verifications.get(ID);
+  await client.verify({} as never);
+  await client.getVerification(ID);
 }
 
 describe("routes", () => {
