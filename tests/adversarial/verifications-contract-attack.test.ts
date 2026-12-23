@@ -7,6 +7,7 @@ import {
   Since,
   VerificationV1,
   VERDICTS,
+  finalVerdictOf,
   verdictOf,
   type VerificationReadOutcome,
 } from "@levyrail/contracts/api";
@@ -251,7 +252,7 @@ describe("verdictOf: only a read that passed can verify (rules 6 and 9 of the AD
     for (const bad of notPass)
       for (let n = 0; n <= 3; n++)
         for (let at = 0; at <= n; at++) {
-          const reads = Array.from({ length: n }, () => pass);
+          const reads: VerificationReadOutcome[] = Array.from({ length: n }, () => pass);
           reads.splice(at, 0, bad);
           expect(verdictOf(reads).verdict, JSON.stringify(reads)).not.toBe("VERIFIED");
         }
@@ -480,5 +481,54 @@ describe("the record: a field that must never be there (ADR-032 §3.5, §3.8, ru
       expect(okRecord(done({ since })), since).toBe(false);
     for (const since_by of ["server", "token", "", null])
       expect(okRecord(done({ since_by })), String(since_by)).toBe(false);
+  });
+});
+
+describe("finalVerdictOf: a full verification never ends PENDING; a lite one may (§3.3)", () => {
+  const pass = { result: "pass" } as const;
+  const pending: VerificationReadOutcome[] = [
+    { result: "unknown", code: "pending" },
+    { result: "unknown", code: "not_published" },
+    { port_error: "provider_unavailable" },
+  ];
+
+  it("full: PENDING becomes UNVERIFIABLE with the code of that read, whichever read it is", () => {
+    for (const p of pending) {
+      for (const reads of [[p], [pass, p], [pass, pass, p], [p, pass]]) {
+        const v = finalVerdictOf(reads, "full");
+        const code = "port_error" in p ? p.port_error : p.code;
+        expect(v, JSON.stringify(reads)).toEqual({ verdict: "UNVERIFIABLE", code });
+      }
+    }
+  });
+
+  it("lite: PENDING is final as it is, with its code", () => {
+    for (const p of pending) {
+      const v = finalVerdictOf([pass, p], "lite");
+      expect(v.verdict, JSON.stringify(p)).toBe("PENDING");
+      expect(v.code).toBe("port_error" in p ? p.port_error : p.code);
+    }
+  });
+
+  it("every other verdict is the verdict of the reads, for either tier", () => {
+    const rows: [VerificationReadOutcome[], string][] = [
+      [[pass, pass], "VERIFIED"],
+      [[pass, { result: "fail", code: "title" }], "MISMATCH"],
+      [[{ result: "unknown", code: "page_not_found" }], "NOT_FOUND"],
+      [[{ port_error: "unauthorized" }], "UNVERIFIABLE"],
+      [[], "UNVERIFIABLE"],
+    ];
+    for (const tier of ["lite", "full"] as const)
+      for (const [reads, verdict] of rows) {
+        expect(finalVerdictOf(reads, tier), `${tier} ${JSON.stringify(reads)}`).toEqual(
+          verdictOf(reads),
+        );
+        expect(finalVerdictOf(reads, tier).verdict).toBe(verdict);
+      }
+  });
+
+  it("a full verification is never VERIFIED unless every read passed", () => {
+    for (const p of pending) expect(finalVerdictOf([pass, p], "full").verdict).not.toBe("VERIFIED");
+    expect(finalVerdictOf([], "full").verdict).not.toBe("VERIFIED");
   });
 });
