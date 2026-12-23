@@ -343,6 +343,20 @@ services:
         sync: false
       - key: LEVYRAIL_ANCHOR_CU_LIMIT_SOLANA
         sync: false
+      # The Base anchor key in a Coinbase CDP server wallet (ADR-023a §4, C1's worker PRs #1883, #1888). The signer is
+      # `local` (the plain key above) when unset; `cdp` needs the four values below and NOT `LEVYRAIL_ANCHOR_KEY_BASE`.
+      # Typed by hand, like the rest of the family: the three secrets never appear in this file, and the address is public
+      # but is typed too, so a Blueprint operation cannot put a mainnet address on staging.
+      - key: LEVYRAIL_ANCHOR_SIGNER_BASE
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CDP_API_KEY_ID
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CDP_API_KEY_SECRET
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CDP_WALLET_SECRET
+        sync: false
+      - key: LEVYRAIL_ANCHOR_CDP_ADDRESS
+        sync: false
 
   # ------------------------------------------------------------------ the remote MCP
   # Install spec §3.0 (docs/debut/install-spec.md): the MCP tools over HTTP, so that a person who
