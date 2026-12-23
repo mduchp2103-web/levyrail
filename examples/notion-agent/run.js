@@ -60,21 +60,27 @@ export function update(config) {
   };
 }
 
+/** @typedef {"proposing" | "waiting" | "handed" | "writing" | "checking"} Phase */
+
 /** How long the script waits for a person to approve (the same 3 minutes as `runAction`). */
 export const APPROVAL_MINUTES = 3;
 
 /**
  * What to say when the person presses Ctrl+C, in one sentence, by the point the script has reached:
- * `proposing` (no action yet), `waiting` (proposed, not approved), `writing` (the PATCH is in
- * flight), `checking` (written; Levyrail is reading the page back).
- * @param {"proposing" | "waiting" | "writing" | "checking"} phase
+ * `proposing` (the proposal may or may not have reached the API), `waiting` (proposed, not yet
+ * handed to this script), `handed` (the script has asked for permission to execute: the action is
+ * handed to it and ends `UNKNOWN` if nothing is reported), `writing` (the PATCH is in flight),
+ * `checking` (written; Levyrail is reading the page back).
+ * @param {Phase} phase
  * @param {string | undefined} id
  */
 export function interruptedMessage(phase, id) {
   if (phase === "proposing" || id === undefined)
-    return "Stopped before anything was proposed: nothing was written to Notion.";
+    return "Stopped: nothing was written to Notion; the proposal may or may not have reached Levyrail, so look for it in the dashboard.";
   if (phase === "waiting")
-    return `Stopped: nothing was written to Notion, and action ${id} was not run (if it is approved, or already was, it stays approved and not started); run the script again for a new one.`;
+    return `Stopped: nothing was written to Notion, and action ${id} was not run (it stays pending until it expires, or approved and not started if you had approved it); run the script again for a new one.`;
+  if (phase === "handed")
+    return `Stopped: nothing was written to Notion, but action ${id} was handed to this script and will read UNKNOWN in the dashboard when its permission to execute runs out; settle it there, or run the script again for a new one.`;
   if (phase === "writing") return "Writing to Notion now: wait a moment for it to finish.";
   return `Stopped: the page was written, and Levyrail checks it without this script; the receipt is ${receiptLink(id)}.`;
 }
@@ -88,7 +94,7 @@ export function interruptedMessage(phase, id) {
 export function failedMessage(error, id) {
   const text = error instanceof Error ? error.message : String(error);
   if (id !== undefined && text.includes("(PENDING)"))
-    return `No approval in ${APPROVAL_MINUTES} minutes: nothing was written to Notion, and action ${id} is still PENDING (a person can approve it, but nothing will run it); run the script again for a new one.`;
+    return `No approval in ${APPROVAL_MINUTES} minutes: nothing was written to Notion, and action ${id} is pending until it expires (a person can still approve it, but nothing will run it); run the script again for a new one.`;
   return text;
 }
 
@@ -96,7 +102,7 @@ export function failedMessage(error, id) {
  * Ctrl+C handling: one clear sentence, then exit 130, except while the write is in flight, where
  * the script finishes it (a half-sent write must be reported, not abandoned).
  * @param {{ on: (event: "SIGINT", handler: () => void) => unknown, exit: (code: number) => unknown }} proc
- * @param {{ phase: "proposing" | "waiting" | "writing" | "checking", id?: string }} state
+ * @param {{ phase: Phase, id?: string }} state
  * @param {(line: string) => unknown} say
  */
 export function onInterrupt(proc, state, say) {
@@ -118,7 +124,7 @@ if (import.meta.main) {
     account: process.env.LEVYRAIL_NOTION_ACCOUNT,
   });
   const client = clientFromEnv();
-  /** @type {{ phase: "proposing" | "waiting" | "writing" | "checking", id?: string }} */
+  /** @type {{ phase: Phase, id?: string }} */
   const state = { phase: "proposing" };
   const say = (/** @type {string} */ line) => process.stdout.write(line);
   onInterrupt(process, state, say);
@@ -132,6 +138,9 @@ if (import.meta.main) {
             `Keep this window open: the script waits ${APPROVAL_MINUTES} minutes for your approval, then stops.\n` +
             "Press Ctrl+C to stop; nothing is written to Notion until you approve.\n",
         );
+      },
+      beforeToken: () => {
+        state.phase = "handed";
       },
       work: () => {
         state.phase = "writing";

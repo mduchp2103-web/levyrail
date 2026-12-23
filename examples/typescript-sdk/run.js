@@ -22,7 +22,7 @@ export const receiptLink = (id) => `https://app.levyrail.com/actions/${id}`;
 /**
  * @param {ReturnType<typeof createClient>} client
  * @param {Parameters<ReturnType<typeof createClient>["actions"]["propose"]>[0]} proposal
- * @param {{ work: () => Promise<void>, announced?: (id: string) => void,
+ * @param {{ work: () => Promise<void>, announced?: (id: string) => void, beforeToken?: () => void,
  *           requireHuman?: boolean, waitMs?: number }} options
  */
 export async function runAction(client, proposal, options) {
@@ -40,6 +40,7 @@ export async function runAction(client, proposal, options) {
       throw new Error(`Action did not become authorized (${current.status.authorization})`);
     await wait(options.waitMs ?? 1500);
   }
+  options.beforeToken?.(); // from here the action is handed to this script: see `notion-agent`
   const token = await client.actions.issueExecutionToken(id);
   if (token.snapshot_hash !== hash || Date.parse(token.expires_at) <= Date.now())
     throw new Error("The execution token no longer covers the proposed action");

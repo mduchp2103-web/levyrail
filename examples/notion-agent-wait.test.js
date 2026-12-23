@@ -5,6 +5,7 @@ import { fileURLToPath, URL } from "node:url";
 import { expect, it, vi } from "vitest";
 import { MockLevyrail, mockKey } from "../tests/contract/mock/server.js";
 import { failedMessage, interruptedMessage, onInterrupt } from "./notion-agent/run.js";
+import { runAction } from "./typescript-sdk/run.js";
 
 const ID = "01a2a37d-393d-7fd1-b564-da73982c6658";
 const PAGE = "59833787-2cf9-4fdf-8782-e53db20768a5";
@@ -14,10 +15,18 @@ it("Notion wait: what Ctrl+C says is one sentence and names the state of the act
   expect(waiting).toContain(ID);
   expect(waiting).toMatch(/nothing was written to Notion/);
   expect(waiting).toMatch(/not started/);
-  expect(interruptedMessage("proposing", undefined)).toMatch(/nothing was written/);
+  expect(waiting).toMatch(/pending until it expires/);
+  // once the script has asked for permission to execute, the action is handed to it: it is not
+  // "approved and not started" any more, it ends UNKNOWN if nothing is reported
+  const handed = interruptedMessage("handed", ID);
+  expect(handed).toMatch(/nothing was written to Notion/);
+  expect(handed).toMatch(/UNKNOWN/);
+  expect(handed).not.toMatch(/not started/);
+  // before the proposal is answered it may or may not exist
+  expect(interruptedMessage("proposing", undefined)).toMatch(/may or may not have reached/);
   expect(interruptedMessage("writing", ID)).toMatch(/wait a moment/);
   expect(interruptedMessage("checking", ID)).toContain(`/actions/${ID}`);
-  for (const phase of ["proposing", "waiting", "writing", "checking"])
+  for (const phase of ["proposing", "waiting", "handed", "writing", "checking"])
     expect(interruptedMessage(phase, ID)).not.toContain("\n");
 });
 
@@ -25,7 +34,8 @@ it("Notion wait: a wait that ran out says three minutes and what the action is l
   const out = failedMessage(new Error("Action did not become authorized (PENDING)"), ID);
   expect(out).toMatch(/3 minutes/);
   expect(out).toContain(ID);
-  expect(out).toMatch(/PENDING/);
+  expect(out).toMatch(/pending until it expires/);
+  expect(out).not.toMatch(/still PENDING/);
   expect(out).toMatch(/nothing was written to Notion/);
   // any other failure is passed on as it is
   expect(failedMessage(new Error("Notion returned 500"), ID)).toBe("Notion returned 500");
@@ -87,3 +97,34 @@ it("Notion wait: the real script says to keep the window open, and Ctrl+C leaves
     await mock.stop();
   }
 }, 30_000);
+
+it("Notion wait: runAction says so before it asks for permission to execute", async () => {
+  const calls = [];
+  const client = {
+    actions: {
+      propose: async () => ({
+        action_id: ID,
+        snapshot_hash: "h",
+        policy: { decision: "REQUIRE_APPROVAL" },
+      }),
+      get: async () => ({ snapshot_hash: "h", status: { authorization: "AUTHORIZED" } }),
+      issueExecutionToken: async () => {
+        calls.push("token");
+        return { snapshot_hash: "h", expires_at: new Date(Date.now() + 60_000).toISOString() };
+      },
+      reportResult: async () => ({}),
+      receipt: async () => ({}),
+    },
+  };
+  await runAction(
+    client,
+    {},
+    {
+      beforeToken: () => calls.push("beforeToken"),
+      work: async () => {
+        calls.push("work");
+      },
+    },
+  ).catch(() => undefined);
+  expect(calls.slice(0, 2)).toEqual(["beforeToken", "token"]);
+});

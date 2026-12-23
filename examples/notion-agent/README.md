@@ -18,7 +18,9 @@ reads the page back with the **connected read-only** integration and shows the r
    The policy for `notion.update_page` must require a person's approval.
 6. Run `pnpm exec tsx examples/notion-agent/run.js`. It prints a link and **waits 3 minutes** for your approval, then stops: keep that window open. To open the link, click it or copy it with your terminal's own copy shortcut (Cmd+C in the macOS Terminal, Ctrl+Shift+C in most Linux terminals): a plain Ctrl+C stops the script. Check the page and the value, and approve in the dashboard.
 
-If you stop it with Ctrl+C, or the 3 minutes run out, nothing is written to Notion: the script says so, and the action stays in the dashboard as `PENDING`, or as approved and not started if you had approved it. Nothing will run it. Run the script again for a new one.
+If you stop it with Ctrl+C, or the 3 minutes run out, nothing is written to Notion: the script says so, and the action stays in the dashboard as pending until it expires (20 minutes after it was proposed), or as approved and not started if you had approved it. Nothing will run it. Run the script again for a new one.
+
+One moment is different: right after you approve, the script asks Levyrail for permission to execute and the action is handed to it. If you stop it then, nothing is written to Notion, but the action will read `UNKNOWN` in the dashboard when that permission runs out (ten minutes at most). Settle it there, or run the script again for a new one. If the script says it is writing to Notion, wait for it to finish.
 
 The Notion token goes only to `api.notion.com`. The script sends one write; a failed or uncertain
 write is reported as unknown, with no second attempt. The receipt is verified only after Levyrail
