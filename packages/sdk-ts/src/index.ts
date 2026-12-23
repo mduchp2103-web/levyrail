@@ -90,3 +90,18 @@ export type {
   ToolName,
   ToolObjectValue,
 } from "./tool-inputs.js";
+export { createVerifyAfter, LevyrailGateError, Run, VerifyAfter } from "./verify-after/index.js";
+export type {
+  Call,
+  CallState,
+  GateMode,
+  GateResult,
+  MappedTool,
+  OnNoVerdict,
+  Outcome,
+  Refusal,
+  Source,
+  Verdict,
+  VerificationsPort,
+  VerifyAfterOptions,
+} from "./verify-after/index.js";
