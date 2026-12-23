@@ -1,140 +1,204 @@
 """The LangChain adapter of ADR-033 §2.1: each tool wrapped around a ``Run``.
 
-``verify_tools(run, tools)`` returns each tool as a copy whose ``invoke`` and ``ainvoke`` run the
-guard, then the original tool, then the verification, and add the line of §2.5 to the result. The
-copy keeps the tool's name, schema and class, so ``bind_tools`` and a tool node see the same tool.
-Nothing from LangChain is imported here: a tool is any object with ``name``, ``invoke`` and
-``ainvoke``. ``run_with_gate`` is the outer loop of §2.4 for a plain LangChain agent; a LangGraph
-graph calls ``run.agate()`` in a node of its own and routes on ``must_continue``.
+``verify_tools(run, tools)`` returns each tool as a copy of a subclass of its own class (so the
+class, name and schema stay, and ``bind_tools`` and a tool node see the same tool). LangChain runs
+every tool through ``run`` / ``arun``, which ``invoke``, ``ainvoke``, ``batch`` and a tool node all
+call, and which parse the input and call ``_run`` / ``_arun``. The copy therefore works at those two
+levels (§2.2):
+
+* ``run`` / ``arun`` run the guard (with the tool call id, and without the arguments that a graph
+  injects into the call) and, afterwards, the verification and the line of §2.5;
+* ``_run`` / ``_arun`` record whether the tool body ran and what it returned (the value the map
+  reads), and whether it raised. An error that LangChain then turns into text
+  (``handle_tool_error``) is still a failed call, and so is an input that failed validation before
+  the body ran.
+
+Nothing from LangChain is imported here (by name only, for the ``ToolMessage`` of a refusal):
+a tool is any object with ``name``, ``run``, ``arun``, ``_run`` and ``_arun``. ``run_with_gate`` is
+the outer loop of §2.4 for a plain LangChain agent; a LangGraph graph calls ``run.agate()`` in a
+node of its own and routes on ``must_continue``.
 """
 
 from __future__ import annotations
 
 import copy
+import functools
 import importlib
 from collections.abc import Awaitable, Callable, Iterable
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 
-from levyrail.verify_after._run import Refusal, Run
+from levyrail.verify_after._run import Call, Refusal, Run
+
+SOURCE = "langchain"  # the ``external.source`` of ADR-033 §2.3
+_MARK = "__levyrail_run__"
+_TURN_LIMIT = "GraphRecursionError"
+
+
+@dataclass
+class _Slot:
+    """What one guarded call saw of its own tool body."""
+
+    step: Call
+    ran: bool = False
+    failed: bool = False
+    raw: Any = None
+
+
+_SLOT: ContextVar[_Slot | None] = ContextVar("levyrail_langchain_slot", default=None)
 
 
 def verify_tools(run: Run, tools: Iterable[Any]) -> list[Any]:
-    """The tools with each wrapped. An object without ``name``, ``invoke`` and ``ainvoke`` is
-    returned as it is (a provider tool that LangChain does not run is unmapped)."""
+    """The tools with each wrapped. An object that is not a LangChain tool is returned as it is (a
+    provider tool that LangChain does not run is unmapped). A tool already wrapped for this run is
+    returned as it is; one wrapped for another run is an error."""
+    run.adopt_source(SOURCE)
     return [_wrap(run, t) if _is_tool(t) else t for t in tools]
 
 
 def _is_tool(tool: Any) -> bool:
-    return (
-        isinstance(getattr(tool, "name", None), str)
-        and callable(getattr(tool, "invoke", None))
-        and callable(getattr(tool, "ainvoke", None))
+    return isinstance(getattr(tool, "name", None), str) and all(
+        callable(getattr(tool, m, None)) for m in ("run", "arun", "_run", "_arun")
     )
 
 
 def _wrap(run: Run, inner: Any) -> Any:
+    marked = getattr(type(inner), _MARK, None)
+    if marked is run:
+        return inner
+    if marked is not None:
+        raise ValueError(f"the tool `{inner.name}` is already wrapped for another run")
+    cls = type(inner)
     name: str = inner.name
 
-    def begin(input_: Any) -> Any:
-        args, call_id = _split(input_)
-        return run.start(name, args, call_id=call_id)
+    def begin(tool_input: Any, tool_call_id: Any) -> Call | Refusal | None:
+        return run.start(name, _model_args(inner, tool_input), call_id=tool_call_id)
 
-    def refuse(step: Refusal, input_: Any) -> Any:
-        return _answer(input_, step.message, inner)
-
-    def invoke(self: Any, input_: Any, config: Any = None, **kwargs: Any) -> Any:
-        step = begin(input_)
+    def run_(self: Any, tool_input: Any, *args: Any, tool_call_id: Any = None, **kw: Any) -> Any:
+        step = begin(tool_input, tool_call_id)
         if isinstance(step, Refusal):
-            return refuse(step, input_)
+            return _answer(name, tool_call_id, step.message)
         if step is None:
-            return inner.invoke(input_, config, **kwargs)
+            return cls.run(self, tool_input, *args, tool_call_id=tool_call_id, **kw)
+        slot = _Slot(step)
+        token = _SLOT.set(slot)
         try:
-            result = inner.invoke(input_, config, **kwargs)
+            result = cls.run(self, tool_input, *args, tool_call_id=tool_call_id, **kw)
         except BaseException:
             run.tool_failed(step)
             raise
-        if _failed(result):
+        finally:
+            _SLOT.reset(token)
+        if slot.failed or not slot.ran:  # the body raised, or the input never reached it
             run.tool_failed(step)
             return result
-        run.after(step, _content(result))
+        run.after(step, slot.raw)
         return _with_line(result, run.line(step))
 
-    async def ainvoke(self: Any, input_: Any, config: Any = None, **kwargs: Any) -> Any:
-        step = begin(input_)
+    async def arun_(
+        self: Any, tool_input: Any, *args: Any, tool_call_id: Any = None, **kw: Any
+    ) -> Any:
+        step = begin(tool_input, tool_call_id)
         if isinstance(step, Refusal):
-            return refuse(step, input_)
+            return _answer(name, tool_call_id, step.message)
         if step is None:
-            return await inner.ainvoke(input_, config, **kwargs)
+            return await cls.arun(self, tool_input, *args, tool_call_id=tool_call_id, **kw)
+        slot = _Slot(step)
+        token = _SLOT.set(slot)
         try:
-            result = await inner.ainvoke(input_, config, **kwargs)
+            result = await cls.arun(self, tool_input, *args, tool_call_id=tool_call_id, **kw)
         except BaseException:
             run.tool_failed(step)
             raise
-        if _failed(result):
+        finally:
+            _SLOT.reset(token)
+        if slot.failed or not slot.ran:
             run.tool_failed(step)
             return result
-        await run.aafter(step, _content(result))
+        await run.aafter(step, slot.raw)
         return _with_line(result, run.line(step))
 
-    # A subclass of the tool's own class, so isinstance, the schema and the config all stay. The
-    # wrappers call ``inner`` (the original), never themselves: a sync-only tool's ``ainvoke``
-    # calls ``invoke`` again and would otherwise be guarded twice.
+    # ``functools.wraps`` keeps the signature that LangChain reads to decide whether to hand the
+    # body its ``run_manager`` and ``config``.
+    @functools.wraps(cls._run)
+    def body(self: Any, *args: Any, **kw: Any) -> Any:
+        slot = _SLOT.get()
+        if slot is None:
+            return cls._run(self, *args, **kw)
+        slot.ran = True
+        try:
+            slot.raw = cls._run(self, *args, **kw)
+        except BaseException:
+            slot.failed = True
+            raise
+        return slot.raw
+
+    @functools.wraps(cls._arun)
+    async def abody(self: Any, *args: Any, **kw: Any) -> Any:
+        slot = _SLOT.get()
+        if slot is None:
+            return await cls._arun(self, *args, **kw)
+        slot.ran = True
+        try:
+            slot.raw = await cls._arun(self, *args, **kw)
+        except BaseException:
+            slot.failed = True
+            raise
+        return slot.raw
+
     sub = type(
-        f"Verified{type(inner).__name__}", (type(inner),), {"invoke": invoke, "ainvoke": ainvoke}
+        f"Verified{cls.__name__}",
+        (cls,),
+        {"run": run_, "arun": arun_, "_run": body, "_arun": abody, _MARK: run},
     )
     wrapped = copy.copy(inner)
     object.__setattr__(wrapped, "__class__", sub)
     return wrapped
 
 
-def _split(input_: Any) -> tuple[Any, Any]:
-    """``(arguments, tool call id)``: a tool node passes the whole ToolCall, a direct call the
-    arguments."""
-    if isinstance(input_, dict) and input_.get("type") == "tool_call":
-        return input_.get("args", {}), input_.get("id")
-    return input_, None
+def _model_args(inner: Any, tool_input: Any) -> Any:
+    """The arguments the model gave: a graph adds its state, the config and so on to the call, and
+    those would make every turn a different call to the repeat guard (§2.4)."""
+    filter_ = getattr(inner, "_filter_injected_args", None)
+    if isinstance(tool_input, dict) and callable(filter_):
+        try:
+            return filter_(tool_input)
+        except Exception:
+            return tool_input
+    return tool_input
 
 
 def _is_message(result: Any) -> bool:
     return hasattr(result, "content") and hasattr(result, "tool_call_id")
 
 
-def _content(result: Any) -> Any:
-    return result.content if _is_message(result) else result
-
-
-def _failed(result: Any) -> bool:
-    return _is_message(result) and getattr(result, "status", None) == "error"
-
-
 def _with_line(result: Any, line: str) -> Any:
-    if not _is_message(result):
+    """The line goes on a text result or a ``ToolMessage``; any other return value (a dict, a
+    LangGraph ``Command``) is passed on unchanged, because turning it into text would lose it."""
+    if isinstance(result, str):
         return f"{result}\n{line}"
+    if not _is_message(result):
+        return result
     message = copy.copy(result)
     content = result.content
-    message.content = (
-        f"{content}\n{line}"
-        if isinstance(content, str)
-        else [*content, {"type": "text", "text": line}]
-    )
+    if isinstance(content, str):
+        message.content = f"{content}\n{line}"
+    elif isinstance(content, list):
+        message.content = [*content, {"type": "text", "text": line}]
     return message
 
 
-def _answer(input_: Any, text: str, inner: Any) -> Any:
-    """A refusal as the tool's result: a ToolMessage when called with a ToolCall (so the model
-    reads it), else the text."""
-    if isinstance(input_, dict) and input_.get("type") == "tool_call":
-        message_class = _message_class(inner)
-        if message_class is not None:
-            return message_class(content=text, tool_call_id=input_.get("id") or "", name=inner.name)
+def _answer(name: str, tool_call_id: Any, text: str) -> Any:
+    """A refusal as the tool's result: a ``ToolMessage`` for a tool call (so the model reads it),
+    else the text."""
+    if isinstance(tool_call_id, str) and tool_call_id:
+        try:  # by name: LangChain is an optional extra, and a type checker need not have it
+            message = importlib.import_module("langchain_core.messages").ToolMessage
+        except ImportError:
+            return text
+        return message(content=text, tool_call_id=tool_call_id, name=name, status="error")
     return text
-
-
-def _message_class(inner: Any) -> Any:
-    try:  # by name: LangChain is an optional extra, and a type checker need not have it
-        return importlib.import_module("langchain_core.messages").ToolMessage
-    except ImportError:
-        return None
 
 
 async def run_with_gate(
@@ -142,12 +206,26 @@ async def run_with_gate(
 ) -> list[Any]:
     """The outer loop of §2.4: run the agent on ``messages`` (it returns the whole history), check
     the gate, and while ``required`` has a round left run it again with the history and the gate's
-    message as a user turn. Ends with ``LevyrailGateError`` if the gate never passes."""
-    history = await agent_run(messages)
+    message as a user turn. Ends with ``LevyrailGateError`` if the gate never passes. When
+    LangGraph's recursion limit ends a run first, ``LevyrailGateError`` is raised in its place if
+    the gate has not passed; otherwise the framework's error is raised."""
+    history = await _turn(run, agent_run, messages)
     while True:
         gate = await run.agate()
         if not gate.must_continue:
             break
-        history = await agent_run([*history, ("user", gate.message)])
+        history = await _turn(run, agent_run, [*history, ("user", gate.message)])
     gate.raise_if_exhausted()
     return history
+
+
+async def _turn(
+    run: Run, agent_run: Callable[[list[Any]], Awaitable[list[Any]]], messages: list[Any]
+) -> list[Any]:
+    try:
+        return await agent_run(messages)
+    except Exception as error:
+        if not any(c.__name__ == _TURN_LIMIT for c in type(error).__mro__):
+            raise
+        (await run.agate(can_continue=False)).raise_if_exhausted()  # the gate's error comes first
+        raise
