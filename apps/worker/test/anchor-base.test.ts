@@ -18,6 +18,7 @@ import {
   baseAnchorReader,
   baseAnchorSender,
   baseRecordData,
+  localBaseSigner,
 } from "../src/anchor-base.js";
 import type { ChainRpcPort } from "../src/chain-rpc.js";
 
@@ -59,7 +60,7 @@ const config = (
 ): BaseAnchorConfig => ({
   // prettier-ignore
   chain: BASE,
-  key: KEY,
+  signer: localBaseSigner(KEY),
   minBalance: 10n ** 15n,
   maxFeePerGas: 1_000_000_000n,
   sources: twoSources(),
