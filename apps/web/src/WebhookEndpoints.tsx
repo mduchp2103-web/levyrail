@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PageHeader } from "./ui/PageHeader.js";
 import { AddWebhookEndpoint } from "./AddWebhookEndpoint.js";
 import "./webhooks.css";
 import { isDefiniteRefusal } from "./api.js";
@@ -216,7 +217,7 @@ export function WebhookEndpoints({
 
   return (
     <section aria-labelledby="webhooks-title" className="webhooks">
-      <h1 id="webhooks-title">Webhooks</h1>
+      <PageHeader title="Webhooks" titleId="webhooks-title" />
       <p>
         Levyrail sends a signed message to each endpoint that is on, for the events it lists.
         Deliveries can arrive late, twice or not at all: the receiver should drop repeats by their{" "}
