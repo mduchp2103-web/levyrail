@@ -3,7 +3,7 @@ import { Icon } from "./ui/Icon.js";
 import type { OnboardingApi, OnboardingSteps } from "./onboarding.js";
 import { Link } from "./router.js";
 import { Checklist } from "./ui/Checklist.js";
-import { API_KEYS_PATH, POLICIES_PATH } from "./routes.js";
+import { API_KEYS_PATH, APPROVALS_PATH, POLICIES_PATH } from "./routes.js";
 import { firstActionPath } from "./install-prompt.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
 
@@ -11,7 +11,7 @@ import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
 const STEPS: readonly { key: keyof OnboardingSteps; label: string; to: string }[] = [
   { key: "agent_key", label: "Create an agent key", to: API_KEYS_PATH },
   { key: "agent_called", label: "Your agent proposes its first action", to: firstActionPath() },
-  { key: "person_decided", label: "Approve or reject an action", to: "/approvals" },
+  { key: "person_decided", label: "Approve or reject an action", to: APPROVALS_PATH },
   {
     key: "chat_connected",
     label: "Connect Telegram or Slack for approvals",

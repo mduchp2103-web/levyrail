@@ -6,7 +6,7 @@ import { type AccountApi, listAllApiKeys } from "./planned-account.js";
 import type { PolicyApi } from "./policy.js";
 import { Link } from "./router.js";
 import { LoadFailed, Loading } from "./PageState.js";
-import { API_KEYS_PATH, POLICIES_PATH } from "./routes.js";
+import { API_KEYS_PATH, APPROVALS_PATH, POLICIES_PATH } from "./routes.js";
 import { firstActionPath } from "./install-prompt.js";
 import { NOTIFICATIONS_PATH } from "./NotificationSettings.js";
 
@@ -162,7 +162,7 @@ export function SetupChecklist({
       to: firstActionPath() === "/start" ? null : firstActionPath(),
       check: seen === "done" || reads.action === null ? seen : reads.action,
     },
-    { id: "decide", label: "Approve or reject an action", to: "/approvals", check: reads.decide },
+    { id: "decide", label: "Approve or reject an action", to: APPROVALS_PATH, check: reads.decide },
     {
       id: "chat",
       label: "Connect Telegram or Slack for approvals",

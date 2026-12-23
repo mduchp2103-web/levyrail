@@ -3,7 +3,7 @@
 // proposes its first action" went to /install even where one-click install is not available,
 // which sends the person straight back to /start. Each link now leads to the page that does it.
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OnboardingSteps } from "../src/onboarding.js";
 import { Overview } from "../src/Overview.js";
 import { OverviewSetup } from "../src/OverviewSetup.js";
@@ -11,6 +11,7 @@ import { type SetupApi, SetupChecklist } from "../src/SetupChecklist.js";
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
   window.localStorage.clear();
 });
 
@@ -36,7 +37,16 @@ describe.each([
   ["org-a", "u-a"],
   ["org-b", "u-b"],
 ])("the Overview (org %s)", (org, user) => {
+  it("with Activity off (as deployed), both 'See all' lead to Approvals, a routed page", () => {
+    vi.stubEnv("VITE_ACTIVITY", "");
+    render(<Overview api={pending} who={`${org}:${user}`} />);
+    const recent = screen.getByRole("heading", { name: "Recent actions" }).closest("section");
+    if (!recent) throw new Error("card");
+    expect(hrefOf(within(recent).getByRole("link", { name: "See all" }))).toBe("/approvals");
+  });
+
   it("'See all' leads to Approvals and to Activity, not back to the Overview", () => {
+    vi.stubEnv("VITE_ACTIVITY", "1");
     render(<Overview api={pending} who={`${org}:${user}`} />);
     const waiting = screen
       .getByRole("heading", { name: "Waiting for approval" })
