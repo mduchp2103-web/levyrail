@@ -16,7 +16,11 @@ describe("security.txt", () => {
     expect(field("Expires")).toHaveLength(1);
     expect(field("Policy")).toEqual(["https://levyrail.com/security#report"]);
     expect(field("Preferred-Languages")).toEqual(["en"]);
-    expect(field("Canonical")).toEqual(["https://levyrail.com/.well-known/security.txt"]);
+    // Both URLs the file is served at (RFC 9116 §2.5.2); /security links the second.
+    expect(field("Canonical")).toEqual([
+      "https://levyrail.com/.well-known/security.txt",
+      "https://levyrail.com/security.txt",
+    ]);
     expect(txt.endsWith("\n")).toBe(true);
     expect(txt).not.toMatch(/\r/);
   });
@@ -27,14 +31,17 @@ describe("security.txt", () => {
       .filter((l) => l.trim() && !l.startsWith("#"))
       .map((l) => l.trim().split(/\s+/));
     expect(rules).toEqual([["/.well-known/security.txt", "/security.txt", "200"]]);
+    const headers = readFileSync(join(pub, "_headers"), "utf8");
+    for (const path of ["/security.txt", "/.well-known/security.txt"])
+      expect(headers).toContain(`${path}\n  Content-Type: text/plain; charset=utf-8`);
   });
 
-  it("expires in the future and less than a year after it was last set", () => {
+  it("expires more than 30 days ahead and less than a year after it was last set", () => {
     const expires = Date.parse(field("Expires")[0]);
     expect(Number.isNaN(expires)).toBe(false);
     expect(field("Expires")[0]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/);
-    // Red once it lapses: renew the date then (RFC 9116 §2.5.5).
-    expect(expires).toBeGreaterThan(Date.now());
+    // Red 30 days before it lapses, so the renewal is a normal PR (RFC 9116 §2.5.5).
+    expect(expires - Date.now()).toBeGreaterThan(30 * 864e5);
     expect(expires - Date.parse("2026-12-23T00:00:00Z")).toBeLessThanOrEqual(366 * 864e5);
   });
 
