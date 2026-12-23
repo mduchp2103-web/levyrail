@@ -67,7 +67,9 @@ describe("the recent actions table", () => {
         empty="No actions yet."
       />,
     );
-    const table = await screen.findByRole("table", { name: "Recent actions" });
+    // The table is there, with its placeholders, while the read is out: wait for the rows.
+    await screen.findByText("Still open");
+    const table = screen.getByRole("table", { name: "Recent actions" });
     const body = within(table).getAllByRole("row").slice(1);
     expect(body).toHaveLength(2);
     expect(body[0]?.querySelectorAll(".lr-badge")).toHaveLength(1);

@@ -51,7 +51,6 @@ describe("routes of the signed-in app", () => {
     for (const [name, heading] of [
       ["API keys", "API keys"],
       ["Usage and kill switch", "General"],
-      ["Get started", "Get started"],
       ["Approvals", "Approvals"],
     ] as const) {
       const nav = await screen.findByRole("navigation", { name: "Sections" });
