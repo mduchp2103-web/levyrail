@@ -53,9 +53,11 @@ CREATE TABLE "verifications" (
         AND ("verifications"."idempotency_key" IS NULL OR ("verifications"."idempotency_key" ~ '^[!-~]+$' AND octet_length("verifications"."idempotency_key") <= 300))
         AND ("verifications"."request_sha256" IS NULL OR "verifications"."request_sha256" ~ '^[0-9a-f]{64}$')),
 	CONSTRAINT "verifications_verdict" CHECK (("verifications"."state" = 'done') = ("verifications"."verdict" IS NOT NULL)
-        AND ("verifications"."verdict" IS NULL) = ("verifications"."code" IS NULL) AND ("verifications"."verdict" IS NULL) = ("verifications"."decided_at" IS NULL)
+        AND coalesce("verifications"."verdict" <> 'VERIFIED', false) = ("verifications"."code" IS NOT NULL)
+        AND ("verifications"."verdict" IS NULL) = ("verifications"."decided_at" IS NULL)
         AND ("verifications"."code" IS NULL OR "verifications"."code" ~ '^[a-z][a-z0-9_]{0,63}$')
-        AND coalesce("verifications"."verdict" = 'MISMATCH', false) = ("verifications"."failed" IS NOT NULL)
+        AND ("verifications"."verdict" IS DISTINCT FROM 'MISMATCH' OR "verifications"."failed" IS NOT NULL)
+        AND ("verifications"."failed" IS NULL OR coalesce("verifications"."verdict" <> 'VERIFIED', false))
         AND ("verifications"."failed" IS NULL OR "verifications"."failed" ~ '^[a-z][a-z0-9_]{0,63}$')
         AND ("verifications"."verdict" IS NOT NULL OR "verifications"."matched_by" IS NULL)
         AND ("verifications"."duplicate_of" IS NULL OR "verifications"."verdict" = 'VERIFIED')
