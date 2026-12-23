@@ -90,10 +90,10 @@ not in `render.yaml` should be reported on the tracker before the switch.
 
 ## 4. The order, with a check from outside after each step
 
-Do this in one sitting after the 28/12 deploy, outside the hours of a demo or a launch post. Each step is
+Do this in one sitting on the day of the 28/12 deploy, outside the hours of a demo or a launch post. Each step is
 a change in one service's Environment, then **Save Changes** (Render restarts the service, about two minutes).
 
-1. **If the release contains a migration, run `levyrail-migrate` first** (`/ready` is 503 until the schema is the build's). **On `levyrail-api`, set `LEVYRAIL_VERIFY_HASH_KEY` first** (Environment, _Save only_; the row of §3; ADR-032 §3.5 names this step). Then **deploy the release** (Manual Deploy, "Deploy a specific commit", the SHA of the release) to
+1. **If the release contains a migration, run `levyrail-migrate` first** (`/ready` is 503 until the schema is the build's). **On `levyrail-api`, set `LEVYRAIL_VERIFY_HASH_KEY`** (Environment, _Save only_; the row of §3; required by ADR-032 §3.5). Then **deploy the release** (Manual Deploy, "Deploy a specific commit", the SHA of the release) to
    `levyrail-api` and `levyrail-worker`, still as staging. Check: `curl -sI …/ready` shows
    `Levyrail-Env: staging` and `200`. If there is no such header, the build is not the release (the release must contain issue #1909's change, or this step and the later checks cannot be made).
 2. **Write down, on paper or in the password manager, the names of every variable that exists on
