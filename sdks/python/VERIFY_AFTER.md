@@ -3,9 +3,10 @@
 The framework-free core of [ADR-033](../../docs/adr/ADR-033-framework-wrappers.md): after an agent's
 write tool runs, ask Levyrail whether the object is really at the source (one
 `POST /v1/verifications`, [ADR-032](../../docs/adr/ADR-032-verify-only.md)), tell the model the
-answer, and refuse a "done" that has no verified write. Standard library only. Framework packages
-for OpenAI Agents, LangChain and the Claude Agent SDK are planned in ADR-033 and are **not available
-yet**: today you call the core yourself, as below.
+answer, and refuse a "done" that has no verified write. Standard library only. The core is below.
+The adapters for OpenAI Agents, LangChain and the Claude Agent SDK (ADR-033) are optional extras of
+the same package, each with its own section; a section that is not here yet is an adapter that is
+not built yet, and you call the core yourself.
 
 ## A run, step by step
 
