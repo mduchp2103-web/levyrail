@@ -7,9 +7,13 @@
 // again. No URL reaches an error: errors name the method and the port's fixed code only.
 import {
   ANCHOR_EVM_CHAIN_IDS,
+  type BaseAnchorFields,
   type ChainSource,
   MAX_ANCHOR_GAS,
+  type SignedBaseAnchor,
   baseAnchorAddress,
+  baseTransactionHash,
+  isBaseAnchorTransaction,
   signBaseAnchor,
 } from "@levyrail/connectors-verified/chain";
 import type { AnchorEvidence, AnchorOpenAttempt } from "@levyrail/db";
@@ -32,11 +36,40 @@ export class AnchorRpcError extends Error {
   }
 }
 
+/**
+ * Who signs a Base anchor transaction (ADR-023a §4): the local key, or a CDP server wallet. The
+ * sender builds the fields (nonce, fees, gas, record) and never lets the signer choose them; what
+ * comes back is checked by the send path's guard before anything is recorded.
+ */
+export interface BaseAnchorSigner {
+  /** The anchor address, `0x` and 40 lower-case hex digits. */
+  readonly address: string;
+  /** The signed transaction of exactly `fields`; throws when it cannot sign (nothing recorded). */
+  sign(fields: BaseAnchorFields): Promise<SignedBaseAnchor>;
+}
+
+/** The signer of `LEVYRAIL_ANCHOR_KEY_BASE`: signs in this process (ADR-023 §5.3 item 1). */
+export const localBaseSigner = (key: Uint8Array): BaseAnchorSigner => {
+  const address = baseAnchorAddress(key); // a key out of the curve's range throws here
+  return Object.freeze({
+    address,
+    sign: (fields: BaseAnchorFields) => Promise.resolve(signBaseAnchor(fields, key)),
+  });
+};
+
+/** A signer's answer that the send path's guard refuses: nothing is recorded or sent. */
+export class AnchorSignerError extends Error {
+  constructor(readonly code: "signer_mismatch" | "signer_refused" | "signer_unavailable") {
+    super(`anchor signer: ${code}`);
+    this.name = "AnchorSignerError";
+  }
+}
+
 export interface BaseAnchorConfig {
   /** `eip155:8453` or `eip155:84532`. */
   readonly chain: string;
-  /** The 32-byte anchor key (`LEVYRAIL_ANCHOR_KEY_BASE`). */
-  readonly key: Uint8Array;
+  /** Signs each anchor transaction (ADR-023a §4); its address is the anchor address. */
+  readonly signer: BaseAnchorSigner;
   /** `LEVYRAIL_ANCHOR_MIN_BALANCE_BASE`, wei. */
   readonly minBalance: bigint;
   /** `LEVYRAIL_ANCHOR_MAX_FEE_PER_GAS_BASE`, wei per gas, at least 1. */
@@ -52,6 +85,7 @@ export interface BaseAnchorConfig {
 
 const QUANTITY = /^0x(0|[1-9a-f][0-9a-f]{0,63})$/;
 const HASH = /^0x[0-9a-f]{64}$/;
+const ADDRESS = /^0x[0-9a-f]{40}$/;
 /** The lowest tip offered, wei: a zero tip may wait behind every other transaction. */
 export const BASE_MIN_TIP = 1_000_000n;
 /** The intrinsic gas of any transaction; an estimate below it is no answer. */
@@ -108,7 +142,9 @@ const checked = (c: BaseAnchorConfig) => {
   const [first, second] = c.sources as [ChainSource, ChainSource];
   if (first === second || first.label === second.label)
     throw new TypeError("Base anchoring needs two independent sources");
-  return { first, second, address: baseAnchorAddress(c.key) };
+  const address = c.signer.address;
+  if (typeof address !== "string" || !ADDRESS.test(address)) throw new TypeError("not an anchor address"); // prettier-ignore
+  return { first, second, address };
 };
 
 /** The fees of one send: the next block's base fee doubled plus the median tip (EIP-1559). */
@@ -157,10 +193,19 @@ export const baseAnchorSender = (c: BaseAnchorConfig): AnchorChainSender => {
       // a send whose maxFeePerGas would be above the cap is not made (ADR-023 §5.3 item 6): the
       // fee is never clamped, since a clamped send can sit under the base fee and hold the nonce
       if (f.maxFee > c.maxFeePerGas) throw new AnchorRpcError("eth_feeHistory", "above_fee_cap");
-      const s = signBaseAnchor(
+      const s = await c.signer.sign(
         { network: c.chain, nonce, maxPriorityFeePerGas: f.tip, maxFeePerGas: f.maxFee, gasLimit, data }, // prettier-ignore
-        c.key,
       );
+      // the send path's own guard, before the attempt is recorded (ADR-023a §3): bytes it would
+      // refuse at send would leave an attempt that can never go out
+      // the hash is this process's own Keccak of the bytes, never the signer's word
+      if (
+        s.from !== address ||
+        !isBaseAnchorTransaction(s.raw, c.chain, address) ||
+        s.hash !== baseTransactionHash(s.raw)
+      )
+        // prettier-ignore
+        throw new AnchorSignerError("signer_mismatch");
       return { rawTx: fromHex(s.raw), txId: s.hash, recentBlockhash: null, lastValidBlockHeight: null }; // prettier-ignore
     },
     async send(signed: SignedAnchorAttempt): Promise<void> {

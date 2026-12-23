@@ -230,6 +230,12 @@ export const signBaseAnchor = (f: BaseAnchorFields, privateKey: Uint8Array): Sig
   return { raw: `0x${hex(raw)}`, hash: `0x${hex(keccak_256(raw))}`, from };
 };
 
+/** The transaction hash of signed bytes (`0x` hex): Keccak-256 of the bytes, `0x` hex. */
+export const baseTransactionHash = (raw: string): string => {
+  if (typeof raw !== "string" || !DATA.test(raw)) throw new TypeError("not 0x hex");
+  return `0x${hex(keccak_256(fromHex(raw.slice(2))))}`;
+};
+
 /**
  * `true` only for a signed anchor record of §5.1 on `network`, sent by `anchorAddress` to itself:
  * an EIP-1559 transaction in canonical form, value 0, the 44-byte record as data, no access list,
