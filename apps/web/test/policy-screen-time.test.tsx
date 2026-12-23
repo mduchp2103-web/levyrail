@@ -24,7 +24,7 @@ describe("Policy in force: times and hash for people", () => {
     render(<PolicyScreen api={api} now={() => new Date("2026-12-02T15:00:00Z")} />);
     const line = (await screen.findByText(/^Version 3/)).closest("p");
     expect(line?.textContent).toBe(
-      "Version 3, published 2 Dec 2026, 09:30 UTC. Hash 0123456789ab… Read at 2 Dec 2026, 15:00 UTC: this is the answer as of that read.",
+      "Version 3, published 2 Dec 2026, 09:30 UTC. Hash 0123456789ab…. Read at 2 Dec 2026, 15:00 UTC: this is the answer as of that read.",
     );
     const times = [...(line?.querySelectorAll("time") ?? [])].map((t) => t.dateTime);
     expect(times).toEqual(["2026-12-02T09:30:00.000Z", "2026-12-02T15:00:00.000Z"]);

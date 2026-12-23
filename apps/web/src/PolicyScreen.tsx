@@ -128,7 +128,7 @@ function Version({ policy, readAt }: { policy: PolicyVersion; readAt: string | n
     <>
       <p>
         Version {policy.version}, published <UtcTime at={policy.created_at} />. Hash{" "}
-        <code title={policy.document_hash}>{policy.document_hash.slice(0, 12)}…</code>
+        <code title={policy.document_hash}>{policy.document_hash.slice(0, 12)}…</code>.
         {readAt !== null && (
           <>
             {" "}
