@@ -1467,7 +1467,7 @@ html.no-splash #splash {
 }
 
 /* IA v2 Recommendations (OverviewSetup.tsx): each step's Dismiss, and the way back. */
-.overview-setup-dismiss {
+.overview-setup .overview-setup-dismiss {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1482,12 +1482,12 @@ html.no-splash #splash {
   cursor: pointer;
 }
 @media (hover: hover) {
-  .overview-setup-dismiss:hover {
+  .overview-setup .overview-setup-dismiss:hover:not(:disabled) {
     background: var(--lr-color-surface-sunken);
     color: var(--lr-color-text);
   }
 }
-.overview-setup-show {
+.overview-setup .overview-setup-show {
   min-height: 44px;
   margin-top: var(--lr-space-2);
   padding: 0;
@@ -1497,4 +1497,11 @@ html.no-splash #splash {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+@media (hover: hover) {
+  .overview-setup .overview-setup-show:hover:not(:disabled) {
+    background: none;
+    color: var(--lr-color-accent);
+    text-decoration-thickness: 2px;
+  }
 }

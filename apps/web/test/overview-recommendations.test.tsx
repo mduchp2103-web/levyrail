@@ -1,6 +1,9 @@
 // IA v2 point 7: the Overview's setup card as Recommendations. Each step not done links to its
 // exact section and can be dismissed; a dismissal is this person's, in this org, and can be undone.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import type { OnboardingSteps } from "../src/onboarding.js";
 import { OverviewSetup } from "../src/OverviewSetup.js";
@@ -92,5 +95,20 @@ describe("whose dismissal", () => {
   it("without a signed-in person there is nothing to dismiss", async () => {
     render(<OverviewSetup api={api(none)} />);
     expect(within(await card()).queryAllByRole("button", { name: /^Dismiss: / })).toEqual([]);
+  });
+});
+
+describe("Dismiss styling", () => {
+  // The global `button:hover:not(:disabled)` (0,2,1) fills a button with ink: the icon-only
+  // Dismiss and the "Show hidden" link-button must win over it, or they turn into black blocks.
+  const css = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "styles.css"),
+    "utf8",
+  );
+  it.each([
+    ".overview-setup .overview-setup-dismiss:hover:not(:disabled)",
+    ".overview-setup .overview-setup-show:hover:not(:disabled)",
+  ])("%s outranks the global button hover", (selector) => {
+    expect(css).toContain(`${selector} {`);
   });
 });
