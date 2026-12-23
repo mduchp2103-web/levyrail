@@ -480,3 +480,48 @@ def test_the_reattempt_checks_the_same_body_even_if_the_args_are_changed_in_betw
     args["p"].clear()  # the framework reuses and empties its dict
     run.gate()
     assert [b["expected"] for b, _ in port.seen] == [{"p": {"k": 1}}, {"p": {"k": 1}}]
+
+
+# --- the delta review: a new answer decides; a stored verdict is not repeated or re-sent ---
+
+
+@pytest.mark.parametrize("new", ["MISMATCH", "READING"])
+def test_a_new_answer_to_the_extra_attempt_decides_not_the_old_verdict(new: str) -> None:
+    second = answer("MISMATCH", V2, "title", "title") if new == "MISMATCH" else READING
+    run = run_of(Port([answer("NOT_FOUND", V1, "page_not_found"), second], [READING]))
+    c = call(run)
+    run.gate()
+    result = run.gate()
+    assert c.outcome is not None and c.outcome.state == new
+    assert result.calls[0].state == new and not result.passed
+
+
+def test_a_stored_verdict_is_in_the_history_once_however_many_attempts_fail() -> None:
+    port = Port([answer("NOT_FOUND", V1, "page_not_found"), DOWN, DOWN, DOWN])
+    run = run_of(port, max_gate_rounds=4, on_no_verdict="open", min_verified=0)
+    c = call(run)
+    for _ in range(4):
+        run.gate()
+    states = [o.state for o in c.history]
+    assert states.count("NOT_FOUND") == 1 and len(port.seen) == 4 and not port.overrun
+
+
+def test_a_call_refused_for_good_is_not_sent_again_in_the_next_rounds() -> None:
+    port = Port([answer("NOT_FOUND", V1, "page_not_found"), SPENT, SPENT, SPENT])
+    run = run_of(port, max_gate_rounds=4)
+    c = call(run)
+    for _ in range(4):
+        run.gate()
+    assert c.outcome is not None and c.outcome.state == "NOT_FOUND"
+    assert len(port.seen) == 2  # the first call and one extra attempt, which was refused
+
+
+def test_since_does_not_drift_back_when_the_extra_attempt_got_no_answer() -> None:
+    port = Port([answer("UNVERIFIABLE", V1, "same_second_as_token"), DOWN, DOWN])
+    run = run_of(port, max_gate_rounds=3)
+    c = call(run)
+    for _ in range(3):
+        run.gate()
+    sinces = [b["since"] for b, _ in port.seen]
+    assert len(set(sinces[1:])) == 1 and sinces[1] != sinces[0]  # one step back, then still
+    assert c.since == sinces[1]

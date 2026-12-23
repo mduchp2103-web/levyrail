@@ -390,10 +390,15 @@ class Run:
             o = call.outcome
             if o is None or call.body is None or not self._retryable(o):
                 continue
+            last = call.history[-1] if call.history else None
+            failed_try = last is not None and last.state == "NOT_CHECKED"
+            if failed_try and last is not None and last.reason not in RETRY_REASONS:
+                continue  # the last extra attempt was refused for good: do not send it again
             with self._lock:
-                call.history.append(o)
+                if not any(h is o for h in call.history):
+                    call.history.append(o)
                 call.attempt = self._take_attempt(call.call_id)
-                if o.code == "same_second_as_token":
+                if o.code == "same_second_as_token" and not failed_try:
                     call.since = text.earlier_by_one_second(call.since)
                     call.body["since"] = call.since
             try:
