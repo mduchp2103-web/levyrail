@@ -1469,7 +1469,7 @@ const DEFS: readonly Def[] = [
     ok: [
       [
         "303",
-        "To `/connectors?connected=<provider>` or `/connectors?error=<code>`",
+        "To `/connections?connected=<provider>` or `/connections?error=<code>`",
         undefined,
         LOCATION("The web's connectors page."),
       ],
@@ -1526,7 +1526,7 @@ const DEFS: readonly Def[] = [
     ok: [
       [
         "303",
-        "To `/connectors?connected=woocommerce` or `/connectors?error=<code>`",
+        "To `/connections?connected=woocommerce` or `/connections?error=<code>`",
         undefined,
         LOCATION("The web's connectors page."),
       ],
