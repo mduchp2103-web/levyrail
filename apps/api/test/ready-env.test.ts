@@ -14,10 +14,7 @@ afterEach(async () => {
   await t.client.close();
 });
 
-const appAs = (
-  runtimeEnv: "development" | "staging" | "production",
-  expectedMigrationHash?: string,
-) =>
+const appAs = (runtimeEnv: RuntimeEnv, expectedMigrationHash?: string) =>
   createApp({
     db: t.db,
     apiKey: { pepper: PEPPER },
