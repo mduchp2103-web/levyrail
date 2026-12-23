@@ -6,7 +6,7 @@ import { isSandboxFlag, SANDBOX } from "./SandboxNote.js";
 import { EmptyState } from "./EmptyState.js";
 import { FirstRunCases } from "./FirstRunCases.js";
 import { noAccessState, LoadFailed, Loading, NoAccess } from "./PageState.js";
-import { StatusBadge } from "./ui/Badge.js";
+import { StatusBadge, statusLabel } from "./ui/Badge.js";
 import { Time } from "./ui/Time.js";
 import { Button } from "./ui/Button.js";
 
@@ -99,7 +99,9 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           >
             <option value="">All</option>
             {STATES.map((s) => (
-              <option key={s}>{s}</option>
+              <option key={s} value={s}>
+                {statusLabel(s)}
+              </option>
             ))}
           </select>
         </label>
