@@ -128,7 +128,7 @@ describe("in the app", () => {
     expect(window.location.search).toBe("?from=docs");
     expect(window.location.hash).toBe("#top");
     expect(window.history.length).toBe(depth);
-    expect(document.title).toBe("API keys · Levyrail");
+    expect(document.title).toBe("API keys · Settings · Levyrail");
     expect(
       within(screen.getByRole("navigation", { name: "Sections" }))
         .getByRole("link", { name: "API keys" })

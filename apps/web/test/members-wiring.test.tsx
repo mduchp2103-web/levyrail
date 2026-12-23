@@ -76,7 +76,7 @@ describe("Members screen behind VITE_MEMBERS", () => {
     await screen.findByText(/Ann/);
     expect(asked).toContain("GET /v1/members");
     await waitFor(() => {
-      expect(document.title).toBe("Members · Levyrail");
+      expect(document.title).toBe("Members · Settings · Levyrail");
     });
   });
 

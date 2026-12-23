@@ -73,6 +73,12 @@ const PAGES: [string, string][] = [
   ["/no-such-page", "Page not found"],
 ];
 
+const SETTINGS_SECTIONS = new Set([
+  "/settings/api-keys",
+  "/settings/general",
+  "/settings/approval-channels",
+]);
+
 describe("the title of each page", () => {
   it.each(["a", "b"] as const)(
     "workspace %s: every page's title is its heading, then Levyrail",
@@ -85,7 +91,9 @@ describe("the title of each page", () => {
         });
         const h1 = await screen.findByRole("heading", { level: 1 });
         await waitFor(() => {
-          expect(document.title).toBe(`${heading} · Levyrail`);
+          // A Settings hub section's tab also names the hub (C12 7996047988 S1).
+          const hub = SETTINGS_SECTIONS.has(path) ? " · Settings" : "";
+          expect(document.title).toBe(`${heading}${hub} · Levyrail`);
         });
         expect(h1.textContent.trim()).toBe(heading);
         expect(document.title).not.toContain(SESSIONS[account].org.name);

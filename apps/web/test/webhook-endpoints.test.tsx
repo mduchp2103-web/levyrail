@@ -100,7 +100,7 @@ describe("Webhooks screen behind VITE_WEBHOOKS", () => {
     expect(screen.getByText("Off: stopped after repeated failures")).toBeTruthy();
     expect(screen.getAllByText("The kill switch was turned on or off")).toHaveLength(2);
     await waitFor(() => {
-      expect(document.title).toBe("Webhooks · Levyrail");
+      expect(document.title).toBe("Webhooks · Settings · Levyrail");
     });
   });
 
