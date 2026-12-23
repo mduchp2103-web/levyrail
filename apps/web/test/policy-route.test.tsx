@@ -7,7 +7,7 @@ afterEach(cleanup);
 
 describe("the Policy route", () => {
   it("is reached by its path, and by the menu, and shows the fake's version", async () => {
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", "/approvals");
     render(
       <Root
         client={createFakeClient()}
@@ -19,6 +19,6 @@ describe("the Policy route", () => {
     await screen.findByRole("heading", { level: 1, name: "Policy" });
     await screen.findByText(/^Version 1/);
     expect(document.querySelector('[data-rule="no-payments"]')).not.toBeNull();
-    expect(window.location.pathname).toBe("/policy");
+    expect(window.location.pathname).toBe("/policies");
   });
 });

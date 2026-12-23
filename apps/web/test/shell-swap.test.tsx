@@ -17,7 +17,7 @@ afterEach(() => {
   setLeaveCheck(null);
 });
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const session = (org: string) => ({
@@ -81,21 +81,21 @@ describe.each(["a", "b"])("the shell (workspace %s)", (org) => {
     const policy = within(screen.getByRole("navigation")).getByRole("link", { name: "Policy" });
     setLeaveCheck(() => false);
     fireEvent.click(policy);
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/approvals");
     setLeaveCheck(() => true);
     fireEvent.click(policy);
-    expect(window.location.pathname).toBe("/policy");
+    expect(window.location.pathname).toBe("/policies");
   });
 });
 
 describe("go()", () => {
   it("moves only when the leave check allows it", () => {
     setLeaveCheck(() => false);
-    go("/keys");
-    expect(window.location.pathname).toBe("/");
+    go("/settings/api-keys");
+    expect(window.location.pathname).toBe("/approvals");
     setLeaveCheck(null);
-    go("/keys");
-    expect(window.location.pathname).toBe("/keys");
+    go("/settings/api-keys");
+    expect(window.location.pathname).toBe("/settings/api-keys");
   });
 });
 

@@ -5,7 +5,7 @@ import { StaleResponse, createApiClient } from "../src/api.js";
 
 afterEach(cleanup);
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const SESSION_A = {
@@ -117,7 +117,7 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
     render(<App client={client} humanCheck={noHumanCheck} />);
     fireEvent.click(await screen.findByRole("link", { name: "Back to approvals" }));
     await screen.findByRole("heading", { name: "Approvals" });
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/approvals");
     expect(auth()).toHaveLength(1);
   });
 });

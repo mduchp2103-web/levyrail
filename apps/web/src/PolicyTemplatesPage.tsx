@@ -8,9 +8,10 @@ import { type RenderedTemplate, PolicyTemplates } from "./PolicyTemplates.js";
 import { Link } from "./router.js";
 import { TemplateReview } from "./TemplateReview.js";
 import "./policy-templates.css";
+import { POLICIES_PATH } from "./routes.js";
 
 /**
- * `/policy/templates` (ADR-026 §2.6): choose a template, type its parameters, then review and save
+ * `/policies/templates` (ADR-026 §2.6): choose a template, type its parameters, then review and save
  * with `PUT /v1/policy`. The chooser stays mounted while the review is open, so "back" returns to
  * what the person typed. Loaded lazily by App: it alone carries the contract package.
  */
@@ -27,7 +28,7 @@ export default function PolicyTemplatesPage({
         Policy templates
       </h1>
       <p>
-        <Link className="go" to="/policy">
+        <Link className="go" to={POLICIES_PATH}>
           Back to the policy
         </Link>
       </p>

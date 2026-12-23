@@ -272,7 +272,7 @@ describe("notification settings (api-spec §4.15, F2 §5)", () => {
   });
 
   it("is reached from the navigation, over the real client", async () => {
-    window.history.replaceState(null, "", "/keys");
+    window.history.replaceState(null, "", "/settings/api-keys");
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
     const seen: string[] = [];
@@ -300,7 +300,7 @@ describe("notification settings (api-spec §4.15, F2 §5)", () => {
     await waitFor(() => {
       expect(screen.getByText("E-mail ops@a.example")).toBeTruthy();
     });
-    expect(window.location.pathname).toBe("/settings/notifications");
+    expect(window.location.pathname).toBe("/settings/approval-channels");
     expect(seen).toContain("/v1/notifications/settings");
   });
   it("a lost save whose reload fails too still says the save may have been applied", async () => {

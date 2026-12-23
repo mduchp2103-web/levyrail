@@ -13,19 +13,26 @@ import { OVERVIEW_PATH } from "./overview.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
 import { TEMPLATES_PATH, templatesOn } from "./policy-templates.js";
 import { REPORT_PATH } from "./Report.js";
+import {
+  API_KEYS_PATH,
+  APPROVALS_PATH,
+  BUDGETS_PATH,
+  GENERAL_PATH,
+  POLICIES_PATH,
+} from "./routes.js";
 import { VERIFIED_RATE_PAGE, verifiedRateOn } from "./verified-rate.js";
 import { WALLETS_PATH } from "./WalletLimits.js";
 import { WEBHOOKS_PATH, webhooksOn } from "./webhooks.js";
 
 const PAGES: Readonly<Record<string, string>> = {
-  "/": "Approvals",
+  [APPROVALS_PATH]: "Approvals",
   [OVERVIEW_PATH]: "Overview",
   "/install": "Install in two minutes",
   "/start": "Get started",
-  "/keys": "API keys",
-  "/usage": "Usage and kill switch",
-  "/budget": "Budget",
-  "/policy": "Policy",
+  [API_KEYS_PATH]: "API keys",
+  [GENERAL_PATH]: "Usage and kill switch",
+  [BUDGETS_PATH]: "Budget",
+  [POLICIES_PATH]: "Policy",
   [PREVIEW_PATH]: "Preview a draft policy",
   [EMAIL_CHECK_PATH]: "Confirm an address for alerts",
   [REPORT_PATH]: "Monthly report",
