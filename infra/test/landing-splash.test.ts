@@ -28,6 +28,16 @@ describe("home page splash", () => {
     expect(js).toMatch(/nav\.type === "back_forward"/);
     expect(js).toMatch(/matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches/);
     expect(js).toMatch(/first-contentful-paint/);
+    // Safari private mode throws on sessionStorage: no storage means no splash, never a crash
+    expect(js).toMatch(
+      /try \{\s*if \(sessionStorage\.getItem\(KEY\) === "1"\) return true;\s*sessionStorage\.setItem\(KEY, "1"\);\s*\} catch \{\s*return true;/,
+    );
+  });
+
+  it("lets the first tap reach the page: the layer takes no pointer events, the window listens", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../landing/public/styles.css"), "utf8");
+    expect(css).toMatch(/\.splash \{[^}]*pointer-events: none;/);
+    expect(js).toMatch(/window\.addEventListener\(e, end, \{ capture: true, passive: true \}\)/);
   });
 
   it("lasts 0.8 s at most and ends at once on a tap, a key, a wheel or a scroll", () => {

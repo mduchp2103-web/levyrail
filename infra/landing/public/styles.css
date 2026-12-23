@@ -1568,6 +1568,7 @@ pre code {
   position: fixed;
   inset: 0;
   z-index: 1000;
+  pointer-events: none; /* the first tap reaches the page; window's pointerdown ends the splash */
   display: flex;
   align-items: center;
   justify-content: center;
