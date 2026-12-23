@@ -92,6 +92,12 @@ export interface Adapter {
    * ADR-020 §6 item 5). Absent on every forward type; exact types only (checked at start-up).
    */
   readonly undo_only?: true;
+  /**
+   * Verify only (ADR-032 §3.2): present when every type of this adapter can be checked through
+   * `POST /v1/verifications`. Exact types with the verify and observe capabilities only, never a
+   * reverse type (checked at start-up).
+   */
+  readonly verify_only?: VerifyOnly;
   /** Pure. Validates and normalises a canonical payload; throws `AdapterPayloadError`. */
   prepare(payload: { readonly [key: string]: Json }): Prepared;
   /** No mutating call. `declared` is the customer's figure from the request, if any. */
@@ -104,6 +110,38 @@ export interface Adapter {
   observe_result?(ctx: AdapterContext): Promise<ObserveResult>;
   /** After a managed write. */
   report_cost?(ctx: AdapterContext): Promise<ReportedCost>;
+}
+
+/**
+ * How a verify-only call names the object it checks (ADR-032 §3.2). Each function is pure and
+ * reads `prepare`'s payload; `null` means the payload names no object.
+ * - `in_payload`: the id is in `expected`; `object.id` is refused when it differs.
+ * - `from_caller`: the caller must give `object.id`.
+ * - `by_key`: the object is found by a key in the payload; `object.id` is refused.
+ *
+ * `canonicalObjectId`, when present, gives the provider's one spelling of an id (Notion's dashed
+ * lower case), or `null` for a value that is no id; the route compares `object.id` with
+ * `objectIdOf` only after it. Absent, ids compare as exact strings.
+ */
+export type VerifyObjectRule =
+  | {
+      readonly kind: "in_payload";
+      objectIdOf(payload: { readonly [key: string]: Json }): string | null;
+      readonly canonicalObjectId?: CanonicalObjectId;
+    }
+  | { readonly kind: "from_caller"; readonly canonicalObjectId?: CanonicalObjectId }
+  | {
+      readonly kind: "by_key";
+      objectKeyOf(payload: { readonly [key: string]: Json }): string | null;
+    };
+
+/** The provider's one spelling of an object id, or `null` for a value that is no id. Pure. */
+export type CanonicalObjectId = (id: string) => string | null;
+
+/** A type's verify-only declaration (ADR-032 §3.2): the connector provider read, and its object rule. */
+export interface VerifyOnly {
+  readonly provider: string;
+  readonly rule: VerifyObjectRule;
 }
 
 /** Whether `adapter` serves reverse types only (ADR-020 §3.1): absent or anything but `true` is no. */

@@ -10,7 +10,7 @@ import { action, ACTION_A1, ACTION_B1, HASH_A, HASH_B, SITE_A, SITE_B } from "./
 
 afterEach(cleanup);
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const A1 = "00000000-0000-4000-8000-0000000000a1";
@@ -81,7 +81,7 @@ describe("switching client in the dashboard", () => {
     expect(document.body.textContent).toContain("Shop Two");
     for (const ofA1 of [SITE_A, ACTION_A1, "Shop One"])
       expect(document.body.innerHTML).not.toContain(ofA1);
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/approvals");
     expect(s.sent.filter((r) => r === "POST /v1/session/client")).toHaveLength(1);
     expect(document.activeElement?.tagName).toBe("MAIN");
   });

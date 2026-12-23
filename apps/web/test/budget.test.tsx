@@ -135,7 +135,7 @@ describe("createBudgetApi", () => {
 
 describe("the route", () => {
   it("/budget opens the screen and the navigation links to it", async () => {
-    window.history.replaceState(null, "", "/budget");
+    window.history.replaceState(null, "", "/budgets");
     render(
       <Root
         client={createFakeClient()}
@@ -147,6 +147,6 @@ describe("the route", () => {
     await waitFor(() => {
       expect(screen.getByTestId("budget").textContent).toContain("48.515433 USD");
     });
-    expect(screen.getByRole("link", { name: "Budget" }).getAttribute("href")).toBe("/budget");
+    expect(screen.getByRole("link", { name: "Budgets" }).getAttribute("href")).toBe("/budgets");
   });
 });

@@ -6,7 +6,7 @@ import { ApiProblem, RequestTimeout, createApiClient, type ApiClient } from "../
 import { EmailCheck, createEmailCheckApi, forgetEmailCheckToken } from "../src/EmailCheck.js";
 
 afterEach(cleanup);
-const PAGE = "/settings/notifications/email";
+const PAGE = "/settings/approval-channels/email";
 const TOKEN = "tok-canary-0123456789abcdef";
 beforeEach(() => {
   forgetEmailCheckToken();

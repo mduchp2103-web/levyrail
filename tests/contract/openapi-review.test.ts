@@ -318,6 +318,8 @@ describe("the Idempotency-Key header (should-fix 5): an RFC 9651 string", () => 
         "createClient",
         // ADR-020 §3.5: an undo is an action
         "undoAction",
+        // ADR-032 §3.2: a verification is created, so it takes a key
+        "createVerification",
       ].sort(),
     );
   });
