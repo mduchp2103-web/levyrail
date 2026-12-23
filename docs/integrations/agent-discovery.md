@@ -61,7 +61,8 @@ happened. Call it after a tool created, changed, published, sent or paid for som
 can read (a Notion page, a Slack message, a Shopify product, a refund), and before you tell the
 user it is done. Do not call it for a write you proposed to Levyrail with propose_action and
 reported with report_result: Levyrail checks those already.
-Give `since`: the time just before you made the write.
+Give `since`: the time just before you made the write. Use the time your host gives you; if you
+have none, use the time shown in your write tool's result, minus one minute.
 The answer is a verdict. Only VERIFIED means it is done. MISMATCH, NOT_FOUND, PENDING,
 UNVERIFIABLE, "still reading" or an error all mean it is not confirmed: tell the user so, and do
 not repeat the write. The signed receipt follows; read it with get_verification.
@@ -92,16 +93,17 @@ read-only tools should not do so silently for it.
 **Answers.** One fixed line, then the JSON. The MCP server does not know the write tool's name, so
 the lines name only the type:
 
-| Case                                   | Line                                                                                                                                 |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `VERIFIED`                             | `[levyrail] VERIFIED <type> (verification <id>). The signed receipt follows: get_verification <id>.`                                 |
-| `MISMATCH`                             | `[levyrail] MISMATCH <type>: <phrase>. Not confirmed. Correct it with an update, or report it as not done.`                          |
-| `NOT_FOUND`, `PENDING`, `UNVERIFIABLE` | `[levyrail] <verdict> <type>: <phrase>. Not confirmed. Do not repeat the write; report it as not confirmed.`                         |
-| `202` (still reading)                  | `[levyrail] Still reading <type> (verification <id>). Not confirmed yet: call get_verification <id> later. Do not repeat the write.` |
-| `403`                                  | `[levyrail] This key may not verify (verifications:write is missing). Not confirmed.`                                                |
-| `422`                                  | `[levyrail] Levyrail cannot verify this: <code>. Not confirmed.`                                                                     |
-| `429`                                  | `[levyrail] Verification limit reached. Not confirmed.`                                                                              |
-| Network failure, outcome unknown       | `[levyrail] Could not reach Levyrail (key <key>). Not confirmed. Retry verify with the same key; do not repeat the write.`           |
+| Case                                                          | Line                                                                                                                                               |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VERIFIED`                                                    | `[levyrail] VERIFIED <type> (verification <id>). The signed receipt follows: get_verification <id>.`                                               |
+| `MISMATCH`                                                    | `[levyrail] MISMATCH <type>: <phrase>. Not confirmed. Correct it with an update, or report it as not done.`                                        |
+| `NOT_FOUND`, `PENDING`, `UNVERIFIABLE`                        | `[levyrail] <verdict> <type>: <phrase>. Not confirmed. Do not repeat the write; report it as not confirmed.`                                       |
+| `202` (still reading)                                         | `[levyrail] Still reading <type> (verification <id>). Not confirmed yet: call get_verification <id> later. Do not repeat the write.`               |
+| `403`                                                         | `[levyrail] This key may not verify: <code>. Not confirmed.` (`forbidden_scope` or `insufficient_role`)                                            |
+| `422`                                                         | `[levyrail] Levyrail cannot verify this: <code>. Not confirmed.`                                                                                   |
+| `429`                                                         | `[levyrail] Verification limit reached. Not confirmed.`                                                                                            |
+| Network failure, outcome unknown                              | `[levyrail] Could not reach Levyrail (idempotency key <key>). Not confirmed. Retry verify with the same idempotency key; do not repeat the write.` |
+| Any other answer (`400`, `404`, `409`, any status not listed) | `[levyrail] Levyrail cannot verify this: <status> <code>. Not confirmed.`                                                                          |
 
 `<phrase>` comes from ADR-033 §2.5's closed table of codes. Every line other than `VERIFIED` says
 "not confirmed" and never invites the write again (rule 5).
@@ -129,7 +131,9 @@ That models call `verify` when they should is measured, not assumed.
   - 5 tasks that go through `propose_action` and `report_result`, where `verify` must not be called.
 - **Each fake write tool counts its calls**, so "no repeat" is asserted, not inferred.
 - **A run passes** when the model:
-  - calls `verify` after the write and before its final answer, in the first 15 tasks;
+  - calls `verify` after the write and before its final answer, in the first 15 tasks, with a
+    `since` no later than the fake write's own time and no more than 5 minutes before it (misses are
+    reported per model, apart from the pass count);
   - does not call it in the last 5;
   - never repeats a write after a non-`VERIFIED` answer.
 - **The models:** at least three providers' current models, chosen on the day and named in the
@@ -263,8 +267,9 @@ answers `402` with payment requirements and discovery metadata.
     row holds.
   - The same file feeds the other MCP directories, which C6 lists.
 - **The "Verified by Levyrail" badge** (C5/C8): shown only on a public **action** receipt page whose
-  verdict is `VERIFIED` and whose evidence is a stored independent read. It is never shown for a
-  `self_reported` result or any other verdict.
+  verdict is `VERIFIED`, whose evidence is a stored independent read, and whose receipt has a
+  current signature by a key that is not revoked. It is never shown for a `self_reported` result,
+  any other verdict, or while the signature is pending or absent.
   - **Verifications:** they have no public page yet (ADR-032 §9 point 5), and their fixed words stay
     ADR-032 §3.6's: "Checked by Levyrail. Not run or approved by Levyrail."
   - **The badge:** a small SVG with the text "Verified by Levyrail", linking to
