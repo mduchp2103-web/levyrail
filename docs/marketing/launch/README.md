@@ -15,8 +15,10 @@ One file per channel:
 
 The text comes from the live site, not from new claims:
 
-- `infra/landing/public/index.html`: "Trust your agents. Verify their work.", "Approve before.
-  Verify after.", the five steps, the three receipt states, "Free during launch: 100 actions per
+- `infra/landing/public/index.html`: "Prove your AI agents did the work.", "Levyrail re-checks
+  results at the source where it can, and keeps one receipt per action, ready to show your
+  client.",
+  "Guardrails included", the five steps, the three receipt states, "Free during launch: 100 actions per
   day per account", "Launching January 2027".
 - `infra/landing/public/about.html`: the approved founder bio (#278 7557113595) and "How Levyrail
   is built".

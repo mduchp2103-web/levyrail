@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Levyrail: Trust your agents. Verify their work.</title>
+    <title>Levyrail: Prove your AI agents did the work.</title>
     <meta
       name="description"
       content="A person approves what matters before an agent acts, Levyrail checks the result at the source, and each action ends in a receipt. No-code connection at launch."
@@ -11,8 +11,11 @@
     <link rel="canonical" href="https://levyrail.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Levyrail" />
-    <meta property="og:title" content="Levyrail: Trust your agents. Verify their work." />
-    <meta property="og:description" content="Approve before. Verify after." />
+    <meta property="og:title" content="Levyrail: Prove your AI agents did the work." />
+    <meta
+      property="og:description"
+      content="Re-checked at the source where it can be. One receipt per action, ready to show your client."
+    />
     <meta property="og:url" content="https://levyrail.com/" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -367,7 +370,7 @@
               every client, in the same dashboard.
             </p>
           </div>
-          <div class="g3">
+          <div class="g3 guard">
             <article class="card feature">
               <p class="tag">Policy and approval</p>
               <h3>A person approves what matters</h3>
@@ -376,7 +379,9 @@
                 change the content and it no longer applies. Afterwards, a person can open the
                 receipt of each action in the dashboard.
               </p>
-              <p><a href="/approve-ai-agent-actions">Approving agent actions</a></p>
+              <p class="card-link">
+                <a href="/approve-ai-agent-actions">Approving agent actions</a>
+              </p>
             </article>
             <article class="card">
               <p class="tag">Budget</p>
@@ -385,7 +390,9 @@
                 Refunds, emails, paid API calls: each one passes your rules and your budget first,
                 and one that would go past the limit is refused before it runs.
               </p>
-              <p><a href="/ai-agent-spending-limits">Spending limits for agents</a></p>
+              <p class="card-link">
+                <a href="/ai-agent-spending-limits">Spending limits for agents</a>
+              </p>
             </article>
             <article class="card">
               <p class="tag">Kill switch</p>
@@ -394,13 +401,15 @@
                 Stop one agent key or the whole organization at once. A stopped agent never runs
                 again by itself.
               </p>
-              <p><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></p>
+              <p class="card-link">
+                <a href="/ai-agent-kill-switch">A kill switch for AI agents</a>
+              </p>
             </article>
           </div>
-          <p class="chips">policy · budget · kill switch</p>
           <p class="note">
             For developers: a versioned REST API, a Python SDK and an MCP server come at launch.
           </p>
+          <p class="chips">policy · budget · kill switch</p>
         </div>
       </section>
 
