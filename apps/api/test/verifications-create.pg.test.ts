@@ -640,6 +640,20 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     expect(await stored(b)).toBe(0);
   });
 
+  it("a key with a space is a 400 for an agent and for a person, never a 503 (T10)", async () => {
+    const [a] = await w.pair();
+    const agent = await agentKey(a);
+    const person = await personKey(a, "approver");
+    for (const k of [agent, person])
+      for (const idem of ["my key 1", "a b"])
+        expect(await problem(await post(app, k, body(a), idem))).toEqual({
+          status: 400,
+          code: "validation_failed",
+        });
+    expect(await stored(a)).toBe(0);
+    expect((await post(app, agent, body(a), "abc")).status).toBe(202);
+  });
+
   it("a person's key is at most 213 characters; an async call and a replay do not wait", async () => {
     const [a] = await w.pair();
     const person = await personKey(a, "approver");

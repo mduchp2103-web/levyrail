@@ -153,6 +153,17 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       } else {
         return fail(c, "wrong_principal_kind", "needs an agent key or a person's credential");
       }
+      // The table stores a key without a space (0151: `^[!-~]+$`) while the parser allows one
+      // (T10, ops #2): refused here as a 400, never a 503 that no retry cures.
+      if (idempotencyKey.includes(" "))
+        return problemResponse(c, "validation_failed", {
+          errors: [
+            {
+              path: "header.Idempotency-Key",
+              message: "no spaces in the key on this route (printable ASCII from ! to ~)",
+            },
+          ],
+        });
       // A verification is nothing without a signed receipt, and a sandbox signs none (ADR-018 §3).
       if (key.sandbox === true) return fail(c, "sandbox_not_verifiable");
 
