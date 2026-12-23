@@ -2567,6 +2567,10 @@ Never: tenant, user, agent or key ids, payload, cost, policy, request headers, c
 `api.notion.com`, `api.stripe.com`, `api.webflow.com`, `discord.com`, `graph.microsoft.com`,
 `searchconsole.googleapis.com`, `slack.com`). Any other signed host (a Shopify shop, a WooCommerce
 store) is `unsigned_reason: host_private` (§6.6d): no `target`, `signatures: []`, no `anchors`.
+A signed connector receipt always shows its `target.host` (every connector adapter signs one). A
+receipt that mixes `connector_read` with another check keeps the generic shape (no connector
+fields, no `host_private`); no adapter plans both today, and one that does needs its own line here
+first.
 Never: object or page ids, the account or its label, property names or values, titles, amounts,
 people or `target.url`. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of

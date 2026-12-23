@@ -41,7 +41,11 @@ const without = (o: object, k: string): object =>
 describe("ADR-037 §3: a connector receipt's public page", () => {
   it("is valid with the closed allowlist, signed or not yet signed", () => {
     expect(ok(notion)).toBe(true);
-    expect(ok(without(notion, "target"))).toBe(true);
+    // without its host only when it shows no signature (a signature carries the signed host)
+    expect(ok(without(notion, "target"))).toBe(false);
+    expect(
+      ok({ ...without(notion, "target"), signatures: [], unsigned_reason: "not_signed_yet" }),
+    ).toBe(true);
     expect(ok(without(notion, "execution"))).toBe(true);
     expect(ok({ ...notion, signatures: [], unsigned_reason: "not_signed_yet" })).toBe(true);
     expect(ok(without(without(notion, "signatures"), "unsigned_reason"))).toBe(true);
@@ -120,6 +124,23 @@ describe("ADR-037 §4: host_private", () => {
     };
     expect(ok(http)).toBe(false);
     expect(ok({ ...http, unsigned_reason: "not_signed_yet" })).toBe(true);
+  });
+});
+
+describe("a receipt that mixes a connector read with another check", () => {
+  it("keeps the generic shape: no connector fields and no host_private (spec §6.6)", () => {
+    const mixed = {
+      ...without(without(without(notion, "provider"), "execution"), "target"),
+      verification: {
+        checks: [
+          { check: "connector_read", result: "pass", checked_at: T },
+          { check: "http_check", result: "pass", checked_at: T },
+        ],
+      },
+    };
+    expect(ok(mixed)).toBe(true);
+    expect(ok({ ...mixed, provider: "notion" })).toBe(false);
+    expect(ok({ ...mixed, signatures: [], unsigned_reason: "host_private" })).toBe(false);
   });
 });
 

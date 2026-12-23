@@ -5,8 +5,8 @@ both whenever they are shown."""
 
 from typing import Any
 
-from levyrail import compare_receipt
-from levyrail._receipt_verdict import Comparison
+from levyrail import compare_receipt, verify_receipt_signatures
+from levyrail._receipt_verdict import Comparison, ReceiptVerdict
 
 T = "2026-12-23T14:00:00.000Z"
 CHECKS = [{"check": "connector_read", "result": "pass", "checked_at": T}]
@@ -43,4 +43,17 @@ def test_it_would_mismatch_without_the_host_or_the_execution_status() -> None:
     no_status = {**PAGE, "execution": {"closed_at": T}}
     assert compare_receipt(PAYLOAD, no_status) == Comparison(
         "payload_mismatch", ("execution.status",)
+    )
+
+
+def test_host_private_is_unsigned_never_an_older_version() -> None:
+    shop = {
+        **PAGE,
+        "type": "shopify.refund_order",
+        "provider": "shopify",
+        "signatures": [],
+        "unsigned_reason": "host_private",
+    }
+    assert verify_receipt_signatures(shop, {"keys": []}) == ReceiptVerdict(
+        "unsigned", None, "host_private"
     )

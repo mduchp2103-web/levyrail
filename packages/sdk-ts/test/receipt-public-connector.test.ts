@@ -3,7 +3,7 @@
 // provider's own host and the execution status beside its close time: compareReceipt compares
 // both whenever they are shown.
 import { describe, expect, it } from "vitest";
-import { compareReceipt } from "../src/index.js";
+import { compareReceipt, verifyReceiptSignatures } from "../src/index.js";
 import type { SignedReceiptPayload } from "../src/receipt/payload.js";
 
 const T = "2026-12-23T14:00:00.000Z";
@@ -51,6 +51,23 @@ describe("a connector receipt's public page (ADR-037)", () => {
     expect(compareReceipt(payload, { ...page, execution: { closed_at: T } })).toEqual({
       result: "payload_mismatch",
       fields: ["execution.status"],
+    });
+  });
+});
+
+describe("host_private (ADR-037 §4)", () => {
+  it("is unsigned, never older_version_signed: it always comes with no signature", async () => {
+    const shop = {
+      ...page,
+      type: "shopify.refund_order",
+      provider: "shopify",
+      signatures: [],
+      unsigned_reason: "host_private",
+    };
+    expect(await verifyReceiptSignatures(shop, { keys: [] })).toEqual({
+      result: "unsigned",
+      receipt_version: null,
+      unsigned_reason: "host_private",
     });
   });
 });

@@ -550,6 +550,10 @@ export const PublicReceiptV1 = z
       !(PUBLIC_PROVIDER_HOSTS as readonly string[]).includes(r.target.host)
     )
       fail(["target", "host"], "a connector receipt shows only a provider's own host");
+    // every connector adapter signs a target.host: a signature shown without its host would carry
+    // a host the page does not show (a shop's own, ADR-037 §4) and read as payload_mismatch
+    if (connector && (r.signatures?.length ?? 0) > 0 && r.target === undefined)
+      fail(["target"], "a signed connector receipt shows its provider's host");
     if (r.unsigned_reason === "host_private") {
       if (!connector) fail(["unsigned_reason"], "host_private is a connector receipt's");
       if ((r.signatures?.length ?? 0) > 0 || r.anchors !== undefined || r.target !== undefined)
