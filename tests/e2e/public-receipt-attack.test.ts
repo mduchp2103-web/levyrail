@@ -24,6 +24,30 @@ const enabled =
   dbUrl !== "" &&
   process.env.E2E_PUBLIC_RECEIPT === "1";
 const describePublic = describe.skipIf(!enabled);
+
+describe("the fixture that switches triggers off", () => {
+  it("refuses a database that is not on this machine (it fails, it does not skip)", () => {
+    for (const url of [
+      "postgresql://owner@db.internal.example:5432/levyrail",
+      "postgresql://owner@10.0.0.5/levyrail",
+      "postgresql://owner@localhost.evil.example/levyrail",
+      "postgresql://owner@127.0.0.1.evil.example/levyrail",
+      "not a url",
+      "",
+    ])
+      expect(() => {
+        assertLocalDatabase(url);
+      }, url).toThrow(/this machine/);
+    for (const url of [
+      "postgresql://postgres@localhost:55433/e2e",
+      "postgresql://postgres@127.0.0.1/e2e",
+      "postgresql://postgres@[::1]:5432/e2e",
+    ])
+      expect(() => {
+        assertLocalDatabase(url);
+      }, url).not.toThrow();
+  });
+});
 const run = Math.random().toString(36).slice(2, 10);
 const b64u = (s: string) => Buffer.from(s, "base64url");
 
@@ -56,20 +80,52 @@ const need = <T>(v: T | undefined): T => {
   return v;
 };
 
-/** Marks the action's stored reads as public, in the local database only. */
-const makePublic = (id: string) =>
-  execFileSync(
+/**
+ * This file turns the database's triggers off (append-only guards included) for one UPDATE, so it
+ * refuses any database that is not on this machine: the case fails, it does not skip, when
+ * E2E_DATABASE_URL names another host. Drop this fixture once the connector branch of ADR-037
+ * (#1908) makes a public read unnecessary for a connector action.
+ */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const assertLocalDatabase = (url: string): void => {
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    // an unreadable URL is not a local one
+  }
+  if (!LOCAL_HOSTS.has(host))
+    throw new Error(`E2E_DATABASE_URL must name a database on this machine, not "${host}"`);
+};
+
+/** Marks the action's stored reads as public, in the local database only; returns how many. */
+const makePublic = (id: string): { changed: number; stored: number } => {
+  assertLocalDatabase(dbUrl);
+  const key = id.replace(/[^0-9a-f-]/g, "");
+  const out = execFileSync(
     "psql",
     [
       dbUrl,
       "-qAt",
+      "-F",
+      ",",
       "-v",
       "ON_ERROR_STOP=1",
       "-c",
-      `begin; set local session_replication_role = replica; update verification_results set address_class = 'public' where action_id = '${id.replace(/[^0-9a-f-]/g, "")}'; commit;`,
+      "begin",
+      "-c",
+      "set local session_replication_role = replica",
+      "-c",
+      `with u as (update verification_results set address_class = 'public' where action_id = '${key}' returning 1) select (select count(*) from u), (select count(*) from verification_results where action_id = '${key}')`,
+      "-c",
+      "commit",
     ],
     { encoding: "utf8" },
   );
+  const line = out.split("\n").find((l) => /^\d+,\d+$/.test(l.trim()));
+  const [touched = "0", total = "0"] = (line ?? "").trim().split(",");
+  return { changed: parseInt(touched, 10), stored: parseInt(total, 10) };
+};
 
 const publish = (o: { session: Session }, id: string, on: boolean) =>
   stack().request(`/v1/actions/${id}/publication`, {
@@ -90,7 +146,10 @@ describePublic(
         const s = json(r) as { status: { verification: string } };
         return s.status.verification === "NOT_CHECKED" ? undefined : s;
       });
-      makePublic(flow.id);
+      const marked = makePublic(flow.id);
+      // the stored reads of this one action, and only of it: at least one, never more than it has
+      expect(marked.changed).toBeGreaterThanOrEqual(1);
+      expect(marked.changed).toBe(marked.stored);
       state.a = { session: sa, key: keyA, id: flow.id, token: flow.token };
       state.b = { session: sb, key: await agentKey(sb) };
     });
