@@ -7,8 +7,12 @@
 // `E2E_VERIFY_TEXT` in its body) and E2E_SIGNED_RECEIPTS=1 (the stack's worker has a signing key
 // that is registered for the API's issuer; docs/runbook/receipt-signing-keys.md). Without them the
 // file is skipped.
+import { spawnSync } from "node:child_process";
 import { createPublicKey, verify } from "node:crypto";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { verifyReceipt } from "../../packages/sdk-ts/src/receipt/verify.js";
 import { json } from "./client.js";
 import { agentKey, outboxSecret, runAction, signUp, stack, target, waitFor } from "./support.js";
 import type { Session } from "./support.js";
@@ -151,6 +155,107 @@ describeSigned("a VERIFIED action's signed receipt, checked offline", () => {
     const none = Buffer.from(JSON.stringify({ alg: "none", kid: key.kid })).toString("base64url");
     expect(checkJws(`${none}.${p}.${s}`, key)).toBe(false);
     expect(checkJws(`${h}.${p}.`, key)).toBe(false);
+  });
+
+  it("the TypeScript and the Python verifier of the SDKs give the same result for this receipt and for each damaged copy", async () => {
+    const sig = state.receipt?.signatures?.[0];
+    if (sig === undefined || state.keys === undefined)
+      throw new Error("an earlier step did not run");
+    const [h = "", p = "", sg = ""] = sig.jws.split(".");
+    const cases: { name: string; jws: string; issuer: string; want: string; jwks?: unknown }[] = [
+      { name: "as signed", jws: sig.jws, issuer: state.keys.issuer, want: "valid" },
+      {
+        name: "another issuer expected",
+        jws: sig.jws,
+        issuer: "https://api.example.invalid",
+        want: "wrong_issuer",
+      },
+      {
+        name: "a changed payload byte",
+        jws: `${h}.${flip(p, 20)}.${sg}`,
+        issuer: state.keys.issuer,
+        want: "",
+      },
+      {
+        name: "a changed signature byte",
+        jws: `${h}.${p}.${flip(sg, 5)}`,
+        issuer: state.keys.issuer,
+        want: "invalid_signature",
+      },
+      {
+        name: "a changed header byte",
+        jws: `${flip(h, 10)}.${p}.${sg}`,
+        issuer: state.keys.issuer,
+        want: "",
+      },
+      { name: "two parts", jws: `${h}.${p}`, issuer: state.keys.issuer, want: "malformed" },
+      { name: "four parts", jws: `${sig.jws}.x`, issuer: state.keys.issuer, want: "malformed" },
+      {
+        name: "padding added",
+        jws: `${h}.${p}=.${sg}`,
+        issuer: state.keys.issuer,
+        want: "malformed",
+      },
+      { name: "empty", jws: "", issuer: state.keys.issuer, want: "malformed" },
+      {
+        name: "the key list names another issuer",
+        jws: sig.jws,
+        issuer: state.keys.issuer,
+        want: "wrong_issuer",
+        jwks: { ...state.keys, issuer: "https://api.example.invalid" },
+      },
+      {
+        name: "the key is retired",
+        jws: sig.jws,
+        issuer: state.keys.issuer,
+        want: "valid_key_retired",
+        jwks: { ...state.keys, keys: state.keys.keys.map((k) => ({ ...k, status: "retired" })) },
+      },
+      {
+        name: "the key is revoked",
+        jws: sig.jws,
+        issuer: state.keys.issuer,
+        want: "key_revoked",
+        jwks: { ...state.keys, keys: state.keys.keys.map((k) => ({ ...k, status: "revoked" })) },
+      },
+      {
+        name: "the key is not in the list",
+        jws: sig.jws,
+        issuer: state.keys.issuer,
+        want: "unknown_kid",
+        jwks: { ...state.keys, keys: [] },
+      },
+    ];
+    const ts: string[] = [];
+    for (const c of cases)
+      ts.push(
+        (await verifyReceipt(c.jws, c.jwks ?? state.keys, { expectedIssuer: c.issuer })).result,
+      );
+    const py = spawnSync(
+      "python3",
+      [
+        "-I",
+        "-c",
+        `import json, sys
+sys.path.insert(0, sys.argv[1])
+from levyrail._verify_receipt import verify_receipt
+d = json.load(sys.stdin)
+json.dump([verify_receipt(c["jws"], c.get("jwks", d["jwks"]), expected_issuer=c["issuer"]).result for c in d["cases"]], sys.stdout)`,
+        resolve(dirname(fileURLToPath(import.meta.url)), "../../sdks/python/src"),
+      ],
+      { input: JSON.stringify({ jwks: state.keys, cases }), encoding: "utf8" },
+    );
+    expect(py.status, py.stderr).toBe(0);
+    const pyResults = JSON.parse(py.stdout) as string[];
+    expect(pyResults).toEqual(ts);
+    cases.forEach((c, i) => {
+      if (c.want !== "") expect(ts[i], c.name).toBe(c.want);
+      else expect(ts[i], c.name).not.toBe("valid");
+    });
+    // a change that leaves the signature standing is never "valid" in either (rule 6: no label).
+    expect(ts.filter((r) => r === "valid")).toHaveLength(1);
+    // and a retired key is still checked but a revoked one is never shown as signed.
+    expect(ts.filter((r) => r === "valid_key_retired")).toHaveLength(1);
   });
 
   it("no secret of the flow is in the receipt or in what the signature covers (rule 10)", () => {
