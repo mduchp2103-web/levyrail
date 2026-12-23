@@ -13,7 +13,7 @@ import { navigate } from "../src/router.js";
  */
 afterEach(() => {
   cleanup();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/approvals");
 });
 
 const NONE: OnboardingSteps = {

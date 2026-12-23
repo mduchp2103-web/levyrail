@@ -14,6 +14,7 @@ const css = readFileSync(join(WEB, "src/styles.css"), "utf8").replace(/\/\*[\s\S
 const root = document.documentElement;
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/approvals"); // IA v2: `/` is the Overview
   resetSplashForTest();
   root.classList.remove("splash-end", "no-splash");
 });

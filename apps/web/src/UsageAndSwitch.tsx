@@ -177,7 +177,7 @@ export function UsageAndSwitch({
   return (
     <section>
       <h1>Usage and kill switch</h1>
-      <section aria-label="Usage">
+      <section aria-label="Usage" id="usage">
         <h2>Actions today</h2>
         {usage.kind === "loading" && <Loading />}
         {usage.kind === "failed" && (

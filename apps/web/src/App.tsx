@@ -11,6 +11,14 @@ import {
 } from "react";
 import { ActionQueue } from "./ActionQueue.js";
 import { usePauseAll } from "./PauseAll.js";
+import {
+  API_KEYS_PATH,
+  APPROVALS_PATH,
+  BUDGETS_PATH,
+  GENERAL_PATH,
+  POLICIES_PATH,
+  redirectFor,
+} from "./routes.js";
 import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
@@ -169,16 +177,28 @@ export function App({ client, humanCheck }: AppProps) {
   const [signOutFailed, setSignOutFailed] = useState(false);
   // A new try of any kind makes the sentence of a failed provider sign-in out of date.
   const [oauthErrorPassed, setOauthErrorPassed] = useState(false);
-  const path = usePath();
+  // An old path (IA v2, routes.ts) shows its new page at once and the address follows as a
+  // replace, before paint, so Back never returns to the old one.
+  const shownPath = usePath();
+  const moved = redirectFor(shownPath, window.location.search, window.location.hash);
+  const path = moved === null ? shownPath : (moved.split(/[?#]/)[0] ?? shownPath);
+  useLayoutEffect(() => {
+    if (moved === null) return;
+    // Read again: a page may have taken its query or fragment out of the address since render
+    // (a connect's return, the e-mail check's token), and that must not come back.
+    const { pathname, search, hash } = window.location;
+    const to = redirectFor(pathname, search, hash);
+    if (to !== null) navigate(to, { replace: true });
+  }, [moved]);
 
   // WCAG 2.4.3: after a move to another page (not the first load), the focus starts at the new
   // content instead of staying on the link that was pressed. A screen that put the focus inside
   // its content itself (its effects run first) keeps it.
   const main = useRef<HTMLElement>(null);
-  const shownPath = useRef(path);
+  const focusedPath = useRef(path);
   useEffect(() => {
-    if (shownPath.current === path) return;
-    shownPath.current = path;
+    if (focusedPath.current === path) return;
+    focusedPath.current = path;
     if (main.current === null || main.current.contains(document.activeElement)) return;
     main.current.focus();
   }, [path]);
@@ -390,7 +410,7 @@ export function App({ client, humanCheck }: AppProps) {
   }, [guard, load]);
 
   const signedIn = useCallback(
-    (session: SignedIn, home = "/") => {
+    (session: SignedIn, home = OVERVIEW_PATH) => {
       base.resetScope();
       forgetSignInError();
       setSignOutFailed(false);
@@ -530,7 +550,8 @@ export function App({ client, humanCheck }: AppProps) {
         current={session.org.id}
         onSwitched={(next) => {
           focusAfterSwitch.current = session.org.id;
-          signedIn(next);
+          // A new client opens on its approvals queue, as before IA v2.
+          signedIn(next, APPROVALS_PATH);
         }}
         onUnknown={() => {
           focusAfterSwitch.current = session.org.id;
@@ -580,9 +601,9 @@ export function App({ client, humanCheck }: AppProps) {
               }
               sections={navSections(path)}
               pinned={{
-                href: "/usage",
+                href: GENERAL_PATH,
                 label: "Usage and kill switch",
-                current: path === "/usage",
+                current: path === GENERAL_PATH,
                 icon: <Icon name="power" />,
               }}
               onNavigate={(href, e) => {
@@ -676,11 +697,12 @@ function route(
     );
   if (path === OVERVIEW_PATH) return <Overview api={api} />;
   if (path === ACTIVITY_PATH && activityOn()) return <Activity api={api} />;
-  if (path === "/") return <ActionQueue api={api} />;
-  if (path === "/keys") return <ApiKeys api={api} />;
-  if (path === "/usage") return <UsageAndSwitch api={api} alerts={api} />;
-  if (path === "/budget") return <Budget api={api} />;
-  if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
+  if (path === APPROVALS_PATH) return <ActionQueue api={api} />;
+  if (path === API_KEYS_PATH) return <ApiKeys api={api} />;
+  // Until the Settings hub (PR2), General is the usage page as it was.
+  if (path === GENERAL_PATH) return <UsageAndSwitch api={api} alerts={api} />;
+  if (path === BUDGETS_PATH) return <Budget api={api} />;
+  if (path === POLICIES_PATH) return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
   if (path === TEMPLATES_PATH && templatesOn())
     return (
@@ -732,7 +754,7 @@ function route(
     <>
       <h1>Page not found</h1>
       <p>
-        <Link className="go" to="/">
+        <Link className="go" to={APPROVALS_PATH}>
           Back to approvals
         </Link>
       </p>
@@ -770,16 +792,16 @@ function navSections(path: string): NavSection[] {
       label: "Activity",
       items: [
         activityOn() && item(ACTIVITY_PATH, "Activity", "activity"),
-        item("/", "Approvals", "approvals"),
+        item(APPROVALS_PATH, "Approvals", "approvals"),
       ],
     },
     {
       id: "agents",
       label: "Agents",
       items: [
-        item("/policy", "Policy", "policy"),
+        item(POLICIES_PATH, "Policy", "policy"),
         templatesOn() && item(TEMPLATES_PATH, "Policy templates", "template"),
-        item("/budget", "Budget", "budget"),
+        item(BUDGETS_PATH, "Budget", "budget"),
         item(WALLETS_PATH, "Wallets", "wallet"),
         verifiedRateOn() && item(VERIFIED_RATE_PAGE, "Verified rate", "verified"),
       ],
@@ -797,7 +819,7 @@ function navSections(path: string): NavSection[] {
       id: "settings",
       label: "Settings",
       items: [
-        item("/keys", "API keys", "keys"),
+        item(API_KEYS_PATH, "API keys", "keys"),
         membersOn() && item(MEMBERS_PATH, "Members", "clients"),
         webhooksOn() && item(WEBHOOKS_PATH, "Webhooks", "connections"),
       ],
