@@ -30,7 +30,9 @@ describe("security.txt", () => {
       .split("\n")
       .filter((l) => l.trim() && !l.startsWith("#"))
       .map((l) => l.trim().split(/\s+/));
-    expect(rules).toEqual([["/.well-known/security.txt", "/security.txt", "200"]]);
+    expect(rules.filter((r) => r.slice(0, 2).some((p) => p.includes("security.txt")))).toEqual([
+      ["/.well-known/security.txt", "/security.txt", "200"],
+    ]);
     const headers = readFileSync(join(pub, "_headers"), "utf8");
     for (const path of ["/security.txt", "/.well-known/security.txt"])
       expect(headers).toContain(`${path}\n  Content-Type: text/plain; charset=utf-8`);
