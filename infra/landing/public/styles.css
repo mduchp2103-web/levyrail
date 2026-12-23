@@ -1400,3 +1400,13 @@ pre code {
     transform: translateY(8px);
   }
 }
+
+/* The footer's first column on a phone: slogan and address close under the logo. */
+@media (max-width: 640px) {
+  footer .about p {
+    margin: 8px 0 0;
+  }
+  footer .about p + p {
+    margin-top: 0;
+  }
+}
