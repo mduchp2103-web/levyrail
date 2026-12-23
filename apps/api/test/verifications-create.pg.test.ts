@@ -58,7 +58,21 @@ const BY_KEY: Adapter = {
     return { payload_schema: "test.by_key.v1", payload: { handle: p.handle }, target: null };
   },
 };
-const REGISTRY = createRegistry([notionCreatePageAdapter, notionUpdatePageAdapter, BY_KEY]);
+// A type of a per-store provider: refused until the verify rule can name the store (C4's S1).
+const PER_STORE: Adapter = {
+  ...BY_KEY,
+  types: ["test.per_store"],
+  verify_only: {
+    provider: "woocommerce",
+    rule: { kind: "by_key", objectKeyOf: (p) => (typeof p.handle === "string" ? p.handle : null) },
+  },
+};
+const REGISTRY = createRegistry([
+  notionCreatePageAdapter,
+  notionUpdatePageAdapter,
+  BY_KEY,
+  PER_STORE,
+]);
 
 const NOW = () => new Date();
 const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
@@ -486,6 +500,14 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
       code: "insufficient_role",
     });
     expect(await stored(a)).toBe(1);
+  });
+
+  it("a type of a per-host provider is refused until its rule names the host", async () => {
+    const [a] = await w.pair();
+    const key = await agentKey(a);
+    const r = await post(app, key, body(a, { type: "test.per_store", account: undefined, object: undefined, expected: { handle: "h" } })); // prettier-ignore
+    expect(await problem(r)).toEqual({ status: 422, code: "type_not_verifiable" });
+    expect(await stored(a)).toBe(0);
   });
 
   it("a replay is answered before the checks that time or the account change (§1.6)", async () => {

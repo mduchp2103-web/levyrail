@@ -39,6 +39,14 @@ const POLL_MS = 200;
 
 /** A person's key is stored as `user:<uuid>:<key>`, at most 255 characters (spec §1.6). */
 const PERSON_KEY_MAX = 213;
+/**
+ * The providers of which an org holds one account per site, guild, tenant or store
+ * (`connectorAccountFor`): the account is found by a host taken from the payload, and no verify
+ * rule gives one yet. A type of such a provider is refused (`type_not_verifiable`) until its rule
+ * does, rather than reading with no account or the wrong one (C4's S1 on #1975; C1 adds
+ * `hostOf(payload)` to the rule with the first such type).
+ */
+const PER_HOST_PROVIDERS: readonly string[] = ["search_console", "discord", "teams", "woocommerce"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
@@ -153,7 +161,8 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
 
       // Only what the registry lists as verifiable, and not a reverse type (`null`, §3.2).
       const verifiable = registry.verifiable(body.type);
-      if (verifiable === null) return fail(c, "type_not_verifiable");
+      if (verifiable === null || PER_HOST_PROVIDERS.includes(verifiable.provider))
+        return fail(c, "type_not_verifiable");
 
       // The adapter's own `prepare`, as on `POST /v1/actions`; only its payload is used (§3.2).
       let payload: { readonly [key: string]: Json };
