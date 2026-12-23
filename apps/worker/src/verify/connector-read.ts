@@ -192,7 +192,7 @@ export async function readFacts(
 ): Promise<ReadFacts> {
   // Exactly one subject (ADR-032 §3.4): a request naming both is no read, as one naming neither.
   if (typeof subject.verification_id === "string" && typeof subject.action_id === "string")
-    return { token: undefined, reported: null };
+    return { token: undefined, reported: null, pin: null };
   if (typeof subject.verification_id === "string") {
     const [v] = await tx
       .select({
@@ -208,10 +208,10 @@ export async function readFacts(
           eq(verifications.provider, provider),
         ),
       );
-    if (v === undefined) return { token: undefined, reported: null };
+    if (v === undefined) return { token: undefined, reported: null, pin: null };
     return { token: { issuedAt: v.since }, reported: v.objectId, pin: v.accountId };
   }
-  if (typeof subject.action_id !== "string") return { token: undefined, reported: null };
+  if (typeof subject.action_id !== "string") return { token: undefined, reported: null, pin: null };
   return actionFacts(tx, orgId, subject.action_id);
 }
 
