@@ -45,6 +45,8 @@ function onlyKeys(o: Obj, allowed: readonly string[], path: string): void {
 /** Exactly `<name>.myshopify.com`: no scheme, port, path, upper case or look-alike host. */
 const SHOP = /^[a-z0-9][a-z0-9-]{0,59}\.myshopify\.com$/;
 const ORDER_ID = /^[1-9][0-9]{0,19}$/;
+/** Any Shopify REST id (an order's, a refund's): one spelling, no leading zero. */
+const SHOPIFY_ID = ORDER_ID;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
@@ -59,6 +61,14 @@ export const shopifyRefundAdapter: Adapter = {
   types: ["shopify.refund_order"],
   modes: ["delegated"],
   capabilities: { execute: false, observe: true, verify: true, report_cost: false },
+  // ADR-032 §3.2, "id from the caller": the payload names the order, which can have many refunds;
+  // the caller gives the refund's id, which the judge matches exactly (`matched_by: reported`). A
+  // caller without that id cannot verify. Only Shopify's REST spelling (digits) is an id here; a
+  // GraphQL `gid://shopify/Refund/<n>` is refused, not rewritten.
+  verify_only: {
+    provider: "shopify",
+    rule: { kind: "from_caller", canonicalObjectId: (id) => (SHOPIFY_ID.test(id) ? id : null) },
+  },
   prepare(payload) {
     onlyKeys(payload, ["shop", "order_id", "amount", "reason", "account"], "$");
     for (const k of ["shop", "order_id", "amount", "reason"])

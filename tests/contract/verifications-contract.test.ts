@@ -355,17 +355,19 @@ describe("the OpenAPI operations", () => {
     expect(JSON.stringify(responses["400"])).toContain("idempotency_key_missing");
   });
 
-  it("are secured by verifications:write; the read also by actions:read, so a key can poll its 202", () => {
+  it("are secured by the scopes keys already hold (ADR-032 §3.2, amended: no new scope)", () => {
     const scopes = (op: Obj | undefined) =>
       ((op?.security ?? []) as Record<string, string[]>[]).flatMap((r) => Object.values(r).flat());
-    expect(scopes(post)).toContain("verifications:write");
-    expect(scopes(post)).not.toContain("actions:write");
-    expect(scopes(get)).toEqual(expect.arrayContaining(["actions:read", "verifications:write"]));
-    // either scope: two alternatives, never both in one requirement
-    const apiKeyReqs = ((get?.security ?? []) as Record<string, string[]>[]).filter(
-      (r) => Object.values(r).flat().length > 0,
-    );
-    for (const r of apiKeyReqs) expect(Object.values(r).flat()).toHaveLength(1);
+    expect(scopes(post)).toEqual(expect.arrayContaining(["actions:write", "approvals:decide"]));
+    expect(scopes(post)).not.toContain("verifications:write");
+    expect(scopes(get)).toEqual(["actions:read"]);
+    // each scope its own alternative, never two in one requirement (no key holds both)
+    for (const op of [post, get]) {
+      const apiKeyReqs = ((op?.security ?? []) as Record<string, string[]>[]).filter(
+        (r) => Object.values(r).flat().length > 0,
+      );
+      for (const r of apiKeyReqs) expect(Object.values(r).flat()).toHaveLength(1);
+    }
   });
 
   it("are no dashboard route: the SDKs, MCP and n8n build on them", () => {

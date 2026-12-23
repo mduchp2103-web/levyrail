@@ -117,7 +117,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
   it("asks for the current UTC month and shows the database's counts", async () => {
     const { api, asked } = fake("a");
     render(<Report api={api} now={DEC_8} />);
-    await screen.findByText("2026-12, counted at 2026-12-28T12:00:00Z.");
+    await screen.findByText("2026-12, counted at 28 Dec 2026, 12:00 UTC.");
     expect(asked).toEqual(["2026-12"]);
     expect(screen.getByText("Proposed").nextSibling?.textContent).toBe("7");
     expect(text()).toContain("2 verified by an independent read, 1 observed, 1 self-reported");
@@ -146,7 +146,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
 
   it("a cost that is not known is pending, never zero", async () => {
     render(<Report api={fake("a").api} now={DEC_8} />);
-    await screen.findByText("2026-12, counted at 2026-12-28T12:00:00Z.");
+    await screen.findByText("2026-12, counted at 28 Dec 2026, 12:00 UTC.");
     const costs = screen
       .getAllByRole("row")
       .filter((r) => r.querySelector("a") !== null)
@@ -252,7 +252,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
       ]);
       const { api, asked } = fake("a");
       render(<Report api={api} now={() => late} />);
-      await screen.findByText("2027-01, counted at 2027-01-28T12:00:00Z.");
+      await screen.findByText("2027-01, counted at 28 Jan 2027, 12:00 UTC.");
       expect(asked).toEqual(["2027-01"]);
     });
   });
@@ -262,7 +262,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
     render(<Report api={api} now={DEC_8} />);
     await screen.findByText("Budget this month");
     choose("2026-11");
-    await screen.findByText("2026-11, counted at 2026-11-28T12:00:00Z.");
+    await screen.findByText("2026-11, counted at 28 Nov 2026, 12:00 UTC.");
     expect(asked).toEqual(["2026-12", "2026-11"]);
     expect(screen.queryByText("Budget this month")).toBeNull();
   });
@@ -316,11 +316,11 @@ describe("monthly report (api-spec §4.12, F3)", () => {
       />,
     );
     choose("2026-10");
-    await screen.findByText("2026-10, counted at 2026-10-28T12:00:00Z.");
+    await screen.findByText("2026-10, counted at 28 Oct 2026, 12:00 UTC.");
     late();
     await tick();
     await tick();
-    expect(text()).toContain("2026-10, counted at 2026-10-28T12:00:00Z.");
+    expect(text()).toContain("2026-10, counted at 28 Oct 2026, 12:00 UTC.");
     expect(text()).not.toContain("2026-12, counted");
     expect(text()).not.toContain("Could not load");
   });
@@ -343,7 +343,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    await screen.findByText("2026-12, counted at 2026-12-28T12:00:00Z.");
+    await screen.findByText("2026-12, counted at 28 Dec 2026, 12:00 UTC.");
     expect(asked).toEqual(["2026-12"]);
   });
 
