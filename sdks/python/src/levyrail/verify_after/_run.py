@@ -26,9 +26,9 @@ from levyrail.verify_after._text import Outcome
 
 
 class Verifications(Protocol):
-    """The two calls of ADR-032 that the core makes (a ``levyrail.Client`` will give them)."""
+    """The two calls of ADR-032 that the core makes (``Client.verifications`` has them)."""
 
-    def verify(self, body: Mapping[str, Any], *, idempotency_key: str) -> Mapping[str, Any]: ...
+    def create(self, body: Mapping[str, Any], *, idempotency_key: str) -> Mapping[str, Any]: ...
 
     def get(self, verification_id: str) -> Mapping[str, Any]: ...
 
@@ -334,7 +334,7 @@ class Run:
     def _send(self, call: Call) -> Outcome:
         assert call.body is not None  # noqa: S101
         key = text.idempotency_key(self.run_id, call.call_id, call.attempt, call.since)
-        answer = self._port.verify(call.body, idempotency_key=key)
+        answer = self._port.create(call.body, idempotency_key=key)
         return self._set(call, outcome_of(answer))
 
 

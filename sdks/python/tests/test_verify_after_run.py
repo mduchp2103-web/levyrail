@@ -36,7 +36,7 @@ class FakePort:
     seen: list[tuple[dict[str, Any], str]] = field(default_factory=list)
     threads: list[int] = field(default_factory=list)
 
-    def verify(self, body: Mapping[str, Any], *, idempotency_key: str) -> Mapping[str, Any]:
+    def create(self, body: Mapping[str, Any], *, idempotency_key: str) -> Mapping[str, Any]:
         self.seen.append((dict(body), idempotency_key))
         self.threads.append(threading.get_ident())
         step = self.script.pop(0) if self.script else verified(str(uuid.uuid4()))
