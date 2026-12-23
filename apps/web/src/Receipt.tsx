@@ -39,13 +39,14 @@ type State =
  * The receipt keeps its one "Target" row for a site and post (as merged); other targets as
  * described. A generic target that names nothing itself (a connector action, e.g. Notion) shows
  * the host and URL of its approved snapshot, which the same receipt carries, labelled "Target (as
- * approved)"; "not reported" only when neither names one.
+ * approved)" once authorized, else "Target (as proposed)"; "not reported" only when neither names one.
  */
 function receiptTargetRows(
   target: ActionReceipt["target"],
   content: unknown,
+  approved: boolean,
 ): readonly (readonly [string, string])[] {
-  const rows = targetRows(target, content);
+  const rows = targetRows(target, content, approved);
   const [site, post, draft] = rows;
   return rows.length === 3 && site?.[0] === "Site" && post !== undefined && draft !== undefined
     ? [["Target", `site ${site[1]}, post ${post[1]}, draft version ${draft[1]}`]]
@@ -199,7 +200,11 @@ export function ReceiptPage({
         <dd>{levelShown}</dd>
         <dt>Workflow</dt>
         <dd>{receipt.workflow_id ?? "none"}</dd>
-        {receiptTargetRows(receipt.target, receipt.snapshot.content).map(([label, text]) => (
+        {receiptTargetRows(
+          receipt.target,
+          receipt.snapshot.content,
+          receipt.authorization.status === "AUTHORIZED",
+        ).map(([label, text]) => (
           <Fragment key={label}>
             <dt>{label}</dt>
             <dd>{text}</dd>
