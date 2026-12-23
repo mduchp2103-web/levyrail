@@ -3,6 +3,7 @@
 // provider and answers the verdict. It sends the provider nothing but reads. The tenant, the agent
 // and the key come from the credential, never from the body (rule 2).
 import {
+  type Json,
   type ProblemCode,
   jcsSha256,
   parseAgentIdempotencyKey,
@@ -28,7 +29,11 @@ import { type Env, requireScopeFor } from "../auth.js";
 import { requireRole } from "../auth/member-role.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
-import { POLL_MS, SYNC_WAIT_MS, expectedSha256 } from "../verification-ports.js";
+import { expectedSha256 } from "../verification-ports.js";
+import { DEFAULT_REGISTRY } from "./delegated.js";
+
+const SYNC_WAIT_MS = 10_000;
+const POLL_MS = 200;
 import { parseBody } from "./actions.js";
 
 /** A person's key is stored as `user:<uuid>:<key>`, at most 255 characters (spec §1.6). */
@@ -82,8 +87,9 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const now = () => (deps.now ?? (() => new Date()))();
-  const syncWaitMs = deps.verification?.syncWaitMs ?? SYNC_WAIT_MS;
-  const pollMs = deps.verification?.pollMs ?? POLL_MS;
+  const registry = deps.registry ?? DEFAULT_REGISTRY;
+  const syncWaitMs = deps.verifyWait?.syncWaitMs ?? SYNC_WAIT_MS;
+  const pollMs = deps.verifyWait?.pollMs ?? POLL_MS;
 
   app.post(
     "/v1/verifications",
@@ -99,10 +105,9 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
     async (c) => {
       const key = c.get("auth");
       const orgId = key.orgId;
-      // The registry and the hash key come from the deployment; without them nothing is stored and
-      // nothing passes (no weaker hash, no guessed type).
-      const ports = deps.verification;
-      if (ports === undefined || ports.hashKey === undefined) return fail(c, "service_unavailable");
+      // The hash key comes from the deployment; without it nothing is stored (no weaker hash).
+      const hashKey = deps.verifyHashKey;
+      if (hashKey === undefined) return fail(c, "service_unavailable");
 
       let idempotencyKey: string;
       if (key.agentId !== undefined) {
@@ -148,40 +153,51 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
       const body = await parseBody(c, CreateVerificationRequest);
       if (body instanceof Response) return body;
 
-      const registered = ports.typeOf(body.type);
-      if (registered === null) return fail(c, "type_not_verifiable");
+      // Only what the registry lists as verifiable, and not a reverse type (`null`, §3.2).
+      const verifiable = registry.verifiable(body.type);
+      if (verifiable === null) return fail(c, "type_not_verifiable");
 
-      let prepared: ReturnType<typeof registered.prepare>;
+      // The adapter's own `prepare`, as on `POST /v1/actions`; only its payload is used (§3.2).
+      let payload: { readonly [key: string]: Json };
       try {
-        prepared = registered.prepare(body.expected);
+        payload = verifiable.adapter.prepare(
+          body.expected as { readonly [key: string]: Json },
+        ).payload;
       } catch (e) {
         if (e instanceof AdapterPayloadError)
           return problemResponse(c, "invalid_payload", { detail: e.code });
         throw e;
       }
-      if (
-        prepared.account !== null &&
-        body.account !== undefined &&
-        prepared.account !== body.account
-      )
+      const inner = body.expected.account;
+      if (typeof inner === "string" && body.account !== undefined && inner !== body.account)
         return fail(c, "account_mismatch");
 
-      // The object rule of the type (§3.2): who names the object, and whether the caller may.
-      let objectId: string | null;
-      switch (registered.objectRule) {
-        case "from_caller":
+      // The object rule of the type (§3.2): who names the object, and whether the caller may. Ids
+      // are compared in the provider's one spelling (`canonicalObjectId`), stored in it too.
+      const rule = verifiable.rule;
+      let objectId: string | null = null;
+      switch (rule.kind) {
+        case "from_caller": {
           if (body.object === undefined) return fail(c, "object_required");
-          objectId = body.object.id;
+          objectId = (rule.canonicalObjectId ?? ((id: string) => id))(body.object.id);
+          if (objectId === null)
+            return problemResponse(c, "invalid_payload", { detail: "object_id_malformed" });
           break;
-        case "in_payload":
-          objectId = prepared.objectId;
-          if (objectId === null) throw new Error("type of the registry names no object id");
-          if (body.object !== undefined && body.object.id !== objectId)
+        }
+        case "in_payload": {
+          const canon = rule.canonicalObjectId ?? ((id: string) => id);
+          const own = rule.objectIdOf(payload);
+          objectId = own === null ? null : canon(own);
+          if (objectId === null)
+            return problemResponse(c, "invalid_payload", { detail: "object_id_malformed" });
+          if (body.object !== undefined && canon(body.object.id) !== objectId)
             return fail(c, "object_mismatch");
           break;
+        }
         case "by_key":
           if (body.object !== undefined) return fail(c, "object_not_accepted");
-          objectId = null;
+          if (rule.objectKeyOf(payload) === null)
+            return problemResponse(c, "invalid_payload", { detail: "object_key_missing" });
           break;
       }
 
@@ -203,7 +219,7 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
             apiKeyId: key.keyId,
             userId: key.userId ?? null,
             type: body.type,
-            provider: registered.provider,
+            provider: verifiable.provider,
             accountId: body.account ?? null,
             objectId,
             since,
@@ -212,8 +228,8 @@ export function registerVerificationRoutes(app: Hono<Env>, deps: ApiDeps): void 
             external: body.external ?? null,
             idempotencyKey,
             requestSha256: jcsSha256(body),
-            expectedSha256: expectedSha256(ports.hashKey as Uint8Array, orgId, body.expected),
-            payload: prepared.payload,
+            expectedSha256: expectedSha256(hashKey, orgId, body.expected),
+            payload,
           }),
         );
       } catch (e) {

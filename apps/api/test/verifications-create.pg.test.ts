@@ -5,7 +5,8 @@
 // same record and a changed body is a 409; a sandbox key and a viewer are refused; `expected` is
 // never stored as sent nor echoed; and a read never shows another org's record.
 import { randomUUID } from "node:crypto";
-import { AdapterPayloadError } from "@levyrail/actions-core";
+import { type Adapter, AdapterPayloadError, createRegistry } from "@levyrail/actions-core";
+import { notionCreatePageAdapter, notionUpdatePageAdapter } from "@levyrail/connectors-verified";
 import {
   type ApiKeyScope,
   actionAgents,
@@ -23,46 +24,32 @@ import {
 } from "../../../packages/db/test/pg.js";
 import { type Org, verificationWorld } from "../../../packages/db/test/verification-fixtures.js";
 import { createApp } from "../src/index.js";
-import type { VerifiableType } from "../src/verification-ports.js";
 import { PEPPER, call } from "./actions-harness.js";
 
 const KEY = new Uint8Array(32).fill(7);
 const OTHER_KEY = new Uint8Array(32).fill(9);
 
-const str = (v: unknown, path: string): string => {
-  if (typeof v !== "string") throw new AdapterPayloadError("invalid_type", path);
-  return v;
-};
-// The registry of the test: one type per object rule (the real registry is C1's).
-const TYPES: Record<string, VerifiableType> = {
-  "notion.create_page": {
-    provider: "notion",
-    objectRule: "from_caller",
-    prepare: (e) => ({
-      payload: { title: str(e.title, "title") },
-      objectId: null,
-      account: typeof e.account === "string" ? e.account : null,
-    }),
-  },
-  "notion.update_page": {
-    provider: "notion",
-    objectRule: "in_payload",
-    prepare: (e) => ({
-      payload: { page: { id: str((e.page as { id?: unknown } | undefined)?.id, "page.id") }, title: str(e.title, "title") }, // prettier-ignore
-      objectId: str((e.page as { id?: unknown } | undefined)?.id, "page.id"),
-      account: null,
-    }),
-  },
-  "shopify.publish_article": {
+const PAGE = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a2b";
+const PAGE_UNDASHED = PAGE.replaceAll("-", "").toUpperCase();
+const OBJ = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a30";
+const OBJ_201 = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a31";
+const OBJ_OTHER = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a32";
+const OTHER_PAGE = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a2c";
+// The real Notion adapters (create: object from the caller; update: object in the payload), and a
+// stub of the third rule, found by a key: no connector declares it yet.
+const BY_KEY: Adapter = {
+  ...notionCreatePageAdapter,
+  types: ["test.by_key"],
+  verify_only: {
     provider: "shopify",
-    objectRule: "by_key",
-    prepare: (e) => ({
-      payload: { handle: str(e.handle, "handle") },
-      objectId: null,
-      account: null,
-    }),
+    rule: { kind: "by_key", objectKeyOf: (p) => (typeof p.handle === "string" ? p.handle : null) },
+  },
+  prepare: (p) => {
+    if (typeof p.handle !== "string") throw new AdapterPayloadError("invalid_handle", "$.handle");
+    return { payload_schema: "test.by_key.v1", payload: { handle: p.handle }, target: null };
   },
 };
+const REGISTRY = createRegistry([notionCreatePageAdapter, notionUpdatePageAdapter, BY_KEY]);
 
 const NOW = () => new Date();
 const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
@@ -79,10 +66,10 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     pgx = await freshPostgres();
     w = verificationWorld(pgx, "Rt");
     const base = { db: pgx.app, apiKey: { pepper: PEPPER }, now: NOW };
-    const verification = { typeOf: (t: string) => TYPES[t] ?? null, syncWaitMs: 150, pollMs: 10 };
-    app = createApp({ ...base, verification: { ...verification, hashKey: KEY } });
-    other = createApp({ ...base, verification: { ...verification, hashKey: OTHER_KEY } });
-    noKey = createApp({ ...base, verification });
+    const wired = { ...base, registry: REGISTRY, verifyWait: { syncWaitMs: 150, pollMs: 10 } };
+    app = createApp({ ...wired, verifyHashKey: KEY });
+    other = createApp({ ...wired, verifyHashKey: OTHER_KEY });
+    noKey = createApp(wired);
     unwired = createApp(base);
   });
   afterAll(async () => {
@@ -97,8 +84,8 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
   const body = (o: Org, over: Record<string, unknown> = {}) => ({
     type: "notion.create_page",
     account: o.notion,
-    expected: { title: "Launch notes secret-title" },
-    object: { id: "obj-1" },
+    expected: { parent: { page_id: PAGE }, title: "Launch notes secret-title" },
+    object: { id: OBJ },
     since: minutes(-5),
     ...over,
   });
@@ -131,7 +118,7 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
       type: "notion.create_page",
       provider: "notion",
       account: a.notion,
-      object_id: "obj-1",
+      object_id: OBJ,
       since_by: "caller",
       tier: "lite",
       signature: null,
@@ -144,7 +131,10 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     expect(row).toMatchObject({ org_id: a.org, agent_id: a.agent });
     expect(row?.expected_sha256).toMatch(/^[0-9a-f]{64}$/);
     // what the judge compares against is the adapter's payload, never the request's `expected`
-    expect(row?.payload).toBe('{"title": "Launch notes secret-title"}');
+    expect(JSON.parse(String(row?.payload))).toEqual({
+      parent: { page_id: PAGE },
+      title: "Launch notes secret-title",
+    });
     expect(await stored(b)).toBe(0);
   });
 
@@ -152,7 +142,7 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     const [a, b] = await w.pair();
     const ka = await agentKey(a);
     const kb = await agentKey(b);
-    const same = { title: "Launch notes secret-title" };
+    const same = { parent: { page_id: PAGE }, title: "Launch notes secret-title" };
     const hash = async (app2: ReturnType<typeof createApp>, k: string, o: Org) => {
       const r = await post(app2, k, body(o, { expected: same }));
       const id = ((await r.json()) as { verification_id: string }).verification_id;
@@ -177,19 +167,14 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
       db: pgx.app,
       apiKey: { pepper: PEPPER },
       now: NOW,
-      verification: {
-        typeOf: (t) => TYPES[t] ?? null,
-        hashKey: KEY,
-        syncWaitMs: 3_000,
-        pollMs: 20,
-      },
+      registry: REGISTRY,
+      verifyHashKey: KEY,
+      verifyWait: { syncWaitMs: 3_000, pollMs: 20 },
     });
-    const pending = post(slow, key, body(a, { object: { id: "obj-201" } }));
+    const pending = post(slow, key, body(a, { object: { id: OBJ_201 } }));
     let job: Awaited<ReturnType<typeof claimVerificationJobs>>[number] | undefined;
     for (let i = 0; i < 100 && job === undefined; i++) {
-      job = (await claimVerificationJobs(pgx.worker, 100, 60)).find(
-        (j) => j.objectId === "obj-201",
-      );
+      job = (await claimVerificationJobs(pgx.worker, 100, 60)).find((j) => j.objectId === OBJ_201);
       if (job === undefined) await new Promise((r) => setTimeout(r, 20));
     }
     expect(job?.orgId).toBe(a.org);
@@ -219,12 +204,12 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
       ((await first.json()) as { verification_id: string }).verification_id,
     );
     expect(await stored(a)).toBe(1);
-    expect(await problem(await post(app, key, body(a, { object: { id: "other" } }), idem))).toEqual(
-      {
-        status: 409,
-        code: "idempotency_key_mismatch",
-      },
-    );
+    expect(
+      await problem(await post(app, key, body(a, { object: { id: OBJ_OTHER } }), idem)),
+    ).toEqual({
+      status: 409,
+      code: "idempotency_key_mismatch",
+    });
     expect(await stored(a)).toBe(1);
   });
 
@@ -283,28 +268,31 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     );
     // the adapter's own refusal of `expected`
     await refused(
-      await post(app, key, body(a, { expected: { title: 5 } })),
+      await post(app, key, body(a, { expected: { parent: { page_id: PAGE }, title: 5 } })),
       422,
       "invalid_payload",
     );
     // object rules: from_caller, in_payload, by_key
     await refused(await post(app, key, body(a, { object: undefined })), 422, "object_required");
-    const upd = { type: "notion.update_page", expected: { page: { id: "pg-1" }, title: "t" } };
+    const upd = {
+      type: "notion.update_page",
+      expected: { page_id: PAGE, properties: { Status: "Done" } },
+    };
     await refused(
-      await post(app, key, body(a, { ...upd, object: { id: "pg-2" } })),
+      await post(app, key, body(a, { ...upd, object: { id: OTHER_PAGE } })),
       422,
       "object_mismatch",
     );
-    expect((await post(app, key, body(a, { ...upd, object: { id: "pg-1" } }))).status).toBe(202);
+    expect((await post(app, key, body(a, { ...upd, object: { id: PAGE } }))).status).toBe(202);
     expect((await post(app, key, body(a, { ...upd, object: undefined }))).status).toBe(202);
-    const shop = { type: "shopify.publish_article", account: undefined, expected: { handle: "h" } };
+    const shop = { type: "test.by_key", account: undefined, expected: { handle: "h" } };
     await refused(
       await post(app, key, body(a, { ...shop, object: { id: "x" } })),
       422,
       "object_not_accepted",
     );
     // expected.account against account
-    await refused(await post(app, key, body(a, { expected: { title: "t", account: randomUUID() } })), 422, "account_mismatch"); // prettier-ignore
+    await refused(await post(app, key, body(a, { expected: { parent: { page_id: PAGE }, title: "t", account: randomUUID() } })), 422, "account_mismatch"); // prettier-ignore
     // since: at most 7 days back, at most 60 seconds ahead, three fraction digits
     await refused(
       await post(app, key, body(a, { since: minutes(-8 * 24 * 60) })),
@@ -319,6 +307,26 @@ describePg("POST /v1/verifications (ADR-032 §3.2, real Postgres)", () => {
     );
     await refused(await post(app, key, body(a, { since: undefined })), 400, "validation_failed");
     // 3 stored: the two accepted update_page calls and none of the refused ones
+    expect(await stored(a)).toBe(2);
+  });
+
+  it("ids are compared in the provider's one spelling: undashed upper case matches, a non-id is 422", async () => {
+    const [a] = await w.pair();
+    const key = await agentKey(a);
+    const upd = {
+      type: "notion.update_page",
+      expected: { page_id: PAGE, properties: { Status: "Done" } },
+    };
+    const r = await post(app, key, body(a, { ...upd, object: { id: PAGE_UNDASHED } }));
+    expect(r.status).toBe(202);
+    expect(((await r.json()) as { object_id: string }).object_id).toBe(PAGE);
+    // from the caller: stored in the canonical spelling too
+    const c = await post(app, key, body(a, { object: { id: PAGE_UNDASHED } }));
+    expect(((await c.json()) as { object_id: string }).object_id).toBe(PAGE);
+    expect(await problem(await post(app, key, body(a, { object: { id: "not-a-page" } })))).toEqual({
+      status: 422,
+      code: "invalid_payload",
+    });
     expect(await stored(a)).toBe(2);
   });
 
